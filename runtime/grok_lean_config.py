@@ -639,6 +639,39 @@ def _disabled_names(line: str) -> list[str] | None:
     return re.findall(r'"([^"]+)"', raw)
 
 
+def _balanced_end(lines: list[str], index: int) -> int:
+    """Exclusive end of the assignment at ``index``, including a multiline array."""
+    code = lines[index].split("#", 1)[0]
+    if "[" not in code:
+        return index + 1
+    depth = 0
+    for cursor in range(index, len(lines)):
+        code = lines[cursor].split("#", 1)[0]
+        depth += code.count("[") - code.count("]")
+        if depth <= 0:
+            return cursor + 1
+    return len(lines)
+
+
+def _flatten_disabled(lines: list[str], start: int, end: int) -> list[str]:
+    """Collapse a multiline ``disabled`` array so the table stays valid TOML."""
+    region = lines[start + 1 : end]
+    flat: list[str] = []
+    index = 0
+    while index < len(region):
+        line = region[index]
+        if _assignment_key(line) != "disabled":
+            flat.append(line)
+            index += 1
+            continue
+        stop = _balanced_end(region, index)
+        names = re.findall(r'"([^"]+)"', "\n".join(region[index:stop]))
+        items = ", ".join(f'"{name}"' for name in names)
+        flat.append(f"disabled = [{items}]")
+        index = stop
+    return [*lines[: start + 1], *flat, *lines[end:]]
+
+
 def merge_lean_skills(
     text: str, disabled: tuple[str, ...] = LEAN_GROK_SKILL_DISABLE
 ) -> str:
@@ -646,6 +679,13 @@ def merge_lean_skills(
     body = _strip_marker_span(text, SKILLS_START, SKILLS_END)
     lines = body.splitlines()
     span = _table_span(lines, "skills")
+    if span is not None:
+        lines = _flatten_disabled(lines, span[0], span[1])
+        body = "\n".join(lines)
+        if body.strip():
+            body = _ensure_trailing_newline(body)
+        lines = body.splitlines()
+        span = _table_span(lines, "skills")
     if span is None:
         prefix = _ensure_trailing_newline(body.rstrip("\n") + "\n" if body.strip() else "")
         if prefix and not prefix.endswith("\n\n"):
@@ -914,14 +954,14 @@ def doctor_lean_skills_tip(
     which=shutil.which,
     env: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """Sync-advisory tip when Grok is present and lean skills flag unused."""
+    """Sync-advisory tip when Grok is present and lean skills are not applied."""
     if not should_apply_grok_lean(project, which=which):
         return {"status": "skipped", "detail": "grok-not-in-play"}
+    path = grok_user_config_path(home)
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if lean_skills_applied(text):
+        return {"status": "healthy", "detail": "lean-skills-ok", "path": str(path)}
     if lean_skills_flag_enabled(env=env):
-        path = grok_user_config_path(home)
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if lean_skills_applied(text):
-            return {"status": "healthy", "detail": "lean-skills-ok", "path": str(path)}
         return {
             "status": "sync-advisory",
             "detail": "lean-skills-flag-set-but-not-applied",
@@ -942,6 +982,13 @@ def doctor_lean_skills_tip(
     }
 
 
+def _inspect_skill_path(item: dict) -> str:
+    source = item.get("source")
+    if isinstance(source, dict):
+        return str(source.get("path") or "")
+    return str(item.get("path") or source or item.get("target") or item.get("location") or "")
+
+
 def duplicate_chaos_engine_skills_from_inspect(
     payload: object,
 ) -> list[str]:
@@ -955,19 +1002,12 @@ def duplicate_chaos_engine_skills_from_inspect(
             if not isinstance(item, dict):
                 continue
             name = str(item.get("name") or item.get("id") or "").casefold()
-            if name not in {"chaos-engine", "chaosengine"}:
-                # Also accept path-based detection.
-                target = str(item.get("path") or item.get("source") or item.get("target") or "")
-                if "chaos-engine" not in target.replace("\\", "/").casefold():
-                    continue
-            target = str(
-                item.get("path")
-                or item.get("source")
-                or item.get("target")
-                or item.get("location")
-                or name
-            )
-            paths.append(target)
+            target = _inspect_skill_path(item).replace("\\", "/")
+            if name not in {"chaos-engine", "chaosengine"} and not target.casefold().endswith(
+                "skills/chaos-engine/skill.md"
+            ):
+                continue
+            paths.append(target or name)
     # Alternate shapes: skills.entries / bundledSkills
     if not paths:
         for key in ("bundledSkills", "projectSkills", "skillEntries"):
@@ -997,13 +1037,19 @@ def duplicate_chaos_engine_skills_from_inspect(
 
 
 def expected_chaos_engine_pointer_pair(paths: list[str]) -> bool:
-    """True when grok lists only the repo `.agents` + `plugins/` pointer stubs."""
+    """True when grok lists only the plugin stub plus one router pointer.
+
+    Grok discovers ``.grok/skills/chaos-engine`` and does not discover
+    ``.agents/skills``. Other hosts use the ``.agents`` pointer. A skill whose
+    name is not chaos-engine is not part of this pair.
+    """
     if len(paths) != 2:
         return False
     norms = [path.replace("\\", "/").casefold() for path in paths]
     has_agents = any(".agents/skills/chaos-engine" in path for path in norms)
+    has_grok = any(".grok/skills/chaos-engine" in path for path in norms)
     has_plugin = any("plugins/chaos-engine/skills/chaos-engine" in path for path in norms)
-    return has_agents and has_plugin
+    return has_plugin and (has_agents or has_grok)
 
 
 def doctor_grok_skill_dedupe(

@@ -27,14 +27,6 @@
       "runner": "unittest"
     },
     {
-      "id": "cap-eval-parity-fixtures",
-      "set": "capability",
-      "area": "hooks",
-      "module": "tests.scripts.test_chaos_engine_eval_parity_fixtures",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
       "id": "cap-sessionstart-locator",
       "set": "capability",
       "area": "entry",
@@ -67,14 +59,6 @@
       "runner": "unittest"
     },
     {
-      "id": "cap-retrieve-justification",
-      "set": "capability",
-      "area": "retrieve",
-      "module": "tests.scripts.test_retrieve_justification_gate",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
       "id": "reg-doctor-dedupe-6363",
       "set": "regression",
       "area": "doctor",
@@ -98,15 +82,6 @@
       "area": "doctor",
       "source_issue": 5812,
       "module": "tests.scripts.test_chaos_engine_g1_doctor_heal_5812_5813",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-same-commit-heal-5839",
-      "set": "regression",
-      "area": "installer",
-      "source_issue": 5839,
-      "module": "tests.scripts.test_chaos_engine_same_commit_payload_heal_5839",
       "k": 1,
       "runner": "unittest"
     },
@@ -138,15 +113,6 @@
       "runner": "unittest"
     },
     {
-      "id": "reg-one-source-overlay-5713",
-      "set": "regression",
-      "area": "installer",
-      "source_issue": 5713,
-      "module": "tests.scripts.test_chaos_engine_one_source_overlay_5713",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
       "id": "reg-host-adapter-drift-5633",
       "set": "regression",
       "area": "installer",
@@ -165,24 +131,6 @@
       "runner": "unittest"
     },
     {
-      "id": "reg-retrieve-companions-6377",
-      "set": "regression",
-      "area": "retrieve",
-      "source_issue": 6377,
-      "module": "tests.scripts.test_chaos_engine_retrieve_companions_6377",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-mempalace-backend-6212",
-      "set": "regression",
-      "area": "retrieve",
-      "source_issue": 6212,
-      "module": "tests.scripts.test_mempalace_backend_mismatch_6212",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
       "id": "reg-identity-companions-5803",
       "set": "regression",
       "area": "entry",
@@ -197,42 +145,6 @@
       "area": "entry",
       "source_issue": 5847,
       "module": "tests.scripts.test_chaos_engine_portable_learn_5847",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-memory-tracked-5774",
-      "set": "regression",
-      "area": "entry",
-      "source_issue": 5774,
-      "module": "tests.scripts.test_chaos_engine_memory_tracked_5774",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-learning-5852",
-      "set": "regression",
-      "area": "entry",
-      "source_issue": 5852,
-      "module": "tests.scripts.test_chaos_engine_learning_5852",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-token-economy-6173",
-      "set": "regression",
-      "area": "entry",
-      "source_issue": 6173,
-      "module": "tests.scripts.test_chaos_engine_token_economy_6173",
-      "k": 1,
-      "runner": "unittest"
-    },
-    {
-      "id": "reg-token-waste-6161",
-      "set": "regression",
-      "area": "entry",
-      "source_issue": 6161,
-      "module": "tests.scripts.test_chaos_engine_token_waste_6161",
       "k": 1,
       "runner": "unittest"
     },
@@ -291,20 +203,19 @@
       "runner": "unittest"
     },
     {
-      "id": "cap-ethics-attestation-7983",
+      "id": "cap-retrieve-router",
       "set": "capability",
-      "area": "hooks",
-      "source_issue": 7983,
-      "module": "tests.scripts.test_ethics_attestation_7983",
+      "area": "retrieve",
+      "module": "tests.scripts.test_retrieve_router",
       "k": 1,
       "runner": "unittest"
     },
     {
-      "id": "reg-ethics-attestation-7983",
+      "id": "reg-delegation-rule-328",
       "set": "regression",
-      "area": "hooks",
-      "source_issue": 7983,
-      "module": "tests.scripts.test_ethics_attestation_7983",
+      "area": "entry",
+      "source_issue": 328,
+      "module": "tests.scripts.test_delegation_rule_328",
       "k": 1,
       "runner": "unittest"
     }

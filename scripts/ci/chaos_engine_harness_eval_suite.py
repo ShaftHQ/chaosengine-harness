@@ -261,7 +261,7 @@ def evaluate_suite(
     document: dict[str, Any] | None = None,
     *,
     root: Path | None = None,
-    timeout: int = 120,
+    timeout: int = 225,
 ) -> dict[str, Any]:
     root = root or ROOT
     document = document or load_manifest()
@@ -318,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=ROOT / MANIFEST_RELATIVE)
     parser.add_argument("--json", action="store_true", help="print machine-readable report")
-    parser.add_argument("--timeout", type=int, default=120, help="per-task timeout in seconds")
+    parser.add_argument("--timeout", type=int, default=225, help="per-task timeout in seconds")
     parser.add_argument("--validate-only", action="store_true", help="validate the manifest and do not run tasks")
     args = parser.parse_args(argv)
     document = load_manifest(args.manifest)

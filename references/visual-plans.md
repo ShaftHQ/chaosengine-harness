@@ -1,6 +1,6 @@
 # Visual plans
 
-`tool.py plan` stores a `ce-plan/v1` checklist beside the task ledger and renders it. The command does not call a model and does not use the network. A one-file reversible task does not need a plan.
+`tool.py plan` stores a `ce-plan/v1` checklist beside the task ledger and renders it. The command does not call a model. It uses the network only for the opt-in sticky comment below, which is off by default. A one-file reversible task does not need a plan.
 
 Schema: `schemas/ce-plan.v1.json`. Text is whitespace-collapsed and capped at 500 characters. A plan has at most 100 steps. Step status is `pending`, `in_progress`, `done`, `failed`, `skipped`, or `blocked`. The task ledger row `kind: plan-step` is the status record. `<TASK>.plan.json` keeps the definition and a cached projection.
 
@@ -47,7 +47,7 @@ A step with `verify` cannot become `done` without `--evidence KIND:REF` or `--no
 
 ## Host UI
 
-`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. No sticky pull-request or issue comment is posted. That mirror stays off.
+`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. A sticky pull-request or issue comment is posted only when the owner sets `plan.sticky_comment = true` in `.chaos-engine.toml`. The default is off. One comment marked `<!-- ce-plan:TASK -->` is edited in place, at most once a minute. See [outbound send](outbound-send.md).
 
 ## Router pointer
 
