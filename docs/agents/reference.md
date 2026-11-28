@@ -271,23 +271,23 @@ Subcommands below. Routes stay in the keywords glossary, which is generated from
 
 | Command | Source |
 | --- | --- | --- |
-| `install.py install` | [owner](../../install.py#L8923) |
-| `install.py repair` | [owner](../../install.py#L8937) |
-| `install.py addons` | [owner](../../install.py#L8980) |
-| `install.py explain` | [owner](../../install.py#L8985) |
-| `install.py bundle` | [owner](../../install.py#L8997) |
-| `install.py cache` | [owner](../../install.py#L9001) |
-| `install.py status` | [owner](../../install.py#L9003) |
-| `install.py purge` | [owner](../../install.py#L9005) |
-| `install.py init` | [owner](../../install.py#L9009) |
-| `install.py upgrade` | [owner](../../install.py#L9029) |
-| `install.py verify` | [owner](../../install.py#L9042) |
-| `install.py restore-edits` | [owner](../../install.py#L9044) |
-| `install.py config` | [owner](../../install.py#L9047) |
-| `install.py show` | [owner](../../install.py#L9049) |
-| `install.py path` | [owner](../../install.py#L9050) |
-| `install.py validate` | [owner](../../install.py#L9051) |
-| `install.py set` | [owner](../../install.py#L9052) |
-| `install.py migrate-paths` | [owner](../../install.py#L9053) |
-| `install.py restore` | [owner](../../install.py#L9069) |
-| `install.py instructions` | [owner](../../install.py#L9075) |
+| `install.py install` | [owner](../../install.py#L8924) |
+| `install.py repair` | [owner](../../install.py#L8938) |
+| `install.py addons` | [owner](../../install.py#L8981) |
+| `install.py explain` | [owner](../../install.py#L8986) |
+| `install.py bundle` | [owner](../../install.py#L8998) |
+| `install.py cache` | [owner](../../install.py#L9002) |
+| `install.py status` | [owner](../../install.py#L9004) |
+| `install.py purge` | [owner](../../install.py#L9006) |
+| `install.py init` | [owner](../../install.py#L9010) |
+| `install.py upgrade` | [owner](../../install.py#L9030) |
+| `install.py verify` | [owner](../../install.py#L9043) |
+| `install.py restore-edits` | [owner](../../install.py#L9045) |
+| `install.py config` | [owner](../../install.py#L9048) |
+| `install.py show` | [owner](../../install.py#L9050) |
+| `install.py path` | [owner](../../install.py#L9051) |
+| `install.py validate` | [owner](../../install.py#L9052) |
+| `install.py set` | [owner](../../install.py#L9053) |
+| `install.py migrate-paths` | [owner](../../install.py#L9054) |
+| `install.py restore` | [owner](../../install.py#L9070) |
+| `install.py instructions` | [owner](../../install.py#L9076) |

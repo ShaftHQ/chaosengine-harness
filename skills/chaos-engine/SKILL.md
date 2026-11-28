@@ -99,7 +99,6 @@ Adversarial review stays on a fresh-context host reviewer at most intelligent se
 | Complexity gate | complexity gate | [complexity-gate.md](../../references/complexity-gate.md) |
 | Durable jobs | outlives the session | [durable-jobs.md](../../references/durable-jobs.md) |
 | Docs follow the change | a reader-facing contract changes | [docs-follow-change.md](../../references/docs-follow-change.md) |
-| SHAFT on demand | a web, desktop-web, API, or mobile automation ask needs a missing SHAFT CLI, MCP, or skills | [shaft-on-demand.md](../../references/shaft-on-demand.md) |
 <!-- HARNESS-ROUTES:END -->
 
 ## Catalog
