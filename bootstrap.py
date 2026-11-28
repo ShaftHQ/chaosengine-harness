@@ -6639,6 +6639,7 @@ def _run_core_install(
             **addon_options,
         )
         _complete_dependency_steps(reporter, remaining, with_maven_tools=with_maven_tools)
+    _wire_post_install_side_effects(installer, project)
     _finish_host_completion(installer, project, completion_targets, already_wired=not skip_tools)
     suggest = getattr(installer, "suggest_addons", None)
     tips = suggest(project, source, addons) if callable(suggest) else []
@@ -6656,6 +6657,18 @@ def _run_core_install(
             raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
         extra(install_args)
     return target, commit, installer
+
+
+def _wire_post_install_side_effects(installer, project: Path) -> None:
+    """Re-wire the git secret guard and store timer, as ``install.py install`` does.
+
+    The one-liner upgrade path calls ``install_with_dependencies`` directly, so
+    without this the hooks under ``.git/chaos-engine-hooks`` keep the previous
+    release's ``secret_guard.py`` and doctor reports ``secret-guard: fail``.
+    """
+    wire = getattr(installer, "_install_store_schedule", None)
+    if callable(wire):
+        wire(project)
 
 
 def _complete_dependency_steps(reporter: InstallReporter, remaining, *, with_maven_tools: bool) -> None:
