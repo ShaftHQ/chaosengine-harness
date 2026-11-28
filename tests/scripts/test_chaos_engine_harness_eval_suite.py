@@ -208,6 +208,11 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         self.assertIn("harness-eval-suite-contract", text)
         catalog = CATALOG.read_text(encoding="utf-8")
         self.assertIn("chaos_engine_harness_eval_suite.py", catalog)
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Harness eval suite", 1)[1].split("- name:", 1)[0]
+        self.assertIn("chaos_engine_harness_eval_suite.py --json", step)
+        self.assertNotIn("set +e", step)
+        self.assertNotIn("-gt 1", step)
 
     def test_runner_executes_a_live_module(self):
         document = load_manifest(MANIFEST)

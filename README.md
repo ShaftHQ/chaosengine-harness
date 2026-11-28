@@ -20,6 +20,7 @@ Supported hosts: Claude Code, Codex, Gemini CLI, Grok, GitHub Copilot, OpenCode,
 | Guide | Where |
 | --- | --- |
 | Get started | [Docs home](docs/README.md) |
+| Golden path | [First run](INSTALL.md#golden-path-first-run) |
 | Settings reference | [Settings](docs/reference/settings.md) |
 | Keywords glossary | [Keywords](docs/reference/keywords.md) |
 | For AI agents | [AGENTS.md](AGENTS.md), [llms.txt](llms.txt), [agent reference](docs/agents/reference.md) |

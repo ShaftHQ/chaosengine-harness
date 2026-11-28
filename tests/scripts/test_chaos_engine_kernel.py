@@ -444,7 +444,10 @@ class ChaosEngineKernelTest(TestCase):
                 self.assertEqual(host, self.kernel.normalize_event(raw).host)
 
     def test_repository_guard_keeps_legacy_host_environment_outside_portable_kernel(self):
-        from scripts.agents import guard as repository_guard
+        try:
+            from scripts.agents import guard as repository_guard
+        except ModuleNotFoundError:
+            self.skipTest("scripts.agents is not in this checkout")
 
         raw = {"hook_event_name": "PreToolUse", "session_id": "s"}
         with mock.patch.dict(

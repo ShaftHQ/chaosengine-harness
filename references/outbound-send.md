@@ -32,3 +32,7 @@ Follow in order. These are pointers, not copied procedures.
 9. Named-exception writes stay ask-first unless the permission named them.
 
 No personal data, permission transcript, or applicant fact belongs in this file.
+
+## Plan mirror
+
+`plan.sticky_comment` in the project install config (`.chaos-engine.toml`) is an externally visible opt-in. The default is false. The owner sets `plan.sticky_comment = true` with `schema = 1` to allow one GitHub comment per plan. `tool.py plan step` and `tool.py plan edit` edit that comment in place through `gh api`. They do not post a second comment. Several step changes inside 60 seconds edit the comment at most once. The body is `plan show --format md`, one Mermaid fence, and `<!-- ce-plan:TASK -->`. Secrets, configured client names, and prices are removed before the call. If `gh` is missing or unauthenticated, the command prints one warning and the plan file is unchanged. This key is the standing permission for that GitHub comment only. It is not permission to send mail or submit a form.
