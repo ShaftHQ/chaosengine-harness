@@ -112,14 +112,7 @@ jobs:
         run: python3 scripts/ci/docs_drift.py --mermaid
 
       - name: Harness eval suite
-        run: |
-          set +e
-          python3 scripts/ci/chaos_engine_harness_eval_suite.py --json
-          status=$?
-          set -e
-          if [ "$status" -gt 1 ]; then
-            exit "$status"
-          fi
+        run: python3 scripts/ci/chaos_engine_harness_eval_suite.py --json
 
       - name: In-tree unit tests
         run: |

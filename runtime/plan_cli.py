@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""tool.py plan: local plan commands. No network and no model calls."""
+"""tool.py plan: local plan commands. No model calls.
+
+The sticky GitHub mirror is the only network path. It stays off unless
+``plan.sticky_comment`` is true in the project install config.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ if _DIR not in sys.path:
 import plan_gate  # noqa: E402
 import plan_model  # noqa: E402
 import plan_render  # noqa: E402
+import plan_sticky  # noqa: E402
 
 USAGE = """\
 usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT] [--triage TEXT]
@@ -168,6 +173,7 @@ def _cmd_step(ns: argparse.Namespace) -> int:
         root=Path.cwd(),
     )
     plan_model.save(plan)
+    plan_sticky.after_change(plan, root=Path.cwd())
     return 0
 
 
@@ -194,6 +200,7 @@ def _cmd_edit(ns: argparse.Namespace) -> int:
             return 2
         plan_model.retitle_step(plan, ns.retitle[0], " ".join(ns.retitle[1:]))
     plan_model.save(plan)
+    plan_sticky.after_change(plan, root=Path.cwd())
     return 0
 
 

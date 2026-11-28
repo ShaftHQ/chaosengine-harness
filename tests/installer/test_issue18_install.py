@@ -43,6 +43,64 @@ def test_ui_header_with_a_trailing_comment_is_a_header():
     assert data["ui"]["show_thinking_blocks"] is True
 
 
+def test_applied_lean_skills_are_healthy_without_the_env_flag(tmp_path, monkeypatch):
+    glc = _load("ce_glc_lean_tip", ROOT / "runtime" / "grok_lean_config.py")
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    home = tmp_path / "home"
+    grok_dir = home / ".grok"
+    grok_dir.mkdir(parents=True)
+    (grok_dir / "config.toml").write_text(
+        glc.merge_lean_skills('[skills]\ndisabled = []\n'),
+        encoding="utf-8",
+    )
+    project = tmp_path / "proj"
+    project.mkdir()
+    tip = glc.doctor_lean_skills_tip(
+        project,
+        home=home,
+        which=lambda _name: "/usr/bin/grok",
+        env={},
+    )
+    assert tip["status"] == "healthy"
+    assert tip["detail"] == "lean-skills-ok"
+
+
+def test_multiline_skills_array_stays_toml():
+    glc = _load("ce_glc_skills_multiline", ROOT / "runtime" / "grok_lean_config.py")
+    original = '[skills]\ndisabled = [\n    "resume-claude",\n    "game-assets",\n]\n'
+    merged = glc.merge_lean_skills(original)
+    data = tomllib.loads(merged)
+    disabled = data["skills"]["disabled"]
+    assert "resume-claude" in disabled
+    assert "game-assets" in disabled
+    assert "imagine" in disabled
+    assert glc.lean_skills_applied(merged)
+
+
+def test_grok_pointer_plus_plugin_is_expected():
+    glc = _load("ce_glc_skill_dedupe", ROOT / "runtime" / "grok_lean_config.py")
+    payload = {
+        "skills": [
+            {
+                "name": "chaos-engine",
+                "source": {"path": "/repo/.grok/skills/chaos-engine/SKILL.md"},
+            },
+            {
+                "name": "chaos-engine",
+                "source": {"path": "/repo/plugins/chaos-engine/skills/chaos-engine/SKILL.md"},
+            },
+            {
+                "name": "icm-architect",
+                "source": {
+                    "path": "/home/.claude/plugins/cache/chaos-engine-abc/icm-architect/SKILL.md"
+                },
+            },
+        ]
+    }
+    paths = glc.duplicate_chaos_engine_skills_from_inspect(payload)
+    assert glc.expected_chaos_engine_pointer_pair(paths)
+
+
 def test_existing_skills_table_is_merged_once():
     glc = _load("ce_glc_skills", ROOT / "runtime" / "grok_lean_config.py")
     original = '[skills]\ndisabled = ["other"]\n'
