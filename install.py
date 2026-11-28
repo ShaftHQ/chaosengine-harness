@@ -1127,6 +1127,7 @@ _ORIGIN_ONLY_DETAIL_DIRS = frozenset({
     "token-opt-retro-2026-11-06",
 })
 _ORIGIN_ONLY_DETAIL_FILES = frozenset({
+    "references/details/automation-on-demand.md",
     "references/details/likeness_record_train.py",
     "references/details/showcase-film-slate.md",
 })
@@ -8109,6 +8110,7 @@ def status_json(project: Path, *, active_probes: bool = False) -> dict[str, obje
                 pass
         apply_static_overlay_doctor(state, project.resolve())
     apply_git_husk_doctor(state, Path(project).resolve())
+    apply_agent_summary_doctor(state, Path(project).resolve())
     payload = {
         "schemaVersion": DIAGNOSTIC_SCHEMA_VERSION,
         "identity": CANONICAL_IDENTITY,
@@ -10580,6 +10582,54 @@ def _agent_summary_parts(document: dict[str, object]) -> tuple[str, str, str]:
     return name, status, drift
 
 
+def agent_summary_hard_rows(project: Path | None) -> list[tuple[str, str]]:
+    """Rows that force `doctor: fail` in --agent-summary (#336).
+
+    One source of truth for the printed verdict and the JSON doctor document.
+    Advisory rows (backup-remote / backups-watch) are deliberately absent.
+    """
+    rows: list[tuple[str, str]] = []
+    delete = delete_guard_status()
+    if delete and delete[0] != "pass":
+        rows.append(("delete-guard", " ".join(delete)))
+    secret = _format_secret_guard_line(project)
+    if secret.startswith("secret-guard: fail") or secret.startswith("secret-guard: not live"):
+        rows.append(("secret-guard", secret.removeprefix("secret-guard: ")))
+    if _harness_porcelain_dirty(project):
+        rows.append(("harness-porcelain", "untracked .grok/rules file"))
+    remote = " ".join(remote_credential_status(project))
+    if remote.startswith("fail"):
+        rows.append(("remote-credential", remote))
+    husk = " ".join(git_husk_status(project))
+    if husk.startswith("fail"):
+        rows.append(("git-husk", husk))
+    return rows
+
+
+def apply_agent_summary_doctor(result: dict[str, object], project: Path) -> None:
+    """Mirror --agent-summary's hard rows into doctor components (#336).
+
+    Fail-closed rows are escalated by ``reconcile_doctor_overall_status``, so
+    --json and both exit codes agree with the summary. Healthy rows add nothing.
+    """
+    components = result.get("components")
+    if not isinstance(components, dict):
+        components = {}
+        result["components"] = components
+    for name, detail in agent_summary_hard_rows(project):
+        existing = components.get(name)
+        if isinstance(existing, dict) and str(existing.get("status")) in {
+            "degraded", "recovery-required", "failed",
+        }:
+            continue
+        components[name] = {
+            "status": "recovery-required",
+            "taskImpact": "required",
+            "detail": detail,
+        }
+    reconcile_doctor_overall_status(result)
+
+
 def format_agent_summary(document: dict[str, object]) -> str:
     """Bounded agent-facing doctor summary. `--json` stays the full document."""
     name, status, drift = _agent_summary_parts(document)
@@ -10624,13 +10674,7 @@ def format_agent_summary(document: dict[str, object]) -> str:
         ]
     )
     lines.extend(_eol_doctor_lines(project))
-    if (
-        delete_guard_status()[0] != "pass"
-        or any(line.startswith("secret-guard: fail") or line.startswith("secret-guard: not live") for line in lines)
-        or _harness_porcelain_dirty(project)
-        or any(line.startswith("remote-credential: fail") for line in lines)
-        or any(line.startswith("git-husk: fail") for line in lines)
-    ):
+    if agent_summary_hard_rows(project):
         lines[0] = "doctor: fail"
     kept = kept_addons_line(installed_project())
     if kept:
@@ -10838,7 +10882,7 @@ def agent_summary_exit_code(document: dict[str, object]) -> int:
         return 1
     if parts[1] in {"degraded", "recovery-required", "failed"}:
         return 1
-    if delete_guard_status()[0] != "pass":
+    if agent_summary_hard_rows(installed_project()):
         return 1
     if str(document.get("status") or "") != "healthy":
         return 1

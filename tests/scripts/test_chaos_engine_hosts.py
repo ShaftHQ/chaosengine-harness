@@ -2095,7 +2095,12 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ["unrelated", "chaos-engine", "caveman", "ponytail", "icm-architect"],
                 [item["name"] for item in merged["plugins"]],
             )
-            self.assertEqual("./plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            self.assertEqual("plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            for item in merged["plugins"]:
+                if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
+                    path = item["source"]["path"]
+                    self.assertEqual(f"plugins/{item['name']}", path)
+                    self.assertNotIn(".", path.split("/"))
             module.uninstall(project)
             self.assertEqual(original, json.loads(marketplace_path.read_text()))
 
@@ -2417,6 +2422,37 @@ class ChaosEngineHostsTest(unittest.TestCase):
 
         self.assertEqual({"name": "user-plugin", "source": "./user", "permissions": ["keep"]}, rendered["plugins"][0])
         self.assertEqual("2.0.0", rendered["plugins"][1]["version"])
+        self.assertEqual("plugins/chaos-engine", rendered["plugins"][1]["source"])
+
+    def test_dotted_plugin_source_is_adopted_on_upgrade(self):
+        module = load(HOSTS, "chaos_engine_plugin_source_adopt")
+        before = {relative: None for relative in module.managed_paths()}
+        before[".agents/plugins/marketplace.json"] = json.dumps(
+            {
+                "name": "project",
+                "plugins": [
+                    {
+                        "name": "unrelated",
+                        "source": {"source": "local", "path": "vendor/unrelated"},
+                    },
+                    {
+                        "name": "chaos-engine",
+                        "source": {"source": "local", "path": "./plugins/chaos-engine"},
+                        "policy": {
+                            "installation": "INSTALLED_BY_DEFAULT",
+                            "authentication": "ON_INSTALL",
+                        },
+                        "category": "Developer Tools",
+                    },
+                ],
+            }
+        ).encode()
+        rendered = json.loads(
+            module.desired_content(before)[".agents/plugins/marketplace.json"]
+        )
+        rows = {item["name"]: item for item in rendered["plugins"]}
+        self.assertEqual("vendor/unrelated", rows["unrelated"]["source"]["path"])
+        self.assertEqual("plugins/chaos-engine", rows["chaos-engine"]["source"]["path"])
 
     def test_source_checkout_keeps_tracked_marketplace_and_omits_maven(self):
         module = load(HOSTS, "chaos_engine_source_checkout_marketplace")

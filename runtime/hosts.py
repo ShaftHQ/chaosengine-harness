@@ -2146,6 +2146,43 @@ def codex_plugin_installation(name: str) -> str:
     return _index_codex_defaults().get(name, "INSTALLED_BY_DEFAULT")
 
 
+def _canonical_plugin_source(value: object) -> object:
+    """Plugin source with a collapsed ``.`` segment, for ownership compares."""
+    if isinstance(value, str):
+        return PurePosixPath(value).as_posix()
+    if isinstance(value, dict):
+        copied = dict(value)
+        path = copied.get("path")
+        if isinstance(path, str):
+            copied["path"] = PurePosixPath(path).as_posix()
+        return copied
+    return value
+
+
+def _owned_plugin_row(existing: dict, entry: dict) -> bool:
+    """True when the catalog row is ours aside from a ``./`` source prefix."""
+    left = dict(existing)
+    right = dict(entry)
+    if _canonical_plugin_source(left.get("source")) == _canonical_plugin_source(right.get("source")):
+        left["source"] = right.get("source")
+    return left == right
+
+
+def _adopt_plugin_source(existing: dict | None, entry: dict) -> None:
+    if isinstance(existing, dict) and _owned_plugin_row(existing, entry):
+        existing["source"] = entry.get("source", existing.get("source"))
+
+
+def local_plugin_path(name: str) -> str:
+    """Relative plugin source with no ``.`` path segment.
+
+    ``./plugins/<name>`` is the same directory. Grok joins that prefix onto
+    the workspace and then cannot open the skill: the registered path still
+    contains ``./`` (``<repo>/./plugins/<name>/...``).
+    """
+    return PurePosixPath("./plugins", name).as_posix()
+
+
 def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict]:
     """Codex and Claude marketplace manifests generated from one plugin table."""
     table = (
@@ -2161,7 +2198,7 @@ def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict
         "plugins": [
             {
                 "name": name,
-                "source": {"source": "local", "path": f"./plugins/{name}"},
+                "source": {"source": "local", "path": local_plugin_path(name)},
                 "policy": {"installation": codex_plugin_installation(name), "authentication": "ON_INSTALL"},
                 "category": category,
             }
@@ -2173,7 +2210,7 @@ def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict
         "owner": {"name": "ChaosEngine contributors"},
         "description": "Neutral project-local agent harness.",
         "plugins": [
-            {"name": name, "source": f"./plugins/{name}", "description": description, "version": plugin_version}
+            {"name": name, "source": local_plugin_path(name), "description": description, "version": plugin_version}
             for name, _category, description, plugin_version in table
         ],
     }
@@ -6773,6 +6810,8 @@ def _owned_claude_version_record(existing: dict, entry: dict) -> bool:
     versionless.pop("version", None)
     expected = dict(entry)
     expected.pop("version")
+    if _canonical_plugin_source(versionless.get("source")) == _canonical_plugin_source(expected.get("source")):
+        versionless["source"] = expected.get("source")
     return versionless == expected and isinstance(existing.get("version"), str)
 
 
@@ -6805,6 +6844,7 @@ def owned_claude_plugin_version_bytes(
         existing["skills"] = entry["skills"]
     if _owned_claude_version_record(existing, entry):
         existing["version"] = plugin_version
+        existing["source"] = entry.get("source", existing.get("source"))
     else:
         _note_merge_handoff(
             ".claude-plugin/marketplace.json",
@@ -6870,7 +6910,7 @@ def desired_content(
     )
     plugin_entry = {
         "name": "chaos-engine",
-        "source": {"source": "local", "path": "./plugins/chaos-engine"},
+        "source": {"source": "local", "path": local_plugin_path("chaos-engine")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6893,7 +6933,7 @@ def desired_content(
             raise ValueError("invalid plugin marketplace configuration")
     caveman_entry = {
         "name": CAVEMAN_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/caveman"},
+        "source": {"source": "local", "path": local_plugin_path("caveman")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6902,7 +6942,7 @@ def desired_content(
     }
     ponytail_entry = {
         "name": PONYTAIL_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/ponytail"},
+        "source": {"source": "local", "path": local_plugin_path("ponytail")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6911,7 +6951,7 @@ def desired_content(
     }
     icm_entry = {
         "name": ICM_ARCHITECT_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/icm-architect"},
+        "source": {"source": "local", "path": local_plugin_path("icm-architect")},
         "policy": {
             "installation": codex_plugin_installation(ICM_ARCHITECT_PLUGIN_NAME),
             "authentication": "ON_INSTALL",
@@ -6947,10 +6987,10 @@ def desired_content(
         None,
     )
     agents_collision = (
-        (existing_plugin is not None and existing_plugin != plugin_entry)
-        or (existing_caveman is not None and existing_caveman != caveman_entry)
-        or (existing_ponytail is not None and existing_ponytail != ponytail_entry)
-        or (existing_icm is not None and existing_icm != icm_entry)
+        (existing_plugin is not None and not _owned_plugin_row(existing_plugin, plugin_entry))
+        or (existing_caveman is not None and not _owned_plugin_row(existing_caveman, caveman_entry))
+        or (existing_ponytail is not None and not _owned_plugin_row(existing_ponytail, ponytail_entry))
+        or (existing_icm is not None and not _owned_plugin_row(existing_icm, icm_entry))
     )
     desired_agents_marketplace = {
         "name": marketplace.get("name", "chaos-engine-project"),
@@ -6976,12 +7016,16 @@ def desired_content(
             marketplace["plugins"].append(ponytail_entry)
         if existing_icm is None:
             marketplace["plugins"].append(icm_entry)
+        _adopt_plugin_source(existing_plugin, plugin_entry)
+        _adopt_plugin_source(existing_caveman, caveman_entry)
+        _adopt_plugin_source(existing_ponytail, ponytail_entry)
+        _adopt_plugin_source(existing_icm, icm_entry)
         after[".agents/plugins/marketplace.json"] = (
             json.dumps(marketplace, indent=2, sort_keys=True) + "\n"
         ).encode()
     claude_plugin_entry = {
         "name": "chaos-engine",
-        "source": "./plugins/chaos-engine",
+        "source": local_plugin_path("chaos-engine"),
         "description": "Neutral project-local agent harness.",
         "version": plugin_version,
         "skills": ["./chaos-engine"],
@@ -7034,7 +7078,7 @@ def desired_content(
     if claude_marketplace is not None:
         caveman_claude_entry = {
             "name": CAVEMAN_PLUGIN_NAME,
-            "source": "./plugins/caveman",
+            "source": local_plugin_path("caveman"),
             "description": "Ultra-compressed communication mode.",
             "version": CAVEMAN_PLUGIN_VERSION,
             "skills": ["./caveman"],
@@ -7050,9 +7094,10 @@ def desired_content(
         if existing_caveman is not None and existing_caveman != caveman_claude_entry:
             if existing_caveman.get("skills") in (None, []):
                 existing_caveman["skills"] = caveman_claude_entry["skills"]
+            _adopt_plugin_source(existing_caveman, caveman_claude_entry)
         ponytail_claude_entry = {
             "name": PONYTAIL_PLUGIN_NAME,
-            "source": "./plugins/ponytail",
+            "source": local_plugin_path("ponytail"),
             "description": "Laziest solution that actually works.",
             "version": PONYTAIL_PLUGIN_VERSION,
             "skills": ["./ponytail"],
@@ -7068,9 +7113,10 @@ def desired_content(
         if existing_ponytail is not None and existing_ponytail != ponytail_claude_entry:
             if existing_ponytail.get("skills") in (None, []):
                 existing_ponytail["skills"] = ponytail_claude_entry["skills"]
+            _adopt_plugin_source(existing_ponytail, ponytail_claude_entry)
         icm_claude_entry = {
             "name": ICM_ARCHITECT_PLUGIN_NAME,
-            "source": "./plugins/icm-architect",
+            "source": local_plugin_path("icm-architect"),
             "description": "ICM workspaces: folder structure as agent architecture.",
             "version": ICM_ARCHITECT_PLUGIN_VERSION,
             "skills": ["./icm-architect"],
@@ -7086,6 +7132,7 @@ def desired_content(
         if existing_icm is not None and existing_icm != icm_claude_entry:
             if existing_icm.get("skills") in (None, []):
                 existing_icm["skills"] = icm_claude_entry["skills"]
+            _adopt_plugin_source(existing_icm, icm_claude_entry)
         companion_collision = (
             (existing_caveman is not None and existing_caveman != caveman_claude_entry)
             or (

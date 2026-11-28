@@ -15,7 +15,7 @@ import shlex
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
@@ -459,6 +459,76 @@ def _explicit_cwd(tool_input: object) -> Path | None:
     return None
 
 
+_EDIT_PATH_KEYS = (
+    "file_path",
+    "filePath",
+    "path",
+    "Path",
+    "AbsolutePath",
+    "target_file",
+    "targetFile",
+    "TargetFile",
+    "notebook_path",
+    "notebookPath",
+)
+
+
+def _edit_targets(tool_input: object) -> list[str]:
+    """Paths a direct-edit tool names. Unknown shapes fail closed."""
+    found: list[str] = []
+    if not isinstance(tool_input, dict):
+        return found
+    for key in _EDIT_PATH_KEYS:
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            found.append(value.strip())
+    for key in ("edits", "changes", "files"):
+        items = tool_input.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            found.extend(_edit_targets(item))
+    return found
+
+
+def _same_path(left: str, right: str) -> bool:
+    if left.replace("\\", "/") == right.replace("\\", "/"):
+        return True
+    try:
+        return Path(left).expanduser().resolve() == Path(right).expanduser().resolve()
+    except OSError:
+        return False
+
+
+def _brief_path(raw: str, receipt: dict | None) -> bool:
+    """True for an orchestrator brief, not for a product file that mentions one.
+
+    The path is normalized first. ``.chaos-engine-state/../docs/api-brief.md``
+    is ``docs/api-brief.md`` and stays a product edit.
+    """
+    text = raw.strip().replace("\\", "/")
+    if not text or text.endswith("/"):
+        return False
+    text = PurePosixPath(text).as_posix()
+    if text in {".", ""}:
+        return False
+    name = text.rsplit("/", 1)[-1]
+    if name == ".ce-brief.md":
+        return True
+    parts = text.split("/")
+    in_state = ".chaos-engine-state" in parts[:-1]
+    if in_state and ".." not in parts and name.endswith(".md") and "brief" in name.casefold():
+        return True
+    brief = str((receipt or {}).get("brief") or "")
+    return bool(brief) and _same_path(text, brief)
+
+
+def _brief_only_edit(tool_input: object, receipt: dict | None) -> bool:
+    """An edit whose every target is a brief. A missing path is not a brief."""
+    targets = _edit_targets(tool_input)
+    return bool(targets) and all(_brief_path(item, receipt) for item in targets)
+
+
 def review_subject(tool_input: object, cwd: Path) -> str:
     """Branch key for one review chain. The session checkout is not a subject."""
     blob = _blob(tool_input)
@@ -584,6 +654,10 @@ def writer_block(
         return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
     root = project_root(cwd)
     receipt = load_receipt(root, now)
+    # Briefs are written before a free receipt exists, and again while it is active.
+    # A product path in the same call still needs rung=direct.
+    if kind == "direct-edit" and _brief_only_edit(tool_input, receipt):
+        return None
     if receipt is None:
         if kind == "direct-edit":
             return "delegation ladder: a direct host edit needs rung=direct."
