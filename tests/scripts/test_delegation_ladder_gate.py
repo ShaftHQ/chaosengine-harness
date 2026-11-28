@@ -439,6 +439,14 @@ class DelegationReceiptTest(unittest.TestCase):
             self.assertIn("rung=direct", mixed or "")
             unnamed = GATE.writer_block("search_replace", {}, (), root, now=1_000.0)
             self.assertIn("rung=direct", unnamed or "")
+            escaped = GATE.writer_block(
+                "search_replace",
+                {"file_path": ".chaos-engine-state/../docs/api-brief.md"},
+                (),
+                root,
+                now=1_000.0,
+            )
+            self.assertIn("rung=direct", escaped or "")
 
     def test_free_receipt_is_bound_to_its_brief_and_variant(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

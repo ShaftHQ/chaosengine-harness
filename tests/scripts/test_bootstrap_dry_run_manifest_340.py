@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -140,6 +141,33 @@ class BootstrapDryRunManifestTests(unittest.TestCase):
             self.assertEqual("remove", str(retired[0]["action"]))
             self.assertIn(RETIRED, result["summary"])
             self.assertEqual(RETIRED_BYTES, (project / RETIRED).read_bytes())
+
+    def test_base64_receipt_is_decoded_before_retired_paths(self):
+        module = bootstrap_tests.load()
+        encoded = base64.b64encode(RETIRED_BYTES).decode("ascii")
+        seen: list[object] = []
+
+        def retired_receipt_paths(previous_after):
+            seen.append(previous_after.get(RETIRED))
+            if isinstance(previous_after.get(RETIRED), bytes):
+                return (RETIRED,)
+            return ()
+
+        hosts = SimpleNamespace(
+            read_receipt=lambda project: ({"after": {RETIRED: encoded}}, b""),
+            decode_images=lambda value, nullable=True: {
+                key: base64.b64decode(content) for key, content in value.items()
+            },
+            retired_receipt_paths=retired_receipt_paths,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            _installed_project(project)
+            result = self._run(module, project, hosts_module=hosts)
+        self.assertEqual([RETIRED_BYTES], seen)
+        retired = [row for row in result["plan"] if row.get("retired")]
+        self.assertEqual([RETIRED], [str(row["path"]) for row in retired])
 
     def test_uncomparable_download_returns_manifest_missing(self):
         module = bootstrap_tests.load()

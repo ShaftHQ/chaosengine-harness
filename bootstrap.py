@@ -4955,6 +4955,11 @@ def _retired_receipt_removals(project: Path, hosts) -> list[str]:
         return []
     if not isinstance(previous_after, dict):
         return []
+    if previous_after and any(isinstance(item, str) for item in previous_after.values()):
+        try:
+            previous_after = hosts.decode_images(previous_after, nullable=True)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return []
     try:
         retired = hosts.retired_receipt_paths(previous_after)
     except (OSError, ValueError, TypeError, AttributeError):
