@@ -15,7 +15,7 @@ import shlex
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
@@ -501,16 +501,23 @@ def _same_path(left: str, right: str) -> bool:
 
 
 def _brief_path(raw: str, receipt: dict | None) -> bool:
-    """True for an orchestrator brief, not for a product file that mentions one."""
+    """True for an orchestrator brief, not for a product file that mentions one.
+
+    The path is normalized first. ``.chaos-engine-state/../docs/api-brief.md``
+    is ``docs/api-brief.md`` and stays a product edit.
+    """
     text = raw.strip().replace("\\", "/")
     if not text or text.endswith("/"):
+        return False
+    text = PurePosixPath(text).as_posix()
+    if text in {".", ""}:
         return False
     name = text.rsplit("/", 1)[-1]
     if name == ".ce-brief.md":
         return True
-    state = ".chaos-engine-state/"
-    in_state = text.startswith(state) or f"/{state}" in f"/{text}"
-    if in_state and name.endswith(".md") and "brief" in name.casefold():
+    parts = text.split("/")
+    in_state = ".chaos-engine-state" in parts[:-1]
+    if in_state and ".." not in parts and name.endswith(".md") and "brief" in name.casefold():
         return True
     brief = str((receipt or {}).get("brief") or "")
     return bool(brief) and _same_path(text, brief)
