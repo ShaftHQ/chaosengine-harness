@@ -4913,6 +4913,93 @@ def read_installed_file_index(project: Path) -> tuple[dict[str, str], dict[str, 
     return base, local
 
 
+def _downloaded_tree_index(source: Path) -> dict[str, str]:
+    if not source.is_dir():
+        return {}
+    index: dict[str, str] = {}
+    for path in sorted(source.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        relative = path.relative_to(source).as_posix()
+        parts = PurePosixPath(relative).parts
+        if "__pycache__" in parts or relative.endswith(".pyc") or relative == "manifest.json":
+            continue
+        assert_safe_sync_path(relative)
+        index[relative] = payload_sha256(path.read_bytes())
+    return index
+
+
+def _dry_run_hosts_module(project: Path, source: Path):
+    """Load hosts.py by path; curl|bash must not import the runtime package."""
+    for root in (source, project / ".chaos-engine", Path(__file__).resolve().parent):
+        path = runtime_module(root, "hosts.py")
+        if not path.is_file() or path.is_symlink():
+            continue
+        spec = importlib.util.spec_from_file_location("ce_dry_run_receipts", path)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (OSError, SyntaxError, ImportError, ValueError):
+            continue
+        return module
+    return None
+
+
+def _retired_receipt_removals(project: Path, hosts) -> list[str]:
+    try:
+        receipt, _raw = hosts.read_receipt(project)
+        previous_after = receipt.get("after")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+    if not isinstance(previous_after, dict):
+        return []
+    try:
+        retired = hosts.retired_receipt_paths(previous_after)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    removals: list[str] = []
+    for relative in retired:
+        expected = previous_after.get(relative)
+        if not isinstance(relative, str) or not isinstance(expected, bytes):
+            continue
+        path = project / relative
+        try:
+            current = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        except OSError:
+            current = None
+        if current == expected:
+            removals.append(relative)
+    return removals
+
+
+def plan_dry_run_file_actions(
+    project: Path, source: Path
+) -> tuple[list[dict[str, object]], str | None]:
+    """Diff a downloaded tree against the installed overlay without writing anything."""
+    try:
+        remote = _downloaded_tree_index(source)
+    except (OSError, ValueError):
+        return [], "downloaded tree could not be compared"
+    if not remote:
+        return [], "downloaded tree could not be compared"
+    base, local = read_installed_file_index(project)
+    remote_files = {path: {"sha256": digest} for path, digest in remote.items()}
+    try:
+        actions = plan_file_actions(remote_files, base, local)
+    except (OSError, ValueError):
+        return [], "downloaded tree could not be compared"
+    hosts = _dry_run_hosts_module(project, source)
+    if hosts is not None:
+        planned = {str(row.get("path")) for row in actions}
+        for relative in _retired_receipt_removals(project, hosts):
+            if relative not in planned:
+                actions.append({"path": relative, "action": "remove", "retired": True})
+                planned.add(relative)
+    return actions, None
+
+
 def _is_addon_receipt_path(path: str) -> bool:
     parts = PurePosixPath(path).parts
     return len(parts) == 3 and parts[0] == "addons" and parts[2] == "receipt.json"
@@ -4951,10 +5038,17 @@ class SyncKeepEdits(SystemExit):
 class DryRunDone(Exception):
     """The plan was printed and nothing under the project was published."""
 
-    def __init__(self, actions: list[dict[str, object]], commit: str):
+    def __init__(
+        self,
+        actions: list[dict[str, object]],
+        commit: str,
+        *,
+        missing_reason: str | None = None,
+    ):
         super().__init__("dry-run")
         self.actions = actions
         self.commit = commit
+        self.missing_reason = missing_reason
 
 
 def omitted_source_relative(relative: PurePosixPath) -> bool:
@@ -5386,6 +5480,7 @@ def download_source(
     """Per-file download with SSL retries; fall back to a local clone on network failure."""
     download_source.last_root_layout = True  # type: ignore[attr-defined]
     download_source.last_actions = []  # type: ignore[attr-defined]
+    download_source.last_manifest_used = False  # type: ignore[attr-defined]
     if project is not None and (project / ".chaos-engine" / "manifest.json").is_file():
         try:
             manifest = fetch_remote_manifest(repository, commit, opener)
@@ -5406,6 +5501,7 @@ def download_source(
                 )
                 download_source.last_root_layout = manifest.get("rootLayout") is not False  # type: ignore[attr-defined]
                 download_source.last_actions = actions  # type: ignore[attr-defined]
+                download_source.last_manifest_used = True  # type: ignore[attr-defined]
                 download_source.last_downloads = int(getattr(materialize_manifest_sync, "downloads", 0))  # type: ignore[attr-defined]
                 if reporter is not None:
                     reporter.trace(format_sync_counts(actions))
@@ -6551,7 +6647,12 @@ def _run_core_install(
     source_url = source_tree_url(repository, commit, root_layout=root_layout)
     reporter.detail = source_url
     if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1":
-        raise DryRunDone(list(getattr(download_source, "last_actions", [])), commit)
+        if getattr(download_source, "last_manifest_used", False):
+            raise DryRunDone(list(getattr(download_source, "last_actions", []) or []), commit)
+        actions, reason = plan_dry_run_file_actions(project, source)
+        if reason is not None:
+            raise DryRunDone([], commit, missing_reason=reason)
+        raise DryRunDone(actions, commit)
     # Remote manifest sync already refuses before download. A local-clone
     # fallback never sees that manifest, so compare the installed tree here
     # and exit 3 before Install core replaces the edited files.
@@ -6997,7 +7098,21 @@ def install_latest(
         if terminal_context is not None:
             terminal_context.__exit__(None, None, None)
         reporter.close()
+        if done.missing_reason is not None:
+            summary = f"File plan was not produced: {done.missing_reason}"
+            if os.environ.get("CHAOS_ENGINE_QUIET") != "1":
+                print(summary, file=sys.stderr)
+            return {
+                "status": "manifest-missing",
+                "commit": done.commit,
+                "root": str(project / ".chaos-engine"),
+                "summary": summary,
+                "message": summary,
+            }
         summary = format_sync_counts(done.actions)
+        retired = [str(row["path"]) for row in done.actions if row.get("retired")]
+        if retired:
+            summary += "; retired receipts: " + ", ".join(retired)
         if os.environ.get("CHAOS_ENGINE_QUIET") != "1":
             print(summary, file=sys.stderr)
         return {
@@ -7006,6 +7121,7 @@ def install_latest(
             "root": str(project / ".chaos-engine"),
             "summary": summary,
             "sync": sync_counts(done.actions),
+            "plan": done.actions,
         }
     except BaseException as error:
         trace_upstream_failure(reporter, error)
@@ -8167,10 +8283,14 @@ def main() -> int:
             reporter.close()
             return 0
         # A dry-run prints the plan and leaves the project untouched.
-        if not (isinstance(result, dict) and result.get("status") == "dry-run"):
+        if not (isinstance(result, dict) and result.get("status") in {"dry-run", "manifest-missing"}):
             write_install_trace(Path(args.project).resolve(), result, reporter.traces)
             record_install_source(Path(args.project).resolve(), args.repository, args.branch)
-        if isinstance(result, dict) and result.get("status") not in {"upgrade-skipped", "dry-run"}:
+        if isinstance(result, dict) and result.get("status") not in {
+            "upgrade-skipped",
+            "dry-run",
+            "manifest-missing",
+        }:
             post_install_code = post_install_packs(args, result)
             _run_framework_offers(Path(args.project).resolve())
     except SyncKeepEdits as error:
