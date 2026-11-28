@@ -1837,6 +1837,17 @@ def denied_reflection_retry(command: str) -> bool:
     return invocation is not None and reflection_recovery(command) is None
 
 
+def reflection_only_commands(commands: tuple[str, ...]) -> bool:
+    """True when every inspected command is the installed reflection controller.
+
+    Proof text may name an HTTP route or a push. That text is not a second
+    command. A joined shell, or any hidden process, still fails closed.
+    """
+    if not commands or _UNINSPECTED_PROCESS in commands:
+        return False
+    return all(reflection_recovery(command) for command in commands)
+
+
 def tokens(command: str) -> list[str]:
     try:
         return shlex.split(command, posix=True)
@@ -3705,15 +3716,20 @@ def _command_guard_state(
             return receipt_command, mutation, post_block
     checkpoint = reflection.pending_checkpoint(session_id)
     unchanged_test = _unchanged_test_requested(event, commands, tool_name, session_id)
-    if _preventive_event(event_name):
+    reflection_only = reflection_only_commands(commands)
+    if _preventive_event(event_name) and not reflection_only:
         project = Path(str(event.get("cwd") or Path.cwd()))
         boundary_block = _operation_boundary_block(commands, project)
         if boundary_block:
             return receipt_command, mutation, boundary_block
-    push_block = (_overlay_push_block(commands) or _pr_body_block(commands)) if _preventive_event(event_name) else ""
+    push_block = (
+        (_overlay_push_block(commands) or _pr_body_block(commands))
+        if _preventive_event(event_name) and not reflection_only
+        else ""
+    )
     if push_block:
         return receipt_command, mutation, push_block
-    if _preventive_event(event_name):
+    if _preventive_event(event_name) and not reflection_only:
         permission_block = github_permission_denied_reason(session_id, commands)
         if permission_block:
             return receipt_command, mutation, permission_block
@@ -3734,7 +3750,7 @@ def _command_guard_state(
         tool_name, tool_input, functions_source, functions_direct, original
     )
     project = Path(str(event.get("cwd") or Path.cwd()))
-    reason = _destructive_scope_reason(commands, project, uninspectable)
+    reason = "" if reflection_only else _destructive_scope_reason(commands, project, uninspectable)
     if reason:
         return receipt_command, mutation, reason
     return receipt_command, mutation, ""

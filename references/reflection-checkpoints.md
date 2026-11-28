@@ -3,7 +3,11 @@
 Reflection is a task-scoped circuit breaker, not a diary. It extends the
 existing append-only session ledger with bounded structured outcomes and
 receipts. Never store prompts, transcripts, raw logs or errors, credentials,
-source excerpts, or user-specific absolute paths.
+source excerpts, or user-specific absolute paths. An HTTP route such as
+`POST /upload/policies` is not a filesystem path. A home directory, a
+Windows drive path, and a credential assignment still fail the receipt. A
+command that is only the installed reflection controller is not refused by
+the operation-boundary check for words inside that proof.
 
 ## Triggers and depth
 
