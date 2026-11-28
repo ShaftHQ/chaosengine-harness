@@ -2095,7 +2095,12 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ["unrelated", "chaos-engine", "caveman", "ponytail", "icm-architect"],
                 [item["name"] for item in merged["plugins"]],
             )
-            self.assertEqual("./plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            self.assertEqual("plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            for item in merged["plugins"]:
+                if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
+                    path = item["source"]["path"]
+                    self.assertEqual(f"plugins/{item['name']}", path)
+                    self.assertNotIn(".", path.split("/"))
             module.uninstall(project)
             self.assertEqual(original, json.loads(marketplace_path.read_text()))
 
