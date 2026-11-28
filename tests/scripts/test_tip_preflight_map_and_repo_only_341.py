@@ -1,266 +1,215 @@
-"""Test for tip_preflight map and repo-only checks (Issue 341)."""
+"""Tip preflight map drift and repo-only command checks (Issue 341)."""
 from __future__ import annotations
 
 import importlib.util
-import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 import pytest
 
+ROOT = Path(__file__).resolve().parents[2]
 
-def _load_tip_module():
-    """Load the tip_preflight module."""
-    ROOT = Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location(
-        "ce_tip_preflight", ROOT / "skills/local-agency/scripts/tip_preflight.py"
-    )
+
+def _load(path: Path, name: str):
+    """Load a sibling script by path, never by import from another stream."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None, path
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def _git_init() -> Path:
-    """Initialize a temp git repo and return its path."""
-    tmp = Path(tempfile.mkdtemp())
-    subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+TIP = _load(
+    ROOT / "skills/local-agency/scripts/tip_preflight.py",
+    "ce_tip_preflight_341",
+)
+
+
+def _git(root: Path, *args: str) -> None:
     subprocess.run(
-        ["git", "config", "user.name", "Test"], cwd=tmp, check=True, capture_output=True
+        ["git", *args], cwd=root, check=True, capture_output=True, text=True
     )
-    subprocess.run(
-        ["git", "config", "user.email", "test@test.com"], cwd=tmp, check=True, capture_output=True
+
+
+def _make_repo(tmp_path: Path) -> Path:
+    """Build a temp git checkout with an in-sync installed harness map."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+
+    overlay = root / ".chaos-engine"
+    (overlay / "runtime").mkdir(parents=True)
+    (overlay / "references").mkdir(parents=True)
+    script = overlay / "runtime/harness_map.py"
+    script.write_text((ROOT / "runtime/harness_map.py").read_text(encoding="utf-8"), encoding="utf-8")
+    harness_map = _load(script, "ce_test_harness_map_341")
+    map_file = overlay / "references/harness-map.md"
+    map_file.write_text(harness_map.render(overlay), encoding="utf-8")
+
+    (root / "README.md").write_text("# Test repo\n", encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "initial")
+    return root
+
+
+def _commit_note(root: Path, text: str) -> None:
+    (root / "notes.md").write_text(text, encoding="utf-8")
+    _git(root, "add", "notes.md")
+    _git(root, "commit", "-m", "notes baseline")
+
+
+def _stage_note(root: Path, text: str) -> None:
+    (root / "notes.md").write_text(text, encoding="utf-8")
+    _git(root, "add", "notes.md")
+
+
+def _is_map_failure(failure: str) -> bool:
+    return "harness-map.md is stale" in failure and "python3 chaos-engine/runtime/harness_map.py --write" in failure
+
+
+def _is_repo_only_failure(failure: str) -> bool:
+    return "repo-only" in failure
+
+
+class TestMapDrift:
+    def test_stale_harness_map_fails_before_push(self, tmp_path):
+        root = _make_repo(tmp_path)
+        map_file = root / ".chaos-engine/references/harness-map.md"
+        map_file.write_text(map_file.read_text(encoding="utf-8") + "\nunexpected line\n", encoding="utf-8")
+
+        failures = TIP.preflight_failures(root, [".chaos-engine/references/harness-map.md"])
+
+        assert any(_is_map_failure(f) for f in failures), failures
+
+    def test_runtime_python_touch_checks_the_map(self, tmp_path):
+        root = _make_repo(tmp_path)
+        map_file = root / ".chaos-engine/references/harness-map.md"
+        map_file.write_text(map_file.read_text(encoding="utf-8") + "\nunexpected line\n", encoding="utf-8")
+
+        failures = TIP.preflight_failures(root, [".chaos-engine/runtime/harness_map.py"])
+
+        assert any(_is_map_failure(f) for f in failures), failures
+
+    def test_in_sync_map_does_not_fail(self, tmp_path):
+        root = _make_repo(tmp_path)
+
+        failures = TIP.preflight_failures(root, [".chaos-engine/references/harness-map.md"])
+
+        assert not [f for f in failures if _is_map_failure(f)], failures
+
+    def test_map_check_does_not_write_the_map(self, tmp_path):
+        root = _make_repo(tmp_path)
+        map_file = root / ".chaos-engine/references/harness-map.md"
+        stale = map_file.read_text(encoding="utf-8") + "\nunexpected line\n"
+        map_file.write_text(stale, encoding="utf-8")
+
+        TIP.preflight_failures(root, [".chaos-engine/references/harness-map.md"])
+
+        assert map_file.read_text(encoding="utf-8") == stale
+
+    def test_unrelated_path_does_not_trigger_map_check(self, tmp_path):
+        root = _make_repo(tmp_path)
+        map_file = root / ".chaos-engine/references/harness-map.md"
+        map_file.write_text(map_file.read_text(encoding="utf-8") + "\nunexpected line\n", encoding="utf-8")
+
+        failures = TIP.preflight_failures(root, ["notes.txt"])
+
+        assert not [f for f in failures if _is_map_failure(f)], failures
+
+    @pytest.mark.parametrize(
+        "relative", ["runtime/harness_map.py", "references/harness-map.md"]
     )
-    return tmp
+    def test_bare_map_paths_trigger_check(self, tmp_path, relative):
+        root = _make_repo(tmp_path)
+        map_file = root / ".chaos-engine/references/harness-map.md"
+        map_file.write_text(map_file.read_text(encoding="utf-8") + "\nunexpected line\n", encoding="utf-8")
+
+        failures = TIP.preflight_failures(root, [relative])
+
+        assert any(_is_map_failure(f) for f in failures), failures
 
 
-def _git_commit(tmp: Path, message: str, files: dict[Path, str] | None = None) -> None:
-    """Write files and commit."""
-    if files:
-        for path, content in files.items():
-            path.write_text(content, encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", message], cwd=tmp, check=True, capture_output=True)
+class TestPreservedChecks:
+    def test_b607_still_reported(self, tmp_path):
+        root = _make_repo(tmp_path)
+        (root / "bare.py").write_text(
+            "import subprocess\nsubprocess.run(['echo', 'hello'])\n", encoding="utf-8"
+        )
+
+        failures = TIP.preflight_failures(root, ["bare.py"])
+
+        assert any("B607" in f for f in failures), failures
 
 
-def _make_repo(tmp: Path) -> dict:
-    """Build a minimal test repo."""
-    root = Path(tmp) / "repo"
-    root.mkdir(parents=True, exist_ok=True)
-    _git_commit(root, "initial", {root / "README.md": "# Test Repo\n"})
+class TestRepoOnlyCommands:
+    def test_added_uninstalled_command_fails(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _stage_note(root, "# Notes\npython3 tools/uncached.py\n")
 
-    chaos = root / ".chaos-engine"
-    chaos.mkdir(parents=True, exist_ok=True)
-    (chaos / "runtime").mkdir(parents=True, exist_ok=True)
-    (chaos / "references").mkdir(parents=True, exist_ok=True)
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
-    # Copy harness_map.py
-    src_map = Path("/media/mohab/Data/ce-wt-m1128-s3/runtime/harness_map.py")
-    dst_map = chaos / "runtime" / "harness_map.py"
-    dst_map.write_text(src_map.read_text(encoding="utf-8"), encoding="utf-8")
+        assert any(_is_repo_only_failure(f) and "tools/uncached.py" in f for f in failures), failures
 
-    # Copy harness-map.md
-    src_mm = Path("/media/mohab/Data/ce-wt-m1128-s3/references/harness-map.md")
-    dst_mm = chaos / "references" / "harness-map.md"
-    dst_mm.write_text(src_mm.read_text(encoding="utf-8"), encoding="utf-8")
+    def test_added_installed_command_passes(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _stage_note(root, "# Notes\npython3 .chaos-engine/runtime/harness_map.py --check\n")
 
-    tip = _load_tip_module()
-    return {"root": root, "tip": tip}
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
+        assert not [f for f in failures if _is_repo_only_failure(f)], failures
 
-def _add_md_command(root: Path, name: str, cmd_line: str, *, repo_only: bool = False) -> Path:
-    """Add a markdown file with a Python command line."""
-    md_path = root / ".chaos-engine" / "references" / f"{name}.md"
-    md_path.parent.mkdir(parents=True, exist_ok=True)
-    marker = " # repo-only" if repo_only else ""
-    md_path.write_text(f"{cmd_line}{marker}\n", encoding="utf-8")
-    return md_path
+    def test_repo_only_marker_passes(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _stage_note(root, "# Notes\npython3 tools/uncached.py  # repo-only\n")
 
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
-class TestPreflightFailures:
-    """Test preflight_failures produces expected checks."""
+        assert not [f for f in failures if _is_repo_only_failure(f)], failures
 
-    def test_b607_on_python_file(self):
-        """B607 failures detected on changed Python files."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
+    def test_existing_unmarked_command_does_not_fail(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\npython3 tools/legacy.py\n")
+        _stage_note(root, "# Notes\npython3 tools/legacy.py\nA new sentence.\n")
 
-            py_path = root / "test_module.py"
-            py_path.write_text(
-                "import subprocess\n"
-                "subprocess.run(['echo', 'hello'])\n",
-                encoding="utf-8",
-            )
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
-            changed = repo["tip"].preflight_failures(root, ["test_module.py"])
-            b607 = [f for f in changed if "B607" in f]
-            assert len(b607) > 0, f"Expected B607, got {changed}"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
+        assert not [f for f in failures if _is_repo_only_failure(f)], failures
 
-    def test_inventory_drift_with_validator(self):
-        """Inventory drift triggered with a validator for chaos-engine Python paths."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
+    def test_python_variants_are_checked(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _stage_note(root, "# Notes\npy -3 tools/one.py\npython tools/two.py\n")
 
-            py_path = root / "chaos-engine" / "new_module.py"
-            py_path.parent.mkdir(parents=True, exist_ok=True)
-            py_path.write_text("# new module\n", encoding="utf-8")
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
-            changed = repo["tip"].preflight_failures(
-                root,
-                ["chaos-engine/new_module.py"],
-                inventory_validator=lambda r: ["source-derived inventory drift: python-libraries"],
-            )
-            inv = [f for f in changed if "inventory drift" in f.lower()]
-            assert len(inv) > 0, f"Expected inventory drift, got {changed}"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
+        assert any(_is_repo_only_failure(f) and "tools/one.py" in f for f in failures), failures
+        assert any(_is_repo_only_failure(f) and "tools/two.py" in f for f in failures), failures
+
+    def test_unlisted_overlay_path_is_not_installed(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _stage_note(root, "# Notes\npython3 .chaos-engine/tools/missing.py\n")
+
+        failures = TIP.preflight_failures(root, ["notes.md"])
+
+        assert any(_is_repo_only_failure(f) and "tools/missing.py" in f for f in failures), failures
 
 
-class TestStaleMap:
-    """When path list touches runtime/*.py or references/harness-map.md."""
+class TestGitDiffUnavailable:
+    def test_missing_git_diff_fails_closed(self, tmp_path):
+        root = tmp_path / "plain"
+        root.mkdir()
+        (root / "notes.md").write_text("python3 tools/uncached.py\n", encoding="utf-8")
 
-    def test_harness_map_py_exists(self):
-        """harness_map.py exists in the repo."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
+        failures = TIP.preflight_failures(root, ["notes.md"])
 
-            map_path = root / ".chaos-engine" / "runtime" / "harness_map.py"
-            assert map_path.is_file(), "Expected harness_map.py to exist"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
+        assert any("git diff unavailable" in f for f in failures), failures
 
 
-class TestRepoOnly:
-    """When path list touches a *.md file, check for python3/py -3 commands."""
-
-    def test_unmarked_cmd_has_python3_pattern(self):
-        """Unmarked python3 + .py command in markdown."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
-
-            _add_md_command(root, "test", "python3 some/path.py")
-
-            py_path = root / "some_path.py"
-            py_path.write_text("# dummy\n", encoding="utf-8")
-
-            md_content = (root / ".chaos-engine" / "references" / "test.md").read_text(
-                encoding="utf-8"
-            )
-
-            has_unmarked = bool(
-                re.search(r"python3\s+\S+\.py(?!\s+#.*repo-only)", md_content)
-            )
-            assert has_unmarked, "Expected unmarked python3 command"
-
-            # Also verify repo-only is NOT present
-            has_repo = bool(re.search(r"repo-only", md_content, re.IGNORECASE))
-            assert not has_repo, "Expected no repo-only on this line"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
-
-    def test_marked_cmd_has_repo_only(self):
-        """Command with repo-only marker passes the check."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
-
-            _add_md_command(root, "test", "python3 some/path.py", repo_only=True)
-
-            md_content = (root / ".chaos-engine" / "references" / "test.md").read_text(
-                encoding="utf-8"
-            )
-
-            has_repo = bool(re.search(r"repo-only", md_content, re.IGNORECASE))
-            assert has_repo, "Expected repo-only marker on the line"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
-
-    def test_old_unmarked_line_preserved(self):
-        """Old unmarked line in a file should not cause new failures."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
-
-            _add_md_command(root, "test", "python3 some/old_path.py")
-
-            md_content = (root / ".chaos-engine" / "references" / "test.md").read_text(
-                encoding="utf-8"
-            )
-
-            assert "python3" in md_content
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
-
-
-class TestCommandShape:
-    """Match the command shape in test_ce_guard_reachability.py."""
-
-    def testpython3_path_shape(self):
-        """Command shape: python3 plus .py path on one line."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
-
-            _add_md_command(root, "test", "python3 /path/to/file.py")
-
-            md_content = (root / ".chaos-engine" / "references" / "test.md").read_text(
-                encoding="utf-8"
-            )
-
-            COMMAND_RE = re.compile(
-                r"(?:python3|py -3|python)\s+(?P<path>\.?[\w./-]+\.py)(?P<args>(?:[ \t]+[^\s`|;&]+)*)"
-            )
-            match = COMMAND_RE.search(md_content)
-            assert match is not None, "Expected command shape match"
-            assert match.group("path").endswith(".py"), "Expected .py path"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
-
-    def testpy_minus_3_shape(self):
-        """Command shape: py -3 plus .py path on one line."""
-        tmp = _git_init()
-        try:
-            repo = _make_repo(tmp)
-            root = repo["root"]
-
-            _add_md_command(root, "test", "py -3 some/module.py # repo-only")
-
-            md_path = root / ".chaos-engine" / "references" / "test.md"
-            md_path.write_text("py -3 some/module.py # repo-only\n", encoding="utf-8")
-
-            py_path = root / "some/module.py"
-            py_path.parent.mkdir(parents=True, exist_ok=True)
-            py_path.write_text("# dummy\n", encoding="utf-8")
-
-            md_content = md_path.read_text(encoding="utf-8")
-
-            COMMAND_RE = re.compile(
-                r"(?:python3|py -3|python)\s+(?P<path>\.?[\w./-]+\.py)(?P<args>(?:[ \t]+[^\s`|;&]+)*)"
-            )
-            match = COMMAND_RE.search(md_content)
-            assert match is not None, "Expected command shape match"
-            assert match.group("path").endswith(".py"), "Expected .py path"
-            assert "repo-only" in md_content.lower(), "Expected repo-only marker"
-        finally:
-            import shutil
-            shutil.rmtree(tmp)
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))
