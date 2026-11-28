@@ -3,7 +3,8 @@
 Tip-churn local preflight for ChaosEngine PRs (#6161: #6164 #6165 #6169).
 
 Run before every push so Bandit B607, README inventory drift, stale
-Memory ``content_hash``, and the content-scan planted ``--self-test`` land in
+Memory ``content_hash``, the content-scan planted ``--self-test``, a stale
+generated harness map, and undocumented Python commands in Markdown land in
 the same tip as the edit that caused them instead of costing a PR Gate +
 fresh-installer matrix cycle:
 
@@ -176,6 +177,183 @@ def inventory_drift(root: Path, validator=None) -> list[str]:
     return [f"{error}; refresh with python3 scripts/ci/validate_chaos_engine_readme.py --write in the same commit" for error in validator(root)]
 
 
+_HARNESS_PREFIXES = (".chaos-engine", "chaos-engine")
+_MAP_STALE = "references/harness-map.md is stale: run python3 chaos-engine/runtime/harness_map.py --write"
+_ADDED_COMMAND = re.compile(
+    r"(?<![A-Za-z0-9_])(?:python3|py\s+-3|python)\s+(?P<path>[\w./-]+\.py)"
+)
+
+
+def _strip_harness_prefix(relative: str) -> str:
+    normalized = relative.replace("\\", "/")
+    for prefix in _HARNESS_PREFIXES:
+        if normalized.startswith(prefix + "/"):
+            return normalized[len(prefix) + 1 :]
+    return normalized
+
+
+def _touches_harness_map(relative: str) -> bool:
+    normalized = _strip_harness_prefix(relative)
+    return bool(re.fullmatch(r"runtime/[^/]+\.py", normalized)) or normalized == "references/harness-map.md"
+
+
+def _harness_bases(root: Path, paths: list[str]) -> list[Path]:
+    ordered: list[Path] = []
+    for relative in paths:
+        normalized = relative.replace("\\", "/")
+        for prefix in _HARNESS_PREFIXES:
+            if normalized.startswith(prefix + "/"):
+                candidate = root / prefix
+                if candidate not in ordered:
+                    ordered.append(candidate)
+                break
+    for prefix in (*_HARNESS_PREFIXES, ""):
+        candidate = root / prefix if prefix else root
+        if candidate not in ordered:
+            ordered.append(candidate)
+    return ordered
+
+
+def harness_map_failures(root: Path, paths: list[str]) -> list[str]:
+    """Fail when a touched runtime file or the map itself leaves the map stale."""
+    if not any(_touches_harness_map(path) for path in paths):
+        return []
+    for base in _harness_bases(root, paths):
+        script = base / "runtime/harness_map.py"
+        if not script.is_file():
+            continue
+        target = base / "references/harness-map.md"
+        if not target.is_file():
+            return [_MAP_STALE]
+        spec = importlib.util.spec_from_file_location("ce_tip_harness_map", script)
+        if spec is None or spec.loader is None:
+            return [f"harness-map: cannot load {script.as_posix()}; {_MAP_STALE}"]
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if module.render(base) != target.read_text(encoding="utf-8"):
+            return [_MAP_STALE]
+    return []
+
+
+def _parse_added_diff(text: str, relatives: list[str]) -> dict[str, list[tuple[int, str]]]:
+    added: dict[str, list[tuple[int, str]]] = {relative: [] for relative in relatives}
+    current: str | None = None
+    line_number = 0
+    for line in text.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+            continue
+        if line.startswith("@@"):
+            match = re.search(r"\+(\d+)", line)
+            line_number = int(match.group(1)) if match else 0
+            continue
+        if current is None:
+            continue
+        if line.startswith("+") and not line.startswith("+++"):
+            added.setdefault(current, []).append((line_number, line[1:]))
+            line_number += 1
+        elif line.startswith(" "):
+            line_number += 1
+    return added
+
+
+def _added_markdown_lines(root: Path, relatives: list[str]) -> dict[str, list[tuple[int, str]]] | None:
+    """Added lines on the committed tip and in the uncommitted diff.
+
+    ``git diff HEAD`` misses a command that is already committed. The pre-push
+    check is that tip, plus any staged or unstaged lines. None means git could
+    not produce a diff.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    base = default_base(root)
+    specs = []
+    if base != "HEAD":
+        specs.append([f"{base}...HEAD"])
+    specs.append(["HEAD"])
+    merged: dict[str, list[tuple[int, str]]] = {relative: [] for relative in relatives}
+    seen: set[tuple[str, str]] = set()
+    for spec in specs:
+        result = subprocess.run(
+            [git, "diff", *spec, "--", *relatives],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )  # nosec B603 - absolute git from shutil.which, list argv
+        if result.returncode != 0:
+            return None
+        for relative, rows in _parse_added_diff(result.stdout, relatives).items():
+            for line_number, text in rows:
+                key = (relative, text)
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.setdefault(relative, []).append((line_number, text))
+    return merged
+
+
+def _checkout_root() -> Path | None:
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "install.py").is_file() and (parent / "skills/chaos-engine/SKILL.md").is_file():
+            return parent
+    return None
+
+
+def _installed_py_paths(root: Path) -> frozenset[str] | None:
+    """Relative portable source paths from install.py, loaded by path."""
+    layouts: list[Path] = []
+    if (root / "install.py").is_file():
+        layouts.append(root)
+    checkout = _checkout_root()
+    if checkout is not None and checkout not in layouts:
+        layouts.append(checkout)
+    for layout in layouts:
+        script = layout / "install.py"
+        try:
+            spec = importlib.util.spec_from_file_location("ce_tip_install", script)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return frozenset(
+                path.relative_to(layout).as_posix()
+                for path in module.source_files(layout, "portable")
+            )
+        except (OSError, ValueError, AttributeError, SyntaxError):
+            continue
+    return None
+
+
+def command_failures(root: Path, paths: list[str]) -> list[str]:
+    """Fail when an added Markdown line documents a command that is not installed."""
+    relatives = [path for path in paths if path.replace("\\", "/").endswith(".md")]
+    if not relatives:
+        return []
+    added = _added_markdown_lines(root, relatives)
+    if added is None:
+        return ["git diff unavailable: cannot read added Markdown lines; do not skip the repo-only check"]
+    installed = _installed_py_paths(root)
+    if installed is None:
+        installed = frozenset()
+    failures: list[str] = []
+    for relative in relatives:
+        normalized = relative.replace("\\", "/")
+        for line_number, line in added.get(normalized, []):
+            if "repo-only" in line.lower():
+                continue
+            for match in _ADDED_COMMAND.finditer(line):
+                candidate = match.group("path").removeprefix("./")
+                prefix = ".chaos-engine/"
+                if candidate.startswith(prefix) and candidate[len(prefix) :] in installed:
+                    continue
+                failures.append(
+                    f"{normalized}:{line_number}: added command {candidate!r} is not installed; mark the line repo-only"
+                )
+    return failures
+
+
 def b607_failures(root: Path, paths: list[str]) -> list[str]:
     """Bandit B607 local blocking preflight for changed Python files."""
     failures = []
@@ -278,12 +456,14 @@ def inventory_python(path: str, *, harness: bool) -> bool:
 
 
 def preflight_failures(root: Path, paths: list[str], *, inventory_validator=None) -> list[str]:
-    """One tip-churn preflight: B607 + Memory hash + content-scan + worker_ce_entry self-test + inventory."""
+    """One tip-churn preflight: B607 + Memory hash + self-tests + inventory + map + commands."""
     failures = (
         b607_failures(root, paths)
         + memory_hash_failures(root, paths)
         + content_scan_self_test_failures(root)
         + worker_ce_entry_self_test_failures(root)
+        + harness_map_failures(root, paths)
+        + command_failures(root, paths)
     )
     if any(inventory_python(path, harness=harness_source(root)) for path in paths):
         failures += inventory_drift(root, inventory_validator)

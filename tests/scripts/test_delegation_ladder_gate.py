@@ -386,6 +386,68 @@ class DelegationReceiptTest(unittest.TestCase):
                 GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
             )
 
+    def test_orchestrator_may_write_a_brief_without_rung_direct(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            state = root / ".chaos-engine-state"
+            state.mkdir()
+            master = state / "mega-brief.md"
+            master.write_text(BRIEF, encoding="utf-8")
+            allowed = (
+                {"file_path": ".ce-brief.md"},
+                {"path": str(master)},
+                {"target_file": ".chaos-engine-state/mega-brief.md"},
+            )
+            for tool_input in allowed:
+                with self.subTest(receipt="none", tool_input=tool_input):
+                    self.assertIsNone(
+                        GATE.writer_block("search_replace", tool_input, (), root, now=1_000.0)
+                    )
+            denied = GATE.writer_block(
+                "search_replace", {"file_path": "hooks/guard.py"}, (), root, now=1_000.0
+            )
+            self.assertIn("rung=direct", denied or "")
+            brief = self._brief(root)
+            self._receipt(root, brief=brief)
+            self.assertIsNone(
+                GATE.writer_block(
+                    "search_replace", {"file_path": brief}, (), root, now=1_000.0
+                )
+            )
+            self.assertIsNone(
+                GATE.writer_block(
+                    "Write", {"file_path": ".ce-brief.md"}, (), root, now=1_000.0
+                )
+            )
+            product = GATE.writer_block(
+                "search_replace",
+                {"file_path": "rules/operation_boundary.py"},
+                (),
+                root,
+                now=1_000.0,
+            )
+            self.assertIn("rung=direct", product or "")
+            mixed = GATE.writer_block(
+                "search_replace",
+                {"file_path": ".ce-brief.md", "path": "hooks/guard.py"},
+                (),
+                root,
+                now=1_000.0,
+            )
+            self.assertIn("rung=direct", mixed or "")
+            unnamed = GATE.writer_block("search_replace", {}, (), root, now=1_000.0)
+            self.assertIn("rung=direct", unnamed or "")
+            escaped = GATE.writer_block(
+                "search_replace",
+                {"file_path": ".chaos-engine-state/../docs/api-brief.md"},
+                (),
+                root,
+                now=1_000.0,
+            )
+            self.assertIn("rung=direct", escaped or "")
+
     def test_free_receipt_is_bound_to_its_brief_and_variant(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
