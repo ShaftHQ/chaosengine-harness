@@ -14,6 +14,7 @@ COMMANDS = (
 )
 NOTE = ROOT / "references/details/ce-lessons-2026-11-28/receipt-root.md"
 ISSUE = "https://github.com/ShaftHQ/chaosengine-harness/issues/411"
+PULL = "https://github.com/ShaftHQ/chaosengine-harness/pull/412"
 OMISSION = "Omitting `--root` writes the receipt for the process cwd"
 
 
@@ -57,6 +58,7 @@ class ReceiptRootLesson411Tests(unittest.TestCase):
         text = NOTE.read_text(encoding="utf-8")
         relative = NOTE.relative_to(ROOT)
         self.assertIn(ISSUE, text)
+        self.assertIn(PULL, text)
         self.assertIn("## Outcome changed", text)
         self.assertTrue(installer.is_origin_only(relative))
         payload = {
