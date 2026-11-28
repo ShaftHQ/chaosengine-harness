@@ -37,9 +37,16 @@ DISPOSITIONS = frozenset(
 )
 NON_ATTEMPT_REASONS = frozenset({"setup-error", "syntax-error", "capability-probe"})
 _SAFE_TEXT = re.compile(r"^[^\r\n\x00]{1,240}$")
+# Machine-local filesystem paths only. "POST /upload/policies" is an HTTP
+# route, and "user: the owner" is prose. Neither is a home directory.
 _ABSOLUTE_PATH = re.compile(
-    r"(?i)(?:[a-z]:[\\/]|\\\\[^\\/\s]+[\\/][^\\/\s]+|(?:^|\s)/(?!/)|"
-    r"(?:home|users?|workspace|server)[\\/:-][^\s]+)"
+    r"(?i)(?:"
+    r"[a-z]:[\\/][^\s]+"
+    r"|\\\\[^\s\\/]+[\\/][^\s]+"
+    r"|(?:^|[\s`\"'(=])/(?:home|users|tmp|var|media|mnt|private|root|opt|workspace)(?:[\\/]|\s|$)"
+    r"|(?:^|[\s`\"'(=])~[\\/]"
+    r"|\b(?:home|users|workspace)[\\/][^\s]+"
+    r")"
 )
 _SECRET = re.compile(
     r"(?i)(?:(?:password|secret|access[_-]?token|token|credential|api[_-]?key|"
