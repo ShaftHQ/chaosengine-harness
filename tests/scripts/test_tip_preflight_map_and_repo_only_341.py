@@ -200,6 +200,34 @@ class TestRepoOnlyCommands:
         assert any(_is_repo_only_failure(f) and "tools/missing.py" in f for f in failures), failures
 
 
+def _pin_origin_main(root: Path) -> None:
+    _git(root, "branch", "-M", "main")
+    _git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+
+class TestCommittedTip:
+    def test_committed_uninstalled_command_fails_on_a_clean_tree(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\n")
+        _pin_origin_main(root)
+        _commit_note(root, "# Notes\npython3 tools/uncached.py\n")
+
+        failures = TIP.preflight_failures(root, ["notes.md"])
+
+        assert any(_is_repo_only_failure(f) and "tools/uncached.py" in f for f in failures), failures
+
+    def test_command_already_on_the_base_does_not_fail(self, tmp_path):
+        root = _make_repo(tmp_path)
+        _commit_note(root, "# Notes\npython3 tools/legacy.py\n")
+        _pin_origin_main(root)
+        _commit_note(root, "# Notes\npython3 tools/legacy.py\nA new sentence.\n")
+
+        failures = TIP.preflight_failures(root, ["notes.md"])
+
+        assert not [f for f in failures if _is_repo_only_failure(f)], failures
+
+
 class TestGitDiffUnavailable:
     def test_missing_git_diff_fails_closed(self, tmp_path):
         root = tmp_path / "plain"

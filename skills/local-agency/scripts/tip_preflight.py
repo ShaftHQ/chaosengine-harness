@@ -235,24 +235,11 @@ def harness_map_failures(root: Path, paths: list[str]) -> list[str]:
     return []
 
 
-def _added_markdown_lines(root: Path, relatives: list[str]) -> dict[str, list[tuple[int, str]]] | None:
-    """Parse added lines from one git diff; None means git could not produce it."""
-    git = shutil.which("git")
-    if git is None:
-        return None
-    result = subprocess.run(
-        [git, "diff", "HEAD", "--", *relatives],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )  # nosec B603 - absolute git from shutil.which, list argv
-    if result.returncode != 0:
-        return None
+def _parse_added_diff(text: str, relatives: list[str]) -> dict[str, list[tuple[int, str]]]:
     added: dict[str, list[tuple[int, str]]] = {relative: [] for relative in relatives}
     current: str | None = None
     line_number = 0
-    for line in result.stdout.splitlines():
+    for line in text.splitlines():
         if line.startswith("+++ b/"):
             current = line[6:]
             continue
@@ -268,6 +255,43 @@ def _added_markdown_lines(root: Path, relatives: list[str]) -> dict[str, list[tu
         elif line.startswith(" "):
             line_number += 1
     return added
+
+
+def _added_markdown_lines(root: Path, relatives: list[str]) -> dict[str, list[tuple[int, str]]] | None:
+    """Added lines on the committed tip and in the uncommitted diff.
+
+    ``git diff HEAD`` misses a command that is already committed. The pre-push
+    check is that tip, plus any staged or unstaged lines. None means git could
+    not produce a diff.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    base = default_base(root)
+    specs = []
+    if base != "HEAD":
+        specs.append([f"{base}...HEAD"])
+    specs.append(["HEAD"])
+    merged: dict[str, list[tuple[int, str]]] = {relative: [] for relative in relatives}
+    seen: set[tuple[str, str]] = set()
+    for spec in specs:
+        result = subprocess.run(
+            [git, "diff", *spec, "--", *relatives],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )  # nosec B603 - absolute git from shutil.which, list argv
+        if result.returncode != 0:
+            return None
+        for relative, rows in _parse_added_diff(result.stdout, relatives).items():
+            for line_number, text in rows:
+                key = (relative, text)
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.setdefault(relative, []).append((line_number, text))
+    return merged
 
 
 def _checkout_root() -> Path | None:
