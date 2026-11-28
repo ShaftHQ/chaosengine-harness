@@ -33,7 +33,7 @@ documentation edit.
    `references/keywords.json`, or `runtime/status_codes.json`, then regenerate
    [settings](../docs/reference/settings.md), [keywords](../docs/reference/keywords.md),
    and [the agent reference](../docs/agents/reference.md) with
-   `python3 scripts/docs/gen_reference.py`. `scripts/ci/docs_drift.py` fails
+   `python3 scripts/docs/gen_reference.py` (repo-only). `scripts/ci/docs_drift.py` fails
    the change when a scanned read has no row.
 
 ## Proof
