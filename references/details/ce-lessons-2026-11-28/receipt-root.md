@@ -17,7 +17,7 @@ While those writers ran, `delegation_gate.py record` without `--root` wrote the 
 - Keep one doing item, file-disjoint writers, and two sequential reviews on a public contract.
 - Treat a free writer that exits without the named files as a failed acceptance check and switch free models. The stall rule already lives in [delegation](../../delegation.md).
 - Regenerate `docs/agents/reference.md` when `install.py` command anchors move. [docs-follow-change](../../docs-follow-change.md) already says to.
-- Rerun one Maven Central 429. [ci-status-economy](../../ci-status-economy.md) already calls a single flake that a rerun clears noise.
+- Rerun one Maven Central 429. [ci-status-economy](../../ci-status-economy.md) already classifies one cleared flake as noise.
 
 ## Stop
 
