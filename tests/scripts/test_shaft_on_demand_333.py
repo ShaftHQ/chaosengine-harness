@@ -1,17 +1,36 @@
-"""Issue 333: on-demand SHAFT CLI, MCP, and skills route is instruction text plus contract tests."""
+"""Issue 333: on-demand specialist CLI contract is origin-only instruction text.
+
+The always-loaded router and the portable payload must not contain the token
+the portable-core check rejects. The installer flags stay in the origin-only
+reference. This file does not install or run that installer.
+"""
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT / "references/shaft-on-demand.md"
+REFERENCE = ROOT / "references/details/automation-on-demand.md"
 SKILL = ROOT / "skills/chaos-engine/SKILL.md"
 ROUTING = ROOT / "packs/shaft/routing.md"
+HARNESS_MAP = ROOT / "references/harness-map.md"
 ROUTE_START = "<!-- HARNESS-ROUTES:START -->"
 ROUTE_END = "<!-- HARNESS-ROUTES:END -->"
+RELATIVE = "references/details/automation-on-demand.md"
+
+
+def load_installer():
+    spec = importlib.util.spec_from_file_location(
+        "chaos_engine_installer_shaft_on_demand_333", ROOT / "install.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("install.py could not be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class ShaftOnDemand333Tests(unittest.TestCase):
@@ -127,20 +146,23 @@ class ShaftOnDemand333Tests(unittest.TestCase):
             self.reference,
         )
 
-    def test_skill_route_row_is_inside_the_markers(self):
+    def test_always_loaded_router_omits_the_specialist_token(self):
         block = self.route_block()
-        rows = [line for line in block.splitlines() if "shaft-on-demand" in line]
-        self.assertEqual(1, len(rows))
-        self.assertIn("| SHAFT on demand |", rows[0])
-        self.assertIn(
-            "a web, desktop-web, API, or mobile automation ask needs a missing "
-            "SHAFT CLI, MCP, or skills",
-            rows[0],
-        )
-        self.assertIn(
-            "[shaft-on-demand.md](../../references/shaft-on-demand.md)",
-            rows[0],
-        )
+        self.assertNotIn("shaft", block.casefold())
+        self.assertNotIn(RELATIVE, block)
+        harness_map = HARNESS_MAP.read_text(encoding="utf-8")
+        self.assertNotIn("shaft-on-demand", harness_map)
+        self.assertNotIn("automation-on-demand", harness_map)
+
+    def test_reference_stays_out_of_the_portable_payload(self):
+        installer = load_installer()
+        relative = Path(RELATIVE)
+        self.assertTrue(REFERENCE.is_file())
+        self.assertTrue(installer.is_origin_only(relative))
+        payload = {
+            path.relative_to(ROOT).as_posix() for path in installer.source_files(ROOT)
+        }
+        self.assertNotIn(RELATIVE, payload)
 
     def test_pack_routing_keeps_flag_and_adds_one_pointer(self):
         rows = [
@@ -149,7 +171,7 @@ class ShaftOnDemand333Tests(unittest.TestCase):
         ]
         self.assertEqual(1, len(rows))
         self.assertIn("--with-shaft-engine-users", rows[0])
-        self.assertIn("references/shaft-on-demand.md", rows[0])
+        self.assertIn(RELATIVE, rows[0])
         self.assertIn("Do not invent SHAFT client syntax.", rows[0])
 
 

@@ -1127,6 +1127,7 @@ _ORIGIN_ONLY_DETAIL_DIRS = frozenset({
     "token-opt-retro-2026-11-06",
 })
 _ORIGIN_ONLY_DETAIL_FILES = frozenset({
+    "references/details/automation-on-demand.md",
     "references/details/likeness_record_train.py",
     "references/details/showcase-film-slate.md",
 })
