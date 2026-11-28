@@ -129,6 +129,11 @@ def _stores():
     global _STORES
     if _STORES is not None:
         return _STORES
+    # MemPalace runs this file as a script, so sys.path[0] is runtime/, not the
+    # install root. stores.py then imports runtime.user_paths.
+    install_root = str(Path(__file__).resolve().parent.parent)
+    if install_root not in sys.path:
+        sys.path.insert(0, install_root)
     path = Path(__file__).resolve().with_name("stores.py")
     spec = importlib.util.spec_from_file_location("_chaos_engine_fast_mine_stores", path)
     if spec is None or spec.loader is None:
@@ -157,13 +162,13 @@ def wrap_file_already_mined(original):
             start = Path(source_file) if Path(str(source_file)).is_absolute() else Path.cwd()
             roots = cached_registered_roots(stores, start if start.is_dir() else start.parent)
             alternates = stores.equivalent_source_files(str(source_file), roots)
-        except (OSError, RuntimeError, TypeError, ValueError):
+        except (OSError, RuntimeError, TypeError, ValueError, ModuleNotFoundError):
             return False
         for alternate in alternates:
             try:
                 if original(collection, alternate, check_mtime=False):
                     return True
-            except (OSError, RuntimeError, TypeError, ValueError):
+            except (OSError, RuntimeError, TypeError, ValueError, ModuleNotFoundError):
                 continue
         return False
 

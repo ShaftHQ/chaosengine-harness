@@ -128,6 +128,53 @@ class FastMineTest(unittest.TestCase):
         self.assertEqual(1, calls["n"])
 
 
+    def test_alias_lookup_survives_a_missing_runtime_import(self) -> None:
+        wrapped = self.shim.wrap_file_already_mined(lambda *_args, **_kwargs: False)
+        with unittest.mock.patch.object(self.shim, "_stores", side_effect=ModuleNotFoundError("runtime")):
+            self.assertFalse(wrapped(None, "/tmp/no-such-source.py"))
+
+    def test_script_launch_can_open_the_store_registry(self) -> None:
+        """MemPalace's interpreter runs the shim with runtime/ on sys.path, not the install root."""
+        import os
+        import subprocess
+
+        script = ROOT / "runtime" / "mempalace_fast_mine.py"
+        probe = """
+import importlib.util, os, sys
+from pathlib import Path
+script = Path(os.environ["SHIM"])
+install_root = script.parent.parent.resolve()
+sys.path = [str(script.parent)] + [
+    item for item in sys.path
+    if item and Path(item).resolve() != install_root
+]
+os.environ.pop("CHAOS_ENGINE_STORE_REGISTRY", None)
+spec = importlib.util.spec_from_file_location("mempalace_fast_mine_probe", script)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module._STORES = None
+registry = module._stores()._registry_dir()
+if not Path(registry).is_absolute():
+    raise SystemExit("registry path is not absolute")
+print(registry)
+"""
+        env = os.environ.copy()
+        env["SHIM"] = str(script)
+        env.pop("PYTHONPATH", None)
+        env.pop("CHAOS_ENGINE_STORE_REGISTRY", None)
+        with tempfile.TemporaryDirectory() as temporary:
+            completed = subprocess.run(
+                [sys.executable, "-c", probe],
+                cwd=temporary,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertTrue(Path(completed.stdout.strip()).is_absolute())
+
+
 class FastMinePinTest(unittest.TestCase):
     def test_pinned_mempalace_is_a_supported_shim_version(self) -> None:
         """A MemPalace pin bump silently disables the 4.8x shim; re-measure and extend SUPPORTED_VERSIONS."""
