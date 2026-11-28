@@ -53,7 +53,7 @@ Do **not** weaken a task to look green ([ethical-conduct](ethical-conduct.md)).
 Tasks whose module is not in this repository, or whose test file is in
 `tests/scripts/quarantine.txt` and still fails without a SHAFT_ENGINE tree,
 are not in this manifest. The PR step runs
-`python3 scripts/ci/chaos_engine_harness_eval_suite.py --json` and fails the
-job when that command exits non-zero. Each task has 225 seconds. `pass_at_k`
-stays 1.0.
+`python3 scripts/ci/chaos_engine_harness_eval_suite.py --json` (repo-only) and
+fails the job when that command exits non-zero. Each task has 225 seconds.
+`pass_at_k` stays 1.0.
 
