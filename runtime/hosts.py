@@ -2146,6 +2146,16 @@ def codex_plugin_installation(name: str) -> str:
     return _index_codex_defaults().get(name, "INSTALLED_BY_DEFAULT")
 
 
+def local_plugin_path(name: str) -> str:
+    """Relative plugin source with no ``.`` path segment.
+
+    ``./plugins/<name>`` is the same directory. Grok joins that prefix onto
+    the workspace and then cannot open the skill: the registered path still
+    contains ``./`` (``<repo>/./plugins/<name>/...``).
+    """
+    return PurePosixPath("./plugins", name).as_posix()
+
+
 def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict]:
     """Codex and Claude marketplace manifests generated from one plugin table."""
     table = (
@@ -2161,7 +2171,7 @@ def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict
         "plugins": [
             {
                 "name": name,
-                "source": {"source": "local", "path": f"./plugins/{name}"},
+                "source": {"source": "local", "path": local_plugin_path(name)},
                 "policy": {"installation": codex_plugin_installation(name), "authentication": "ON_INSTALL"},
                 "category": category,
             }
@@ -2173,7 +2183,7 @@ def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict
         "owner": {"name": "ChaosEngine contributors"},
         "description": "Neutral project-local agent harness.",
         "plugins": [
-            {"name": name, "source": f"./plugins/{name}", "description": description, "version": plugin_version}
+            {"name": name, "source": local_plugin_path(name), "description": description, "version": plugin_version}
             for name, _category, description, plugin_version in table
         ],
     }
@@ -6870,7 +6880,7 @@ def desired_content(
     )
     plugin_entry = {
         "name": "chaos-engine",
-        "source": {"source": "local", "path": "./plugins/chaos-engine"},
+        "source": {"source": "local", "path": local_plugin_path("chaos-engine")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6893,7 +6903,7 @@ def desired_content(
             raise ValueError("invalid plugin marketplace configuration")
     caveman_entry = {
         "name": CAVEMAN_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/caveman"},
+        "source": {"source": "local", "path": local_plugin_path("caveman")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6902,7 +6912,7 @@ def desired_content(
     }
     ponytail_entry = {
         "name": PONYTAIL_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/ponytail"},
+        "source": {"source": "local", "path": local_plugin_path("ponytail")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6911,7 +6921,7 @@ def desired_content(
     }
     icm_entry = {
         "name": ICM_ARCHITECT_PLUGIN_NAME,
-        "source": {"source": "local", "path": "./plugins/icm-architect"},
+        "source": {"source": "local", "path": local_plugin_path("icm-architect")},
         "policy": {
             "installation": codex_plugin_installation(ICM_ARCHITECT_PLUGIN_NAME),
             "authentication": "ON_INSTALL",
@@ -6981,7 +6991,7 @@ def desired_content(
         ).encode()
     claude_plugin_entry = {
         "name": "chaos-engine",
-        "source": "./plugins/chaos-engine",
+        "source": local_plugin_path("chaos-engine"),
         "description": "Neutral project-local agent harness.",
         "version": plugin_version,
         "skills": ["./chaos-engine"],
@@ -7034,7 +7044,7 @@ def desired_content(
     if claude_marketplace is not None:
         caveman_claude_entry = {
             "name": CAVEMAN_PLUGIN_NAME,
-            "source": "./plugins/caveman",
+            "source": local_plugin_path("caveman"),
             "description": "Ultra-compressed communication mode.",
             "version": CAVEMAN_PLUGIN_VERSION,
             "skills": ["./caveman"],
@@ -7052,7 +7062,7 @@ def desired_content(
                 existing_caveman["skills"] = caveman_claude_entry["skills"]
         ponytail_claude_entry = {
             "name": PONYTAIL_PLUGIN_NAME,
-            "source": "./plugins/ponytail",
+            "source": local_plugin_path("ponytail"),
             "description": "Laziest solution that actually works.",
             "version": PONYTAIL_PLUGIN_VERSION,
             "skills": ["./ponytail"],
@@ -7070,7 +7080,7 @@ def desired_content(
                 existing_ponytail["skills"] = ponytail_claude_entry["skills"]
         icm_claude_entry = {
             "name": ICM_ARCHITECT_PLUGIN_NAME,
-            "source": "./plugins/icm-architect",
+            "source": local_plugin_path("icm-architect"),
             "description": "ICM workspaces: folder structure as agent architecture.",
             "version": ICM_ARCHITECT_PLUGIN_VERSION,
             "skills": ["./icm-architect"],
