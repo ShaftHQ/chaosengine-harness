@@ -1,6 +1,6 @@
 # Receipt root, 2026-11-28
 
-Source: the session that merged https://github.com/ShaftHQ/chaosengine-harness/pull/404 as `40ce217`. Tracked by https://github.com/ShaftHQ/chaosengine-harness/issues/411. The earlier note in this directory stays as it was.
+Source: the session that merged https://github.com/ShaftHQ/chaosengine-harness/pull/404 as `40ce217`. Tracked by https://github.com/ShaftHQ/chaosengine-harness/issues/411 and https://github.com/ShaftHQ/chaosengine-harness/pull/412. The earlier note in this directory stays as it was.
 
 ## What happened
 
@@ -46,11 +46,11 @@ A later session that copies the published record command names the worktree. A `
 
 ## Next action
 
-Merge the pull request that adds this file after the required check is green and the review threads are resolved.
+Merge https://github.com/ShaftHQ/chaosengine-harness/pull/412 after the required check is green and the review threads are resolved.
 
 ## Enhancements
 
-- tracked: the `--root` command and this note, https://github.com/ShaftHQ/chaosengine-harness/issues/411
+- tracked: the `--root` command and this note, https://github.com/ShaftHQ/chaosengine-harness/issues/411 and https://github.com/ShaftHQ/chaosengine-harness/pull/412
 - tracked: the false-green writer class `declared-done-unchecked`, https://github.com/ShaftHQ/chaosengine-harness/issues/373
 - tracked: the delivery already on main, https://github.com/ShaftHQ/chaosengine-harness/pull/404
 - rejected: a doctor change that keeps component names matching secret or credential, because `_diagnostic_value` strips credential-shaped keys on purpose and the doctor status plus both exit codes already fail when those components fail
