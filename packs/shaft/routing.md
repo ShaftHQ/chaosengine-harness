@@ -25,7 +25,7 @@ Specialist skills are siblings of `shaft-developer` under the root below.
 | --- | --- |
 | Core checkout (`kind` `core`) | Open `shaft-skills/shaft-developer/SKILL.md`. |
 | User project, add-on installed | Open `.chaos-engine/addons/shaft-engine-users/shaft-developer/SKILL.md`. |
-| User project, add-on missing | Stop and print the install flag `--with-shaft-engine-users` (or rerun the installer). Do not invent SHAFT client syntax. |
+| User project, add-on missing | Stop and print the install flag `--with-shaft-engine-users` (or rerun the installer). A missing `shaft` CLI on a web, API, or mobile automation ask follows `references/shaft-on-demand.md`. Do not invent SHAFT client syntax. |
 | Denied (`--without-shaft-engine-users`) | Native tooling. Do not load the pack. |
 
 `route(pack_kind, addon_present, denied)` returns `pack`, `blocked`, or `native` for the same cases: installed add-on, missing add-on, and denied or `none`.
