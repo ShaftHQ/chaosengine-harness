@@ -80,6 +80,12 @@ _FOLLOW_OBJECT = re.compile(
     re.IGNORECASE,
 )
 _PREV_WORD = re.compile(r"([A-Za-z]+)\W*$")
+# "to edit" / "help me edit" are imperatives. "the impact edit" stays a noun.
+_IMPERATIVE_PREVIOUS = frozenset({"to", "me", "you", "us"})
+_COMMA_OBJECT = re.compile(
+    r"\s*,\s+(?!is\b|are\b|was\b|were\b|be\b|of\b)[A-Za-z0-9_./\\-]+",
+    re.IGNORECASE,
+)
 _DIRECT_TOOL = re.compile(
     r"^(?:write|edit|strreplace|multiedit|apply_?patch|notebookedit|search_replace|"
     r"write_file|writefile|write_to_file|writetofile|create_file|createfile|"
@@ -225,7 +231,8 @@ def _editing(text: str) -> bool:
 
 def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
     """True when the verb tells the spawn to change something, not a title or noun."""
-    before = text[: match.start()].rstrip()
+    # Keep the newline. rstrip() would glue the verb to the previous field.
+    before = text[: match.start()].rstrip(" \t")
     if not before or before[-1] in _CLAUSE_END or before[-1] in _CLAUSE_QUOTE:
         return True
     previous = _PREV_WORD.search(before)
@@ -233,8 +240,12 @@ def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
         return True
     if previous is not None and previous.group(1).casefold().endswith("ly"):
         return True
+    if previous is not None and previous.group(1).casefold() in _IMPERATIVE_PREVIOUS:
+        return True
     after = text[match.end() :]
     if _OBJECT_AFTER.match(after) is not None:
+        return True
+    if _COMMA_OBJECT.match(after) is not None:
         return True
     return _FOLLOW_OBJECT.match(after) is not None
 
