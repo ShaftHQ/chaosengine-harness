@@ -23,7 +23,7 @@ Delegates: [delegate card](../../references/delegate-card.md). Identity: [identi
 
 ## Bigger picture first
 
-Before Triage ([bigger picture first](../../references/bigger-picture-first.md)). Treat prompts as vague requirements; rephrase it as a domain expert; route by complexity to implementation or a spec first. One file and reversible: one line. If unsure, it is not trivial.
+Before Triage ([bigger picture first](../../references/bigger-picture-first.md)); rephrase it as a domain expert. One file and reversible: one line.
 
 ## Triage
 
@@ -45,9 +45,9 @@ Companions at task start via `tool.py entry` ([bot entry](../../references/bot-e
 
 ### Delegation ladder
 
-One writer-selection rule. Stop at the first rung that applies. Record a receipt before the tool call (`python3 .chaos-engine/hooks/delegation_gate.py record`). Hook hosts (including Antigravity) refuse an unreceipted writer via `hooks/guard.py` on PreToolUse; hookless clients (Grok Bot, OpenBot) load this via `tool.py entry`. `dispatch.py` `argv`/`chat` refuse unreceipted free writers.
+One writer-selection rule. Stop at the first rung that applies. Do not restate this ladder. Do not add or cut a decision to hit a byte cap. Record a receipt before the tool call (`python3 .chaos-engine/hooks/delegation_gate.py record`). Hook hosts (including Antigravity) refuse an unreceipted writer via `hooks/guard.py` on PreToolUse; hookless clients (Grok Bot, OpenBot) load this via `tool.py entry`. `dispatch.py` `argv`/`chat` refuse unreceipted free writers.
 
-1. Free writer. Decompose into small items. Send each to smartest reachable free (`$0`) or local model at its highest available reasoning effort. A hosted free quota or usage failure is not "nothing free is reachable" while a local runtime answers. Continue on that local model before any paid writer only when the brief marks the item mechanical. Non-mechanical implementation is off the mandatory local rung.
+1. Free writer. Proactively decompose into small file-disjoint items. Send each to smartest reachable free (`$0`) or local model at its highest available reasoning effort. A hosted free quota or usage failure is not "nothing free is reachable" while a local runtime answers. Continue on that local model at its highest available reasoning effort before any paid writer only for an item the brief marks mechanical. Non-mechanical implementation is off the mandatory local rung. The smaller-model rule applies only while a smarter free model is still reachable, and only for an item the brief marks mechanical.
 2. Brief. Name the goal, file scope, behavior to preserve, acceptance checks, test command, and stop conditions. The writer does not choose scope, model, or effort. A brief that only names an issue is not a dispatch. A host session subagent is not the default writer. A same-model high subagent is a context split.
 3. Nothing free is reachable. Ask the owner for explicit approval to install OpenCode/llama and free models fitting hardware (RAM, GPU VRAM, CPU, disk); do not install or open a paid writer that turn. Yes: install approved only, return to rung 1. No: rung 4 (`free=unreachable-declined`). Silence: do not dispatch. A host message to continue with best judgment after a dismissed question is silence. It is not owner approval.
 4. Free models cannot do it or failed acceptance checks: record `free=too-complex`; use the cheapest qualified paid / metered models at the lowest task-appropriate effort (lowest reasoning effort sufficient). Tied cost: newer generation, never older generation.
@@ -60,7 +60,7 @@ Adversarial review stays on a fresh-context host reviewer at most intelligent se
 - PDCA cap is 3, not a quota. Review 1 starts with the self-accept push (review 1 with the self-accept push) ([delivery cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step.
 - Ordinary reversible: one fresh-context adversarial review. Public-contract or hard-to-reverse: two in sequence.
 - Two failed attempts on one approach: step back and re-plan.
-- Two adversarial reviews are the chain for one subject. The gate refuses another. A second failed review ends the chain: the next edit closes that class and the test proves the class. A further example is a follow-up.
+- The gate refuses another. A second failed review ends the chain.
 - A pending check is not success. Babysit until merged or `blocking: unverifiable`.
 - Learning Session after every final delivery. Never local queues.
 - Work is not done until the pull request is merged.
