@@ -220,6 +220,31 @@ class DelegationReceiptTest(unittest.TestCase):
             with self.subTest(prompt=payload["prompt"], description=payload.get("description")):
                 self.assertEqual(kind, GATE.classify("spawn_subagent", payload, ()))
 
+    def test_a_bare_imperative_under_a_review_title_stays_a_writer(self) -> None:
+        prompts = (
+            "Fix.",
+            "help me edit.",
+            "I want you to edit.",
+            "help me edit, the file",
+            "This is an adversarial review. help me edit.",
+            "This is an adversarial review. I want you to edit.",
+            "This is an adversarial review. help me edit, the file",
+        )
+        for prompt in prompts:
+            payload = {
+                "subagent_type": "chaos-engine-reviewer",
+                "description": "Adversarial review",
+                "prompt": prompt,
+            }
+            with self.subTest(prompt=prompt):
+                self.assertEqual("host-writer", GATE.classify("spawn_subagent", payload, ()))
+        noun = {
+            "subagent_type": "chaos-engine-reviewer",
+            "description": "Adversarial review",
+            "prompt": "This is an adversarial review. Read only. Do not edit. Judge the impact edit.",
+        }
+        self.assertEqual("review", GATE.classify("spawn_subagent", noun, ()))
+
     def test_an_edit_verb_without_review_markers_stays_a_writer(self) -> None:
         payload = {"subagent_type": "general-purpose", "prompt": "Apply the impact edit."}
         self.assertEqual("host-writer", GATE.classify("spawn_subagent", payload, ()))
