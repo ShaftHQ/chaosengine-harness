@@ -153,6 +153,7 @@ By [harness_map.py](../runtime/harness_map.py).
 - `references/self-improve-master-plan.md`: ChaosEngine Self-Improve Master Plan
 - `references/self-modify.md`: Harness self-modification with an archive
 - `references/sequential-wip.md`: Sequential WIP (one item at a time)
+- `references/shaft-on-demand.md`: Use when a web, desktop-web, API, or mobile aut…
 - `references/significance-capture.md`: Significance-filtered mid-session capture
 - `references/silent-verify.md`: Silent-on-success / errors-only verify
 - `references/skill-compress-audit.md`: SkillOpt-style SKILL.md compression audit
