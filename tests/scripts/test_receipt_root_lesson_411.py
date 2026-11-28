@@ -29,29 +29,47 @@ def load_installer():
     return module
 
 
-def record_line(text: str) -> str:
-    for line in text.splitlines():
-        if "delegation_gate.py record" in line:
-            return line
-    return ""
+def rung_sites(line: str) -> list[int]:
+    sites = []
+    start = 0
+    while True:
+        at = line.find("--rung ", start)
+        if at < 0:
+            return sites
+        sites.append(at)
+        start = at + len("--rung ")
+
+
+def each_rung_names_root(line: str) -> bool:
+    sites = rung_sites(line)
+    if not sites:
+        return False
+    for at in sites:
+        window = line[max(0, at - 40):at]
+        if "--root <worktree>" not in window:
+            return False
+    return True
 
 
 class ReceiptRootLesson411Tests(unittest.TestCase):
     def test_published_record_commands_name_the_worktree(self):
         for path in COMMANDS:
-            line = record_line(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            hits = [line for line in text.splitlines() if "--rung " in line]
+            sites = [at for line in hits for at in rung_sites(line)]
             with self.subTest(path=path.name):
-                self.assertIn("--root <worktree>", line)
-                self.assertLess(line.index("--root"), line.index("--rung"))
-                self.assertIn(OMISSION, path.read_text(encoding="utf-8"))
+                self.assertGreaterEqual(len(sites), 2)
+                for line in hits:
+                    self.assertTrue(each_rung_names_root(line), line)
+                self.assertIn(OMISSION, text)
 
-    def test_a_command_without_root_is_not_accepted(self):
-        stale = (
-            "delegation_gate.py record --rung free --free selected "
-            "--effort high --brief <brief-path>"
-        )
-        self.assertNotIn("--root", stale)
-        self.assertEqual("", record_line("no record command here"))
+    def test_stripping_root_from_a_published_command_fails(self):
+        text = (ROOT / "references/delegation.md").read_text(encoding="utf-8")
+        published = next(line for line in text.splitlines() if "--rung paid" in line)
+        self.assertTrue(each_rung_names_root(published))
+        stripped = published.replace("--root <worktree> ", "", 1)
+        self.assertFalse(each_rung_names_root(stripped))
+        self.assertFalse(each_rung_names_root("no rung flag here"))
 
     def test_lesson_note_is_origin_only_and_cites_the_issue(self):
         installer = load_installer()
