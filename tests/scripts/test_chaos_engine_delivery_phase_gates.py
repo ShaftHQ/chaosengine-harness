@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess  # nosec B404 - fixed interpreter and hook.
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,99 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
                 if code2 == 2:
                     payload = json.loads(buf.getvalue().strip().splitlines()[-1])
                     self.assertNotIn("Research receipt required", payload.get("reason", ""))
+
+    def test_receipt_accepts_an_http_route_and_rejects_a_machine_path(self):
+        safe = self.reflection._safe_text
+        self.assertEqual(
+            "POST /upload/policies returned 201",
+            safe("proof", "POST /upload/policies returned 201"),
+        )
+        self.assertEqual("user: the owner", safe("proof", "user: the owner"))
+        with self.assertRaises(ValueError):
+            safe("proof", "wrote /home/ada/notes")
+        with self.assertRaises(ValueError):
+            safe("proof", r"wrote C:\Users\ada\notes")
+        with self.assertRaises(ValueError):
+            safe("proof", "token: s3cret-value")
+
+    def test_hook_copies_match_the_source_controllers(self):
+        for name in ("reflection.py", "guard.py"):
+            source = (ROOT / "hooks" / name).read_bytes()
+            for copy in (
+                ROOT / "plugins/chaos-engine/hooks" / name,
+                ROOT / ".chaos-engine/hooks" / name,
+            ):
+                if not copy.is_file():
+                    continue
+                self.assertEqual(source, copy.read_bytes(), str(copy))
+
+    def test_pure_receipt_is_not_blocked_by_proof_words(self):
+        hook = ROOT / "hooks/guard.py"
+        controller = ROOT / "hooks/reflection.py"
+        session = "receipt-route"
+        with tempfile.TemporaryDirectory() as temporary:
+            environment = {
+                **os.environ,
+                "TMPDIR": temporary,
+                "TEMP": temporary,
+                "CHAOS_ENGINE_STORE_REFRESH": "0",
+            }
+            failure = {
+                "hook_event_name": "PostToolUse",
+                "cwd": temporary,
+                "tool_name": "Bash",
+                "tool_input": {"command": "python3 -m unittest focused"},
+                "tool_response": {"status": "failed", "exit_code": 1},
+                "session_id": session,
+            }
+
+            def run(event: dict) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(  # nosec B603 - fixed interpreter and hook.
+                    [sys.executable, str(hook)],
+                    input=json.dumps(event),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env=environment,
+                )
+
+            for _ in range(3):
+                run(failure)
+            receipt = (
+                f"{sys.executable} {controller} receipt --session-id {session} "
+                "--assumption 'The route was a filesystem path.' "
+                "--alternative 'Keep the route in the proof.' "
+                "--change 'Allow the receipt command.' "
+                "--proof 'POST /upload/policies returned 201 and token: s3cret-value' "
+                "--outcome 'The receipt command is allowed.'"
+            )
+            allowed = run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "cwd": temporary,
+                    "tool_name": "Bash",
+                    "tool_input": {"command": receipt},
+                    "session_id": session,
+                }
+            )
+            self.assertEqual(0, allowed.returncode, allowed.stdout + allowed.stderr)
+            self.assertNotIn("operation boundary", (allowed.stdout + allowed.stderr).casefold())
+            self.assertNotIn("Reflection required", allowed.stdout)
+            joined = run(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "cwd": temporary,
+                    "tool_name": "Bash",
+                    "tool_input": {"command": receipt + "; git commit -m fix"},
+                    "session_id": session,
+                }
+            )
+            self.assertNotEqual(0, joined.returncode, joined.stdout + joined.stderr)
+            refused = joined.stdout + joined.stderr
+            self.assertTrue(
+                "Reflection required" in refused or "operation boundary" in refused.casefold(),
+                refused,
+            )
 
 
 if __name__ == "__main__":
