@@ -77,6 +77,5 @@ Score each deliverable against these anchors; quote the evidence (frame, check o
 
 ## References
 
-Twenty verified references with techniques: [research/motion-graphics-craft.md](../research/motion-graphics-craft.md).
 
 Art-direction checklist re-expressed from iart-ai/motion-design-skills (MIT, pin in INVENTORY).

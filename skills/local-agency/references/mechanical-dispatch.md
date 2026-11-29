@@ -35,7 +35,7 @@ the host session model (see [delegation](../../../references/delegation.md)).
    combined prompt+generation.
 7. Size-class soak: prove the current READY checkpoint with these knobs.
    Only if quality is still insufficient **and**
-   [`probe_hardware.py`](../../local-coding-delegate/scripts/probe_hardware.py)
+   [`probe_hardware.py`](../../local-runtimes/scripts/local-coding-delegate/probe_hardware.py)
    returns `medium` or `large` may the operator serve the next known-good
    coding MoE from **vendor docs**. `refuse`: do not recommend a larger
    checkpoint. ChaosEngine never downloads weights or starts serve.
@@ -49,5 +49,5 @@ OPENCODE_CONFIG=<ephemeral-path> opencode run --pure --variant medium --dir '<wo
 ```
 
 Hardware size-class hint:
-[`local-coding-delegate/scripts/probe_hardware.py`](../../local-coding-delegate/scripts/probe_hardware.py)
+[`local-coding-delegate/scripts/probe_hardware.py`](../../local-runtimes/scripts/local-coding-delegate/probe_hardware.py)
 (`small` / `medium` / `large` / `refuse`).

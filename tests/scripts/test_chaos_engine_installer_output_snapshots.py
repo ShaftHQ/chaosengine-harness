@@ -1,8 +1,10 @@
-"""Pin today's installer transcript before later slices change it (#129).
+"""Semantic contracts and representative snapshots for the installer transcript (#129).
 
 The helper drives the shipped ``InstallReporter`` success and failure paths.
-``UPDATE_GOLDEN=1`` rewrites ``tests/scripts/golden/installer-output/``.
-A difference from those files is a failure. Durations come from a fake clock.
+Only four representative TTY frames are pinned byte-for-byte; the other modes
+are checked for their semantic contracts instead of a full-text golden file.
+``UPDATE_GOLDEN=1`` rewrites those four files under
+``tests/scripts/golden/installer-output/``. Durations come from a fake clock.
 The project directory is a fixed Linux path so wrapping does not depend on
 the checkout location. POSIX capture uses ``pty.openpty`` with output
 processing off. Windows uses a plain ``isatty`` stream; the two agree on Linux.
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import pty
 import re
@@ -35,6 +38,18 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 MODES = ("tty", "log", "ci", "json", "quiet")
 WIDTHS = (50, 80, 120)
 CURSOR_UP = re.compile(r"\x1b\[\d+F")
+ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)?)")
+LONG_DETAIL = (
+    "the installer is fetching a very long dependency list with several "
+    "package names and versions "
+) * 4
+
+SNAPSHOT_CASES = (
+    ("tty", 80, False, False, "success"),
+    ("tty", 80, True, True, "success"),
+    ("tty", 80, False, False, "failure"),
+    ("tty", 80, True, True, "failure"),
+)
 
 
 def load_bootstrap():
@@ -128,6 +143,31 @@ def normalize(text: str, project: Path) -> str:
     text = text.replace(PROJECT_ROOT.as_posix(), "<root>")
     text = text.replace("\r\n", "\n").replace("\r", "")
     return text
+
+
+def _json_dict(text: str) -> dict | None:
+    """Return a JSON object the reporter printed, or None when the frame is text."""
+    stripped = text.strip()
+    try:
+        payload = json.loads(stripped)
+    except json.JSONDecodeError:
+        payload = None
+    if isinstance(payload, dict):
+        return payload
+    decoder = json.JSONDecoder()
+    index = 0
+    while True:
+        start = text.find("{", index)
+        if start < 0:
+            return None
+        try:
+            payload, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            index = start + 1
+            continue
+        if isinstance(payload, dict):
+            return payload
+        index = start + max(end, 1)
 
 
 def _play(stream, project: Path, outcome: str) -> None:
@@ -270,7 +310,72 @@ CASES = tuple(
     CASES,
     ids=[case_name(*case) for case in CASES],
 )
-def test_installer_output_snapshot(mode, width, no_color, ascii_mode, outcome):
+def test_installer_output_semantics(mode, width, no_color, ascii_mode, outcome):
+    if os.name == "nt":
+        pytest.skip("semantic capture is pinned from the Linux pty path")
+    receipt_path = PROJECT_ROOT / ".chaos-engine-state" / "install-receipt.json"
+    if mode == "json" and outcome == "success":
+        receipt_path.unlink(missing_ok=True)
+    text = render(mode, width, no_color, ascii_mode, outcome)
+    if mode != "tty":
+        assert "\x1b[" not in text
+    if no_color and mode != "tty":
+        assert "\x1b[" not in text
+    if mode == "quiet":
+        if outcome == "success":
+            assert text == ""
+        else:
+            assert not re.search(r"(?m)^\s*\[?ChaosEngine\s+\d", text)
+            assert "Installed in" not in text
+            assert "[1/" not in text
+            assert "DONE" not in text
+    if mode == "log" and outcome == "failure":
+        if ascii_mode:
+            assert "✗" not in text
+            assert "x Installation failed" in text
+        else:
+            assert "✗ Installation failed" in text
+    if mode == "json" and outcome == "success":
+        assert "\x1b[" not in text
+        assert receipt_path.is_file()
+        payload = json.loads(receipt_path.read_text(encoding="utf-8"))
+        assert isinstance(payload, dict)
+        assert "doctorStatus" in payload
+        embedded = _json_dict(text)
+        document = embedded if embedded is not None else payload
+        assert any(key in document for key in ("status", "outcome", "phase", "doctorStatus"))
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_wrapped_output_stays_within_terminal_width(width):
+    if os.name == "nt":
+        pytest.skip("plain TTY capture mirrors the POSIX path")
+    PROJECT_ROOT.mkdir(parents=True, exist_ok=True)
+    env = environment(width, "tty", True, False)
+
+    def drive(stream) -> None:
+        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch(
+            "threading.Thread", _SilentThread
+        ):
+            reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=_Clock())
+            reporter.announce(PROJECT_ROOT, "ShaftHQ/chaosengine-harness", "main")
+            reporter.start("Download source", remaining=(), detail=LONG_DETAIL)
+            reporter.complete("Download source", remaining=())
+            reporter.close()
+
+    text = normalize(capture_plain(drive), PROJECT_ROOT)
+    lines = text.splitlines()
+    assert any("installer" in line for line in lines), text
+    for line in lines:
+        assert len(ANSI.sub("", line)) <= width, line
+
+
+@pytest.mark.parametrize(
+    ("mode", "width", "no_color", "ascii_mode", "outcome"),
+    SNAPSHOT_CASES,
+    ids=[case_name(*case) for case in SNAPSHOT_CASES],
+)
+def test_tty_snapshot(mode, width, no_color, ascii_mode, outcome):
     if os.name == "nt":
         pytest.skip("golden files are pinned from the Linux pty path")
     text = render(mode, width, no_color, ascii_mode, outcome)
@@ -281,8 +386,14 @@ def test_installer_output_snapshot(mode, width, no_color, ascii_mode, outcome):
         return
     assert path.is_file(), f"missing golden {path.name}; regenerate with UPDATE_GOLDEN=1"
     assert text == path.read_text(encoding="utf-8")
-    if mode != "tty":
-        assert "\x1b[" not in text
+
+
+def test_quiet_success_emits_fewer_lines_than_log():
+    if os.name == "nt":
+        pytest.skip("semantic capture is pinned from the Linux pty path")
+    quiet = render("quiet", 80, True, False, "success")
+    log = render("log", 80, True, False, "success")
+    assert len(quiet.splitlines()) < len(log.splitlines())
 
 
 def test_plain_tty_matches_pty_capture():

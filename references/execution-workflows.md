@@ -71,7 +71,7 @@ normal fallback, not harness failure. Do not open a host session writer in that 
 **requires** OmniRoute for a delivery, absence of an `omniroute run` receipt
 (or coding completion call_log) is a failed OmniRoute attempt / explicit
 blocker — catalog, candidates, and CredentialHealth probes alone never count
-([proof-of-dispatch](../skills/omniroute/references/proof-of-dispatch.md)).
+([proof-of-dispatch](../skills/local-runtimes/scripts/omniroute/references/proof-of-dispatch.md)).
 OmniRoute loopback is host-local; box agents must Shell on the serve host. FreeToken is the local-weights
 sibling, still not a workflow owner. Probe only
 `http://127.0.0.1:1919/v1/models` through the FreeToken skill. `READY` may

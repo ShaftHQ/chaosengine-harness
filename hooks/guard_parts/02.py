@@ -1,0 +1,1476 @@
+from __future__ import annotations
+def _tool_result_failed(event_name: str, result: object) -> bool:
+    if event_name == "PostToolUseFailure":
+        return True
+    return bool(
+        isinstance(result, dict)
+        and (
+            result.get("isError") is True
+            or result.get("interrupted") is True
+            or str(result.get("status", "")).casefold() in {"error", "failed", "failure"}
+            or result.get("exit_code", result.get("exitCode", 0)) not in {0, None}
+        )
+    )
+
+
+def _command_is_destructive(command: str) -> bool:
+    if command == _UNINSPECTED_PROCESS:
+        return True
+    folded = command.casefold()
+    broad_remove = (
+        "remove-item" in folded
+        and "-recurse" in folded
+        and (ROOT_DRIVE.search(command) is not None or "$home" in folded or "~" in command)
+    )
+    return catastrophic_posix(command) or "git reset --hard" in folded or broad_remove
+
+
+STASH_READ_ONLY = frozenset({"list", "show"})
+GIT_OPTIONS_WITH_VALUE = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace"})
+
+
+def _git_path_is_absolute(path: str) -> bool:
+    if path.startswith("/") or path.startswith("\\"):
+        return True
+    return len(path) >= 3 and path[0].isalpha() and path[1] == ":" and path[2] in "/\\"
+
+
+def _stack_git_directory(current: str, nxt: str) -> str:
+    """Join git -C paths. An absolute path replaces the stack; empty leaves it."""
+    if nxt == "":
+        return current
+    if _git_path_is_absolute(nxt) or not current:
+        return nxt
+    sep = "\\" if "\\" in current and "/" not in current else "/"
+    return current.rstrip("/\\") + sep + nxt
+STASH_R8_REASON = (
+    "R8 (#6223): `git stash{sub}` mutates the stash list in the shared .git, which this "
+    "checkout shares with its linked worktrees, so another session can pop or drop it. "
+    "Commit to your own branch instead (`git add <paths> && git commit -m wip`, amend or reset "
+    "later), and take baselines from a separate `git worktree add --detach <dir> <base-ref>`. "
+    "Read-only `git stash list` / `git stash show` stay allowed."
+)
+
+
+def _stash_invocation(command: str) -> tuple[bool, str, str]:
+    """Return (mutating stash, subcommand, -C directory) for one shell segment."""
+    head, arguments = command_head(tokens(command))
+    if head not in {"git", "git.exe"}:
+        return False, "", ""
+    directory = ""
+    index = 0
+    while index < len(arguments) and arguments[index].startswith("-"):
+        option = arguments[index]
+        if option in GIT_OPTIONS_WITH_VALUE and index + 1 < len(arguments):
+            if option == "-C":
+                directory = arguments[index + 1]
+            index += 2
+            continue
+        index += 1
+    if index >= len(arguments) or arguments[index] != "stash":
+        return False, "", ""
+    rest = [item for item in arguments[index + 1 :] if not item.startswith("-")]
+    subcommand = rest[0].casefold() if rest else ""
+    return subcommand not in STASH_READ_ONLY, subcommand, directory
+
+
+def shares_git_directory(cwd: Path) -> bool:
+    """True inside a linked worktree, or a main checkout that has linked worktrees."""
+    for candidate in (cwd, *cwd.parents):
+        marker = candidate / ".git"
+        if marker.is_file():
+            try:
+                return "/worktrees/" in marker.read_text(encoding="utf-8").replace("\\", "/")
+            except OSError:
+                return False
+        if marker.is_dir():
+            worktrees = marker / "worktrees"
+            return worktrees.is_dir() and any(worktrees.iterdir())
+    return False
+
+
+def _delete_guard():
+    """#7251: core module one level up (installed `.chaos-engine/` and source `chaos-engine/`)."""
+    path = _overlay_module("delete_guard.py")
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_delete_guard", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def delete_guard_reason(commands: tuple[str, ...], cwd: Path) -> str:
+    """Refuse deletes of untracked, dirty, or unpushed work (#7251); unsure parse refuses."""
+    guard = _delete_guard()
+    if guard is None:
+        return ""
+    for command in commands:
+        reason = guard.block_reason(command, cwd, cwd)
+        if reason:
+            return reason
+    return ""
+
+
+def linked_worktree_stash_reason(commands: tuple[str, ...], cwd: Path) -> str:
+    for command in commands:
+        for segment in _shell_statements(command):
+            mutating, subcommand, directory = _stash_invocation(segment)
+            if not mutating:
+                continue
+            target = (cwd / directory) if directory else cwd
+            if shares_git_directory(target.resolve()):
+                return STASH_R8_REASON.format(sub=f" {subcommand}" if subcommand else "")
+    return ""
+
+
+def _secret_guard():
+    """Load runtime/secret_guard.py (or flat secret_guard.py) for pre-rebase checks (#266)."""
+    path = _overlay_module("secret_guard.py")
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_secret_guard", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def _git_env_for_repo(repo_dir: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    if (repo_dir / ".git").exists():
+        env.pop("GIT_DIR", None)
+        env.pop("GIT_WORK_TREE", None)
+    return env
+
+
+def _git_resolves_tree(repo_dir: Path, ref: str) -> bool:
+    git_bin = shutil.which("git")
+    if not git_bin or not ref:
+        return False
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git_bin, "-C", str(repo_dir), "rev-parse", "--verify", "--quiet", f"{ref}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_git_env_for_repo(repo_dir),
+        )
+    except OSError:
+        return False
+    return completed.returncode == 0
+
+
+def _consume_git_subcommand(arguments: list[str]) -> tuple[str, str, list[str]]:
+    directory = ""
+    index = 0
+    while index < len(arguments):
+        option = arguments[index]
+        if option == "--":
+            index += 1
+            break
+        if option.startswith("-"):
+            if option in GIT_OPTIONS_WITH_VALUE and index + 1 < len(arguments):
+                if option == "-C":
+                    directory = _stack_git_directory(directory, arguments[index + 1])
+                index += 2
+                continue
+            if option.startswith("-C") and len(option) > 2:
+                directory = _stack_git_directory(directory, option[2:])
+            index += 1
+            continue
+        return directory, option.casefold(), arguments[index + 1 :]
+    return directory, "", []
+
+
+def _pre_rebase_targets(statement: str) -> tuple[str, list[tuple[str, str]]]:
+    head, arguments = command_head(tokens(statement))
+    if head not in {"git", "git.exe"}:
+        return "", []
+    directory, subcommand, rest = _consume_git_subcommand(arguments)
+    if subcommand == "rebase":
+        skip_flags = {"--abort", "--continue", "--skip", "--quit", "--edit-todo", "--show-current-patch"}
+        if any(item in skip_flags for item in rest):
+            return directory, []
+        value_flags = {
+            "--onto", "-s", "--strategy", "-X", "--strategy-option",
+            "-x", "--exec", "--empty", "-C",
+        }
+        onto = ""
+        positionals: list[str] = []
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if tok == "--":
+                positionals.extend(rest[idx + 1 :])
+                break
+            if tok.startswith("--onto="):
+                onto = tok.split("=", 1)[1]
+                idx += 1
+                continue
+            if tok in value_flags and idx + 1 < len(rest):
+                if tok == "--onto":
+                    onto = rest[idx + 1]
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            positionals.append(tok)
+            idx += 1
+        if onto:
+            base = positionals[1] if len(positionals) >= 2 else "HEAD"
+            return directory, [(base, onto)]
+        if positionals:
+            base = positionals[1] if len(positionals) >= 2 else "HEAD"
+            return directory, [(base, positionals[0])]
+        return directory, [("HEAD", "@{upstream}")]
+    if subcommand == "merge":
+        if any(item in {"--abort", "--continue", "--quit"} for item in rest):
+            return directory, []
+        value_flags = {
+            "-s", "--strategy", "-X", "--strategy-option", "-m", "-F", "--file",
+            "--into-name", "--cleanup",
+        }
+        positionals = []
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if tok == "--":
+                positionals.extend(rest[idx + 1 :])
+                break
+            if tok in value_flags and idx + 1 < len(rest):
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            positionals.append(tok)
+            idx += 1
+        return directory, [("HEAD", target) for target in positionals]
+    if subcommand == "pull":
+        rebase_on = any(
+            tok == "-r" or tok == "--rebase" or (tok.startswith("--rebase=") and tok != "--rebase=false")
+            for tok in rest
+        )
+        if not rebase_on or "--no-rebase" in rest:
+            return directory, []
+        value_flags = {
+            "-s", "--strategy", "-X", "--strategy-option", "-o", "--upload-pack",
+            "--depth", "-j", "--jobs",
+        }
+        positionals = []
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if tok == "--":
+                positionals.extend(rest[idx + 1 :])
+                break
+            if tok in value_flags and idx + 1 < len(rest):
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            positionals.append(tok)
+            idx += 1
+        if len(positionals) >= 2:
+            remote, branch = positionals[0], positionals[1]
+            return directory, [("HEAD", f"{remote}/{branch}"), ("HEAD", f"refs/remotes/{remote}/{branch}")]
+        return directory, [("HEAD", "@{upstream}")]
+    return directory, []
+
+
+def pre_rebase_guard_reason(commands: tuple[str, ...], cwd: Path) -> str:
+    """Refuse git rebase/merge/pull --rebase onto a target that deletes .gitignore or adds secrets/binaries (#266)."""
+    guard = _secret_guard()
+    if guard is None or not hasattr(guard, "pre_rebase_findings"):
+        return ""
+    for command in commands:
+        for statement in _shell_statements(command):
+            directory, targets = _pre_rebase_targets(statement)
+            if not targets:
+                continue
+            repo_dir = ((cwd / directory) if directory else cwd).resolve()
+            for base_ref, target_ref in targets:
+                if not (_git_resolves_tree(repo_dir, base_ref) and _git_resolves_tree(repo_dir, target_ref)):
+                    continue
+                try:
+                    found = guard.pre_rebase_findings(base_ref, target_ref, cwd=repo_dir)
+                except (RuntimeError, OSError):
+                    continue
+                if found:
+                    return (
+                        f"secret_guard BLOCKED pre-rebase onto {target_ref} (contents not shown): "
+                        + ", ".join(found)
+                    )
+    return ""
+
+
+def _enhancement_disposition():
+    path = _overlay_module("enhancement_disposition.py")
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location(
+        "chaos_engine_enhancement_disposition", path
+    )
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def enhancement_errors(message: str) -> list[str]:
+    """Shared close check. The repository stop hook delegates here."""
+    module = _enhancement_disposition()
+    if module is None:
+        return ["enhancement disposition checker unavailable"]
+    return list(module.enhancement_errors(message))
+
+
+_IGNORED_STOP_REASONS = frozenset({
+    "channel_closed",
+    "shutdown",
+    "user_canceled",
+    "error",
+    "max_invocations",
+    "max_forced_invocations",
+    "max_token_budget_exceeded",
+    "terminal_custom_hook",
+})
+
+
+def _stop_turn_closed(event: dict) -> bool:
+    """True when a Stop must not emit decision continue.
+
+    ``fullyIdle: false`` and a terminal ``terminationReason`` close the turn.
+    The termination field is checked before free-text ``reason``.
+    """
+    if event.get("fullyIdle") is False or event.get("fully_idle") is False:
+        return True
+    for key in ("terminationReason", "termination_reason"):
+        raw = event.get(key)
+        if isinstance(raw, str) and raw.strip().casefold() in _IGNORED_STOP_REASONS:
+            return True
+    reason = str(event.get("reason") or "").strip().casefold()
+    return reason in _IGNORED_STOP_REASONS
+
+
+def _in_flight_background(event: dict) -> bool:
+    """True when Grok still has a shell, monitor, or subagent in flight.
+
+    ``backgroundTasks`` is empty when nothing is running. A missing field is
+    not in-flight work. ``fullyIdle: false`` is in-flight. Scheduled
+    ``sessionCrons`` are later wakeups, not a running monitor.
+    """
+    if event.get("fullyIdle") is False or event.get("fully_idle") is False:
+        return True
+    for key in ("backgroundTasks", "background_tasks"):
+        tasks = event.get(key)
+        if isinstance(tasks, list) and tasks:
+            return True
+    return False
+
+
+def _delegates_still_open(event: dict, session_id: str) -> bool:
+    if session_scratch is None:
+        return False
+    try:
+        return bool(session_scratch.open_agents(_scratch_project(event), session_id))
+    except Exception:
+        return False
+
+
+def _terminal_note(event: dict) -> str:
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = event.get("lastAssistantMessage")
+    return message if isinstance(message, str) else ""
+
+
+def _terminal_note_accepted(message: str) -> bool:
+    folded = message.casefold()
+    for label in TERMINAL_LABELS:
+        if label in folded:
+            continue
+        pattern = _SHORT_TERMINAL_HEADINGS.get(label)
+        if pattern is None or pattern.search(message) is None:
+            return False
+    return not enhancement_errors(message)
+
+
+def _activity_recorded(session_id: str, activity: str) -> bool:
+    try:
+        items = reflection.entries(session_id)
+    except (OSError, TypeError, ValueError):
+        return False
+    return any(
+        item.get("kind") == "task-activity" and item.get("activity") == activity
+        for item in items
+    )
+
+
+def _terminal_reflection_reason(event: dict, session_id: str) -> str:
+    """Demand the learning retrospective once, on a live Stop after one hour.
+
+    SessionEnd still files the notes. Grok does not show a SessionEnd
+    systemMessage, so the note the user reads is this turn's reply.
+    A Stop while a subagent or a background task is still in flight does
+    not ask (#74). ``channel_closed`` and ``shutdown`` are ignored because
+    that Stop decision does not continue the turn. One demand is recorded
+    for the session. A later Stop does not ask again. A valid note is still
+    accepted after that demand.
+    """
+    if str(event.get("hook_event_name") or "") == "SubagentStop":
+        return ""
+    reason = str(event.get("reason") or "").strip().casefold()
+    if reason in _IGNORED_STOP_REASONS:
+        return ""
+    if reflection.has_valid_terminal_receipt(session_id):
+        return ""
+    elapsed = reflection.session_elapsed_seconds(session_id)
+    if elapsed is None or elapsed <= 3600:
+        return ""
+    if _in_flight_background(event) or _delegates_still_open(event, session_id):
+        return ""
+    if _terminal_note_accepted(_terminal_note(event)):
+        reflection.accept_terminal_reflection(session_id)
+        return ""
+    if _activity_recorded(session_id, "terminal-reflection-demanded"):
+        return ""
+    reflection.record_activity(session_id, "terminal-reflection-demanded")
+    return (
+        "Terminal reflection required. This session exceeded one hour and "
+        "background work has exited. Write the learning retrospective in this "
+        "reply. what can we learn from what happened so far for our harness "
+        "or memory modules to avoid such failures in the future? "
+        "Include what happened, why it happened, continue doing, stop doing, "
+        "start doing, and next action. File an actionable ChaosEngine change "
+        "on the configured upstream repository before the note and cite the "
+        "issue URL. Close with one ## Enhancements block. Each bullet starts "
+        "with shipped:, tracked:, or rejected:. nothing actionable is the "
+        "only close with no URL."
+    )
+
+
+_PULL_REQUEST_URL = re.compile(r"/pull/(\d+)\b")
+
+
+def _open_pull_request_state_path(cwd: Path) -> Path:
+    return cwd / ".chaos-engine-state" / "open-pull-request.json"
+
+
+def _pull_request_number(event: dict, commands: tuple[str, ...]) -> int | None:
+    response = event.get("tool_response") or event.get("toolResponse") or {}
+    chunks: list[str] = []
+    if isinstance(response, dict):
+        chunks.extend(str(response.get(key) or "") for key in ("stdout", "output", "body"))
+    elif isinstance(response, str):
+        chunks.append(response)
+    chunks.extend(commands)
+    for chunk in chunks:
+        match = _PULL_REQUEST_URL.search(chunk)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+
+_GITHUB_PERMISSION_DENIED = "github-permission-denied"
+_AUTO_MERGE_ARM = re.compile(
+    r"(?:^|[\s;|&])gh\s+pr\s+merge\b[^\n]*--auto\b",
+    re.IGNORECASE,
+)
+_FORK_WORKFLOW_APPROVE = re.compile(
+    r"repos/[^\s]+/actions/runs/\d+/approve|"
+    r"actions/runs/\d+/approve|"
+    r"gh\s+workflow\s+run\b.*approve|"
+    r"approve-fork|"
+    r"actions/permissions/workflow",
+    re.IGNORECASE,
+)
+
+
+def _merge_statement_arms_auto(statement: str) -> bool:
+    """True when one ``gh pr merge`` argument is ``--auto`` or starts with ``--auto=``."""
+    parsed = shell_tokens(statement)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    if head != "gh" or arguments[:2] != ["pr", "merge"]:
+        return False
+    return any(arg == "--auto" or arg.startswith("--auto=") for arg in arguments)
+
+
+def _command_is_github_write_permission_mutation(command: str) -> bool:
+    """True for auto-merge arm or fork-workflow approve mutations (#7443)."""
+    text = str(command or "")
+    if _AUTO_MERGE_ARM.search(text):
+        return True
+    if any(_merge_statement_arms_auto(part) for part in _merge_command_statements(text)):
+        return True
+    if _FORK_WORKFLOW_APPROVE.search(text):
+        return True
+    # GraphQL EnablePullRequestAutoMerge
+    if "EnablePullRequestAutoMerge" in text:
+        return True
+    return False
+
+
+def _tool_result_looks_like_http_403(result: object) -> bool:
+    """True when a tool result reports HTTP 403 / permission denied."""
+    chunks: list[str] = []
+    if isinstance(result, dict):
+        for key in ("stderr", "stdout", "output", "body", "message", "error"):
+            chunks.append(str(result.get(key) or ""))
+        code = result.get("exit_code", result.get("exitCode"))
+        if code not in {0, None, "0"}:
+            chunks.append(str(code))
+    elif isinstance(result, str):
+        chunks.append(result)
+    blob = "\n".join(chunks).casefold()
+    return (
+        "403" in blob
+        or "http 403" in blob
+        or "permission denied" in blob
+        or "resource not accessible" in blob
+        or "must have write" in blob
+    )
+
+
+def remember_github_permission_denied(session_id: str, event: dict, commands: tuple[str, ...]) -> None:
+    """Record a write-permission failure so the same mutation is not retried (#7443)."""
+    if not session_id:
+        return
+    result = event.get("tool_response") or event.get("toolResponse") or event.get("tool_result")
+    if not any(_command_is_github_write_permission_mutation(c) for c in commands):
+        return
+    if not _tool_result_looks_like_http_403(result):
+        return
+    reflection.record_activity(session_id, _GITHUB_PERMISSION_DENIED)
+
+
+def github_permission_denied_reason(session_id: str, commands: tuple[str, ...]) -> str:
+    """Block repeating auto-merge / fork-approve after HTTP 403 (#7443)."""
+    if not any(_command_is_github_write_permission_mutation(c) for c in commands):
+        return ""
+    activities = {
+        item.get("activity")
+        for item in reflection.entries(session_id)
+        if item.get("kind") == "task-activity"
+    }
+    if _GITHUB_PERMISSION_DENIED not in activities:
+        return ""
+    return (
+        "GitHub returned HTTP 403 on auto-merge or fork-workflow approval. "
+        "That is a permission failure, not a pending check. Stop; do not retry "
+        "the same mutation. Ask a maintainer with write access."
+    )
+
+
+def remember_open_pull_request(cwd: Path, number: int | None, *, repository: str | None = None) -> None:
+    """Persist a numbered pull request opened by gh pr create for later sessions.
+
+    #7443: refuse to write a numberless mark — Stop must not demand until-merged
+    without a pull request identity.
+    """
+    if number is None or isinstance(number, bool) or int(number) <= 0:
+        return
+    payload: dict[str, object] = {
+        "active": True,
+        "state": "open",
+        "pullRequest": int(number),
+    }
+    if repository:
+        payload["repository"] = repository
+    path = _open_pull_request_state_path(cwd)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+    except OSError:
+        return
+
+
+def clear_open_pull_request(cwd: Path) -> None:
+    """Drop the checkout open-PR mark after gh pr merge."""
+    path = _open_pull_request_state_path(cwd)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def _marked_pull_request_number(cwd: Path) -> int | None:
+    path = _open_pull_request_state_path(cwd)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    number = payload.get("pullRequest")
+    if isinstance(number, bool) or not isinstance(number, int):
+        return None
+    return number
+
+
+def _result_stdout(result: dict) -> str:
+    chunks = (result.get("stdout"), result.get("output"))
+    for item in chunks:
+        if isinstance(item, str) and item.strip():
+            return item
+    for item in chunks:
+        if isinstance(item, str):
+            return item
+    return ""
+
+
+def _integer_argument(text: str) -> int | None:
+    return int(text) if text.isdigit() else None
+
+
+def _flag_number(arguments: list[str], flag: str) -> int | None:
+    for index, arg in enumerate(arguments):
+        if arg == flag and index + 1 < len(arguments):
+            return _integer_argument(arguments[index + 1])
+        if arg.startswith(flag + "="):
+            return _integer_argument(arg.split("=", 1)[1])
+    return None
+
+
+def _positional_number(arguments: list[str]) -> int | None:
+    for arg in arguments:
+        number = _integer_argument(arg)
+        if number is not None:
+            return number
+    return None
+
+
+def _json_state_merged(stdout: str) -> bool:
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(payload, dict) and str(payload.get("state") or "").casefold() == "merged"
+
+
+def _observed_merge(command: str, stdout: str) -> tuple[int | None] | None:
+    """A verified MERGED from watch --until-merged or gh pr view, not gh pr merge --auto.
+
+    The tuple is the PR number in the command, or None when the command names none.
+    A missing return means this command did not observe a merge.
+    """
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return None
+    head, arguments = command_head(parsed)
+    if head in {"py", "python", "python3"}:
+        script = any(
+            item.replace("\\", "/").casefold().endswith("watch_pr_checks.py") for item in arguments
+        )
+        merged_line = any(line.strip() == "MERGED" for line in stdout.splitlines())
+        if script and "--until-merged" in arguments and merged_line:
+            return (_flag_number(arguments, "--pr"),)
+        return None
+    if head == "gh" and arguments[:2] == ["pr", "view"] and _json_state_merged(stdout):
+        return (_positional_number(arguments[2:]),)
+    return None
+
+
+def _record_observed_pull_request_merge(
+    event: dict, commands: tuple[str, ...], session_id: str
+) -> None:
+    """#7370: watch or gh pr view reporting MERGED clears the open-PR Stop block."""
+    result = event.get("tool_response")
+    if result is None:
+        result = event.get("toolResponse")
+    if _tool_result_failed("PostToolUse", result) or not isinstance(result, dict):
+        return
+    stdout = _result_stdout(result)
+    seen: tuple[int | None] | None = None
+    for command in commands:
+        seen = _observed_merge(command, stdout)
+        if seen is not None:
+            break
+    if seen is None:
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    marked = _marked_pull_request_number(cwd)
+    observed = seen[0]
+    # A numbered mark clears only when this command names that same pull request.
+    if marked is not None and (observed is None or marked != observed):
+        return
+    reflection.record_activity(session_id, "pull-request-merged")
+    clear_open_pull_request(cwd)
+
+
+def delivery_goal_open_pull_request(event: dict) -> bool:
+    """True when this checkout still has a pull request opened by gh pr create.
+
+    The session ledger is not required to contain ``pull-request-open``.
+    A later push-only session still owes a babysit while that mark is open.
+    """
+    cwd = event.get("cwd")
+    if not cwd:
+        return False
+    path = _open_pull_request_state_path(Path(str(cwd)))
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict) or payload.get("active") is not True:
+        return False
+    if str(payload.get("state") or "").casefold() != "open":
+        return False
+    # #7443: a numberless open-PR mark is not an identity — do not demand until-merged.
+    number = payload.get("pullRequest")
+    if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
+        return False
+    # #7443: owner out-of-scope allowlist — do not demand until-merged for that PR.
+    repository = str(payload.get("repository") or "") or None
+    return not out_of_scope_pull_request(Path(str(cwd)), number, repository=repository)
+
+
+_OPEN_PULL_REQUEST_NAME = ".chaos-engine-state/open-pull-request.json"
+_OPEN_PULL_REQUEST_CORRUPT = (
+    f"{_OPEN_PULL_REQUEST_NAME} is corrupt. "
+    "Remove the corrupt file so the harness can write a fresh one."
+)
+
+
+def _open_pull_request_corrupt_reason(cwd: Path) -> str:
+    """Deny text when the open-PR mark exists but is not a JSON object."""
+    path = _open_pull_request_state_path(cwd)
+    if not path.is_file():
+        return ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    if not isinstance(payload, dict):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    return ""
+
+
+def _open_pull_request_reason(session_id: str, event: dict) -> str:
+    """An open delivery PR is unfinished until gh pr merge is recorded.
+
+    ``delivery-status`` does not clear the block. An active delivery goal
+    with an open pull request counts even when this session never ran
+    ``gh pr create``. #7443: only a numbered open-PR mark is an identity —
+    activity alone or a numberless mark must not demand ``--until-merged``.
+    Invalid JSON or a non-object denies Stop. A missing file does not.
+    """
+    cwd = event.get("cwd")
+    if cwd:
+        corrupt = _open_pull_request_corrupt_reason(Path(str(cwd)))
+        if corrupt:
+            return corrupt
+    activities = {
+        item.get("activity")
+        for item in reflection.entries(session_id)
+        if item.get("kind") == "task-activity"
+    }
+    if "pull-request-merged" in activities:
+        return ""
+    if not delivery_goal_open_pull_request(event):
+        return ""
+    return (
+        "Delivery is not complete while the pull request is open. "
+        "Babysit it until merged: classify the release note, then merge with "
+        "gh pr merge --merge only after the reviews are done and their comments "
+        "are applied. A skipped or neutral check outside the required set does not block. "
+        "A failed, cancelled, or pending check blocks when it is required and when no check is marked required. "
+        "An unmarked skip blocks. An empty check list is not success. "
+        "A pending check is not success. Do not merge while a check is still "
+        "running, including with --auto. Watch with "
+        "scripts/agents/watch_pr_checks.py --until-merged. "
+        "Do not stop on an open pull request."
+    )
+
+
+_READ_ONLY_TOOL_SUBCOMMANDS = frozenset({"entry", "ce-version", "retrieve"})
+
+
+def _tool_subcommand(arguments: list[str], script: str) -> str:
+    folded_script = script.replace("\\", "/")
+    seen_script = False
+    for arg in arguments:
+        if not seen_script:
+            if arg.replace("\\", "/") == folded_script:
+                seen_script = True
+            continue
+        if arg.startswith("-"):
+            continue
+        return arg.casefold()
+    return ""
+
+
+def _read_only_project_tool_command(command: str, cwd: Path) -> bool:
+    """True for entry, ce-version, or retrieve of this project's tool.py.
+
+    A compound that is already catastrophic stays false so a denied ``rm``
+    does not clear the retrieve debt.
+    """
+    if catastrophic_posix(command) or "git reset --hard" in command.casefold():
+        return False
+    parsed = tokens(command)
+    if not parsed:
+        return False
+    head, arguments = command_head(parsed)
+    lang = head.removesuffix(".exe")
+    if lang not in _PY_LANGS:
+        return False
+    script = _positional_script(arguments, ("-W", "-X", "-m", "-Q"))
+    if not script or not _is_project_tool_py(script, cwd):
+        return False
+    return _tool_subcommand(arguments, script) in _READ_ONLY_TOOL_SUBCOMMANDS
+
+
+def _retrieve_gap_reason(event: dict, session_id: str) -> str:
+    """One retrieve demand. None after a demand, a blocked project retrieve, or no debt.
+
+    ``retrieveOwed`` is set only by a broad search. A session that has not
+    searched does not owe, so Stop stays quiet.
+    """
+    if justification is None:
+        return ""
+    root = justification.project_root(Path(str(event.get("cwd") or Path.cwd())))
+    if justification.retrieve_blocked(root, session_id):
+        return ""
+    gap = justification.session_retrieve_gap(root, session_id)
+    return gap or ""
+
+
+def _stop_block_reason(event: dict, session_id: str) -> str:
+    if _stop_turn_closed(event):
+        return ""
+    # An open delivery PR outranks Learning Session and the host stop retry.
+    # Otherwise the turn ends when the PR is only opened.
+    if event.get("hook_event_name") != "SubagentStop":
+        open_reason = _open_pull_request_reason(session_id, event)
+        if open_reason:
+            return open_reason
+    # Learning Session outranks a retrieve citation. Otherwise a delivery-complete
+    # Stop ends on the retrieve command and the host retry never asks again.
+    if event.get("hook_event_name") != "SubagentStop":
+        loop_reason = learning_session_reason(session_id, event)
+        if loop_reason:
+            return loop_reason
+        # An unpaid one-hour retrospective survives the host retry. Open PR
+        # and Learning Session stay ahead of it. In-flight background work
+        # returns no reason, so a turn can finish while a monitor is running.
+        terminal = _terminal_reflection_reason(event, session_id)
+        if terminal:
+            return terminal
+    # FR-002: a host retry skips the retrieve gap. It does not skip the checks above.
+    hook_retry = bool(event.get("stop_hook_active") or event.get("stopHookActive"))
+    if (
+        justification is not None
+        and event.get("hook_event_name") != "SubagentStop"
+        and not hook_retry
+    ):
+        gap = _retrieve_gap_reason(event, session_id)
+        if gap:
+            root = justification.project_root(Path(str(event.get("cwd") or Path.cwd())))
+            with contextlib.suppress(Exception):
+                justification.note_retrieve_demanded(root, session_id)
+            reflection.record_activity(session_id, "retrieve-demanded")
+            return gap
+    if event.get("hook_event_name") == "SubagentStop":
+        return ""
+    if bool(event.get("stop_hook_active") or event.get("stopHookActive")):
+        return ""
+    return _pending_watch_claim_reason(event)
+
+
+def blocked_outcome_reason(text: str) -> str | None:
+    """One block reason. None when the text is a product-check failure."""
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    blob = "\n".join(lines)
+    folded = blob.casefold()
+    if "github.com" in folded and ("failed to connect" in folded or "unable to access" in folded):
+        return "Blocked: GitHub could not be reached. This is not a product-check failure."
+    for line in lines:
+        low = line.casefold()
+        if "no upstream information" in low:
+            return "Blocked: the branch has no upstream. This is not a product-check failure."
+        if "chaosengine rejected" in low or low.startswith("delete guard") or "delegation ladder:" in low:
+            return line
+        if low.startswith("reflection required"):
+            return line
+    return None
+
+
+def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[str, str | None]:
+    """Classify a failed command beside the failure_class write.
+
+    Returns ``(env-unavailable, tool)``, ``(blocked, None)``, or ``(tool-failure, None)``.
+    A block is a safety or environment stop, not a product-check failure.
+    """
+    payload = result if isinstance(result, dict) else {}
+    exit_code = payload.get("exit_code", payload.get("exitCode"))
+    if isinstance(exit_code, str) and exit_code.strip().lstrip("-").isdigit():
+        exit_code = int(exit_code.strip())
+    parts: list[str] = []
+    for key in ("stderr", "stdout", "error", "message", "output"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    errno_name = payload.get("errno_name", payload.get("errno", ""))
+    if errno_name == 2:
+        errno_name = "ENOENT"
+    command = commands[0] if commands else ""
+    blob = "\n".join(parts)
+    tool = reflection.classify_env_unavailable(
+        exit_code=exit_code,
+        stderr=blob,
+        errno_name=errno_name,
+        command=command,
+    )
+    if tool:
+        return "env-unavailable", tool
+    if blocked_outcome_reason(blob):
+        return "blocked", None
+    return "tool-failure", None
+
+
+def _record_failed_result(
+    event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, session_id: str
+) -> bool:
+    result = event.get("tool_response", event.get("tool_result"))
+    if event_name not in {"PostToolUse", "PostToolUseFailure"} or not _tool_result_failed(event_name, result):
+        return False
+    target = outcome_target(
+        commands[0] if commands else "",
+        tool_name,
+        event.get("target") or event.get("job") or event.get("test"),
+    )
+    read_only = tool_name in {"Read", "Grep", "Glob", "WebSearch", "WebFetch", "Skill"} or bool(
+        commands and all(read_only_diagnostic_command(command) for command in commands)
+    )
+    # A denied receipt adapter must not enlarge the fingerprint set the next receipt has to list.
+    if commands and any(denied_reflection_retry(command) for command in commands):
+        return False
+    remember_github_permission_denied(session_id, event, commands)
+    if session_scratch is not None and not read_only:
+        root = _scratch_root(event)
+        tool = str(tool_name or "")[:40]
+        if root:
+            with contextlib.suppress(Exception):
+                session_scratch.append_note(
+                    _scratch_project(event),
+                    root,
+                    agent=_scratch_agent(event),
+                    kind="issue",
+                    text=f"tool failure: {tool}" if tool else "tool failure",
+                )
+    if event.get("is_interrupt"):
+        failure_class, missing_tool = "interrupted", None
+        block_reason = None
+    else:
+        failure_class, missing_tool = classify_result_failure(
+            result if isinstance(result, dict) else {}, commands
+        )
+        shown = result if isinstance(result, dict) else {}
+        chunks = [
+            str(shown.get(key) or "")
+            for key in ("stderr", "stdout", "error", "message", "output")
+        ]
+        block_reason = blocked_outcome_reason("\n".join(chunks)) if failure_class == "blocked" else None
+    reflection.record_failure(
+        session_id,
+        phase="tool-outcome",
+        target=target,
+        failure_class=failure_class,
+        platform=event.get("platform") or sys.platform,
+        attempted=not read_only and missing_tool is None and failure_class != "blocked",
+        observation_id=event.get("tool_use_id") or event.get("toolUseId"),
+        missing_tool=missing_tool,
+    )
+    if block_reason:
+        print(json.dumps({"additionalContext": block_reason}))
+    if missing_tool:
+        note = reflection.env_unavailable_owner_note(session_id, missing_tool)
+        if note:
+            print(json.dumps({"additionalContext": note}))
+    _soft_significance_capture(
+        event, event_name, failed=True, denied=False, tool_name=tool_name
+    )
+    checkpoint = reflection.pending_checkpoint(session_id)
+    if checkpoint:
+        print(json.dumps({"additionalContext": checkpoint_reason(checkpoint, session_id)}))
+    return bool(checkpoint)
+
+
+def _unchanged_test_requested(event: dict, commands: tuple[str, ...], tool_name: str, session_id: str) -> bool:
+    active_targets = {
+        item.get("target")
+        for item in reflection.active_entries(session_id)
+        if item.get("kind") == "task-failure"
+    }
+    target = event.get("target") or event.get("job") or event.get("test")
+    return any(
+        test_command(candidate) and outcome_target(candidate, tool_name, target) in active_targets
+        for candidate in commands
+    )
+
+
+def _uninspectable_functions_call(
+    tool_name: str, tool_input: object, functions_source: str,
+    functions_direct: str, commands: tuple[str, ...],
+) -> bool:
+    if tool_name != "functions.exec" or functions_direct:
+        return False
+    if not isinstance(tool_input, (str, dict)):
+        return True
+    if isinstance(tool_input, dict) and not functions_source:
+        return True
+    if _indirect_tools_use(functions_source):
+        return True
+    return wrapped_exec_call_count(functions_source) != len(commands)
+
+
+def _command_guard_state(
+    event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, tool_input: object,
+    functions_source: str, functions_direct: str, session_id: str,
+) -> tuple[bool, bool, str]:
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    original = commands
+    commands, uninspected_found = _inspect_command_text(commands, project)
+    receipt_command = any(reflection_recovery(candidate) for candidate in commands)
+    if event_name == "PostToolUse" and not receipt_command:
+        _record_observed_pull_request_merge(event, commands, session_id)
+    mutation = (
+        tool_name in {"Write", "Edit", "apply_patch"}
+        or bool(re.search(r"\btools\.(?:apply_patch|store)\s*\(", functions_source))
+        or any(
+        mutation_command(candidate) and not tracker_command(candidate) for candidate in commands
+        )
+    )
+    if event_name in _OBSERVED_TOOL_EVENTS and not receipt_command:
+        project = Path(str(event.get("cwd") or Path.cwd()))
+        post_block = _post_tool_boundary(project, commands, event, event_name)
+        if post_block:
+            return receipt_command, mutation, post_block
+    checkpoint = reflection.pending_checkpoint(session_id)
+    unchanged_test = _unchanged_test_requested(event, commands, tool_name, session_id)
+    reflection_only = reflection_only_commands(commands)
+    if _preventive_event(event_name) and not reflection_only:
+        project = Path(str(event.get("cwd") or Path.cwd()))
+        boundary_block = _operation_boundary_block(commands, project)
+        if boundary_block:
+            return receipt_command, mutation, boundary_block
+    push_block = ""
+    if _preventive_event(event_name) and not reflection_only:
+        push_block = (
+            _overlay_push_block(commands)
+            or _pr_body_block(commands)
+            or merged_pr_push_block(commands, project)
+            or consent_stop_block(commands)
+        )
+    if push_block:
+        return receipt_command, mutation, push_block
+    if _preventive_event(event_name) and not reflection_only:
+        permission_block = github_permission_denied_reason(session_id, commands)
+        if permission_block:
+            return receipt_command, mutation, permission_block
+        for candidate in commands:
+            merge_block = merge_before_ready_reason(candidate)
+            if merge_block:
+                return receipt_command, mutation, merge_block
+        cwd = Path(str(event.get("cwd") or Path.cwd()))
+        scope_block = until_merged_out_of_scope_reason(cwd, commands)
+        if scope_block:
+            return receipt_command, mutation, scope_block
+        identity_block = commit_identity_pre_commit_reason(cwd, commands)
+        if identity_block:
+            return receipt_command, mutation, identity_block
+    if _preventive_event(event_name) and checkpoint and not receipt_command and (mutation or unchanged_test):
+        return receipt_command, mutation, checkpoint_reason(checkpoint, session_id)
+    uninspectable = _uninspectable_functions_call(
+        tool_name, tool_input, functions_source, functions_direct, original
+    )
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    reason = "" if reflection_only else _destructive_scope_reason(
+        commands, project, uninspectable, found=uninspected_found
+    )
+    if reason:
+        return receipt_command, mutation, reason
+    return receipt_command, mutation, ""
+
+
+def _denial_fragment(text: str) -> str:
+    shown = " ".join(str(text).split())
+    if len(shown) > 160:
+        shown = shown[:157] + "..."
+    return shown or "(none)"
+
+
+def _scope_denial(branch: str, fragment: str) -> str:
+    """Name which check fired and the text it matched."""
+    return f"{_SCOPE_DENIAL} branch={branch} fragment={_denial_fragment(fragment)}"
+
+
+def _visible_command(commands: tuple[str, ...]) -> str:
+    for command in commands:
+        if command and command != _UNINSPECTED_PROCESS:
+            return command
+    return "uninspected-process"
+
+
+def _compound_installer_reason(command: str, project: Path) -> str | None:
+    """Allow a compound whose only destructive statements are this project's installer.
+
+    ``""`` allows. A denial string blocks. ``None`` means this is not that shape.
+    """
+    statements = [part.strip() for part in re.split(r"&&|\|\||;|\r?\n", command) if part.strip()]
+    if len(statements) <= 1:
+        return None
+    saw_installer = False
+    for statement in statements:
+        if not _command_is_destructive(statement):
+            continue
+        if documented_installer_for_project(statement, project):
+            saw_installer = True
+            continue
+        if documented_installer_command(statement) is not None:
+            return _INSTALLER_ORIGIN_DENIAL
+        return _scope_denial("compound", statement)
+    if not saw_installer:
+        return None
+    return ""
+
+
+def _destructive_scope_reason(
+    commands: tuple[str, ...], project: Path, uninspectable: bool, found: str = ""
+) -> str:
+    if uninspectable:
+        return _scope_denial("uninspectable", "functions.exec")
+    for candidate in commands:
+        if candidate == _UNINSPECTED_PROCESS:
+            continue
+        if not _command_is_destructive(candidate) or documented_installer_for_project(candidate, project):
+            continue
+        if documented_installer_command(candidate) is not None:
+            return _INSTALLER_ORIGIN_DENIAL
+        compound = _compound_installer_reason(candidate, project)
+        if compound == "":
+            continue
+        if compound:
+            return compound
+        return _scope_denial("destructive", candidate)
+    if _UNINSPECTED_PROCESS in commands:
+        visible = _visible_command(commands)
+        # Name the destructive text the inspection found. A command with none is not uninspected.
+        if not str(found or "").strip():
+            return ""
+        return _scope_denial("uninspected", f"found={found} in {visible}")
+    return ""
+
+
+def _pending_watch_claim_reason(event: dict) -> str:
+    module = _unattended_delivery()
+    if module is None:
+        return ""
+    checkpoint = module.checkpoint_from_event(event)
+    if checkpoint is None:
+        return ""
+    message = str(event.get("last_assistant_message") or event.get("lastAssistantMessage") or "")
+    follow_up_open = bool(checkpoint.get("followUpOpen", True))
+    if not module.delivery_claim_rejected(message, follow_up_open=follow_up_open):
+        return ""
+    return (
+        "Delivery is not complete while the watch is pending. "
+        "Wait on that same task id until MERGED or RED."
+    )
+
+
+def _unattended_delivery():
+    root = Path(__file__).resolve().parents[2]
+    path = root / "scripts/agents/unattended_delivery.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_unattended_delivery", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _schedule_store_refresh(cwd: Path) -> None:
+    """Spawn a detached store refresh when the shared cache is stale. Never blocks."""
+    try:
+        import runpy
+
+        stores = runpy.run_path(
+            str(_overlay_module("stores.py")),
+            run_name="_chaos_engine_guard_stores",
+        )
+        stores["maybe_spawn_refresh"](cwd)
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return
+
+
+def _phase_ledger_module():
+    path = _overlay_module("phase_ledger.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _phase_ledger_triage(session_id: str) -> str | None:
+    """Read triage from zero-LLM phase ledger when present (#5623)."""
+    if not session_id:
+        return None
+    try:
+        module = _phase_ledger_module()
+        if module is None:
+            return None
+        return module.session_triage(session_id)
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        return None
+
+
+def _phase_ledger_corrupt_reason() -> str | None:
+    """Name a corrupt phase ledger. A missing file is not corrupt."""
+    try:
+        module = _phase_ledger_module()
+        if module is None:
+            return None
+        return module.corrupt_reason()
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        return None
+
+
+def _research_before_mutation_reason(event_name: str, mutation: bool, session_id: str) -> str | None:
+    """Triage-scaled research gate (#5623); hard for public-contract, soft for one-file."""
+    if not _preventive_event(event_name) or not mutation:
+        return None
+    corrupt = _phase_ledger_corrupt_reason()
+    if corrupt:
+        return corrupt
+    triage = _phase_ledger_triage(session_id)
+    flag = str(os.environ.get("CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT") or "").strip().casefold()
+    env_on = flag in {"1", "true", "yes", "on"}
+    hard = triage == "public-contract" or (env_on and triage != "one-file")
+    if not hard:
+        return None
+    if not session_id or reflection.has_research_preflight(session_id):
+        return None
+    return (
+        "Research receipt required before mutation "
+        f"(triage={triage or 'unset'}; "
+        "record via hooks/reflection.py research-preflight "
+        "or phase_ledger.py record --phase research)."
+    )
+
+
+
+def _soft_significance_capture(
+    event: dict,
+    event_name: str,
+    *,
+    failed: bool = False,
+    denied: bool = False,
+    tool_name: str = "",
+) -> None:
+    """Soft fail/deny marks only — never load self-improve refs mid-turn (#5658)."""
+    with contextlib.suppress(Exception):
+        sig_path = _overlay_module("significance.py")
+        if not sig_path.is_file():
+            return
+        spec = importlib.util.spec_from_file_location("ce_significance_soft", sig_path)
+        if spec is None or spec.loader is None:
+            return
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.soft_post_tool_capture(
+            event if isinstance(event, dict) else {},
+            event_name=event_name,
+            failed=failed,
+            denied=denied,
+            tool_name=tool_name,
+        )
+
+
+def _record_denial_counter() -> None:
+    with contextlib.suppress(Exception):
+        counters_path = _overlay_module("learning_counters.py")
+        if not counters_path.is_file():
+            return
+        spec = importlib.util.spec_from_file_location("ce_learning_counters_deny", counters_path)
+        if spec is None or spec.loader is None:
+            return
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.record_denial()
+
+
+
+
+def _record_denial_with_significance(event: dict, event_name: str, tool_name: str = "") -> None:
+    _record_denial_counter()
+    _soft_significance_capture(
+        event, event_name, failed=False, denied=True, tool_name=tool_name
+    )
+
+
+# Soft complexity reminder for hot-spot mutations. Profiles declare the
+# hot-spot markers in their profile.json `complexityHint`; the core ships none.
+def _complexity_hint_markers() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    paths: list[str] = []
+    names: list[str] = []
+    tree = Path(__file__).resolve().parents[1]
+    declared = [*tree.glob("profiles/*/profile.json"), *tree.glob("packs/*/profile.json")]
+    declared.extend(tree.parent.glob("*/ce-pack/profile.json"))
+    for profile in sorted(declared):
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            hint = json.loads(profile.read_text(encoding="utf-8")).get("complexityHint") or {}
+            paths.extend(str(item).casefold() for item in hint.get("pathMarkers", ()))
+            names.extend(str(item).casefold() for item in hint.get("nameMarkers", ()))
+    return tuple(paths), tuple(names)
+
+
+COMPLEXITY_GATE_HINT = (
+    "Complexity gate: kind-family helpers / rule tables before "
+    "fat dispatch arms; Complexity ACTION_REQUIRED == unit red. "
+    "Checklist: references/complexity-gate.md"
+)
+
+
+def _blob_text(value: object) -> str:
+    if isinstance(value, str) and value.strip():
+        return value
+    return ""
+
+
+def _mutation_path_blobs(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> str:
+    """Flatten Write/Edit/patch/shell targets for classifier-path matching."""
+    chunks: list[str] = []
+    if isinstance(tool_input, Mapping):
+        payload = _kernel.extract_file_payload(tool_name, dict(tool_input))
+        for value in (payload.path, payload.old_text, payload.new_text, payload.patch):
+            found = _blob_text(value)
+            if found:
+                chunks.append(found)
+        for chunk in payload.chunks:
+            for value in (chunk.old_text, chunk.new_text):
+                found = _blob_text(value)
+                if found:
+                    chunks.append(found)
+        for key in ("command", "cmd", "input"):
+            found = _blob_text(tool_input.get(key))
+            if found and found not in chunks:
+                chunks.append(found)
+    elif isinstance(tool_input, str) and tool_input.strip():
+        chunks.append(tool_input)
+    chunks.extend(commands)
+    compact = tool_name.casefold() if tool_name else ""
+    if compact:
+        chunks.append(compact)
+    return "\n".join(chunks).casefold()
+
+
+def classifier_complexity_gate_hint(
+    event_name: str,
+    *,
+    mutation: bool,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+) -> str | None:
+    """Return soft checklist hint when mutating classifier / interaction surfaces."""
+    if not _preventive_event(event_name) or not mutation:
+        return None
+    blob = _mutation_path_blobs(tool_name, tool_input, commands)
+    if not blob:
+        return None
+    path_markers, name_markers = _complexity_hint_markers()
+    path_hit = any(marker in blob for marker in path_markers)
+    name_hit = any(marker in blob for marker in name_markers)
+    if path_hit or name_hit:
+        return COMPLEXITY_GATE_HINT
+    return None
+
+
+def _entry_injected(session_id: str) -> bool:
+    return any(item.get("kind") == "entry-injected" for item in reflection.entries(session_id))
+
+
+def _mark_entry_injected(session_id: str) -> None:
+    if not session_id:
+        return
+    reflection.append_entry(
+        session_id,
+        {"schemaVersion": reflection.SCHEMA_VERSION, "kind": "entry-injected"},
+    )
+
+
+def _parse_hook_event(event: dict) -> tuple:
+    tool_input = event.get("tool_input", {}) if isinstance(event, dict) else {}
+    tool_name = str(event.get("tool_name", "")) if isinstance(event, dict) else ""
+    event_name = (
+        str(event.get("hook_event_name") or event.get("hookEventName") or "")
+        if isinstance(event, dict)
+        else ""
+    )
+    return (
+        tool_input,
+        tool_name,
+        functions_exec_source(tool_input),
+        functions_exec_direct_command(tool_input),
+        _event_commands(tool_name, tool_input),
+        event_name,
+    )
+
+
+def _repair_denial(reason: str, event: dict) -> str:
+    """#7964: a denial that names tool.py says how to restore it when the file is gone."""
+    guard = _delete_guard()
+    if guard is None or not hasattr(guard, "denial_with_tool_repair"):
+        return reason
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return guard.denial_with_tool_repair(reason, cwd)
+
+
+def _repeat_api():
+    cached = getattr(_repeat_api, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parent / "repeat_reminder.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_repeat_reminder", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _repeat_api.module = module
+    return module
+
+
+def _repeat_advice(event_name: str, session_id: str, tool_name: str, tool_input: object) -> str | None:
+    if event_name not in {"PostToolUse", "PostToolUseFailure"} and not _preventive_event(event_name):
+        return None
+    module = _repeat_api()
+    if module is None:
+        return None
+    try:
+        return module.observe(
+            session_id, tool_name, tool_input if isinstance(tool_input, dict) else {}
+        )
+    except Exception:
+        return None
+
+

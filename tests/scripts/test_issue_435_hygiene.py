@@ -1,0 +1,176 @@
+"""Issue 435 hygiene checker fixtures.
+
+Loads scripts/ci/check_repo_hygiene.py. Does not reimplement the checks.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+HYGIENE_PATH = ROOT / "scripts" / "ci" / "check_repo_hygiene.py"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("issue_435_hygiene", HYGIENE_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load check_repo_hygiene.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+hygiene = _load()
+
+
+def test_dead_module_without_caller(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "orphan.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (runtime / "used.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("import used\n", encoding="utf-8")
+    found = hygiene.dead_modules(tmp_path)
+    assert "runtime/orphan.py" in found
+    assert "runtime/used.py" not in found
+
+
+def test_banned_pyc_in_gitless_tree(tmp_path: Path) -> None:
+    (tmp_path / "widget.pyc").write_bytes(b"\x00")
+    (tmp_path / "ok.py").write_text("x = 1\n", encoding="utf-8")
+    found = hygiene.banned_tracked(tmp_path)
+    assert "widget.pyc" in found
+    assert "ok.py" not in found
+
+
+def test_line_ceiling_reports_1501_and_skips_generated_marker(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "big.py").write_text("\n".join(["x"] * 1501) + "\n", encoding="utf-8")
+    generated = ["# GENERATED-BUNDLE-OK"] + ["y"] * 1599
+    (runtime / "generated.py").write_text("\n".join(generated) + "\n", encoding="utf-8")
+    found = hygiene.line_ceiling(tmp_path)
+    assert "runtime/big.py" in found
+    assert "runtime/generated.py" not in found
+
+
+def test_purity_reports_dated_lessons_rule(tmp_path: Path) -> None:
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "lessons_2026_11_01.py").write_text("x = 1\n", encoding="utf-8")
+    (rules / "keep.py").write_text("x = 1\n", encoding="utf-8")
+    found = hygiene.purity_failures(tmp_path)
+    assert "rules/lessons_2026_11_01.py" in found
+    assert "rules/keep.py" not in found
+
+
+def test_folded_purpose_joins_folded_scalar() -> None:
+    assert hygiene.folded_purpose("description: >-\n  hello\n  world\n") == "hello world"
+    body = "---\nname: sample\ndescription: >-\n  hello\n  world\nlicense: MIT\n---\n"
+    assert hygiene.folded_purpose(body) == "hello world"
+
+
+def test_prose_pin_flags_markdown_only_and_skips_harness(tmp_path: Path) -> None:
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    sentence = "this sentence is long enough to count as prose"
+    (tests / "test_pin.py").write_text(
+        "from pathlib import Path\n"
+        "def test_words():\n"
+        "    text = Path('readme.md').read_text(encoding='utf-8')\n"
+        f"    assert {sentence!r} in text\n",
+        encoding="utf-8",
+    )
+    (tests / "test_runs.py").write_text(
+        "import subprocess\n"
+        "from pathlib import Path\n"
+        "def test_runs():\n"
+        "    text = Path('readme.md').read_text(encoding='utf-8')\n"
+        f"    assert {sentence!r} in text\n"
+        "    subprocess.run(['true'])\n",
+        encoding="utf-8",
+    )
+    found = hygiene.prose_pin_files(tmp_path)
+    assert "tests/test_pin.py" in found
+    assert "tests/test_runs.py" not in found
+
+
+def test_tree_has_no_prose_pins_and_share_is_under_ten_percent() -> None:
+    assert hygiene.prose_pin_files(ROOT) == []
+    prose, total = hygiene.markdown_prose_counts(ROOT)
+    assert total > 0
+    assert prose * 10 < total
+
+
+_NAMED_PROSE = (
+    "test_chaos_engine_learn_contracts.py",
+    "test_ce_entry_coverage.py",
+    "test_chaos_engine_s3_self_improve.py",
+    "test_learning_intake_422_424.py",
+    "test_cross_os_and_client_neutrality.py",
+    "test_wave2_delegation_and_intake.py",
+    "test_spec_template_155.py",
+    "test_chaos_engine_public_landing.py",
+    "test_chaos_engine_learning_5790_5791.py",
+    "test_chaos_engine_learning_5852.py",
+    "test_delegation_rule_328.py",
+    "test_epic_doc_acceptance_8032_8048.py",
+    "test_delivery_close_keywords_160.py",
+    "test_chaos_engine_learning_5767_5770.py",
+    "test_chaos_engine_learning_5882_5883.py",
+    "test_source_bundle_skips_install_trees.py",
+    "test_chaos_engine_host_parity_matrix.py",
+    "test_chaos_engine_ci_event_wake_6521.py",
+    "test_attribution_418.py",
+    "test_chaos_engine_learning_5795.py",
+    "test_retro_round_1.py",
+    "test_chaos_engine_learning_5787.py",
+    "test_parallel_one_pr.py",
+    "test_filing_gate_417.py",
+    "test_chaos_engine_register_rule_7242.py",
+    "test_chaos_engine_install_golden_path.py",
+    "test_host_writer_always_approve.py",
+)
+
+
+def test_named_prose_files_are_absent_or_execute_harness() -> None:
+    for name in _NAMED_PROSE:
+        hits = list((ROOT / "tests").rglob(name))
+        if not hits:
+            continue
+        text = hits[0].read_text(encoding="utf-8")
+        assert hygiene.executes_harness(text), name
+
+
+def test_size_failures_report_a_tiny_cap(tmp_path: Path) -> None:
+    (tmp_path / "one.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "two.py").write_text("y = 2\n", encoding="utf-8")
+    found = hygiene.size_failures(tmp_path, file_cap=1, byte_cap=4)
+    assert any(item.startswith("files:") for item in found)
+    assert any(item.startswith("bytes:") for item in found)
+
+
+def test_tree_size_dead_modules_and_production_loader() -> None:
+    assert hygiene.size_failures(ROOT) == []
+    assert hygiene.dead_modules(ROOT) == []
+    spec = importlib.util.spec_from_file_location("ce_tool_production", ROOT / "tool.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load tool.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    loaded = module.load_production_runtime(ROOT)
+    assert loaded == module.PRODUCTION_RUNTIME
+    assert "conformance.py" in loaded
+    assert "sdlc_flows.py" in loaded
+
+
+def test_installer_output_goldens_stay_within_cap() -> None:
+    output = ROOT / "tests" / "scripts" / "golden" / "installer-output"
+    frames = ROOT / "tests" / "scripts" / "golden" / "installer-frame"
+    assert output.is_dir()
+    assert len(list(output.iterdir())) <= 33
+    if frames.is_dir():
+        assert len([path for path in frames.iterdir() if path.is_file()]) <= 4

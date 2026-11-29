@@ -1,0 +1,514 @@
+from __future__ import annotations
+def _find_start_paths(arguments: list[str]) -> list[str]:
+    """Start paths only. `-name` operands and `-exec` bodies are not file paths."""
+    paths: list[str] = []
+    index = 0
+    while index < len(arguments):
+        item = arguments[index]
+        if _read_operand(item) != _unquote(item):
+            index += 1
+            continue
+        if item in {"-exec", "-execdir", "-ok", "-okdir"}:
+            index += 1
+            while index < len(arguments) and arguments[index] not in {";", "+"}:
+                index += 1
+            index += 1
+            continue
+        if item in _FIND_ARG_FLAGS or item in _GLOB_FLAGS:
+            index += 2 if index + 1 < len(arguments) else 1
+            continue
+        if item.startswith("-"):
+            index += 1
+            continue
+        paths.append(item)
+        index += 1
+    return paths
+
+
+def _shell_search_owes(project: Path, segment: str) -> bool:
+    head, arguments = _command_head(_tokens(segment))
+    if head not in _SEARCH_HEADS:
+        return False
+    positionals, globbed = _positionals(arguments)
+    file_paths = _find_start_paths(arguments) if head == "find" else positionals[1:]
+    if not file_paths:
+        return True
+    if any(_search_path_owes(project, path) for path in file_paths):
+        return True
+    return globbed and not all(_looks_like_file(project, path) for path in file_paths)
+
+
+def _retrieve_attempt(segment: str) -> bool:
+    """True for a retrieve invocation, not store --help."""
+    if not _is_store_segment(segment):
+        return False
+    folded = [item.casefold() for item in _tokens(segment)]
+    if any(item in {"--help", "-h", "--dry-run"} for item in folded):
+        return False
+    if "retrieve" in folded or any(item.endswith("retrieve.py") for item in folded):
+        return True
+    if "graphify" in folded and "query" in folded:
+        return True
+    return "mempalace" in folded and "search" in folded
+
+
+def _bounded_graph_read(segment: str) -> bool:
+    """Graphify query, explain, affected, path, or god-nodes. Not diagnose."""
+    if not _is_store_segment(segment):
+        return False
+    folded = [item.casefold() for item in _tokens(segment)]
+    if "graphify" not in folded:
+        return False
+    if any(item in {"--help", "-h", "--dry-run"} for item in folded):
+        return False
+    return any(item in _GRAPH_CLEAR_COMMANDS for item in folded)
+
+
+def downloads_job_log(command: str) -> bool:
+    """True when the command downloads a GitHub Actions job log, not a checkout file."""
+    return _JOB_LOG_DOWNLOAD.search(command or "") is not None
+
+
+def _operand_has_path_chars(token: str) -> bool:
+    """True when a filter operand has path characters. Sed programs are decided separately."""
+    text = _read_operand(token)
+    if not text or text.startswith("-"):
+        return False
+    return "/" in text or "." in text
+
+
+def _filter_token_is_file(token: str) -> bool:
+    """False for flags, sed programs, and output redirects. Those are not checkout paths."""
+    text = _read_operand(token)
+    if not text or text.startswith("-") or _SED_PROGRAM.match(text):
+        return False
+    return "/" in text or "." in text
+
+
+def _segment_reads_project(project: Path, segment: str) -> bool:
+    """True when this segment opens an exploratory path inside a checkout."""
+    if segment_kind(segment) != "read":
+        return False
+    head, arguments = _command_head(_tokens(segment))
+    if head in _STDIN_FILTERS:
+        return any(
+            exploratory_project_path(project, item)
+            for item in _stdin_filter_files(head, arguments)
+        )
+    if head in _PY or not head:
+        paths = _shell_read_paths(segment)
+    else:
+        paths = _paths_in_segment(segment)
+    return any(exploratory_project_path(project, path) for path in paths)
+
+
+def _strip_py_heredoc_bodies(command: str) -> str:
+    """Drop each python-stdin heredoc body. The shell around the opener stays.
+
+    Bash starts the body on the next line. Text after the delimiter on the
+    opener line, such as ``&& cat``, is shell and stays. The closer is a line
+    that is only the delimiter. Without a closer, lines after the opener are
+    the body and are not split into shell segments.
+    """
+    text = command or ""
+    pieces: list[str] = []
+    cursor = 0
+    while True:
+        match = _PY_HEREDOC.search(text, cursor)
+        if not match:
+            pieces.append(text[cursor:])
+            break
+        delim = _HEREDOC_DELIM.match(text, match.end())
+        if not delim:
+            pieces.append(text[cursor:])
+            break
+        delimiter = next(group for group in delim.groups() if group)
+        line_end = text.find("\n", delim.end())
+        if line_end == -1:
+            pieces.append(text[cursor:])
+            break
+        pieces.append(text[cursor:line_end + 1])
+        body_start = line_end + 1
+        closer = re.search(rf"(?m)^[ \t]*{re.escape(delimiter)}[ \t]*$", text[body_start:])
+        if not closer:
+            break
+        cursor = body_start + closer.end()
+    return "".join(pieces)
+
+
+def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | None = None) -> str | None:
+    for command in commands:
+        if downloads_job_log(command):
+            for segment in _pipeline_parts(command):
+                if _retrieve_attempt(segment):
+                    _mark_awaiting_receipt(project, session_id)
+                if _bounded_graph_read(segment):
+                    _mark_session(project, session_id, retrieved=True)
+                if _segment_reads_project(project, segment):
+                    return BLOCK_REASON
+            continue
+        if _PY_HEREDOC.search(command or ""):
+            # The body is one program. Paths inside it still count. Shell outside
+            # it is scanned below; `;` and newlines in the body are not segments.
+            heredoc_paths = _shell_read_paths(command)
+            cheap = _cheap_named_files(project, heredoc_paths) and "file://" not in command.casefold()
+            if not cheap and _ungated(project, heredoc_paths):
+                return BLOCK_REASON
+            command = _strip_py_heredoc_bodies(command)
+        for segment in _pipeline_parts(command):
+            if _retrieve_attempt(segment):
+                _mark_awaiting_receipt(project, session_id)
+            if _bounded_graph_read(segment):
+                _mark_session(project, session_id, retrieved=True)
+            if segment_kind(segment) != "read":
+                continue
+            head, _arguments = _command_head(_tokens(segment))
+            if head in _SEARCH_HEADS:
+                # find -exec / -execdir / -ok can open a project file. A plain search cannot.
+                if _FIND_OPEN.search(segment) and _read_segment_block(project, segment):
+                    return BLOCK_REASON
+                if _shell_search_owes(project, segment) and not _index_allows_without_retrieve(
+                    project, _paths_in_segment(segment)
+                ):
+                    _mark_session(project, session_id, owe=True)
+                continue
+            if _read_segment_block(project, segment):
+                return BLOCK_REASON
+    return None
+
+
+def _payload_api():
+    cached = getattr(_payload_api, "module", None)
+    if cached is not None:
+        return cached
+    loaded = sys.modules.get("chaos_engine_kernel")
+    if loaded is not None and hasattr(loaded, "extract_file_payload"):
+        _payload_api.module = loaded
+        return loaded
+    path = Path(__file__).resolve().parent / "kernel.py"
+    spec = importlib.util.spec_from_file_location("chaos_engine_kernel_payload", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("ChaosEngine policy kernel is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    _payload_api.module = module
+    return module
+
+
+def _input_paths(tool_input: dict) -> list[str]:
+    if not isinstance(tool_input, dict):
+        return []
+    payload = _payload_api().extract_file_payload("", tool_input)
+    paths: list[str] = []
+    if isinstance(payload.path, str) and payload.path.strip():
+        paths.append(payload.path.strip())
+    # Glob/Grep may name a directory. The file extractor does not own that key.
+    directory = tool_input.get("target_directory")
+    if isinstance(directory, str) and directory.strip():
+        folded = directory.strip()
+        if folded not in paths:
+            paths.append(folded)
+    return paths
+
+
+# Canonical file mutations. Kinds are write/edit/patch. NotebookEdit stays
+# named because the extractor classifies it as other.
+EDIT_TOOLS = frozenset({
+    "Write",
+    "Edit",
+    "apply_patch",
+    "NotebookEdit",
+    "write",
+    "edit",
+    "patch",
+})
+
+
+# Same deny surface as hooks/guard.py _PREVENTIVE_EVENTS. PermissionRequest is not in it.
+_PREVENTIVE_EVENTS = frozenset({
+    "PreToolUse",
+    "PreSkillShellCommand",
+    "UserPromptExpansion",
+})
+
+
+def _impact_edit(tool_name: str, tool_input: dict | None) -> bool:
+    if tool_name in EDIT_TOOLS:
+        return True
+    payload = _payload_api().extract_file_payload(
+        tool_name, tool_input if isinstance(tool_input, dict) else None
+    )
+    return payload.kind in {"write", "edit", "patch"}
+IMPACT_EDIT_BLOCK = (
+    "Impact receipt missing for this task area. "
+    "Run `python3 .chaos-engine/tool.py retrieve --store graphify \"impact of this edit\"` "
+    "and record `retrieve: used` or `retrieve: skipped(<reason>)` before the first edit."
+)
+STALE_EDIT_BLOCK = (
+    "refresh first. The retrieve receipt does not cite this path or its index is stale. "
+    "Run `python3 .chaos-engine/tool.py retrieve --store graphify \"impact of this edit\"`."
+)
+INSTRUCTION_ONLY_HOSTS = ("grok-bot",)
+
+
+def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
+    """True when every edited path is outside the repo and inside the scratch dir."""
+    paths = _input_paths(tool_input or {})
+    if not paths:
+        return False
+    scratch = os.environ.get("CHAOS_SESSION_WORKTREE", "").strip()
+    bases: list[Path] = []
+    if scratch:
+        bases.append(Path(scratch))
+    bases.append(Path(tempfile.gettempdir()))
+    try:
+        root = Path(project).resolve()
+    except OSError:
+        return False
+    resolved_bases = []
+    for base in bases:
+        try:
+            resolved_bases.append(base.resolve())
+        except OSError:
+            continue
+    for raw in paths:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        try:
+            candidate = candidate.resolve()
+        except OSError:
+            return False
+        if candidate == root or root in candidate.parents:
+            return False
+        if not any(candidate == base or base in candidate.parents for base in resolved_bases):
+            return False
+    return True
+
+
+_EXPLICIT_STALE = re.compile(
+    r"""(?i)(?:"status"\s*:\s*"stale"|'status'\s*:\s*'stale'|freshness\s*[:=]\s*['\"]?stale\b)"""
+)
+
+
+def _explicit_stale(text: str) -> bool:
+    """True only for a freshness status marker, not the bare word stale."""
+    return _EXPLICIT_STALE.search(text or "") is not None
+
+
+def _json_span(text: str, start: int) -> str | None:
+    """One JSON value starting at ``[`` or ``{``, with strings left intact."""
+    if start >= len(text) or text[start] not in "[{":
+        return None
+    depth = 0
+    quote = False
+    escape = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if quote:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                quote = False
+            continue
+        if char == '"':
+            quote = True
+            continue
+        if char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+    return None
+
+
+def _listed_hits(text: str) -> tuple[bool, list[str] | None]:
+    """(listed, paths). paths is None when a hits value is present but unparsable."""
+    match = re.search(r"""(?i)["']hits["']\s*:\s*""", text or "")
+    if match is None:
+        return False, None
+    tail = (text or "")[match.end() :]
+    start = match.end() + len(tail) - len(tail.lstrip())
+    raw = _json_span(text or "", start)
+    if raw is None or not raw.startswith("["):
+        return True, None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return True, None
+    if not isinstance(payload, list):
+        return True, None
+    paths: list[str] = []
+    for item in payload:
+        if isinstance(item, str) and item.strip():
+            paths.append(item.strip())
+        elif isinstance(item, dict):
+            value = item.get("path") or item.get("file")
+            if isinstance(value, str) and value.strip():
+                paths.append(value.strip())
+    return True, paths
+
+
+def _path_cited(paths: list[str], listed: list[str]) -> bool:
+    hits = [item.replace("\\", "/") for item in listed]
+    for path in paths:
+        folded = path.replace("\\", "/")
+        if any(folded == hit or folded.endswith("/" + hit) or hit.endswith("/" + folded) for hit in hits):
+            return True
+    return False
+
+
+def _needs_refresh(text: str, tool_input: dict | None) -> bool:
+    """Stale freshness, an unparsable hits list, or listed hits that miss the path."""
+    if _explicit_stale(text):
+        return True
+    listed, paths = _listed_hits(text)
+    if not listed or not paths:
+        return paths is None and listed
+    targets = _input_paths(tool_input or {})
+    if not targets:
+        return False
+    return not _path_cited(targets, paths)
+
+
+def _receipt_covers(text: str, tool_input: dict | None) -> bool:
+    """A bare ``retrieve: used`` counts. A stale index, or listed hits that miss the path, do not."""
+    if _needs_refresh(text, tool_input):
+        return False
+    field = retrieve_receipt_field(text) or ""
+    if field.startswith("skipped(") or field == "used":
+        return True
+    return False
+
+
+def _git_lines(project: Path, *args: str) -> list[str]:
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed git argv, no shell.
+            ["git", "-C", str(project), "-c", "core.quotepath=false", *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if completed.returncode != 0:
+        return []
+    return [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+
+
+def branch_delta_paths(project: Path) -> set[str]:
+    """Paths in the worktree, the index, or the branch delta against a base."""
+    found = set(_git_lines(project, "diff", "--name-only"))
+    found.update(_git_lines(project, "diff", "--name-only", "--cached"))
+    base = ""
+    for candidate in ("origin/HEAD", "main", "master"):
+        lines = _git_lines(project, "merge-base", "HEAD", candidate)
+        if lines:
+            base = lines[0]
+            break
+    if base:
+        found.update(_git_lines(project, "diff", "--name-only", f"{base}...HEAD"))
+    return {_norm(item) for item in found}
+
+
+def impact_edit_block_reason(
+    *,
+    project: Path,
+    event_name: str,
+    tool_name: str,
+    session_id: str | None = None,
+    tool_input: dict | None = None,
+) -> str | None:
+    """Deny the first edit until this session has an impact receipt.
+
+    ``retrieved: True`` counts, as does a research-receipt line
+    ``retrieve: used`` or ``retrieve: skipped(<reason>)``. A used receipt whose
+    freshness is stale, or whose listed hits miss this path, still says
+    refresh first. Reads do not deny. A write under the declared scratch
+    directory needs no receipt.
+    """
+    if event_name not in _PREVENTIVE_EVENTS or not _impact_edit(tool_name, tool_input):
+        return None
+    if _scratch_edit(project, tool_input):
+        return None
+    sink = project / ".chaos-engine-state" / "research-receipt.md"
+    try:
+        text = sink.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        text = ""
+    if _receipt_covers(text, tool_input):
+        return None
+    if _needs_refresh(text, tool_input):
+        return STALE_EDIT_BLOCK
+    row = _live_sessions(_load_payload(project)).get(_session_key(session_id))
+    if isinstance(row, dict) and row.get("retrieved"):
+        return None
+    edited = [
+        _norm(_project_relative(project, item))
+        for item in _input_paths(tool_input or {})
+    ]
+    edited = [item for item in edited if item]
+    if edited and all(item in branch_delta_paths(project) for item in edited):
+        _mark_session(project, session_id, retrieved=True)
+        return None
+    return IMPACT_EDIT_BLOCK
+
+
+def record_instruction_only_impact_line(project: Path, host: str, status: str = "used") -> str:
+    """Record the same ``retrieve:`` line. Does not install a receipt shim."""
+    chosen = str(host or "").strip().casefold()
+    if chosen not in INSTRUCTION_ONLY_HOSTS:
+        raise ValueError(f"not an instruction-only host: {host}")
+    if status == "used":
+        line = "retrieve: used"
+    else:
+        reason = status.strip() or "no-hits"
+        line = f"retrieve: skipped({reason})"
+    sink = project / ".chaos-engine-state" / "research-receipt.md"
+    sink.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        existing = sink.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        existing = "# Research receipt\n\n"
+    if re.search(r"(?m)^retrieve:", existing):
+        existing = re.sub(r"(?m)^retrieve:.*$", line, existing, count=1)
+    else:
+        existing = existing.rstrip() + "\n" + line + "\n"
+    sink.write_text(existing, encoding="utf-8")
+    return line
+
+
+def file_read_block_reason(
+    *,
+    project: Path,
+    event_name: str,
+    tool_name: str,
+    tool_input: dict,
+    commands: tuple[str, ...],
+    session_id: str | None = None,
+) -> str | None:
+    """Return a deny reason for shell opens, or None when the tool may run.
+
+    Read, Grep, Glob, and rg/grep/find/ag/ack/fd always run. A broad search
+    records retrieveOwed for this session. Callers that only understand a deny
+    string get None; the stop hook reads session_retrieve_gap.
+    """
+    if event_name not in _PREVENTIVE_EVENTS:
+        return None
+    if tool_name in _READ_TOOLS:
+        paths = _input_paths(tool_input)
+        if _tool_search_owes(project, tool_name, tool_input) and not _index_allows_without_retrieve(
+            project, paths
+        ):
+            _mark_session(project, session_id, owe=True)
+        elif paths:
+            _index_allows_without_retrieve(project, paths)
+        if tool_name == "Read":
+            _note_cited_paths(project, [_project_relative(project, path) for path in paths])
+        return None
+    return _shell_block(project, commands, session_id)

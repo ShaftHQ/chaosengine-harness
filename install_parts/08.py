@@ -1,0 +1,568 @@
+from __future__ import annotations
+def _run_install_command(args, requested, removed) -> object:
+    """The `install` subcommand: the JSON result, or ``_HANDLED`` for an unchanged no-op."""
+    _apply_install_config(args)
+    replaced = _instruction_replace(args)
+    if replaced == "dry-run":
+        return _HANDLED
+    if getattr(args, "_user_scope", False):
+        return _install_user_scope(args)
+    args.project = lift_consumer_project(Path(args.project))
+    if args.from_bundle is not None:
+        args.source, args.commit = extract_bundle(
+            args.from_bundle, Path(tempfile.mkdtemp(prefix="chaos-engine-bundle-")) / "chaos-engine"
+        )
+    else:
+        apply_install_source_defaults(args)
+        if args.source is None or args.commit is None:
+            raise ValueError(_local_source_required_message())
+        args.source = normalize_install_source(Path(args.source))
+        if COMMIT_PATTERN.fullmatch(str(args.commit)) is None:
+            args.commit = resolve_commit_sha(
+                str(args.commit), cwd=Path(args.source).resolve().parent
+            )
+    refusal = linked_worktree_refusal(args.project)
+    if refusal:
+        raise RuntimeError(refusal)
+    targets = completion_targets_from_args(args)
+    planned, addons = plan_install(args.project, args.source, requested, removed)
+    args.distribution = args.distribution or planned
+    if getattr(args, "if_changed", False) and overlay_unchanged(
+        args.source, args.project / INSTALL_DIRECTORY, args.distribution, addons
+    ):
+        print(json.dumps({"status": "unchanged", "root": str(args.project / INSTALL_DIRECTORY)}))
+        return _HANDLED
+    legacy_packs = legacy_profile_layout(args.project / INSTALL_DIRECTORY)
+    bundle = bundle_from_install_args(args)
+    write_bundle_options(args.project, bundle)
+    record_mcp_opt_in(args.project, args)
+    if getattr(args, "consumer", False):
+        os.environ["CHAOS_ENGINE_CONSUMER"] = "1"
+    if args.skip_tools:
+        target = install(
+            args.project,
+            args.source,
+            args.commit,
+            distribution=args.distribution,
+            addons=addons,
+        )
+        mark_tools_skipped(target)
+        if targets:
+            apply_install_host_completion(args.project, targets)
+    else:
+        target = install_with_dependencies(
+            args.project,
+            args.source,
+            args.commit,
+            distribution=args.distribution,
+            with_maven_tools=args.with_maven_tools,
+            maven_tools_mode=args.maven_tools_mode or "native",
+            bundle_options=bundle,
+            addons=addons,
+        )
+        reconcile_locked_host_completion(args.project, targets)
+        if targets:
+            activate_completion_targets(
+                args.project,
+                targets,
+                host_controller=load_installed_controller(target, "hosts"),
+            )
+    result: object = {
+        "status": "installed", "root": str(target), "bundle": bundle, "addons": list(addons)
+    }
+    tips = suggest_addons(args.project, args.source, addons)
+    if tips:
+        print(addon_tip(tips), file=sys.stderr)
+    if legacy_packs:
+        # CE-10 hard cut: the old profiles/<name> layout is replaced, never shimmed.
+        notice = hard_cut_message(legacy_packs, replaced=not legacy_profile_layout(target))
+        result["migration"] = {"hardCut": notice}
+        print(notice, file=sys.stderr)
+    consumer = _consumer_mode_module()
+    if consumer is not None and consumer.enabled(args.project):
+        consumer.record(args.project)
+        consumer.write_exclude(args.project, load_source_controller("hosts").managed_paths())
+    untouched = consumer_untouched_files(args.project)
+    if untouched:
+        # #6237 FR-2: name every tracked file consumer mode left alone.
+        result["consumerMode"] = {"untouchedTrackedFiles": untouched}
+        print(
+            "ChaosEngine consumer mode left tracked files untouched: "
+            + ", ".join(untouched),
+            file=sys.stderr,
+        )
+    report_consumer_tracked_core(args.project, result)
+    post_install_housekeeping(args.project)
+    with contextlib.suppress(OSError):
+        if ".graphifyignore" not in untouched:
+            seed_graphify_ignore(args.project)
+    _install_store_schedule(args.project)
+    _attach_prerequisites(args, result)
+    result = _annotate_install_contract(args.project, result)
+    stamp = getattr(args, "_replace_stamp", None)
+    if stamp:
+        import runtime.instruction_mode as instruction_mode
+
+        present = set(getattr(args, "_replace_present", []) or [])
+        created = [
+            relative
+            for relative in instruction_mode.relative_files(Path(args.project))
+            if relative not in present
+        ]
+        instruction_mode.note_created(Path(args.project), str(stamp), created)
+    if getattr(args, "_user_scope_also", False):
+        user_result = _install_user_scope(args)
+        if isinstance(result, dict):
+            result["userLayer"] = user_result.get("status")
+    try:
+        import runtime.instruction_mode as instruction_mode
+
+        instruction_mode.write_inventory(Path(args.project))
+        report = instruction_mode.write_report(Path(args.project))
+        if isinstance(result, dict):
+            result["instructions"] = report.read_text(encoding="utf-8").splitlines()[0]
+    except (OSError, ValueError):
+        pass
+    return result
+
+
+def _cache_result(args) -> object:
+    """`cache status|purge` for the downloads or maven-tools-mcp component."""
+    if args.component == "downloads":
+        controller = load_source_controller("dependencies")
+        result = (
+            controller.download_cache_status()
+            if args.cache_command == "status"
+            else controller.purge_download_cache()
+        )
+    else:
+        if args.cache_command == "purge" and not args.version:
+            raise ValueError("cache purge --component maven-tools-mcp needs --version")
+        controller = load_source_controller("hosts")
+        result = (
+            controller.selected_maven_tools_cache_status()
+            if args.cache_command == "status"
+            else controller.purge_maven_tools_cache(args.version)
+        )
+    return result
+
+
+def _doctor_result(project: Path) -> dict:
+    """Doctor probe, or a stub when ownership drift is only a missing tool.py.
+
+    ``verify_install`` raises before ``_require_overlay_tool`` can name the file (#7964).
+    """
+    try:
+        return status_json(project, active_probes=True)
+    except ValueError as error:
+        overlay = Path(project) / ".chaos-engine"
+        if (
+            "ownership drift" not in str(error)
+            or not overlay.is_dir()
+            or (overlay / "tool.py").is_file()
+        ):
+            raise
+        return {
+            "status": "healthy",
+            "components": {"core": {"status": "healthy"}},
+            "policySha256": "0" * 64,
+        }
+
+
+def _command_result(args, extra) -> object:
+    """Dispatch one subcommand; ``_HANDLED`` when it already printed its own output."""
+    requested, removed, unknown = addon_catalog().split_flags(extra)
+    if unknown or ((requested or removed) and args.command != "install"):
+        parser().parse_args()  # argparse reports the unrecognized arguments and exits
+    validate_install_options(args)
+    if args.command == "config":
+        import runtime.install_config as install_config
+
+        raise SystemExit(install_config.run_config_command(args))
+    if args.command == "install":
+        return _run_install_command(args, requested, removed)
+    if args.command == "repair":
+        result = repair_component(args.project, args.component)
+    elif args.command == "addons":
+        catalog = addon_catalog()
+        found = catalog.discover(args.source)
+        files, current = installed_record(args.project)
+        selected = sorted(catalog.installed(found, files, current))
+        if not args.json:
+            print("\n".join(catalog.index_rows(found, selected)) or "no add-ons available")
+            return _HANDLED
+        result = {"installed": selected, "available": sorted(set(found) - set(selected))}
+    elif args.command == "bundle":
+        result = {"status": "bundled", "bundle": str(build_bundle(args.source, args.commit, args.output))}
+    elif args.command == "cache":
+        result = _cache_result(args)
+    elif args.command == "status":
+        result = status_json(args.project)
+    elif args.command == "doctor":
+        result = attach_engine_doctor(_doctor_result(args.project), args.project)
+        followups = runtime_module(Path(__file__).resolve().parent, "harness_mindset.py")
+        followup_spec = importlib.util.spec_from_file_location(
+            "chaos_engine_harness_mindset_doctor", followups
+        )
+        if followup_spec is not None and followup_spec.loader is not None:
+            followup_module = importlib.util.module_from_spec(followup_spec)
+            followup_spec.loader.exec_module(followup_module)
+            result.update(followup_module.doctor_followups(args.project))
+        legacy_packs = legacy_profile_layout(args.project / INSTALL_DIRECTORY)
+        if legacy_packs:
+            result["migration"] = {"hardCut": hard_cut_message(legacy_packs)}
+        _require_overlay_tool(result, args.project)
+        import runtime.install_config as install_config
+
+        result["config"] = install_config.doctor_row(Path(args.project))
+        import runtime.instruction_mode as instruction_mode
+
+        result["instructions_merge"] = instruction_mode.doctor_row(Path(args.project))
+    elif args.command == "explain":
+        result = explain_json(
+            args.project,
+            args.event,
+            host=args.host,
+            session_id=args.session,
+            phase=args.phase,
+            target_phase=args.target_phase,
+            cancelled=args.cancelled,
+            timed_out=args.timeout,
+        )
+    elif args.command == "rollback":
+        result = {"status": "rolled-back", "root": str(rollback(args.project))}
+    elif args.command == "init":
+        result = _run_guided_init(args)
+    elif args.command == "upgrade":
+        result = _run_guided_upgrade(args)
+    elif args.command == "verify":
+        result = verify_payload_report(args.project)
+        if isinstance(result, dict) and not (result.get("drifted") or []):
+            names = _contract_blockers(Path(args.project))
+            if names is None or names:
+                result = _needs_repair_payload(result, names or [])
+    elif args.command == "restore-edits":
+        result = restore_kept_edits(args.project, args.stamp)
+    elif args.command == "restore":
+        import runtime.instruction_mode as instruction_mode
+
+        if getattr(args, "list_backups", False):
+            result = {"backups": instruction_mode.list_backups(Path(args.project))}
+        elif not getattr(args, "backup", None):
+            raise RuntimeError("CE_MODE_RESTORE_STAMP")
+        else:
+            result = instruction_mode.restore(
+                Path(args.project),
+                str(args.backup),
+                dry_run=bool(getattr(args, "dry_run", False)),
+            )
+    elif args.command == "instructions":
+        import runtime.instruction_mode as instruction_mode
+
+        inventory = instruction_mode.write_inventory(Path(args.project))
+        report = instruction_mode.write_report(Path(args.project))
+        result = {
+            "inventory": str(inventory),
+            "report": report.read_text(encoding="utf-8"),
+        }
+    elif args.command == "uninstall":
+        scope = getattr(args, "scope", None) or "project"
+        if scope in {"user", "all"}:
+            import runtime.user_layer as user_layer
+
+            user_layer.uninstall_user_layer(user_layer.user_home())
+        if scope != "user":
+            uninstall_with_dependencies(args.project)
+        result = {"status": "uninstalled", "scope": scope}
+    else:
+        raise RuntimeError(f"unknown command {args.command}")
+    return result
+
+
+def _blocked_diagnostic_code(args, error: BaseException) -> tuple[str, str]:
+    message = str(error)
+    diagnostic_code = "CE_DIAGNOSTIC_UNAVAILABLE"
+    project_arg = getattr(args, "project", None)
+    if "manifest is missing or invalid" in message or (
+        project_arg is not None
+        and missing_core_with_installed_hosts(Path(project_arg))
+    ):
+        diagnostic_code = "CE_CORE_MISSING"
+    elif project_arg is not None and orphan_core_without_hosts_receipt(
+        Path(project_arg)
+    ):
+        diagnostic_code = "CE_HOSTS_RECEIPT_MISSING"
+    elif project_arg is not None and upgrade_host_receipt_drift_needed(
+        Path(project_arg)
+    ):
+        diagnostic_code = "CE_HOST_ADAPTER_DRIFT"
+    elif project_arg is not None and (
+        wiped_runtime_recovery_needed(Path(project_arg))
+        or "host receipt does not match the installed core" in message
+        or "receipt integrity drift" in message
+        or "host adapter drift" in message
+    ) and account_dependency_receipt_missing(Path(project_arg)):
+        diagnostic_code = "CE_WIPED_RUNTIME"
+    elif (
+        "host adapter drift" in message
+        or "host preflight snapshot is invalid" in message
+        or "host receipt does not match the installed core" in message
+        or "receipt integrity drift" in message
+    ):
+        diagnostic_code = "CE_HOST_ADAPTER_DRIFT"
+    return message, diagnostic_code
+
+
+_BOOTSTRAP_HTTP = None
+
+
+def _bootstrap_http():
+    global _BOOTSTRAP_HTTP
+    if _BOOTSTRAP_HTTP is not None:
+        return _BOOTSTRAP_HTTP
+    path = Path(__file__).resolve().with_name("bootstrap.py")
+    spec = importlib.util.spec_from_file_location("ce_install_blocked_http", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load ChaosEngine bootstrap: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _BOOTSTRAP_HTTP = module
+    return module
+
+
+def _http_blocked_reason(error: urllib.error.HTTPError) -> str:
+    url = str(getattr(error, "filename", None) or getattr(error, "url", "") or "")
+    helpers = _bootstrap_http()
+    limited = helpers.rate_limit_failure(error, url)
+    if limited:
+        return limited
+    return helpers.http_error_detail(error)
+
+
+def _visible_failure_text(message: str) -> str:
+    """Redact user-visible failure text. A redaction error withholds the original."""
+    try:
+        return ce_ui.redact(message)
+    except Exception:
+        return ce_ui._REDACTION_FAILED
+
+
+def _apply_ui_flags(args) -> None:
+    """Same colour, glyph, link, json, and quiet flags as bootstrap.py. No config keys."""
+    color = getattr(args, "color", None)
+    if getattr(args, "no_color", False) or color == "never":
+        os.environ["NO_COLOR"] = "1"
+        os.environ["CHAOS_ENGINE_COLOR"] = "never"
+    elif color == "always":
+        os.environ["CHAOS_ENGINE_COLOR"] = "always"
+    elif color == "auto":
+        os.environ["CHAOS_ENGINE_COLOR"] = "auto"
+    if getattr(args, "ascii", False):
+        os.environ["CHAOS_ENGINE_ASCII"] = "1"
+    if getattr(args, "no_hyperlinks", False):
+        os.environ["CHAOS_ENGINE_HYPERLINKS"] = "0"
+    if getattr(args, "copy_prompt", False) and os.environ.get("CHAOS_ENGINE_COPY_PROMPT") != "osc52":
+        os.environ["CHAOS_ENGINE_COPY_PROMPT"] = "1"
+    if getattr(args, "json", False):
+        os.environ["CHAOS_ENGINE_JSON"] = "1"
+    if getattr(args, "quiet", False):
+        os.environ["CHAOS_ENGINE_QUIET"] = "1"
+
+
+def _report_blocked(args, error: BaseException) -> int:
+    message, diagnostic_code = _blocked_diagnostic_code(args, error)
+    if isinstance(error, urllib.error.HTTPError):
+        message = _http_blocked_reason(error)
+    message = _visible_failure_text(message)
+    if getattr(args, "json", False):
+        print(
+            json.dumps(
+                {
+                    "schemaVersion": DIAGNOSTIC_SCHEMA_VERSION,
+                    "identity": CANONICAL_IDENTITY,
+                    "kind": args.command,
+                    "status": "Blocked",
+                    "diagnosticCode": diagnostic_code,
+                    "terminalReason": "blocked",
+                    "reason": message,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    else:
+        print(f"ChaosEngine {args.command}: Blocked", file=sys.stderr)
+        print(f"reason: {message}", file=sys.stderr)
+        if diagnostic_code == "CE_CORE_MISSING":
+            print(
+                "fix-next: "
+                + component_fix_next(
+                    "core",
+                    {
+                        "status": "recovery-required",
+                        "code": "CE_CORE_MISSING",
+                        "taskImpact": "required",
+                    },
+                ),
+                file=sys.stderr,
+            )
+        elif diagnostic_code == "CE_WIPED_RUNTIME":
+            print(
+                "fix-next: "
+                + component_fix_next(
+                    "hosts",
+                    {
+                        "status": "recovery-required",
+                        "code": "CE_WIPED_RUNTIME",
+                        "taskImpact": "required",
+                    },
+                ),
+                file=sys.stderr,
+            )
+        elif diagnostic_code == "CE_HOST_ADAPTER_DRIFT":
+            print(
+                "fix-next: "
+                + component_fix_next(
+                    "hosts",
+                    {
+                        "status": "recovery-required",
+                        "code": "CE_HOST_ADAPTER_DRIFT",
+                        "taskImpact": "required",
+                    },
+                ),
+                file=sys.stderr,
+            )
+        elif diagnostic_code == "CE_HOSTS_RECEIPT_MISSING":
+            print(
+                "fix-next: "
+                + component_fix_next(
+                    "hosts",
+                    {
+                        "status": "recovery-required",
+                        "code": "CE_HOSTS_RECEIPT_MISSING",
+                        "taskImpact": "required",
+                    },
+                ),
+                file=sys.stderr,
+            )
+        elif args.command in {"status", "doctor"}:
+            cli = _doctor_python_cli()
+            print(
+                f"fix-next: repair the install, then rerun "
+                f"`{cli} .chaos-engine/install.py {args.command} --project .`.",
+                file=sys.stderr,
+            )
+    return 1
+
+
+def _emit_result(args, result) -> int:
+    if (
+        isinstance(result, dict)
+        and result.get("status") == "needs-repair"
+        and getattr(args, "command", None) in {"verify", "install", "upgrade"}
+    ):
+        drifted = result.get("drifted") or []
+        if args.command != "verify" or not drifted:
+            for row in result.get("escalatingRows") or []:
+                if not isinstance(row, dict):
+                    continue
+                print(
+                    "needs-repair: "
+                    f"{row['name']} ({row['status']}, impact={row.get('taskImpact', 'unknown')}): "
+                    f"{row.get('detail', '')}",
+                    file=sys.stderr,
+                )
+            print("needs-repair")
+            return 1
+    if args.command == "verify" and isinstance(result, dict):
+        drifted = result.get("drifted") or []
+        if drifted:
+            for path in drifted:
+                print(path, file=sys.stderr)
+            print("fix-next: rerun the install one-liner to restore drifted files", file=sys.stderr)
+            return 1
+        print("verify: ok")
+        return 0
+    failure = result.get("failure") if isinstance(result, dict) else None
+    if args.command in {"init", "upgrade"} and isinstance(failure, str) and failure:
+        print(failure, file=sys.stderr)
+        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        return 1
+    if args.command == "repair" and not getattr(args, "json", False):
+        if not isinstance(result, dict):
+            raise TypeError("repair result must be an object")
+        print(
+            f"ChaosEngine repair: {result.get('status')} "
+            f"component={result.get('component')} "
+            f"action={result.get('action')}"
+        )
+        refresh = result.get("storeRefresh")
+        if isinstance(refresh, str) and refresh.startswith("skipped"):
+            print(f"store refresh: {refresh}")
+        return 0
+    if args.command in {"status", "doctor"} and not getattr(args, "json", False):
+        if not isinstance(result, dict):
+            raise TypeError("doctor/status result must be an object")
+        if getattr(args, "agent_summary", False):
+            print(format_agent_summary(result), end="")
+            return agent_summary_exit_code(result)
+        if getattr(args, "digest", False):
+            print(load_source_controller("hosts").doctor_digest(result))
+            return agent_summary_exit_code(result)
+        if getattr(args, "fix_next_only", False):
+            body = format_fix_next_only(result)
+        else:
+            body = format_health_report(result, kind=args.command)
+            body = with_completion_target_line(
+                body, read_completion_targets(getattr(args, "project", Path(".")))
+            )
+        print(body, end="")
+        if args.command == "doctor":
+            migration = result.get("migration")
+            if isinstance(migration, dict) and migration.get("hardCut"):
+                print(f"WARNING: {migration['hardCut']}")
+            clients = result.get("clients")
+            targets = read_completion_targets(getattr(args, "project", Path(".")))
+            host_rows = result.get("hosts") if isinstance(result.get("hosts"), dict) else {}
+            probes = {}
+            for key, row_key in (("grok", "grok"), ("codex", "codexHooks")):
+                row = host_rows.get(row_key)
+                if isinstance(row, dict):
+                    probes[key] = row
+            onboarding = format_doctor_host_onboarding(
+                clients if isinstance(clients, dict) else {},
+                targets=targets,
+                probes=probes,
+            )
+            # Coordinator: host/copilot+grok cards were printed twice; keep one block.
+            if onboarding and "Host onboarding cards:" not in body:
+                print(onboarding, end="")
+            return doctor_exit_code(result)
+        return 0
+
+    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+    return doctor_exit_code(result) if args.command == "doctor" else 0
+
+
+
+def main() -> int:
+    if sys.version_info < MINIMUM_PYTHON:
+        # #7766: locate a provisioned 3.11+ before any lifecycle prompt.
+        located = locate_supported_python()
+        if located is not None and os.path.realpath(located) != os.path.realpath(sys.executable):
+            os.execv(str(located), [str(located), *sys.argv])  # nosec B606 - managed interpreter + this argv
+        sys.stderr.write(python_floor_message())
+        return 2
+    args, extra = parser().parse_known_args()
+    _apply_ui_flags(args)
+    install_snapshot_trap()
+    try:
+        result = _command_result(args, extra)
+    except (OSError, RuntimeError, ValueError) as error:
+        return _report_blocked(args, error)
+    if result is _HANDLED:
+        return 0
+    return _emit_result(args, result)
+
+if __name__ == "__main__":
+    raise SystemExit(main())

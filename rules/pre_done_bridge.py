@@ -14,29 +14,22 @@ from pathlib import Path
 RETIRED: dict[str, str] = {}
 
 WIRED = (
-    "avatar_likeness_gate",
-    "cms_block_identity",
     "consent_stops",
-    "design_fix_loop",
     "ethics_check",
     "gate_proven_red",
     "large_read_deny",
-    "lessons_2026_11_01",
-    "lessons_2026_11_02",
-    "lessons_2026_11_06",
-    "lessons_l82_l92",
-    "lessons_repeat_failure_pdca",
+    "worker_budget",
+    "status_board",
+    "delegation_cycle",
+    "evidence_compose",
+    "pdca_cap",
     "mega_pr",
     "memory_full_dump",
-    "no_probe_live",
     "operation_boundary",
-    "orchestrator_pre_publish",
-    "preview_at_real_width",
     "public_facts",
     "remote_credential_guard",
-    "test_quality_gate",
+    "quality_gate_tests",
     "verify_dropped",
-    "web_ui_gate",
 )
 
 _CACHE: dict[str, object] = {}
@@ -126,29 +119,22 @@ def _consent(module, payload):
 
 
 _CALLERS = {
-    "avatar_likeness_gate": _evaluate,
-    "cms_block_identity": _evaluate,
     "consent_stops": _consent,
-    "design_fix_loop": _evaluate,
     "ethics_check": _ethics,
     "gate_proven_red": _proven,
     "large_read_deny": _large,
-    "lessons_2026_11_01": _worker,
-    "lessons_2026_11_02": _board,
-    "lessons_2026_11_06": _delegation,
-    "lessons_l82_l92": _compose,
-    "lessons_repeat_failure_pdca": _repeat,
+    "worker_budget": _worker,
+    "status_board": _board,
+    "delegation_cycle": _delegation,
+    "evidence_compose": _compose,
+    "pdca_cap": _repeat,
     "mega_pr": _evaluate,
     "memory_full_dump": _memory,
-    "no_probe_live": _evaluate,
     "operation_boundary": _boundary,
-    "orchestrator_pre_publish": _evaluate,
-    "preview_at_real_width": _evaluate,
     "public_facts": _evaluate,
     "remote_credential_guard": _remote,
-    "test_quality_gate": _evaluate,
+    "quality_gate_tests": _evaluate,
     "verify_dropped": _evaluate,
-    "web_ui_gate": _evaluate,
 }
 
 

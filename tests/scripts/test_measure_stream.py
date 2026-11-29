@@ -14,9 +14,14 @@ from pathlib import Path
 import sys as _sys
 from pathlib import Path as _Path
 
-_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402
+_ROOT = _Path(__file__).resolve().parents[2]
+_sys.path.insert(0, str(_ROOT))  # noqa: E402
+_sys.path.insert(0, str(_ROOT / "evals"))  # noqa: E402
 
-from runtime import code_evaluators, delegate_return, error_analysis, guard_replay, live_task, state_bundle, trace_recorder  # noqa: E402
+import code_evaluators  # noqa: E402
+import error_analysis  # noqa: E402
+import guard_replay  # noqa: E402
+from runtime import delegate_return, live_task, state_bundle, trace_recorder  # noqa: E402
 from runtime.conformance import ledger_check_status  # noqa: E402
 from runtime.state_bundle import SecretHit  # noqa: E402
 
@@ -26,6 +31,15 @@ def _planted_secret() -> str:
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 TASKS = ROOT / "evals" / "live-tasks"
 
 
@@ -172,7 +186,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual("skipped", ledger_check_status({"id": "x", "ran": False, "measured": False, "status": "skipped"}))
         self.assertEqual("unknown", ledger_check_status({"id": "x", "ran": True, "measured": False}))
         self.assertNotEqual("pass", ledger_check_status({"id": "x", "ran": False, "measured": False}))
-        overview = (ROOT / "guides" / "overview.md").read_text(encoding="utf-8")
+        overview = (ROOT / "docs" / "guides" / "overview.md").read_text(encoding="utf-8")
         self.assertIn("evals/conformance-matrix.json", overview)
         self.assertIn("2026-11-28", overview)
         fake = json.loads(json.dumps(document))
@@ -472,7 +486,7 @@ class UpliftAndLspTests(unittest.TestCase):
     def test_lsp_lite_stays_off(self):
         proof = (ROOT / "references" / "lsp-lite-host-proof.md").read_text(encoding="utf-8")
         self.assertIn("no host proved", proof.casefold())
-        guard = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        guard = _module_text(ROOT / "hooks" / "guard.py")
         self.assertNotIn("lsp-lite", guard)
         self.assertNotIn("CHAOS_ENGINE_LSP", guard)
         registry = json.loads((ROOT / "runtime" / "env_registry.d" / "measure.json").read_text(encoding="utf-8"))

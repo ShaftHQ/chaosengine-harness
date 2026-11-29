@@ -9,7 +9,7 @@ description: Use when laying out a 9:16 Short, grouping and timing burned captio
 
 A vertical Short (1080x1920) gets text, captions or cards. Extends
 [C11 social video](../craft/social-video.md), [D18 captions](../captions-subtitles.md)
-and [L06](../lessons/caption-video-qc.md).
+and [L06](../lessons/index.md#caption-video-qc).
 
 ## Rules
 
@@ -61,7 +61,7 @@ and [L06](../lessons/caption-video-qc.md).
     Scrim/box moves the ratio.
 15. **Hook→caption chrome family:** keep the same lower-third
     stroke/scrim under the hook card and post-hook captions; prove the
-    handoff with frames at ~0.8 / 1.5 / 1.7 s (see [L01](../lessons/hook-speech-match.md)).
+    handoff with frames at ~0.8 / 1.5 / 1.7 s (see [L01](../lessons/index.md#hook-speech-match)).
 
 ## Verify
 

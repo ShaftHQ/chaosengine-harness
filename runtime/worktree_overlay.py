@@ -649,6 +649,26 @@ def ensure_delegate_hooks(primary: Path, session: Path) -> list[str]:
             copied=copied,
             unchanged=unchanged,
         )
+    if hooks_dir.is_dir():
+        for path in sorted(hooks_dir.iterdir()):
+            if not path.is_dir() or path.is_symlink() or not path.name.endswith("_parts"):
+                continue
+            for child in sorted(path.rglob("*")):
+                if not child.is_file() or child.is_symlink():
+                    continue
+                relative = f"{TREE}/hooks/{child.relative_to(hooks_dir).as_posix()}"
+                destination = session / relative
+                if destination.is_symlink():
+                    destination.unlink()
+                _sync_file(
+                    child,
+                    destination,
+                    session=session,
+                    manifest=manifest,
+                    upgraded=upgraded,
+                    copied=copied,
+                    unchanged=unchanged,
+                )
     _save_manifest(session, manifest)
     for name in _REQUIRED_DELEGATE_HOOKS:
         source = sources[f"{TREE}/hooks/{name}"]

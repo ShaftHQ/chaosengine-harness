@@ -32,7 +32,7 @@ slot when the models path is loopback `/v1/models`.
 - Not an OmniRoute plugin and not a FreeToken plugin.
 
 Operator install stays on vendor docs. See the
-local OpenAI-compat guide (repo-only `chaos-engine/guides/local-openai-compat.md`).
+local OpenAI-compat guide (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`).
 
 ## Agent machine vs user machine
 
@@ -47,13 +47,13 @@ say so, require Local Execution / the user host, and stop. Do not invent remote
 ### 1. Probe
 
 Probe helper:
-[`chaos-engine/skills/local-openai-compat/scripts/probe.py`](../../local-openai-compat/scripts/probe.py).
+[`chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py`](../scripts/local-openai-compat/probe.py).
 
 ```text
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py --backend ollama
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py --backend lmstudio
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py --backend llamacpp
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py --backend ollama
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py --backend lmstudio
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py --backend llamacpp
 ```
 
 Ambient `OPENAI_BASE_URL` / `OLLAMA_HOST` are ignored for the probe host. States:
@@ -70,13 +70,13 @@ only the state token.
 ### 2. Attest
 
 ```text
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py --backend ollama attest
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py --backend ollama attest
 ```
 
 ### 3. Models (session stdout only)
 
 ```text
-python3 .chaos-engine/skills/local-openai-compat/scripts/probe.py --backend ollama models --json
+python3 .chaos-engine/skills/local-runtimes/scripts/local-openai-compat/probe.py --backend ollama models --json
 ```
 
 Prefer smaller coding models when hardware probe returns `small` or `medium`.
@@ -84,7 +84,7 @@ Prove the READY checkpoint with mechanical dispatch knobs before stretching.
 Optional size-class hint:
 
 ```text
-python3 .chaos-engine/skills/local-coding-delegate/scripts/probe_hardware.py
+python3 .chaos-engine/skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py
 ```
 
 ### 4. Dispatch when READY
@@ -99,7 +99,7 @@ guide; continue with other qualified paths. Never auto-serve.
 
 ## Related
 
-- Guide: local-openai-compat.md (repo-only `chaos-engine/guides/local-openai-compat.md`)
+- Guide: local-openai-compat.md (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`)
 - FreeToken peer: [freetoken skill](freetoken.md)
 - Local OpenCode agency: [local-agency](../../local-agency/SKILL.md)
 - OmniRoute peer (cloud-quota, not a dependency): [omniroute skill](omniroute.md)

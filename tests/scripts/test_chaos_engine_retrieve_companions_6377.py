@@ -21,6 +21,15 @@ BOT_ENTRY = "chaos-engine/references/bot-entry.md"
 CORE = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
 
 
+def module_source(path: Path) -> str:
+    """Loader text plus ordered part files when the module is split."""
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 def _load(name: str):
     path = SOURCE / f"{name}.py"
     if not path.is_file():
@@ -59,7 +68,7 @@ class GrokBotTest(unittest.TestCase):
     def test_bot_entry_names_every_startup_step(self):
         body = (ROOT / BOT_ENTRY).read_text(encoding="utf-8")
         for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "caveman-ultra.md",
-                       "ponytail-ultra.md", "tool.py retrieve", "bigger-picture-first.md",
+                       "ponytail-ultra.md", "retrieve-first.md", "bigger-picture-first.md",
                        "Grok Bot", "GPT"):
             self.assertIn(needle, body)
 
@@ -157,7 +166,7 @@ class StallWatchdogTest(unittest.TestCase):
         self.stores = _load("stores")
 
     def test_retrieve_has_no_fixed_store_timeout(self):
-        retrieve = (SOURCE / "runtime" / "retrieve.py").read_text(encoding="utf-8")
+        retrieve = module_source(SOURCE / "runtime" / "retrieve.py")
         self.assertNotIn("timeout=store_timeout", retrieve)
         self.assertIn("run_until_stalled", retrieve)
 
@@ -209,7 +218,7 @@ class StallWatchdogTest(unittest.TestCase):
             self.assertEqual(self.stores.DEFAULT_STALL_SECONDS, self.stores.stall_seconds())
 
     def test_mine_paths_use_the_watchdog(self):
-        dependencies = (SOURCE / "runtime" / "dependencies.py").read_text(encoding="utf-8")
+        dependencies = module_source(SOURCE / "runtime" / "dependencies.py")
         self.assertNotIn("BACKGROUND_MINE_TIMEOUT_SECONDS", dependencies)
         self.assertIn("run_until_stalled", dependencies)
 

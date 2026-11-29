@@ -10,9 +10,9 @@ Companion to [C01 web design](../craft/web-design.md) and
 or landing snippet is pasted into a hosted builder Code block (or equivalent
 embed) that already owns the site header, nav, SEO, and sticky chrome.
 
-Field lessons: [L23](../lessons/hosted-cms-no-dup-chrome.md) through
-[L31](../lessons/paste-then-reverify.md), plus [L36](../lessons/cms-paste-fragment-only.md)
-and [L37](../lessons/cms-paste-no-html-comments.md). Sticky header offset lives on **L23**.
+Field lessons: [L23](../lessons/index.md#hosted-cms-no-dup-chrome) through
+[L31](../lessons/index.md#paste-then-reverify), plus [L36](../lessons/index.md#cms-paste-fragment-only)
+and [L37](../lessons/index.md#cms-paste-no-html-comments). Sticky header offset lives on **L23**.
 
 ## Body only (no duplicate chrome)
 
@@ -30,8 +30,8 @@ and [L37](../lessons/cms-paste-no-html-comments.md). Sticky header offset lives 
 Paste a body fragment, never a full HTML document. Do not emit `<!doctype`,
 `<html`, `<head>`, or `<body>`. Put `dir`/`lang` on the embed wrapper and
 scope CSS to that wrapper — never bare `html`/`body`/`:root`. No HTML
-comments (`<!--`) in paste ([L36](../lessons/cms-paste-fragment-only.md),
-[L37](../lessons/cms-paste-no-html-comments.md)). After publish, header logo
+comments (`<!--`) in paste ([L36](../lessons/index.md#cms-paste-fragment-only),
+[L37](../lessons/index.md#cms-paste-no-html-comments)). After publish, header logo
 and nav must stay within **≤1px** of homepage `/`.
 
 ## Sticky site header offset
@@ -40,7 +40,7 @@ The first section of a pasted/embedded block must clear the host sticky
 header. Set `--header-height` (or the host's documented equivalent) on the
 embed root and apply `scroll-margin-top` / first-section padding from that
 variable. Do not hard-code a pixel pad that ignores the live sticky height.
-Owned by [L23](../lessons/hosted-cms-no-dup-chrome.md).
+Owned by [L23](../lessons/index.md#hosted-cms-no-dup-chrome).
 
 ## Assets: resolve or inline
 
@@ -70,7 +70,7 @@ the content grid. Fail when the code-container width ratio vs the page
 content column is below **0.92** at 1440 and 390. On phone, embed inset
 must stay within **±4px** of the hero gutter; FE grid inset + nested
 `padding-inline` must not stack into the ~72–80px double-pad band.
-Details: [L27](../lessons/full-width-embed.md).
+Details: [L27](../lessons/index.md#full-width-embed).
 
 ## Hostile CSS and identity tile
 
@@ -80,13 +80,13 @@ still compute near-white (relative luminance ≥ 0.85). Identity mark sits in
 a light squircle / soft-superellipse tile with the dark mark inset; lock
 tile and img boxes with `!important` against hostile sizing. Accent colour
 only on pill/CTA chrome — never on dark-surface headings/body. See
-[L26](../lessons/hostile-cms-resets.md).
+[L26](../lessons/index.md#hostile-cms-resets).
 
 ## Paste then re-verify
 
 Always paste from the **build artifact** full file. After Save, run the
-headless live matrix on the **public** URL at **360/390/430/1440** ([L28](../lessons/live-verify-cms-embed.md),
-[L31](../lessons/paste-then-reverify.md)). Nested code-container count must
+headless live matrix on the **public** URL at **360/390/430/1440** ([L28](../lessons/index.md#live-verify-cms-embed),
+[L31](../lessons/index.md#paste-then-reverify)). Nested code-container count must
 stay 0; header logo/nav delta vs `/` ≤1px (L36). Editor success toasts are untrusted.
 
 ## Checks

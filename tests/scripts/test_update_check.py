@@ -12,6 +12,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 sys.path.insert(0, str(ROOT))
 
 from runtime.update_check import session_start_update_check  # noqa: E402
@@ -103,7 +112,7 @@ class UpdateCheckTests(unittest.TestCase):
         row = next(line for line in text.splitlines() if line.startswith("| `SessionStart` |"))
         self.assertIn("session_start_update_check", row)
         lifecycle = (ROOT / "hooks" / "lifecycle.py").read_text(encoding="utf-8")
-        guard = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        guard = _module_text(ROOT / "hooks" / "guard.py")
         self.assertIn("session_start_update_check()", lifecycle)
         self.assertNotIn("session_start_update_check(", guard)
 

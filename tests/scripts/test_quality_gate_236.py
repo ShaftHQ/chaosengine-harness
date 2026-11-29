@@ -79,7 +79,7 @@ class LoginTest {
 class JavaKotlinAssertionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load("ce_quality_236", ROOT / "rules" / "test_quality_gate.py")
+        cls.gate = load("ce_quality_236", ROOT / "rules" / "quality_gate_tests.py")
         cls.guard = load("ce_guard_236", ROOT / "hooks" / "guard.py")
 
     def _report(self, path: str, text: str):

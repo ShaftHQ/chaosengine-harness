@@ -23,9 +23,9 @@ PERSONA_MAX_BYTES = 2048
 MISSING = "missing-fresh-install"
 # Doctor fails when a shipped ethics or identity card does not match.
 ETHICS_TEXT_SHA256 = {
-    "companions/ethics-card.md": "d4978444698a231168f4a13e1933567919965c3ac6bad348e3d02baa14f79cf6",
+    "companions/ethics-card.md": "dac0c846ae14cfe4ade95c50de53fe94eeeb92a2d9a027db0d80cd2052262909",
     "references/ethical-conduct.md": "948cb242c73af42075251b3b4c0bdde84ada67328e690fe37dbdc5ce0730ff6d",
-    "identity.md": "64528a87f74517be2f759f8af6ae049e187f63336947da87b9bf2281b1e2e1c5",
+    "identity.md": "0dbd63da2d901b3208fd0570a7c31ad8ebab34b378de213e66635558cc7e621d",
 }
 
 
@@ -84,8 +84,6 @@ def receipt(root: Path = HERE, project: Path | None = None, stopped: frozenset[s
     return (
         f"entry: caveman={cards['caveman']} ponytail={cards['ponytail']} ethics={ethics} "
         f"persona={persona} index={count} retrieve=mempalace:{mem} graphify:{gra}\n"
-        "Retrieve before any broad search; record `retrieve: used|skipped(<why>)`. "
-        "Map: `references/harness-map.md`\n"
     )
 
 

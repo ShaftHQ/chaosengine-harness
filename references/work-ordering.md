@@ -38,4 +38,4 @@ Group related work into the fewest pull requests: one PR per epic, one PR for
 all ChaosEngine issues/lessons in a batch, one PR for related product
 issues. Never open one PR per sibling ticket when they share an epic or rules
 batch. Gate-only lessons still fold into an already-open CE PR (exception
-above). Rule card: [mega-pr](details/ce-rules-2026-10-31-12/mega-pr.md).
+above). Mega-PR grouping is the delivery-cycle rule, not a second dated card.

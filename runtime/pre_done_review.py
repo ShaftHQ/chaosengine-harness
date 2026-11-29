@@ -542,7 +542,7 @@ def _test_quality_module():
     global _QUALITY
     if _QUALITY is not None:
         return _QUALITY
-    path = Path(__file__).resolve().parents[1] / "rules" / "test_quality_gate.py"
+    path = Path(__file__).resolve().parents[1] / "rules" / "quality_gate_tests.py"
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("ce_test_quality_gate", path)

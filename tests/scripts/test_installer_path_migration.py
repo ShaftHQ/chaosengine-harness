@@ -47,18 +47,12 @@ KEPT_CI = (
     "scripts/ci/validate_skills.py",
     "scripts/ci/agent_harness_parity.json",
 )
-EXCLUDED_DETAILS = (
-    "references/details/ce-lessons-2026-11-21/learn-retrospective.md",
-    "references/details/ce-lessons-2026-11-27/learn-retrospective.md",
-    "references/details/ce-repeat-failure-pdca/repeat-failure-pdca.md",
-)
+EXCLUDED_DETAILS = ()
 KEPT_DETAILS = (
     "references/details/bot-entry-on-demand.md",
     "references/details/retro-spec-index.md",
     "references/details/narration-review.md",
     "references/details/work-github-playbook-promotion.md",
-    "references/details/ce-rules-2026-10-31-12/mega-pr.md",
-    "references/details/ce-lessons-2026-11-02/status-board.md",
 )
 
 

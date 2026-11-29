@@ -93,14 +93,19 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
             "chaos-engine",
             "caveman",
             "ponytail",
-            "freetoken",
             "local-agency",
-            "local-coding-delegate",
-            "local-openai-compat",
-            "omniroute",
+            "local-runtimes",
             "work-item",
         ):
             self.assertIn(skill, sections["skills"])
+        for retired in (
+            "colibri",
+            "freetoken",
+            "local-coding-delegate",
+            "local-openai-compat",
+            "omniroute",
+        ):
+            self.assertNotIn(retired, sections["skills"])
         for host in ("codex", "claude", "gemini", "grok", "copilot"):
             self.assertIn(f"| {host} |", sections["hosts"])
         for event in ("SessionStart", "PreToolUse", "Stop", "SessionEnd"):
@@ -136,7 +141,7 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _copy_repo(root)
-            diagram = root / "guides/architecture.md"
+            diagram = root / "docs/guides/architecture.md"
             content = diagram.read_text(encoding="utf-8").replace(
                 "accTitle: Rollback flow", "accTitle: Removed rollback flow", 1
             )
@@ -173,7 +178,7 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _copy_repo(root)
-            diagram = root / "guides/architecture.md"
+            diagram = root / "docs/guides/architecture.md"
             content = diagram.read_text(encoding="utf-8").replace(
                 "Intent[Write rollback intent] --> Previous[Authenticate prior core and hosts]",
                 "Intent[[Write rollback intent] --> Previous[Authenticate prior core and hosts]",

@@ -2,7 +2,7 @@
 
 ## When this applies
 
-Only deliveries where the [delegation ladder](../../../skills/chaos-engine/SKILL.md#delegation-ladder) selected a READY local OpenAI-compat / llamacpp / FreeToken coder through [local-agency](../SKILL.md) `dispatch.py`. The handoff cost is well below generation cost for those items ([when-to-use-local.md](when-to-use-local.md)).
+Only deliveries where the [delegation ladder](../../chaos-engine/SKILL.md#delegation-ladder) selected a READY local OpenAI-compat / llamacpp / FreeToken coder through [local-agency](../SKILL.md) `dispatch.py`. The handoff cost is well below generation cost for those items ([when-to-use-local.md](when-to-use-local.md)).
 
 The **host process-owner** is teacher / mentor / coach / consultant. The local
 model is a **mechanical runner** (and, with a locator-only CE brief, a bounded
@@ -118,7 +118,7 @@ Executor / Task prompts: `brief_path:` pointer plus the delta slice only; check 
 ## Related
 
 - Skill: [local-agency SKILL.md](../SKILL.md)
-- Guide: local-agency.md (repo-only `chaos-engine/guides/local-agency.md`)
+- Guide: local-agency.md (repo-only `chaos-engine/docs/guides/local-agency.md`)
 - CE brief builder: `runtime/ce_brief.py`
 - Design/spec contract: [design-turn-contract.md](design-turn-contract.md)
 - Parent ROG Shell: [parent-rog-shell.md](parent-rog-shell.md)

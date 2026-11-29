@@ -124,11 +124,16 @@ class DeliveryWaste426(unittest.TestCase):
         skill = SKILL.read_text(encoding="utf-8")
         self.assertEqual(1, skill.count("no product-file change"))
         self.assertEqual(1, skill.count("delegate-log progress"))
-        stall = skill.split("A stall is ", 1)[1].split("Host writer launch:", 1)[0]
-        self.assertIn("a read-only review that is still producing a report is not a stall", stall)
-        self.assertIn("Reading, when reading is the work, is progress", stall)
-        self.assertIn("An exited process with no report is a stall", stall)
-        self.assertIn("Do not set --max-turns", skill)
+        decisions = (SKILL.parent.parent.parent / "references" / "preserved-decisions.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "a read-only review that is still producing a report is not a stall",
+            decisions,
+        )
+        self.assertIn("Reading, when reading is the work, is progress", decisions)
+        self.assertIn("An exited process with no report is a stall", decisions)
+        self.assertIn("Do not set --max-turns", decisions)
 
 
 if __name__ == "__main__":

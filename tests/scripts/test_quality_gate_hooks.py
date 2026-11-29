@@ -16,6 +16,15 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 SKILL = ROOT / "skills" / "web-e2e-automation"
 FORBIDDEN = ("ShaftHQ", "SHAFT_ENGINE")
 GAP_HOSTS = frozenset({"copilot", "cursor", "opencode"})
@@ -103,7 +112,7 @@ def fn_with(*lines: str) -> str:
 class QualityGateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load(ROOT / "rules" / "test_quality_gate.py", "ce_test_quality_gate_219")
+        cls.gate = load(ROOT / "rules" / "quality_gate_tests.py", "ce_test_quality_gate_219")
         cls.guard = load(ROOT / "hooks" / "guard.py", "ce_guard_quality_219")
         cls.pre_done = load(ROOT / "runtime" / "pre_done_review.py", "ce_pre_done_quality_219")
 
@@ -1330,7 +1339,7 @@ class FilePayloadParityTests(unittest.TestCase):
         self.assertEqual("Edit", multi.tool_name)
 
     def test_guard_source_has_no_duplicate_quality_key_tables(self):
-        text = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        text = _module_text(ROOT / "hooks" / "guard.py")
         for name in (
             "_QUALITY_PATH_KEYS",
             "_QUALITY_WRITE_KEYS",

@@ -1,4 +1,4 @@
-"""Read-only test_env_doctor plus the test-env-setup and mobile-testing skills."""
+"""Read-only env_doctor plus the test-env-setup and mobile-testing skills."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I
-from scripts.ci import test_env_doctor as mod  # noqa: E402
+from scripts.ci import env_doctor as mod  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -561,7 +561,7 @@ class EnvDoctorTest(unittest.TestCase):
             text = " ".join(argv)
             for phrase in phrases:
                 self.assertNotIn(phrase, text, argv)
-        source = (ROOT / "scripts" / "ci" / "test_env_doctor.py").read_text(encoding="utf-8")
+        source = (ROOT / "scripts" / "ci" / "env_doctor.py").read_text(encoding="utf-8")
         self.assertNotIn("shell=True", source)
         self.assertNotIn("os.system", source)
         payload = json.loads(out)
@@ -575,7 +575,7 @@ class EnvDoctorTest(unittest.TestCase):
         self.assertIn("context=default", states["docker"]["evidence"])
 
     def test_imports_are_stdlib_allowlist(self) -> None:
-        tree = ast.parse((ROOT / "scripts" / "ci" / "test_env_doctor.py").read_text(encoding="utf-8"))
+        tree = ast.parse((ROOT / "scripts" / "ci" / "env_doctor.py").read_text(encoding="utf-8"))
         allowed = {
             "argparse",
             "json",
@@ -617,7 +617,7 @@ class EnvDoctorTest(unittest.TestCase):
             description = _frontmatter_description(text)
             self.assertGreaterEqual(len(description), 90, description)
             self.assertLessEqual(len(description), 150, description)
-            self.assertIn("scripts/ci/test_env_doctor.py", text)
+            self.assertIn("scripts/ci/env_doctor.py", text)
         setup = (ROOT / "skills" / "test-env-setup" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Iron Law 7", setup)
         self.assertIn("references/env-matrix.md", setup)

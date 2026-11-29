@@ -1,0 +1,1321 @@
+from __future__ import annotations
+def _ensure_session_manifest_path(manifest: Path | None) -> Path:
+    path = session_manifest_path(manifest)
+    if path is not None:
+        return Path(path)
+    path = (
+        Path(tempfile.gettempdir())
+        / "chaos-engine-sessions"
+        / str(os.getpid())
+        / SESSION_CREATED_MANIFEST_NAME
+    )
+    os.environ[SESSION_CREATED_MANIFEST_ENV] = str(path)
+    return Path(path)
+
+
+def _inventory_from_manifest(path: Path, data: dict) -> tuple[object, float, int, list[str], list[str]]:
+    """Return started_at, started_f, started_ns, preexist_paths, preexist_inodes after seal check."""
+    started_at = data.get("started_at")
+    if not isinstance(started_at, (int, float, str)):
+        raise PermissionError("session-manifest refused: missing started_at")
+    try:
+        started_f = float(started_at)
+    except (TypeError, ValueError) as exc:
+        raise PermissionError("session-manifest refused: bad started_at") from exc
+    pre_p = data.get("preexist_paths") if isinstance(data.get("preexist_paths"), list) else None
+    pre_i = data.get("preexist_inodes") if isinstance(data.get("preexist_inodes"), list) else None
+    if pre_p is None or pre_i is None:
+        raise PermissionError("session-manifest refused: missing session-start inventory")
+    preexist_paths = [x for x in pre_p if isinstance(x, str) and x.strip()]
+    preexist_inodes = [x for x in pre_i if isinstance(x, str) and x.strip()]
+    if not _session_seal_ok(
+        path,
+        started_at=str(started_at),
+        preexist_paths=preexist_paths,
+        preexist_inodes=preexist_inodes,
+    ):
+        raise PermissionError("session-manifest refused: seal missing or mismatched")
+    try:
+        started_ns = int(started_f * 1_000_000_000)
+    except (OverflowError, ValueError) as exc:
+        raise PermissionError("session-manifest refused: bad started_at") from exc
+    return started_at, started_f, started_ns, preexist_paths, preexist_inodes
+
+
+def _retain_prior_session_entries(
+    path: Path, containment: list[Path]
+) -> tuple[set[str], dict[str, str]]:
+    accepted: set[str] = set()
+    proof_by_path: dict[str, str] = {}
+    for prior in load_session_created_paths(path):
+        if _path_escape_or_symlink_reason(Path(prior), containment):
+            continue
+        try:
+            real = Path(prior)
+            st = real.stat()
+        except OSError:
+            continue
+        token = _proof_token(real, st)
+        accepted.add(str(real))
+        proof_by_path[str(real)] = token
+    return accepted, proof_by_path
+
+
+def _persist_session_manifest(
+    path: Path,
+    *,
+    started_at: object,
+    started_f: float,
+    containment: list[Path],
+    accepted: set[str],
+    proof_by_path: dict[str, str],
+    preexist_path_set: set[str],
+    preexist_inode_set: set[str],
+) -> Path:
+    root_strs = sorted({str(r) for r in containment})
+    path_strs = sorted(accepted)
+    proof_strs = sorted(proof_by_path[p] for p in path_strs if p in proof_by_path)
+    hmac_key = _load_or_create_session_hmac_key(path)
+    started_store = started_at if isinstance(started_at, (int, float)) else started_f
+    pre_paths_sorted = sorted(preexist_path_set)
+    pre_inodes_sorted = sorted(preexist_inode_set)
+    payload = {
+        "schema": SESSION_MANIFEST_SCHEMA,
+        "started_at": started_store,
+        "roots": root_strs,
+        "paths": path_strs,
+        "preexist_paths": pre_paths_sorted,
+        "preexist_inodes": pre_inodes_sorted,
+        "proofs": proof_strs,
+        "hmac": _sign_manifest(
+            hmac_key,
+            root_strs,
+            path_strs,
+            started_at=str(started_store),
+            preexist_paths=pre_paths_sorted,
+            preexist_inodes=pre_inodes_sorted,
+            proofs=proof_strs,
+        ),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def record_session_created_paths(
+    paths: list,
+    *,
+    manifest: Path | None = None,
+    roots: list | None = None,
+) -> Path:
+    """
+    Append contained absolute paths to the HMAC-bound session manifest.
+
+    Tool-only writer. Rejects symlinks, traversal, absolute paths outside
+    the session scoped dir / worktree containment roots, and any path that
+    existed before the session started (inventory / inode / birth-or-ctime).
+    Creates parent dirs. Initializes the session-start inventory when missing.
+    """
+    path = _ensure_session_manifest_path(manifest)
+    explicit_roots = [Path(r) for r in (roots or [])]
+    if not path.is_file():
+        init_session_created_manifest(manifest=path, roots=explicit_roots or None)
+    data = _load_manifest_dict(path)
+    if data is None:
+        raise PermissionError("session-manifest refused: unreadable manifest")
+    containment = _resolve_containment_roots(manifest=path, explicit_roots=explicit_roots or None)
+    started_at, started_f, started_ns, preexist_paths, preexist_inodes = _inventory_from_manifest(
+        path, data
+    )
+    preexist_path_set = set(preexist_paths)
+    preexist_inode_set = set(preexist_inodes)
+    accepted, proof_by_path = _retain_prior_session_entries(path, containment)
+    for item in paths:
+        real_s, token = _refuse_or_proof_new_path(
+            Path(os.path.expanduser(str(item))),
+            containment=containment,
+            preexist_path_set=preexist_path_set,
+            preexist_inode_set=preexist_inode_set,
+            started_ns=started_ns,
+        )
+        accepted.add(real_s)
+        proof_by_path[real_s] = token
+    return _persist_session_manifest(
+        path,
+        started_at=started_at,
+        started_f=started_f,
+        containment=containment,
+        accepted=accepted,
+        proof_by_path=proof_by_path,
+        preexist_path_set=preexist_path_set,
+        preexist_inode_set=preexist_inode_set,
+    )
+
+
+
+
+def session_created_allows(path: Path, *, manifest: Path | None = None) -> bool:
+    """
+    True when ``path`` is an exact HMAC-verified, contained, session-proven entry.
+
+    Re-checks live floor containment, never-touch, and create-proof at delete
+    time, not only at record time. Unproven allowlist entries do not skip
+    ``_git_reason``.
+    """
+    allowed = load_session_created_paths(manifest)
+    if not allowed:
+        return False
+    try:
+        real_path = Path(os.path.realpath(path))
+        real = str(real_path)
+    except OSError:
+        return False
+    if Path(path).is_symlink():
+        return False
+    if real not in allowed:
+        return False
+    manifest_path = session_manifest_path(manifest)
+    if manifest_path is None:
+        return False
+    floors = _floor_containment_roots(manifest_path)
+    if _path_escape_or_symlink_reason(real_path, floors):
+        return False
+    if never_touch(real_path):
+        return False
+    # Proof must still match live inode/ctime (load already checked; re-check).
+    try:
+        st = real_path.stat()
+    except OSError:
+        return False
+    data = _load_manifest_dict(manifest_path)
+    if data is None:
+        return False
+    proofs_raw = data.get("proofs") if isinstance(data.get("proofs"), list) else []
+    expected = None
+    for item in proofs_raw:
+        if isinstance(item, str) and item.startswith(real + "|"):
+            expected = item
+            break
+    if expected is None or expected != _proof_token(real_path, st):
+        return False
+    return True
+
+
+def restore_ce_managed_to_primary(
+    paths: list,
+    *,
+    session: Path,
+    primary: Path | None = None,
+) -> tuple[str, list[str]]:
+    """
+    Restore CE-managed paths via ``git checkout <primary-sha> -- <paths>``.
+
+    Only paths under ``session/.chaos-engine/``. Never deletes. Never touches
+    other worktrees. Returns ``(refusal_or_empty, restored_relpaths)``.
+    """
+    session = Path(session).resolve()
+    session_ce = session / ".chaos-engine"
+    if not session_ce.is_dir():
+        return f"no .chaos-engine under session `{session}`", []
+    if primary is None:
+        raw = os.environ.get("CHAOS_ENGINE_PRIMARY", "").strip()
+        primary = Path(raw) if raw else None
+    if primary is None:
+        return "CHAOS_ENGINE_PRIMARY unset", []
+    primary = Path(primary).resolve()
+    if primary == session:
+        return "primary and session are the same checkout; refuse cross-ambiguity", []
+    sha = _git(primary, "rev-parse", "HEAD")
+    if sha.returncode != 0 or not sha.stdout.strip():
+        return f"cannot read primary SHA at `{primary}`", []
+    primary_sha = sha.stdout.strip()
+    rels: list[str] = []
+    for item in paths:
+        abs_path = Path(os.path.abspath(os.path.expanduser(str(item))))
+        try:
+            rel = abs_path.resolve().relative_to(session)
+        except ValueError:
+            return f"`{abs_path}` is outside session worktree `{session}`", []
+        if not str(rel).replace("\\", "/").startswith(".chaos-engine/"):
+            return f"`{abs_path}` is not under session .chaos-engine/", []
+        # Refuse if the same relative path would be applied against another worktree root.
+        if abs_path.resolve().parts[: len(session.parts)] != session.parts:
+            return f"`{abs_path}` escapes session worktree", []
+        hit = never_touch(abs_path)
+        if hit:
+            return f"`{abs_path}` is {hit}", []
+        rels.append(rel.as_posix())
+    if not rels:
+        return "no CE-managed paths", []
+    git = _git(session, "checkout", primary_sha, "--", *rels)
+    if git.returncode != 0:
+        detail = (git.stderr or git.stdout or "checkout failed").strip().splitlines()
+        return f"git checkout failed: {detail[-1] if detail else 'unknown'}", []
+    return "", rels
+
+
+def ce_managed_revert_allows(path: Path, *, primary: Path | None = None) -> bool:
+    """
+    Deprecated delete allowlist — always False.
+
+    CE-managed dirt must be restored via ``restore_ce_managed_to_primary``
+    (git checkout), never deleted through delete-check.
+    """
+    return False
+
+
+def path_reason(path: Path, project: Path | None = None, rev: str | None = None) -> str:
+    """
+    Empty string when deleting ``path`` loses nothing; else the refusal reason.
+
+    Never-touch and protected checks run first so callers of ``path_reason``
+    alone cannot bypass them via a forged session manifest.
+    """
+    hit = never_touch(path)
+    if hit:
+        return hit
+    if allow_listed(path, project):
+        return ""
+    if session_created_allows(path):
+        return ""
+    if not path.exists() and not path.is_symlink():
+        return ""
+    if path.is_symlink():
+        # Link-only deletes (plain rm/unlink/mv of the symlink inode). Tree ops
+        # that follow links resolve via command_targets before path_reason runs.
+        return ""
+    probe = _existing(path)
+    top = _git(probe, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return "outside git and not on the delete allow-list"
+    return _git_reason(path, Path(top.stdout.strip()).resolve(), rev)
+
+
+def _ack_store() -> Path:
+    from runtime.user_paths import legacy_state_dir, prefer_existing, state_dir
+
+    return prefer_existing(state_dir(), legacy_state_dir()) / "delete-acks.json"
+
+
+def _log(entry: dict) -> None:
+    log = _ack_store().with_name("delete-overrides.jsonl")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"at": int(time.time()), **entry}, sort_keys=True) + "\n")
+
+
+def _never_rules() -> tuple[list[str], list[str]]:
+    names, patterns = list(NEVER_NAMES), list(NEVER_PATTERNS)
+    extra = NEVER_FILE.expanduser()
+    if extra.is_file():
+        for line in extra.read_text(encoding="utf-8").splitlines():
+            item = line.strip()
+            if item and not item.startswith("#"):
+                (patterns if ("/" in item or "\\" in item) else names).append(os.path.expanduser(item))
+    return names, patterns
+
+
+def _yt_render(path: Path, part: str) -> bool:
+    """An old ``*.rN.mp4`` render under yt/ but outside yt/meta/."""
+    after = path.parts[path.parts.index(part) + 1 :]
+    return bool(after) and "meta" not in after and YT_RENDER.fullmatch(path.name) is not None
+
+
+def set_youtube_video_verifier(fn: Callable[[str], bool] | None) -> None:
+    """Tests inject a verifier; production uses oEmbed (+ cache)."""
+    global _youtube_video_verifier
+    _youtube_video_verifier = fn
+
+
+def _oembed_cache_path() -> Path:
+    return _ack_store().with_name("yt-oembed-cache.json")
+
+
+def _load_oembed_cache() -> dict:
+    store = _oembed_cache_path()
+    try:
+        data = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    except ValueError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_oembed_cache(cache: dict) -> None:
+    store = _oembed_cache_path()
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps(cache, sort_keys=True), encoding="utf-8")
+    store.chmod(0o600)
+
+
+def _expected_oembed_authors() -> frozenset[str] | None:
+    """Optional channel bind: non-empty CHAOS_YT_EXPECTED_AUTHORS → require oEmbed author_name match."""
+    raw = os.environ.get(YT_EXPECTED_AUTHORS_ENV, "")
+    if not raw or not raw.strip():
+        return None
+    names = frozenset(part.strip() for part in raw.split(",") if part.strip())
+    return names or None
+
+
+def _oembed_author_ok(author: str) -> bool:
+    expected = _expected_oembed_authors()
+    if expected is None:
+        return bool(author)
+    return author in expected
+
+
+def _parse_oembed_proof(body: bytes) -> tuple[bool, str]:
+    """Positive proof: JSON with non-empty author_name (and optional expected-authors match)."""
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return False, ""
+    if not isinstance(payload, dict):
+        return False, ""
+    author = payload.get("author_name")
+    if not isinstance(author, str):
+        return False, ""
+    author = author.strip()
+    if not author:
+        return False, ""
+    return _oembed_author_ok(author), author
+
+
+def _oembed_cache_hit_result(entry: object, now: float) -> bool | None:
+    """Return cached bool on a valid hit; None = miss. Never raises on poison/malformation.
+
+    Positive hits re-validate stored author (non-empty str) against the current
+    CHAOS_YT_EXPECTED_AUTHORS bind. Bare ok:true is never trusted alone.
+    """
+    if not isinstance(entry, dict):
+        return None
+    expires = entry.get("expires", 0)
+    if not isinstance(expires, (int, float)):
+        return None
+    if expires < now:
+        return None
+    ok = entry.get("ok")
+    if not isinstance(ok, bool):
+        return None
+    if ok is False:
+        return False
+    author = entry.get("author")
+    if not isinstance(author, str):
+        return None
+    author = author.strip()
+    if not author:
+        return False
+    return _oembed_author_ok(author)
+
+
+def _default_youtube_video_exists(video_id: str) -> bool:
+    """True only on oEmbed HTTP 200 + JSON author_name proof (optional expected-authors bind).
+
+    HTTP 403/401 from oEmbed means private/unlisted-private (not a box IP block): stay locked.
+    Network/5xx use a short negative cache so a brief outage does not lock for a day.
+    Warm positive cache hits re-apply author proof and the current expected-authors bind;
+    malformed cache entries are treated as misses and never raise into never_touch.
+    """
+    cache = _load_oembed_cache()
+    entry = cache.get(video_id)
+    now = time.time()
+    hit = _oembed_cache_hit_result(entry, now)
+    if hit is not None:
+        return hit
+    ok = False
+    ttl = YT_OEMBED_TTL
+    status: int | None = None
+    author = ""
+    try:
+        request = urllib.request.Request(
+            YT_OEMBED.format(id=video_id),
+            headers={"User-Agent": YT_OEMBED_UA, "Accept": "application/json"},
+            method="GET",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:  # nosec B310 - fixed YouTube oEmbed URL.
+            status = int(getattr(response, "status", 200) or 200)
+            body = response.read()
+        if status == 200:
+            ok, author = _parse_oembed_proof(body)
+        else:
+            ok = False
+            ttl = YT_OEMBED_SOFT_TTL if status >= 500 else YT_OEMBED_TTL
+    except urllib.error.HTTPError as error:
+        status = int(error.code)
+        ok = False
+        # 4xx (incl. 403 private) is definitive; 5xx is soft.
+        ttl = YT_OEMBED_SOFT_TTL if status >= 500 else YT_OEMBED_TTL
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        ok = False
+        ttl = YT_OEMBED_SOFT_TTL
+    cache[video_id] = {
+        "ok": ok,
+        "expires": now + ttl,
+        "checked": int(now),
+        "status": status,
+        "author": author[:80],
+        "ttl": ttl,
+    }
+    _save_oembed_cache(cache)
+    return ok
+
+
+def youtube_video_exists(video_id: str) -> bool:
+    if _youtube_video_verifier is not None:
+        return bool(_youtube_video_verifier(video_id))
+    return _default_youtube_video_exists(video_id)
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _owner_only_file(path: Path) -> bool:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    if info.st_uid != os.getuid():
+        return False
+    return (info.st_mode & 0o777) == 0o600
+
+
+def _symlink_in_path(path: Path) -> bool:
+    """True if any existing component of path is a symlink (lstat)."""
+    abs_path = Path(os.path.abspath(os.path.expanduser(path)))
+    abs_path = Path(os.path.normpath(abs_path))
+    current = Path(abs_path.anchor) if abs_path.anchor else Path("/")
+    parts = abs_path.parts[1:] if abs_path.is_absolute() else abs_path.parts
+    for part in parts:
+        current = current / part
+        try:
+            if stat.S_ISLNK(os.lstat(current).st_mode):
+                return True
+        except OSError:
+            return False
+    return False
+
+
+def _normalized_abs(path: Path | str) -> Path:
+    return Path(os.path.normpath(os.path.abspath(os.path.expanduser(str(path)))))
+
+
+def _safe_listed_realpath(raw: str) -> str | None:
+    """Normalize an allowlist path; reject '..', globs, dirs, escapes, and symlink components."""
+    if glob.has_magic(raw) or raw.endswith(("/", os.sep)):
+        return None
+    expanded = Path(os.path.expanduser(raw))
+    if ".." in expanded.parts:
+        return None
+    abs_path = _normalized_abs(expanded)
+    if ".." in abs_path.parts or not abs_path.suffix:
+        return None
+    if _symlink_in_path(abs_path):
+        return None
+    if abs_path.exists() and (abs_path.is_dir() or abs_path.is_symlink()):
+        return None
+    real = Path(os.path.realpath(abs_path))
+    if str(real) != str(abs_path):
+        return None
+    if "yt" not in real.parts:
+        return None
+    after = real.parts[real.parts.index("yt") + 1 :]
+    if not after or "meta" in after:
+        return None
+    return str(real)
+
+
+def _yt_verified_path() -> Path | None:
+    """Env override (owner-only 0600) or default config when present and owner-only."""
+    override = os.environ.get(YT_VERIFIED_ENV, "").strip()
+    if override:
+        candidate = Path(os.path.expanduser(override))
+        if not _owner_only_file(candidate):
+            _log({"yt_verified_source": "env-rejected", "path": str(candidate), "reason": "not-owner-only-0600"})
+            return None
+        _log({"yt_verified_source": "env", "path": str(candidate)})
+        return candidate
+    default = YT_VERIFIED_FILE.expanduser()
+    if not default.is_file():
+        return None
+    if not _owner_only_file(default):
+        _log({"yt_verified_source": "default-rejected", "path": str(default), "reason": "not-owner-only-0600"})
+        return None
+    _log({"yt_verified_source": "default", "path": str(default)})
+    return default
+
+
+def _load_yt_verified() -> dict[str, dict[str, str]]:
+    """realpath -> {video_id, sha256}. Globs, dirs, escapes, and bad proofs are skipped."""
+    config = _yt_verified_path()
+    if config is None:
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for line in config.read_text(encoding="utf-8").splitlines():
+        item = line.strip()
+        if not item or item.startswith("#"):
+            continue
+        parts = item.split()
+        if len(parts) != 3:
+            continue
+        raw, video_id, digest = parts
+        if not YT_VIDEO_ID.fullmatch(video_id) or not YT_SHA256.fullmatch(digest):
+            continue
+        real = _safe_listed_realpath(raw)
+        if real is None:
+            continue
+        out[real] = {"video_id": video_id, "sha256": digest}
+    return out
+
+
+def _yt_containment_ok(real: Path) -> bool:
+    if "yt" not in real.parts:
+        return False
+    after = real.parts[real.parts.index("yt") + 1 :]
+    return bool(after) and "meta" not in after
+
+
+def _yt_verified_uploaded(path: Path, part: str | None = None) -> bool:
+    """#7525: allowlisted yt file with matching sha256 + oEmbed author proof; contained; re-checked live."""
+    del part
+    if ".." in Path(os.path.expanduser(str(path))).parts:
+        return False
+    if _symlink_in_path(path):
+        return False
+    abs_norm = _normalized_abs(path)
+    if ".." in abs_norm.parts:
+        return False
+    try:
+        real = Path(os.path.realpath(abs_norm))
+    except OSError:
+        return False
+    if str(real) != str(abs_norm):
+        return False
+    if not _yt_containment_ok(real):
+        return False
+    if not real.is_file() or real.is_symlink():
+        return False
+    entries = _load_yt_verified()
+    entry = entries.get(str(real))
+    if entry is None:
+        return False
+    try:
+        if _file_sha256(real) != entry["sha256"]:
+            return False
+    except OSError:
+        return False
+    return bool(youtube_video_exists(entry["video_id"]))
+
+
+def never_touch(path: Path) -> str:
+    """Non-empty when no code may unlock deleting ``path`` (itself, inside, or directly containing a protected dir)."""
+    names, patterns = _never_rules()
+    for part in path.parts:
+        hit = next((name for name in names if fnmatchcase(part, name)), "")
+        if hit == "yt" and (_yt_render(path, part) or _yt_verified_uploaded(path, part)):
+            continue
+        if hit:
+            return f"never-touch `{hit}`"
+    text = str(path).replace("\\", "/")
+    hit = next((item for item in patterns if _pattern_regex(item.replace("\\", "/")).match(text)), "")
+    if hit:
+        return f"never-touch `{hit}`"
+    if path.is_dir() and not path.is_symlink():
+        for depth in ("", "*/"):
+            for name in names:
+                if any(path.glob(depth + name)):
+                    return f"contains never-touch `{name}`"
+        if any((path / ".config").glob("google-chrome*")) or (path / ".config" / "chromium").exists():
+            return "contains a browser profile"
+    return ""
+
+
+def _paths_digest(paths: list[Path]) -> str:
+    return hashlib.sha256("\n".join(sorted({str(path) for path in paths})).encode("utf-8")).hexdigest()
+
+
+def _code_digest(code: str) -> str:
+    return hashlib.sha256(code.strip().upper().encode("utf-8")).hexdigest()
+
+
+def _iso_utc(ts: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+def _load_all_codes() -> dict[str, dict[str, object]]:
+    store = _ack_store()
+    try:
+        codes = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    except ValueError:
+        codes = {}
+    if not isinstance(codes, dict):
+        return {}
+    cutoff = time.time() - 86400
+    return {
+        key: value
+        for key, value in codes.items()
+        if isinstance(value, dict)
+        and isinstance(value.get("expires", 0), (int, float))
+        and float(value.get("expires", 0)) >= cutoff
+        and "paths" in value
+    }
+
+
+def _load_codes() -> dict:
+    now = time.time()
+    return {
+        key: value
+        for key, value in _load_all_codes().items()
+        if not value.get("used") and float(value.get("expires", 0)) >= now
+    }
+
+
+def _save_codes(codes: dict) -> None:
+    store = _ack_store()
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps(codes, sort_keys=True), encoding="utf-8")
+    store.chmod(0o600)
+
+
+def request_code(paths: list[Path], ttl: float = CODE_TTL) -> str:
+    """Mint a one-time code for exactly ``paths``; the bot shows it to the owner in chat."""
+    if not paths:
+        raise PermissionError("no paths")
+    for path in paths:
+        hit = never_touch(path)
+        if hit:
+            raise PermissionError(f"`{path}` is {hit}; no code unlocks it")
+    code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+    codes = _load_all_codes()
+    codes[_code_digest(code)] = {
+        "paths": _paths_digest(paths),
+        "count": len(set(paths)),
+        "expires": time.time() + ttl,
+        "used": False,
+    }
+    _save_codes(codes)
+    _log({"issued": True, "paths": _paths_digest(paths)[:12], "count": len(set(paths))})
+    return code
+
+
+def verify_code(code: str, paths: list[Path], *, consume: bool = True) -> str:
+    """'' when ``code`` matches ``paths`` (and is spent when ``consume=True``); else why it was rejected."""
+    if not code:
+        return "no code"
+    codes = _load_all_codes()
+    digest = _code_digest(code)
+    entry = codes.get(digest)
+    if entry is None:
+        return "code unknown"
+    if entry.get("used"):
+        return "code already used"
+    expires = float(entry.get("expires", 0))
+    if expires < time.time():
+        return f"code expired at {_iso_utc(expires)}"
+    if entry.get("paths") != _paths_digest(paths):
+        return "code was issued for a different path list"
+    if consume:
+        entry["used"] = True
+        _save_codes(codes)
+        _log({"used": True, "codeDigest": digest, "paths": [str(path) for path in paths]})
+    return ""
+
+
+def consume_code(code: str, paths: list[Path]) -> str:
+    """'' when ``code`` matches ``paths`` (then it is spent); else why it was rejected."""
+    return verify_code(code, paths, consume=True)
+
+
+def _checkout_rev(command: str) -> str | None:
+    """Rev named by ``git switch`` or ``git checkout``.
+
+    ``switch -c <name> <start>`` and ``checkout -b <name> <start>`` keep the
+    start point. A new branch name does not hold the bytes being recreated.
+    """
+    match = re.search(
+        r"\bgit\s+(?:switch|checkout)\s+(?:-\S+\s+)*(\S+)(?:\s+(\S+))?",
+        command or "",
+    )
+    if match is None:
+        return None
+    first, second = match.group(1), match.group(2)
+    if first.startswith("-"):
+        return None
+    if second and not second.startswith("-"):
+        return second
+    return first
+
+
+def _only_delete_segments(command: str, cwd: Path) -> bool:
+    """True when every shell segment in ``command`` is a cd/pushd or a recognized delete segment."""
+    if UNSURE.search(command):
+        return False
+    try:
+        events = _parse_shell(command)
+    except ValueError:
+        return False
+    if not events:
+        return False
+    has_delete = False
+    for kind, payload in events:
+        if kind == "sep":
+            continue
+        if kind != "cmd" or not isinstance(payload, _SimpleCommand):
+            return False
+        if payload.cmd_subs or not payload.words:
+            return False
+        arguments = payload.words
+        head, rest = _head(arguments)
+        if head in {"cd", "pushd"}:
+            target = _cd_target(rest)
+            if target == "-" or UNSURE.search(target):
+                return False
+            cwd = (cwd / os.path.expanduser(target)).resolve()
+            continue
+        if head in SHELLS:
+            script = _shell_c_script(rest)
+            if script is None or payload.heredocs or payload.here_strings:
+                return False
+            if not _only_delete_segments(script, cwd):
+                return False
+            has_delete = True
+            continue
+        if _is_python(head):
+            # Owner-code runs the string with shell=True; another call is not a pure delete.
+            sources: list[str] = []
+            c_code = _python_code_from_args(rest)
+            if c_code is not None:
+                sources.append(c_code)
+            sources.extend(hd.body for hd in payload.heredocs)
+            sources.extend(payload.here_strings)
+            if not sources:
+                return False
+            for src in sources:
+                if re.search(r"\bos\.system\b|\bsubprocess\b|\bos\.popen\b|\beval\s*\(|\bexec\s*\(", src):
+                    return False
+                try:
+                    if not _python_entries(src):
+                        return False
+                except Unsure:
+                    return False
+            has_delete = True
+            continue
+        # find -exec/-ok runs an extra command even when -delete is also present.
+        if head == "find" and any(item in {"-exec", "-execdir", "-ok", "-okdir"} for item in arguments):
+            return False
+        try:
+            targets = _segment_targets(arguments, cwd, quote_masks=payload.word_masks)
+        except Unsure:
+            return False
+        if not targets:
+            return False
+        has_delete = True
+    return has_delete
+
+
+def _delete_check_cli_args(command: str) -> list[str] | None:
+    """Return CLI arguments when ``command`` is a single tool.py delete-check / delete_guard.py invocation."""
+    if "\n" in command.strip() or UNSURE.search(command):
+        return None
+    try:
+        segments = _segments(command)
+    except ValueError:
+        return None
+    if len(segments) != 1:
+        return None
+    head, rest = _head(segments[0])
+    if head.startswith("python"):
+        idx = 0
+        while idx < len(rest) and rest[idx].startswith("-"):
+            idx += 1
+        if idx >= len(rest):
+            return None
+        script = os.path.basename(rest[idx])
+        tail = rest[idx + 1 :]
+    else:
+        script = head
+        tail = rest
+    if script == "tool.py" and tail[:1] == ["delete-check"]:
+        return tail[1:]
+    if script == "delete_guard.py":
+        return tail
+    return None
+
+
+def _is_gh_body_command(command: str) -> bool:
+    """Linear-time check: is there an unquoted gh issue/pr create|comment|edit command?"""
+
+    def _basename(token: str) -> str:
+        name = token.split("/")[-1].split("\\")[-1]
+        lower = name.lower()
+        if lower.endswith(".exe"):
+            lower = lower[:-4]
+        return lower
+
+    def _is_env_assignment(token: str) -> bool:
+        if "=" not in token:
+            return False
+        name, _ = token.split("=", 1)
+        if not name or not (name[0].isalpha() or name[0] == "_"):
+            return False
+        return all(c.isalnum() or c == "_" for c in name[1:])
+
+    def _segments(text: str):
+        out = []
+        cur = []
+        i = 0
+        n = len(text)
+        quote = None  # None, "'", '"'
+        while i < n:
+            c = text[i]
+            if quote is None:
+                if c == "\\" and i + 1 < n:
+                    cur.append(c)
+                    cur.append(text[i + 1])
+                    i += 2
+                    continue
+                if c in ("'", '"'):
+                    quote = c
+                    cur.append(c)
+                    i += 1
+                    continue
+                if c == "#" and (not cur or cur[-1] in " \t\r\f\v"):
+                    # skip shell comment to newline
+                    while i < n and text[i] != "\n":
+                        i += 1
+                    continue
+                if c in (";", "&", "|", "\n", "(", ")"):
+                    out.append("".join(cur))
+                    cur = []
+                    i += 1
+                    continue
+                cur.append(c)
+                i += 1
+            else:
+                cur.append(c)
+                if c == "\\" and quote == '"' and i + 1 < n:
+                    cur.append(text[i + 1])
+                    i += 2
+                    continue
+                if c == quote:
+                    quote = None
+                i += 1
+        out.append("".join(cur))
+        return out
+
+    def _tokenize(seg: str):
+        tokens = []
+        i = 0
+        n = len(seg)
+        while i < n:
+            # skip whitespace
+            while i < n and seg[i] in " \t\r\f\v":
+                i += 1
+            if i >= n:
+                break
+            buf = []
+            quote = None
+            while i < n and not (quote is None and seg[i] in " \t\r\f\v"):
+                c = seg[i]
+                if quote is None:
+                    if c == "\\" and i + 1 < n:
+                        buf.append(c)
+                        buf.append(seg[i + 1])
+                        i += 2
+                        continue
+                    if c in ("'", '"'):
+                        quote = c
+                        buf.append(c)
+                        i += 1
+                        continue
+                    buf.append(c)
+                    i += 1
+                else:
+                    buf.append(c)
+                    if c == "\\" and quote == '"' and i + 1 < n:
+                        buf.append(seg[i + 1])
+                        i += 2
+                        continue
+                    if c == quote:
+                        quote = None
+                    i += 1
+            # if unclosed quote, finalize token and stop scanning this segment
+            if quote is not None:
+                tokens.append("".join(buf))
+                break
+            tokens.append("".join(buf))
+        return tokens
+
+    for seg in _segments(command):
+        tokens = _tokenize(seg)
+        idx = 0
+        while idx < len(tokens) and _is_env_assignment(tokens[idx]):
+            idx += 1
+        if idx >= len(tokens):
+            continue
+        if _basename(tokens[idx]) != "gh":
+            continue
+        idx += 1
+        # skip flags until first positional
+        first_pos = None
+        end_flags = False
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if end_flags:
+                first_pos = (idx, tok)
+                break
+            if tok == "--":
+                end_flags = True
+                idx += 1
+                continue
+            if tok.startswith("--"):
+                if "=" in tok:
+                    idx += 1
+                    continue
+                if tok in ("--repo", "--hostname"):
+                    if idx + 1 < len(tokens) and tokens[idx + 1] not in ("issue", "pr"):
+                        idx += 2
+                    else:
+                        idx += 1
+                    continue
+                idx += 1
+                continue
+            if tok.startswith("-") and len(tok) > 1:
+                if tok.startswith("-R") and len(tok) > 2:
+                    idx += 1
+                    continue
+                if tok.startswith("-H") and len(tok) > 2:
+                    idx += 1
+                    continue
+                if tok in ("-R", "-H"):
+                    if idx + 1 < len(tokens) and tokens[idx + 1] not in ("issue", "pr"):
+                        idx += 2
+                    else:
+                        idx += 1
+                    continue
+                idx += 1
+                continue
+            first_pos = (idx, tok)
+            break
+        if first_pos is None:
+            continue
+        fp_idx, fp_tok = first_pos
+        if fp_tok not in ("issue", "pr"):
+            continue
+        if fp_idx + 1 >= len(tokens):
+            continue
+        if tokens[fp_idx + 1] in ("create", "comment", "edit"):
+            return True
+    return False
+
+
+def check(
+    command: str | list[Path],
+    cwd: Path | None = None,
+    project: Path | None = None,
+    code: str | None = None,
+    *,
+    consume: bool = True,
+) -> tuple[str, list[str]]:
+    """(refusal or '', warnings). A matching owner code turns git/allow-list refusals into warnings."""
+    if isinstance(command, (list, tuple)):
+        if not command:
+            return ("Delete guard (#7251): refused: no delete targets.", []) if code is not None else ("", [])
+        command = _rm([str(item) for item in command])
+    # Parse before the visible-delete regex. Quote-split and ANSI-C command
+    # names (r'm', $'r\x6d') never contain the raw word. The regex still fails
+    # closed inside command_targets when an unparsable command shows a delete word.
+    command_token = _COMMAND.set(command)
+    span_token = _SPAN.set("")
+    try:
+        try:
+            targets = command_targets(command, cwd)
+        except Unsure as error:
+            gh_hint = ""
+            if str(error).startswith("unparsable delete:") and _is_gh_body_command(command):
+                gh_hint = (
+                    " For GitHub issue/PR bodies containing quotes or code snippets, "
+                    "write the Markdown to a file and pass `--body-file <path>` instead of inline `--body`."
+                )
+            return (
+                f"Delete guard (#7251): refused, cannot tell what this deletes ({error}). "
+                f"{_matched_clause(command)} "
+                f"Name literal paths and run `tool.py delete-check <paths>`.{gh_hint}"
+            ), []
+        if code is not None and not targets:
+            return "Delete guard (#7251): refused: no delete targets.", []
+        for target in targets:
+            hit = never_touch(target)
+            if hit:
+                return (
+                    f"Delete guard (#7343): refused `{target}`: {hit}. "
+                    f"{_matched_clause(command)} No code unlocks it."
+                ), []
+        rev = _checkout_rev(command)
+        reasons = [(target, reason) for target in targets for reason in [path_reason(target, project, rev)] if reason]
+        if not reasons:
+            if code is None:
+                return "", []
+            rejected = verify_code(code, targets, consume=consume)
+            if not rejected:
+                return "", [f"`{target}`: (owner code accepted)" for target in targets]
+            target = targets[0]
+            return (
+                f"Delete guard (#7251): refused `{target}`: owner code rejected: {rejected}. "
+                f"{_matched_clause(command)} "
+                f"Run `tool.py delete-check --request-code <same paths>` and ask the owner to paste the code back in chat."
+            ), []
+        effective_code = code if code is not None else os.environ.get(ACK_ENV, "")
+        rejected = verify_code(effective_code, targets, consume=consume) if effective_code else "no code"
+        if not rejected:
+            return "", [f"`{target}`: {reason} (owner code accepted)" for target, reason in reasons]
+        target, reason = reasons[0]
+        hint = f"owner code rejected: {rejected}. " if effective_code else ""
+        return (
+            f"Delete guard (#7251): refused `{target}`: {reason}. {hint}{_matched_clause(command)} "
+            f"Commit and push it, back it up, "
+            f"add a scratch pattern to {STATE_DIR}/{ALLOW_FILE}, or run `tool.py delete-check --request-code <same paths>` "
+            f"and ask the owner to paste the code back in chat."
+        ), []
+    finally:
+        _COMMAND.reset(command_token)
+        _SPAN.reset(span_token)
+
+
+TOOL_REPAIR_COMMAND = "python3 .chaos-engine/install.py repair --project ."
+
+
+def _overlay_dir(start: Path) -> Path | None:
+    """The installed overlay at ``start`` or the nearest parent that has one."""
+    current = start.resolve()
+    for candidate in (current, *current.parents):
+        overlay = candidate / ".chaos-engine"
+        if overlay.is_dir():
+            return overlay
+    return None
+
+
+def denial_with_tool_repair(reason: str, project: Path | None) -> str:
+    """Point a tool.py denial at repair when that installed file is already gone (#7964)."""
+    if not reason or "tool.py" not in reason or TOOL_REPAIR_COMMAND in reason:
+        return reason
+    overlay = _overlay_dir(Path(project) if project is not None else Path.cwd())
+    if overlay is None or (overlay / "tool.py").is_file():
+        return reason
+    return f"{reason} .chaos-engine/tool.py is missing. Run `{TOOL_REPAIR_COMMAND}`."
+
+
+def block_reason(command: str, cwd: Path | None = None, project: Path | None = None) -> str:
+    """Hook entry point: '' to allow, else a refusal message."""
+    cli_args = _delete_check_cli_args(command)
+    if cli_args is not None:
+        if "--code" not in cli_args:
+            return ""
+        if cli_args[:1] == ["--code"] and len(cli_args) >= 2:
+            code, rest = cli_args[1], cli_args[2:]
+            if rest[:1] == ["--command"] and len(rest) == 2:
+                inner_cmd = rest[1]
+                base_cwd = (cwd or Path.cwd()).resolve()
+                if not _only_delete_segments(inner_cmd, base_cwd):
+                    return denial_with_tool_repair(
+                        "Delete guard (#7251): refused: --command with --code must contain only delete commands.",
+                        project or cwd,
+                    )
+                reason, _ = check(inner_cmd, cwd=cwd, project=project, code=code, consume=False)
+                return denial_with_tool_repair(reason, project or cwd) if reason else ""
+            if rest and not rest[0].startswith("--"):
+                reason, _ = check([Path(p) for p in rest], cwd=cwd, project=project, code=code, consume=False)
+                return denial_with_tool_repair(reason, project or cwd) if reason else ""
+        return denial_with_tool_repair(
+            "Delete guard (#7251): refused: invalid tool.py delete-check --code invocation.",
+            project or cwd,
+        )
+    return denial_with_tool_repair(check(command, cwd, project)[0], project or cwd)
+
+
+def doctor_check(root: Path) -> tuple[str, str]:
+    """`delete-guard` row: the hook calls this module and tool.py exposes delete-check."""
+    hook = root / "hooks" / "guard.py"
+    tool = root / "tool.py"
+    hook_text = hook.read_text(encoding="utf-8") if hook.is_file() else ""
+    part_dir = hook.parent / "guard_parts"
+    if part_dir.is_dir():
+        hook_text += "".join(
+            item.read_text(encoding="utf-8") for item in sorted(part_dir.glob("*.py"))
+        )
+    if not hook.is_file() or "delete_guard" not in hook_text:
+        return "fail", "hook not wired"
+    if not tool.is_file():
+        label = ".chaos-engine/tool.py" if root.name == ".chaos-engine" else "tool.py"
+        return "fail", f"{label} missing"
+    if "delete-check" not in tool.read_text(encoding="utf-8"):
+        return "fail", "tool.py delete-check missing"
+    return "pass", ""
+
+
+def _workspaces(project: Path) -> list[Path]:
+    listed = project / STATE_DIR / "backup-workspaces.txt"
+    extra = os.environ.get("CHAOS_BACKUP_WORKSPACES", "")
+    paths = [project]
+    if listed.is_file():
+        paths += [Path(line.strip()).expanduser() for line in listed.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    paths += [Path(item).expanduser() for item in extra.split(os.pathsep) if item]
+    return [path for path in dict.fromkeys(paths) if path.is_dir()]
+
+
+CONSUMER_MARKER = ".chaos-engine-state/consumer-mode"
+
+
+def _is_chaos_engine_rel(rel: str) -> bool:
+    """True for harness paths that should not trigger backup-remote alone."""
+    normalized = rel.replace("\\", "/")
+    prefixes = (
+        ".chaos-engine",
+        ".chaos-engine-state",
+        ".memory",
+        ".mempalace",
+        "graphify-out",
+        ".graphifyignore",
+        "mempalace.yaml",
+    )
+    for prefix in prefixes:
+        if normalized == prefix or normalized.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def _only_chaos_engine_dirt(porcelain: str) -> bool:
+    """True when every porcelain path is harness/CE state (uncommitted CE tree)."""
+    lines = [line for line in porcelain.splitlines() if line.strip()]
+    if not lines:
+        return False
+    for line in lines:
+        rel = line[3:] if len(line) > 3 else line
+        rel = rel.strip().strip('"')
+        if " -> " in rel:
+            rel = rel.split(" -> ", 1)[-1]
+        if not _is_chaos_engine_rel(rel):
+            return False
+    return True
+
+
+def _is_linked_worktree(path: Path) -> bool:
+    result = _git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if result.returncode != 0:
+        return False
+    lines = result.stdout.strip().splitlines()
+    if len(lines) != 2:
+        return False
+    return Path(lines[0]).resolve() != Path(lines[1]).resolve()
+
+
+def backup_remote_issue(path: Path) -> str:
+    if _git(path, "rev-parse", "--show-toplevel").returncode != 0:
+        return "not in git"
+    # Consumer mode (#6237) and CE-only dirt are silent: the harness hides its
+    # own state on purpose. Warn only for real unpushed work or non-CE dirt.
+    consumer = (path / CONSUMER_MARKER).is_file()
+    if not _git(path, "remote").stdout.strip():
+        return "no remote"
+    if _git(path, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
+        return "no upstream"
+    if _git(path, "rev-list", "--count", "@{u}..HEAD").stdout.strip() not in {"", "0"}:
+        return "unpushed commits"
+    porcelain = _git(path, "status", "--porcelain", "--untracked-files=normal").stdout.strip()
+    if porcelain:
+        if _only_chaos_engine_dirt(porcelain):
+            return ""
+        if consumer:
+            # Consumer exclude hides .chaos-engine / .memory; non-CE dirt still warns.
+            return "uncommitted files"
+        return "uncommitted files"
+    return ""
+
+
+def backup_remote_status(project: Path) -> tuple[str, str]:
+    """Advisory only: never fails doctor."""
+    issues = []
+    for path in _workspaces(project):
+        issue = backup_remote_issue(path)
+        if issue:
+            issues.append(f"{path.name}: {issue}")
+    if not issues:
+        return "pass", ""
+    return "warn", "; ".join(issues[:3]) + (f" (+{len(issues) - 3})" if len(issues) > 3 else "") + "; push or back up"
+
+
+def _rm(paths: list[str]) -> str:
+    return "rm -rf -- " + " ".join(shlex.quote(item) for item in paths)
+
+
+def main(arguments: list[str] | None = None) -> int:
+    if arguments is None:
+        arguments = sys.argv[1:]
+    code = None
+    if arguments[:1] == ["--restore-ce"] and len(arguments) >= 2:
+        session = Path(os.environ.get(SESSION_WORKTREE_ENV) or Path.cwd()).resolve()
+        reason, restored = restore_ce_managed_to_primary(arguments[1:], session=session)
+        if reason:
+            print(f"ce-restore: refused: {reason}", file=sys.stderr)
+            return 1
+        print("ce-restore: restored " + ", ".join(restored))
+        return 0
+    if arguments[:1] == ["--code"] and len(arguments) >= 2:
+        code, arguments = arguments[1], arguments[2:]
+    if arguments[:1] == ["--request-code"] and len(arguments) >= 2 and code is None:
+        try:
+            paths = list(dict.fromkeys(command_targets(_rm(arguments[1:]), Path.cwd())))
+            code = request_code(paths)
+        except (PermissionError, Unsure) as error:
+            print(f"delete-code: refused: {error}", file=sys.stderr)
+            return 2
+        expires_iso = _iso_utc(float(_load_all_codes()[_code_digest(code)]["expires"]))
+        print(
+            f"delete-code: {code} (one use, {CODE_TTL // 60} min, expires {expires_iso}, {len(paths)} path(s)). "
+            "Show it to the owner; after they paste it back run: "
+            "tool.py delete-check --code <code> --command 'rm -rf -- <same paths>'"
+        )
+        return 0
+    is_command_mode = arguments[:1] == ["--command"] and len(arguments) == 2
+    if is_command_mode:
+        cmd = arguments[1]
+        if code is not None and not _only_delete_segments(cmd, Path.cwd()):
+            print(
+                "Delete guard (#7251): refused: --command with --code must contain only delete commands.",
+                file=sys.stderr,
+            )
+            return 1
+        reason, warnings = check(cmd, Path.cwd(), Path.cwd(), code)
+    elif arguments and not arguments[0].startswith("--"):
+        reason, warnings = check(_rm(arguments), Path.cwd(), Path.cwd(), code)
+    else:
+        print("usage: tool.py delete-check [--code CODE] <paths...> | [--code CODE] --command '<cmd>' | --request-code <paths...> | --restore-ce <CE-paths...>", file=sys.stderr)
+        return 2
+    if reason:
+        print(reason, file=sys.stderr)
+        print("code required: yes", file=sys.stderr)
+        literal = " ".join(arguments)
+        print(f"next: tool.py delete-check --request-code {literal}", file=sys.stderr)
+        return 1
+    for warning in warnings:
+        print(f"delete-check: warning: {warning}", file=sys.stderr)
+    if code is not None and is_command_mode:
+        completed = subprocess.run(cmd, shell=True, cwd=Path.cwd(), check=False)  # nosec B602
+        if completed.returncode != 0:
+            return completed.returncode
+    print("delete-check: allowed")
+    print("code required: no")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

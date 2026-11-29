@@ -84,15 +84,15 @@ SKILLS = (
      "Use before claiming Done, signing off, or handing off: reconcile every item. "
      "On demand only.", "on-demand"),
     # On demand: core-card group row when applying for a job.
-    ("job-apply", "portable", "skills/job-apply/SKILL.md",
+    ("job-apply", "portable", "addons/job-search/job-apply/SKILL.md",
      "Use when applying for one job. Default is draft only until a named send permission and the gate both pass.",
      "on-demand"),
     # On demand: core-card group row when searching for jobs.
-    ("job-search", "portable", "skills/job-search/SKILL.md",
+    ("job-search", "portable", "addons/job-search/job-search/SKILL.md",
      "Use when searching for jobs: eligibility filter, verified work mode, End-key scroll, and tracker hygiene.",
      "on-demand"),
     # On demand: core-card group row for multi-channel applications.
-    ("job-applications", "portable", "skills/job-applications/SKILL.md",
+    ("job-applications", "portable", "addons/job-search/job-applications/SKILL.md",
      "Use when choosing only the application channel (email, LinkedIn, or ATS). Draft and send stay in job-apply.",
      "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
@@ -129,20 +129,6 @@ SKILLS = (
      "Free-first writer path. Use before a host session writer whenever a free or local model can do the item, including OpenCode on a READY local runtime.", "delegation"),
     ("local-runtimes", "portable", "skills/local-runtimes/SKILL.md",
      "Use when the delegation ladder has already selected a local runtime.", "local-runtime"),
-    ("omniroute", "route", "skills/omniroute/SKILL.md",
-     "Use when local-runtimes selected the OmniRoute process for bounded work: runner, delegate "
-     "continuity, capability enforcement and proof of dispatch.", "local-runtime"),
-    ("freetoken", "route", "skills/freetoken/SKILL.md",
-     "Standalone FreeToken process: READY probe and bounded dispatch. Use when the "
-     "local-runtimes table points a job at FreeToken rather than a loopback server.", "local-runtime"),
-    ("colibri", "route", "skills/colibri/SKILL.md",
-     "Frontier MoE through a disk/RAM/VRAM hierarchy via the optional Colibri process. Use when a "
-     "large-model offline job needs Colibri; not OmniRoute or FreeToken.", "local-runtime"),
-    ("local-openai-compat", "route", "skills/local-openai-compat/SKILL.md",
-     "Loopback OpenAI-compatible peers (Ollama, LM Studio, llamacpp on 127.0.0.1). Use when a "
-     "narrow task should go to an already READY loopback server.", "local-runtime"),
-    ("local-coding-delegate", "route", "skills/local-coding-delegate/SKILL.md",
-     "Hardware size-class probe. Use when you must learn which local model size this machine can host.", "local-runtime"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",
@@ -257,7 +243,7 @@ def build_index() -> dict:
 
 
 def render_index(index: dict) -> str:
-    return json.dumps(index, indent=2, sort_keys=True) + "\n"
+    return json.dumps(index, sort_keys=True, separators=(",", ":")) + "\n"
 
 
 def _cell(text: str) -> str:
@@ -282,8 +268,10 @@ def render_catalog(index: dict) -> str:
     ]
     for entry in index["entries"]:
         target = entry["path"] + (f"#{entry['anchor']}" if entry.get("anchor") else "")
+        # Addon bodies stay out of the default portable payload. Link the shipped add-on page.
+        href = "addons.md" if entry["path"].startswith("addons/") else f"../{target}"
         lines.append(
-            f"| {entry['name']} | {_cell(entry['description'])} | `{target}` | [{entry['kind']}](../{target}) |"
+            f"| {entry['name']} | {_cell(entry['description'])} | `{target}` | [{entry['kind']}]({href}) |"
         )
     lines.append("")
     lines.append("Lean and Agile coverage: [lean-agile](lean-agile.md).")
@@ -299,11 +287,6 @@ ROUTER_USE = {
     "architect": "design, API, risk, review",
     "local-agency": "delegate to local OSS agents",
     "local-runtimes": "pick a local inference runtime",
-    "omniroute": "OmniRoute runtime selected",
-    "freetoken": "FreeToken runtime selected",
-    "colibri": "Colibri runtime selected",
-    "local-openai-compat": "loopback OpenAI-compatible server",
-    "local-coding-delegate": "probe local hardware size class",
     "Zero-LLM first": "install, doctor, repair by script",
     "Heal": "drifted or unhealthy install",
     "Level-1 catalog": "secondary skill or tool needed",
@@ -334,8 +317,7 @@ ROUTED_ON_DEMAND = frozenset({"security-audit"})
 
 
 LOCAL_LLM_SKILLS = frozenset({
-    "local-runtimes", "local-agency", "omniroute", "freetoken", "colibri",
-    "local-openai-compat", "local-coding-delegate",
+    "local-runtimes", "local-agency",
 })
 
 
@@ -458,14 +440,14 @@ def generated(root: Path) -> dict[Path, str]:
     index = build_index()
     source = _source_tree(root)
     targets = {source / INDEX_NAME: render_index(index), source / CATALOG: render_catalog(index)}
-    skill = source / "skills/chaos-engine/SKILL.md"
-    if skill.is_file():
-        targets[skill] = _replace_marked(
-            skill.read_text(encoding="utf-8"),
-            ROUTE_START,
-            ROUTE_END,
-            render_route_table(index),
-        )
+    # The locator table is on demand. The always-loaded skill only links it.
+    targets[source / "skills/chaos-engine/route-table.md"] = (
+        "# Route table\n\n"
+        "Generated by [harness_index.py](../../runtime/harness_index.py). "
+        "The always-loaded skill links this file.\n\n"
+        + render_route_table(index)
+        + "\n"
+    )
     if source.name == "chaos-engine":
         targets.update(_repo_targets(root, index))
     return targets
@@ -526,9 +508,12 @@ def route_surface_findings(root: Path | None = None) -> list[str]:
     root = root or HERE
     findings: list[str] = []
     table = render_route_table(build_index())
+    route = root / "skills/chaos-engine/route-table.md"
+    if not route.is_file() or table not in route.read_text(encoding="utf-8"):
+        findings.append("route table drift: skills/chaos-engine/route-table.md")
     skill = root / "skills/chaos-engine/SKILL.md"
-    if skill.is_file() and table not in skill.read_text(encoding="utf-8"):
-        findings.append("route table drift: skills/chaos-engine/SKILL.md")
+    if skill.is_file() and "route-table.md" not in skill.read_text(encoding="utf-8"):
+        findings.append("route table not linked from skills/chaos-engine/SKILL.md")
     level = root / "references/level-1-catalog.md"
     if level.is_file():
         text = level.read_text(encoding="utf-8")

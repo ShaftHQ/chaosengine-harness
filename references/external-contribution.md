@@ -10,4 +10,4 @@ Close a contribution tracker only after all three are true:
 
 While the upstream review is stale or `CHANGES_REQUESTED`, record that check before treating the tracker as waiting on us. A pull request opened from a fork asks for the fork label. Upstream text is English only.
 
-Enforced by [`lessons_2026_11_06.py`](../rules/lessons_2026_11_06.py) (`evaluate_external_contribution`).
+Enforced by [`delegation_cycle.py`](../rules/delegation_cycle.py) (`evaluate_external_contribution`).

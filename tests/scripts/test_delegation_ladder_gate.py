@@ -15,6 +15,15 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+
 
 def load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -525,7 +534,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
                 self.assertIn("PreToolUse", capability.supported_events)
 
     def test_shared_guard_and_matchers_cover_writer_tools(self) -> None:
-        guard = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        guard = _module_text(ROOT / "hooks" / "guard.py")
         self.assertIn("def _delegation_block", guard)
         self.assertIn("delegation_gate", guard)
         self.assertIn(
@@ -557,7 +566,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             "references/roles.md",
             "skills/local-agency/SKILL.md",
             "skills/local-runtimes/SKILL.md",
-            "guides/local-agency.md",
+            "docs/guides/local-agency.md",
         ):
             body = (ROOT / relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
