@@ -22,7 +22,7 @@ help inside granted authority. Each inspection also reads progress. If the
 delegate is not progressing, or is going the wrong way, decide whether to
 direct it or move the implementation to another model, and record the evidence
 for that decision. A status line that does not ask and does not help is a
-heartbeat.
+heartbeat. A headless process that exits 0 is not done until the commit named by the brief is on the branch.
 No live writers or required checks: no scheduler — **unless** the owner asked
 for unattended babysitting or adaptive follow-ups; then follow
 [process-owner adaptive follow-up](process-owner-scrum-master.md#adaptive-follow-up-orchestrator-duty)
