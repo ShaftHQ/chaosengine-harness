@@ -3616,6 +3616,35 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
     return _pending_watch_claim_reason(event)
 
 
+def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[str, str | None]:
+    """Classify a failed command beside the failure_class write.
+
+    Returns ``(env-unavailable, tool)`` or ``(tool-failure, None)``.
+    """
+    payload = result if isinstance(result, dict) else {}
+    exit_code = payload.get("exit_code", payload.get("exitCode"))
+    if isinstance(exit_code, str) and exit_code.strip().lstrip("-").isdigit():
+        exit_code = int(exit_code.strip())
+    parts: list[str] = []
+    for key in ("stderr", "stdout", "error", "message", "output"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    errno_name = payload.get("errno_name", payload.get("errno", ""))
+    if errno_name == 2:
+        errno_name = "ENOENT"
+    command = commands[0] if commands else ""
+    tool = reflection.classify_env_unavailable(
+        exit_code=exit_code,
+        stderr="\n".join(parts),
+        errno_name=errno_name,
+        command=command,
+    )
+    if tool:
+        return "env-unavailable", tool
+    return "tool-failure", None
+
+
 def _record_failed_result(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, session_id: str
 ) -> bool:
@@ -3646,15 +3675,26 @@ def _record_failed_result(
                     kind="issue",
                     text=f"tool failure: {tool}" if tool else "tool failure",
                 )
+    if event.get("is_interrupt"):
+        failure_class, missing_tool = "interrupted", None
+    else:
+        failure_class, missing_tool = classify_result_failure(
+            result if isinstance(result, dict) else {}, commands
+        )
     reflection.record_failure(
         session_id,
         phase="tool-outcome",
         target=target,
-        failure_class="interrupted" if event.get("is_interrupt") else "tool-failure",
+        failure_class=failure_class,
         platform=event.get("platform") or sys.platform,
-        attempted=not read_only,
+        attempted=not read_only and missing_tool is None,
         observation_id=event.get("tool_use_id") or event.get("toolUseId"),
+        missing_tool=missing_tool,
     )
+    if missing_tool:
+        note = reflection.env_unavailable_owner_note(session_id, missing_tool)
+        if note:
+            print(json.dumps({"additionalContext": note}))
     _soft_significance_capture(
         event, event_name, failed=True, denied=False, tool_name=tool_name
     )
