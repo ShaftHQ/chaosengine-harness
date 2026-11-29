@@ -8039,9 +8039,16 @@ def _diagnostic_value(value: object, project: Path) -> object:
     if isinstance(value, dict):
         result: dict[str, object] = {}
         for key in sorted(str(item) for item in value):
-            if key in {"path", "root"} or _SECRET_FIELD.search(key):
+            if key in {"path", "root"}:
                 continue
-            result[key] = _diagnostic_value(value[key], project)
+            child = value[key]
+            # A doctor row such as secret-guard carries status. Dropping the key
+            # leaves overall recovery-required with no visible component.
+            if _SECRET_FIELD.search(key) and not (
+                isinstance(child, dict) and "status" in child
+            ):
+                continue
+            result[key] = _diagnostic_value(child, project)
         return result
     if isinstance(value, list):
         return [_diagnostic_value(item, project) for item in value]
