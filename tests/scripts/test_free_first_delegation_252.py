@@ -127,11 +127,14 @@ class FreeFirstDelegation252Test(unittest.TestCase):
 
     def test_delegation_stall_is_not_log_silence_with_zero_edits(self) -> None:
         guide = (ROOT / "guides" / "local-agency.md").read_text(encoding="utf-8")
+        self.assertEqual(1, self.skill.count("no product-file change"))
+        self.assertEqual(1, self.skill.count("delegate-log progress"))
+        self.assertNotIn("log silence with 0 edits", self.skill)
         for body in (self.delegation, self.local_agency, guide):
             self.assertNotIn("log silence with 0 edits", body)
             self.assertNotIn("after spawn", body)
-            self.assertIn("no product-file change", body)
-            self.assertIn("delegate-log progress", body)
+            self.assertNotIn("no product-file change", body)
+            self.assertNotIn("delegate-log progress", body)
             self.assertIn("valid paid receipt may edit", body)
             self.assertIn("own direct edit", body)
         self.assertNotIn("log silence with 0 edits", self.delegation)

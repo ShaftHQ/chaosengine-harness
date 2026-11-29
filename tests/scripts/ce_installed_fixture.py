@@ -56,8 +56,22 @@ def installer():
 @lru_cache(maxsize=1)
 def installed_layout() -> frozenset[str]:
     """Relative paths under `.chaos-engine/` in a portable install."""
-    files = installer().source_files(SOURCE, "portable")
-    return frozenset(path.relative_to(SOURCE).as_posix() for path in files)
+    return frozenset(_installed_sources())
+
+
+@lru_cache(maxsize=1)
+def _installed_sources() -> dict[str, Path]:
+    """Installed relative path to the source file that is copied there."""
+    staged = installer()
+    found: dict[str, Path] = {}
+    for path in staged.source_files(SOURCE, "portable"):
+        found[staged.payload_relative(SOURCE, path).as_posix()] = path
+    return found
+
+
+def source_for_installed(relative: str) -> Path:
+    """Source file for an installed path. Unmapped paths stay under the source root."""
+    return _installed_sources().get(relative, SOURCE / relative)
 
 
 def parity_hosts() -> list[str]:
@@ -67,10 +81,12 @@ def parity_hosts() -> list[str]:
 def build_installed_project(target: Path) -> Path:
     """Materialize `.chaos-engine/` plus one project source file."""
     tree = target / ".chaos-engine"
-    for relative in sorted(installed_layout()):
+    staged = installer()
+    for path in staged.source_files(SOURCE, "portable"):
+        relative = staged.payload_relative(SOURCE, path)
         destination = tree / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SOURCE / relative, destination)
+        shutil.copyfile(path, destination)
     (target / "src/sub").mkdir(parents=True, exist_ok=True)
     (target / "src/Foo.java").write_text("class Foo {}\n", encoding="utf-8")
     (target / "src/sub/Bar.java").write_text("class Bar {}\n", encoding="utf-8")

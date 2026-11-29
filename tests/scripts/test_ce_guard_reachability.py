@@ -27,6 +27,7 @@ from tests.scripts.ce_installed_fixture import (
     installer,
     load_module,
     parity_hosts,
+    source_for_installed,
 )
 
 LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
@@ -64,7 +65,7 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
     directories = {posixpath.dirname(path) for path in layout}
     broken = []
     for relative in markdown_files():
-        text = (SOURCE / relative).read_text(encoding="utf-8")
+        text = source_for_installed(relative).read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
             for target in LINK.findall(line):
                 if "://" in target or target.startswith("mailto:"):
@@ -83,7 +84,7 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
 def argparse_choices(script: str) -> dict[str, frozenset[str]]:
     """Static `add_argument("--flag", choices=...)` map for one script."""
     try:
-        tree = ast.parse((SOURCE / script).read_text(encoding="utf-8"))
+        tree = ast.parse(source_for_installed(script).read_text(encoding="utf-8"))
     except (OSError, SyntaxError):
         return {}
     found: dict[str, frozenset[str]] = {}
@@ -107,7 +108,7 @@ def argparse_choices(script: str) -> dict[str, frozenset[str]]:
 def documented_commands() -> list[tuple[str, int, str, list[str], bool]]:
     commands = []
     for relative in markdown_files():
-        text = (SOURCE / relative).read_text(encoding="utf-8")
+        text = source_for_installed(relative).read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
             for match in COMMAND.finditer(line):
                 commands.append(
@@ -154,7 +155,7 @@ class GuardReachabilityTest(unittest.TestCase):
         router = ".chaos-engine/skills/chaos-engine/SKILL.md"
         paths.append(router)
         for relative in ("skills/chaos-engine/SKILL.md", "references/catalog.md"):
-            text = (SOURCE / relative).read_text(encoding="utf-8")
+            text = source_for_installed(relative).read_text(encoding="utf-8")
             for target in LINK.findall(text):
                 if "://" in target:
                     continue
@@ -245,7 +246,7 @@ class StarterLinkTest(unittest.TestCase):
     def test_stale_prefer_openai_compat_is_gone(self):
         for relative in markdown_files():
             with self.subTest(file=relative):
-                self.assertNotIn("--prefer openai-compat", (SOURCE / relative).read_text(encoding="utf-8"))
+                self.assertNotIn("--prefer openai-compat", source_for_installed(relative).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

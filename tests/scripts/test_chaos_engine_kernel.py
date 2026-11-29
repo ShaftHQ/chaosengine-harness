@@ -448,6 +448,10 @@ class ChaosEngineKernelTest(TestCase):
             from scripts.agents import guard as repository_guard
         except ModuleNotFoundError:
             self.skipTest("scripts.agents is not in this checkout")
+        except ImportError as exc:
+            if exc.name not in {None, "guard", "scripts.agents"}:
+                raise
+            self.skipTest("scripts.agents.guard is not in this checkout")
 
         raw = {"hook_event_name": "PreToolUse", "session_id": "s"}
         with mock.patch.dict(
