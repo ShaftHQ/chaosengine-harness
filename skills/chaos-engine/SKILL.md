@@ -13,11 +13,9 @@ license: MIT
 
 ## Iron laws
 
-1. Measure thrice, cut once.
-2. Evidence over inference.
-3. Never weaken, delete, or rewrite a test to reach green.
-4. Smallest correct change.
-5. Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
+One owner each: [identity](../../identity.md), [ponytail](../../companions/ponytail-ultra.md), [ethics](../../companions/ethics-card.md).
+
+Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
 
 ## Bigger picture first
 
@@ -53,7 +51,6 @@ Antigravity blocks an unreceipted writer. Grok Bot and OpenBot load this card. `
 
 - PDCA cap is 3, not a quota. Review 1 starts with the self-accept push (review 1 with the self-accept push) ([cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step.
 - Reversible: one fresh-context adversarial review. hard-to-reverse: two in sequence.
-- Two failed attempts on one approach: step back and re-plan.
 - The gate refuses another. A second failed review ends the chain.
 - A pending check is not success. Babysit until merged or `blocking: unverifiable`.
 - Learning Session after every final delivery.
