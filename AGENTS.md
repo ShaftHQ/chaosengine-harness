@@ -12,7 +12,7 @@ curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/i
 irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
 ```
 
-The contract in this checkout is [skills/chaos-engine/SKILL.md](skills/chaos-engine/SKILL.md). After install, hosts load `.chaos-engine/skills/chaos-engine/SKILL.md`. Read one of those, not both. Compare `coreCommit`. Do not open `references/` until that skill routes you there. In this source checkout, `.chaos-engine/` stays synced via `tool.py maintain`.
+The contract in this checkout is the chaos-engine skill. After install, hosts load that same file from the installed tree named in the block below. Read one of those, not both. Compare `coreCommit`. Do not open `references/` until that skill routes you there. In this source checkout, `.chaos-engine/` stays synced via `tool.py maintain`.
 
 Settings, keywords and codes: `docs/agents/reference.md` (fetch on demand ).
 

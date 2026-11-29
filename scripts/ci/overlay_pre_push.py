@@ -119,6 +119,31 @@ def _docs_drift_failures(root: Path, paths: list[str]) -> list[str]:
     return module.gate_findings(root, paths)
 
 
+def skill_budget_findings(root: Path) -> tuple[list[str], list[str]]:
+    """Failures above the skill byte cap, warnings in the top 5 percent."""
+    import json
+
+    max_bytes = 20000
+    budget_path = root / "scripts/ci/agent_guidance_budget.json"
+    if budget_path.is_file():
+        document = json.loads(budget_path.read_text(encoding="utf-8"))
+        max_bytes = int(document["skill_budgets"]["skills"]["max_skill_md_bytes"])
+    warn_at = int(max_bytes * 0.95)
+    failures: list[str] = []
+    warnings: list[str] = []
+    skills = root / "chaos-engine" / "skills"
+    if not skills.is_dir():
+        return failures, warnings
+    for skill in sorted(skills.glob("*/SKILL.md")):
+        size = skill.stat().st_size
+        name = skill.parent.name
+        if size > max_bytes:
+            failures.append(f"{name} skill is {size} bytes, over {max_bytes}")
+        elif size >= warn_at:
+            warnings.append(f"{name} skill is {size} bytes, near {max_bytes}")
+    return failures, warnings
+
+
 def main(argv: list[str] | None = None) -> int:
     """Fast CLI: ``overlay_pre_push.py <root>`` prints failures, if any."""
     args = list(sys.argv[1:] if argv is None else argv)
