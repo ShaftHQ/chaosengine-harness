@@ -41,7 +41,9 @@ _TS_SECONDS = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)s\b", re.IGNORECASE)
 _CLAIM = re.compile(
     r"(?i)\b("
     r"title|on[- ]screen|shows|shown|reads|said|says|saying|"
-    r"spoken|caption|visible|frame|heard|narrat"
+    r"spoken|caption|visible|frame|heard|narrat|"
+    r"logo|button|icon|headline|banner|background|colou?r|"
+    r"subtitle|avatar|thumbnail"
     r")\b"
 )
 _DATA_URI = re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,", re.IGNORECASE)
@@ -193,8 +195,11 @@ def inline_full_frames(text: str) -> int:
             target = match.group(1).strip()
             if target.lower().startswith("data:image"):
                 continue
-            name = target.split("?")[0].split("/")[-1].lower()
-            if "full" in name or name.startswith("frame-full"):
+            path = target.split("?")[0].replace("\\", "/").lower()
+            name = path.rsplit("/", 1)[-1]
+            if name.startswith("contact-sheet."):
+                continue
+            if path.startswith("tiles/") or "/tiles/" in path or "full" in name or name.startswith("frame-full"):
                 count += 1
     return count
 

@@ -59,6 +59,30 @@ class ConsentStops397(unittest.TestCase):
         guard_reason = self._guard_reason(command)
         self.assertIn("personal-profile attach", guard_reason)
 
+    def test_quoted_default_profile_and_last_user_data_dir(self) -> None:
+        quoted = (
+            "google-chrome --remote-debugging-port=9222 "
+            '--user-data-dir="/Users/me/Library/Application Support/Google/Chrome"'
+        )
+        self.assertIn("personal-profile attach", self.consent.consent_command_reason(quoted))
+        windows = (
+            "chrome --remote-debugging-port=9222 "
+            '--user-data-dir="C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data"'
+        )
+        self.assertIn("personal-profile attach", self.consent.consent_command_reason(windows))
+        last_wins = (
+            "google-chrome --remote-debugging-port=9222 "
+            "--user-data-dir=/tmp/fresh-empty-profile "
+            "--user-data-dir=/home/me/.config/google-chrome"
+        )
+        self.assertIn("personal-profile attach", self.consent.consent_command_reason(last_wins))
+        fresh_last = (
+            "google-chrome --remote-debugging-port=9222 "
+            "--user-data-dir=/home/me/.config/google-chrome "
+            "--user-data-dir=/tmp/fresh-empty-profile"
+        )
+        self.assertEqual("", self.consent.consent_command_reason(fresh_last))
+
     def test_fresh_empty_profile_is_not_denied(self) -> None:
         command = (
             "google-chrome --remote-debugging-port=9222 "
@@ -87,6 +111,20 @@ class ConsentStops397(unittest.TestCase):
         guard_reason = self._guard_reason(request)
         self.assertIn("third-party remake", guard_reason.casefold())
         self.assertIn("owner confirmation of rights", guard_reason.casefold())
+
+    def test_tiktok_remake_is_denied(self) -> None:
+        request = "remake this TikTok ad with our product"
+        reason = self.consent.consent_text_reason(request)
+        self.assertIn("third-party remake", reason.casefold())
+        self.assertIn("third-party remake", self._guard_reason(request).casefold())
+        self.assertIn(
+            "third-party remake",
+            self.consent.consent_text_reason("recreate this third-party video").casefold(),
+        )
+        self.assertIn(
+            "third-party remake",
+            self.consent.consent_text_reason("closely copy this third-party video").casefold(),
+        )
 
     def test_method_only_text_analysis_is_allowed(self) -> None:
         request = "method-only text analysis of the public video. Describe the cuts in prose."

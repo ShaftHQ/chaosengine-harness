@@ -160,6 +160,12 @@ def test_cite_title_at_tile_or_cue(tmp_path: Path) -> None:
     )
     assert via_tile.returncode == 0, via_tile.stdout
 
+    on_screen = _run(["cite", "--pack", str(out), "--text", "the logo is red"])
+    assert on_screen.returncode == 1
+    assert any(
+        item.startswith("uncited-claim:") for item in json.loads(on_screen.stdout)["problems"]
+    )
+
 
 def test_thirty_inlined_full_frames_fail(tmp_path: Path) -> None:
     frames = "\n".join(
@@ -177,6 +183,13 @@ def test_thirty_inlined_full_frames_fail(tmp_path: Path) -> None:
     named_path.write_text(named, encoding="utf-8")
     named_proc = _run(["lint-report", "--report", str(named_path)])
     assert named_proc.returncode == 1
+
+    tiles = "\n".join(f"![tile](tiles/tile-{i:03d}-004.png)" for i in range(30))
+    tile_report = tmp_path / "tiles.md"
+    tile_report.write_text(tiles + "\n", encoding="utf-8")
+    tile_proc = _run(["lint-report", "--report", str(tile_report)])
+    assert tile_proc.returncode == 1
+    assert any(item.startswith("pasted-frames:") for item in json.loads(tile_proc.stdout)["problems"])
 
     one = tmp_path / "one.md"
     one.write_text("See the sheet.\n\n![sheet](contact-sheet.md)\n", encoding="utf-8")

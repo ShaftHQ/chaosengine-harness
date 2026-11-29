@@ -169,15 +169,30 @@ def stop(task: str) -> tuple[int, str]:
     return 0, "stopped"
 
 
+def _loaded_plan(task: str) -> dict | None:
+    try:
+        return plan_model.load(task)
+    except plan_model.PlanError:
+        try:
+            return plan_model.read_raw(task)
+        except (OSError, UnicodeError, json.JSONDecodeError, plan_model.PlanError):
+            return None
+
+
 def gate(task: str) -> int:
-    plan = plan_model.load(task)
+    plan = _loaded_plan(task)
     if plan is None:
         return 6
-    state = (plan.get("approval") or {}).get("state")
+    state = (plan.get("approval") or {}).get("state") if isinstance(plan.get("approval"), dict) else None
     if state == "stopped":
         return 5
-    if plan_model.blocks(plan):
+    try:
+        if plan_model.blocks(plan):
+            return 4
+    except (AttributeError, TypeError, plan_model.PlanError):
         return 4
+    if evidence_findings({"task": task, "plan": plan, "project_root": str(Path.cwd())}):
+        return 1
     return 0
 
 
@@ -248,9 +263,13 @@ def _file_evidence_problems(
     if path is None or not path.is_file():
         reasons.append(f"plan evidence: step {step_id} evidence file is missing")
         return reasons
+    mark = plan_model.evidence_mark(item, root)
+    if mark:
+        reasons.append(f"plan evidence: step {step_id} file evidence {mark}")
     if kind == "screenshot":
         reasons.extend(_screenshot_problems(path, root, evidence_root, step_id))
     if task_start is None:
+        reasons.append(f"plan evidence: step {step_id} file evidence has no task start")
         return reasons
     # When file mtime is unavailable, freshness compares recordedAt.
     mtime = _mtime(path)
@@ -281,13 +300,41 @@ def listed_evidence(obs: dict) -> list[str]:
     return lines
 
 
+def _ledger_task_start(plan: dict, obs: dict) -> float | None:
+    """Task start from the ledger when the observation omits task_start."""
+    task = str(plan.get("task") or "") if isinstance(plan, dict) else ""
+    if not task and isinstance(obs, dict):
+        task = str(obs.get("task") or "")
+    if not task:
+        return None
+    try:
+        rows = task_ledger.entries(task)
+    except (OSError, ValueError):
+        return None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("start") is True:
+            moment = row.get("t")
+            if isinstance(moment, (int, float)) and not isinstance(moment, bool):
+                return float(moment)
+        for key in ("startedAt", "started_at"):
+            moment = row.get(key)
+            if isinstance(moment, (int, float)) and not isinstance(moment, bool):
+                return float(moment)
+    return None
+
+
 def evidence_findings(obs: dict) -> list[str]:
     """Fail when a done step with verify has no evidence, or file evidence is stale or unreadable."""
     plan = _plan_from_obs(obs)
     if not isinstance(plan, dict):
         return []
     found: list[str] = []
-    task_start = _epoch(obs.get("task_start")) if isinstance(obs, dict) else None
+    if isinstance(obs, dict) and "task_start" in obs:
+        task_start = _epoch(obs.get("task_start"))
+    else:
+        task_start = _ledger_task_start(plan, obs if isinstance(obs, dict) else {})
     root = Path(str(obs.get("project_root") or obs.get("root") or ".")) if isinstance(obs, dict) else Path(".")
     evidence_value = obs.get("evidence_dir") if isinstance(obs, dict) else None
     evidence_root = Path(str(evidence_value)) if evidence_value else None
@@ -303,9 +350,11 @@ def evidence_findings(obs: dict) -> list[str]:
         if not isinstance(evidence, list):
             found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
             continue
+        saw_dict = False
         for item in evidence:
             if not isinstance(item, dict):
                 continue
+            saw_dict = True
             found.extend(
                 _file_evidence_problems(
                     item,
@@ -315,6 +364,8 @@ def evidence_findings(obs: dict) -> list[str]:
                     evidence_root=evidence_root,
                 )
             )
+        if not saw_dict:
+            found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
     approval = plan.get("approval") if isinstance(plan.get("approval"), dict) else {}
     if approval.get("required") and approval.get("state") == "approved" and not plan.get("walkthrough"):
         found.append("plan evidence: approved plan has no walkthrough")
