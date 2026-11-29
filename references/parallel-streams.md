@@ -62,7 +62,7 @@ false-positive and live-behaviour cases the gate must pass, harness entry
 disk budget and allowed scratch paths, and the short report contract (head SHA,
 files, checks, leftovers). A `.chaos-engine` symlink is for hooks and stays
 untracked. The orchestrator merges stream branches and is the only one who
-pushes the pull-request branch.
+pushes the pull-request branch. Parallel writers share one pull request. A separate pull request per stream falls behind the base and conflicts with the others.
 
 ## Reviewer independence
 
