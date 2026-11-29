@@ -34,7 +34,7 @@ def _git(cwd: Path, *args: str) -> None:
 
 class SecretAssignmentTest(unittest.TestCase):
     def setUp(self):
-        self.rules = _load("lessons_2026_11_06")
+        self.rules = _load("delegation_cycle")
 
     def test_token_expression_is_not_a_password(self):
         result = self.rules.evaluate_secrets_text("token = entry[1:]\n", kind="commit")
@@ -73,7 +73,7 @@ class SecretAssignmentTest(unittest.TestCase):
             self.assertNotIn("password-in-commit", result["hits"], line)
 
     def test_the_rule_source_does_not_contain_a_secret_assignment(self):
-        source = (ROOT / "rules" / "lessons_2026_11_06.py").read_text(encoding="utf-8")
+        source = (ROOT / "rules" / "delegation_cycle.py").read_text(encoding="utf-8")
         result = self.rules.evaluate_secrets_text(source, kind="commit")
         self.assertNotIn("password-in-commit", result["hits"])
 

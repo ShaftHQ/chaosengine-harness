@@ -3246,9 +3246,7 @@ def cmd_web_ui(qc, args) -> int:
     """L66: web UI gate — layout overflow + 390/1440 render artifacts."""
     import importlib.util
 
-    helper = (
-        Path(__file__).resolve().parents[3] / "rules" / "web_ui_gate.py"
-    )
+    helper = Path(__file__).resolve().parents[1] / "rules" / "web_ui_gate.py"
     if not helper.is_file():
         return qc.report(
             "web_ui", qc.FAIL, hits=["missing-helper"],

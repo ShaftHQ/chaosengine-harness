@@ -58,4 +58,3 @@ Score each deliverable against these anchors; quote the evidence (frame, check o
 
 ## References
 
-Twenty verified references with techniques: [research/graphical-overlays.md](../research/graphical-overlays.md).

@@ -1,26 +1,26 @@
 # Craft cards (expert level)
 
 Load the matching D-card first, then one craft card. Each card has numeric
-targets, an anchored rubric, and 20 verified references.
+targets and an anchored rubric. The reference bibliographies are not copied.
 
-| Card | Discipline | References |
-| --- | --- | --- |
-| [C01](web-design.md) | Web design | [research/web-design.md](../research/web-design.md) |
-| [C02](graphic-design.md) | Graphic design | [research/graphic-design.md](../research/graphic-design.md) |
-| [C03](logo-identity.md) | Logo design and identity | [research/logo-identity.md](../research/logo-identity.md) |
-| [C04](video-editing.md) | Video editing | [research/video-editing.md](../research/video-editing.md) |
-| [C05](color-grading-craft.md) | Colour grading | [research/color-grading-craft.md](../research/color-grading-craft.md) |
-| [C06](voice-over-craft.md) | Voice-over | [research/voice-over-craft.md](../research/voice-over-craft.md) |
-| [C07](motion-graphics-craft.md) | Motion graphics | [research/motion-graphics-craft.md](../research/motion-graphics-craft.md) |
-| [C08](graphical-overlays.md) | Graphical overlays | [research/graphical-overlays.md](../research/graphical-overlays.md) |
-| [C09](transitions.md) | Transitions | [research/transitions.md](../research/transitions.md) |
-| [C10](hooks.md) | Hooks, thumbnails and posters | [research/hooks.md](../research/hooks.md) |
-| [C11](social-video.md) | Social media videos | [research/social-video.md](../research/social-video.md) |
-| [C12](training-decks.md) | Training and course decks | none |
-| [Squarespace 7.1](../site-builders/squarespace-7-1.md) | Web builder without JS (companion to C01); LESS CSS L33 | none |
-| [Hosted CMS embed](../site-builders/hosted-cms-embed.md) | Product/landing paste under site chrome (L23–L31, L36–L37); Arabic tech L32; LESS CSS L33; paste robots L34 | none |
-| [Site merge and redirects](../site-builders/site-merge-redirects.md) | Page merge, anchors, 301s, SEO titles | none |
-| [W16 SEO + AI-answer basics](../web-craft/seo-basics.md) | Public crawl, on-page SEO, AI crawlers / llms.txt | `liveseo` |
+| Card | Discipline |
+| --- | --- |
+| [C01](web-design.md) | Web design |
+| [C02](graphic-design.md) | Graphic design |
+| [C03](logo-identity.md) | Logo design and identity |
+| [C04](video-editing.md) | Video editing |
+| [C05](color-grading-craft.md) | Colour grading |
+| [C06](voice-over-craft.md) | Voice-over |
+| [C07](motion-graphics-craft.md) | Motion graphics |
+| [C08](graphical-overlays.md) | Graphical overlays |
+| [C09](transitions.md) | Transitions |
+| [C10](hooks.md) | Hooks, thumbnails and posters |
+| [C11](social-video.md) | Social media videos |
+| [C12](training-decks.md) | Training and course decks |
+| [Squarespace 7.1](../site-builders/squarespace-7-1.md) | Web builder without JS (companion to C01); LESS CSS L33 |
+| [Hosted CMS embed](../site-builders/hosted-cms-embed.md) | Product/landing paste under site chrome (L23–L31, L36–L37); Arabic tech L32; LESS CSS L33; paste robots L34 |
+| [Site merge and redirects](../site-builders/site-merge-redirects.md) | Page merge, anchors, 301s, SEO titles |
+| [W16 SEO + AI-answer basics](../web-craft/seo-basics.md) | Public crawl, on-page SEO, AI crawlers / llms.txt (`liveseo`) |
 
 - Field lessons (hooks over speech, mixed-script captions, talk edits,
   signed-output release, cross-surface takeaways, visual-first approach,
@@ -41,7 +41,6 @@ explainer length, paste then re-verify, Arabic tech code-switch, LESS CSS grid/c
 - Thumbnails, generated stills and post-type slots: [I01](../stills/thumbnails-generated-stills.md).
 - Charts, figures and print: [G01](../dataviz/dataviz-integrity-print.md).
 - Ideas for the three-direction stage: [innovation bank](innovation-bank.md).
-- Reference index and motion study: [research/index.md](../research/index.md),
-  [motionmaxxing map](../research/motionmaxxing-map.md).
+- Motion study: [motionmaxxing map](../research/motionmaxxing-map.md).
 - Checks: [craft_qc.py](../../scripts/craft_qc.py) and [surface_qc.py](../../scripts/surface_qc.py) (loaded by design_qc.py);
   links: [linkcheck.py](../../scripts/linkcheck.py) (network, run locally).

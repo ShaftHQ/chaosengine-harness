@@ -1,6 +1,6 @@
 # ChaosEngine agent reference
 
-Version 1.20261129.26. Generator `048c11e1b165`. Fetch on demand. Not always loaded.
+Version 1.20261129.26. Generator `4d6ca9dec2de`. Fetch on demand. Not always loaded.
 
 One fact per row. The owner link is the normative file.
 
@@ -83,7 +83,7 @@ One fact per row. The owner link is the normative file.
 | --- | --- | --- | --- | --- | --- |
 | `CE_ALLOW_BOX_LOCAL_AGENCY` | user | opt-in | `unset` | Set to 1 to allow the local-agency box pa… | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_TRACE` | user | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L396) |
-| `CE_NEUTRAL_TERMS_FILE` | maint | value | `unset` | unknown — see read site | [owner](../../skills/job-apply/scripts/check_abstraction.py#L35) |
+| `CE_NEUTRAL_TERMS_FILE` | maint | value | `unset` | unknown — see read site | [owner](../../addons/job-search/job-apply/scripts/check_abstraction.py#L35) |
 | `CE_OPENCODE_GUARD_TIMEOUT_MS` | user | value | `unset` | unknown — see read site | [owner](../../runtime/hook_surfaces.py#L210) |
 | `CE_OPENCODE_PYTHON` | user | value | `unset` | unknown — see read site | [owner](../../runtime/hook_surfaces.py#L216) |
 | `CE_OWNER_EMAIL` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L188) |
@@ -271,23 +271,3 @@ Subcommands below. Routes stay in the keywords glossary, which is generated from
 
 | Command | Source |
 | --- | --- | --- |
-| `install.py install` | [owner](../../install.py#L8932) |
-| `install.py repair` | [owner](../../install.py#L8946) |
-| `install.py addons` | [owner](../../install.py#L8989) |
-| `install.py explain` | [owner](../../install.py#L8994) |
-| `install.py bundle` | [owner](../../install.py#L9006) |
-| `install.py cache` | [owner](../../install.py#L9010) |
-| `install.py status` | [owner](../../install.py#L9012) |
-| `install.py purge` | [owner](../../install.py#L9014) |
-| `install.py init` | [owner](../../install.py#L9018) |
-| `install.py upgrade` | [owner](../../install.py#L9038) |
-| `install.py verify` | [owner](../../install.py#L9051) |
-| `install.py restore-edits` | [owner](../../install.py#L9053) |
-| `install.py config` | [owner](../../install.py#L9056) |
-| `install.py show` | [owner](../../install.py#L9058) |
-| `install.py path` | [owner](../../install.py#L9059) |
-| `install.py validate` | [owner](../../install.py#L9060) |
-| `install.py set` | [owner](../../install.py#L9061) |
-| `install.py migrate-paths` | [owner](../../install.py#L9062) |
-| `install.py restore` | [owner](../../install.py#L9078) |
-| `install.py instructions` | [owner](../../install.py#L9084) |

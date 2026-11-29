@@ -11,9 +11,9 @@ the [transport-order table](../../../references/execution-workflows.md#transport
 | --- | --- |
 | Loopback | `http://127.0.0.1:1919` (OpenAI `/v1`, Anthropic `/v1/messages`) |
 | CLI | `ft` |
-| Probe | [`probe.py`](../../freetoken/scripts/probe.py): `python3 .chaos-engine/skills/freetoken/scripts/probe.py [attest\|models --json]` |
+| Probe | [`probe.py`](../scripts/freetoken/probe.py): `python3 .chaos-engine/skills/local-runtimes/scripts/freetoken/probe.py [attest\|models --json]` |
 | Ignored ambient variable | `FREETOKEN_BASE_URL` |
-| Guide | repo-only `chaos-engine/guides/freetoken.md` |
+| Guide | repo-only `chaos-engine/skills/local-runtimes/references/freetoken.md` |
 
 **Standalone from OmniRoute.** Neither requires the other. Missing FreeToken is
 normal: use OmniRoute (if READY) or another local OpenAI-compat runtime. Who

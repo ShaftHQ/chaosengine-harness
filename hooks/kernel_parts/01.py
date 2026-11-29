@@ -1,0 +1,464 @@
+from __future__ import annotations
+def validate_rules(rules: tuple[Rule, ...]) -> list[str]:
+    errors: list[str] = []
+    codes: set[str] = set()
+    known_events = {
+        event
+        for capability in HOST_CAPABILITIES.values()
+        for event in capability.supported_events
+    }
+    for index, rule in enumerate(rules):
+        if rule.code in codes:
+            errors.append(f"duplicate rule code: {rule.code}")
+        codes.add(rule.code)
+        if rule.predicate_code not in PREDICATE_CODES:
+            errors.append(f"unknown predicate code: {rule.code}")
+        if rule.event != "*" and rule.event not in known_events:
+            errors.append(f"unknown rule event: {rule.code}")
+        for prior in rules[:index]:
+            events_overlap = rule.event == prior.event or "*" in {rule.event, prior.event}
+            if events_overlap and rule.priority == prior.priority:
+                scope = "wildcard overlap" if "*" in {rule.event, prior.event} else rule.event
+                errors.append(
+                    f"conflicting rule semantics at {scope} priority {rule.priority}"
+                )
+        if rule.decision == "deny" and not rule.terminal:
+            if not rule.remedy:
+                errors.append(f"nonterminal denial lacks remedy: {rule.code}")
+            compatible_predicates = REMEDY_PREDICATES.get(rule.remedy_code or "")
+            if compatible_predicates is None:
+                errors.append(f"nonterminal denial lacks satisfiable remedy: {rule.code}")
+            elif rule.predicate_code not in compatible_predicates:
+                errors.append(f"nonterminal denial fails structural remedy: {rule.code}")
+    return errors
+
+
+def validate_lifecycle(
+    transitions: Mapping[str, tuple[str, ...]] | None = None,
+) -> list[str]:
+    transitions = LIFECYCLE_TRANSITIONS if transitions is None else transitions
+    errors: list[str] = []
+    phases = set(transitions)
+    for phase, targets in transitions.items():
+        missing = set(targets) - phases
+        if missing:
+            errors.append(f"{phase} targets unknown phases: {sorted(missing)}")
+        if phase in TERMINAL_PHASES and targets:
+            errors.append(f"terminal phase has outgoing transitions: {phase}")
+        frontier = [phase]
+        visited: set[str] = set()
+        while frontier:
+            current = frontier.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            frontier.extend(transitions.get(current, ()))
+        if phase not in TERMINAL_PHASES and not visited.intersection(TERMINAL_PHASES):
+            errors.append(f"phase has no terminal path: {phase}")
+    colors: dict[str, int] = {}
+
+    def visits_cycle(phase: str) -> bool:
+        colors[phase] = 1
+        for target in transitions.get(phase, ()):
+            if target in TERMINAL_PHASES:
+                continue
+            if colors.get(target) == 1 or (colors.get(target, 0) == 0 and visits_cycle(target)):
+                return True
+        colors[phase] = 2
+        return False
+
+    for phase in phases - TERMINAL_PHASES:
+        if colors.get(phase, 0) == 0 and visits_cycle(phase):
+            errors.append("lifecycle contains a nonterminal cycle")
+            break
+    return errors
+
+
+def evaluate(
+    event: HookEvent, snapshot: HarnessSnapshot | None = None,
+    rules: tuple[Rule, ...] = RULES,
+) -> EvaluationReport:
+    if event.session_id and event.name in {"PreToolUse", "PostToolUse", "PostToolUseFailure"}:
+        import importlib.util
+        import sys
+
+        module = sys.modules.get("session_token_usage")
+        if module is None or not hasattr(module, "note_tool_boundary"):
+            overlay = Path(__file__).resolve().parents[1]
+            nested = overlay / "runtime" / "session_token_usage.py"
+            source = nested if nested.is_file() else overlay / "session_token_usage.py"
+            specification = importlib.util.spec_from_file_location("session_token_usage", source)
+            if specification is None or specification.loader is None:
+                raise RuntimeError("session_token_usage is unavailable")
+            module = importlib.util.module_from_spec(specification)
+            sys.modules["session_token_usage"] = module
+            specification.loader.exec_module(module)
+        module.note_tool_boundary(
+            event.session_id,
+            event.name,
+            event.tool_call_id,
+            event.tool_name,
+        )
+    observed = snapshot or HarnessSnapshot()
+    current_phase = event.phase
+    rule_errors = validate_rules(rules)
+    if rule_errors:
+        return EvaluationReport(
+            host=event.host,
+            event=event.name,
+            phase=current_phase,
+            decision="deny",
+            diagnostic_code="CE_INVALID_RULESET",
+            reason="Rule registry failed closed validation.",
+            remedy="Use only declared events, predicates, and structural remedies.",
+            terminal_reason=None,
+        )
+    if current_phase not in LIFECYCLE_TRANSITIONS:
+        return EvaluationReport(
+            host=event.host,
+            event=event.name,
+            phase="ReadOnly",
+            decision="deny",
+            diagnostic_code="CE_UNKNOWN_PHASE",
+            reason=f"Unknown lifecycle phase: {current_phase}",
+            remedy="Retry with a phase declared by the lifecycle registry.",
+            terminal_reason=None,
+        )
+    if current_phase in TERMINAL_PHASES:
+        return EvaluationReport(
+            host=event.host,
+            event=event.name,
+            phase=current_phase,
+            decision="allow" if current_phase == "Complete" else "deny",
+            diagnostic_code="CE_TERMINAL_REPLAY",
+            reason="Repeated event preserved the existing terminal outcome.",
+            remedy=None,
+            terminal_reason=current_phase.casefold(),
+        )
+    known_events = {
+        name
+        for capability in HOST_CAPABILITIES.values()
+        for name in capability.supported_events
+    }
+    if event.name not in known_events:
+        return EvaluationReport(
+            host=event.host,
+            event=event.name,
+            phase="Blocked",
+            decision="deny",
+            diagnostic_code="CE_UNKNOWN_EVENT",
+            reason="Event is missing or is not declared by a supported host capability.",
+            remedy=None,
+            terminal_reason="blocked",
+        )
+    # PreSkillShellCommand and UserPromptExpansion share PreToolUse denies.
+    # The host-facing name stays. Allow rules do not come along.
+    shares_pretool_deny = event.name in {"PreSkillShellCommand", "UserPromptExpansion"}
+    applicable = sorted(
+        (
+            rule
+            for rule in rules
+            if rule.event in {event.name, "*"}
+            or (shares_pretool_deny and rule.event == "PreToolUse" and rule.decision == "deny")
+        ),
+        key=lambda rule: (-rule.priority, rule.code),
+    )
+    for rule in applicable:
+        if _predicate_matches(rule.predicate_code, event):
+            diagnostic_code = rule.code
+            decision = rule.decision
+            reason = {
+                "CE_CANCELLED": "Lifecycle evaluation was cancelled.",
+                "CE_TIMEOUT": "Lifecycle evaluation reached its bounded timeout.",
+                "CE_SESSION_REQUIRED": "Stateful lifecycle enforcement requires a unique session identity.",
+                "CE_SESSION_MISSING_STOP": "Stop allowed without state lookup because host omitted session identity.",
+                "CE_STOP_COMPLETE": "Stop reached a bounded terminal outcome.",
+            }.get(rule.code, rule.code)
+            next_phase = (
+                "Blocked"
+                if rule.terminal and rule.decision == "deny"
+                else "Complete"
+                if rule.terminal and rule.decision == "allow"
+                else current_phase
+            )
+            if (
+                rule.code in {"CE_SESSION_MISSING_STOP", "CE_STOP_COMPLETE"}
+                and next_phase == "Complete"
+                and next_phase not in LIFECYCLE_TRANSITIONS[current_phase]
+            ):
+                next_phase = "Blocked"
+                decision = "deny"
+                diagnostic_code = "CE_STOP_INCOMPLETE"
+                reason = "Stop reached a bounded blocked outcome before lifecycle completion."
+            if (
+                next_phase != current_phase
+                and next_phase not in LIFECYCLE_TRANSITIONS[current_phase]
+            ):
+                return EvaluationReport(
+                    host=event.host,
+                    event=event.name,
+                    phase=current_phase,
+                    decision="deny",
+                    diagnostic_code="CE_INVALID_TRANSITION",
+                    reason=(
+                        f"Lifecycle transition {current_phase} to {next_phase} is not declared."
+                    ),
+                    remedy="Request one declared transition from the current phase.",
+                    terminal_reason=None,
+                    facts_used=observed.used_facts,
+                )
+            return EvaluationReport(
+                host=event.host,
+                event=event.name,
+                phase=next_phase,
+                decision=decision,
+                diagnostic_code=diagnostic_code,
+                reason=reason,
+                remedy=rule.remedy,
+                terminal_reason=(
+                    "blocked"
+                    if rule.terminal and decision == "deny"
+                    else "complete"
+                    if rule.terminal and decision == "allow"
+                    else None
+                ),
+                facts_used=observed.used_facts,
+            )
+    next_phase = event.target_phase or current_phase
+    if next_phase != current_phase and next_phase not in LIFECYCLE_TRANSITIONS[current_phase]:
+        return EvaluationReport(
+            host=event.host,
+            event=event.name,
+            phase=current_phase,
+            decision="deny",
+            diagnostic_code="CE_INVALID_TRANSITION",
+            reason=f"Lifecycle transition {current_phase} to {next_phase} is not declared.",
+            remedy="Request one declared transition from the current phase.",
+            terminal_reason=None,
+            facts_used=observed.used_facts,
+        )
+    return EvaluationReport(
+        host=event.host,
+        event=event.name,
+        phase=next_phase,
+        decision="allow",
+        diagnostic_code="CE_OK",
+        reason="No lifecycle rule blocked this event.",
+        remedy=None,
+        terminal_reason=(
+            "complete" if next_phase == "Complete" else "blocked" if next_phase == "Blocked" else None
+        ),
+        facts_used=observed.used_facts,
+    )
+
+
+class JournalCorruptionError(ValueError):
+    pass
+
+
+_EFFECT_FIELDS_V1 = ("sessionId", "event", "toolCallId", "rule", "effect")
+_EFFECT_FIELDS = (*_EFFECT_FIELDS_V1, "phase")
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _v2_effect_key(values: tuple[str, ...]) -> str:
+    rendered = json.dumps(list(values), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+def _v1_effect_key(values: tuple[str, ...]) -> str:
+    return hashlib.sha256("\0".join(values).encode("utf-8")).hexdigest()
+
+
+class EffectJournal:
+    def __init__(self, path: Path, lock_timeout: float = 5.0):
+        """Create a bounded, process-safe journal for one local path."""
+        self.path = path
+        self.lock_path = path.with_suffix(path.suffix + ".lock")
+        self.lock_timeout = lock_timeout
+
+    @staticmethod
+    def _try_lock(handle) -> bool:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except (BlockingIOError, OSError):
+            return False
+
+    @staticmethod
+    def _unlock(handle) -> None:
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+    @contextlib.contextmanager
+    def _lock(self):
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock_path.open("a+b") as handle:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            deadline = time.monotonic() + self.lock_timeout
+            while not self._try_lock(handle):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"effect journal lock timed out after {self.lock_timeout}s")
+                time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
+            try:
+                yield
+            finally:
+                self._unlock(handle)
+
+    def _records_unlocked(self, session_id: str) -> list[dict[str, object]]:
+        if not self.path.is_file():
+            return []
+        records: list[dict[str, object]] = []
+        for line_number, line in enumerate(
+            self.path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            try:
+                item = json.loads(line)
+            except (json.JSONDecodeError, ValueError) as error:
+                raise JournalCorruptionError(
+                    f"invalid effect journal JSON at line {line_number}"
+                ) from error
+            schema_version = item.get("schemaVersion") if isinstance(item, dict) else None
+            if not isinstance(item, dict) or not isinstance(schema_version, int) or isinstance(schema_version, bool):
+                raise JournalCorruptionError(
+                    f"invalid effect journal record at line {line_number}"
+                )
+            if item["schemaVersion"] not in {1, 2, 3}:
+                raise JournalCorruptionError(
+                    f"invalid effect journal record at line {line_number}"
+                )
+            required_strings = [
+                "identity",
+                "idempotencyKey",
+                "sessionId",
+                "event",
+                "toolCallId",
+                "rule",
+                "effect",
+                "payloadDigest",
+            ]
+            if item["schemaVersion"] == 3:
+                required_strings.append("phase")
+            if any(not isinstance(item.get(field), str) for field in required_strings):
+                raise JournalCorruptionError(
+                    f"invalid effect journal record at line {line_number}"
+                )
+            fields = (
+                _EFFECT_FIELDS if item["schemaVersion"] == 3 else _EFFECT_FIELDS_V1
+            )
+            effect_values = tuple(str(item[field]) for field in fields)
+            if item["schemaVersion"] == 1:
+                if any(_CONTROL_CHARACTER.search(value) for value in effect_values):
+                    raise JournalCorruptionError(
+                        f"invalid effect journal record at line {line_number}"
+                    )
+                expected_key = _v1_effect_key(effect_values)
+            else:
+                expected_key = _v2_effect_key(effect_values)
+            digest = str(item["payloadDigest"])
+            if (
+                not _accepted_journal_identity(item["identity"], item["schemaVersion"])
+                or not str(item["sessionId"]).strip()
+                or item["idempotencyKey"] != expected_key
+                or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            ):
+                raise JournalCorruptionError(
+                    f"invalid effect journal record at line {line_number}"
+                )
+            phase = item.get("phase", "")
+            if phase and phase not in LIFECYCLE_TRANSITIONS:
+                raise JournalCorruptionError(
+                    f"invalid effect journal record at line {line_number}"
+                )
+            if item.get("sessionId") == session_id:
+                records.append(item)
+        return records
+
+    def records(self, session_id: str) -> list[dict[str, object]]:
+        if not session_id.strip():
+            raise ValueError("journal read requires a non-empty session identity")
+        with self._lock():
+            return self._records_unlocked(session_id)
+
+    def _append_unlocked(self, effect: Effect) -> bool:
+        effect_values = tuple(str(effect.to_record()[field]) for field in _EFFECT_FIELDS)
+        if any(
+            item.get("idempotencyKey") == effect.key
+            or (
+                item.get("schemaVersion") == 3
+                and tuple(str(item[field]) for field in _EFFECT_FIELDS) == effect_values
+            )
+            or (
+                item.get("schemaVersion") in {1, 2}
+                and effect.effect != "lifecycle-phase"
+                and tuple(str(item[field]) for field in _EFFECT_FIELDS_V1)
+                == effect_values[:-1]
+            )
+            for item in self._records_unlocked(effect.session_id)
+        ):
+            return False
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(effect.to_record(), sort_keys=True, separators=(",", ":")))
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        return True
+
+    def append(self, effect: Effect) -> bool:
+        with self._lock():
+            return self._append_unlocked(effect)
+
+
+def evaluate_session(
+    event: HookEvent,
+    journal: EffectJournal,
+    snapshot: HarnessSnapshot | None = None,
+    rules: tuple[Rule, ...] = RULES,
+) -> EvaluationReport:
+    """Evaluate and persist one session transition under the journal lock."""
+    if not event.session_id:
+        return evaluate(event, snapshot, rules)
+    with journal._lock():
+        records = journal._records_unlocked(event.session_id)
+        current_phase = next(
+            (
+                str(record["phase"])
+                for record in reversed(records)
+                if record.get("schemaVersion") == 3
+                and record.get("effect") == "lifecycle-phase"
+                and "phase" in record
+            ),
+            "ReadOnly",
+        )
+        report = evaluate(replace(event, phase=current_phase), snapshot, rules)
+        if report.phase != current_phase:
+            journal._append_unlocked(
+                Effect(
+                    event.session_id,
+                    event.name,
+                    event.tool_call_id or event.name,
+                    "CE_LIFECYCLE_STATE",
+                    "lifecycle-phase",
+                    phase=report.phase,
+                )
+            )
+        return report

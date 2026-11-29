@@ -52,10 +52,10 @@ def test_f5_ethics_check_is_on_the_gate_docs_not_the_ethics_card():
         tier2 = next(line for line in _read(relative).splitlines() if line.startswith("| Tier 2"))
         assert "tool.py ethics-check" in tier2
     wanted = {"antigravity.md", "cursor.md", "grok-bot.md", "opencode.md"}
-    found = {path.name for path in (ROOT / "guides/tools").glob("*.md")}
+    found = {path.name for path in (ROOT / "docs/guides/tools").glob("*.md")}
     assert wanted <= found
     for name in sorted(wanted):
-        assert "tool.py ethics-check" in _read(f"guides/tools/{name}"), name
+        assert "tool.py ethics-check" in _read(f"docs/guides/tools/{name}"), name
 
 
 def test_f1_stop_is_observe_only_or_continue_outside_enforce_hosts():
@@ -96,9 +96,9 @@ def test_f7_nine_host_gap_exit2_and_cursor_posttooluse_fail_open():
     assert "permission" in cursor
     assert "all five hosts" not in matrix
     for relative in (
-        "guides/tools/cursor.md",
-        "guides/tools/opencode.md",
-        "guides/tools/antigravity.md",
+        "docs/guides/tools/cursor.md",
+        "docs/guides/tools/opencode.md",
+        "docs/guides/tools/antigravity.md",
     ):
         text = _read(relative)
         for command in (
@@ -108,7 +108,7 @@ def test_f7_nine_host_gap_exit2_and_cursor_posttooluse_fail_open():
             "tool.py ethics-check",
         ):
             assert command in text, relative
-    bot = _read("guides/tools/grok-bot.md")
+    bot = _read("docs/guides/tools/grok-bot.md")
     for token in (
         "entry --full",
         "retrieve",
@@ -143,7 +143,7 @@ def test_f9_status_table_points_at_kanban_and_the_broken_self_link_is_gone():
 
 
 def test_f11_job_applications_discovers_channel_selection_only():
-    text = _read("skills/job-applications/SKILL.md")
+    text = _read("addons/job-search/job-applications/SKILL.md")
     assert "applying to jobs for the user" not in text.casefold()
     description = next(line for line in text.splitlines() if line.startswith("description:"))
     folded = description.casefold()

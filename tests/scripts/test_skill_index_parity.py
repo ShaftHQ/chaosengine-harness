@@ -153,13 +153,16 @@ class SkillIndexParityTest(unittest.TestCase):
         payload = module.build_index()
         table = module.render_route_table(payload)
         skill = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        route = (SOURCE / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
         descriptions = [
             entry["description"]
             for entry in payload["entries"]
         ]
         self.assertGreater(len(descriptions), 10)
         self.assertLess(len(table), sum(len(item) for item in descriptions))
-        self.assertIn(table, skill)
+        self.assertIn(table, route)
+        self.assertIn("route-table.md", skill)
+        self.assertNotIn(table, skill)
         self.assertIn("| Heal |", table)
         self.assertIn("heal-route.md", table)
         self.assertIn("git-cleanup/SKILL.md", table)

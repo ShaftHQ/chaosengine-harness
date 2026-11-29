@@ -484,16 +484,22 @@ class PathAllowlistTests(unittest.TestCase):
             "install.py:home = Path.home()",
         }
         hits = set()
-        for path in (ROOT / "runtime").rglob("*.py"):
-            if path.name == "user_paths.py":
-                continue
-            rel = path.relative_to(ROOT).as_posix()
+        paths = [item for item in (ROOT / "runtime").rglob("*.py") if item.name != "user_paths.py"]
+        paths.append(ROOT / "install.py")
+        install_parts = ROOT / "install_parts"
+        if install_parts.is_dir():
+            paths.extend(sorted(install_parts.glob("*.py")))
+        for path in paths:
+            rel = path.relative_to(ROOT)
+            if rel.parent.name.endswith("_parts"):
+                module = rel.parent.name.removesuffix("_parts") + ".py"
+                parent = rel.parent.parent.as_posix()
+                key = module if parent == "." else f"{parent}/{module}"
+            else:
+                key = rel.as_posix()
             for line in path.read_text(encoding="utf-8").splitlines():
                 if "Path.home()" in line:
-                    hits.add(f"{rel}:{line.strip()}")
-        for line in (ROOT / "install.py").read_text(encoding="utf-8").splitlines():
-            if "Path.home()" in line:
-                hits.add(f"install.py:{line.strip()}")
+                    hits.add(f"{key}:{line.strip()}")
         self.assertLessEqual(hits, allow)
 
 

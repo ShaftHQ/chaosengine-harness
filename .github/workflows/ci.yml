@@ -25,6 +25,9 @@ jobs:
       - name: Ceiling ratchet
         run: python3 scripts/ci/ceiling_raise.py --base "origin/${{ github.event.pull_request.base.ref || 'main' }}"
 
+      - name: Repo hygiene
+        run: python3 scripts/ci/check_repo_hygiene.py
+
       - name: Root layout
         run: |
           set -eu

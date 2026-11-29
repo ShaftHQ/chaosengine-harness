@@ -414,7 +414,7 @@ def host_parity_score(tree: Path | None = None) -> tuple[int, int]:
     GEMINI.md, when present, must stay a single @AGENTS.md pointer.
     """
     root = Path(tree) if tree is not None else Path(__file__).resolve().parents[1]
-    guides = root / "guides" / "tools"
+    guides = root / "docs" / "guides" / "tools"
     matrix_path = root / "references" / "host-parity-matrix.md"
     try:
         matrix_text = matrix_path.read_text(encoding="utf-8")
@@ -450,8 +450,8 @@ def host_parity_score(tree: Path | None = None) -> tuple[int, int]:
 
 
 def check_host_guide_events(registry: dict[str, set[str]], guides: Path | None = None) -> list[str]:
-    """Fail when a kernel-registered event name is absent from guides/tools/<host>.md."""
-    guide_dir = guides if guides is not None else Path(__file__).resolve().parents[1] / "guides" / "tools"
+    """Fail when a kernel-registered event name is absent from docs/guides/tools/<host>.md."""
+    guide_dir = guides if guides is not None else Path(__file__).resolve().parents[1] / "docs" / "guides" / "tools"
     errors: list[str] = []
     for host, names in sorted(registry.items()):
         path = Path(guide_dir) / f"{host}.md"

@@ -17,7 +17,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | CE brief eval fixtures | Unit/eval contracts for locator-only brief + byte caps | [`../evals/ce-brief-unit-fixtures.json`](../evals/ce-brief-unit-fixtures.json) |
 | CI status economy | Babysit: digest-only CI status, one status channel, fingerprint-first logs, executor prompt schema | [`ci-status-economy.md`](ci-status-economy.md) |
 | Coach loop | Host coach cadence for local openai-compat writers | [`../skills/local-agency/references/coach-loop.md`](../skills/local-agency/references/coach-loop.md) |
-| Colibri | Optional frontier MoE multitier companion (`:8000`); never CE-installed; peer to FreeToken | [`../skills/colibri/SKILL.md`](../skills/local-runtimes/references/colibri.md) · guide (repo-only `chaos-engine/guides/colibri.md`) |
+| Colibri | Optional frontier MoE multitier companion (`:8000`); never CE-installed; peer to FreeToken | [`../skills/local-runtimes/references/colibri.md`](../skills/local-runtimes/references/colibri.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/colibri.md`) |
 | Complexity gate | Hot-spot dispatch PRs; Complexity ACTION_REQUIRED == unit red | [`complexity-gate.md`](complexity-gate.md) |
 | Context economy | Bound reads/searches; prefer path+excerpt over dumps | [`context-economy.md`](context-economy.md) |
 | Context firewall | Research / multi-file explore → isolated subagent; filepath:line distillate only | [`context-firewall.md`](context-firewall.md) |
@@ -38,7 +38,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Explicit staging | `set -e`; stage named paths only; never `git commit -a` | [`explicit-staging.md`](explicit-staging.md) |
 | External reflection | Notes grounded only in tests, CI, or doctor | [`external-reflection.md`](external-reflection.md) |
 | Fix bug class | Reporter names one path; repair owned-path class + version-hop matrix | [`fix-bug-class.md`](fix-bug-class.md) |
-| FreeToken | Optional standalone local MoE companion (`:1919`); never CE-installed; not OmniRoute | [`../skills/freetoken/SKILL.md`](../skills/local-runtimes/references/freetoken.md) · guide (repo-only `chaos-engine/guides/freetoken.md`) |
+| FreeToken | Optional standalone local MoE companion (`:1919`); never CE-installed; not OmniRoute | [`../skills/local-runtimes/references/freetoken.md`](../skills/local-runtimes/references/freetoken.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/freetoken.md`) |
 | Gemini quota wait | Gemini 429/UI grey-out; one-shot wait then resume | [`gemini-quota-wait.md`](gemini-quota-wait.md) |
 | GenAI spans | Local OpenTelemetry GenAI invoke_agent and execute_tool spans | [`genai-spans.md`](genai-spans.md) |
 | Harness eval suite | Capability + regression pass@k gate for chaos-engine changes | [`harness-eval-suite.md`](harness-eval-suite.md) |
@@ -47,17 +47,17 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Host parity / GAP-EXIT2 | Host deny fidelity differs (Grok, Copilot, Cursor, OpenCode). Antigravity denies with decision=deny; Stop is decision=continue on exit 0. | [`host-parity-matrix.md`](host-parity-matrix.md) |
 | ICM Architect | Design/restructure ICM workspaces (advisory companion) | [`icm-architect.md`](icm-architect.md) |
 | Insight extract | Success/failure pair insights with ExpeL vote lifecycle | [`insight-extract.md`](insight-extract.md) |
-| Job applications | Channel routing for that same apply job: email, LinkedIn, and ATS. Same send authority | [`../skills/job-applications/SKILL.md`](../skills/job-applications/SKILL.md) |
-| Job apply | Research, gate, and cover draft for one application. Send authority is outbound-send.md | [`../skills/job-apply/SKILL.md`](../skills/job-apply/SKILL.md) |
-| Job search | Search for jobs: two-channel discovery, eligibility filter, End-key scroll, share-profile gate | [`../skills/job-search/SKILL.md`](../skills/job-search/SKILL.md) |
+| Job applications | Channel routing for that same apply job: email, LinkedIn, and ATS. Same send authority | [`addons.md`](addons.md) |
+| Job apply | Research, gate, and cover draft for one application. Send authority is outbound-send.md | [`addons.md`](addons.md) |
+| Job search | Search for jobs: two-channel discovery, eligibility filter, End-key scroll, share-profile gate | [`addons.md`](addons.md) |
 | Learn from external harnesses | Deep pass over one external harness: inventory the local registry, map each idea, and file a ticket | [`../skills/learn-from-external-harnesses/SKILL.md`](../skills/learn-from-external-harnesses/SKILL.md) |
 | Learn traces | Portable /learn map-reduce-verify; host TUI optional | [`learn-traces.md`](learn-traces.md) |
-| Local OpenAI-compat | Optional Ollama / LM Studio / llamacpp OpenAI-compat peers; never CE-installed; not OmniRoute/FreeToken plugins | [`../skills/local-openai-compat/SKILL.md`](../skills/local-runtimes/references/local-openai-compat.md) · guide (repo-only `chaos-engine/guides/local-openai-compat.md`) |
+| Local OpenAI-compat | Optional Ollama / LM Studio / llamacpp OpenAI-compat peers; never CE-installed; not OmniRoute/FreeToken plugins | [`../skills/local-runtimes/references/local-openai-compat.md`](../skills/local-runtimes/references/local-openai-compat.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`) |
 | Memory provenance | Origin + trust on learned items; quarantine untrusted until verified | [`memory-provenance.md`](memory-provenance.md) |
 | Meta-optimize | Periodic offline review of shared logs; not continuous | [`meta-optimize.md`](meta-optimize.md) |
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |
 | No proxy | A task would install or wrap a traffic proxy; never install one | [`no-proxy.md`](no-proxy.md) |
-| OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/omniroute/SKILL.md`](../skills/local-runtimes/references/omniroute.md) |
+| OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/local-runtimes/references/omniroute.md`](../skills/local-runtimes/references/omniroute.md) |
 | Outbound send | Draft only unless a recorded standing send permission names the channel and the shared gate passes | [`outbound-send.md`](outbound-send.md) |
 | Pre-done self-review | Before Done, sign-off, or handoff: rules reconciled, gaps cite rule + alternative, views match the table | [`../skills/pre-done-self-review/SKILL.md`](../skills/pre-done-self-review/SKILL.md) |
 | Prefer CLI over MCP | CLI when both exist; `gh` when configured; no default GitHub MCP | [`prefer-cli-over-mcp.md`](prefer-cli-over-mcp.md) |

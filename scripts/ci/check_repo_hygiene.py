@@ -1,0 +1,617 @@
+#!/usr/bin/env python3
+"""Repository hygiene checks for issue 435.
+
+``main`` fails when banned tracked paths, the line ceiling, purity
+failures, dead modules, prose-pin tests, the file or byte cap, a
+bundle over 8500 bytes, or an invariant with not exactly one
+always-loaded owner are present.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+LINE_CEILING = 1500
+BUNDLE_CAP = 8500
+FILE_CAP = 1200
+SIZE_CAP = 12 * 1024 * 1024
+GENERATED_MARKER = "GENERATED-BUNDLE-OK"
+_IMPORT_SKIP = frozenset(
+    {
+        "__future__",
+        "argparse",
+        "ast",
+        "collections",
+        "contextlib",
+        "copy",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "functools",
+        "hashlib",
+        "html",
+        "importlib",
+        "io",
+        "itertools",
+        "json",
+        "math",
+        "os",
+        "pathlib",
+        "platform",
+        "re",
+        "shlex",
+        "shutil",
+        "stat",
+        "string",
+        "sys",
+        "tempfile",
+        "textwrap",
+        "time",
+        "tomllib",
+        "typing",
+        "unittest",
+        "urllib",
+        "uuid",
+        "warnings",
+        "zipfile",
+        "pytest",
+        "yaml",
+    }
+)
+_HOST_PREFIXES = (
+    ".grok/",
+    ".memory/",
+    ".agents/",
+    ".claude/",
+    ".codex/",
+    ".cursor/",
+    ".gemini/",
+    ".opencode/",
+)
+
+ALWAYS_LOADED = (
+    "identity.md",
+    "companions/ethics-card.md",
+    "skills/chaos-engine/SKILL.md",
+    "companions/caveman-ultra.md",
+    "companions/ponytail-ultra.md",
+    "references/bot-entry.md",
+    "AGENTS.md",
+)
+
+INVARIANT_NEEDLES = {
+    "truth": "do not lie",
+    "evidence": "Evidence over inference",
+    "tests": "Never weaken",
+    "smallest": "Smallest correct change",
+    "measure": "Measure thrice",
+    "step-back": "two failed",
+    "authority": "Irreversible",
+    "register": "bot-to-bot",
+    "retrieve": "tool.py retrieve",
+    "python-pin": "3.14.0",
+}
+
+FORBIDDEN_SKILL_DIRS = (
+    "colibri",
+    "freetoken",
+    "local-coding-delegate",
+    "local-openai-compat",
+    "omniroute",
+    "job-applications",
+    "job-apply",
+    "job-search",
+)
+FORBIDDEN_RULE_PARTS = ("lessons_2026", "lessons_l82", "lessons_repeat_failure")
+FORBIDDEN_RULE_FILES = frozenset(
+    {
+        "avatar_likeness_gate.py",
+        "cms_block_identity.py",
+        "design_fix_loop.py",
+        "no_probe_live.py",
+        "orchestrator_pre_publish.py",
+        "preview_at_real_width.py",
+        "web_ui_gate.py",
+    }
+)
+FORBIDDEN_EXACT_PATHS = (
+    "rules/test_quality_gate.py",
+    "scripts/ci/test_env_doctor.py",
+)
+
+PROSE_SKIP = ("link", "frontmatter", "budget", "route", "hygiene")
+_BLOCK_MARK = re.compile(r"^([>|])([+-]?)$")
+
+
+def _relative(root: Path, path: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def bundle_bytes(root: Path) -> int:
+    """Bytes of ``tool.py entry --full`` stdout plus bot-entry.md and AGENTS.md."""
+    root = Path(root)
+    total = _entry_stdout_bytes(root)
+    for relative in ("references/bot-entry.md", "AGENTS.md"):
+        path = root / relative
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def _entry_stdout_bytes(root: Path) -> int:
+    env = os.environ.copy()
+    try:
+        with tempfile.TemporaryDirectory(prefix="ce-hygiene-stores-") as temporary:
+            base = Path(temporary)
+            for variable in (
+                "CHAOS_ENGINE_MEMPALACE",
+                "CHAOS_ENGINE_GRAPHIFY_OUT",
+                "CHAOS_ENGINE_STORE_REGISTRY",
+            ):
+                directory = base / variable.lower()
+                directory.mkdir()
+                env[variable] = str(directory)
+            completed = subprocess.run(
+                [sys.executable, str(root / "tool.py"), "entry", "--full"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                check=False,
+                timeout=120,
+            )
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return len(completed.stdout or b"")
+
+
+def invariant_owners(root: Path) -> dict[str, list[str]]:
+    """Always-loaded files whose text contains each invariant needle."""
+    root = Path(root)
+    present = [relative for relative in ALWAYS_LOADED if (root / relative).is_file()]
+    texts = {relative: _read(root / relative) for relative in present}
+    return {
+        name: [relative for relative in present if needle in texts[relative]]
+        for name, needle in INVARIANT_NEEDLES.items()
+    }
+
+
+def prose_pin_files(root: Path) -> list[str]:
+    """Tests that only open Markdown and assert an English sentence.
+
+    A file that runs a harness module, CLI, or hook is not a pin. Path
+    tokens link, frontmatter, budget, route, and hygiene are the allowlist.
+    """
+    root = Path(root)
+    tests = root / "tests"
+    if not tests.is_dir():
+        return []
+    flagged: list[str] = []
+    for path in sorted(tests.rglob("*.py")):
+        if not path.is_file():
+            continue
+        relative = _relative(root, path)
+        if any(token in relative for token in PROSE_SKIP):
+            continue
+        text = _read(path)
+        if executes_harness(text):
+            continue
+        if _markdown_prose_pin(text):
+            flagged.append(relative)
+    return flagged
+
+
+def executes_harness(text: str) -> bool:
+    """True when the test source runs a harness module, CLI, or hook."""
+    if re.search(r"(?m)^\s*(?:import\s+subprocess\b|from\s+subprocess\b)", text):
+        return True
+    if re.search(r"(?<![\w.])subprocess\s*\.", text):
+        return True
+    if re.search(r"(?m)^\s*(?:import|from)\s+(?:runtime|hooks|rules)\b", text):
+        return True
+    if (
+        "spec_from_file_location" in text
+        or "run_path" in text
+        or "runpy" in text
+        or "import_module" in text
+    ):
+        return True
+    if re.search(r"(?:runtime|hooks|rules)/[A-Za-z_]", text) or "tool.py" in text:
+        return True
+    for match in re.finditer(
+        r"(?m)^\s*(?:import|from)\s+([A-Za-z_][\w.]*)",
+        text,
+    ):
+        root_name = match.group(1).split(".", 1)[0]
+        if root_name not in _IMPORT_SKIP:
+            return True
+    return False
+
+
+def markdown_prose_counts(root: Path) -> tuple[int, int]:
+    """English Markdown asserts, then every assert, under tests/."""
+    root = Path(root)
+    tests = root / "tests"
+    prose = 0
+    total = 0
+    if not tests.is_dir():
+        return 0, 0
+    for path in tests.rglob("*.py"):
+        if not path.is_file():
+            continue
+        text = _read(path)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not _is_assertion(node):
+                continue
+            total += 1
+            if _assertion_is_markdown_prose(node, text):
+                prose += 1
+    return prose, total
+
+
+def _markdown_prose_pin(text: str) -> bool:
+    if not _reads_markdown(text):
+        return False
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    return any(
+        _is_assertion(node) and any(_english_prose(value) for value in _string_consts(node))
+        for node in ast.walk(tree)
+    )
+
+
+def _reads_markdown(text: str) -> bool:
+    for match in re.finditer(r"read_text|\bopen\s*\(", text):
+        window = text[max(0, match.start() - 400) : match.end() + 400]
+        if ".md" in window:
+            return True
+    return False
+
+
+def _is_assertion(node: ast.AST) -> bool:
+    if isinstance(node, ast.Assert):
+        return True
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        return func.attr.startswith("assert")
+    if isinstance(func, ast.Name):
+        return func.id.startswith("assert")
+    return False
+
+
+def _string_consts(node: ast.AST) -> list[str]:
+    return [
+        child.value
+        for child in ast.walk(node)
+        if isinstance(child, ast.Constant) and isinstance(child.value, str)
+    ]
+
+
+def _english_prose(value: str) -> bool:
+    if len(value) < 24 or " " not in value:
+        return False
+    return sum(character.isalpha() for character in value) >= 12
+
+
+def _assertion_is_markdown_prose(node: ast.AST, text: str) -> bool:
+    if not any(_english_prose(value) for value in _string_consts(node)):
+        return False
+    segment = ast.get_source_segment(text, node) or ""
+    if ".md" in segment:
+        return True
+    start = getattr(node, "lineno", 1)
+    end = getattr(node, "end_lineno", start)
+    lines = text.splitlines()
+    window = "\n".join(lines[max(0, start - 8) : end])
+    return ".md" in window and ("read_text" in window or "open(" in window)
+
+
+def dead_modules(root: Path) -> list[str]:
+    """runtime/*.py and rules/*.py with no caller outside tests/ and docs/."""
+    root = Path(root)
+    texts: list[tuple[Path, str]] = []
+    for path in root.rglob("*.py"):
+        if not path.is_file():
+            continue
+        parts = path.relative_to(root).parts
+        if "tests" in parts or "docs" in parts or "__pycache__" in parts:
+            continue
+        texts.append((path.resolve(), _read(path)))
+    failing: list[str] = []
+    for directory in ("runtime", "rules"):
+        base = root / directory
+        if not base.is_dir():
+            continue
+        for module in sorted(base.glob("*.py")):
+            if not module.is_file() or module.name == "__init__.py":
+                continue
+            stem = module.stem
+            identity = module.resolve()
+            if any(_calls_module(text, stem) for path, text in texts if path != identity):
+                continue
+            failing.append(_relative(root, module))
+    return sorted(failing)
+
+
+def _calls_module(text: str, stem: str) -> bool:
+    escaped = re.escape(stem)
+    if re.search(rf"(?:runtime|rules)/{escaped}(?![A-Za-z0-9_])", text):
+        return True
+    if re.search(rf"import {escaped}(?![A-Za-z0-9_])", text):
+        return True
+    if re.search(rf"\.{escaped}(?![A-Za-z0-9_])", text):
+        return True
+    return re.search(rf"""['\"]{escaped}(?:\.py)?['\"]""", text) is not None
+
+
+def banned_tracked(root: Path) -> list[str]:
+    """Paths ending in .pyc .docx .pdf, or containing cache and runner junk.
+
+    Uses ``git ls-files`` when ``root`` is the git toplevel. A failed git
+    invocation, or a root that is only inside a parent checkout, falls back
+    to a filesystem walk so a git-less fixture still reports its files.
+    """
+    root = Path(root)
+    paths = _git_ls_files(root)
+    if paths is None:
+        paths = _walk_files(root)
+    failing = [relative for relative in paths if _banned_path(relative)]
+    return sorted(dict.fromkeys(failing))
+
+
+def _git_ls_files(root: Path) -> list[str] | None:
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=True,
+            env=env,
+            text=True,
+        )
+        if Path(top.stdout.strip()).resolve() != root.resolve():
+            return None
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [
+        item.decode("utf-8", "surrogateescape").replace("\\", "/")
+        for item in listed.stdout.split(b"\0")
+        if item
+    ]
+
+
+def _walk_files(root: Path) -> list[str]:
+    if not root.is_dir():
+        return []
+    return [_relative(root, path) for path in root.rglob("*") if path.is_file()]
+
+
+def _banned_path(relative: str) -> bool:
+    lowered = relative.replace("\\", "/").casefold()
+    return lowered.endswith((".pyc", ".docx", ".pdf")) or any(
+        token in lowered for token in ("__pycache__", "jquery", "surefire-")
+    )
+
+
+def line_ceiling(root: Path) -> list[str]:
+    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1500 lines.
+
+    A file whose first or second line contains GENERATED-BUNDLE-OK is exempt.
+    """
+    root = Path(root)
+    failing: list[str] = []
+    paths = sorted(root.glob("*.py"))
+    for name in ("runtime", "hooks"):
+        candidate = root / name
+        if candidate.is_dir():
+            paths.extend(sorted(candidate.rglob("*.py")))
+    seen: set[str] = set()
+    for path in paths:
+        if not path.is_file():
+            continue
+        relative = _relative(root, path)
+        if relative in seen:
+            continue
+        seen.add(relative)
+        lines = _read(path).splitlines()
+        if len(lines) <= LINE_CEILING:
+            continue
+        if any(GENERATED_MARKER in line for line in lines[:2]):
+            continue
+        failing.append(relative)
+    return failing
+
+
+def purity_failures(root: Path) -> list[str]:
+    """Legacy skill directories, dated lesson rules, and duplicate scripts."""
+    root = Path(root)
+    failing: list[str] = []
+    for name in FORBIDDEN_SKILL_DIRS:
+        if (root / "skills" / name).is_dir():
+            failing.append(f"skills/{name}")
+    rules = root / "rules"
+    if rules.is_dir():
+        for path in sorted(rules.iterdir()):
+            if any(part in path.name for part in FORBIDDEN_RULE_PARTS):
+                failing.append(f"rules/{path.name}")
+            elif path.name in FORBIDDEN_RULE_FILES:
+                failing.append(f"rules/{path.name}")
+    for relative in FORBIDDEN_EXACT_PATHS:
+        if (root / relative).exists() and relative not in failing:
+            failing.append(relative)
+    return failing
+
+
+def folded_purpose(text: str) -> str:
+    """Prose of a YAML ``description``, including folded and literal blocks.
+
+    Indented continuation lines of a folded scalar are joined with spaces.
+    The block marker itself is never returned.
+    """
+    lines = text.splitlines()
+    start = 0
+    end = len(lines)
+    if lines and lines[0].strip() == "---":
+        for index in range(1, len(lines)):
+            if lines[index].strip() in {"---", "..."}:
+                start, end = 1, index
+                break
+    block = lines[start:end]
+    for index, line in enumerate(block):
+        match = re.match(r"^\s*description:\s*(.*)$", line)
+        if match:
+            return _render_description(match.group(1).strip(), block[index + 1 :])
+    return ""
+
+
+def _render_description(value: str, following: list[str]) -> str:
+    marker = _BLOCK_MARK.fullmatch(value.strip())
+    if marker is None:
+        return value.strip().strip('"').strip("'")
+    collected: list[str] = []
+    for line in following:
+        if not line.strip():
+            collected.append("")
+            continue
+        if line[:1] in (" ", "\t"):
+            collected.append(line)
+            continue
+        break
+    content = [line for line in collected if line.strip()]
+    if not content:
+        return ""
+    indent = min(len(line) - len(line.lstrip(" \t")) for line in content)
+    parts = [line[indent:].strip() for line in content]
+    joiner = "\n" if marker.group(1) == "|" else " "
+    return joiner.join(parts).strip()
+
+
+def size_failures(
+    root: Path,
+    *,
+    file_cap: int = FILE_CAP,
+    byte_cap: int = SIZE_CAP,
+) -> list[str]:
+    """Tracked paths over the file-count or 12 MiB cap.
+
+    Git listings include untracked product files so the worktree matches
+    the commit. A directory that is not its own git toplevel is walked.
+    """
+    root = Path(root)
+    relatives = _census_paths(root)
+    count = 0
+    total = 0
+    for relative in relatives:
+        path = root / relative
+        if not path.is_file():
+            continue
+        count += 1
+        try:
+            total += path.stat().st_size
+        except OSError:
+            continue
+    failures: list[str] = []
+    if count > file_cap:
+        failures.append(f"files: {count} > {file_cap}")
+    if total > byte_cap:
+        failures.append(f"bytes: {total} > {byte_cap}")
+    return failures
+
+
+def _census_paths(root: Path) -> list[str]:
+    tracked = _git_ls_files(root)
+    if tracked is None:
+        return _walk_files(root)
+    return tracked + _git_untracked(root)
+
+
+def _git_untracked(root: Path) -> list[str]:
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-o", "--exclude-standard", "-z"],
+            capture_output=True,
+            check=True,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    paths = [
+        item.decode("utf-8", "surrogateescape").replace("\\", "/")
+        for item in listed.stdout.split(b"\0")
+        if item
+    ]
+    return [relative for relative in paths if not relative.startswith(_HOST_PREFIXES)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=None)
+    arguments = parser.parse_args(argv)
+    root = arguments.root if arguments.root is not None else Path.cwd()
+    measured = bundle_bytes(root)
+    print(f"bundle_bytes: {measured}")
+    exit_code = 0
+    if measured > BUNDLE_CAP:
+        exit_code = 1
+        print(f"bundle_bytes: {measured} > {BUNDLE_CAP}")
+    for name, owners in invariant_owners(root).items():
+        if len(owners) != 1:
+            exit_code = 1
+            print(f"invariant_owners: {name}: {owners}")
+    prose, asserts = markdown_prose_counts(root)
+    print(f"markdown_prose_asserts: {prose}/{asserts}")
+    if asserts and prose * 10 >= asserts:
+        exit_code = 1
+        print(f"markdown_prose_share: {prose}/{asserts}")
+    for name, check in (
+        ("banned_tracked", banned_tracked),
+        ("line_ceiling", line_ceiling),
+        ("purity_failures", purity_failures),
+        ("dead_modules", dead_modules),
+        ("prose_pin_files", prose_pin_files),
+        ("size_failures", size_failures),
+    ):
+        for failure in check(root):
+            exit_code = 1
+            print(f"{name}: {failure}")
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

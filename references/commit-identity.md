@@ -68,4 +68,4 @@ and `tool.py entry` surface it before more mis-attributed commits land.
 
 - `bot-entry.md` / `user-guide.md` (identity + push path)
 - `git_hooks.py` (pre-commit wiring)
-- Origin-only names of both remotes: [guides/ce-retro-2026-10-31-6-SPEC.md](../guides/ce-retro-2026-10-31-6-SPEC.md) (H-IDENTITY)
+- Origin-only names of both remotes stay in the commit-identity contract (H-IDENTITY). The dated retro spec is not a second copy.

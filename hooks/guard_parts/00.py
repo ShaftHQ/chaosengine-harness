@@ -1,0 +1,1467 @@
+#!/usr/bin/env python3
+"""Activate ChaosEngine and reject catastrophic shell scope.
+
+Canonical portable core guard (ships to every install). A project's own
+repository guard stays outside the core and shares no code with it.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import json
+import os
+import hashlib
+import importlib.util
+import posixpath
+import re
+import shutil
+import subprocess  # nosec B404 - fixed git argv for toplevel.
+import shlex
+import sys
+import tempfile
+import urllib.parse
+from collections.abc import Mapping
+from pathlib import Path
+
+# PreToolUse plus the Claude events that share its deny policy.
+_PREVENTIVE_EVENTS = frozenset({
+    "PreToolUse",
+    "PreSkillShellCommand",
+    "UserPromptExpansion",
+})
+
+
+def _preventive_event(event_name: str) -> bool:
+    return event_name in _PREVENTIVE_EVENTS
+
+
+# Codex observe events. Not preventive: they must not deny or inject a follow-up.
+_CODEX_OBSERVE_EVENTS = frozenset({
+    "Interrupt",
+    "PreModelRequest",
+    "PostModelRequest",
+})
+# Grok observe events. Not in the shared preventive set. A deny is exit 0 and no output.
+_GROK_OBSERVE_EVENTS = frozenset({
+    "PermissionDenied",
+    "StopFailure",
+    "Notification",
+})
+
+
+def _overlay_module(name: str) -> Path:
+    """Prefer runtime/<name> at the tree root; fall back to a flat file."""
+    tree = Path(__file__).resolve().parents[1]
+    if str(tree) not in sys.path:
+        sys.path.insert(0, str(tree))
+    nested = tree / "runtime" / name
+    return nested if nested.is_file() else tree / name
+
+
+
+def _load_sibling(module_name: str):
+    path = Path(__file__).resolve().with_name(f"{module_name}.py")
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location(f"chaos_engine_{module_name}", path)
+    if specification is None or specification.loader is None:
+        raise RuntimeError(f"ChaosEngine {module_name} module is unavailable")
+    module = importlib.util.module_from_spec(specification)
+    previous = sys.modules.get(specification.name)
+    sys.modules[specification.name] = module
+    try:
+        specification.loader.exec_module(module)
+    except (Exception, KeyboardInterrupt, SystemExit):
+        if previous is None:
+            sys.modules.pop(specification.name, None)
+        else:
+            sys.modules[specification.name] = previous
+        raise
+    return module
+
+
+_lifecycle = _load_sibling("lifecycle")
+if _lifecycle is None:
+    raise RuntimeError("ChaosEngine lifecycle core is unavailable")
+_kernel = _load_sibling("kernel")
+if _kernel is None:
+    raise RuntimeError("ChaosEngine policy kernel is unavailable")
+justification = _load_sibling("retrieve_justification")
+reflection = _load_sibling("reflection")
+if reflection is None:  # Repository adapter fallback for a source-only layout.
+    repository_root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repository_root))
+    from scripts.agents import reflection
+
+
+session_scratch = _load_sibling("session_scratch")
+
+
+def _learning_session_controller():
+    repository_root = Path(__file__).resolve().parents[2]
+    candidate = repository_root / "scripts" / "agents" / "learning_session.py"
+    if not candidate.is_file():
+        return None
+    if str(repository_root) not in sys.path:
+        sys.path.insert(0, str(repository_root))
+    try:
+        from scripts.agents import learning_session
+    except (ImportError, OSError, AttributeError):
+        return None
+    return learning_session
+
+
+def _portable_learning_completion(session_id: str) -> dict | None:
+    """Load portable `.chaos-engine-state/learning-session/` completion (#5625)."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        return None
+    safe = session_id.strip()[:64]
+    for root in (Path.cwd(), Path(__file__).resolve().parents[2]):
+        path = root / ".chaos-engine-state" / "learning-session" / f"{safe}.completion.json"
+        if not path.is_file():
+            continue
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeError):
+            continue
+        if isinstance(value, dict) and value.get("kind") == "learning-session-portable-finalize":
+            return value
+    return None
+
+
+def learning_completion_artifact(session_id: str) -> dict | None:
+    """Return the immutable Learning Session completion for hooks, if present."""
+    portable = _portable_learning_completion(session_id)
+    if portable is not None:
+        return portable
+    controller = _learning_session_controller()
+    if controller is None or not isinstance(session_id, str) or not session_id.strip():
+        return None
+    state = controller.default_state_dir()
+    completed = controller.load_session_completion(state, session_id)
+    if completed is not None:
+        return completed
+    return controller.load_runtime_completion(state, session_id)
+
+
+ACTIVATION = "Follow .chaos-engine/skills/chaos-engine/SKILL.md before continuing."
+ROOT_DRIVE = re.compile(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+SHELLS = {"bash", "sh", "zsh"}
+DOWNLOADERS = {"curl", "fetch", "wget"}
+TERMINAL_LABELS = (
+    "what happened",
+    "why it happened",
+    "continue doing",
+    "stop doing",
+    "start doing",
+    "next action",
+)
+# Line-leading short headings from a real retrospective. The four long phrases
+# above still count. "what happened" and "next action" already match the
+# colon form the model writes.
+_SHORT_TERMINAL_HEADINGS = {
+    "why it happened": re.compile(r"(?im)^[ \t>*_-]*why\s*:"),
+    "continue doing": re.compile(r"(?im)^[ \t>*_-]*continue\s*:"),
+    "stop doing": re.compile(r"(?im)^[ \t>*_-]*stop\s*:"),
+    "start doing": re.compile(r"(?im)^[ \t>*_-]*start\s*:"),
+}
+_SCOPE_DENIAL = "ChaosEngine rejected destructive broad scope."
+# An actionable retrospective line is a GitHub issue. The attestation is the
+# only close that carries no URL. Upstream is the ChaosEngine repository.
+# Private is the repository of the project using ChaosEngine.
+_TRACKING_ATTESTATION = "nothing actionable"
+_ISSUE_URL = re.compile(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
+_TRACKING_DEMAND = (
+    "Track every actionable item remotely before this note: "
+    "a ChaosEngine change is an issue on the configured upstream repository; "
+    "a project-only change is an issue on this project's repository. "
+    "Put each issue URL in the note. If nothing is actionable, write nothing actionable."
+)
+
+
+
+
+LEARNING_REQUEST = re.compile(r"(?i)\b(?:learning session|self-improve|run a retro(?:spective)?)\b")
+
+
+def learning_requested(event: dict) -> bool:
+    """True when the owner's prompt asks for a Learning Session."""
+    prompt = event.get("prompt") or event.get("user_prompt") or ""
+    return isinstance(prompt, str) and bool(LEARNING_REQUEST.search(prompt))
+
+
+# #7424: owner ``/goal`` (finish-delivery) → write owner-finish-goal marker.
+OWNER_GOAL_FINISH = re.compile(
+    r"(?i)(?:^|\s)/goal\b|"
+    r"\bfinish(?:ing)?\s+(?:the\s+)?(?:delivery|multi[- ]?pr)\b"
+)
+# #7443: owner names a pull request as out of scope (do not babysit / until-merged).
+_OUT_OF_SCOPE_PR_URL = re.compile(
+    r"https://github\.com/([^\s/]+/[^\s/]+)/pull/(\d+)",
+    re.IGNORECASE,
+)
+_OUT_OF_SCOPE_CUE = re.compile(
+    r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit|merge)|don'?t\s+watch)\b"
+)
+# #7797: these are owner decisions even inside a dispatch brief. "do not merge" is not.
+_OWNER_SCOPE_DECISION = re.compile(
+    r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit)|don'?t\s+watch)\b"
+)
+_DELEGATED_BRIEF = re.compile(r"(?i)\b(?:implementer|writer|dispatch|subagent)\b")
+_OUT_OF_SCOPE_STATE = "out-of-scope-pull-requests.json"
+
+
+def owner_goal_finish_requested(event: dict) -> bool:
+    """True when the owner's prompt starts a finish-delivery ``/goal`` (#7424)."""
+    prompt = event.get("prompt") or event.get("user_prompt") or ""
+    return isinstance(prompt, str) and bool(OWNER_GOAL_FINISH.search(prompt))
+
+
+def _task_ledger_module():
+    """Load chaos-engine/task_ledger.py without requiring package install."""
+    candidate = _overlay_module("task_ledger.py")
+    if not candidate.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_task_ledger_guard", candidate)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, TypeError):
+        return None
+    return module
+
+
+def activate_owner_finish_goal_from_prompt(event: dict) -> Path | None:
+    """Write owner-finish-goal.json when ``/goal`` finish-delivery is requested (#7424)."""
+    if not owner_goal_finish_requested(event):
+        return None
+    ledger = _task_ledger_module()
+    if ledger is None or not hasattr(ledger, "write_owner_finish_goal"):
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return ledger.write_owner_finish_goal(cwd, active=True, source="/goal")
+
+
+def _out_of_scope_state_path(cwd: Path) -> Path:
+    return cwd / ".chaos-engine-state" / _OUT_OF_SCOPE_STATE
+
+
+def remember_out_of_scope_pull_request(
+    cwd: Path, number: int, *, repository: str | None = None
+) -> None:
+    """Record a pull request the owner named out of scope (#7443)."""
+    if number is None or isinstance(number, bool) or int(number) <= 0:
+        return
+    path = _out_of_scope_state_path(cwd)
+    entries: list[dict] = []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and isinstance(payload.get("pullRequests"), list):
+            entries = [item for item in payload["pullRequests"] if isinstance(item, dict)]
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        entries = []
+    key_repo = (repository or "").strip()
+    for item in entries:
+        if int(item.get("pullRequest") or 0) == int(number):
+            if not key_repo or str(item.get("repository") or "") == key_repo:
+                return
+    entries.append({"pullRequest": int(number), "repository": key_repo})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"pullRequests": entries}, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def out_of_scope_pull_request(
+    cwd: Path, number: int | None, *, repository: str | None = None
+) -> bool:
+    """True when ``number`` is on the owner out-of-scope allowlist (#7443)."""
+    if number is None or isinstance(number, bool) or int(number) <= 0:
+        return False
+    path = _out_of_scope_state_path(cwd)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    entries = payload.get("pullRequests")
+    if not isinstance(entries, list):
+        return False
+    want_repo = (repository or "").strip().casefold()
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        if int(item.get("pullRequest") or 0) != int(number):
+            continue
+        have = str(item.get("repository") or "").strip().casefold()
+        if not want_repo or not have or have == want_repo:
+            return True
+    return False
+
+
+def record_out_of_scope_from_prompt(event: dict) -> None:
+    """Parse owner 'out of scope' + PR URL from UserPromptSubmit (#7443)."""
+    prompt = event.get("prompt") or event.get("user_prompt") or ""
+    if not isinstance(prompt, str) or not _OUT_OF_SCOPE_CUE.search(prompt):
+        return
+    # #7797: an implementer brief that says "do not merge" is not an owner allowlist entry.
+    if _DELEGATED_BRIEF.search(prompt) and not _OWNER_SCOPE_DECISION.search(prompt):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    for match in _OUT_OF_SCOPE_PR_URL.finditer(prompt):
+        remember_out_of_scope_pull_request(
+            cwd, int(match.group(2)), repository=match.group(1)
+        )
+
+
+def _watch_until_merged_target(command: str) -> tuple[int | None, str | None]:
+    """Return (pr_number, repository) from a watch_pr_checks --until-merged command."""
+    text = str(command or "")
+    if "watch_pr_checks" not in text.replace("\\", "/").casefold():
+        return None, None
+    if "--until-merged" not in text:
+        return None, None
+    number = None
+    pr_match = re.search(r"--pr\s+(\d+)\b", text)
+    if pr_match:
+        number = int(pr_match.group(1))
+    repo = None
+    url_match = _OUT_OF_SCOPE_PR_URL.search(text)
+    if url_match:
+        repo = url_match.group(1)
+        if number is None:
+            number = int(url_match.group(2))
+    return number, repo
+
+
+def until_merged_out_of_scope_reason(cwd: Path, commands: tuple[str, ...]) -> str:
+    """PreToolUse: refuse --until-merged on an owner out-of-scope PR (#7443)."""
+    for command in commands:
+        number, repository = _watch_until_merged_target(command)
+        if number is None:
+            continue
+        if out_of_scope_pull_request(cwd, number, repository=repository):
+            label = f"{repository}#{number}" if repository else f"#{number}"
+            return (
+                f"Pull request {label} is on the owner out-of-scope allowlist. "
+                "Do not run watch_pr_checks.py --until-merged on it (#7443)."
+            )
+    return ""
+
+
+
+def learning_session_reason(session_id: str, event: dict) -> str | None:
+    # #6739: Learning Session after every final delivery. delivery-complete
+    # alone owes it; the completion artifact pays it (the Learning Session
+    # pull request's own merge lands after that artifact and owes nothing).
+    recorded = reflection.entries(session_id)
+    activities = {
+        item.get("activity")
+        for item in recorded
+        if item.get("kind") == "task-activity"
+    }
+    if "delivery-complete" not in activities:
+        return None
+    if learning_completion_artifact(session_id) is not None:
+        return None
+    question = (
+        session_scratch.PREVENTION_QUESTION
+        if session_scratch is not None
+        else "what can we learn from what happened so far for our harness or memory modules to avoid such failures in the future?"
+    )
+    return (
+        "Learning Session: delivery is complete, and a Learning Session after "
+        "every final delivery is owed. "
+        "Diff the session lessons against the skills and references; a lesson "
+        "already shipped in this pull request or already in a skill is not new. "
+        "File one spec issue and open ONE pull request (skip-release-notes, "
+        "auto-merge MERGE) for the new lessons, or finalize with nothing durable. "
+        "Do not write them to a local queue or into chat. Product lessons may queue. "
+        "Answer this question with ## Prevention bullets: "
+        f"{question} "
+        "Each bullet is `tracked: https://github.com/...` (an issue or pull that "
+        "records the recommendation), or the section is the single line "
+        "`nothing actionable`."
+    )
+
+
+def outcome_target(command: str, tool_name: str, explicit: object = None) -> str:
+    if isinstance(explicit, str) and explicit.strip():
+        normalized = re.sub(r"\s+", " ", explicit.strip().casefold())
+        return "logical-" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:20]
+    if not command:
+        return tool_name or "unknown"
+    normalized = re.sub(r"\s+", " ", command.strip().casefold())
+    return "command-" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:20]
+
+
+def test_command(command: str) -> bool:
+    lowered = command.casefold()
+    return any(
+        marker in lowered
+        for marker in (" -m unittest", "pytest", "mvn test", "mvn verify", "gradle test", "npm test")
+    )
+
+
+def mutation_command(command: str) -> bool:
+    lowered = command.casefold()
+    return bool(
+        re.search(r"\b(?:set-content|add-content|remove-item|new-item|out-file|touch|rm|mv|cp)\b", lowered)
+        or re.search(r"\bgit\s+(?:add|commit|push|merge|rebase|reset|checkout|switch|clean)\b", lowered)
+    )
+
+
+def shell_tokens(command: str) -> list[str]:
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        return list(lexer)
+    except ValueError:
+        return []
+
+
+def tracker_command(command: str) -> bool:
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    return head == "gh" and arguments[:2] in (["issue", "comment"], ["issue", "edit"])
+
+
+def git_push_command(command: str) -> bool:
+    """True for one ``git push``, not a compound shell that hides it."""
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    return head == "git" and arguments[:1] == ["push"]
+
+
+_PUSH_VALUE_FLAGS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+
+
+def _push_ref_branch(refspec: str, head_branch: str) -> str:
+    spec = refspec[1:] if refspec.startswith("+") else refspec
+    if spec.startswith("refs/heads/"):
+        spec = spec[len("refs/heads/") :]
+    local = spec.split(":", 1)[0]
+    if local in {"", "HEAD"}:
+        return head_branch
+    return local
+
+
+def push_target_branch(command: str, head_branch: str) -> str | None:
+    """Branch a single ``git push`` updates, or None when the command is not that push."""
+    if not git_push_command(command):
+        return None
+    _head, arguments = command_head(shell_tokens(command))
+    if arguments[:1] != ["push"]:
+        return None
+    arguments = arguments[1:]
+    index = 0
+    positionals: list[str] = []
+    while index < len(arguments):
+        item = arguments[index]
+        if item == "--":
+            positionals.extend(arguments[index + 1 :])
+            break
+        if item.startswith("--push-option=") or item.startswith("--repo="):
+            index += 1
+            continue
+        if item in _PUSH_VALUE_FLAGS:
+            index += 2
+            continue
+        if item.startswith("-"):
+            index += 1
+            continue
+        positionals.append(item)
+        index += 1
+    if len(positionals) >= 2:
+        return _push_ref_branch(positionals[1], head_branch)
+    return head_branch
+
+
+def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
+    """OPEN, MERGED, CLOSED, None when no pull request, or ``unavailable``.
+
+    Tests set ``read_pull_request_state.inject``. A missing gh binary or a
+    failed read is ``unavailable`` so the push is allowed with a warning.
+    """
+    inject = getattr(read_pull_request_state, "inject", None)
+    if inject is not None:
+        return inject(branch)
+    gh = shutil.which("gh")
+    if not gh:
+        return "unavailable"
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
+            [gh, "pr", "view", branch, "--json", "state", "--jq", ".state"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    if completed.returncode != 0:
+        blob = f"{completed.stdout}\n{completed.stderr}".casefold()
+        if "no pull request" in blob:
+            return None
+        return "unavailable"
+    state = completed.stdout.strip().upper()
+    if state in {"OPEN", "MERGED", "CLOSED"}:
+        return state
+    return "unavailable"
+
+
+def _push_head_branch(cwd: Path | None = None) -> str:
+    inject = getattr(_push_head_branch, "inject", None)
+    if callable(inject):
+        return str(inject())
+    git = shutil.which("git")
+    if not git:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    name = completed.stdout.strip()
+    return "" if name == "HEAD" else name
+
+
+def merged_pr_push_reason(commands: tuple[str, ...], *, lookup, head_branch: str) -> str:
+    """Deny a push whose known pull request is MERGED or CLOSED.
+
+    No pull request leaves the push unchanged. OPEN allows it. When the
+    lookup cannot read state, allow the push and warn with the branch name.
+    """
+    for command in commands:
+        branch = push_target_branch(command, head_branch)
+        if branch is None:
+            continue
+        try:
+            state = lookup(branch)
+        except Exception:
+            state = "unavailable"
+        if state is None or str(state).strip() == "":
+            continue
+        folded = str(state).strip().upper()
+        if folded == "OPEN":
+            continue
+        if folded in {"MERGED", "CLOSED"}:
+            return (
+                f"ChaosEngine refused git push: pull request for {branch} is {folded}. "
+                "Open a new pull request from the default branch."
+            )
+        print(
+            f"WARNING: pull request state for branch {branch} could not be read "
+            "(gh or network unavailable). The push is allowed.",
+            file=sys.stderr,
+        )
+    return ""
+
+
+def merged_pr_push_block(commands: tuple[str, ...], cwd: Path) -> str:
+    head = _push_head_branch(cwd) or "HEAD"
+
+    def lookup(branch: str) -> str | None:
+        return read_pull_request_state(branch, cwd)
+
+    return merged_pr_push_reason(commands, lookup=lookup, head_branch=head)
+
+
+def _consent_stops_module():
+    cached = getattr(_consent_stops_module, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "rules" / "consent_stops.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_consent_stops", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    _consent_stops_module.module = module
+    return module
+
+
+def consent_stop_block(commands: tuple[str, ...]) -> str:
+    """Profile-attach, third-party remake, and rea-video install denies."""
+    module = _consent_stops_module()
+    if module is None:
+        return ""
+    for command in commands:
+        reason = module.consent_command_reason(command) or module.consent_text_reason(command)
+        if reason:
+            return reason
+    return ""
+
+
+def gh_pr_command(command: str) -> bool:
+    """True for a ``gh pr`` write (create, edit, merge, and the other delivery verbs)."""
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    return head == "gh" and len(arguments) >= 2 and arguments[0] == "pr" and arguments[1] in {
+        "create", "edit", "merge", "comment", "review", "ready", "close", "reopen",
+    }
+
+
+def git_commit_command(command: str) -> bool:
+    """True for one git commit, not a combined shell that hides the commit."""
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    return head == "git" and bool(arguments) and arguments[0] == "commit"
+
+
+def commit_identity_pre_commit_reason(cwd: Path, commands: tuple[str, ...]) -> str:
+    """PreToolUse: refuse git commit when ChaosEngine identity is out of scope (H-IDENTITY)."""
+    if not any(git_commit_command(candidate) for candidate in commands):
+        return ""
+    module_path = _overlay_module("commit_identity.py")
+    if not module_path.is_file():
+        return ""
+    try:
+        spec = importlib.util.spec_from_file_location("chaos_engine_commit_identity_guard", module_path)
+        if spec is None or spec.loader is None:
+            return ""
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception:  # noqa: BLE001 - fail soft on import issues; hook must not crash
+        return ""
+    failures = module.pre_commit_identity_failures(cwd)
+    return failures[0] if failures else ""
+
+
+
+
+def _read_body_file(value: str) -> str | None:
+    try:
+        return Path(value).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _operation_boundary_module():
+    cached = getattr(_operation_boundary_module, "module", None)
+    if cached is not None:
+        return cached
+    if getattr(_operation_boundary_module, "missing", False):
+        return None
+    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    if not script.is_file():
+        _operation_boundary_module.missing = True
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_guard_boundary", script)
+    if spec is None or spec.loader is None:
+        _operation_boundary_module.missing = True
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _operation_boundary_module.module = module
+    return module
+
+
+def _shell_statements(command: str) -> list[str]:
+    """Split on unquoted ``&&``, ``||``, ``;``, ``|``, ``&``, and newlines."""
+    boundary = _operation_boundary_module()
+    if boundary is not None and hasattr(boundary, "_shell_statements"):
+        return boundary._shell_statements(command)
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            buf.append(char)
+            if char == quote and command[index - 1] != "\\":
+                quote = ""
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            buf.append(char)
+            index += 1
+            continue
+        if command.startswith("&&", index) or command.startswith("||", index):
+            parts.append("".join(buf))
+            buf = []
+            index += 2
+            continue
+        if char in {";", "|", "&", "\n", "\r"}:
+            parts.append("".join(buf))
+            buf = []
+            index += 1
+            continue
+        buf.append(char)
+        index += 1
+    parts.append("".join(buf))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _pr_body_argument(arguments: list[str]) -> str | None:
+    """Body text of ``gh pr create|edit`` arguments; None when absent or unreadable."""
+    body = None
+    for index, item in enumerate(arguments):
+        flag, _, inline = item.partition("=")
+        value = inline if inline else (arguments[index + 1] if index + 1 < len(arguments) else None)
+        if value is None:
+            continue
+        if flag in {"--body-file", "-F"}:
+            body = _read_body_file(value)
+        elif flag in {"--body", "-b"}:
+            body = value
+    return body
+
+
+def _pr_head_argument(arguments: list[str]) -> str | None:
+    """Last ``--head`` value, including ``--head=name``; None when it is absent.
+
+    ``-H`` is ``gh``'s hostname flag, not the pull-request head.
+    """
+    head = None
+    for index, item in enumerate(arguments):
+        flag, _, inline = item.partition("=")
+        if flag != "--head":
+            continue
+        if inline:
+            head = inline
+            continue
+        if index + 1 < len(arguments):
+            head = arguments[index + 1]
+    return head
+
+
+def _checkout_branch() -> str:
+    """Current checkout branch. Empty when git cannot name it."""
+    git = shutil.which("git")
+    if git is None:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    if completed.returncode != 0:
+        return ""
+    return completed.stdout.strip()
+
+
+def _pr_create_branch(arguments: list[str]) -> str:
+    """``--head`` when ``gh pr create`` passes it, otherwise the checkout branch."""
+    head = _pr_head_argument(arguments)
+    if head is not None and head.strip():
+        return head.strip()
+    return _checkout_branch()
+
+
+def _assumption_errors(body: str, *, branch: str | None = None) -> list[str]:
+    mindset = _overlay_module("harness_mindset.py")
+    spec = importlib.util.spec_from_file_location("chaos_engine_pr_body_mindset", mindset)
+    if not mindset.is_file() or spec is None or spec.loader is None:
+        return []
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        # The guard runs only in agent sessions, so this body is agentic by definition:
+        # it must carry the marker, which is what makes CI apply the plan checks.
+        marker = [] if module.is_agentic(body) else [
+            f"agent PR body is missing the `{module.AGENTIC_MARKER}` marker (it identifies agentic PRs)"
+        ]
+        errors = list(module.assumption_section_errors(body)) + marker + list(
+            module.plan_receipt_errors(body + "\n" + module.AGENTIC_MARKER))
+        if branch is not None:
+            errors.extend(module.branch_prefix_errors(branch, agentic=module.is_agentic(body)))
+        return errors
+    except Exception:  # nosec B110 - an unavailable checker must not block PR creation.
+        return []
+
+
+def _pr_body_block(commands: tuple[str, ...]) -> str:
+    """Check a ``gh pr create|edit`` body for the riskiest-assumption section before it ships.
+
+    CI's PR Body guard rejects a missing or link-free section, and a rerun keeps the
+    old event body, so a fix then costs a push and a full CI round trip.
+    ``gh pr create`` also refuses a head ``branch_prefix_errors`` rejects: ``--head``
+    when passed, otherwise the checkout branch. Edit cannot change the head.
+    """
+    for command in commands:
+        for statement in _shell_statements(command):
+            head, arguments = command_head(shell_tokens(statement))
+            verb = _gh_pr_verb(arguments) if head == "gh" else None
+            if verb not in {"create", "edit"}:
+                continue
+            body = _pr_body_argument(arguments)
+            branch = (
+                _pr_create_branch(arguments)
+                if verb == "create" and body is not None
+                else None
+            )
+            errors = _assumption_errors(body, branch=branch) if body is not None else []
+            if errors:
+                return (
+                    "PR body would fail the CI PR Body guard: " + errors[0] + ". It needs `## Riskiest assumption` "
+                    "(one targeted test in backticks, or N/A), `## Plan`, "
+                    "`retrieve: [store] used|skipped(<reason>)` lines, and `<!-- chaos-engine:agentic -->`; then rerun."
+                )
+    return ""
+
+
+_OPEN_PR_ACTIONS = frozenset({"create", "ready", "reopen"})
+_OPEN_PR_GH_TIMEOUT_SECONDS = 10
+
+
+_GH_VALUE_FLAGS = frozenset({"-R", "--repo", "-h", "-H", "--hostname"})
+_OPEN_PR_PAGE = 100
+_OPEN_PR_PAGE_CAP = 1000
+
+
+def _gh_pr_verb(arguments: list[str] | tuple[str, ...]) -> str | None:
+    """Token after ``pr``, once global flags are skipped.
+
+    ``-H`` and ``--hostname`` take a host. ``--hostname=github.com`` does not
+    consume the next token. ``-H`` is never the pull-request ``--head``.
+    """
+    tokens = list(arguments)
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if "=" not in token and token in _GH_VALUE_FLAGS:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        if token != "pr":
+            return None
+        return tokens[index + 1] if index + 1 < len(tokens) else None
+    return None
+
+
+def _open_pr_verb(arguments: list[str] | tuple[str, ...]) -> str | None:
+    """Return create|ready|reopen when `pr` is the gh subcommand, after global flags."""
+    verb = _gh_pr_verb(arguments)
+    return verb if verb in _OPEN_PR_ACTIONS else None
+
+
+def _open_pr_action(commands: tuple[str, ...]) -> bool:
+    for command in commands:
+        for statement in _shell_statements(command):
+            head, arguments = command_head(shell_tokens(statement))
+            if head == "gh" and _open_pr_verb(arguments):
+                return True
+    return False
+
+
+def _open_pr_config_path(cwd: Path) -> Path | None:
+    candidates = (
+        cwd / "chaos-engine" / "hooks" / "open-pr-advisory.json",
+        Path(__file__).resolve().with_name("open-pr-advisory.json"),
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _positive_config_int(value: object, key: str) -> int | str:
+    """Return the integer, or an error that names ``key``."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return f"open-pr-advisory.json {key} must be a positive integer"
+    return value
+
+
+def _open_pr_cap(cwd: Path) -> tuple[int, str]:
+    """Return ``(cap, error)``. A missing file uses review WIP 2 and 1 stream."""
+    path = _open_pr_config_path(cwd)
+    if path is None:
+        return 2, ""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return 0, "open-pr-advisory.json is not valid UTF-8"
+    except OSError:
+        return 0, "open-pr-advisory.json is not valid JSON"
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError:
+        return 0, "open-pr-advisory.json is not valid JSON"
+    if not isinstance(raw, dict):
+        return 0, "open-pr-advisory.json must be a JSON object"
+    review_wip = _positive_config_int(raw.get("reviewWip", 2), "reviewWip")
+    if isinstance(review_wip, str):
+        return 0, review_wip
+    streams = _positive_config_int(raw.get("streams", 1), "streams")
+    if isinstance(streams, str):
+        return 0, streams
+    return review_wip * streams, ""
+
+
+def _open_pr_skip(detail: str) -> None:
+    print(f"open-pr advisory skipped: {detail}", file=sys.stderr)
+
+
+def _open_pr_numbers(cwd: Path) -> list[int] | None:
+    """Open pull-request numbers for ``@me``, or None when ``gh`` cannot be trusted.
+
+    Closed and merged rows are ignored. Drafts stay in ``open``. None means do not advise.
+    """
+    gh = shutil.which("gh")
+    if not gh:
+        _open_pr_skip("gh missing")
+        return None
+    payload: object = None
+    limit = _OPEN_PR_PAGE
+    while True:
+        try:
+            completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
+                [
+                    gh,
+                    "pr",
+                    "list",
+                    "--author",
+                    "@me",
+                    "--state",
+                    "open",
+                    "--limit",
+                    str(limit),
+                    "--json",
+                    "number,state",
+                ],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=_OPEN_PR_GH_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            _open_pr_skip("gh timed out")
+            return None
+        except OSError:
+            _open_pr_skip("gh unavailable")
+            return None
+        if completed.returncode != 0:
+            _open_pr_skip(f"gh exited {completed.returncode}")
+            return None
+        try:
+            payload = json.loads(completed.stdout or "[]")
+        except json.JSONDecodeError:
+            _open_pr_skip("gh returned invalid JSON")
+            return None
+        if not isinstance(payload, list):
+            _open_pr_skip("gh returned invalid JSON")
+            return None
+        if len(payload) < limit or limit >= _OPEN_PR_PAGE_CAP:
+            break
+        limit = min(limit * 2, _OPEN_PR_PAGE_CAP)
+    numbers: list[int] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        state = item.get("state")
+        if isinstance(state, str) and state.casefold() not in {"open", "draft"}:
+            continue
+        number = item.get("number")
+        if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+            continue
+        if number not in numbers:
+            numbers.append(number)
+    return numbers
+
+
+def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
+    """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
+    if not _preventive_event(event_name) or not _open_pr_action(commands):
+        return "", None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    cap, problem = _open_pr_cap(cwd)
+    if problem:
+        return problem, None
+    numbers = _open_pr_numbers(cwd)
+    if not numbers or len(numbers) < cap:
+        return "", None
+    listed = ", ".join(f"#{number}" for number in numbers)
+    note = (
+        f"Open pull requests are at the cap ({len(numbers)} of {cap}): {listed}. "
+        "Finish, merge, or combine before opening another."
+    )
+    return "", note
+
+
+def _operation_boundary_block(commands: tuple[str, ...], project: Path) -> str:
+    """Force-push, private-remote, relayed-delete, and secret checks on the real command."""
+    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    if not script.is_file():
+        return ""
+    spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary", script)
+    if spec is None or spec.loader is None:
+        return "operation boundary failed: checker unavailable"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for command in commands:
+        hits = module.command_blocks(project, command)
+        if hits:
+            hit = str(hits[0])
+            if hit == "force-push-without-approval":
+                return "operation boundary: force-push-without-approval: " + module.force_push_hint(command)
+            return "operation boundary: " + hit
+    return ""
+
+
+_OBSERVED_TOOL_EVENTS = frozenset({"PostToolUse", "PostToolUseFailure"})
+
+
+def _post_tool_boundary(project: Path, commands: tuple[str, ...], event: dict, event_name: str) -> str:
+    """Record the tool's real result and scan its stdout/stderr."""
+    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    if not script.is_file():
+        return ""
+    spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary_post", script)
+    if spec is None or spec.loader is None:
+        return "operation boundary failed: checker unavailable"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    result = event.get("tool_response") or event.get("toolResponse") or event.get("tool_result")
+    secret = module.output_secret_block(result, project)
+    if secret:
+        return "operation boundary: " + secret
+    problem = module.observe_commands(
+        project, commands, failed=_tool_result_failed(event_name, result),
+    )
+    if problem:
+        return "operation boundary: " + problem
+    return ""
+
+
+def _overlay_push_block(commands: tuple[str, ...]) -> str:
+    if not any(re.search(r"\bgit\s+push\b", command) for command in commands):
+        return ""
+    project = Path.cwd()
+    git = shutil.which("git")
+    if git is not None:
+        try:
+            completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+                [git, "rev-parse", "--show-toplevel"],
+                cwd=project,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if completed.returncode == 0 and completed.stdout.strip():
+                project = Path(completed.stdout.strip())
+        except OSError:
+            # Non-git cwd: keep Path.cwd() as the project root for the checker.
+            pass
+    script = project / "scripts/ci/overlay_pre_push.py"
+    if not script.is_file():
+        return ""
+    spec = importlib.util.spec_from_file_location("chaos_engine_overlay_pre_push", script)
+    if spec is None or spec.loader is None:
+        return "overlay pre-push contract failed: checker unavailable"
+    module = importlib.util.module_from_spec(spec)
+    captured = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(captured):
+            spec.loader.exec_module(module)
+            failures = module.overlay_pre_push_failures(project)
+    except Exception as error:
+        # A checker crash is a contract failure. Leaving it uncaught makes the
+        # hook protocol report invalid JSON, and the same push is retried.
+        detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+        return "overlay pre-push contract failed: " + type(error).__name__ + ": " + detail
+    if not failures:
+        return ""
+    return "overlay pre-push contract failed: " + str(failures[0])
+
+
+def delivery_command(command: str) -> bool:
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    if head == "git" and arguments[:1] == ["push"]:
+        return True
+    if head != "gh" or len(arguments) < 2:
+        return False
+    return arguments[0] in {"pr", "issue"} and arguments[1] in {
+        "create", "edit", "merge", "comment", "review", "ready", "close", "reopen"
+    }
+
+
+def terminal_delivery_command(command: str) -> bool:
+    """True only for canonical final delivery-status verification."""
+    return "delivery-status" in shell_tokens(command)
+
+
+def pull_request_open_command(command: str) -> bool:
+    """True for opening a pull request, which owes a watch until merge."""
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    return head == "gh" and arguments[:2] == ["pr", "create"]
+
+
+def pull_request_merged_command(command: str) -> bool:
+    """True for gh pr merge, not for delivery-status."""
+    return confirmed_delivery_command(command) and not terminal_delivery_command(command)
+
+
+def _enables_auto_merge(arguments: list[str]) -> bool:
+    """True when ``gh pr merge --auto`` only arms merge and leaves the PR open.
+
+    ``--auto=false`` is an immediate merge. Exit 0 on an arm is not delivery.
+    """
+    for arg in arguments:
+        if arg == "--auto":
+            return True
+        if arg.startswith("--auto="):
+            return arg.split("=", 1)[1].casefold() not in {"false", "0", "no"}
+    return False
+
+
+def confirmed_delivery_command(command: str) -> bool:
+    """True for merge delivery that completes a PR without waiting on delivery-status.
+
+    Intermediate pushes, draft PR create/edit, and ``gh pr merge --auto`` stay
+    off this path so Learning Session never starts while the pull request is
+    open. A successful ``gh pr merge`` without ``--auto`` is confirmed delivery
+    even when chaos-engine files were untouched.
+    """
+    if terminal_delivery_command(command):
+        return True
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    if head != "gh" or len(arguments) < 2:
+        return False
+    if arguments[0] != "pr" or arguments[1] != "merge":
+        return False
+    return not _enables_auto_merge(arguments)
+
+
+_UNREADABLE_MERGE = object()
+_MERGE_VALUE_FLAGS = frozenset({
+    "--repo", "-R", "--match-head-commit", "--subject", "-t",
+    "--body", "-b", "--body-file", "-F", "--author-email", "-A",
+})
+_MERGE_STRATEGY_FLAGS = frozenset({"--squash", "--merge", "--rebase"})
+_MERGE_VALUE_SHORT = frozenset({"R", "b", "t", "F", "A"})
+_MERGE_STRATEGY_SHORT = frozenset({"s", "m", "r"})
+_PR_URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
+_GITHUB_NAME = re.compile(r"^[A-Za-z0-9_.-]+\Z")
+
+
+def _gh_repo_value(token: str, following: str | None) -> tuple[str | object, int]:
+    """Parse a ``-R``/``--repo`` flag before ``merge``.
+
+    Returns (repo, consumed) where consumed is 0, 1, or 2 tokens,
+    ``(_UNREADABLE_MERGE, 0)`` for a missing or flag-like value,
+    ``(_UNREADABLE_MERGE, 2)`` for an explicitly empty value, and ``(None, 0)``
+    when the token is not a repository flag.
+    """
+    if token in {"-R", "--repo"}:
+        if following is None or following.startswith("-"):
+            return _UNREADABLE_MERGE, 0
+        if following == "":
+            return _UNREADABLE_MERGE, 2
+        return following, 2
+    if token.startswith("--repo="):
+        value = token[len("--repo=") :]
+        if not value or value.startswith("-"):
+            return _UNREADABLE_MERGE, 0
+        return value, 1
+    if token.startswith("-R") and len(token) > 2:
+        value = token[2:]
+        if value.startswith("="):
+            value = value[1:]
+        if not value or value.startswith("-"):
+            return _UNREADABLE_MERGE, 0
+        return value, 1
+    return None, 0
+
+
+def _gh_pr_merge_tail(
+    arguments: list[str] | tuple[str, ...],
+) -> tuple[list[str], str | object] | None:
+    """Locate ``merge`` after ``pr`` across global and parent flags.
+
+    Returns (["pr", "merge", *tail], repo_before_merge). The second element is
+    ``None``, a repo string, or ``_UNREADABLE_MERGE`` when a pre-``merge`` repo
+    value is malformed. Returns None when this is not a ``gh ... pr ... merge``.
+    """
+    tokens = list(arguments)
+    index = 0
+    pre_repo: str | object = None
+    pr_seen = False
+    while index < len(tokens):
+        token = tokens[index]
+        following = tokens[index + 1] if index + 1 < len(tokens) else None
+        repo, consumed = _gh_repo_value(token, following)
+        if repo is _UNREADABLE_MERGE:
+            pre_repo = _UNREADABLE_MERGE
+            index += consumed or 1
+            continue
+        if consumed:
+            if pre_repo is not _UNREADABLE_MERGE:
+                pre_repo = repo
+            index += consumed
+            continue
+        if token in _GH_VALUE_FLAGS and "=" not in token:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        if not pr_seen:
+            if token != "pr":
+                return None
+            pr_seen = True
+            index += 1
+            continue
+        if token != "merge":
+            return None
+        return ["pr", "merge", *tokens[index + 1 :]], pre_repo
+    return None
+
+
+def _invokes_pr_merge(parsed: list[str]) -> bool:
+    current: list[str] = []
+    statements = [current]
+    for token in parsed:
+        if token in {";", "&&", "||", "|", "&"}:
+            current = []
+            statements.append(current)
+            continue
+        current.append(token)
+    for statement in statements:
+        head, arguments = command_head(statement)
+        if head == "gh" and _gh_pr_merge_tail(arguments) is not None:
+            return True
+    return False
+
+
+def _parse_gh_pr_merge(
+    arguments: list[str], initial_repo: str | None = None
+) -> tuple[str | object, str | None, bool]:
+    """Parse one ``gh pr merge`` argument tail into (target, repo, has_strategy).
+
+    ``target`` is the first positional token, ``""`` for the current branch, or
+    ``_UNREADABLE_MERGE`` when a value flag or repository value is malformed.
+    Value flags always swallow their value token, even when it looks like a
+    flag, so a smuggled ``-R`` or strategy flag cannot change the routing or
+    the merge-queue exception. ``--admin`` bypasses the merge queue like a
+    strategy flag, so it is reported through ``has_strategy`` too. A repo found
+    before ``merge`` is passed as ``initial_repo`` and may be overridden by a
+    later ``-R``/``--repo`` in the tail, matching ``gh``.
+    """
+    target: str | object = ""
+    repo: str | None = initial_repo
+    has_strategy = False
+    positional = False
+    index = 2
+    n = len(arguments)
+    while index < n:
+        arg = arguments[index]
+        if arg == "--":
+            for rest in arguments[index + 1 :]:
+                if not positional:
+                    target = rest
+                    positional = True
+            break
+        if arg.startswith("--"):
+            key, sep, value = arg.partition("=")
+            if key == "--repo":
+                if sep:
+                    if not value or value.startswith("-"):
+                        return _UNREADABLE_MERGE, None, False
+                    repo = value
+                else:
+                    if index + 1 >= n:
+                        return _UNREADABLE_MERGE, None, False
+                    repo = arguments[index + 1]
+                    if not repo or repo.startswith("-"):
+                        return _UNREADABLE_MERGE, None, False
+                    index += 1
+            elif key in _MERGE_STRATEGY_FLAGS or key == "--admin":
+                if not sep or value.casefold() != "false":
+                    has_strategy = True
+            elif key in _MERGE_VALUE_FLAGS:
+                if not sep:
+                    if index + 1 >= n:
+                        return _UNREADABLE_MERGE, None, False
+                    index += 1
+            index += 1
+            continue
+        if arg.startswith("-") and len(arg) > 1:
+            body = arg[1:]
+            cursor = 0
+            while cursor < len(body):
+                flag = body[cursor]
+                if flag in _MERGE_STRATEGY_SHORT:
+                    has_strategy = True
+                    cursor += 1
+                    continue
+                if flag in _MERGE_VALUE_SHORT:
+                    raw = body[cursor + 1 :]
+                    if raw == "":
+                        if index + 1 >= n:
+                            return _UNREADABLE_MERGE, None, False
+                        value = arguments[index + 1]
+                        index += 1
+                        if flag == "R":
+                            if not value or value.startswith("-"):
+                                return _UNREADABLE_MERGE, None, False
+                            repo = value
+                    elif flag == "R":
+                        if raw == "=" or raw.startswith("=-") or raw.startswith("-"):
+                            return _UNREADABLE_MERGE, None, False
+                        value = raw[1:] if raw.startswith("=") else raw
+                        if not value or value.startswith("-"):
+                            return _UNREADABLE_MERGE, None, False
+                        repo = value
+                    break
+                cursor += 1
+            index += 1
+            continue
+        if not positional:
+            target = arg
+            positional = True
+        index += 1
+    return target, repo, has_strategy
+
+
+def pull_request_merge_target(command: str) -> str | object | None:
+    """PR number or URL for one ``gh pr merge``, including ``--auto``.
+
+    ``None`` means this statement is not a merge. ``""`` means merge the
+    pull request for the current branch. ``_UNREADABLE_MERGE`` means a merge
+    is present but its target cannot be isolated, so the caller fails closed.
+    """
+    parsed = shell_tokens(command)
+    if not parsed:
+        return None
+    if any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return _UNREADABLE_MERGE if _invokes_pr_merge(parsed) else None
+    head, arguments = command_head(parsed)
+    if head != "gh":
+        return None
+    tail = _gh_pr_merge_tail(arguments)
+    if tail is None:
+        return None
+    normalized, pre_repo = tail
+    if pre_repo is _UNREADABLE_MERGE:
+        return _UNREADABLE_MERGE
+    target, _repo, _has_strategy = _parse_gh_pr_merge(
+        normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
+    )
+    return target
+
+
+def _check_block_reason(check: object) -> str:
+    """Empty when the check finished successfully. A short reason otherwise."""
+    if not isinstance(check, Mapping):
+        return "a check could not be read."
+    name = str(check.get("name") or check.get("context") or "a check")
+    conclusion = str(check.get("conclusion") or "").strip().upper()
+    status = str(check.get("status") or "").strip().upper()
+    state = str(check.get("state") or "").strip().upper()
+    if state == "SUCCESS" or (status == "SUCCESS" and not conclusion):
+        return ""
+    if status == "COMPLETED" and conclusion == "SUCCESS":
+        return ""
+    if (status and status != "COMPLETED") or state in {"PENDING", "EXPECTED"}:
+        return name + " has not finished."
+    return name + " is not successful."
+
+
+_OUTSIDE_REQUIRED_CONCLUSIONS = frozenset({"SKIPPED", "NEUTRAL"})
+_INSTALLER_CONTRACT_PATHS = (
+    "install.py",
+    "bootstrap.py",
+    "runtime/dependencies.py",
+    "install.sh",
+    "install.ps1",
+)
+_INSTALLER_CONTRACT_CELL = re.compile(
+    r"^(ubuntu-latest|macos-latest|windows-latest)\s+(fresh|upgrade)\s+\S+",
+    re.IGNORECASE,
+)
+
+
+def _check_conclusion(check: Mapping) -> str:
+    return str(check.get("conclusion") or check.get("state") or "").strip().upper()
+
+
+def _repo_relative_path(value: object) -> str:
+    """POSIX repo path. Leading ``./`` and backslashes normalize. Anything else is empty."""
+    if isinstance(value, Mapping):
+        value = value.get("path")
+    if not isinstance(value, str):
+        return ""
+    text = value.strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if not text or text.startswith("/"):
+        return ""
+    text = posixpath.normpath(text)
+    if text in {"", "."} or text.startswith("../"):
+        return ""
+    return text
+
+
+def _diff_files_incomplete(snapshot: Mapping) -> bool:
+    """True when the file list is known to be truncated or unreadable."""
+    if snapshot.get("filesComplete") is False:
+        return True
+    if "files" in snapshot and not isinstance(snapshot.get("files"), list):
+        return True
+    return False
+
+
+def _diff_touches_installer(snapshot: Mapping) -> bool:
+    """True when a changed path is an installer-contract input."""
+    files = snapshot.get("files")
+    if not isinstance(files, list) or not files:
+        return False
+    return any(_repo_relative_path(item) in _INSTALLER_CONTRACT_PATHS for item in files)
+
+
+def _is_installer_contract_check(check: Mapping) -> bool:
+    workflow = str(check.get("workflowName") or "").strip().casefold()
+    if workflow == "installer-contract":
+        return True
+    name = str(check.get("name") or check.get("context") or "").strip()
+    if "installer-contract" in name.casefold():
+        return True
+    return _INSTALLER_CONTRACT_CELL.match(name) is not None
+
+

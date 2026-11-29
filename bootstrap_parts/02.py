@@ -1,0 +1,1364 @@
+class InstallReporter:
+    """Dependency-free installer status renderer; UX always goes to stderr."""
+
+    def __init__(self, *, stream=None, clock=time.monotonic, environ=None):
+        """Initialize reporting against the supplied output stream and clock."""
+        self.stream = sys.stderr if stream is None else stream
+        self._env = os.environ if environ is None else environ
+        self.clock = clock
+        self.started = clock()
+        self.completed_operations: list[str] = []
+        self.remaining_operations: tuple[str, ...] = ()
+        self.current_operation: str | None = None
+        self._in_flight: list[str] = []
+        self._elapsed_as_current: dict[str, float] = {}
+        self._completed_elapsed: dict[str, float] = {}
+        self.history: list[tuple[float, str, str, float]] = []
+        self.traces: list[tuple[float, str]] = []
+        self.trace_count = 0
+        self._current_started: float | None = None
+        self.project_root: str | None = None
+        self.trace_path: Path | None = None
+        self.source_label: str | None = None
+        self._download_total: int | None = None
+        self._downloaded = 0
+        self._download_samples = deque(maxlen=30)
+        self.detail: str | None = None
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lines = 0
+        self._cursor_hidden = False
+        self._stderr_proxy: _StderrProxy | None = None
+        self._in_note = False
+        self._caps = detect_capabilities(self.stream, self._env, vt=self._enable_windows_vt)
+        self.mode = select_mode(tty=self._caps.tty, environ=self._env)
+        self._tty = self.mode == "tty"
+        # Auto colour follows tty mode. always and FORCE_COLOR also paint a pipe.
+        # A failed Windows VT enable stays in _caps.color. JSON stays plain.
+        # Cursor stays on a TTY, including when colour is off.
+        self._color = (
+            self.mode != "json"
+            and self._caps.color != "none"
+            and (self._tty or terminal_color_enabled(tty=False, environ=self._env))
+        )
+        self.cursor = self._tty and self._caps.cursor
+        # Dim and bold are intensity, not colour. A TTY keeps them when colour
+        # is off. Dumb, JSON, quiet, a failed VT enable, and a plain log do not.
+        self._intensity = self.mode not in {"json", "quiet"} and (
+            self._color or (self._tty and self._caps.cursor)
+        )
+        self._unicode = self._caps.unicode
+        self._hyperlinks = self._tty and self._caps.hyperlinks
+        self._verbose = verbose_enabled(self._env)
+        self._frame = 0
+        self._last_heartbeat: float | None = None
+        self.failed_operation: str | None = None
+        self.failure_cause: str | None = None
+        self.commit_label: str | None = None
+        self.commit_full: str | None = None
+        self._commit_logged = False
+        self._log_header_sent = False
+
+    def _stderr_is_tty(self) -> bool:
+        if self._env.get("TERM") == "dumb":
+            return False
+        isatty = getattr(self.stream, "isatty", None)
+        if callable(isatty):
+            return bool(isatty())
+        try:
+            return self.stream is sys.stderr and os.isatty(2)
+        except (AttributeError, OSError, ValueError):
+            return False
+
+    def announce(self, project: Path, repository: str, branch: str) -> None:
+        self.project_root = str(Path(project).resolve())
+        self.trace_path = install_trace_path(Path(project).resolve())
+        self.source_label = f"{repository}@{branch}"
+        if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+            return
+        if self.cursor:
+            with self._lock:
+                self._render_locked()
+        else:
+            self._emit_log_header()
+
+    def trace(self, message: str) -> None:
+        with self._lock:
+            self.traces.append((self.clock() - self.started, message))
+            self.trace_count += 1
+            if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+                return
+            if self.cursor:
+                self._render_locked()
+            elif self._verbose:
+                self.stream.write(self._truncate(f"  {message}") + "\n")
+                self.stream.flush()
+
+    def _enable_windows_vt(self) -> bool:
+        return enable_windows_vt()
+
+    def _encodable(self, value: str) -> bool:
+        try:
+            value.encode(getattr(self.stream, "encoding", None) or "utf-8")
+            return True
+        except (LookupError, UnicodeEncodeError):
+            return False
+
+    def _width(self) -> int:
+        return max(20, shutil.get_terminal_size(fallback=(80, 24)).columns)
+
+    def _truncate(self, value: str) -> str:
+        if _commit_row_keeps_full_sha(value):
+            return value
+        width = self._width()
+        if len(value) <= width:
+            return value
+        suffix = "…" if self._unicode else "..."
+        return value[: max(0, width - len(suffix))] + suffix
+
+    def _aligned_live_row(self, label: str, value: str) -> str:
+        plain = self._truncate(_align_report(label, value))
+        prefix = f"  {label:<10} "
+        if not plain.startswith(prefix):
+            return plain
+        return _align_report(
+            label, plain[len(prefix) :], color=self._color, intensity=self._intensity
+        )
+
+    def _wrap(self, value: str) -> list[str]:
+        return layout_lines(value, self._width(), hyperlinks=self._hyperlinks)
+
+    def _duration(self, seconds: float) -> str:
+        seconds = max(0, round(seconds))
+        minutes, seconds = divmod(seconds, 60)
+        return f"{minutes:02d}:{seconds:02d}"
+
+    def _pause_current(self, now: float) -> None:
+        if self.current_operation is None or self._current_started is None:
+            return
+        name = self.current_operation
+        self._elapsed_as_current[name] = self._elapsed_as_current.get(name, 0.0) + max(
+            0.0, now - self._current_started
+        )
+        self._current_started = None
+
+    def start(
+        self, operation: str, *, remaining: tuple[str, ...] | None = None,
+        detail: str | None = None,
+    ) -> None:
+        with self._lock:
+            now = self.clock()
+            self._pause_current(now)
+            if operation not in {
+                "Download source",
+                "Provision dependencies",
+                "Install Maven Tools",
+            }:
+                self._download_total = None
+                self._downloaded = 0
+                self._download_samples.clear()
+            if remaining is not None:
+                kept = tuple(
+                    item
+                    for item in self._in_flight
+                    if item not in remaining
+                    and item != operation
+                    and item not in self.completed_operations
+                )
+                self.remaining_operations = kept + tuple(
+                    item for item in remaining if item != operation
+                )
+            self.current_operation = operation
+            if operation not in self._in_flight:
+                self._in_flight.append(operation)
+            self._current_started = now
+            self.detail = detail
+            if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+                return
+            if not self.cursor:
+                self._emit_log_header()
+            if self.cursor:
+                self._render_locked()
+                if self._thread is None:
+                    self._thread = threading.Thread(
+                        target=self._ticker, name="chaos-engine-installer", daemon=True
+                    )
+                    self._thread.start()
+
+    def complete(self, operation: str, *, remaining: tuple[str, ...] = ()) -> None:
+        with self._lock:
+            now = self.clock()
+            already = operation in self.completed_operations
+            if self.current_operation == operation:
+                self._pause_current(now)
+                self.current_operation = None
+            if operation in self._in_flight:
+                self._in_flight.remove(operation)
+            if not already:
+                self.completed_operations.append(operation)
+            self._completed_elapsed[operation] = self._elapsed_as_current.get(operation, 0.0)
+            duration = self._completed_elapsed[operation]
+            self.history.append((now - self.started, "PASS", operation, duration))
+            self.traces.append((now - self.started, f"PASS {operation} ({self._duration(duration)})"))
+            self.trace_count += 1
+            self.remaining_operations = remaining
+            self.detail = None
+            if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+                return
+            if self.cursor:
+                self._render_locked()
+            elif not already:
+                self.stream.write(
+                    f"{self._step_label(operation)}{self._style('DONE', 'ok')}  {operation}\n"
+                )
+                self.stream.flush()
+
+    @property
+    def color_enabled(self) -> bool:
+        """Whether this reporter paints ANSI color. Cursor is a separate TTY decision."""
+        return self._color
+
+    def enable_verbose(self) -> None:
+        """Stream every trace line (`--verbose`)."""
+        self._verbose = True
+
+    def fail(self, cause: str | None = None) -> None:
+        """Mark the running step failed so the last frame never says `running` (#6325)."""
+        with self._lock:
+            if cause:
+                self.failure_cause = " ".join(str(cause).split())
+            operation = self.current_operation or (self._in_flight[-1] if self._in_flight else None)
+            if operation is None:
+                return
+            self._pause_current(self.clock())
+            self.failed_operation = operation
+            self.history.append((self.clock() - self.started, "FAIL", operation, 0.0))
+            self.traces.append((self.clock() - self.started, f"FAIL {operation}"))
+            self.trace_count += 1
+            if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+                self.stream.write(f"FAIL  {operation}\n")
+                self.stream.flush()
+                return
+            if self.cursor:
+                self._render_locked()
+            else:
+                self.stream.write(
+                    f"{self._step_label(operation)}{self._style('FAIL', 'fail')}  {operation}\n"
+                )
+                self.stream.flush()
+
+    def begin_download(self, total: int | None, *, detail: str | None = None) -> None:
+        with self._lock:
+            now = self.clock()
+            self._download_total = total if isinstance(total, int) and total > 0 else None
+            self._downloaded = 0
+            self._download_samples.clear()
+            self._download_samples.append((now, 0))
+            if detail:
+                self.detail = detail
+            if self.cursor:
+                self._render_locked()
+            elif (
+                self._download_total is not None
+                and self._env.get("CHAOS_ENGINE_QUIET") != "1"
+            ):
+                # A pipe has no live frame. One line, not a tick per chunk (#67).
+                self.stream.write(
+                    self._truncate(f"  ... download {self._download_total} bytes") + "\n"
+                )
+                self.stream.flush()
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._ticker, name="chaos-engine-installer", daemon=True
+                )
+                self._thread.start()
+
+    def downloaded(self, count: int) -> None:
+        if count <= 0:
+            return
+        with self._lock:
+            now = self.clock()
+            self._downloaded += count
+            self._download_samples.append((now, self._downloaded))
+            while (
+                len(self._download_samples) > 2
+                and now - self._download_samples[0][0] > 8.0
+            ):
+                self._download_samples.popleft()
+            if self.cursor:
+                self._render_locked()
+
+    def _ticker(self) -> None:
+        while not self._stop.wait(1.0):
+            with self._lock:
+                self._frame += 1
+                if self.cursor:
+                    self._render_locked()
+                else:
+                    self._heartbeat_locked()
+
+    def _heartbeat_locked(self) -> None:
+        """Pipes/CI get one plain line per stall window, never ANSI redraw frames."""
+        now = self.clock()
+        if not self._transfer_stalled(now):
+            return
+        if self._last_heartbeat is not None and now - self._last_heartbeat < HEARTBEAT_SECONDS:
+            return
+        self._last_heartbeat = now
+        operation = self.current_operation or "install"
+        self.stream.write(
+            self._truncate(
+                f"  ... waiting for data ({operation}, +{self._duration(now - self.started)})"
+            )
+            + "\n"
+        )
+        self.stream.flush()
+
+    def _operations(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                [
+                    *self.completed_operations,
+                    *self._in_flight,
+                    *([self.current_operation] if self.current_operation else []),
+                    *self.remaining_operations,
+                ]
+            )
+        )
+
+    def _step_label(self, operation: str) -> str:
+        operations = self._operations()
+        if operation not in operations:
+            return ""
+        return f"[{operations.index(operation) + 1}/{len(operations)}] "
+
+    def _transfer_stalled(self, now: float) -> bool:
+        return bool(
+            self._download_total is not None
+            and self._download_samples
+            and now - self._download_samples[-1][0] > STALL_SECONDS
+        )
+
+    def _download_rate(self) -> float | None:
+        if len(self._download_samples) < 2:
+            return None
+        started, first = self._download_samples[0]
+        ended, last = self._download_samples[-1]
+        elapsed = ended - started
+        transferred = last - first
+        if elapsed < 1.0 or transferred <= 0 or self.clock() - ended > STALL_SECONDS:
+            return None
+        return transferred / elapsed
+
+    @staticmethod
+    def _size(value: float) -> str:
+        units = ("B/s", "KiB/s", "MiB/s", "GiB/s")
+        for unit in units[:-1]:
+            if value < 1024:
+                return f"{value:.0f} {unit}"
+            value /= 1024
+        return f"{value:.1f} {units[-1]}"
+
+    def _remember_commit(self, commit: str) -> None:
+        self.commit_full = commit
+        self.commit_label = commit
+
+    def note_commit(self, commit: str | None) -> None:
+        """Update the header Commit cell in place. Log mode prints that line once."""
+        if not isinstance(commit, str) or len(commit) != 40:
+            return
+        self._remember_commit(commit)
+        if self._env.get("CHAOS_ENGINE_QUIET") == "1" or self.mode == "quiet":
+            return
+        if self.cursor:
+            with self._lock:
+                self._render_locked()
+        elif not self._commit_logged:
+            self.stream.write(self._aligned_live_row("Commit", self.commit_label or "") + "\n")
+            self.stream.flush()
+            self._commit_logged = True
+
+    def _emit_log_header(self) -> None:
+        if self._log_header_sent or self.cursor or self.mode == "quiet":
+            return
+        if self._env.get("CHAOS_ENGINE_QUIET") == "1":
+            return
+        for line in self._brand_header():
+            self.stream.write(line + "\n")
+        self.stream.flush()
+        self._log_header_sent = True
+
+    def _header_lines(self) -> list[str]:
+        lines: list[str] = []
+        if self.project_root:
+            lines.append(self._aligned_live_row("Project", strip_controls(self.project_root)))
+        if self.source_label:
+            lines.append(self._aligned_live_row("Source", strip_controls(self.source_label)))
+        if self.commit_label:
+            lines.append(self._aligned_live_row("Commit", strip_controls(self.commit_label)))
+        return lines
+
+    def _brand_header(self) -> list[str]:
+        repository = ref = ""
+        label = self.source_label or ""
+        if "@" in label:
+            repository, ref = label.rsplit("@", 1)
+        elif label:
+            repository = label
+        wide = self._unicode and self._env.get("TERM") != "dumb" and self._width() >= 60
+        return brand_lines(
+            width=self._width(),
+            color=self._color,
+            unicode=self._unicode and self._env.get("TERM") != "dumb",
+            lockup=self._tty,
+            truecolor=self._caps.color == "truecolor",
+            repository=repository,
+            ref=ref,
+            sha=self.commit_full or "",
+            header=self._header_lines() if wide else None,
+            show_mark=self._env.get("CHAOS_ENGINE_BRAND_SHOWN") != "1",
+        )
+
+    def _style(self, value: str, role: str) -> str:
+        return paint(value, role, color=self._color, intensity=self._intensity)
+
+    def _badge(self, glyph: str) -> str:
+        """Three cells: brackets around one status cell, for every spinner frame."""
+        cell = glyph[:1] if glyph else " "
+        return f"[{cell}]"
+
+    def _checklist_row(self, item: str, *, name_width: int, active: str, check: str, empty: str) -> str:
+        if item in self.completed_operations:
+            mark = self._badge(check)
+            duration = self._duration(self._completed_elapsed.get(item, 0.0))
+            plain = self._truncate(f"  {mark} {item:<{name_width}}  {duration}")
+            return plain.replace(mark, self._style(mark, "ok"), 1)
+        if item == self.failed_operation:
+            mark = self._badge(status_glyph("fail", unicode=self._unicode))
+            plain = self._truncate(f"  {mark} {item:<{name_width}}  failed")
+            painted = plain.replace(mark, self._style(mark, "fail"), 1)
+            if painted.endswith("failed"):
+                painted = painted[:-6] + self._style("failed", "fail")
+            return painted
+        if item == self.current_operation or item in self._in_flight:
+            mark = self._badge(active)
+            plain = self._truncate(f"  {mark} {item:<{name_width}}  running")
+            painted = plain.replace(mark, self._style(mark, "accent"), 1)
+            if painted.endswith("running"):
+                painted = painted[:-7] + self._style("running", "accent")
+            return painted
+        return self._style(self._truncate(f"  {self._badge(empty)} {item}"), "dim")
+
+    def _rail_prefix(self) -> str:
+        branch = "└─ " if self._unicode else "+- "
+        return _RAIL_INDENT + branch
+
+    def _rail_lines(self, now: float, elapsed: float) -> list[str]:
+        """At most two detail lines under the running step. No Trace or Status row."""
+        prefix = self._rail_prefix()
+        operations = self._operations()
+        done = sum(1 for item in operations if item in self.completed_operations)
+        total = len(operations)
+        separator = " · " if self._unicode else " | "
+        metrics = [f"{done}/{total}", f"Elapsed {self._duration(elapsed)}"]
+        if self._transfer_stalled(now):
+            metrics.append("waiting for data")
+        else:
+            rate = self._download_rate()
+            if rate is not None:
+                metrics.append(self._size(rate))
+        rows: list[str] = []
+        if self.detail:
+            for line in layout_lines(strip_controls(self.detail), self._width(), hyperlinks=self._hyperlinks):
+                shown = prefix + line
+                rows.append(shown if line_may_exceed_width(line) else self._truncate(shown))
+                if len(rows) >= 2:
+                    return rows[:2]
+        if len(rows) < 2:
+            rows.append(self._truncate(prefix + separator.join(metrics)))
+        return rows[:2]
+
+    def _hide_cursor(self) -> None:
+        if self._cursor_hidden or not self.cursor:
+            return
+        self.stream.write("\x1b[?25l")
+        self._cursor_hidden = True
+        _arm_live_reporter(self)
+
+    def _restore_cursor(self) -> None:
+        if not self._cursor_hidden:
+            return
+        self._cursor_hidden = False
+        try:
+            self.stream.write("\x1b[?25h")
+            self.stream.flush()
+        except (OSError, ValueError):
+            return
+
+    def _install_stderr_proxy(self) -> None:
+        if self._stderr_proxy is not None or sys.stderr is not self.stream:
+            return
+        proxy = _StderrProxy(self, self.stream)
+        self._stderr_proxy = proxy
+        sys.stderr = proxy
+
+    def _remove_stderr_proxy(self) -> None:
+        proxy = self._stderr_proxy
+        if proxy is None:
+            return
+        if sys.stderr is proxy:
+            sys.stderr = proxy._original
+        self._stderr_proxy = None
+
+    def note(self, text: str) -> None:
+        """One stray stderr line above the live frame. Log mode appends it once."""
+        if self.mode in {"quiet", "json"}:
+            return
+        message = " ".join(str(text).split())
+        if not message:
+            return
+        with self._lock:
+            if not self.cursor or self._lines <= 0:
+                self.stream.write(message + "\n")
+                self.stream.flush()
+                return
+            self._in_note = True
+            try:
+                self.stream.write(f"\x1b[{self._lines}F\x1b[J")
+                self._lines = 0
+                shown = fit_visible_cells(message, max(1, self._width() - 1), unicode=self._unicode)
+                self.stream.write(shown + "\n")
+                self._render_locked()
+            finally:
+                self._in_note = False
+
+    def _render_locked(self) -> None:
+        if self._env.get("CHAOS_ENGINE_QUIET") == "1" or self.mode == "quiet":
+            return
+        operations = self._operations()
+        now = self.clock()
+        elapsed = max(0.0, now - self.started)
+        frames = SPINNER_UNICODE if self._unicode else SPINNER_ASCII
+        active = frames[self._frame % len(frames)]
+        check = status_glyph("ok", unicode=self._unicode)
+        empty = status_glyph("pending", unicode=self._unicode)
+        name_width = max((len(item) for item in operations), default=0)
+        lines = [""]
+        header = self._brand_header()
+        if header:
+            lines.extend(header)
+            lines.append("")
+        for item in operations:
+            lines.append(
+                self._checklist_row(item, name_width=name_width, active=active, check=check, empty=empty)
+            )
+            if item == self.failed_operation and self.failure_cause:
+                cause_line = self._cause_line()
+                if cause_line:
+                    lines.append(cause_line)
+            elif item == self.current_operation:
+                lines.extend(self._rail_lines(now, elapsed))
+        budget = max(1, self._width() - 1)
+        lines = [
+            line
+            if _commit_row_keeps_full_sha(line)
+            else fit_visible_cells(line, budget, unicode=self._unicode)
+            for line in lines
+        ]
+        self._hide_cursor()
+        if self.cursor and self._lines:
+            self.stream.write(f"\x1b[{self._lines}F")
+        suffix = "\x1b[K" if self.cursor else ""
+        self.stream.write("\n".join(line + suffix for line in lines) + "\n")
+        if self.cursor:
+            self.stream.write("\x1b[J")
+            self._install_stderr_proxy()
+        self.stream.flush()
+        self._lines = len(lines)
+
+    def success(
+        self,
+        project: Path,
+        doctor: dict[str, object],
+        clients: dict[str, object],
+        *,
+        repository: str,
+        include_heal_handoff: bool = False,
+    ) -> None:
+        commit = doctor.get("commit") if isinstance(doctor, dict) else None
+        if not isinstance(commit, str) or len(commit) != 40:
+            commit = None
+        doctor_status = doctor.get("status") if isinstance(doctor, dict) else None
+        if not isinstance(doctor_status, str) or not doctor_status:
+            doctor_status = "unknown"
+        if doctor_status == "healthy" and not include_heal_handoff:
+            clear_stale_install_failure_artifacts(project)
+        components = doctor.get("components") if isinstance(doctor, dict) else None
+        healthy, total, attention = doctor_component_counts(components)
+        elapsed = self._duration(max(0.0, self.clock() - self.started))
+        extra: list[str] = []
+        published_url: str | None = None
+        handoff = project / ".chaos-engine-state" / "merge-handoff.md"
+        if handoff.is_file() and not handoff.is_symlink():
+            doctor_cli = "py -3" if os.name == "nt" else "python3"
+            doctor_command = f"{doctor_cli} .chaos-engine/install.py doctor --project ."
+            prompt = (
+                "Merge ChaosEngine host configuration using "
+                ".chaos-engine-state/merge-handoff.md. Follow "
+                "chaos-engine/references/installer-program.md deterministic merge. "
+                "Preserve every foreign handler and MCP server. Apply only the listed "
+                f"owned blocks. Then run {doctor_command} and follow each fix-next."
+            )
+            extra.extend(
+                [
+                    "Merge handoff",
+                    "Core is installed. Some host files were left unchanged. Details: "
+                    + handoff.as_posix(),
+                    f"`{prompt}`",
+                ]
+            )
+        overlay_handoff = project / ".chaos-engine-state" / "overlay-handoff.md"
+        if overlay_handoff.is_file() and not overlay_handoff.is_symlink():
+            doctor_cli = "py -3" if os.name == "nt" else "python3"
+            doctor_command = f"{doctor_cli} .chaos-engine/install.py doctor --project ."
+            prompt = (
+                "Heal ChaosEngine overlay using .chaos-engine-state/overlay-handoff.md. "
+                "Copy only the listed owned files from chaos-engine/ to .chaos-engine/ "
+                "(byte-identical; create parents as needed). Preserve every foreign "
+                "overlay bit. Rewrite .chaos-engine/manifest.json files digests to match "
+                f"the overlay. Then run {doctor_command} and follow each fix-next."
+            )
+            extra.extend(
+                [
+                    "Overlay handoff",
+                    "Core is installed. Owned overlay bytes still diverge from local SOURCE. "
+                    "Details: .chaos-engine-state/overlay-handoff.md",
+                    "Launch your agent with this prompt:",
+                    f"`{prompt}`",
+                ]
+            )
+        heal = project / HEAL_HANDOFF_RELATIVE
+        if include_heal_handoff and heal.is_file() and not heal.is_symlink():
+            issue_url = "the GitHub issue linked in .chaos-engine-state/heal-handoff.md"
+            try:
+                for line in heal.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("Issue: "):
+                        issue_url = line.split("Issue: ", 1)[1].strip()
+                        break
+            except OSError:
+                # Keep the fallback issue locator when the handoff file cannot be read.
+                pass
+            if issue_url.startswith("https://"):
+                published_url = issue_url
+            doctor_cli = "py -3" if os.name == "nt" else "python3"
+            doctor_command = f"{doctor_cli} .chaos-engine/install.py doctor --project ."
+            prompt = heal_handoff_prompt(
+                doctor_command,
+                issue_url,
+                artifacts=present_state_artifacts(project),
+            )
+            extra.extend(
+                [
+                    "Heal handoff",
+                    "Core is installed. Continue with one agent step. Details: "
+                    + HEAL_HANDOFF_RELATIVE,
+                    "Open issue:" if "issues/new?" in issue_url else "GitHub issue:",
+                    issue_url,
+                    "Launch your agent with this prompt:",
+                    f"`{prompt}`",
+                ]
+            )
+        if commit is not None and not self.commit_label:
+            self._remember_commit(commit)
+        client_map = clients if isinstance(clients, dict) else {}
+        self.install_receipt = install_receipt_document(
+            commit=commit,
+            doctor_status=doctor_status,
+            healthy=healthy,
+            total=total,
+            clients=client_map,
+            trace=install_trace_path(Path(project)).as_posix(),
+            version=derived_version_override(),
+        )
+        self.close()
+        write_install_receipt(Path(project), self.install_receipt)
+        if doctor_status in UNHEALTHY_DOCTOR_STATUSES:
+            # #134: a non-healthy doctor after the steps is the failure panel.
+            self.summary_printed = True
+            if not self.failure_cause:
+                ratio = f" ({healthy}/{total})" if total else ""
+                self.failure_cause = f"Doctor {doctor_status}{ratio}"
+            emit_install_failure(
+                "CE-INSTALL-FAILED",
+                InstallHealthError(
+                    self.failed_operation or "Verify installation",
+                    doctor if isinstance(doctor, dict) else {},
+                ),
+                repository,
+                reporter=self,
+                project=Path(project),
+                published_url=published_url,
+            )
+            return
+        if self._env.get("CHAOS_ENGINE_QUIET") == "1" or self.mode == "quiet":
+            return
+        report = format_install_report(
+            project=project,
+            doctor_status=doctor_status,
+            healthy=healthy,
+            total=total,
+            attention=attention,
+            commit=commit,
+            clients=client_map,
+            repository=repository,
+            source_label=self.source_label,
+            elapsed=elapsed,
+            extra_blocks=extra,
+            color=self._color,
+            intensity=self._intensity,
+            unicode=self._unicode,
+            width=self._width(),
+            probes=installed_host_probes(project),
+            hyperlinks=self._hyperlinks,
+            verbose=self._verbose,
+            show_receipt_lines=self.mode != "tty",
+        )
+        self.summary_printed = True
+        if self.cursor:
+            block = self._brand_header()
+            if block:
+                block.append("")
+            frames = SPINNER_UNICODE if self._unicode else SPINNER_ASCII
+            active = frames[self._frame % len(frames)]
+            check = status_glyph("ok", unicode=self._unicode)
+            empty = status_glyph("pending", unicode=self._unicode)
+            operations = self._operations()
+            name_width = max((len(item) for item in operations), default=0)
+            block.extend(
+                self._checklist_row(item, name_width=name_width, active=active, check=check, empty=empty)
+                for item in operations
+            )
+            if block:
+                self.stream.write("\n".join(block) + "\n")
+        elif self.commit_label and not self._commit_logged:
+            self.stream.write(self._aligned_live_row("Commit", self.commit_label) + "\n")
+            self._commit_logged = True
+        self.stream.write(report)
+        self.stream.flush()
+
+    def _cause_line(self) -> str | None:
+        if not self.failure_cause:
+            return None
+        prefix = self._rail_prefix()
+        cause = strip_controls(self.failure_cause)
+        shown = prefix + cause
+        return shown if line_may_exceed_width(cause) else self._truncate(shown)
+
+    def show_failure_panel(self, panel: str) -> None:
+        """Reprint the checklist on a TTY, then the failure panel. Log mode appends."""
+        self.summary_printed = True
+        if self.cursor and self.mode not in {"quiet", "json"}:
+            block = self._brand_header()
+            if block:
+                block.append("")
+            frames = SPINNER_UNICODE if self._unicode else SPINNER_ASCII
+            active = frames[self._frame % len(frames)]
+            check = status_glyph("ok", unicode=self._unicode)
+            empty = status_glyph("pending", unicode=self._unicode)
+            operations = self._operations()
+            name_width = max((len(item) for item in operations), default=0)
+            for item in operations:
+                block.append(
+                    self._checklist_row(
+                        item, name_width=name_width, active=active, check=check, empty=empty
+                    )
+                )
+                if item == self.failed_operation:
+                    cause_line = self._cause_line()
+                    if cause_line:
+                        block.append(cause_line)
+            if block:
+                self.stream.write("\n".join(block) + "\n")
+        self.stream.write(panel)
+        self.stream.flush()
+
+    def close(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if (
+            thread is not None
+            and thread is not threading.current_thread()
+            and thread.ident is not None
+        ):
+            thread.join(timeout=1.5)
+        self._thread = None
+        with self._lock:
+            if self.cursor and self._lines:
+                self.stream.write(f"\x1b[{self._lines}F\x1b[J")
+                self.stream.flush()
+            self._lines = 0
+            self._restore_cursor()
+            self._remove_stderr_proxy()
+            _release_live_reporter(self)
+
+
+
+def _report_style(value: str, role: str, *, enabled: bool, intensity: bool = False) -> str:
+    mapped = {"2": "dim", "32": "ok", "31": "fail", "33": "warn", "36": "accent"}.get(role, role)
+    return paint(value, mapped, color=enabled, intensity=intensity)
+
+
+def _align_report(label: str, value: str, *, color: bool = False, intensity: bool = False) -> str:
+    painted = _report_style(f"{label:<10}", "dim", enabled=color, intensity=intensity)
+    return f"  {painted} {value}"
+
+
+def format_first_session_brief(*, clients: dict[str, object] | None = None) -> str:
+    """Return the First-session brief heading followed by three numbered next steps."""
+    client_names = sorted(clients) if isinstance(clients, dict) else []
+    if client_names:
+        open_host = (
+            "Open one activated host ("
+            + ", ".join(client_names)
+            + ") in this project."
+        )
+    else:
+        open_host = (
+            "Open any supported host in this project "
+            "(Codex, Claude Code, Grok, Gemini, or GitHub Copilot)."
+        )
+    lines = [
+        "First-session brief:",
+        "  To get started:",
+        f"    1. {open_host}",
+        "    2. Ask the agent to load / use the `chaos-engine` skill.",
+        "    3. Run a small sample task (for example: ask doctor status, or a one-file reversible edit).",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def format_landed_untracked_lines() -> list[str]:
+    """Return Landed/Untracked receipt lines (folded under Guide/Trace)."""
+    return [
+        "  Landed: portable core (`.chaos-engine/`), lifecycle hooks, five host adapters,",
+        "    Caveman + Ponytail companions, self-improve skill, Memory / MemPalace / Graphify store tooling.",
+        "  Untracked: generated indexes, caches, receipts, and runtimes",
+        "    (`.chaos-engine-runtime*`, dependency/host receipts, `graphify-out`, local tool caches).",
+        "    Canonical adapters and config stay trackable.",
+    ]
+
+
+def doctor_component_counts(components: object) -> tuple[int, int, tuple[str, ...]]:
+    """Count components the way `install.py doctor` does (#6493).
+
+    A component is healthy when doctor counts it healthy: status ``healthy`` or
+    ``compatible-legacy``, or ``absent`` for an optional component. Degraded and
+    advisory rows are named instead of being counted as healthy.
+    """
+    healthy = 0
+    total = 0
+    attention: list[str] = []
+    if isinstance(components, dict):
+        for name in sorted(str(item) for item in components):
+            item = components[name]
+            if not isinstance(item, dict):
+                continue
+            total += 1
+            status = str(item.get("status") or "unknown")
+            impact = str(item.get("taskImpact") or "required")
+            if status in {"healthy", "compatible-legacy"} or (
+                status == "absent" and impact == "optional"
+            ):
+                healthy += 1
+            else:
+                attention.append(f"{name} {status}")
+    return healthy, total, tuple(attention)
+
+
+def final_install_doctor(target: Path, project: Path, fallback: dict[str, object]) -> dict[str, object]:
+    """Run `install.py doctor`'s exact checks from the installed core (#6493).
+
+    The downloaded installer's folder is already deleted at this point, so its
+    sibling probes (companions, identity, overlay, shared-store freshness) would
+    be skipped silently and the summary would count fewer, healthier components.
+    """
+    run = installed_core_doctor(target)
+    if run is None:
+        return fallback
+    try:
+        document = run(project, probe_retrieve=True)
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+        return fallback
+    return document if isinstance(document, dict) else fallback
+
+
+def installed_core_doctor(target: Path):
+    """Return the installed core's ``doctor_with_dependencies``, or None (#6499).
+
+    The downloaded installer's folder is gone after install, so only the installed
+    core still sees every sibling probe that ``install.py doctor`` runs.
+    """
+    core = Path(target) / "install.py"
+    if not core.is_file():
+        return None
+    try:
+        run = runpy.run_path(str(core)).get("doctor_with_dependencies")
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError, SyntaxError):
+        return None
+    return run if callable(run) else None
+
+
+def verify_gate_doctor(installer, target: Path, project: Path) -> dict[str, object]:
+    """Verify gate from the installed core so it checks what ``install.py doctor`` does (#6499)."""
+    run = installed_core_doctor(target) or installer.doctor_with_dependencies
+    return run(project, verify_clients=False)
+
+
+def install_receipt_document(
+    *,
+    commit: str | None,
+    doctor_status: str,
+    healthy: int,
+    total: int,
+    clients: dict[str, object],
+    trace: str,
+    version: str | None = None,
+) -> dict[str, object]:
+    """Machine receipt. The same object is written to disk and added to ``--json``."""
+    document: dict[str, object] = {
+        "commit": commit,
+        "doctorStatus": doctor_status,
+        "doctorHealthy": int(healthy),
+        "doctorTotal": int(total),
+        "clients": dict(clients) if isinstance(clients, dict) else {},
+        "trace": trace,
+    }
+    if valid_commit_version(version):
+        document["version"] = str(version).strip()
+    return document
+
+
+def attach_install_receipt(result: dict[str, object], reporter: object) -> dict[str, object]:
+    """Add the receipt object to an install result. Existing keys stay put."""
+    receipt = getattr(reporter, "install_receipt", None)
+    if not isinstance(receipt, dict):
+        return result
+    merged = dict(result)
+    merged["installReceipt"] = receipt
+    return merged
+
+
+def write_install_receipt(project: Path, document: dict[str, object]) -> Path | None:
+    """Write ``.chaos-engine-state/install-receipt.json``. Skip a missing project directory."""
+    root = Path(project)
+    try:
+        if not root.is_dir():
+            return None
+    except OSError:
+        return None
+    path = root / ".chaos-engine-state" / "install-receipt.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+_CODEX_TRUST_STATUSES = frozenset({"configured", "disabled", "unsupported"})
+
+
+def summarize_install_hosts(
+    *,
+    detected: list[tuple[str, str, bool]],
+    activated: dict[str, object],
+    probes: dict[str, dict] | None,
+    verbose: bool,
+) -> tuple[list[str], list[str]]:
+    """Active host phrases, plus action lines. Inactive hosts stay hidden unless verbose."""
+    detected_map = {host_id: found for host_id, _label, found in detected}
+    activated_names = {str(name).casefold() for name in activated}
+    probe_map = probes or {}
+    phrases: list[str] = []
+    actions: list[str] = []
+    for host_id, _command, label in HOST_DETECT_COMMANDS:
+        found = bool(detected_map.get(host_id))
+        turned_on = host_id in activated_names or any(
+            name == host_id or name.startswith(f"{host_id}-") for name in activated_names
+        )
+        probe = probe_map.get(host_id)
+        probe = probe if isinstance(probe, dict) else None
+        needs_trust = (
+            host_id == "codex"
+            and probe is not None
+            and probe.get("status") in _CODEX_TRUST_STATUSES
+        )
+        grok_action = (
+            host_id == "grok"
+            and probe is not None
+            and probe.get("status") not in {None, "healthy", "absent"}
+            and (found or turned_on)
+        )
+        if not (found or turned_on or needs_trust) and not verbose:
+            continue
+        if needs_trust:
+            state = "needs /hooks trust"
+        elif host_id == "copilot" and found and not turned_on:
+            state = "IDE"
+        elif turned_on or (
+            host_id == "grok" and probe is not None and probe.get("status") == "healthy"
+        ):
+            state = "active"
+        elif found:
+            state = "on PATH"
+        else:
+            state = "not on PATH"
+        phrases.append(f"{host_id} ({state})")
+        if needs_trust:
+            actions.append(f"{label}: run /hooks once to trust .codex/hooks.json")
+        elif grok_action:
+            actions.append(f"{label}: run /hooks-trust, then reload hooks")
+    return phrases, actions
+
+
+def _summary_readiness(
+    *,
+    unhealthy: bool,
+    doctor_status: str,
+    healthy: int,
+    total: int,
+    elapsed: str,
+    unicode: bool,
+    color: bool,
+    intensity: bool,
+) -> str:
+    """One readiness line. An unhealthy doctor is not a success headline."""
+    if unhealthy:
+        glyph = status_glyph("warn", unicode=unicode)
+        text = f"Doctor {doctor_status}"
+        if total:
+            text += f" ({healthy}/{total})"
+        role = "33"
+    else:
+        glyph = status_glyph("ok", unicode=unicode)
+        sep = " · " if unicode else " - "
+        ratio = f" ({healthy}/{total})" if total else ""
+        text = f"Installed in {elapsed}{sep}Doctor {doctor_status}{ratio}"
+        role = "32"
+    return (
+        "  "
+        + _report_style(glyph, role, enabled=color, intensity=intensity)
+        + " "
+        + _report_style(text, role, enabled=color, intensity=intensity)
+    )
+
+
+def _summary_next_lines(
+    project: Path,
+    clients: dict[str, object],
+    *,
+    color: bool,
+    intensity: bool,
+) -> list[str]:
+    names = sorted(str(name) for name in clients) if isinstance(clients, dict) else []
+    if names:
+        opened = "Open " + ", ".join(names) + " in this project and invoke /chaos-engine"
+    else:
+        opened = "Open a host in this project and invoke /chaos-engine"
+    doctor = installer_cli_prefix(project)
+    if doctor is None:
+        doctor = "py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py"
+    second = f"Run {doctor} doctor --project . anytime"
+    heading = "  " + _report_style("Next", "dim", enabled=color, intensity=intensity)
+    return [heading, f"    1. {opened}", f"    2. {second}"]
+
+
+def _linked_or_plain(path: Path, label: str, *, hyperlinks: bool) -> str:
+    if not hyperlinks:
+        return label
+    try:
+        target = path.resolve().as_uri()
+    except (OSError, ValueError):
+        return label
+    return osc8(target, label)
+
+
+def format_install_report(
+    *,
+    project: Path,
+    doctor_status: str,
+    healthy: int,
+    total: int,
+    commit: str | None,
+    clients: dict[str, object],
+    attention: tuple[str, ...] = (),
+    repository: str,
+    source_label: str | None,
+    elapsed: str,
+    extra_blocks: list[str] | None = None,
+    color: bool = False,
+    intensity: bool = False,
+    unicode: bool = False,
+    width: int = 80,
+    probes: dict[str, dict] | None = None,
+    hyperlinks: bool = False,
+    verbose: bool = False,
+    show_receipt_lines: bool = True,
+) -> str:
+    """Render the finish summary. Project, Source, and Commit stay in the header.
+
+    ``show_receipt_lines`` keeps the four receipt text lines (log mode). A TTY
+    shows a receipt link instead. The long brief and host cards are verbose-only.
+    """
+    unhealthy = doctor_status in UNHEALTHY_DOCTOR_STATUSES
+    client_names = sorted(clients) if isinstance(clients, dict) else []
+    detected = detect_install_hosts()
+    phrases, actions = summarize_install_hosts(
+        detected=detected,
+        activated=clients if isinstance(clients, dict) else {},
+        probes=probes,
+        verbose=verbose,
+    )
+    separator = " · " if unicode else " | "
+    lines = [
+        "",
+        _summary_readiness(
+            unhealthy=unhealthy,
+            doctor_status=doctor_status,
+            healthy=healthy,
+            total=total,
+            elapsed=elapsed,
+            unicode=unicode,
+            color=color,
+            intensity=intensity,
+        ),
+    ]
+    if attention:
+        lines.append("  Needs attention: " + ", ".join(attention))
+    lines.append(
+        _align_report(
+            "Hosts",
+            separator.join(phrases) if phrases else "none active",
+            color=color,
+            intensity=intensity,
+        )
+    )
+    guide = installer_user_guide_url(repository)
+    for action in actions:
+        lines.append(_align_report("Action", action, color=color, intensity=intensity))
+        # The doc link stays on the action, not only on the Guide row.
+        # One line keeps the URL whole when the action sentence already fills width 80.
+        shown = osc8(guide, guide) if hyperlinks else guide
+        lines.append("             " + shown)
+    if extra_blocks:
+        lines.append("")
+        for block in extra_blocks:
+            if block in {"Merge handoff", "Heal handoff"}:
+                role = "fail" if block == "Heal handoff" else "accent"
+                lines.append("  " + _report_style(block, role, enabled=color, intensity=intensity))
+            else:
+                lines.append(block)
+    trace = install_trace_path(Path(project)).as_posix()
+    if not show_receipt_lines:
+        plain_trace = _align_report("Trace", trace, color=False)
+        if len(plain_trace) <= width:
+            shown = _linked_or_plain(install_trace_path(Path(project)), trace, hyperlinks=hyperlinks)
+            lines.append(_align_report("Trace", shown, color=color, intensity=intensity))
+        else:
+            label = _align_report("Trace", "", color=color, intensity=intensity).rstrip()
+            if not color:
+                label = re.sub(r" +\x1b\[0m$", "\x1b[0m", label)
+            lines.append(label)
+            # A path stays whole. Wrapping it splits install-trace.json.
+            lines.append(
+                _linked_or_plain(install_trace_path(Path(project)), trace, hyperlinks=hyperlinks)
+            )
+    if hyperlinks:
+        lines.append(
+            _align_report("Guide", osc8(guide, link_label(guide)), color=color, intensity=intensity)
+        )
+    else:
+        plain = _align_report("Guide", guide, color=False)
+        if len(plain) <= width:
+            lines.append(_align_report("Guide", guide, color=color, intensity=intensity))
+        else:
+            label = _align_report("Guide", "", color=color, intensity=intensity).rstrip()
+            if not color:
+                # An unpainted empty label was rstripped, so the pad goes too.
+                # Colour kept the pad inside the SGR, ahead of the reset.
+                label = re.sub(r" +\x1b\[0m$", "\x1b[0m", label)
+            lines.append(label)
+            lines.extend(layout_lines(guide, width, hyperlinks=False))
+    if show_receipt_lines:
+        # Stable machine-readable receipt lines (agents and tests parse these).
+        receipt = []
+        if commit is not None:
+            receipt.append(f"Resolved commit: {commit}")
+        if total:
+            receipt.append(f"Doctor: {doctor_status} ({healthy}/{total} components healthy)")
+        else:
+            receipt.append(f"Doctor: {doctor_status}")
+        if client_names:
+            receipt.append(f"Clients: {', '.join(client_names)}")
+        receipt.append(f"Full install trace: {trace}")
+        lines.append(
+            _align_report(
+                "Receipt",
+                _report_style(receipt[0], "dim", enabled=color, intensity=intensity),
+                color=color,
+                intensity=intensity,
+            )
+        )
+        lines.extend(
+            "             " + _report_style(item, "dim", enabled=color, intensity=intensity)
+            for item in receipt[1:]
+        )
+    else:
+        receipt_path = Path(project) / ".chaos-engine-state" / "install-receipt.json"
+        lines.append(
+            _align_report(
+                "Receipt",
+                _linked_or_plain(
+                    receipt_path,
+                    ".chaos-engine-state/install-receipt.json",
+                    hyperlinks=hyperlinks,
+                ),
+                color=color,
+                intensity=intensity,
+            )
+        )
+    if verbose:
+        lines.append("")
+        started = format_first_session_brief(clients=clients).rstrip("\n")
+        if color or intensity:
+            started = started.replace(
+                "To get started:",
+                _report_style("To get started:", "dim", enabled=color, intensity=True),
+                1,
+            )
+        lines.append(started)
+        lines.append("")
+        lines.append(
+            format_host_onboarding_cards(
+                detected=detected,
+                activated=clients,
+                color=color,
+                intensity=intensity,
+                probes=probes,
+            ).rstrip("\n")
+        )
+        lines.extend(format_landed_untracked_lines())
+    lines.append("")
+    lines.extend(
+        _summary_next_lines(
+            Path(project),
+            clients if isinstance(clients, dict) else {},
+            color=color,
+            intensity=intensity,
+        )
+    )
+    return "\n".join(lines) + "\n"
+
+
+def confirm_operation(operation: str, *, input_stream, output) -> None:
+    """Confirm one step. ``CI=1`` or ``--yes`` answers without reading stdin."""
+    if os.environ.get("CI") == "1" or os.environ.get("CHAOS_ENGINE_NO_INPUT") == "1":
+        return
+    output.write(f"Confirm {operation}? [y/N] ")
+    output.flush()
+    if input_stream.readline().strip().casefold() not in {"y", "yes"}:
+        raise InstallCancelled(f"ChaosEngine installation cancelled before {operation}")
+
+
+HOST_DETECT_COMMANDS = (
+    ("claude", "claude", "Claude Code"),
+    ("codex", "codex", "Codex"),
+    ("grok", "grok", "Grok"),
+    ("gemini", "gemini", "Gemini"),
+    ("copilot", "gh", "GitHub Copilot"),
+    ("antigravity", "agy", "Antigravity"),
+)
+
+HOST_NEXT_ACTIONS = {
+    "claude": "Open Claude Code in this project and ask it to use the chaos-engine skill.",
+    "codex": "Start a Codex session in this project and ask it to use chaos-engine.",
+    "grok": "Open Grok in this project and ask it to follow AGENTS.md / chaos-engine.",
+    "gemini": "Open Gemini CLI in this project and ask it to use the chaos-engine skill.",
+    "copilot": "Open this repo in an IDE with GitHub Copilot and ask Copilot to use chaos-engine.",
+    "antigravity": "Open Antigravity (agy) in this project and ask it to use the chaos-engine skill.",
+}
+
+
+HOST_ONBOARDING_CARDS = {
+    "claude": {
+        "label": "Claude Code",
+        "path": "marketplace/plugin",
+        "how": (
+            "Install registers a path-unique local marketplace and installs the "
+            "`chaos-engine` (+ companions) plugins at project scope. Restart Claude "
+            "Code, then ask it to use the chaos-engine skill."
+        ),
+        "gap": "Requires the `claude` CLI on PATH for automatic marketplace activation.",
+    },
+    "codex": {
+        "label": "Codex",
+        "path": "marketplace/plugin",
+        "how": (
+            "Install registers a path-unique local marketplace and installs the "
+            "`chaos-engine` (+ companions) plugins. Restart Codex so it reloads the "
+            "plugin cache, then ask it to use chaos-engine."
+        ),
+        "gap": "Requires the `codex` CLI on PATH for automatic marketplace activation.",
+    },
+    "grok": {
+        "label": "Grok",
+        "path": "file/hook injection",
+        "how": (
+            "Install writes AGENTS.md guidance and project hooks under `.grok/`. "
+            "Open Grok in this project, run `grok inspect --json`, and if "
+            "`projectTrusted` is false run `/hooks-trust`, then reload hooks."
+        ),
+        "gap": (
+            "Hook trust is host-gated; doctor stays healthy and reports sync-advisory "
+            "until the operator runs `/hooks-trust` when using Grok."
+        ),
+    },
+    "gemini": {
+        "label": "Gemini",
+        "path": "file/hook injection",
+        "how": (
+            "Install writes GEMINI.md / `.gemini/settings.json` and the Node "
+            "`hooks/launch.js` launcher. Open Gemini CLI in this project and ask it "
+            "to use the chaos-engine skill."
+        ),
+        "gap": (
+            "Needs Node.js for the Gemini hook launcher; unsupported native events "
+            "stay explicit capability gaps."
+        ),
+    },
+    "copilot": {
+        "label": "GitHub Copilot",
+        "path": "file/hook injection",
+        "how": (
+            "Install writes `.github/copilot-instructions.md` and "
+            "`.github/hooks/chaos-engine.json`. Open this repo in an IDE with "
+            "GitHub Copilot (or Copilot cloud agent) and ask Copilot to use chaos-engine."
+        ),
+        "gap": (
+            "Copilot is IDE/cloud hosted; CLI detection is soft (`gh` / `code` / `cursor`)."
+        ),
+    },
+    "antigravity": {
+        "label": "Antigravity",
+        "path": "file/hook injection",
+        "how": (
+            "Install writes AGENTS.md / GEMINI.md, `.agents/skills/chaos-engine/SKILL.md`, "
+            "and named lifecycle hooks in `.agents/hooks.json`. Start a new `agy` session "
+            "in this project to load the hooks."
+        ),
+        "gap": (
+            "Antigravity treats non-zero hook exits as fail-open; ChaosEngine denies via "
+            "exit-0 JSON decisions."
+        ),
+    },
+}
+
+

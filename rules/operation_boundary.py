@@ -61,11 +61,11 @@ def _load(path: Path, name: str) -> Any:
 
 
 def _rules() -> Any:
-    return _load(Path(__file__).resolve().with_name("lessons_2026_11_06.py"), "ce_boundary_lessons")
+    return _load(Path(__file__).resolve().with_name("delegation_cycle.py"), "ce_boundary_lessons")
 
 
 def _pdca() -> Any:
-    return _load(Path(__file__).resolve().with_name("lessons_repeat_failure_pdca.py"), "ce_boundary_pdca")
+    return _load(Path(__file__).resolve().with_name("pdca_cap.py"), "ce_boundary_pdca")
 
 
 def _normalized(command: str) -> str:

@@ -372,11 +372,6 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertTrue(INSTALLER.is_origin_only(Path("README.md")))
         self.assertTrue(
             INSTALLER.is_origin_only(
-                Path("references/details/ce-study-2026-11-09/proposals.md")
-            )
-        )
-        self.assertTrue(
-            INSTALLER.is_origin_only(
                 Path("references/details/likeness_record_train.py")
             )
         )
@@ -840,8 +835,8 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
                 )
 
     def test_portable_local_coding_delegate_is_optional_and_routed(self):
-        skill = CORE / "skills/local-coding-delegate/SKILL.md"
-        probe = CORE / "skills/local-coding-delegate/scripts/probe_hardware.py"
+        skill = CORE / "skills/local-runtimes/references/local-coding-delegate.md"
+        probe = CORE / "skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
         portable_entry = CORE / "profiles/portable/entrypoint.md"
         portable_routing = CORE / "profiles/portable/references/routing.md"
         budget = json.loads(
@@ -858,29 +853,28 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             "Close that writer after its PR exists.",
             " ".join(folded.read_text(encoding="utf-8").split()),
         )
+        names = budget["expected_skill_names"]["chaos-engine/skills"]
+        self.assertIn("local-runtimes", names)
+        self.assertNotIn("local-coding-delegate", names)
         self.assertIn(
-            "local-coding-delegate",
-            budget["expected_skill_names"]["chaos-engine/skills"],
-        )
-        self.assertIn(
-            "chaos-engine/skills/local-coding-delegate/SKILL.md",
+            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
             budget["total_guidance_globs"],
         )
         self.assertIn(
-            "chaos-engine/skills/local-coding-delegate/SKILL.md",
+            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
             budget["reference_scan_globs"],
         )
         self.assertNotIn(
-            "chaos-engine/skills/local-coding-delegate/SKILL.md",
+            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
             budget["active_guidance_globs"],
         )
         for files in budget["host_contexts"].values():
             self.assertNotIn(
-                "chaos-engine/skills/local-coding-delegate/SKILL.md", files
+                "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md", files
             )
 
     def test_portable_local_coding_delegate_and_routing_do_not_leak_shaft_facts(self):
-        skill_root = CORE / "skills/local-coding-delegate"
+        skill_root = CORE / "skills/local-runtimes/scripts/local-coding-delegate"
         portable_routing = CORE / "profiles/portable/references/routing.md"
         leaks = (
             r"D:\AI",
@@ -931,7 +925,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         import ast
         import importlib.util
 
-        probe = CORE / "skills/local-coding-delegate/scripts/probe_hardware.py"
+        probe = CORE / "skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
         self.assertTrue(probe.is_file())
         tree = ast.parse(probe.read_text(encoding="utf-8"))
         imported = {

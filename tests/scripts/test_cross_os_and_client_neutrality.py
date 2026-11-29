@@ -1,76 +1,42 @@
-"""Cross-OS command hygiene, any-client tiers, and relative link integrity."""
+"""Windows and POSIX interpreter spellings from the host path helper."""
 
 from __future__ import annotations
 
-import re
+import importlib.util
+import unittest
 from pathlib import Path
 
+
 ROOT = Path(__file__).resolve().parents[2]
-REFS = ROOT / "references"
-LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
-SKIP_PREFIXES = ("http://", "https://", "mailto:")
 
 
-def _fenced(text: str) -> list[str]:
-    return FENCE.findall(text)
+def _load():
+    path = ROOT / "runtime" / "hosts.py"
+    spec = importlib.util.spec_from_file_location("ce_hosts_cross_os", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def _relative_targets(text: str) -> list[str]:
-    targets: list[str] = []
-    for match in LINK.finditer(text):
-        target = match.group(1).strip().split()[0]
-        if target.startswith(SKIP_PREFIXES) or target.startswith("#"):
-            continue
-        if "<" in target or ">" in target:
-            continue
-        path_part = target.split("#", 1)[0].strip()
-        if path_part.startswith("<") and path_part.endswith(">"):
-            path_part = path_part[1:-1]
-        if path_part:
-            targets.append(path_part)
-    return targets
+class CrossOsPathTests(unittest.TestCase):
+    def test_windows_server_uses_py_launcher_and_posix_uses_python3(self) -> None:
+        hosts = _load()
+        script = [".chaos-engine/tool.py", "mempalace-mcp"]
+        posix = hosts.portable_python_server(script, platform_name="posix")
+        windows = hosts.portable_python_server(script, platform_name="nt")
+        self.assertEqual(("python3", []), hosts.interpreter("posix"))
+        self.assertEqual(("py", ["-3"]), hosts.interpreter("nt"))
+        self.assertEqual("python3", posix["command"])
+        self.assertEqual(script, posix["args"])
+        self.assertEqual("py", posix["commandWindows"])
+        self.assertEqual(["-3", *script], posix["argsWindows"])
+        self.assertEqual("py", windows["command"])
+        self.assertEqual(["-3", *script], windows["args"])
+        self.assertNotIn("-3", posix["args"])
+        self.assertNotEqual(posix["command"], windows["command"])
 
 
-def test_test_docs_are_linked_from_test_design_and_exist():
-    text = (REFS / "test-design.md").read_text(encoding="utf-8")
-    for name in ("test-plan.md", "completion-report.md", "incident-report.md"):
-        assert f"](test-docs/{name})" in text
-        assert (REFS / "test-docs" / name).is_file()
-
-
-def test_host_parity_defines_universal_client_tiers():
-    matrix = (REFS / "host-parity-matrix.md").read_text(encoding="utf-8")
-    hooks = (REFS / "lifecycle-hooks.md").read_text(encoding="utf-8")
-    for text in (matrix, hooks):
-        assert "Universal / Any AI Client" in text
-        assert "Tier 1" in text
-        assert "Tier 2" in text
-        assert "Tier 3" in text
-    assert "Native hooks + shell" in matrix
-    assert "Instruction discovery + shell, no native hooks" in matrix
-    assert "Prompt/chat-only, no shell" in matrix
-
-
-def test_copyable_command_fences_have_no_and_and_chains():
-    for name in ("durable-jobs.md", "work-github-playbook.md"):
-        text = (REFS / name).read_text(encoding="utf-8")
-        for block in _fenced(text):
-            assert " && " not in block, name
-
-
-def test_ci_status_economy_has_no_hardcoded_tmp_path():
-    text = (REFS / "ci-status-economy.md").read_text(encoding="utf-8")
-    assert "/tmp/" not in text
-
-
-def test_edited_guidance_has_no_broken_relative_links():
-    paths = list((ROOT / "skills").glob("*/SKILL.md"))
-    paths.extend((ROOT / "references").glob("*.md"))
-    broken: list[str] = []
-    for path in paths:
-        text = path.read_text(encoding="utf-8")
-        for target in _relative_targets(text):
-            if not (path.parent / target).resolve().exists():
-                broken.append(f"{path.relative_to(ROOT)} -> {target}")
-    assert broken == []
+if __name__ == "__main__":
+    unittest.main()

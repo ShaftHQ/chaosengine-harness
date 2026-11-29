@@ -34,6 +34,8 @@ class DelegateSessionTokenTests(unittest.TestCase):
             for path in (ROOT / "hooks").iterdir():
                 if path.is_file():
                     shutil.copy2(path, hooks / path.name)
+                elif path.is_dir() and path.name.endswith("_parts"):
+                    shutil.copytree(path, hooks / path.name)
             source = ROOT / "runtime" / "session_token_usage.py"
             shutil.copy2(source, primary / ".chaos-engine" / "session_token_usage.py")
             session = base / "session"

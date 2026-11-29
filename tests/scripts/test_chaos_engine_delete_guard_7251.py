@@ -19,6 +19,13 @@ GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
 
 def load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -661,7 +668,7 @@ class DeleteGuardTest(unittest.TestCase):
                 self.assertNotIn("followup", text)
                 self.assertNotIn("additionalContext", text)
                 self.assertNotIn("systemMessage", text)
-        self.assertIn("_guarded_event", (CORE / "hooks" / "guard.py").read_text(encoding="utf-8").split("def main()")[1])
+        self.assertIn("_guarded_event", _module_text(CORE / "hooks" / "guard.py").split("def main()")[1])
         self.assertEqual(("pass", ""), GUARD.doctor_check(CORE))
         install = load("chaos_engine_install_7251", CORE / "install.py")
         self.assertEqual(("pass",), install.delete_guard_status(CORE))

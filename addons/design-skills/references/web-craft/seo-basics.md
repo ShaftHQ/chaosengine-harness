@@ -9,7 +9,7 @@ description: Use when shipping or auditing a public vibecoded, hosted-CMS, or st
 
 A public site ships, merges pages, or needs crawl / answer-engine visibility.
 Load after C01, [public-landing](../../../../references/public-landing.md),
-and [hosted-CMS owns meta](../lessons/hosted-cms-owns-meta.md) when relevant.
+and [hosted-CMS owns meta](../lessons/index.md#hosted-cms-owns-meta) when relevant.
 Do **not** paste `og:` / `twitter:` / `<html lang>` / robots `noindex` into
 CMS Code blocks (L25/L34 / `cmsmeta`); set crawl in the CMS SEO panel and verify live.
 

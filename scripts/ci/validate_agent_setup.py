@@ -18,6 +18,9 @@ _LEAN_PATHS = (
     "skills/chaos-engine/SKILL.md",
     "references/delegate-card.md",
     "references/parallel-streams.md",
+    # Decisions cut from the always-loaded bundle stay sentences here.
+    # This file is not linked, so its historical relative links are not a route.
+    "references/preserved-decisions.md",
 )
 
 

@@ -57,10 +57,23 @@ def _table(rows: list[tuple[object, ...]]) -> str:
     return "\n".join(lines)
 
 
+def _folded_purpose(text: str) -> str:
+    name = "ce_check_repo_hygiene"
+    module = sys.modules.get(name)
+    if module is None:
+        path = Path(__file__).resolve().with_name("check_repo_hygiene.py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path.name}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return module.folded_purpose(text)
+
+
 def _description(path: Path) -> str:
-    text = path.read_text(encoding="utf-8")
-    match = re.search(r"^description:\s*(.+)$", text, re.MULTILINE)
-    return match.group(1).strip().strip('"') if match else "Routed ChaosEngine skill."
+    purpose = _folded_purpose(path.read_text(encoding="utf-8"))
+    return purpose if purpose else "Routed ChaosEngine skill."
 
 
 # Trees the python-libraries scanner does not read. tip_preflight.PACKAGED_PYTHON_SKIP
@@ -102,19 +115,35 @@ def _python_libraries(root: Path) -> list[tuple[object, ...]]:
             for name in names:
                 if name != "__future__" and name in sys.stdlib_module_names:
                     uses.setdefault(name, []).append(relative)
-    return [
+    # One path index, not the same path repeated on every stdlib row.
+    order = sorted({path for paths in uses.values() for path in paths})
+    number = {path: str(index) for index, path in enumerate(order, start=1)}
+    rows = [
         (
             name,
-            "Portable runtime standard-library dependency.",
-            ", ".join(sorted(set(paths))),
+            "stdlib",
+            ",".join(number[path] for path in sorted(set(paths))),
             "required",
-            "Windows, Linux, macOS",
-            "resolved latest stable Python",
-            "Python runtime",
-            "affected command fails closed",
+            "all",
+            "python",
+            "runtime",
+            "fails closed",
         )
         for name, paths in sorted(uses.items())
     ]
+    rows.append(
+        (
+            "files",
+            "path index for the rows above",
+            " ".join(f"{number[path]}={path}" for path in order),
+            "required",
+            "all",
+            "python",
+            "runtime",
+            "fails closed",
+        )
+    )
+    return rows
 
 
 def _managed_dependencies(root: Path) -> list[tuple[object, ...]]:
@@ -178,13 +207,17 @@ def _literal_assignments(path: Path) -> dict[str, object]:
 
 
 def _hosts(root: Path) -> list[tuple[object, ...]]:
-    path = root / "hooks/kernel.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    paths = [root / "hooks/kernel.py"]
+    part_dir = root / "hooks/kernel_parts"
+    if part_dir.is_dir():
+        paths.extend(sorted(part_dir.glob("*.py")))
     host_names: list[str] = []
-    for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "HOST_CAPABILITIES":
-            if isinstance(node.value, ast.Dict):
-                host_names = [str(ast.literal_eval(key)) for key in node.value.keys]
+    for path in paths:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "HOST_CAPABILITIES":
+                if isinstance(node.value, ast.Dict):
+                    host_names = [str(ast.literal_eval(key)) for key in node.value.keys]
     if not host_names:
         raise ValueError("kernel host capability map could not be derived")
     return [
@@ -450,8 +483,8 @@ def _replace_marked_section(readme: str, kind: str, name: str, body: str) -> str
 
 
 def _topology_text(root: Path, readme: str) -> str:
-    """README plus guides/architecture.md. Standalone docs moved the diagrams there."""
-    architecture = root / "guides/architecture.md"
+    """README plus docs/guides/architecture.md. Standalone docs moved the diagrams there."""
+    architecture = root / "docs/guides/architecture.md"
     if not architecture.is_file():
         return readme
     return readme + "\n" + architecture.read_text(encoding="utf-8")

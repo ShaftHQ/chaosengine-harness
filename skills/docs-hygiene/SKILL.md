@@ -36,4 +36,4 @@ If a delete-guard requires an upstream, push a start commit first, then delete i
 
 A review claim cites the head SHA it read. A review of an older SHA is not a review of the current head. Re-read after every new commit.
 
-Enforced by [`lessons_2026_11_06.py`](../../rules/lessons_2026_11_06.py) (`evaluate_docs_hygiene`). The closed ticket this skill completes stays closed; do not refile it.
+Enforced by [`delegation_cycle.py`](../../rules/delegation_cycle.py) (`evaluate_docs_hygiene`). The closed ticket this skill completes stays closed; do not refile it.

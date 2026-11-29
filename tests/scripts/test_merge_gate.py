@@ -14,6 +14,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+
 
 def load():
     spec = importlib.util.spec_from_file_location("ce_merge_gate", ROOT / "hooks" / "guard.py")
@@ -199,7 +208,7 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("has not finished", self.reason("gh pr merge 86 --merge --auto", snapshot))
 
     def test_guard_merge_instruction_uses_merge_and_the_required_set(self):
-        text = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        text = _module_text(ROOT / "hooks" / "guard.py")
         self.assertNotIn("every CI check", text)
         self.assertIn("gh pr merge --merge only", text)
         self.assertNotIn("Never squash", text)

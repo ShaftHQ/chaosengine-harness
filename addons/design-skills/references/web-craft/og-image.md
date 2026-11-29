@@ -18,7 +18,7 @@ Any page ships, or a link preview looks wrong.
    2.6% of the short side at full size; aim far bigger.
 4. **Dynamic OGs** per course or post from one template; animated OGs
    only where the platform supports them.
-5. Arabic headlines follow [L07](../lessons/arabic-rtl-type-mirroring.md).
+5. Arabic headlines follow [L07](../lessons/index.md#arabic-rtl-type-mirroring).
 
 ## Verify
 

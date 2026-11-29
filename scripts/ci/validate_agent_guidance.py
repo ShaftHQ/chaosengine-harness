@@ -113,7 +113,7 @@ def owned_guidance_markdown(root: Path) -> list[Path]:
         details = refs / "details"
         if details.is_dir():
             paths.extend(details.rglob("*.md"))
-    guides = root / "guides"
+    guides = root / "docs" / "guides"
     if guides.is_dir():
         paths.extend(guides.glob("*.md"))
         tools = guides / "tools"

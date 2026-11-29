@@ -41,8 +41,8 @@
       "optin": "value",
       "effect": "unknown — see read site",
       "read_at": [
-        "skills/job-apply/scripts/check_abstraction.py:35",
-        "skills/job-search/scripts/check_abstraction.py:36"
+        "addons/job-search/job-apply/scripts/check_abstraction.py:35",
+        "addons/job-search/job-search/scripts/check_abstraction.py:36"
       ],
       "since": "unknown"
     },

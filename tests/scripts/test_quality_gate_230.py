@@ -27,7 +27,7 @@ def fn_with(body: str) -> str:
 class ParenthesizedNotAtomTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load(ROOT / "rules" / "test_quality_gate.py", "ce_test_quality_gate_230")
+        cls.gate = load(ROOT / "rules" / "quality_gate_tests.py", "ce_test_quality_gate_230")
 
     def _codes(self, text: str, old: str) -> set[str]:
         report = self.gate.evaluate_content("tests/test_bad.py", text, old)
