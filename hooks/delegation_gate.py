@@ -8,6 +8,7 @@ that does not match a receipt for that rule.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,21 @@ import time
 from pathlib import Path, PurePosixPath
 
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
+OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
+VERDICTS = ("match", "close", "miss", "broken", "env-broken")
+OUTCOME_CLASSES = (
+    "skipped-step",
+    "misread-step",
+    "tool-misuse",
+    "hard-part",
+    "declared-done-unchecked",
+    "lost-thread",
+    "env-broken",
+    "other",
+)
+_FREE_TEXT_LIMIT = 200
+_PRIOR_OUTCOME = re.compile(r"^outcome:(\d+)$")
+_EVIDENCE = re.compile(r"^[^:\s]+:[^:\s].*$")
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
 REVIEW_CHAIN_CAP = 2
 REVIEW_CAP_LIFT_ENV = "CHAOS_ENGINE_REVIEW_CAP_LIFT"
@@ -716,8 +732,193 @@ def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
     return payload
 
 
+def outcomes_path(root: Path) -> Path:
+    return root / OUTCOMES_NAME
+
+
+def load_outcome_rows(root: Path) -> list[dict]:
+    path = outcomes_path(root)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _receipt_for_outcome(root: Path) -> tuple[dict | None, str]:
+    path = receipt_path(root)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, "no receipt"
+    loaded = load_receipt(root)
+    if loaded is not None:
+        return loaded, ""
+    recorded = raw.get("recorded_at") if isinstance(raw, dict) else None
+    if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
+        if time.time() - float(recorded) > TTL_SECONDS:
+            return None, "receipt is older than TTL"
+    return None, "no receipt"
+
+
+def resolve_prior(root: Path, prior: str) -> tuple[str, str | None]:
+    """Map outcome:N to that ledger row. Any other prior text is kept."""
+    match = _PRIOR_OUTCOME.fullmatch(prior.strip())
+    if match is None:
+        return prior, None
+    index = int(match.group(1))
+    rows = load_outcome_rows(root)
+    if index < 1 or index > len(rows):
+        return "", f"outcome row {index} does not exist"
+    row = rows[index - 1]
+    resolved = f"outcome:{index} verdict={row.get('verdict')} rung={row.get('rung')}"
+    return resolved[:_FREE_TEXT_LIMIT], None
+
+
+def _bounded_text(value: str, label: str) -> str | None:
+    if len(value) > _FREE_TEXT_LIMIT:
+        return f"{label} is longer than {_FREE_TEXT_LIMIT} characters"
+    return None
+
+
+def _brief_sha256(brief: str) -> str:
+    path = Path(brief)
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest()
+
+
+def _summary_text(rows: list[dict]) -> str:
+    groups: dict[tuple[str, str, bool], int] = {}
+    verdicts: dict[str, int] = {}
+    for row in rows:
+        key = (str(row.get("rung")), str(row.get("effort")), bool(row.get("mechanical")))
+        groups[key] = groups.get(key, 0) + 1
+        verdict = str(row.get("verdict"))
+        verdicts[verdict] = verdicts.get(verdict, 0) + 1
+    lines: list[str] = []
+    for (rung, effort, mechanical), count in sorted(groups.items()):
+        flag = "true" if mechanical else "false"
+        lines.append(f"rung={rung} effort={effort} mechanical={flag} count={count}")
+    for verdict, count in sorted(verdicts.items()):
+        lines.append(f"verdict={verdict} count={count}")
+    if not rows or any(row.get("tokens") is None for row in rows):
+        lines.append("tokens: unknown")
+    else:
+        lines.append(f"tokens: {sum(int(row['tokens']) for row in rows)}")
+    return "\n".join(lines)
+
+
+def outcome(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    if args.summary:
+        print(_summary_text(load_outcome_rows(root)))
+        return 0
+    verdict = str(args.verdict or "").strip()
+    if verdict not in VERDICTS:
+        print(f"delegation outcome: unknown verdict {verdict!r}", file=sys.stderr)
+        return 2
+    failure_class = str(args.outcome_class or "").strip()
+    if failure_class and failure_class not in OUTCOME_CLASSES:
+        print(
+            "delegation outcome: --class must be "
+            + ", ".join(OUTCOME_CLASSES),
+            file=sys.stderr,
+        )
+        return 2
+    note = str(args.note or "")
+    if failure_class == "other" and not note.strip():
+        print("delegation outcome: class other needs a note", file=sys.stderr)
+        return 2
+    evidence = str(args.evidence or "").strip()
+    if verdict == "match" and not evidence:
+        print(
+            "delegation outcome: the delegate's own report is not evidence",
+            file=sys.stderr,
+        )
+        return 2
+    if evidence and _EVIDENCE.fullmatch(evidence) is None:
+        print("delegation outcome: --evidence must be KIND:REF", file=sys.stderr)
+        return 2
+    task = str(args.task or "").strip()
+    if not task:
+        print("delegation outcome: --task is required", file=sys.stderr)
+        return 2
+    divergence = str(args.divergence or "")
+    head = str(args.head or "")
+    for label, value in (
+        ("task", task),
+        ("divergence", divergence),
+        ("evidence", evidence),
+        ("head", head),
+        ("note", note),
+        ("class", failure_class),
+    ):
+        problem = _bounded_text(value, label)
+        if problem:
+            print(f"delegation outcome: {problem}", file=sys.stderr)
+            return 2
+    receipt, reason = _receipt_for_outcome(root)
+    if receipt is None:
+        print(f"delegation outcome: {reason}", file=sys.stderr)
+        return 2
+    brief = str(receipt.get("brief") or "")
+    try:
+        brief_sha = _brief_sha256(brief) if brief else hashlib.sha256(b"").hexdigest()
+    except OSError as exc:
+        print(f"delegation outcome: cannot read brief ({exc})", file=sys.stderr)
+        return 2
+    row = {
+        "task": task,
+        "verdict": verdict,
+        "evidence": evidence or None,
+        "divergence": divergence,
+        "head": head,
+        "wall_s": args.wall_s,
+        "tokens": args.tokens,
+        "prior_outcome": args.prior_outcome,
+        "class": failure_class,
+        "note": note,
+        "rung": receipt.get("rung"),
+        "effort": receipt.get("effort"),
+        "free": receipt.get("free"),
+        "mechanical": bool(receipt.get("mechanical")),
+        "tier": receipt.get("tier"),
+        "brief": brief,
+        "brief_sha256": brief_sha,
+        "recorded_at": time.time(),
+    }
+    for key, value in row.items():
+        if isinstance(value, str) and key not in {"brief", "brief_sha256"} and len(value) > _FREE_TEXT_LIMIT:
+            print(
+                f"delegation outcome: {key} is longer than {_FREE_TEXT_LIMIT} characters",
+                file=sys.stderr,
+            )
+            return 2
+    path = outcomes_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(path.as_posix())
+    return 0
+
+
 def record(args: argparse.Namespace) -> int:
     root = project_root(Path(args.root).resolve())
+    prior, prior_problem = resolve_prior(root, str(args.prior or ""))
+    if prior_problem:
+        print(f"delegation ladder: {prior_problem}", file=sys.stderr)
+        return 2
+    args.prior = prior
     try:
         payload = _payload_from_args(args, root)
     except SystemExit as exc:
@@ -734,9 +935,8 @@ def record(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
-    parser.add_argument("command", choices=("record",))
+def _record_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("record")
     parser.add_argument("--rung", required=True, choices=RUNGS)
     parser.add_argument("--effort", required=True, choices=EFFORTS)
     parser.add_argument("--free", required=True, choices=FREE_STATES)
@@ -748,11 +948,37 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--escalated", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
     parser.add_argument("--root", default=".")
+
+
+def _outcome_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("outcome")
+    parser.add_argument("--task", default="")
+    parser.add_argument("--verdict", default="")
+    parser.add_argument("--evidence", default="")
+    parser.add_argument("--divergence", default="")
+    parser.add_argument("--head", default="")
+    parser.add_argument("--wall-s", dest="wall_s", type=float, default=None)
+    parser.add_argument("--tokens", type=int, default=None)
+    parser.add_argument("--prior-outcome", dest="prior_outcome", type=int, default=None)
+    parser.add_argument("--class", dest="outcome_class", default="")
+    parser.add_argument("--note", default="")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--root", default=".")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
+    sub = parser.add_subparsers(dest="command", required=True)
+    _record_parser(sub)
+    _outcome_parser(sub)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    return record(_parser().parse_args(argv))
+    args = _parser().parse_args(argv)
+    if args.command == "outcome":
+        return outcome(args)
+    return record(args)
 
 
 if __name__ == "__main__":
