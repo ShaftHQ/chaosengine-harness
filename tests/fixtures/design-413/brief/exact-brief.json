@@ -1,0 +1,5 @@
+{
+  "round": 1,
+  "required_texts": ["Hello"],
+  "required_hex": ["#112233"]
+}
