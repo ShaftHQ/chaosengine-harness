@@ -231,3 +231,18 @@ Route every finding to `patch`, `ticket`, `decision_needed`, or `dismiss`.
 Orchestrator owns final severity because it has full context. Use the
 [verification-gap lens](verification-gap-lens.md) for behavior that could break
 without a failing check.
+
+## Outcome class to brief fix
+
+`outcome --class` records why a trial missed. The ledger is a record. It does not choose a writer. `other` needs a note.
+
+| Class | Brief fix |
+| --- | --- |
+| `skipped-step` | Name the step that must run and the check that proves it ran. |
+| `misread-step` | Quote the step and the reading the writer must follow. |
+| `tool-misuse` | Name the tool and the allowed invocation. |
+| `hard-part` | Give the hard part its own acceptance check. |
+| `declared-done-unchecked` | Add a verify-before-done command. |
+| `lost-thread` | Restate the task key and the next unfinished step. |
+| `env-broken` | Name the environment fact that is not a product failure. |
+| `other` | Add a one-line note that names the miss. |
