@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import unittest
 from contextlib import redirect_stdout
@@ -28,7 +29,8 @@ def _load(name: str, path: Path):
 class EnvUnavailable368(unittest.TestCase):
     def setUp(self) -> None:
         self.ledger_root = Path("/tmp") / "ce-413-ledger" / self.id().replace(".", "_")
-        self.ledger_root.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(self.ledger_root, ignore_errors=True)
+        self.ledger_root.mkdir(parents=True)
         os.environ["TMPDIR"] = str(self.ledger_root)
         self.guard = _load("guard_368", GUARD_PATH)
         self.reflection = _load("reflection_368", REFLECTION_PATH)
