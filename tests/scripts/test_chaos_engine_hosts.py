@@ -2095,12 +2095,12 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ["unrelated", "chaos-engine", "caveman", "ponytail", "icm-architect"],
                 [item["name"] for item in merged["plugins"]],
             )
-            self.assertEqual("plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            self.assertEqual("./plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
             for item in merged["plugins"]:
                 if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
                     path = item["source"]["path"]
-                    self.assertEqual(f"plugins/{item['name']}", path)
-                    self.assertNotIn(".", path.split("/"))
+                    self.assertEqual(f"./plugins/{item['name']}", path)
+                    self.assertTrue(path.startswith("./"))
             module.uninstall(project)
             self.assertEqual(original, json.loads(marketplace_path.read_text()))
 
@@ -2422,7 +2422,29 @@ class ChaosEngineHostsTest(unittest.TestCase):
 
         self.assertEqual({"name": "user-plugin", "source": "./user", "permissions": ["keep"]}, rendered["plugins"][0])
         self.assertEqual("2.0.0", rendered["plugins"][1]["version"])
-        self.assertEqual("plugins/chaos-engine", rendered["plugins"][1]["source"])
+        self.assertEqual("./plugins/chaos-engine", rendered["plugins"][1]["source"])
+        for item in rendered["plugins"]:
+            if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
+                self.assertTrue(
+                    str(item["source"]).startswith("./"),
+                    item["name"],
+                )
+
+    def test_claude_marketplace_source_keeps_dot_slash_prefix(self):
+        module = load(HOSTS, "chaos_engine_claude_source_prefix")
+        documents = module.marketplace_documents("chaos-engine-abc", "1.2.3")
+        claude = documents[".claude-plugin/marketplace.json"]["plugins"]
+        codex = documents[".codex-plugin/marketplace.json"]["plugins"]
+        self.assertEqual(
+            ["./plugins/chaos-engine", "./plugins/caveman", "./plugins/ponytail", "./plugins/icm-architect"],
+            [item["source"] for item in claude],
+        )
+        self.assertEqual(
+            ["./plugins/chaos-engine", "./plugins/caveman", "./plugins/ponytail", "./plugins/icm-architect"],
+            [item["source"]["path"] for item in codex],
+        )
+        for path in (item["source"]["path"] for item in codex):
+            self.assertTrue(path.startswith("./"))
 
     def test_dotted_plugin_source_is_adopted_on_upgrade(self):
         module = load(HOSTS, "chaos_engine_plugin_source_adopt")
@@ -2452,7 +2474,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
         )
         rows = {item["name"]: item for item in rendered["plugins"]}
         self.assertEqual("vendor/unrelated", rows["unrelated"]["source"]["path"])
-        self.assertEqual("plugins/chaos-engine", rows["chaos-engine"]["source"]["path"])
+        self.assertEqual("./plugins/chaos-engine", rows["chaos-engine"]["source"]["path"])
 
     def test_source_checkout_keeps_tracked_marketplace_and_omits_maven(self):
         module = load(HOSTS, "chaos_engine_source_checkout_marketplace")

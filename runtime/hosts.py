@@ -2174,13 +2174,14 @@ def _adopt_plugin_source(existing: dict | None, entry: dict) -> None:
 
 
 def local_plugin_path(name: str) -> str:
-    """Relative plugin source with no ``.`` path segment.
+    """Marketplace-relative plugin source. Keep the ``./`` prefix.
 
-    ``./plugins/<name>`` is the same directory. Grok joins that prefix onto
-    the workspace and then cannot open the skill: the registered path still
-    contains ``./`` (``<repo>/./plugins/<name>/...``).
+    Codex lists no plugins when the path is ``plugins/<name>``, and
+    ``plugin add`` then fails with plugin-not-found. Claude rejects a
+    source string that does not start with ``./``. ``PurePosixPath``
+    collapses that prefix, so do not use it here.
     """
-    return PurePosixPath("./plugins", name).as_posix()
+    return f"./plugins/{name}"
 
 
 def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict]:
