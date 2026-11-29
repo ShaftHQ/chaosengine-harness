@@ -173,3 +173,7 @@ Never local queues.
 - Work is not done until the pull request is merged.
 
 The route table is [route-table.md](../skills/chaos-engine/route-table.md). Catalog, map, and contract: [catalog.md](catalog.md), [harness-map.md](harness-map.md), [router-contract.md](router-contract.md).
+
+Measure thrice, cut once. Evidence over inference. Smallest correct change.
+
+- Two failed attempts on one approach: step back and re-plan.
