@@ -2095,12 +2095,12 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ["unrelated", "chaos-engine", "caveman", "ponytail", "icm-architect"],
                 [item["name"] for item in merged["plugins"]],
             )
-            self.assertEqual("./plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
+            self.assertEqual("plugins/chaos-engine", merged["plugins"][1]["source"]["path"])
             for item in merged["plugins"]:
                 if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
                     path = item["source"]["path"]
-                    self.assertEqual(f"./plugins/{item['name']}", path)
-                    self.assertTrue(path.startswith("./"))
+                    self.assertEqual(f"plugins/{item['name']}", path)
+                    self.assertNotIn(".", path.split("/"))
             module.uninstall(project)
             self.assertEqual(original, json.loads(marketplace_path.read_text()))
 
@@ -2435,14 +2435,16 @@ class ChaosEngineHostsTest(unittest.TestCase):
         documents = module.marketplace_documents("chaos-engine-abc", "1.2.3")
         claude = documents[".claude-plugin/marketplace.json"]["plugins"]
         codex = documents[".codex-plugin/marketplace.json"]["plugins"]
-        self.assertEqual(
-            ["./plugins/chaos-engine", "./plugins/caveman", "./plugins/ponytail", "./plugins/icm-architect"],
-            [item["source"] for item in claude],
-        )
-        self.assertEqual(
-            ["./plugins/chaos-engine", "./plugins/caveman", "./plugins/ponytail", "./plugins/icm-architect"],
-            [item["source"]["path"] for item in codex],
-        )
+        agents = documents[".agents/plugins/marketplace.json"]["plugins"]
+        expected = [
+            "./plugins/chaos-engine",
+            "./plugins/caveman",
+            "./plugins/ponytail",
+            "./plugins/icm-architect",
+        ]
+        self.assertEqual(expected, [item["source"] for item in claude])
+        self.assertEqual(expected, [item["source"]["path"] for item in codex])
+        self.assertEqual(expected, [item["source"]["path"] for item in agents])
         for path in (item["source"]["path"] for item in codex):
             self.assertTrue(path.startswith("./"))
 
@@ -2474,7 +2476,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
         )
         rows = {item["name"]: item for item in rendered["plugins"]}
         self.assertEqual("vendor/unrelated", rows["unrelated"]["source"]["path"])
-        self.assertEqual("./plugins/chaos-engine", rows["chaos-engine"]["source"]["path"])
+        self.assertEqual("plugins/chaos-engine", rows["chaos-engine"]["source"]["path"])
+        self.assertNotIn(".", rows["chaos-engine"]["source"]["path"].split("/"))
 
     def test_source_checkout_keeps_tracked_marketplace_and_omits_maven(self):
         module = load(HOSTS, "chaos_engine_source_checkout_marketplace")

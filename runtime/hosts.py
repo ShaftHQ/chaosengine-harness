@@ -2174,14 +2174,25 @@ def _adopt_plugin_source(existing: dict | None, entry: dict) -> None:
 
 
 def local_plugin_path(name: str) -> str:
-    """Marketplace-relative plugin source. Keep the ``./`` prefix.
+    """Claude and Codex marketplace source. Keep the ``./`` prefix.
 
     Codex lists no plugins when the path is ``plugins/<name>``, and
     ``plugin add`` then fails with plugin-not-found. Claude rejects a
     source string that does not start with ``./``. ``PurePosixPath``
-    collapses that prefix, so do not use it here.
+    collapses that prefix, so do not use it here. The project
+    ``.agents`` marketplace uses ``agents_plugin_path`` instead.
     """
     return f"./plugins/{name}"
+
+
+def agents_plugin_path(name: str) -> str:
+    """Project ``.agents`` marketplace source with no ``.`` path segment.
+
+    Grok joins this path onto the repo and does not normalize ``./``,
+    so ``<repo>/./plugins/<name>`` fails to open. Codex and Claude
+    install from the activation bundle, which keeps ``local_plugin_path``.
+    """
+    return f"plugins/{name}"
 
 
 def marketplace_documents(marketplace_name: str, version: str) -> dict[str, dict]:
@@ -6911,7 +6922,7 @@ def desired_content(
     )
     plugin_entry = {
         "name": "chaos-engine",
-        "source": {"source": "local", "path": local_plugin_path("chaos-engine")},
+        "source": {"source": "local", "path": agents_plugin_path("chaos-engine")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6934,7 +6945,7 @@ def desired_content(
             raise ValueError("invalid plugin marketplace configuration")
     caveman_entry = {
         "name": CAVEMAN_PLUGIN_NAME,
-        "source": {"source": "local", "path": local_plugin_path("caveman")},
+        "source": {"source": "local", "path": agents_plugin_path("caveman")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6943,7 +6954,7 @@ def desired_content(
     }
     ponytail_entry = {
         "name": PONYTAIL_PLUGIN_NAME,
-        "source": {"source": "local", "path": local_plugin_path("ponytail")},
+        "source": {"source": "local", "path": agents_plugin_path("ponytail")},
         "policy": {
             "installation": "INSTALLED_BY_DEFAULT",
             "authentication": "ON_INSTALL",
@@ -6952,7 +6963,7 @@ def desired_content(
     }
     icm_entry = {
         "name": ICM_ARCHITECT_PLUGIN_NAME,
-        "source": {"source": "local", "path": local_plugin_path("icm-architect")},
+        "source": {"source": "local", "path": agents_plugin_path("icm-architect")},
         "policy": {
             "installation": codex_plugin_installation(ICM_ARCHITECT_PLUGIN_NAME),
             "authentication": "ON_INSTALL",
