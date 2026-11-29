@@ -31,6 +31,7 @@ Stay on the parent thread when:
 2. **Citations** — `path:line` (or URL + date for online) that support the claim
 3. **Decision inputs** — steelman of rejected approach when comparing options
 4. **Never** — raw tool transcripts, full file dumps, or multi-thousand-line logs
+5. **Claim check** — A factual claim from another agent is not relayed as fact until this agent has checked one primary artifact this turn (command output, file, issue, URL, or receipt). A worker "done" is such a claim. A report that states the claim as fact without naming the artifact checked fails. A feeling or a recommendation is not a factual claim. If the artifact cannot be opened, the report labels the claim unverified and does not present it as fact. A report of "done, the test passed" with no artifact is not relayed as fact. The same report that names the command output opened this turn is fact.
 
 Spill large artifacts to disk; tell the parent the path + one discriminating fact
 ([context economy](context-economy.md)).
