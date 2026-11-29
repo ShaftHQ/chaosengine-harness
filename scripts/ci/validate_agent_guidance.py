@@ -163,6 +163,27 @@ def ghost_findings(root: Path) -> list[str]:
     return findings
 
 
+def mandated_chain_bytes(root: Path, budget: dict, host: str) -> int:
+    """Bytes a host always loads. The host argument selects the same chain today."""
+    del budget, host
+    total = 0
+    for relative in ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md"):
+        path = root / relative
+        if path.is_file():
+            total += path.stat().st_size
+    return total
+
+
+def mandated_chain_errors(root: Path, budget: dict) -> list[str]:
+    chain = budget["mandated_chain"]
+    cap = int(chain["max_bytes"])
+    return [
+        f"{host} always-loaded chain exceeds {cap}"
+        for host in chain["hosts"]
+        if mandated_chain_bytes(root, budget, host) > cap
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     del argv
     root = Path(__file__).resolve().parents[2]

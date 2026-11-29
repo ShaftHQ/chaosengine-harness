@@ -15,5 +15,23 @@
     "skills": {
       "max_skill_md_bytes": 20000
     }
+  },
+  "lean_chain": {
+    "implement_max_bytes": 16384
+  },
+  "mandated_chain": {
+    "hosts": [
+      "claude",
+      "codex",
+      "copilot",
+      "gemini",
+      "grok",
+      "opencode",
+      "cursor",
+      "grok-bot",
+      "openbot",
+      "antigravity"
+    ],
+    "max_bytes": 16384
   }
 }
