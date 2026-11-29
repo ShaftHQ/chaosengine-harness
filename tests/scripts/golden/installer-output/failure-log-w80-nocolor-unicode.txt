@@ -3,7 +3,7 @@
 █▌ ▝▀▐█▘
 ▜█▄  ▛█▙
  ▝▀▀▀▌▀ 
-ChaosEngine 1.20261129.25
+ChaosEngine 1.20261129.26
   Project    <project>
   Source     ShaftHQ/chaosengine-harness@main
 [1/3] DONE  Resolve source

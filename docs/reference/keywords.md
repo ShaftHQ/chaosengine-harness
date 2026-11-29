@@ -94,7 +94,7 @@ Loaded from `runtime/harness_index.py`. This table does not copy the router rule
 | Context firewall | Use when research or a multi-file explore should run in an isolated subagent so the parent stays small. | [owner](../../references/context-firewall.md#L1) |
 | harness-learn | Use when repeated session traces show the git-tracked overlay should change; tune the harness in the repo, never under a user-home skill directory (`~/.grok/skills` is one host example). | [owner](../../references/harness-learn.md#L1) |
 | design-loop | Use when a design document needs write-review-revise rounds until zero open review issues remain. | [owner](../../references/design-loop.md#L1) |
-| deep-research | Use when a question needs bounded parallel research with verification and a cited final report. | [owner](../../references/deep-research.md#L1) |
+| deep-research | Use when a question needs bounded parallel research with verification and a cited final report. Not for single-fact lookups. | [owner](../../references/deep-research.md#L1) |
 | ui-delivery | Use when a change touches user-visible UI, layout, styling, or themes: red-then-green e2e, measured geometry, viewport x theme matrix. | [owner](../../references/ui-delivery.md#L1) |
 | public-landing | Use when a public calling card or product landing page must convince a human, rank in search, and orient an agent without becoming a second policy. | [owner](../../references/public-landing.md#L1) |
 | learn-traces | Use when session traces must be mapped, reduced, and verified into lessons without a host TUI runner. | [owner](../../references/learn-traces.md#L1) |
