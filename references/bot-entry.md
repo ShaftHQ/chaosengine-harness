@@ -8,7 +8,7 @@ No auto-load: Grok Bot, OpenBot, and a custom GPT. The delegation ladder applies
 
 `tool.py pre-done` uses ~90 lines or `size_waiver`. Small vertical slice. An epic or batch waiver can name one grouped pull request.
 
-Two failed attempts on one approach, then re-plan. At most 3 local PDCA loops. `blocking: unverifiable` (`runtime/owner_gate.py`). Never arm `gh pr merge --auto`. Merge with `gh pr merge --merge`. Learning Session after every final delivery. Then `tool.py maintain`. One doing item.
+At most 3 local PDCA loops. `blocking: unverifiable` (`runtime/owner_gate.py`). Never arm `gh pr merge --auto`. Merge with `gh pr merge --merge`. Learning Session after every final delivery. Then `tool.py maintain`. One doing item.
 
 ## Mechanical gates
 
