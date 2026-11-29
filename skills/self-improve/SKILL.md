@@ -47,4 +47,6 @@ Write the learning retrospective only after the merge SHA exists and after subag
 
 The note names what happened, why, continue, stop, start, and next action: one change, or nothing actionable.
 
+An owner correction, retro, failure, or reflection is abstracted and generalized to every similar learning case, deduped against `main` and open and closed issues, and filed only when something new remains. Otherwise nothing is filed, and "Nothing actionable" includes that case. Abstract it (strip host, source, and case-only tokens) and generalize it so it applies to every similar learning case before a harness change. The generalized rule is compared with `main` and with open and closed issues. If after abstraction, generalization, and dedupe nothing new remains, write no spec and say so. A surviving rule is filed under the #417 gate. A rule that covers only one source kind is generalized before filing. Worked example: `/workspace/research/generalized-learning-rules-spec-2026-11-29.md`.
+
 An actionable line is filed with `gh` on the configured upstream (`scripts/ci/chaos-engine-upstream.txt` external-example or `CHAOS_ENGINE_UPSTREAM_REPO`) when it is a ChaosEngine change, or on the project that uses ChaosEngine when it is private. `nothing actionable` is the only close with no URL.
