@@ -23,6 +23,83 @@ _REASONING = re.compile(r"(?i)author reasoning|chain of thought|inner monologue|
 _DIFF = re.compile(r"(?m)^(diff --git|## Diff\b)")
 _BLOCK = ("wrong", "unsafe", "untruthful")
 
+# A token matches a path segment or a filename stem, case-insensitively.
+# Diff keywords match whole words. Category names are the classifier result.
+MONEY_PATH_TOKENS = (
+    "payment", "payments", "billing", "invoice", "invoices", "checkout",
+    "wallet", "refund", "refunds", "payout", "payouts",
+)
+MONEY_KEYWORDS = ("stripe", "paypal", "braintree", "charge_amount", "purchase_order")
+AUTH_PATH_TOKENS = (
+    "auth", "oauth", "login", "logins", "signin", "sign-in", "session",
+    "sessions", "jwt", "sso", "saml", "password", "passwords",
+)
+AUTH_KEYWORDS = ("oauth", "openid", "jsonwebtoken")
+SECRETS_PATH_TOKENS = (
+    "secret", "secrets", "secret-guard", "secret_guard", "vault",
+    "credentials", "api-key", "api_key", "apikey",
+)
+SECRETS_KEYWORDS = ("api_key", "client_secret", "private_key")
+SECRETS_SUFFIXES = (".env.local", ".env", ".pem", ".p12", ".key")
+_RISK_TABLE = (
+    ("money", MONEY_PATH_TOKENS, MONEY_KEYWORDS),
+    ("auth", AUTH_PATH_TOKENS, AUTH_KEYWORDS),
+    ("secrets", SECRETS_PATH_TOKENS, SECRETS_KEYWORDS),
+)
+
+
+def _path_names(path: str) -> set[str]:
+    normalized = str(path or "").replace("\\", "/").strip()
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    names = {part.casefold() for part in parts}
+    if parts:
+        filename = parts[-1]
+        stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+        if stem:
+            names.add(stem.casefold())
+    return names
+
+
+def _whole_word(text: str, token: str) -> bool:
+    return re.search(
+        rf"(?i)(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])",
+        text or "",
+    ) is not None
+
+
+def _secrets_suffix(path: str) -> bool:
+    normalized = str(path or "").replace("\\", "/")
+    filename = normalized.rsplit("/", 1)[-1].casefold()
+    return any(filename.endswith(suffix) for suffix in SECRETS_SUFFIXES)
+
+
+def _secret_guard_path(path: str) -> bool:
+    normalized = str(path or "").replace("\\", "/").casefold()
+    return "runtime/secret_guard.py" in normalized
+
+
+def risk_categories(paths: object = None, diff: str = "") -> frozenset[str]:
+    """Money, auth, or secrets. Empty when no token hits."""
+    if paths is None:
+        items: list[str] = []
+    elif isinstance(paths, str):
+        items = [paths]
+    else:
+        items = [str(item) for item in paths]
+    found: set[str] = set()
+    names: set[str] = set()
+    for path in items:
+        names.update(_path_names(path))
+        if _secrets_suffix(path) or _secret_guard_path(path):
+            found.add("secrets")
+    body = diff or ""
+    for category, path_tokens, keywords in _RISK_TABLE:
+        if names.intersection(token.casefold() for token in path_tokens):
+            found.add(category)
+        if any(_whole_word(body, token) for token in keywords):
+            found.add(category)
+    return frozenset(found)
+
 
 PROMPT_PARTS = (
     "role",
@@ -69,9 +146,12 @@ def required_reviews(
     public_contract: bool = False,
     irreversible: bool = False,
     outbound: bool = False,
+    paths: object = None,
+    diff: str = "",
 ) -> int:
-    """One review for every change. Two for a public contract, irreversible work, or outbound."""
-    if public_contract or irreversible or outbound:
+    """One review for every change. Two for a public contract, irreversible work, outbound, or money, auth, and secrets."""
+    sensitive = bool(risk_categories(paths, diff))
+    if public_contract or irreversible or outbound or sensitive:
         return 2
     return 1
 
@@ -183,12 +263,16 @@ def budget(
     irreversible: bool = False,
     outbound: bool = False,
     blast: str = "low",
+    paths: object = None,
+    diff: str = "",
 ) -> dict:
     """MIN/MAX review rounds. MAX never exceeds two adversarial reviews."""
     minimum = required_reviews(
         public_contract=public_contract,
         irreversible=irreversible,
         outbound=outbound,
+        paths=paths,
+        diff=diff,
     )
     small = files <= 1 or lines <= 90
     if small and blast != "high":
@@ -208,6 +292,45 @@ def budget(
             "blast": blast,
         },
     }
+
+
+def normalize_review_record(review: object) -> dict:
+    """Carry reviewer_model, same_model_as_writer, and verified. Do not read host logs."""
+    body = dict(review) if isinstance(review, dict) else {}
+    model = str(body.get("reviewer_model") or "").strip() or "unrecorded"
+    same = body.get("same_model_as_writer", "unknown")
+    if isinstance(same, str):
+        folded = same.strip().casefold()
+        if folded == "true":
+            same = True
+        elif folded == "false":
+            same = False
+        else:
+            same = "unknown"
+    elif same is not True and same is not False:
+        same = "unknown"
+    verified = str(body.get("verified") or "").strip() or "none"
+    if verified not in {"app-log", "self-reported", "none"}:
+        verified = "none"
+    body["reviewer_model"] = model
+    body["same_model_as_writer"] = same
+    body["verified"] = verified
+    return body
+
+
+def review_model_problems(text: str, review: object) -> list[str]:
+    """Fail an unrecorded model, a same-model report without its label, or 'independent' unless the models differ."""
+    record = normalize_review_record(review)
+    reasons: list[str] = []
+    if record["reviewer_model"] == "unrecorded":
+        reasons.append("reviewer_model unrecorded")
+    if record["same_model_as_writer"] is not False:
+        lines = {line.strip().casefold() for line in (text or "").splitlines()}
+        if "second lens unavailable" not in lines and "same-model review" not in lines:
+            reasons.append('same-model review requires the line "second lens unavailable" or "same-model review"')
+        if re.search(r"(?i)(?<![A-Za-z0-9_])independent(?![A-Za-z0-9_])", text or ""):
+            reasons.append("independent requires same_model_as_writer false")
+    return reasons
 
 
 def blocks_at_max(finding: str, *, at_max: bool) -> bool:

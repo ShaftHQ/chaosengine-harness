@@ -752,6 +752,32 @@ def mechanical_problems(obs: dict) -> list[str]:
         found.extend(apply_wired_rules(obs.get("rules")))
     found.extend(_plan_evidence_findings(obs))
     found.extend(_docs_drift_findings(obs))
+    found.extend(_review_model_findings(obs))
+    return found
+
+
+def review_model_problems(text: str, review: object) -> list[str]:
+    """Model label check. The verified field is stored as given and is not checked against host logs."""
+    directory = str(Path(__file__).resolve().parent)
+    if directory not in sys.path:
+        sys.path.insert(0, directory)
+    import review_packet
+
+    return review_packet.review_model_problems(text, review)
+
+
+def _review_model_findings(obs: dict) -> list[str]:
+    if "review_records" not in obs and "review_record" not in obs:
+        return []
+    records = obs.get("review_records")
+    if records is None:
+        records = [obs.get("review_record")]
+    if not isinstance(records, list):
+        records = [records]
+    report = str(obs.get("report") or "")
+    found: list[str] = []
+    for record in records:
+        found.extend(review_model_problems(report, record if isinstance(record, dict) else {}))
     return found
 
 

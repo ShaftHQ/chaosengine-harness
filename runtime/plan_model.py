@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""ce-plan/v1 model. Status lives in task-ledger plan-step rows. No network."""
+"""ce-plan/v1 model. Status lives in task-ledger plan-step rows. No network.
+
+When file mtime is unavailable, freshness compares recordedAt.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ import copy
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -141,6 +145,12 @@ def _canonical_evidence(item: object, step_id: str, errors: list[str]) -> dict |
     summary = collapse(item.get("summary"))
     if summary:
         built["summary"] = summary
+    recorded = item.get("recordedAt")
+    if isinstance(recorded, str) and recorded.strip():
+        built["recordedAt"] = recorded.strip()
+    head = item.get("headSha")
+    if isinstance(head, str) and head.strip():
+        built["headSha"] = head.strip()
     return built
 
 
@@ -478,6 +488,23 @@ def _exit_code(payload: bytes) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _head_sha(root: Path) -> str:
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed git argv, no shell.
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
+    sha = (completed.stdout or "").strip()
+    if completed.returncode != 0 or len(sha) < 7:
+        return "unknown"
+    return sha
+
+
 def build_evidence(spec: str, root: Path | None = None) -> dict:
     if ":" not in spec:
         raise PlanError([f"evidence must be KIND:REF: {spec}"])
@@ -491,12 +518,15 @@ def build_evidence(spec: str, root: Path | None = None) -> dict:
     if kind not in FILE_EVIDENCE:
         return item
     path = evidence_path(ref, root)
+    base = root or Path.cwd()
     if path is not None and path.is_file():
         payload = path.read_bytes()
         item["sha256"] = hashlib.sha256(payload).hexdigest()
         code = _exit_code(payload)
         if code is not None:
             item["exit"] = code
+        item["recordedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        item["headSha"] = _head_sha(base)
     return item
 
 
