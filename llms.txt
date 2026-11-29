@@ -1,6 +1,6 @@
 # ChaosEngine
 
-> Portable, provider-neutral working contract for coding agents. Version 1.20261129.23.
+> Portable, provider-neutral working contract for coding agents. Version 1.20261129.24.
 
 ## Docs
 
