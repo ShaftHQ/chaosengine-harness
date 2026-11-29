@@ -36,6 +36,7 @@ _FREE_TEXT_LIMIT = 200
 _PRIOR_OUTCOME = re.compile(r"^outcome:(\d+)$")
 _EVIDENCE = re.compile(r"^[^:\s]+:[^:\s].*$")
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
+REVIEW_ROUNDS_LOG = ".chaos-engine-state/review-rounds.jsonl"
 REVIEW_CHAIN_CAP = 2
 REVIEW_CAP_LIFT_ENV = "CHAOS_ENGINE_REVIEW_CAP_LIFT"
 TTL_SECONDS = 2 * 60 * 60
@@ -589,19 +590,76 @@ def _review_cap(root: Path, now: float | None = None) -> int:
     return cap
 
 
-def _load_review_subjects(path: Path) -> dict[str, int]:
+def _review_rounds_denial(reason: str) -> str:
+    """Name the counter file and the append-only recovery step."""
+    return (
+        "delegation ladder: "
+        f"{REVIEW_ROUNDS_NAME} {reason}. "
+        f"Restore each subject count to the number of lines for that subject in {REVIEW_ROUNDS_LOG}. "
+        "One JSON object per recorded round. Do not lower a count."
+    )
+
+
+def _review_log_counts(path: Path) -> dict[str, int] | str:
+    """Count append-only review rounds. Missing log is zero. A bad line denies."""
+    if not path.is_file():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return _review_rounds_denial(f"cannot read {REVIEW_ROUNDS_LOG}")
+    counts: dict[str, int] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            return _review_rounds_denial(f"{REVIEW_ROUNDS_LOG} has a corrupt line")
+        subject = row.get("subject") if isinstance(row, dict) else None
+        if not isinstance(subject, str) or not subject:
+            return _review_rounds_denial(f"{REVIEW_ROUNDS_LOG} has a foreign line")
+        counts[subject] = counts.get(subject, 0) + 1
+    return counts
+
+
+def _review_json_counts(path: Path) -> dict[str, int] | str | None:
+    """Load the counter. ``None`` means the file is absent. A bad file denies."""
+    if not path.is_file():
+        return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        payload = {}
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return _review_rounds_denial("is corrupt")
     subjects = payload.get("subjects") if isinstance(payload, dict) else None
     if not isinstance(subjects, dict):
-        return {}
-    return {
-        str(k): v
-        for k, v in subjects.items()
-        if isinstance(v, int) and not isinstance(v, bool)
-    }
+        return _review_rounds_denial("is foreign")
+    counts: dict[str, int] = {}
+    for key, value in subjects.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return _review_rounds_denial("is foreign")
+        counts[str(key)] = value
+    return counts
+
+
+def _review_subjects(root: Path) -> dict[str, int] | str:
+    """Counter checked against the append-only log. A lowered count denies."""
+    json_counts = _review_json_counts(root / REVIEW_ROUNDS_NAME)
+    if isinstance(json_counts, str):
+        return json_counts
+    log_counts = _review_log_counts(root / REVIEW_ROUNDS_LOG)
+    if isinstance(log_counts, str):
+        return log_counts
+    recorded = json_counts or {}
+    for subject, logged in log_counts.items():
+        if recorded.get(subject, 0) < logged:
+            return _review_rounds_denial(
+                f"lowered {subject} below {REVIEW_ROUNDS_LOG}"
+            )
+    used = dict(recorded)
+    for subject, logged in log_counts.items():
+        used[subject] = max(used.get(subject, 0), logged)
+    return used
 
 
 def check_review_chain(tool_input: object, cwd: Path, now: float | None = None) -> str | None:
@@ -609,7 +667,9 @@ def check_review_chain(tool_input: object, cwd: Path, now: float | None = None) 
     root = project_root(cwd)
     subject = review_subject(tool_input, cwd)
     cap = _review_cap(root, now)
-    subjects = _load_review_subjects(root / REVIEW_ROUNDS_NAME)
+    subjects = _review_subjects(root)
+    if isinstance(subjects, str):
+        return subjects
     used = subjects.get(subject, 0)
     if used >= cap:
         count_label = "two" if cap == 2 else str(cap)
@@ -627,11 +687,17 @@ def record_review_round(tool_input: object, cwd: Path) -> str | None:
     """Increment ``review-rounds.json`` for the review subject after all PreToolUse gates pass."""
     root = project_root(cwd)
     subject = review_subject(tool_input, cwd)
+    subjects = _review_subjects(root)
+    if isinstance(subjects, str):
+        return subjects
     path = root / REVIEW_ROUNDS_NAME
-    subjects = _load_review_subjects(path)
+    log_path = root / REVIEW_ROUNDS_LOG
     subjects[subject] = subjects.get(subject, 0) + 1
+    line = json.dumps({"subject": subject}, separators=(",", ":")) + "\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
         path.write_text(json.dumps({"subjects": subjects}, indent=2) + "\n", encoding="utf-8")
     except OSError:
         return "delegation ladder: cannot record the review round."
