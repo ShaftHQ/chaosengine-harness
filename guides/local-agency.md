@@ -30,14 +30,12 @@ python3 skills/local-agency/scripts/dispatch.py argv --prompt 'smoke' --workdir 
 (default `high`; `medium` or lower only with `--mechanical`).
 
 
-
 ## CE project pointers (#6070)
 
 `dispatch.py config` / `argv` preflight the worktree (`--project` or `--workdir`, else cwd)
 for `AGENTS.md` and the install-generated `.agents/skills/chaos-engine/` skill adapter. Fail closed if either is missing.
 `--pure` only disables plugins — install/activate ChaosEngine in the worktree first so the
 pointers exist, then dispatch.
-
 
 ## Dispatch modes (#6073)
 
@@ -53,13 +51,11 @@ id. Keep that guard on any CE parent parser that defines short overlapping optio
 (for example `--mode` beside `--model`), and keep a regression test that parses
 `--mode design` with `model` unset.
 
-
 ## Design-turn contract
 
 For `--mode design` / CE-brief chat, require the writer closing line
 `CE_BRIEF_LOCATORS:` with verbatim brief paths. Host reject rules live in
 [design-turn-contract.md](../skills/local-agency/references/design-turn-contract.md).
-
 
 ## Coach loop
 
@@ -104,9 +100,8 @@ See [delegation](../references/delegation.md) and [local-agency SKILL.md](../ski
 2. **Stage the brief inside the worktree:** write each worker's brief inside its isolated git worktree (e.g., `.ce-brief.md`, untracked and never staged/committed) so OpenCode's `external_directory` permission guard does not auto-reject reading it.
 3. **Record the Rung 1 receipt:** run `python3 .chaos-engine/hooks/delegation_gate.py record --root <worktree> --rung free --free selected --effort high --brief <brief-path> --why "..."` before `opencode run --model <free-model> --variant high "..."`. `--root` is the tree that will be edited. Omitting `--root` writes the receipt for the process cwd, so a `cd` into a writer worktree stores it there and leaves the parent receipt unchanged. For parallel fan-out, record a master brief referenced in each command or record sequentially per stream, and pass that stream's worktree as `--root`.
 4. **Parallel rate-limit hygiene:** spread parallel free writers across distinct free models (or cap to 1–2 concurrent workers per free endpoint) so concurrent `--variant high` sessions do not hit a shared free-tier rate limit.
-5. **Stall / complexity escalation (Rung 4):** if a free writer stalls (no product-file change and no delegate-log progress for 3–5 minutes; tool calls and tokens in the delegate log are progress) or fails acceptance checks on large/multi-file modules, cancel it, try another free model if available or record Rung 4 (`--root <worktree> --rung paid --free too-complex --effort low --tier cheapest --brief <brief-path> --why "<evidence>"`), and dispatch parallel cheapest-paid host subagents (e.g., `flash` / lowest sufficient tier) across the same file-disjoint worktrees. Host writer launch: every headless host writer and reviewer is started with `--always-approve`. A mode that still prompts for shell approval drops the tool call, because a headless process cannot ask. The brief tells the writer to ask the orchestrator, by a consultation note in the stream report, before any choice the brief does not already make. Do not guess an owner decision, and do not block on an approval prompt.
+5. **Stall / complexity escalation (Rung 4):** if a free writer stalls (the delegation ladder's stall check) or fails acceptance checks on large/multi-file modules, cancel it, try another free model if available or record Rung 4 (`--root <worktree> --rung paid --free too-complex --effort low --tier cheapest --brief <brief-path> --why "<evidence>"`), and dispatch parallel cheapest-paid host subagents (e.g., `flash` / lowest sufficient tier) across the same file-disjoint worktrees.
 6. **Subagent edit receipt note:** a spawned subagent with a valid paid receipt may edit. The main session still records `rung=direct` for its own direct edit.
-
 
 ## ROG FreeToken bind (#6021 / #6051)
 
@@ -138,7 +133,6 @@ Until Grok Bot exposes `machineId` on Task → executor Shell/Read/AwaitShell:
 See issue #6051 (platform + harness) and living lesson under OmniRoute references.
 
 
-
 ## Cost and savings reporting
 
 After a delivery that used local loopback inference, the process-owner final
@@ -164,7 +158,6 @@ Do not invent rates or FX. Cite the rate source and FX date in the report.
 Local channel actual cost is $0 unless a paid local host was used.
 
 
-
 ## Locked work-machine stack (adopter default)
 
 When the work machine has a proven OpenAI-compat loopback coding runtime:
@@ -184,7 +177,6 @@ writer on hosts that locked OpenAI-compat.
 ## Session agents vs local agency
 
 Follow the [delegation ladder](../skills/chaos-engine/SKILL.md#delegation-ladder). If no free model and no READY local runtime can do the item, ask before any install. Do not auto-route to OmniRoute unless asked.
-
 
 ## Colibri
 

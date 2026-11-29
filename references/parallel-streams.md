@@ -64,8 +64,6 @@ files, checks, leftovers). A `.chaos-engine` symlink is for hooks and stays
 untracked. The orchestrator merges stream branches and is the only one who
 pushes the pull-request branch.
 
-Host writer launch: every headless host writer and reviewer is started with `--always-approve`. A mode that still prompts for shell approval drops the tool call, because a headless process cannot ask. The brief tells the writer to ask the orchestrator, by a consultation note in the stream report, before any choice the brief does not already make. Do not guess an owner decision, and do not block on an approval prompt.
-
 ## Reviewer independence
 
 Separate agent instance; no author reasoning history; confirm the head SHA
