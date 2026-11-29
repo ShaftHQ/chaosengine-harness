@@ -588,6 +588,34 @@ def merged_pr_push_block(commands: tuple[str, ...], cwd: Path) -> str:
     return merged_pr_push_reason(commands, lookup=lookup, head_branch=head)
 
 
+def _consent_stops_module():
+    cached = getattr(_consent_stops_module, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "rules" / "consent_stops.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_consent_stops", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    _consent_stops_module.module = module
+    return module
+
+
+def consent_stop_block(commands: tuple[str, ...]) -> str:
+    """Profile-attach, third-party remake, and rea-video install denies."""
+    module = _consent_stops_module()
+    if module is None:
+        return ""
+    for command in commands:
+        reason = module.consent_command_reason(command) or module.consent_text_reason(command)
+        if reason:
+            return reason
+    return ""
+
+
 def gh_pr_command(command: str) -> bool:
     """True for a ``gh pr`` write (create, edit, merge, and the other delivery verbs)."""
     parsed = shell_tokens(command)
@@ -3911,6 +3939,7 @@ def _command_guard_state(
             _overlay_push_block(commands)
             or _pr_body_block(commands)
             or merged_pr_push_block(commands, project)
+            or consent_stop_block(commands)
         )
     if push_block:
         return receipt_command, mutation, push_block
