@@ -107,6 +107,8 @@ safety boundaries.
 For the short decision procedure and boundary cases, load
 [ethical conduct](ethical-conduct.md).
 
+Do not open `references/` until the skill routes you there.
+
 ### Companions
 
 The core card owns companion policy: Caveman and Ponytail at **ultra** through

@@ -94,7 +94,7 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
         )
 
     def test_architecture_mermaid_includes_the_nine_host_launch_path(self):
-        architecture = (ROOT / "guides/architecture.md").read_text(encoding="utf-8")
+        architecture = (ROOT / "docs/guides/architecture.md").read_text(encoding="utf-8")
         titles, errors = self.readme._parse_mermaid(architecture)
         self.assertEqual([], errors)
         self.assertIn("Nine host launch path", titles)
@@ -118,11 +118,11 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
         )
 
     def test_human_docs_name_the_new_diagrams(self):
-        overview = (ROOT / "guides/overview.md").read_text(encoding="utf-8")
+        overview = (ROOT / "docs/guides/overview.md").read_text(encoding="utf-8")
         self.assertIn("mindmap", overview)
         self.assertIn("Delivery and verification cycle", overview)
         self.assertIn("## What it does", overview)
-        starter = (ROOT / "guides/start-tester.md").read_text(encoding="utf-8")
+        starter = (ROOT / "docs/guides/start-tester.md").read_text(encoding="utf-8")
         self.assertIn("Tester evidence router", starter)
 
     def test_l1_skill_cards_stay_within_the_byte_cap(self):

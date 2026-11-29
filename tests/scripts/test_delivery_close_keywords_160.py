@@ -1,53 +1,47 @@
-"""Delivery cycle must name GitHub closing keywords and the safe wording."""
+"""Linked-issue check: a closing keyword before the number, not a stay-open note."""
 
 from __future__ import annotations
 
-import re
+import importlib.util
+import unittest
 from pathlib import Path
 
+
 ROOT = Path(__file__).resolve().parents[2]
-CYCLE = ROOT / "references" / "delivery-cycle.md"
-
-KEYWORDS = (
-    "close",
-    "closes",
-    "closed",
-    "fix",
-    "fixes",
-    "fixed",
-    "resolve",
-    "resolves",
-    "resolved",
-)
-
-# Longest form first. This source must not place one of those words beside a number.
-_ALTERNATION = "|".join(
-    (
-        "closes",
-        "closed",
-        "close",
-        "fixes",
-        "fixed",
-        "fix",
-        "resolves",
-        "resolved",
-        "resolve",
-    )
-)
-LIVE_KEYWORD_BEFORE_ISSUE = re.compile(
-    rf"(?i)\b(?:{_ALTERNATION})\b\s*:?\s*(?:[\w.-]+/[\w.-]+)?#\d+\b"
-)
 
 
-def test_delivery_cycle_names_keywords_negation_and_safe_example():
-    text = CYCLE.read_text(encoding="utf-8")
-    assert "negation does not protect" in text
-    missing = [word for word in KEYWORDS if re.search(rf"(?i)\b{re.escape(word)}\b", text) is None]
-    assert missing == []
-    assert re.search(r"#\d+\s+stays open", text)
+def _load():
+    path = ROOT / "runtime" / "dod.py"
+    spec = importlib.util.spec_from_file_location("ce_dod_close_160", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def test_closing_keyword_must_not_precede_an_issue_number():
-    text = CYCLE.read_text(encoding="utf-8")
-    match = LIVE_KEYWORD_BEFORE_ISSUE.search(text)
-    assert match is None, match.group(0)
+def _body(text: str) -> dict:
+    return {
+        "pr": {
+            "body": text,
+            "labels": [{"name": "bug"}],
+            "files": [],
+        },
+        "checks": [],
+        "human": True,
+    }
+
+
+def _linked(rows: list[tuple[str, str, str]]) -> str:
+    return next(status for name, status, _detail in rows if name == "linked issue")
+
+
+class DeliveryCloseKeywordTest(unittest.TestCase):
+    def test_fixes_is_a_closing_reference_and_stays_open_is_not(self) -> None:
+        dod = _load()
+        self.assertEqual("ok", _linked(dod.evaluate(_body("fixes #160"))))
+        self.assertEqual("gap", _linked(dod.evaluate(_body("issue #160 stays open"))))
+
+
+if __name__ == "__main__":
+    unittest.main()

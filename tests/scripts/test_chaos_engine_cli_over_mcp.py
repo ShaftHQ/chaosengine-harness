@@ -82,7 +82,9 @@ class CliOverMcpTests(unittest.TestCase):
 
     def test_router_lists_prefer_cli_and_runners(self):
         skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("prefer-cli-over-mcp", skill)
+        route = (ROOT / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
+        self.assertIn("route-table.md", skill)
+        self.assertIn("prefer-cli-over-mcp", route)
         learn = (ROOT / "references/learn-traces.md").read_text(encoding="utf-8")
         self.assertIn("learn_traces.py", learn)
         self.assertIn("learn --out", learn)

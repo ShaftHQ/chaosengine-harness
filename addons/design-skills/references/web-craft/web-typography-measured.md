@@ -37,7 +37,7 @@ layout](../typography-layout.md) and [W04 micro-polish](micro-polish.md).
    isolate or use ASCII.
 10. **Severity:** unreadable text, truncation with no way back, or text
     clipped at 320 px width or 200% zoom is **Floor** (blocks delivery).
-    Arabic text keeps letter-spacing normal ([L07](../lessons/arabic-rtl-type-mirroring.md)).
+    Arabic text keeps letter-spacing normal ([L07](../lessons/index.md#arabic-rtl-type-mirroring)).
 
 ## Verify
 

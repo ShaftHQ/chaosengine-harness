@@ -1,0 +1,1260 @@
+from __future__ import annotations
+def merge_documentation_graph(graph_json: Path, indexed: dict) -> dict:
+    """Replace generated documentation pages, sections and edges in a Graphify graph.json.
+
+    A section node's label is its heading trail under the page title and its body
+    text rides in ``rationale``, which Graphify's query scorer reads.
+    """
+    try:
+        graph = json.loads(graph_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        graph = {}
+    if not isinstance(graph, dict):
+        graph = {}
+    nodes = graph.get("nodes")
+    edge_key = "links" if "edges" not in graph and "links" in graph else "edges"
+    edges = graph.get(edge_key)
+    if not isinstance(nodes, list):
+        nodes = []
+    if not isinstance(edges, list):
+        edges = []
+    if edge_key == "edges" and isinstance(graph.get("links"), list):
+        # The old merger could write docs into edges beside legacy code links.
+        edges = edges + graph.pop("links")
+    # Incremental extraction can carry forward the previous documentation layer.
+    nodes = [node for node in nodes if not isinstance(node, dict) or not _is_documentation_id(node.get("id"))]
+    doc_targets: dict[tuple[str, str], str] = {}
+    doc_edges: list[dict] = []
+    pending_links: list[tuple[str, tuple[str, str]]] = []
+    for page in indexed.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        page_path = str(page.get("path") or "")
+        if not page_path:
+            continue
+        node_id = "docs:" + page_path
+        doc_targets[page_path, ""] = node_id
+        label, page_text, sections = _documentation_labels(page)
+        first_section = next(
+            (section for section in page.get("sections") or [] if isinstance(section, dict)), {}
+        )
+        if first_section.get("level") == 1 and first_section.get("anchor"):
+            doc_targets[page_path, str(first_section["anchor"])] = node_id
+        node = {
+            "id": node_id,
+            "label": label,
+            "kind": "document",
+            "path": page_path,
+            "source_file": page_path,
+            "file_type": "document",
+            "headings": list(page.get("headings") or []),
+        }
+        if page_text:
+            node["rationale"] = page_text[:_SECTION_TEXT_LIMIT]
+        nodes.append(node)
+        for anchor, section_label, text in sections:
+            section_id = f"{node_id}#{anchor}"
+            section_node = {
+                "id": section_id,
+                "label": section_label,
+                "kind": "section",
+                "path": page_path,
+                "source_file": page_path,
+                "file_type": "document",
+            }
+            if text:
+                section_node["rationale"] = text
+            nodes.append(section_node)
+            doc_targets[page_path, anchor] = section_id
+            doc_edges.append(_documentation_edge(node_id, section_id, "contains"))
+        for link in page.get("links") or []:
+            destination = _documentation_link_destination(page_path, str(link))
+            if destination is not None:
+                pending_links.append((node_id, destination))
+    for node_id, destination in pending_links:
+        target = doc_targets.get(destination)
+        if target is not None:
+            doc_edges.append(_documentation_edge(node_id, target, "link"))
+    doc_ids = set(doc_targets.values())
+    kept_edges = []
+    for edge in edges:
+        if isinstance(edge, dict):
+            source, target = edge.get("source"), edge.get("target")
+            if _is_documentation_id(source) and (
+                source not in doc_ids or edge.get("kind") in ("link", "contains")
+            ):
+                continue
+            if _is_documentation_id(target) and target not in doc_ids:
+                continue
+        kept_edges.append(edge)
+    graph["nodes"] = nodes
+    graph[edge_key] = kept_edges + doc_edges
+    graph_json.parent.mkdir(parents=True, exist_ok=True)
+    graph_json.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    return graph
+
+
+def _is_palace_directory(directory: Path) -> bool:
+    if directory.name == "mempalace":
+        return True
+    return (directory / "sqlite_exact.sqlite3").is_file()
+
+
+def _documentation_filing_path(directory: Path) -> Path:
+    if _is_palace_directory(directory):
+        return palace_documentation_path(directory)
+    return directory / "documentation-pages.json"
+
+
+def write_documentation_filing(directory: Path, indexed: dict) -> Path:
+    """Record the pages a documentation mine files, including .mdx.
+
+    Palace pages sit beside the palace. Graphify-out keeps its own filing.
+    """
+    legacy = directory / "documentation-pages.json"
+    destination = _documentation_filing_path(directory)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination != legacy and legacy.is_file():
+        legacy.unlink()
+    destination.write_text(
+        json.dumps(indexed, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return destination
+
+
+def _apply_documentation_index(source: Path, *destinations: Path) -> dict:
+    indexed = index_documentation(source)
+    for destination in destinations:
+        if destination.name == "graph.json":
+            if indexed["pages"] or destination.is_file():
+                merge_documentation_graph(destination, indexed)
+        elif (
+            indexed["pages"]
+            or _documentation_filing_path(destination).is_file()
+            or (destination / "documentation-pages.json").is_file()
+        ):
+            write_documentation_filing(destination, indexed)
+    return indexed
+
+
+def _indexed_revision(graph_out: Path) -> str | None:
+    marker = _read_marker(graph_out)
+    indexed = marker.get("indexed_revision") if isinstance(marker, dict) else None
+    if isinstance(indexed, str) and len(indexed) == 40:
+        return indexed
+    return None
+
+
+def _ancestor_revision(snapshot: Path, previous: str | None, revision: str) -> bool:
+    """True when ``previous`` is an ancestor of ``revision``. Rewritten history is not."""
+    if not previous or previous == revision:
+        return False
+    try:
+        _git(snapshot, "merge-base", "--is-ancestor", previous, revision)
+    except RuntimeError:
+        return False
+    return True
+
+
+def _seed_existing_graph(existing: Path, produced: Path) -> bool:
+    """Copy the last checkpoint so Graphify's own incremental extract can run."""
+    graph = existing / "graph.json"
+    manifest = existing / "manifest.json"
+    if not graph.is_file() or graph.stat().st_size <= 2 or not manifest.is_file():
+        return False
+    produced.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(graph, produced / "graph.json")
+    shutil.copy2(manifest, produced / "manifest.json")
+    cache = existing / "cache"
+    if cache.is_dir():
+        shutil.copytree(cache, produced / "cache", dirs_exist_ok=True)
+    return True
+
+
+def _seed_incremental_graph(snapshot: Path, existing: Path, produced: Path, revision: str) -> bool:
+    if not existing.exists():
+        return False
+    if not _ancestor_revision(snapshot, _indexed_revision(existing), revision):
+        return False
+    return _seed_existing_graph(existing, produced)
+
+
+def _recorded_tool(name: str) -> str | None:
+    """Installer-greenlit executable. A missing record is not a version failure."""
+    try:
+        from runtime.dependencies import resolve_greenlit_command
+    except ImportError:
+        return None
+    try:
+        return resolve_greenlit_command(name)
+    except (OSError, ValueError):
+        return None
+
+
+def _store_tool(name: str) -> str:
+    """Prefer the path the installer greenlit over an older copy on PATH."""
+    recorded = _recorded_tool(name)
+    if recorded:
+        return recorded
+    found = shutil.which(name)
+    if found:
+        return found
+    if os.name == "nt":
+        for suffix in (".exe", ".cmd", ".bat"):
+            found = shutil.which(name + suffix)
+            if found:
+                return found
+    raise RuntimeError(
+        f"{name} is not recorded by the installer and is not on PATH"
+    )
+
+
+def _store_argv(executable: str, args: list[str]) -> list[str]:
+    """Cross-platform argv. Windows ``.cmd`` launchers need ``cmd /c``."""
+    if os.name == "nt" and executable.lower().endswith((".cmd", ".bat")):
+        return ["cmd", "/c", executable, *args]
+    return [executable, *args]
+
+
+def _stderr_note(message: str, *, flush: bool = False) -> None:
+    """An active installer reporter keeps the line on the step, not above the header."""
+    reporter = getattr(sys.stderr, "_reporter", None)
+    if reporter is not None and not callable(getattr(reporter, "detail", None)):
+        reporter.detail = message
+        trace = getattr(reporter, "trace", None)
+        if callable(trace):
+            trace(message)
+        return
+    print(message, file=sys.stderr, flush=flush)
+
+
+def _refresh_graphify(
+    cwd: Path,
+    *,
+    snapshot: Path,
+    scratch: Path,
+    revision: str,
+    invoke: Runner,
+) -> None:
+    """Extract Graphify into the shared graphify-out for one detached snapshot.
+
+    Stage beside the target so the extract and the publish stay on one filesystem.
+    ``scratch`` remains the caller's cleanup directory and is not the extract out dir.
+    """
+    del scratch
+    graphify = _store_tool("graphify")
+    target = resolve_graph_out(cwd)
+    staging = target.parent / ".graphify-staging"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+    produced = staging / "graphify-out"
+    try:
+        incremental = _seed_incremental_graph(snapshot, target, produced, revision)
+        _stderr_note(
+            f"stores: graphify {'incremental' if incremental else 'full'} extract",
+            flush=True,
+        )
+        _run(
+            invoke,
+            _store_argv(
+                graphify,
+                [
+                    "extract",
+                    str(snapshot),
+                    "--code-only",
+                    "--no-cluster",
+                    "--out",
+                    str(staging),
+                ],
+            ),
+            snapshot,
+        )
+        produced = staging / "graphify-out"
+        if not (produced / "graph.json").is_file() or not (produced / "manifest.json").is_file():
+            raise RuntimeError("graphify extract did not write graph.json and manifest.json")
+        _apply_documentation_index(snapshot, produced / "graph.json", produced)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        backup = target.with_name("." + target.name + ".replacing")
+        if backup.exists():
+            shutil.rmtree(backup)
+        if target.exists():
+            target.rename(backup)
+        try:
+            shutil.move(str(produced), str(target))
+            write_marker(target, store_revision(cwd))
+        except (OSError, RuntimeError):
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+            if backup.exists():
+                backup.rename(target)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def store_snapshot_path(common: Path) -> Path:
+    """Stable detached checkout. MemPalace keys drawers by absolute path."""
+    return common / "chaos-engine" / STORE_SNAPSHOT
+
+
+def _snapshot_dirty(snapshot: Path) -> bool:
+    return bool(_git(snapshot, "status", "--porcelain"))
+
+
+def ensure_store_snapshot(cwd: Path, common: Path, revision: str) -> Path:
+    """Check out ``revision`` in the one reused snapshot.
+
+    A fresh temporary directory on every refresh gives every file a new
+    absolute path. MemPalace's unchanged-file skip then never matches, and
+    each refresh re-embeds the whole tree. Reusing this path keeps mtimes
+    for files git did not change.
+    """
+    snapshot = store_snapshot_path(common)
+    if (snapshot / ".git").exists():
+        current = _git(snapshot, "rev-parse", "HEAD")
+        if current != revision or _snapshot_dirty(snapshot):
+            _git(snapshot, "checkout", "--force", "--detach", revision)
+            _git(snapshot, "clean", "-fdq")
+        return snapshot
+    if snapshot.exists():
+        shutil.rmtree(snapshot)
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        _git(cwd, "worktree", "add", "--detach", str(snapshot), revision)
+    except RuntimeError:
+        _git(cwd, "worktree", "prune")
+        if snapshot.exists():
+            shutil.rmtree(snapshot)
+        _git(cwd, "worktree", "add", "--detach", str(snapshot), revision)
+    return snapshot
+
+
+# A project mine checks every file against the palace one query at a time; on a large palace
+# that full pass takes hours. Mine only what changed since the stamped revision (#7465).
+# A large change set stays incremental: never force a full remine solely because many
+# files changed. Full remine only when the stamped revision is missing or not an ancestor.
+
+
+def incremental_mine_paths(snapshot: Path, previous: str | None, revision: str) -> list[str] | None:
+    """
+    Files added or modified since ``previous``, or None when a full mine is required.
+
+    Full mine only when there is no stamped revision or it is not an ancestor of
+    ``revision`` (missing index stamp / rewritten history). Corrupt or format-changed
+    indexes are decided by ``mempalace_mine_decision`` on the project-mine path.
+    """
+    if previous is None:
+        return None
+    if previous == revision:
+        return []
+    try:
+        _git(snapshot, "merge-base", "--is-ancestor", previous, revision)
+        changed = _git(
+            snapshot,
+            "-c",
+            "core.quotepath=false",
+            "diff",
+            "--name-only",
+            "--diff-filter=AMR",
+            previous,
+            revision,
+        )
+    except RuntimeError:
+        return None
+    return [line for line in changed.splitlines() if line.strip()]
+
+
+def confine_rules(paths: list[str]) -> list[str]:
+    """Anchored ignore rules that keep exactly ``paths``, honoured by git and MemPalace.
+
+    A wildcard ``!*/`` makes MemPalace un-ignore every file under every directory, turning an
+    incremental mine into a full walk; so open each ancestor directory explicitly instead.
+    """
+    folders = sorted({"/".join(path.split("/")[:depth]) for path in paths
+                      for depth in range(1, path.count("/") + 1)},
+                     key=lambda folder: (folder.count("/"), folder))
+    rules = ["/*"]
+    for folder in folders:
+        rules += [f"!/{folder}/", f"/{folder}/*"]
+    return rules + [f"!/{path}" for path in paths]
+
+
+def _mine_only(snapshot: Path, paths: list[str], invoke: Runner, mine: list[str]) -> None:
+    """Mine just ``paths``: a temporary root ``.gitignore`` hides every other file from the miner.
+
+    Files stay on disk with their mtimes, so a later full mine still skips them. The original
+    ``.gitignore`` (bytes and mtime) is restored even when the mine fails.
+    """
+    ignore = snapshot / ".gitignore"
+    original = ignore.read_bytes() if ignore.is_file() else None
+    stat = ignore.stat() if original is not None else None
+    ignore.write_text("\n".join(confine_rules(paths)) + "\n", encoding="utf-8")
+    try:
+        _run(invoke, mine, snapshot)
+    finally:
+        if original is None:
+            ignore.unlink(missing_ok=True)
+        else:
+            ignore.write_bytes(original)
+            os.utime(ignore, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
+def _fs_path(value: object) -> Path:
+    """Real path. Path() follows os.name, so a POSIX host patched to nt builds WindowsPath."""
+    import pathlib
+
+    text = os.fspath(value) if isinstance(value, (str, pathlib.PurePath)) else str(value)
+    if os.name == "nt":
+        try:
+            pathlib.WindowsPath(text)
+        except NotImplementedError:
+            return pathlib.PosixPath(text)
+    return pathlib.Path(text)
+
+
+def _structural_mine_python(launcher: Path) -> Path | None:
+    """Sibling or uv-tool interpreter. Checked before the shebang, including Windows .exe."""
+    launcher = _fs_path(launcher)
+    package = launcher.parent.parent if launcher.parent.name in {"Scripts", "bin"} else launcher.parent
+    candidates = [
+        launcher.with_name("python.exe"),
+        launcher.with_name("python"),
+        package / "Scripts" / "python.exe",
+        package / "bin" / "python",
+        package / "Scripts" / "python",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def fast_mine_prefix(mempalace: str) -> list[str]:
+    """Run the mine through ``mempalace_fast_mine.py`` under MemPalace's interpreter (4.8x faster writes).
+
+    A structural interpreter (uv tool tree, including paths with spaces) wins over the shebang.
+    Without either, the plain CLI runs.
+    """
+    shim = _fs_path(__file__).resolve().with_name("mempalace_fast_mine.py")
+    launcher = _fs_path(mempalace)
+    structural = _structural_mine_python(launcher)
+    if shim.is_file() and structural is not None:
+        return [str(structural), str(shim)]
+    try:
+        first = launcher.read_text(encoding="utf-8", errors="ignore").splitlines()[0]
+    except (OSError, IndexError):
+        return [mempalace]
+    interpreter = first[2:].strip() if first.startswith("#!") else ""
+    if not shim.is_file() or not interpreter or not _fs_path(interpreter).is_file():
+        return [mempalace]
+    return [interpreter, str(shim)]
+
+
+_HARNESS_EXCLUDES = (
+    "chaos-engine/",
+    ".chaos-engine/",
+    "scripts/ci/harness_pr_gate.py",
+    "tests/scripts/test_ce_*.py",
+)
+
+
+def mine_harness_excludes() -> tuple[str, ...]:
+    """Product-mine gitignore lines, including the nine host trees."""
+    return (*_HARNESS_EXCLUDES, *HOST_EXCLUDE_PREFIXES)
+
+
+def _corpus_split():
+    import importlib.util
+
+    split_path = Path(__file__).resolve().with_name("corpus_split.py")
+    spec = importlib.util.spec_from_file_location("chaos_engine_corpus_split_mine", split_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("corpus_split.py missing from installed core")
+    split = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(split)
+    return split
+
+
+def _snapshot_files(snapshot: Path) -> list[str]:
+    found: list[str] = []
+    for path in snapshot.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(snapshot).as_posix()
+        if rel == ".git" or rel.startswith(".git/"):
+            continue
+        found.append(rel)
+    return found
+
+
+def _restore_gitignore(ignore: Path, original: bytes | None, stat: os.stat_result | None) -> None:
+    if original is None:
+        ignore.unlink(missing_ok=True)
+        return
+    ignore.write_bytes(original)
+    if stat is not None:
+        os.utime(ignore, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
+def _mine_with_collection(
+    split,
+    collection: str | None,
+    invoke,
+    mine: list[str],
+    snapshot: Path,
+    group: list[str] | None,
+) -> None:
+    previous = os.environ.get(split.COLLECTION_ENV)
+    if collection:
+        os.environ[split.COLLECTION_ENV] = collection
+    try:
+        if group is None:
+            _run(invoke, mine, snapshot)
+        else:
+            _mine_only(snapshot, group, invoke, mine)
+    finally:
+        if collection:
+            if previous is None:
+                os.environ.pop(split.COLLECTION_ENV, None)
+            else:
+                os.environ[split.COLLECTION_ENV] = previous
+
+
+def _mine_full_tree(snapshot: Path, invoke, mine: list[str]) -> None:
+    """Mine product files on the drawers default, then harness files into their collection.
+
+    A non-git tree is one mine. Rewriting a live ``.gitignore`` is a git-only confine.
+    """
+    if not (snapshot / ".git").exists():
+        _run(invoke, mine, snapshot)
+        return
+    split = _corpus_split()
+    harness = [path for path in _snapshot_files(snapshot) if split.is_harness_path(path)]
+    if not harness:
+        _run(invoke, mine, snapshot)
+        return
+    ignore = snapshot / ".gitignore"
+    original = ignore.read_bytes() if ignore.is_file() else None
+    stat = ignore.stat() if original is not None else None
+    body = bytearray(original or b"")
+    if body and not body.endswith(b"\n"):
+        body += b"\n"
+    body += ("\n".join(mine_harness_excludes()) + "\n").encode("utf-8")
+    try:
+        ignore.write_bytes(body)
+        _run(invoke, mine, snapshot)
+    finally:
+        _restore_gitignore(ignore, original, stat)
+    _mine_with_collection(split, split.HARNESS_COLLECTION, invoke, mine, snapshot, harness)
+
+
+def _refresh_mempalace(
+    cwd: Path,
+    *,
+    snapshot: Path,
+    primary: Path,
+    revision: str,
+    invoke: Runner,
+) -> None:
+    """Mine the stable snapshot, drop deleted files, and stamp the revision."""
+    _prune_palace_drawers(cwd)
+    mempalace = _store_tool("mempalace")
+    palace = resolve_palace(cwd)
+    prefix = fast_mine_prefix(mempalace)
+    mine_args = [
+        "--palace",
+        str(palace),
+        "--backend",
+        PALACE_BACKEND,
+        "mine",
+        str(snapshot),
+        "--agent",
+        "chaos-engine-stores",
+    ]
+    mine = (
+        _store_argv(prefix[0], [*prefix[1:], *mine_args])
+        if len(prefix) == 1
+        else [*prefix, *mine_args]
+    )
+    wing = read_wing(snapshot) or read_wing(primary)
+    if wing:
+        mine.extend(["--wing", wing])
+    paths = incremental_mine_paths(snapshot, palace_indexed_revision(palace), revision)
+    # The job log is the only progress signal for a mine that can run for many minutes.
+    scope = "full tree" if paths is None else f"incremental, {len(paths)} changed file(s)"
+    _stderr_note(f"stores: mempalace mine ({scope}) at {revision[:12]}", flush=True)
+    if paths is None:
+        _mine_full_tree(snapshot, invoke, mine)
+    elif paths:
+        split = _corpus_split()
+        for collection, group in split.mempalace_mine_groups(paths):
+            if not group:
+                continue
+            _mine_with_collection(split, collection, invoke, mine, snapshot, group)
+    sync = _store_argv(
+        mempalace,
+        [
+            "--palace",
+            str(palace),
+            "--backend",
+            PALACE_BACKEND,
+            "sync",
+            "--apply",
+        ],
+    )
+    if wing:
+        sync.extend(["--wing", wing])
+    sync.append(str(snapshot))
+    _run(invoke, sync, snapshot)
+    _apply_documentation_index(snapshot, palace)
+    write_palace_marker(palace, store_revision(cwd))
+
+
+def refresh(
+    cwd: Path,
+    *,
+    if_stale: bool = False,
+    components: frozenset[str] | set[str] | None = None,
+    runner: Runner | None = None,
+) -> int:
+    """Index the default-branch tip into the shared stores.
+
+    Allowed from any worktree. Does not fetch, reset, or clean a checkout.
+    A store already indexed at that tip is left alone. ``if_stale`` (daily
+    timer, ``tool.py maintain``) never forces a second rebuild and treats a
+    refresh already running in another process as done (#6757).
+    """
+    if not isinstance(if_stale, bool):
+        raise RuntimeError("if_stale must be a bool")
+    selected = frozenset(components or {"graphify", "mempalace"})
+    unknown = selected - {"graphify", "mempalace"}
+    if unknown:
+        raise RuntimeError(f"unsupported store component: {sorted(unknown)[0]}")
+    if _git_metadata_husk(Path(cwd)):
+        # Do not index a husk. Git would walk into a parent repository.
+        return 0
+    common = resolve_common_dir(cwd)
+    if common is None and not is_git_work_tree(cwd):
+        # #7487: non-git projects bind both stores to one content fingerprint.
+        def _pending(name: str) -> bool:
+            return name in selected and not _component_current(cwd, name)
+
+        if not any(_pending(name) for name in ("graphify", "mempalace")):
+            return 0
+        invoke = runner or subprocess.run
+        live = Path(cwd).resolve()
+        if _pending("graphify"):
+            scratch = Path(tempfile.mkdtemp(prefix="chaos-engine-graphify-"))
+            try:
+                _refresh_graphify(
+                    cwd,
+                    snapshot=live,
+                    scratch=scratch,
+                    revision=project_content_revision(cwd),
+                    invoke=invoke,
+                )
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+        if _pending("mempalace"):
+            _refresh_mempalace(
+                cwd,
+                snapshot=live,
+                primary=live,
+                revision=project_content_revision(cwd),
+                invoke=invoke,
+            )
+        return 0
+    if common is None:
+        raise RuntimeError("store refresh requires a git repository")
+
+    def current() -> bool:
+        return all(_component_current(cwd, name) for name in selected)
+
+    if current():
+        return 0
+    revision = default_branch_commit(cwd)
+    invoke = runner or subprocess.run
+    try:
+        with refresh_lock(common):
+            if current():
+                return 0
+            primary = resolve_primary_root(cwd)
+            snapshot = ensure_store_snapshot(cwd, common, revision)
+            if "graphify" in selected and not _component_current(cwd, "graphify"):
+                scratch = Path(tempfile.mkdtemp(prefix="chaos-engine-graphify-"))
+                try:
+                    _refresh_graphify(
+                        cwd,
+                        snapshot=snapshot,
+                        scratch=scratch,
+                        revision=revision,
+                        invoke=invoke,
+                    )
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
+            if "mempalace" in selected and not _component_current(cwd, "mempalace"):
+                _refresh_mempalace(
+                    cwd,
+                    snapshot=snapshot,
+                    primary=primary,
+                    revision=revision,
+                    invoke=invoke,
+                )
+    except RefreshBusy:
+        if not if_stale:
+            raise
+        # The attempt never started. Drop the stamp so the next commit can retry.
+        (common / "chaos-engine" / ATTEMPT_STAMP).unlink(missing_ok=True)
+        print("stores: refresh already running in another process; skipped", file=sys.stderr)
+    return 0
+
+
+def _refresh_already_running(common: Path) -> bool:
+    try:
+        with refresh_lock(common):
+            return False
+    except RefreshBusy:
+        return True
+
+
+def _spawn_enabled() -> bool:
+    """Explicit refresh wins. A repo-guarded test run does not spawn (#6249)."""
+    if os.environ.get("CHAOS_ENGINE_TEST_REPO_GUARD", "").strip():
+        flag = os.environ.get("CHAOS_ENGINE_STORE_REFRESH", "")
+        return flag.strip().casefold() in {"1", "true", "yes", "on"}
+    flag = os.environ.get("CHAOS_ENGINE_STORE_REFRESH")
+    if flag is not None:
+        return flag.strip().casefold() not in {"", "0", "false", "no", "off"}
+    argv = " ".join(sys.argv)
+    return not any(token in argv for token in ("unittest", "pytest", "tests/scripts", "/tests/"))
+
+
+def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.Popen) -> str:
+    """Start one detached refresh when the shared store is behind the local tip.
+
+    The stamp is the revision already attempted, not a calendar day. A later
+    default-branch commit spawns again. The same tip does not, so a failed
+    refresh does not loop. The child output is discarded. The daily timer and
+    an explicit repair ignore the stamp. Unit-test processes do not spawn
+    unless ``CHAOS_ENGINE_STORE_REFRESH=1``.
+    """
+    if not _spawn_enabled():
+        return "skipped"
+    try:
+        if _component_current(cwd, "graphify") and _component_current(cwd, "mempalace"):
+            return "fresh"
+        requested = default_branch_commit(cwd)
+        common = resolve_common_dir(cwd)
+    except (OSError, RuntimeError):
+        return "skipped"
+    if common is None:
+        return "skipped"
+    stamp = common / "chaos-engine" / ATTEMPT_STAMP
+    try:
+        if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == requested:
+            return "cooldown"
+        if _refresh_already_running(common):
+            return "running"
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(requested + "\n", encoding="utf-8")
+    except OSError:
+        return "skipped"
+    tool = Path(__file__).resolve().parents[1] / "tool.py"
+    popen(  # nosec B603 - owned tool.py argv, no shell.
+        [sys.executable, str(tool), "stores", "refresh", "--if-stale"],
+        cwd=str(resolve_primary_root(cwd)),
+        **refresh_spawn_kwargs(),
+    )
+    return "spawned"
+
+
+def _schedule_tool(project: Path) -> Path:
+    tool = project / ".chaos-engine" / "tool.py"
+    if tool.is_file():
+        return tool
+    return project / "chaos-engine" / "tool.py"
+
+
+def _registry_refresh_command() -> str:
+    """One timer walks the store registry. It is not pinned to one project (#115 F4)."""
+    registry = _registry_dir()
+    script = (
+        "import json,subprocess,sys\n"
+        "from pathlib import Path\n"
+        "root=Path(sys.argv[1])\n"
+        "seen=[]\n"
+        "paths=sorted(root.glob('*.json')) if root.is_dir() else []\n"
+        "for path in paths:\n"
+        "    if path.name.endswith('-receipt.json'):\n"
+        "        continue\n"
+        "    try:\n"
+        "        document=json.loads(path.read_text(encoding='utf-8'))\n"
+        "    except (OSError, ValueError):\n"
+        "        continue\n"
+        "    for item in document.get('roots') or []:\n"
+        "        if isinstance(item, str) and item not in seen:\n"
+        "            seen.append(item)\n"
+        "for item in seen:\n"
+        "    tool=Path(item)/'.chaos-engine'/'tool.py'\n"
+        "    if tool.is_file():\n"
+        "        subprocess.call([sys.executable, str(tool), 'stores', 'refresh', '--if-stale'])\n"
+    )
+    return f"{sys.executable} -c {json.dumps(script)} {registry}"
+
+
+def _xml_text(value: str) -> str:
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def launchd_program(argv: list[str]) -> str:
+    """One plist ``<string>`` per argument. Spaces stay inside the element."""
+    return "\n".join(f"<string>{_xml_text(part)}</string>" for part in argv)
+
+
+def _quote_os_arg(part: str) -> str:
+    if part == "" or any(character in part for character in ' \t"'):
+        return '"' + part.replace('"', '\\"') + '"'
+    return part
+
+
+def systemd_unit(argv: list[str]) -> str:
+    """One unit description. Paths with spaces are quoted. Phrase kept for the timer."""
+    command = " ".join(_quote_os_arg(part) for part in argv)
+    return (
+        "[Unit]\n"
+        "Description=ChaosEngine stores refresh --if-stale\n"
+        "\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"ExecStart={command}\n"
+    )
+
+
+def windows_refresh_cmd(argv: list[str]) -> str:
+    quoted = " ".join(
+        '"' + part.replace('"', '""') + '"' if (" " in part or "\\" in part) else part
+        for part in argv
+    )
+    return "@echo off\r\nREM stores refresh --if-stale\r\n" + quoted + "\r\n"
+
+
+def windows_schedule_destination(root: Path) -> Path:
+    return Path(root) / "stores-refresh.cmd"
+
+
+def _schedule_argv() -> list[str]:
+    tool = Path(__file__).resolve().parents[1] / "tool.py"
+    return [sys.executable, str(tool), "stores", "refresh-registered"]
+
+
+def install_schedule(project: Path, *, home: Path | None = None) -> Path:
+    """Write the user-level daily refresh timer. Does not start it."""
+    root = (home or Path.home()).resolve()
+    project = project.resolve()
+    del project
+    argv = _schedule_argv()
+    if sys.platform == "darwin":
+        destination = root / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist"
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>\n'
+            "<key>Label</key><string>com.chaosengine.stores.refresh</string>\n"
+            "<key>ProgramArguments</key><array>\n"
+            f"{launchd_program(argv)}\n"
+            "</array>\n"
+            "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>3</integer>"
+            "<key>Minute</key><integer>15</integer></dict>\n"
+            "</dict></plist>\n"
+        )
+    elif os.name == "nt":
+        if home is None:
+            from runtime.user_paths import data_dir
+
+            destination = windows_schedule_destination(data_dir())
+        else:
+            destination = root / "AppData/Local/ChaosEngine/stores-refresh.cmd"
+        text = windows_refresh_cmd(argv)
+    else:
+        destination = root / ".config/systemd/user/chaosengine-stores.timer"
+        service = destination.with_name("chaosengine-stores.service")
+        service.parent.mkdir(parents=True, exist_ok=True)
+        service.write_text(systemd_unit(argv), encoding="utf-8")
+        text = (
+            "[Unit]\n"
+            "Description=Daily ChaosEngine store refresh\n"
+            "\n"
+            "[Timer]\n"
+            "OnCalendar=daily\n"
+            "Persistent=true\n"
+            "\n"
+            "[Install]\n"
+            "WantedBy=timers.target\n"
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(text, encoding="utf-8")
+    return destination
+
+
+def schedule_installed(home: Path | None = None) -> bool:
+    """Return whether a user-level timer file is present. Does not query the OS."""
+    root = (home or Path.home()).resolve()
+    candidates = (
+        root / ".config/systemd/user/chaosengine-stores.timer",
+        root / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist",
+        root / "AppData/Local/ChaosEngine/stores-refresh.cmd",
+    )
+    return any(path.is_file() for path in candidates)
+
+
+DEFAULT_STALL_SECONDS = 120
+STALL_ENV = "CHAOS_ENGINE_STALL_SECONDS"
+_POLL_SECONDS = 0.5
+
+
+def stall_seconds() -> int:
+    """Seconds without progress before a store command counts as stalled (#6377)."""
+    raw = os.environ.get(STALL_ENV, "").strip()
+    return int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_STALL_SECONDS
+
+
+def _descendant_cpu_ticks(pid: int) -> int | None:
+    """CPU ticks of a process tree from /proc; None where /proc is unavailable."""
+    proc = Path("/proc")
+    if not (proc / str(pid) / "stat").is_file():
+        return None
+    parents: dict[int, list[int]] = {}
+    ticks: dict[int, int] = {}
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / "stat").read_text(encoding="ascii").rsplit(")", 1)[1].split()
+        except (OSError, IndexError, UnicodeDecodeError):
+            continue
+        child = int(entry.name)
+        parents.setdefault(int(fields[1]), []).append(child)
+        ticks[child] = int(fields[11]) + int(fields[12])
+    return _tree_total(pid, parents, ticks)
+
+
+def _tree_total(pid: int, parents: dict[int, list[int]], ticks: dict[int, int]) -> int:
+    total, pending = 0, [pid]
+    while pending:
+        current = pending.pop()
+        total += ticks.get(current, 0)
+        pending.extend(parents.get(current, ()))
+    return total
+
+
+def _psutil_cpu_ticks(pid: int) -> int | None:
+    """CPU ticks of a process tree via psutil; None when psutil is missing or fails."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    try:
+        root = psutil.Process(pid)
+        processes = (root, *root.children(recursive=True))
+    except psutil.Error:
+        return None
+    total = 0.0
+    for proc in processes:
+        try:
+            times = proc.cpu_times()
+        except psutil.Error:
+            continue
+        total += times.user + times.system
+    return int(total * 100)
+
+
+def _clock_ticks(clock: str) -> int | None:
+    """``[[dd-]hh:]mm:ss`` from ``ps`` as 1/100 s ticks; None when unparsable."""
+    seconds = 0.0
+    try:
+        for part in clock.replace("-", ":").split(":"):
+            seconds = seconds * 60 + float(part)
+    except ValueError:
+        return None
+    return int(seconds * 100)
+
+
+def _ps_cpu_ticks(pid: int) -> int | None:
+    """CPU ticks of a process tree via POSIX ``ps`` (macOS/BSD); None when unavailable."""
+    ps = shutil.which("ps")
+    if not ps or os.name == "nt":
+        return None
+    try:
+        listing = subprocess.run(  # nosec B603 - resolved ps, fixed argv, no shell.
+            [ps, "-A", "-o", "pid=,ppid=,time="], capture_output=True, text=True, check=False
+        ).stdout
+    except OSError:
+        return None
+    parents: dict[int, list[int]] = {}
+    ticks: dict[int, int] = {}
+    for fields in (line.split() for line in listing.splitlines()):
+        if len(fields) != 3 or not (fields[0].isdigit() and fields[1].isdigit()):
+            continue
+        value = _clock_ticks(fields[2])
+        if value is not None:
+            parents.setdefault(int(fields[1]), []).append(int(fields[0]))
+            ticks[int(fields[0])] = value
+    return _tree_total(pid, parents, ticks) if pid in ticks else None
+
+
+def windows_spawn_flags() -> int:
+    """DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW."""
+    return 0x00000008 | 0x00000200 | 0x08000000
+
+
+def windows_stop_command(pid: int) -> list[str]:
+    return ["taskkill", "/F", "/T", "/PID", str(pid)]
+
+
+def refresh_spawn_kwargs() -> dict[str, object]:
+    """Detached refresh. Windows uses creation flags; POSIX keeps a new session."""
+    shared = {
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "stdin": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        return {**shared, "creationflags": windows_spawn_flags()}
+    return {**shared, "start_new_session": True}
+
+
+def _windows_cpu_ticks(pid: int) -> int | None:
+    """Process CPU via GetProcessTimes. None off Windows or when the call fails."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except ImportError:
+        return None
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return None
+        created, exited = wintypes.FILETIME(), wintypes.FILETIME()
+        kernel_time, user_time = wintypes.FILETIME(), wintypes.FILETIME()
+        ok = kernel.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel_time),
+            ctypes.byref(user_time),
+        )
+        kernel.CloseHandle(handle)
+        if not ok:
+            return None
+
+        def _hundred_ns(stamp: object) -> int:
+            return (int(stamp.dwHighDateTime) << 32) | int(stamp.dwLowDateTime)
+
+        return int((_hundred_ns(user_time) + _hundred_ns(kernel_time)) / 100_000)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def stop_process_tree(process: subprocess.Popen) -> None:
+    """Kill the child and its children. POSIX uses killpg; Windows uses taskkill /T."""
+    if os.name == "nt":
+        subprocess.run(  # nosec B603 - fixed taskkill argv, no shell.
+            windows_stop_command(process.pid),
+            check=False,
+            capture_output=True,
+        )
+        return
+    try:
+        import signal
+
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            process.kill()
+        except OSError:
+            return
+
+
+def process_tree_cpu(pid: int) -> int | None:
+    """CPU ticks of a process tree: /proc, psutil, Windows, then ``ps``."""
+    for probe in (_descendant_cpu_ticks, _psutil_cpu_ticks, _windows_cpu_ticks, _ps_cpu_ticks):
+        ticks = probe(pid)
+        if ticks is not None:
+            return ticks
+    return None
+
+
+OUTPUT_ONLY_STALL_FACTOR = 5
+
+
+def run_until_stalled(
+    args: list[str], *, stall_seconds: float | None = None, **kwargs: Any
+) -> subprocess.CompletedProcess:
+    """Drop-in for ``subprocess.run``. ``timeout`` is ignored (#6377).
+
+    ``wall_clock_seconds``, when the caller passes it, bounds extract and index.
+    Stdin is closed unless the caller supplies one.
+    """
+    # The command runs as long as it progresses: new output or CPU time in its
+    # process tree. Only ``stall_seconds`` with neither raises
+    # ``subprocess.TimeoutExpired``. A ``timeout`` argument is ignored. Where CPU
+    # time cannot be read (no /proc, psutil or ``ps``), only output counts and the
+    # stall window is ``OUTPUT_ONLY_STALL_FACTOR`` times longer, so a hang still ends.
+    kwargs.pop("timeout", None)
+    wall_clock = kwargs.pop("wall_clock_seconds", None)
+    if "stdin" not in kwargs:
+        kwargs["stdin"] = subprocess.DEVNULL
+    if os.name != "nt" and "start_new_session" not in kwargs and "creationflags" not in kwargs:
+        kwargs["start_new_session"] = True
+    check = kwargs.pop("check", False)
+    text = bool(kwargs.pop("text", False) or kwargs.pop("universal_newlines", False))
+    capture = kwargs.pop("capture_output", False)
+    window = float(stall_seconds or globals()["stall_seconds"]())
+    with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+        if capture:
+            kwargs["stdout"], kwargs["stderr"] = out_file, err_file
+        process = subprocess.Popen(args, **kwargs)  # nosec B603 - caller-built argv, no shell.
+        started = time.monotonic()
+        last_mark, last_progress = None, started
+        while process.poll() is None:
+            if wall_clock is not None and time.monotonic() - started >= float(wall_clock):
+                stop_process_tree(process)
+                process.wait()
+                raise subprocess.TimeoutExpired(args, float(wall_clock))
+            time.sleep(_POLL_SECONDS)
+            cpu = process_tree_cpu(process.pid)
+            mark = (os.fstat(out_file.fileno()).st_size, os.fstat(err_file.fileno()).st_size, cpu)
+            # Failsafe: when CPU is unmeasurable, only output counts and the window widens.
+            limit = window if cpu is not None else window * OUTPUT_ONLY_STALL_FACTOR
+            if mark != last_mark:
+                last_mark, last_progress = mark, time.monotonic()
+            elif time.monotonic() - last_progress >= limit:
+                stop_process_tree(process)
+                process.wait()
+                raise subprocess.TimeoutExpired(args, window)
+        out_file.seek(0)
+        err_file.seek(0)
+        stdout, stderr = (out_file.read(), err_file.read()) if capture else (None, None)
+    if text and capture:
+        stdout = stdout.decode("utf-8", errors="replace")
+        stderr = stderr.decode("utf-8", errors="replace")
+    completed = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    if check:
+        completed.check_returncode()
+    return completed
+
+
+def _project_relative(path: str, root: str) -> str:
+    """Repository-relative POSIX path. Drive letters compare case-insensitively."""
+    text = str(path or "").replace("\\", "/")
+    base = str(root or "").replace("\\", "/").rstrip("/")
+    if len(text) >= 2 and text[1] == ":":
+        text = text[0].casefold() + text[1:]
+    if len(base) >= 2 and base[1] == ":":
+        base = base[0].casefold() + base[1:]
+    prefix = base + "/"
+    if text.casefold().startswith(prefix.casefold()):
+        return text[len(prefix):]
+    return text
+
+
+def _prune_palace_drawers(cwd: Path) -> None:
+    """Drop deleted drawers with the SQLite prune, not a second full mine."""
+    import importlib.util
+
+    path = Path(__file__).resolve().with_name("dependencies.py")
+    spec = importlib.util.spec_from_file_location("chaos_engine_dependencies_prune", path)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        module.prune_mempalace_drawers(cwd)
+    except (OSError, RuntimeError, sqlite3.Error):
+        return
+
+
+def ensure_knowledge_graph(palace: Path) -> Path:
+    """Project-local knowledge graph beside the palace drawers database."""
+    palace.mkdir(parents=True, exist_ok=True)
+    path = palace / "knowledge_graph.sqlite3"
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("create table if not exists nodes (id integer primary key)")
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def store_coverage(cwd: Path) -> dict[str, object]:
+    """Where the shared stores and the knowledge graph live for this checkout."""
+    palace = resolve_palace(cwd)
+    graph = resolve_graph_out(cwd)
+    return {
+        "mempalace": str(palace),
+        "graphify": str(graph),
+        "knowledgeGraph": str(palace / "knowledge_graph.sqlite3"),
+        "drawers": palace_drawer_count(palace),
+    }
+
+
+def _registered_refresh_roots() -> list[Path]:
+    root = _registry_dir()
+    found: list[Path] = []
+    if not root.is_dir():
+        return found
+    for path in sorted(root.glob("*.json")):
+        if path.name.endswith("-receipt.json"):
+            continue
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for item in document.get("roots") or []:
+            if isinstance(item, str) and item:
+                found.append(Path(item))
+    return found
+
+
+def refresh_registered() -> int:
+    """Refresh every registry root. The daily timer calls this once."""
+    for root in _registered_refresh_roots():
+        try:
+            refresh(root, if_stale=True)
+        except (OSError, RuntimeError):
+            continue
+    return 0
+
+
+PALACE_SOURCE_SIDECAR = "mempalace-source-revision.json"
+PALACE_DOCS_SIDECAR = "mempalace-documentation-pages.json"
+HOST_EXCLUDE_PREFIXES = (
+    ".agents/",
+    ".claude/",
+    ".codex/",
+    ".cursor/",
+    ".gemini/",
+    ".github/hooks/",
+    ".grok/",
+    ".opencode/",
+    "plugins/",
+)
+
+
+def python_cli() -> str:
+    """Interpreter token for repair text. Windows has no python3.exe on PATH."""
+    return "py -3" if os.name == "nt" else "python3"
+
+
+def sqlite_ro_uri(database: Path) -> str:
+    """Read-only SQLite URI. file: plus mode=ro, valid on Windows and POSIX."""
+    return f"{Path(database).resolve().as_uri()}?mode=ro"

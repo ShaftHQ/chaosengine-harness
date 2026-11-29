@@ -20,16 +20,16 @@ CARDS = [
 ]
 ROUTER = ROOT / "skills/chaos-engine/SKILL.md"
 HOST_CONTEXTS = {
-    "claude": ["guides/tools/claude.md"],
-    "codex": ["guides/tools/codex.md"],
-    "grok": ["guides/tools/grok.md"],
-    "gemini": ["guides/tools/gemini.md"],
-    "cursor": ["guides/tools/cursor.md"],
-    "copilot": ["guides/tools/copilot.md"],
-    "opencode": ["guides/tools/opencode.md"],
-    "grok-bot": ["guides/tools/grok-bot.md", "references/bot-entry.md"],
-    "openbot": ["guides/tools/openbot.md"],
-    "antigravity": ["guides/overview.md"],
+    "claude": ["docs/guides/tools/claude.md"],
+    "codex": ["docs/guides/tools/codex.md"],
+    "grok": ["docs/guides/tools/grok.md"],
+    "gemini": ["docs/guides/tools/gemini.md"],
+    "cursor": ["docs/guides/tools/cursor.md"],
+    "copilot": ["docs/guides/tools/copilot.md"],
+    "opencode": ["docs/guides/tools/opencode.md"],
+    "grok-bot": ["docs/guides/tools/grok-bot.md", "references/bot-entry.md"],
+    "openbot": ["docs/guides/tools/openbot.md"],
+    "antigravity": ["docs/guides/overview.md"],
 }
 
 

@@ -48,7 +48,7 @@ stop. Do not invent remote `--base-url` workarounds from ChaosEngine.
 guide; continue with other qualified paths. Never auto-serve.
 
 Prefer smaller coding MoEs when
-[`probe_hardware.py`](../../local-coding-delegate/scripts/probe_hardware.py)
+[`probe_hardware.py`](../scripts/local-coding-delegate/probe_hardware.py)
 returns `small` or `medium`; do not stretch to a larger checkpoint until
 mechanical dispatch knobs are proven.
 

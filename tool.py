@@ -1109,6 +1109,48 @@ def resolve_maven_tools_command(installed_root: Path) -> list[str]:
 
 
 # In-process stdlib scripts: dod, usage, #6525 durable jobs, #6854 task ledger, #7325 pre-done.
+PRODUCTION_RUNTIME = (
+    "conformance.py",
+    "context_rot.py",
+    "deep_research.py",
+    "draft_skill_pr.py",
+    "external_reflection.py",
+    "genai_spans.py",
+    "insight_extract.py",
+    "intent_converge.py",
+    "issue_repository.py",
+    "live_task.py",
+    "meta_optimize.py",
+    "moving_channel_pin.py",
+    "profile_installs.py",
+    "progress_log.py",
+    "prompt_evolve.py",
+    "sdlc_flows.py",
+    "self_modify.py",
+    "session_logs.py",
+    "silent_verify.py",
+    "trace_recorder.py",
+    "windows_py_shim.py",
+    "workflow_induce.py",
+)
+
+
+def load_production_runtime(installed_root: Path) -> tuple[str, ...]:
+    """Import runtime modules shared by evals and product commands."""
+    loaded: list[str] = []
+    for name in PRODUCTION_RUNTIME:
+        path = runtime_module(installed_root, name)
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        spec = importlib.util.spec_from_file_location(f"_ce_prod_{path.stem}", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(name)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        loaded.append(name)
+    return tuple(loaded)
+
+
 SCRIPT_TOOLS = {
     "dod": "dod.py",
     "usage": "session_token_usage.py",

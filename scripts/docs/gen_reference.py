@@ -470,7 +470,7 @@ def render_llms(root: Path) -> str:
         "## Optional",
         "",
         "- [Install](INSTALL.md): install, upgrade, and uninstall",
-        "- [Overview](guides/overview.md): operating loop",
+        "- [Overview](docs/guides/overview.md): operating loop",
         "",
     ])
 

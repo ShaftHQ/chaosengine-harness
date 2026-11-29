@@ -37,6 +37,15 @@ UPSTREAM_COMMIT = "a" * 40
 REPAIR = "install.py repair --project . --component maven-tools-mcp"
 
 
+def module_source(path: Path) -> str:
+    """Loader text plus ordered part files when the module is split."""
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
@@ -118,7 +127,7 @@ class SelectedMavenToolsStatus6336Test(unittest.TestCase):
         self.assertEqual("3.3.0", status["version"])
 
     def test_doctor_row_has_no_hardcoded_version(self):
-        source = (SOURCE / "install.py").read_text(encoding="utf-8")
+        source = module_source(SOURCE / "install.py")
         self.assertIn("selected_maven_tools_cache_status", source)
         self.assertNotIn(
             "cache_state = host_controller.maven_tools_cache_status()", source
@@ -248,7 +257,7 @@ class MavenToolsRepair6337Test(unittest.TestCase):
                 (state / name).unlink()
 
     def test_doctor_row_for_a_corrupt_cache_carries_the_repair_fix_next(self):
-        source = (SOURCE / "install.py").read_text(encoding="utf-8")
+        source = module_source(SOURCE / "install.py")
         self.assertIn("maven_tools_repair_fix_next()", source)
         self.assertIn(REPAIR, MODULE.maven_tools_repair_fix_next())
 

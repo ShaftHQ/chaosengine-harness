@@ -60,4 +60,3 @@ Score each deliverable against these anchors; quote the evidence (frame, check o
 
 ## References
 
-Twenty verified references with techniques: [research/social-video.md](../research/social-video.md).

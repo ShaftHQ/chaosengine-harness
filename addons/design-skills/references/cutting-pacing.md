@@ -78,7 +78,7 @@ two frames of the onset detector (existing Verify rule).
 2. Apply removals and J/L cuts as EDL changes (D12); keep the diff.
 3. Re-watch at full speed; compare shot lengths to the targets.
 
-Talk and Q&A tightening, cut points and overlay crossfades: [L03](lessons/talk-edit-and-layers.md).
+Talk and Q&A tightening, cut points and overlay crossfades: [L03](lessons/index.md#talk-edit-and-layers).
 
 ## Verify
 

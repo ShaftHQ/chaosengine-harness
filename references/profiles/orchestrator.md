@@ -21,7 +21,7 @@ Sixteen canonical skill names and five workflow sources. Each row is reuse of a 
 | automatest-voice | deferred | Private source, not ported |
 | references/bot-entry.md | reuse | `chaos-engine/references/bot-entry.md` |
 | host-cli-handoff | deferred | Private source, not ported |
-| job-applications | reuse | `chaos-engine/skills/job-applications/SKILL.md`, `chaos-engine/skills/job-apply/SKILL.md`, `chaos-engine/skills/job-search/SKILL.md` |
+| job-applications | reuse | `chaos-engine/addons/job-search/job-applications/SKILL.md`, `chaos-engine/addons/job-search/job-apply/SKILL.md`, `chaos-engine/addons/job-search/job-search/SKILL.md` |
 | training-deck-design | reuse | `chaos-engine/skills/technical-presentations/SKILL.md`, `chaos-engine/addons/design-skills/references/craft/training-decks.md` |
 | orchestrator-persona | reuse | `chaos-engine/references/roles.md` (Orchestrator) |
 | orchestrator-think-first | reuse | `chaos-engine/skills/architect/SKILL.md`, `chaos-engine/references/bot-entry.md` |

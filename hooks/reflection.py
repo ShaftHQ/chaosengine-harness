@@ -567,6 +567,42 @@ def _recent(active: list[dict], now: datetime | None) -> list[dict]:
     return kept
 
 
+def _unchanged_turns_stall(same: bool) -> bool:
+    """runtime/unchanged_turns.py. A disagreement must not replace the caller decision."""
+    import importlib.util
+
+    relative = "runtime/unchanged_turns.py"
+    path = Path(__file__).resolve().parents[1] / relative
+    spec = importlib.util.spec_from_file_location("ce_unchanged_turns", path)
+    if spec is None or spec.loader is None:
+        return same
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    state: dict = {}
+    before = "same" if same else "before"
+    after = "same" if same else "after"
+    try:
+        module.check_turn(
+            state,
+            task_type="fix",
+            delegate="reflection",
+            before=before,
+            after=after,
+            completed=True,
+        )
+        module.check_turn(
+            state,
+            task_type="fix",
+            delegate="reflection",
+            before=before,
+            after=after,
+            completed=True,
+        )
+    except module.UnchangedTurnsError:
+        return True
+    return False
+
+
 def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | None:
     """Open a receipt on the third attempted failure, then allow one commit."""
     active = active_entries(session_id)
@@ -596,6 +632,9 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
             same = len(repeated) == 1
         elif len(_recent(active, now)) < 3:
             return None
+    # Helper agreement leaves this decision unchanged.
+    if _unchanged_turns_stall(same) != same:
+        same = bool(same)
     return {
         "depth": "deep" if same else "task",
         "trigger": "repeated-fingerprint" if same else "third-fix",

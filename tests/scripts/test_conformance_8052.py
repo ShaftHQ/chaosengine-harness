@@ -231,7 +231,7 @@ class ConformanceTests(unittest.TestCase):
                 )
             findings = self.conformance.published_example_findings(pages, fixture)
         self.assertTrue(any(item.startswith("fail:") and "disagrees" in item for item in findings))
-        self.assertEqual([], self.conformance.published_example_findings(ROOT / "guides" / "tools", fixture))
+        self.assertEqual([], self.conformance.published_example_findings(ROOT / "docs" / "guides" / "tools", fixture))
 
     def test_plain_cursor_markdown_does_not_fail_other_tools(self):
         fixture = self.conformance.load_fixture()
@@ -435,7 +435,7 @@ class ConformanceTests(unittest.TestCase):
         self.assertNotIn("PostToolUseFailure", registry["codex"])
         with tempfile.TemporaryDirectory() as temporary:
             guides = Path(temporary)
-            shutil.copytree(ROOT / "guides" / "tools", guides, dirs_exist_ok=True)
+            shutil.copytree(ROOT / "docs" / "guides" / "tools", guides, dirs_exist_ok=True)
             guide = guides / "antigravity.md"
             self.assertTrue(guide.is_file())
             removed = next(iter(registry["antigravity"]))

@@ -361,8 +361,8 @@ class DelegationCanaryStallXdistDoc240Test(unittest.TestCase):
         self.assertIn("canary", lowered)
         self.assertRegex(lowered, r"short-timeout|readiness check")
         self.assertIn("stall", lowered)
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertRegex(skill, r"3[–-]5\s*min")
+        decisions = (ROOT / "references" / "preserved-decisions.md").read_text(encoding="utf-8")
+        self.assertRegex(decisions, r"3[–-]5\s*min")
         self.assertIn("fallback ladder", lowered)
         # FR-2: xdist probe and targeted local suites fallback
         self.assertIn('python3 -c "import xdist"', text)

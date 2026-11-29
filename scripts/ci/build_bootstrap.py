@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Rebuild bootstrap.py from bootstrap_parts.
+
+curl still needs one file. The parts are the source of truth. This script
+writes the single-file bundle. Do not hand-edit bootstrap.py.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+MARKER = "# GENERATED-BUNDLE-OK: scripts/ci/build_bootstrap.py\n"
+ROOT = Path(__file__).resolve().parents[2]
+PARTS = ROOT / "bootstrap_parts"
+TARGET = ROOT / "bootstrap.py"
+
+
+def bundle_text() -> str:
+    parts = sorted(PARTS.glob("*.py"))
+    if not parts:
+        raise SystemExit("bootstrap_parts is empty")
+    body = "".join(part.read_text(encoding="utf-8") for part in parts)
+    lines = body.splitlines(keepends=True)
+    if not lines:
+        raise SystemExit("bootstrap parts are empty")
+    if any(line.startswith("# GENERATED-BUNDLE-OK") for line in lines[:2]):
+        return body
+    return lines[0] + MARKER + "".join(lines[1:])
+
+
+def main() -> int:
+    text = bundle_text()
+    TARGET.write_text(text, encoding="utf-8")
+    print(f"wrote {TARGET.name} {len(text.splitlines())} lines")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

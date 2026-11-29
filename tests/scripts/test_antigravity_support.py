@@ -18,6 +18,15 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+
 
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -251,7 +260,14 @@ class AntigravitySupportTests(unittest.TestCase):
             ):
                 src = ROOT / "hooks" / name
                 if src.is_file():
-                    (overlay / "hooks" / name).write_bytes(src.read_bytes())
+                    dest = overlay / "hooks" / name
+                    dest.write_bytes(src.read_bytes())
+                    part_dir = src.parent / f"{src.stem}_parts"
+                    if part_dir.is_dir():
+                        copied = dest.parent / part_dir.name
+                        copied.mkdir(exist_ok=True)
+                        for child in part_dir.glob("*.py"):
+                            (copied / child.name).write_bytes(child.read_bytes())
             for name in (
                 "stores.py",
                 "user_paths.py",
@@ -263,7 +279,14 @@ class AntigravitySupportTests(unittest.TestCase):
             ):
                 src = ROOT / "runtime" / name
                 if src.is_file():
-                    (overlay / "runtime" / name).write_bytes(src.read_bytes())
+                    dest = overlay / "runtime" / name
+                    dest.write_bytes(src.read_bytes())
+                    part_dir = src.parent / f"{src.stem}_parts"
+                    if part_dir.is_dir():
+                        copied = dest.parent / part_dir.name
+                        copied.mkdir(exist_ok=True)
+                        for child in part_dir.glob("*.py"):
+                            (copied / child.name).write_bytes(child.read_bytes())
             for name in ("large_read_deny.py", "ethics_check.py", "operation_boundary.py"):
                 src = ROOT / "rules" / name
                 if src.is_file():
@@ -752,7 +775,14 @@ class AntigravitySupportTests(unittest.TestCase):
         ):
             source = ROOT / "runtime" / name
             if source.is_file():
-                (overlay / "runtime" / name).write_bytes(source.read_bytes())
+                dest = overlay / "runtime" / name
+                dest.write_bytes(source.read_bytes())
+                part_dir = source.parent / f"{source.stem}_parts"
+                if part_dir.is_dir():
+                    copied = dest.parent / part_dir.name
+                    copied.mkdir(exist_ok=True)
+                    for child in part_dir.glob("*.py"):
+                        (copied / child.name).write_bytes(child.read_bytes())
         (overlay / "companions").mkdir()
         (overlay / "references").mkdir()
         (overlay / "skills" / "chaos-engine").mkdir(parents=True)
@@ -1082,7 +1112,7 @@ class AntigravitySupportTests(unittest.TestCase):
 
     def test_published_install_sh_one_liner_is_allowed(self):
         guard = _load("ce_agy_guard_published", ROOT / "hooks" / "guard.py")
-        source = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        source = _module_text(ROOT / "hooks" / "guard.py")
         self.assertNotIn('"sha" + "fthq', source)
         command = (
             'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"'

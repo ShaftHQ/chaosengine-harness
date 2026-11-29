@@ -220,7 +220,10 @@ class CeUiTests(unittest.TestCase):
         self.assertNotIn("\x1b[", stream.getvalue())
 
     def test_install_py_imports_ce_ui_and_redacts_visible_failure_text(self):
-        source = (ROOT / "install.py").read_text(encoding="utf-8")
+        parts = (ROOT / "install_parts").glob("*.py")
+        source = (ROOT / "install.py").read_text(encoding="utf-8") + "".join(
+            item.read_text(encoding="utf-8") for item in sorted(parts)
+        )
         self.assertIn("import runtime.ce_ui as ce_ui", source)
         self.assertIn("ce_ui.redact", source)
         bootstrap = (ROOT / "bootstrap.py").read_text(encoding="utf-8")

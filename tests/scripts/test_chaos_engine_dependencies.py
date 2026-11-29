@@ -29,6 +29,15 @@ SPECIFICATION = ROOT / "dependencies.json"
 TOOL = ROOT / "tool.py"
 
 
+def module_source(path: Path) -> str:
+    """Loader text plus ordered part files when the module is split."""
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 def load_controller():
     spec = importlib.util.spec_from_file_location("chaos_engine_dependencies", CONTROLLER)
     if spec is None or spec.loader is None:
@@ -731,7 +740,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         self.assertEqual(1, opener.call_count)
 
     def test_every_installer_network_call_uses_the_retrying_opener(self):
-        source = (ROOT / "runtime" / "dependencies.py").read_text(encoding="utf-8")
+        source = module_source(ROOT / "runtime" / "dependencies.py")
         self.assertEqual([], re.findall(r"with opener\(", source))
 
     def test_unreachable_registry_reuses_a_healthy_tool_unverified(self):

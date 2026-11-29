@@ -50,8 +50,13 @@ def test_labelled_fixtures_grade_without_an_api_key(monkeypatch):
     assert "wrong-tool-choice" in flags
 
 
-def test_frozen_traces_do_not_justify_a_loop_cap():
-    stats = grade.scan_transcripts(ROOT / "experiments" / "harness-ab" / "raw")
+def test_frozen_traces_do_not_justify_a_loop_cap(tmp_path: Path):
+    transcript = "## Assistant\n\ndone\n\n## Tools\n\n- Read: alpha\n"
+    for index in range(15):
+        path = tmp_path / f"arm{index}" / "01" / "transcript.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(transcript, encoding="utf-8")
+    stats = grade.scan_transcripts(tmp_path)
     assert stats["runs"] == 15
     assert grade.loop_cap_recommended(stats) is False
     report = (ROOT / "experiments" / "agentic-graders" / "REPORT.md").read_text(encoding="utf-8")

@@ -13,9 +13,9 @@ code outside the approved bounded task. Receipts and repository files never
 persist route, model, or provider IDs; live stdout of `candidates` may name
 them for the current dispatch only.
 
-Operator guide: guides/omniroute.md (repo-only `chaos-engine/guides/omniroute.md`). Docs study:
-[references/docs-study-notes.md](../../omniroute/references/docs-study-notes.md). Living
-lessons: [references/living-lessons.md](../../omniroute/references/living-lessons.md).
+Operator guide: skills/local-runtimes/references/omniroute.md (repo-only `chaos-engine/skills/local-runtimes/references/omniroute.md`). Docs study:
+[references/docs-study-notes.md](../scripts/omniroute/references/docs-study-notes.md). Living
+lessons: [references/living-lessons.md](../scripts/omniroute/references/living-lessons.md).
 
 ## Agent machine vs user machine
 
@@ -33,10 +33,10 @@ When the adopter/process-owner opts into OmniRoute, absence of an
 `omniroute run` receipt (or a coding completion call_log) is a **failed
 attempt / explicit blocker**. Catalog, `candidates`, health, and
 CredentialHealth / `connection-test` probes alone are not progress. Normative
-rules and CLI: [references/proof-of-dispatch.md](../../omniroute/references/proof-of-dispatch.md).
+rules and CLI: [references/proof-of-dispatch.md](../scripts/omniroute/references/proof-of-dispatch.md).
 
 ```text
-python3 .chaos-engine/skills/omniroute/scripts/runner.py proof --required \
+python3 .chaos-engine/skills/local-runtimes/scripts/omniroute/runner.py proof --required \
   --receipt <private-receipt.json>
 ```
 
@@ -76,8 +76,8 @@ failed_provider=...)` so the next ranking skips that entry until expiry.
 omniroute --output json models
 omniroute --output json usage quota
 omniroute --output json models <provider>
-python3 .chaos-engine/skills/omniroute/scripts/runner.py candidates --capability mechanical|default|most-intelligent
-python3 .chaos-engine/skills/omniroute/scripts/runner.py candidates --capability default --task coding|implementation|general
+python3 .chaos-engine/skills/local-runtimes/scripts/omniroute/runner.py candidates --capability mechanical|default|most-intelligent
+python3 .chaos-engine/skills/local-runtimes/scripts/omniroute/runner.py candidates --capability default --task coding|implementation|general
 ```
 
 Do not add `--json` after the `models` subcommand: that form prints a table, not JSON. Use `--output json` before `models`.
@@ -147,7 +147,7 @@ Exit `127` → next **target**. Rank: `claude` (Claude-family only) → `opencod
 4. Same identity ≤**1** retry for timeout / single network blip only.
 5. 401/403 → stop OmniRoute transport.
 
-Anti-patterns: static model allowlists as primary selector; `candidates` then native host while READY; `claude`+Kimi/Qwen without discovery aliases; broad `pkill -f` on launcher argv (see [process lifecycle](../../omniroute/references/process-lifecycle.md)).
+Anti-patterns: static model allowlists as primary selector; `candidates` then native host while READY; `claude`+Kimi/Qwen without discovery aliases; broad `pkill -f` on launcher argv (see [process lifecycle](../scripts/omniroute/references/process-lifecycle.md)).
 
 ### Operator checklist (docs only — no credential writes)
 
@@ -166,10 +166,10 @@ Anti-patterns: static model allowlists as primary selector; `candidates` then na
 
 **Process failure:** `candidates` then native host while READY is not success.
 Catalog ≠ dispatch. When OmniRoute was required, that failure is a delivery
-blocker unless [proof-of-dispatch](../../omniroute/references/proof-of-dispatch.md) is met.
+blocker unless [proof-of-dispatch](../scripts/omniroute/references/proof-of-dispatch.md) is met.
 After repeated 429 / unrecognized_model thrash with no productive run, dismiss
 OmniRoute with an explicit blocker or `RUNTIME_EXHAUSTED` (see
-[living-lessons](../../omniroute/references/living-lessons.md)).
+[living-lessons](../scripts/omniroute/references/living-lessons.md)).
 
 Retry from failure, not a pinned profile:
 
@@ -235,10 +235,10 @@ binary, or sealed-launcher exit code `78` follows the delegation ladder.
 
 ## Runner
 
-Runner commands, state, and receipts: [runner](../../omniroute/references/runner.md).
+Runner commands, state, and receipts: [runner](../scripts/omniroute/references/runner.md).
 
 ## Delegate continuity
 
 Opt-in bounded continuity (capability floor, alternates, `_supervise`) lives in
-[references/delegate-continuity.md](../../omniroute/references/delegate-continuity.md). Omit
+[references/delegate-continuity.md](../scripts/omniroute/references/delegate-continuity.md). Omit
 `continuity` for unchanged legacy one-shot dispatch.

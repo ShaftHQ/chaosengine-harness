@@ -22,7 +22,7 @@ first.
 
 | Path | When | Owner |
 | --- | --- | --- |
-| Session subagents / Task | Paid rung of the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder), after the ask rung | Host adapter + [delegation](../../references/delegation.md) |
+| Session subagents / Task | Paid rung of the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder), after the ask rung | Host adapter + [delegation](../../references/delegation.md) |
 | Local agency (this skill) | Default writer path when a free model or a READY local runtime exists | This skill + READY runtime |
 
 ## Hard rails (never regress)
@@ -47,7 +47,7 @@ first.
   `dispatch.py resolve --prefer freetoken` and
   [`require_rog_freetoken.py`](scripts/require_rog_freetoken.py) fail closed unless
   the hostname looks like ROG, cwd is the operator ROG checkout (see
-  local-agency guide (repo-only `chaos-engine/guides/local-agency.md`)), or
+  local-agency guide (repo-only `chaos-engine/docs/guides/local-agency.md`)), or
   `CE_ALLOW_BOX_LOCAL_AGENCY=1`. Process-owner Shell with `machineId` on ROG is **mandatory** for ROG
   FreeToken/OpenCode writers. Do **not** dispatch those writers via
   Task until Grok Bot exposes `machineId` to Task/executor Shell. Diagnostic:
@@ -72,7 +72,7 @@ yourself with that env; do not persist the config into the durable user file.
 `--no-pure` exists for callers that already isolate
 plugins. `--pure` still only disables plugins.
 
-For Rung 1 OpenCode free-model fan-out (operational detail in [delegation](../../references/delegation.md) and `guides/local-agency.md`): probe reachable `$0` models with `opencode models`, stage each worker brief inside its isolated git worktree (e.g., untracked `.ce-brief.md`) so OpenCode's `external_directory` guard allows reading it, record `delegation_gate.py record --root <worktree> --rung free --free selected --effort high --brief <brief-path>` before `opencode run --model <free-model> --variant high`. `--root` is the tree that will be edited. Omitting `--root` writes the receipt for the process cwd. Spread parallel writers across distinct free models (1–2 concurrent per endpoint) to avoid shared rate limits. On a stall (the delegation ladder's stall check) or multi-file acceptance failure, cancel and switch free models or escalate to Rung 4 (`--root <worktree> --rung paid --free too-complex --effort low --tier cheapest`) with cheapest-paid host subagents. A spawned subagent with a valid paid receipt may edit. The main session still records `rung=direct` for its own direct edit.
+For Rung 1 OpenCode free-model fan-out (operational detail in [delegation](../../references/delegation.md) and `docs/guides/local-agency.md`): probe reachable `$0` models with `opencode models`, stage each worker brief inside its isolated git worktree (e.g., untracked `.ce-brief.md`) so OpenCode's `external_directory` guard allows reading it, record `delegation_gate.py record --root <worktree> --rung free --free selected --effort high --brief <brief-path>` before `opencode run --model <free-model> --variant high`. `--root` is the tree that will be edited. Omitting `--root` writes the receipt for the process cwd. Spread parallel writers across distinct free models (1–2 concurrent per endpoint) to avoid shared rate limits. On a stall (the delegation ladder's stall check) or multi-file acceptance failure, cancel and switch free models or escalate to Rung 4 (`--root <worktree> --rung paid --free too-complex --effort low --tier cheapest`) with cheapest-paid host subagents. A spawned subagent with a valid paid receipt may edit. The main session still records `rung=direct` for its own direct edit.
 
 ## Design-turn brief and OpenCode preflight
 
@@ -116,7 +116,7 @@ When `dispatch.py chat` returns OpenAI-compat `usage` and `--session-id` is set,
 
 ## When to use local
 
-Follow the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). The direct-edit exception is [when-to-use-local.md](references/when-to-use-local.md).
+Follow the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder). The direct-edit exception is [when-to-use-local.md](references/when-to-use-local.md).
 
 ## Coach loop (when local is chosen)
 
@@ -132,10 +132,10 @@ this skill when the adopter names OpenCode or “local agents”.
 
 ## Free-first policy
 
-Writer selection: the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder).
+Writer selection: the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder).
 
 ## Related
 
-- Guide: local-agency.md (repo-only `chaos-engine/guides/local-agency.md`)
+- Guide: local-agency.md (repo-only `chaos-engine/docs/guides/local-agency.md`)
 - [freetoken](../local-runtimes/references/freetoken.md), [omniroute](../local-runtimes/references/omniroute.md), [identity-push-back.md](../../references/identity-push-back.md)
 - Parent ROG Shell playbook: [parent-rog-shell.md](references/parent-rog-shell.md). Assert smoke: [test_assert_parent_rog_shell.py](scripts/tests/test_assert_parent_rog_shell.py)

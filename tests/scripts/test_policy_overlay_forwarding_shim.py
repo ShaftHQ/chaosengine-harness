@@ -38,7 +38,7 @@ def plant_shim(project: Path) -> None:
     shim.mkdir()
     (shim / "README.md").write_text("moved\n", encoding="utf-8")
     (shim / "install.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    cache = shim / "skills/colibri/scripts/__pycache__"
+    cache = shim / "skills/local-runtimes/scripts/colibri/__pycache__"
     cache.mkdir(parents=True)
     (cache / "probe.cpython-312.pyc").write_bytes(b"pyc")
 

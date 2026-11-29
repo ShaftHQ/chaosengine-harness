@@ -1256,7 +1256,7 @@ class GeminiHookEventsTest(TestCase):
         )
         self.assertEqual("PreToolUse", normalized["hook_event_name"])
         self.assertEqual("BeforeModel", normalized["native_hook_event_name"])
-        guide = (ROOT / "guides" / "tools" / "gemini.md").read_text(encoding="utf-8")
+        guide = (ROOT / "docs" / "guides" / "tools" / "gemini.md").read_text(encoding="utf-8")
         for name in _GEMINI_HOOK_NAMES:
             self.assertIn(name, guide)
         matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
@@ -1452,7 +1452,7 @@ class CopilotHookEventsTest(TestCase):
         self.assertEqual("notification", self.kernel._event_name("Notification", "copilot"))
         self.assertIn("Notification", self.lifecycle.LIFECYCLE_EVENTS)
         self.assertFalse(self.kernel.HOST_CAPABILITIES["copilot"].process_exit2_honored)
-        guide = (ROOT / "guides" / "tools" / "copilot.md").read_text(encoding="utf-8")
+        guide = (ROOT / "docs" / "guides" / "tools" / "copilot.md").read_text(encoding="utf-8")
         for name in _COPILOT_HOOK_EVENTS:
             self.assertIn(name, guide)
         self.assertIn("additionalContext", guide)
@@ -1714,7 +1714,7 @@ class CursorHookEventsTest(TestCase):
             self.assertEqual(name, observed.name)
             self.assertNotIn(name, self.lifecycle.LIFECYCLE_EVENTS)
         self.assertFalse(self.kernel.HOST_CAPABILITIES["cursor"].process_exit2_honored)
-        guide = (ROOT / "guides" / "tools" / "cursor.md").read_text(encoding="utf-8")
+        guide = (ROOT / "docs" / "guides" / "tools" / "cursor.md").read_text(encoding="utf-8")
         for name in _CURSOR_HOOK_EVENTS:
             self.assertIn(name, guide)
         self.assertIn("failClosed", guide)

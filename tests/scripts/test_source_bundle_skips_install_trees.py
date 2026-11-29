@@ -1,4 +1,4 @@
-"""source_bundle must skip install trees before the grader character cap."""
+"""source_bundle skips install trees, including .chaos-engine."""
 
 from __future__ import annotations
 
@@ -26,9 +26,13 @@ class SourceBundleSkipTest(unittest.TestCase):
         score = _score()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
+            (project / ".chaos-engine").mkdir()
             (project / ".agents").mkdir()
             (project / ".memory").mkdir()
             (project / ".git").mkdir()
+            (project / ".chaos-engine" / "install.md").write_text(
+                "chaos-engine-install-tree\n", encoding="utf-8"
+            )
             (project / ".agents" / "a.md").write_text("agents-install-tree\n", encoding="utf-8")
             (project / ".memory" / "b.md").write_text("memory-install-tree\n", encoding="utf-8")
             (project / ".git" / "note.md").write_text("git-should-stay-skipped\n", encoding="utf-8")
@@ -36,6 +40,8 @@ class SourceBundleSkipTest(unittest.TestCase):
             bundle = score.source_bundle(project)
         self.assertIn("pom.xml", bundle)
         self.assertIn("pom-marker", bundle)
+        self.assertNotIn("chaos-engine-install-tree", bundle)
+        self.assertNotIn(str(Path(".chaos-engine") / "install.md"), bundle)
         self.assertNotIn("agents-install-tree", bundle)
         self.assertNotIn("memory-install-tree", bundle)
         self.assertNotIn(str(Path(".agents") / "a.md"), bundle)

@@ -43,7 +43,7 @@ Skill, references, and templates in that pin are verbatim upstream, nested under
 - License: CC BY 4.0
 - Copyright / credit: Eoghan Henn / rebelytics
 - Upstream: https://github.com/rebelytics/one-skill-to-rule-them-all
-- Local adaptation: [skills/self-improve/](skills/self-improve/) (lean CE-native rewrite; see UPSTREAM.md and references/research-adopt-reject.md)
+- Local adaptation: [skills/self-improve](skills/self-improve/) (lean CE-native rewrite; see UPSTREAM.md and references/research-adopt-reject.md)
 
 
 ## Test-driven development adaptation

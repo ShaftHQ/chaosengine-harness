@@ -42,7 +42,7 @@ ACTIVATION = ROOT / "skills/self-improve/references/activation.md"
 LOCAL_AGENCY = ROOT / "skills/local-agency"
 LOCAL_SKILL = LOCAL_AGENCY / "SKILL.md"
 LOCAL_RULE = LOCAL_AGENCY / "references/when-to-use-local.md"
-LOCAL_GUIDE = ROOT / "guides/local-agency.md"
+LOCAL_GUIDE = ROOT / "docs/guides/local-agency.md"
 MEMORY_WORKFLOW = (
     ROOT
     / ".memory/memory/workflows/"

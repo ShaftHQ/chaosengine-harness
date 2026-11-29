@@ -1,0 +1,1469 @@
+from __future__ import annotations
+def _parse_shell(command: str) -> list[tuple[str, object]]:
+    """Tokenize a (possibly multi-line) POSIX shell command into subshell/command events."""
+    text = command.replace("\r\n", "\n")
+    n = len(text)
+    pos = 0
+    events: list[tuple[str, object]] = []
+    pending_heredocs: list[_Heredoc] = []
+    current = _SimpleCommand()
+    at_command_start = True
+
+    def flush() -> None:
+        nonlocal current
+        if current.words or current.heredocs or current.here_strings or current.cmd_subs:
+            events.append(("cmd", current))
+            current = _SimpleCommand()
+
+    while pos < n:
+        ch = text[pos]
+        if ch in " \t":
+            pos += 1
+            continue
+        if ch == "\\" and pos + 1 < n and text[pos + 1] == "\n":
+            pos += 2
+            continue
+        if ch == "\n":
+            flush()
+            events.append(("sep", "\n"))
+            pos += 1
+            if pending_heredocs:
+                pos = _consume_heredoc_bodies(text, pos, pending_heredocs)
+            at_command_start = True
+            continue
+        if ch == "#":
+            nl = text.find("\n", pos)
+            pos = n if nl == -1 else nl
+            continue
+        if text.startswith(("&&", "||", "|&", ";;", ";&"), pos):
+            flush()
+            if text.startswith(";;&", pos):
+                sep, pos = ";;&", pos + 3
+            elif text.startswith(";;", pos):
+                sep, pos = ";;", pos + 2
+            elif text.startswith(";&", pos):
+                sep, pos = ";&", pos + 2
+            elif text.startswith("|&", pos):
+                sep, pos = "|&", pos + 2
+            elif text.startswith("&&", pos):
+                sep, pos = "&&", pos + 2
+            else:
+                sep, pos = "||", pos + 2
+            events.append(("sep", sep))
+            at_command_start = True
+            continue
+        if text.startswith(("&>>", "&>"), pos):
+            pos += 3 if text.startswith("&>>", pos) else 2
+            while pos < n and text[pos] in " \t":
+                pos += 1
+            if pos < n and text[pos] not in "\n;&|()<>":
+                _, pos, _, _ = _read_shell_word(text, pos, current.cmd_subs)
+            continue
+        if ch in ";&|":
+            flush()
+            events.append(("sep", ch))
+            pos += 1
+            at_command_start = True
+            continue
+        if ch == "(":
+            if text.startswith("((", pos):
+                pos = _scan_balanced_paren(text, pos)
+                at_command_start = False
+                continue
+            if not at_command_start and text.startswith("()", pos):
+                # name() defines a function. The name is not executed; end the
+                # command so the body is parsed as commands, not as arguments.
+                current.words.clear()
+                current.word_masks.clear()
+                flush()
+                pos += 2
+                at_command_start = True
+                continue
+            flush()
+            events.append(("subshell_enter", None))
+            pos += 1
+            at_command_start = True
+            continue
+        if ch == ")":
+            flush()
+            events.append(("subshell_exit", None))
+            pos += 1
+            at_command_start = False
+            continue
+
+        redir_idx = _peek_fd_redir(text, pos)
+        if redir_idx is not None:
+            if text.startswith("<<<", redir_idx):
+                pos = redir_idx + 3
+                while pos < n and text[pos] in " \t":
+                    pos += 1
+                if pos < n and text[pos] not in "\n;&|()<>":
+                    val, pos, _, _mask = _read_shell_word(text, pos, current.cmd_subs)
+                    current.here_strings.append(val)
+                continue
+            if text.startswith("<<-", redir_idx) or text.startswith("<<", redir_idx):
+                strip_tabs = text.startswith("<<-", redir_idx)
+                pos = redir_idx + (3 if strip_tabs else 2)
+                delim, quoted, pos = _read_heredoc_delimiter(text, pos)
+                hd = _Heredoc(delimiter=delim, strip_tabs=strip_tabs, quoted=quoted)
+                current.heredocs.append(hd)
+                pending_heredocs.append(hd)
+                continue
+            # Other redirections (>, >>, <, >&, <&, >|, <>): consume operator + target word.
+            if text.startswith((">>", ">&", "<&", ">|", "<>"), redir_idx):
+                pos = redir_idx + 2
+            else:
+                pos = redir_idx + 1
+            while pos < n and text[pos] in " \t":
+                pos += 1
+            if pos < n and text[pos] not in "\n;&|()<>":
+                _, pos, _, _ = _read_shell_word(text, pos, current.cmd_subs)
+            continue
+
+        word, next_pos, had_quotes, quote_mask = _read_shell_word(text, pos, current.cmd_subs)
+        if next_pos == pos:
+            pos += 1
+            continue
+        pos = next_pos
+        if at_command_start and not had_quotes:
+            if word in _SHELL_KEYWORDS_PREFIX:
+                continue
+            if word in _SHELL_KEYWORDS_END:
+                flush()
+                continue
+            if word == "function":
+                pos = _consume_function_name(text, pos, current.cmd_subs)
+                while pos < n and text[pos] in " \t":
+                    pos += 1
+                # `function name()` uses the same body rule as `name()`.
+                if text.startswith("()", pos):
+                    pos += 2
+                continue
+            if word == "coproc":
+                pos = _consume_optional_coproc_name(text, pos, current.cmd_subs)
+                continue
+        current.words.append(word)
+        current.word_masks.append(quote_mask)
+        at_command_start = False
+
+    flush()
+    return events
+
+
+def _segments(line: str) -> list[list[str]]:
+    events = _parse_shell(line)
+    return [payload.words for kind, payload in events if kind == "cmd" and isinstance(payload, _SimpleCommand) and payload.words]
+
+
+def _plan_cd(arguments: list[str], cwd: Path, cwd_computed: bool) -> tuple[str, Path, bool]:
+    """Plan ``cd``/``pushd``. The kind is ``computed``, ``exists``, or ``missing``."""
+    target = _cd_target(arguments)
+    if target == "-" or UNSURE.search(target) or glob.has_magic(target):
+        return "computed", cwd, True
+    expanded = os.path.expanduser(target)
+    if not os.path.isabs(expanded) and cwd_computed:
+        return "computed", cwd, True
+    proposed = Path(expanded).resolve() if os.path.isabs(expanded) else (cwd / expanded).resolve()
+    if proposed.is_dir():
+        return "exists", proposed, False
+    return "missing", cwd, cwd_computed
+
+
+def _commit_cd(
+    plan: tuple[str, Path, bool],
+    separator: str,
+    cwd: Path,
+    cwd_computed: bool,
+) -> tuple[Path, bool]:
+    """Apply ``cd``/``pushd`` only for separators the shell applies, and only if it works.
+
+    ``;`` and newline leave the previous cwd when the target is missing, because
+    ``cd`` fails and the next command still runs. ``&&`` keeps that cwd too.
+    ``|``, ``|&``, ``&``, and ``||`` never change the next command's cwd.
+    """
+    if separator not in {";", "\n", "&&"}:
+        return cwd, cwd_computed
+    kind, proposed, _proposed_computed = plan
+    if kind == "missing":
+        return cwd, cwd_computed
+    if kind == "computed":
+        return cwd, True
+    return proposed, False
+
+
+def _stdin_passthrough(command: _SimpleCommand) -> bool:
+    """True when ``cat`` or ``tee`` copies stdin to stdout unchanged.
+
+    ``tee`` always copies stdin to stdout. ``cat`` does so with no file
+    operands and only ``-``, ``--``, ``-u``, ``-s``, or ``--squeeze-blank``.
+    A heredoc or here-string replaces that stdin.
+    """
+    if command.heredocs or command.here_strings:
+        return False
+    head, rest = _head(command.words)
+    if head == "tee":
+        return True
+    if head != "cat":
+        return False
+    if any("$" in item or "`" in item for item in rest):
+        return False
+    return all(item in _CAT_STDIN_FLAGS for item in rest)
+
+
+def _cat_flag_changes_script(command: _SimpleCommand) -> bool:
+    """True when ``cat`` carries a flag outside the stdin passthrough set.
+
+    A here-doc or here-string is the script text. It does not exempt ``-n``,
+    ``-v``, or any other flag that rewrites those bytes.
+    """
+    head, rest = _head(command.words)
+    if head != "cat":
+        return False
+    return any(item.startswith("-") and item not in _CAT_STDIN_FLAGS for item in rest)
+
+
+def _mutating_cat_between(pipeline: list[_SimpleCommand]) -> bool:
+    """True when a rewriting ``cat`` is any producer stage, including stage 0.
+
+    The stdin consumer is not part of ``pipeline``, so every stage here is
+    upstream of the shell, Python, or ``source`` that reads the pipe.
+    """
+    for stage in pipeline:
+        if _cat_flag_changes_script(stage):
+            return True
+    return False
+
+
+def _pipeline_producer(pipeline: list[_SimpleCommand]) -> _SimpleCommand | None:
+    """Last pipeline stage that is not a ``cat`` / ``tee`` passthrough."""
+    for candidate in reversed(pipeline):
+        if _stdin_passthrough(candidate):
+            continue
+        return candidate
+    return None
+
+
+def _piped_stdin_bodies(
+    pipeline: list[_SimpleCommand],
+    command: _SimpleCommand,
+    cwd: Path | None = None,
+) -> tuple[list[str], bool] | None:
+    """Stdin of the pipeline producer when ``command`` reads it as a script.
+
+    Returns ``(bodies, computed)``. ``computed`` is True when a shell ``-c``
+    script inherits a pipe whose text is not a proven literal. The caller
+    forwards that into the script. It does not execute the pipe beside ``-c``.
+    A shell without ``-c``, Python without ``-c``, or ``source`` / ``.`` of
+    stdin raises ``Unsure`` when the producer is computed.
+
+    Heredoc bodies, here-strings, and a literal ``echo`` / ``printf`` string count.
+    ``cat`` and ``tee`` stages between the producer and ``command`` are
+    skipped. The receiver has no heredoc or here-string of its own. Relative
+    ``source`` operands resolve against ``cwd``.
+    """
+    if command.heredocs or command.here_strings:
+        return None
+    head, rest = _head(command.words)
+    executes_stdin = False
+    forwards_stdin = False
+    if head in SHELLS:
+        if _shell_c_script(rest) is not None:
+            forwards_stdin = True
+        else:
+            executes_stdin = True
+    elif _is_python(head):
+        if _python_code_from_args(rest) is not None:
+            return None
+        executes_stdin = True
+    elif head in _SCRIPT_DOT_COMMANDS:
+        operand = _dot_script_operand(rest)
+        if operand is None or not _is_stdin_script_path(operand, cwd):
+            return None
+        executes_stdin = True
+    else:
+        return None
+    # A flag outside the passthrough set rewrites the script. Refuse closed
+    # instead of scanning the pre-image and missing the transformed bytes.
+    if _mutating_cat_between(pipeline):
+        raise Unsure("cat flag changes the piped script")
+    producer = _pipeline_producer(pipeline)
+    if producer is None:
+        return None
+    bodies = [item.body for item in producer.heredocs]
+    bodies.extend(producer.here_strings)
+    if executes_stdin or forwards_stdin:
+        printed = _literal_echo_printf_text(producer)
+        if printed is _NOT_LITERAL:
+            if executes_stdin:
+                raise Unsure("computed piped script")
+            return [], True
+        if isinstance(printed, str) and printed:
+            bodies.append(printed)
+    if not bodies:
+        return None
+    return bodies, False
+
+
+def _command_targets(
+    command: str,
+    cwd: Path,
+    *,
+    cwd_computed: bool = False,
+    stdin_bodies: list[str] | None = None,
+    stdin_computed: bool = False,
+) -> tuple[list[tuple[Path, bool]], Path]:
+    """Every (path, follow_symlinks) a shell command would delete, against a tracked cwd.
+
+    ``stdin_bodies`` is text already queued on this shell's stdin (a pipe into
+    ``sh -c``). ``stdin_computed`` means that text is not a proven literal.
+    """
+    found: list[tuple[Path, bool]] = []
+    inherited_bodies = list(stdin_bodies or [])
+    try:
+        events = _parse_shell(command)
+    except ValueError as error:
+        if (
+            DELETE_WORD.search(command)
+            or RMTREE.search(command)
+            or PATHLIB_DELETE.search(command)
+            or PY_DELETE_HINT.search(command)
+        ):
+            raise Unsure(f"unparsable delete: {error}") from error
+        return found, cwd
+
+    subshell_stack: list[
+        tuple[Path, bool, str | None, tuple[str, Path, bool] | None, list[_SimpleCommand]]
+    ] = []
+    last_sep: str | None = None
+    pending_cd: tuple[str, Path, bool] | None = None
+    pipeline: list[_SimpleCommand] = []
+    for kind, payload in events:
+        if kind == "subshell_enter":
+            subshell_stack.append((cwd, cwd_computed, last_sep, pending_cd, pipeline))
+            last_sep = None
+            pending_cd = None
+            pipeline = []
+            continue
+        if kind == "subshell_exit":
+            if subshell_stack:
+                cwd, cwd_computed, last_sep, pending_cd, pipeline = subshell_stack.pop()
+            continue
+        if kind == "sep":
+            if pending_cd is not None:
+                cwd, cwd_computed = _commit_cd(pending_cd, str(payload), cwd, cwd_computed)
+                pending_cd = None
+            if str(payload) not in {"|", "|&"}:
+                pipeline = []
+            last_sep = str(payload)
+            continue
+        if not isinstance(payload, _SimpleCommand):
+            continue
+        cmd = payload
+        incoming = last_sep
+        last_sep = None
+        piped_bodies: list[str] = []
+        piped_computed = False
+        if incoming in {"|", "|&"} and pipeline:
+            piped = _piped_stdin_bodies(pipeline, cmd, None if cwd_computed else cwd)
+            if piped is not None:
+                piped_bodies, piped_computed = piped
+        if incoming not in {"|", "|&"}:
+            pipeline = []
+        incoming_pipe = incoming in {"|", "|&"} and bool(pipeline)
+        pipeline.append(cmd)
+
+        # Inspect command substitutions $(...) / `...` in a subshell copy of cwd state.
+        for sub_cmd in cmd.cmd_subs:
+            sub_found, _ = _command_targets(sub_cmd, cwd, cwd_computed=cwd_computed)
+            found.extend(sub_found)
+
+        # Unquoted heredoc bodies still expand $(...) and `...` in POSIX shells.
+        for hd in cmd.heredocs:
+            if not hd.quoted:
+                for sub_cmd in _scan_heredoc_cmd_subs(hd.body):
+                    sub_found, _ = _command_targets(sub_cmd, cwd, cwd_computed=cwd_computed)
+                    found.extend(sub_found)
+
+        head, rest = _head(cmd.words)
+        rest_masks = _suffix_masks(cmd.words, rest, cmd.word_masks)
+        _refuse_computed_head(head, cmd.words)
+        if head == "eval":
+            scripts: list[str] = []
+            script = " ".join(rest)
+            if script:
+                scripts.append(script)
+            scripts.extend(item.body for item in cmd.heredocs)
+            scripts.extend(cmd.here_strings)
+            for item in scripts:
+                if not item:
+                    continue
+                sub_found, _ = _command_targets(item, cwd, cwd_computed=cwd_computed)
+                found.extend(sub_found)
+            continue
+        if head in {"cd", "pushd"}:
+            pending_cd = _plan_cd(rest, cwd, cwd_computed)
+            continue
+
+        if _is_python(head):
+            py_sources: list[str] = []
+            c_code = _python_code_from_args(rest)
+            if c_code is not None:
+                py_sources.append(c_code)
+            py_sources.extend(hd.body for hd in cmd.heredocs)
+            py_sources.extend(cmd.here_strings)
+            if c_code is None:
+                if piped_computed and not cmd.heredocs and not cmd.here_strings:
+                    raise Unsure("computed piped script")
+                py_sources.extend(piped_bodies)
+                if not py_sources:
+                    if stdin_computed:
+                        raise Unsure("computed piped script")
+                    py_sources.extend(inherited_bodies)
+            for py_src in py_sources:
+                py_entries = _python_entries(py_src)
+                if py_entries and cwd_computed and _needs_computed_cwd([item for item, _follow in py_entries]):
+                    raise Unsure("cd to a computed path before a delete")
+                if py_entries:
+                    found.extend(_expand_entries(py_entries, cwd))
+            continue
+
+        if head in _SCRIPT_DOT_COMMANDS:
+            if any(_is_process_sub_word(word) for word in rest):
+                raise Unsure("shell process substitution")
+            operand = _dot_script_operand(rest)
+            attached = bool(
+                cmd.heredocs
+                or cmd.here_strings
+                or incoming_pipe
+                or inherited_bodies
+                or stdin_computed
+            )
+            if operand is not None and attached and ("$" in operand or "`" in operand):
+                raise Unsure("computed source path")
+            if operand is not None and cwd_computed and attached and _relative_shell_operand(operand):
+                raise Unsure("computed cwd before a relative source")
+            if operand is not None and _is_stdin_script_path(operand, None if cwd_computed else cwd):
+                stdin_scripts = [hd.body for hd in cmd.heredocs]
+                stdin_scripts.extend(cmd.here_strings)
+                stdin_scripts.extend(piped_bodies)
+                if not stdin_scripts:
+                    if piped_computed or stdin_computed:
+                        raise Unsure("computed piped script")
+                    stdin_scripts.extend(inherited_bodies)
+                for script in stdin_scripts:
+                    if not script:
+                        continue
+                    sub_found, _ = _command_targets(script, cwd, cwd_computed=cwd_computed)
+                    found.extend(sub_found)
+            continue
+
+        if head in SHELLS:
+            c_script = _shell_c_script(rest)
+            if c_script is not None:
+                if cmd.heredocs or cmd.here_strings:
+                    forward_bodies: list[str] = []
+                    forward_computed = False
+                elif piped_bodies or piped_computed:
+                    forward_bodies = piped_bodies
+                    forward_computed = piped_computed
+                else:
+                    forward_bodies = inherited_bodies
+                    forward_computed = stdin_computed
+                sub_found, _ = _command_targets(
+                    c_script,
+                    cwd,
+                    cwd_computed=cwd_computed,
+                    stdin_bodies=forward_bodies,
+                    stdin_computed=forward_computed,
+                )
+                found.extend(sub_found)
+                for extra in [item.body for item in cmd.heredocs] + list(cmd.here_strings):
+                    if not extra:
+                        continue
+                    sub_found, _ = _command_targets(extra, cwd, cwd_computed=cwd_computed)
+                    found.extend(sub_found)
+                continue
+            if any(_is_process_sub_word(word) for word in rest):
+                raise Unsure("shell process substitution")
+            if piped_computed:
+                raise Unsure("computed piped script")
+            shell_scripts = [item.body for item in cmd.heredocs]
+            shell_scripts.extend(cmd.here_strings)
+            shell_scripts.extend(piped_bodies)
+            if not shell_scripts:
+                if stdin_computed:
+                    raise Unsure("computed piped script")
+                shell_scripts.extend(inherited_bodies)
+            for script in shell_scripts:
+                if not script:
+                    continue
+                sub_found, _ = _command_targets(script, cwd, cwd_computed=cwd_computed)
+                found.extend(sub_found)
+            continue
+
+        if head == "git":
+            seg_cwd, seg_computed = _git_effective_cwd(rest, cwd, cwd_computed)
+            raw = _git_clean_targets(_drop_git_options(rest, rest_masks)) or []
+            if raw:
+                if seg_computed and _needs_computed_cwd([item for item, _mask in raw]):
+                    raise Unsure("cd to a computed path before a delete")
+                found.extend(_expand_entries([(item, False, mask) for item, mask in raw], seg_cwd))
+            continue
+
+        found.extend(
+            _segment_targets(cmd.words, cwd, cwd_computed=cwd_computed, quote_masks=cmd.word_masks)
+        )
+    return found, cwd
+
+
+def _brace_expansion_is_active(raw: str, quote_mask: str | None) -> bool:
+    """True when an unquoted ``{a,b}`` or ``{1..3}`` would expand in ``raw``.
+
+    ``quote_mask`` aligns with ``raw``: ``1`` is single-quoted, double-quoted,
+    ANSI-C quoted, or backslash-escaped. Without a mask, any pattern is active.
+    """
+    matches = list(_BRACE_EXPANSION.finditer(raw))
+    if not matches:
+        return False
+    if quote_mask is None or len(quote_mask) != len(raw):
+        return True
+    for match in matches:
+        body = raw[match.start() : match.end()]
+        flags = quote_mask[match.start() : match.end()]
+        if not body or flags[0] != "0" or flags[-1] != "0":
+            continue
+        if _unquoted_brace_separator(body, flags):
+            return True
+    return False
+
+
+def _unquoted_brace_separator(body: str, flags: str) -> bool:
+    index = 0
+    limit = len(body)
+    while index < limit:
+        if body[index] == "," and flags[index] == "0":
+            return True
+        if (
+            body.startswith("..", index)
+            and index + 1 < limit
+            and flags[index] == "0"
+            and flags[index + 1] == "0"
+        ):
+            return True
+        index += 1
+    return False
+
+
+def _expand(raw: str, cwd: Path, quote_mask: str | None = None) -> list[Path]:
+    if UNSURE.search(raw):
+        raise Unsure(f"computed delete target: {raw}")
+    if _brace_expansion_is_active(raw, quote_mask):
+        raise Unsure(f"brace-expanded delete target: {raw}")
+    expanded = os.path.expanduser(raw)
+    base = expanded if os.path.isabs(expanded) else str(cwd / expanded)
+    if glob.has_magic(base):
+        return [Path(item).resolve() for item in glob.glob(base, recursive=True)]
+    return [Path(os.path.normpath(base))]
+
+
+def command_targets(command: str, cwd: Path | None = None) -> list[Path]:
+    """Paths a command would delete; tree ops resolve symlink operands to their realpath."""
+    entries, _ = _command_targets(command, (cwd or Path.cwd()).resolve())
+    resolved: list[Path] = []
+    for path, follow in entries:
+        resolved.append(_resolve_follow(path) if follow else path)
+    return list(dict.fromkeys(resolved))
+
+
+def _git_subprocess_env() -> dict[str, str]:
+    """Return os.environ without repo-redirecting GIT_* keys."""
+    out: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key in _GIT_ENV_BLOCKLIST:
+            continue
+        if key.startswith(_GIT_ENV_PREFIX_BLOCKLIST):
+            continue
+        out[key] = value
+    return out
+
+
+def _git(cwd: Path, *argv: str) -> subprocess.CompletedProcess:
+    return subprocess.run(  # nosec B603 B607 - fixed git argv.
+        ["git", "-C", str(cwd), *argv],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        env=_git_subprocess_env(),
+    )
+
+
+def _existing(path: Path) -> Path:
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path if path.is_dir() else path.parent
+
+
+def _patterns(project: Path | None) -> list[str]:
+    patterns = list(DEFAULT_ALLOW)
+    for root in {project, Path.home()} - {None}:
+        allow = Path(root) / STATE_DIR / ALLOW_FILE
+        if allow.is_file():
+            patterns += [line.strip() for line in allow.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    return [os.path.expanduser(item) for item in patterns]
+
+
+def _pattern_regex(pattern: str) -> re.Pattern:
+    """`**/` spans any directories, `*` stays inside one segment; a trailing `/**` also matches the dir."""
+    out, index = "", 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            out, index = out + "(?:.*/)?", index + 3
+        elif pattern.startswith("/**", index) and index + 3 == len(pattern):
+            out, index = out + "(?:/.*)?", index + 3
+        elif pattern.startswith("**", index):
+            out, index = out + ".*", index + 2
+        elif pattern[index] == "*":
+            out, index = out + "[^/]*", index + 1
+        elif pattern[index] == "?":
+            out, index = out + "[^/]", index + 1
+        else:
+            out, index = out + re.escape(pattern[index]), index + 1
+    return re.compile(out + r"\Z")
+
+
+def allow_listed(path: Path, project: Path | None = None) -> bool:
+    text = str(path).replace("\\", "/")
+    return any(_pattern_regex(pattern.replace("\\", "/")).match(text) for pattern in _patterns(project))
+
+
+def _blob_bytes(top: Path, rev: str, relative: str) -> bytes | None:
+    proc = subprocess.run(  # nosec B603 B607 - fixed git show of one rev
+        ["git", "-C", str(top), "show", f"{rev}:{relative}"],
+        capture_output=True,
+        check=False,
+        timeout=30,
+        env=_git_subprocess_env(),
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _bytes_match_rev(path: Path, top: Path, rev: str) -> bool:
+    try:
+        relative = path.resolve().relative_to(top.resolve()).as_posix()
+        data = path.read_bytes()
+    except (OSError, ValueError):
+        return False
+    blob = _blob_bytes(top, rev, relative)
+    return blob is not None and blob == data
+
+
+def _remote_default_rev(top: Path) -> str | None:
+    """Remote default from ``refs/remotes/origin/HEAD``. No hard-coded branch name."""
+    proc = _git(top, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if proc.returncode != 0:
+        return None
+    ref = proc.stdout.strip()
+    return ref or None
+
+
+def _recreatable_untracked(path: Path, top: Path, rev: str | None) -> bool:
+    revs = ["HEAD"]
+    if rev and rev not in revs:
+        revs.append(rev)
+    remote = _remote_default_rev(top)
+    if remote and remote not in revs:
+        revs.append(remote)
+    return any(_bytes_match_rev(path, top, item) for item in revs)
+
+
+def _git_reason(path: Path, top: Path, rev: str | None = None) -> str:
+    status = _git(top, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", str(path))
+    if status.returncode != 0:
+        return "git status failed"
+    dirty = [line for line in status.stdout.splitlines() if line.strip()]
+    if dirty:
+        if all(line.startswith("??") for line in dirty) and _recreatable_untracked(path, top, rev):
+            return ""
+        return f"{len(dirty)} untracked/modified/ignored file(s), e.g. {dirty[0][3:]}"
+    if _git(top, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
+        return "branch has no upstream (nothing pushed)"
+    ahead = _git(top, "rev-list", "--count", "@{u}..HEAD").stdout.strip()
+    if ahead not in {"", "0"}:
+        return f"branch is {ahead} commit(s) ahead of its upstream"
+    if top == path or top.is_relative_to(path):
+        refs = _git(top, "for-each-ref", "--format=%(refname:short) %(upstream:track) %(upstream)", "refs/heads")
+        for line in refs.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 2 or "ahead" in line:
+                return f"local branch {parts[0]} is unpushed"
+        if _git(top, "stash", "list").stdout.strip():
+            return "repo has stash entries"
+    return ""
+
+
+
+def session_manifest_path(explicit: Path | None = None) -> Path | None:
+    """Return the per-session created-paths manifest path, or None if unset."""
+    if explicit is not None:
+        return Path(explicit)
+    raw = os.environ.get(SESSION_CREATED_MANIFEST_ENV, "").strip()
+    if not raw:
+        return None
+    return Path(os.path.expanduser(raw))
+
+
+def _session_hmac_key_path(manifest: Path) -> Path:
+    """Per-manifest HMAC key file outside any checkout (XDG config)."""
+    digest = hashlib.sha256(str(manifest.resolve()).encode("utf-8")).hexdigest()[:24]
+    from runtime.user_paths import config_dir, legacy_config_dir, prefer_existing
+
+    root = prefer_existing(config_dir(), legacy_config_dir())
+    return root / "session-manifest-hmac-keys" / f"{digest}.hmac-key"
+
+
+def _read_session_hmac_key(manifest: Path) -> bytes | None:
+    """Return the per-session HMAC key, or None when unset (forge-closed on load)."""
+    raw = os.environ.get(SESSION_MANIFEST_HMAC_ENV, "").strip()
+    if raw:
+        return raw.encode("utf-8")
+    store = _session_hmac_key_path(manifest)
+    if store.is_file():
+        return store.read_bytes()
+    return None
+
+
+def _load_or_create_session_hmac_key(manifest: Path) -> bytes:
+    """Return the per-session HMAC key; create one outside the tree when missing."""
+    existing = _read_session_hmac_key(manifest)
+    if existing is not None:
+        return existing
+    store = _session_hmac_key_path(manifest)
+    store.parent.mkdir(parents=True, exist_ok=True)
+    hmac_key = secrets.token_bytes(32)
+    store.write_bytes(hmac_key)
+    store.chmod(0o600)
+    return hmac_key
+
+
+def _manifest_hmac_payload(
+    roots: list[str],
+    paths: list[str],
+    *,
+    started_at: str = "",
+    preexist_paths: list[str] | None = None,
+    preexist_inodes: list[str] | None = None,
+    proofs: list[str] | None = None,
+) -> bytes:
+    body = (
+        f"schema={SESSION_MANIFEST_SCHEMA}\n"
+        f"started_at={started_at}\n"
+        + "roots=" + "\0".join(sorted(roots))
+        + "\npaths=" + "\0".join(sorted(paths))
+        + "\npreexist_paths=" + "\0".join(sorted(preexist_paths or []))
+        + "\npreexist_inodes=" + "\0".join(sorted(preexist_inodes or []))
+        + "\nproofs=" + "\0".join(sorted(proofs or []))
+    )
+    return body.encode("utf-8")
+
+
+def _sign_manifest(
+    hmac_key: bytes,
+    roots: list[str],
+    paths: list[str],
+    *,
+    started_at: str = "",
+    preexist_paths: list[str] | None = None,
+    preexist_inodes: list[str] | None = None,
+    proofs: list[str] | None = None,
+) -> str:
+    return hmac.new(
+        hmac_key,
+        _manifest_hmac_payload(
+            roots,
+            paths,
+            started_at=started_at,
+            preexist_paths=preexist_paths,
+            preexist_inodes=preexist_inodes,
+            proofs=proofs,
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _verify_manifest_hmac(
+    hmac_key: bytes,
+    roots: list[str],
+    paths: list[str],
+    supplied: str,
+    *,
+    started_at: str = "",
+    preexist_paths: list[str] | None = None,
+    preexist_inodes: list[str] | None = None,
+    proofs: list[str] | None = None,
+) -> bool:
+    if not supplied or not isinstance(supplied, str):
+        return False
+    expected = _sign_manifest(
+        hmac_key,
+        roots,
+        paths,
+        started_at=started_at,
+        preexist_paths=preexist_paths,
+        preexist_inodes=preexist_inodes,
+        proofs=proofs,
+    )
+    return hmac.compare_digest(expected, supplied.strip().lower())
+
+
+def _session_seal_path(manifest: Path) -> Path:
+    """Sibling write-once seal next to the session manifest."""
+    return Path(str(manifest) + SESSION_MANIFEST_SEAL_SUFFIX)
+
+
+def _seal_inventory_digest(
+    started_at: str,
+    preexist_paths: list[str],
+    preexist_inodes: list[str],
+) -> str:
+    body = (
+        f"started_at={started_at}\n"
+        + "preexist_paths="
+        + "\0".join(sorted(preexist_paths))
+        + "\npreexist_inodes="
+        + "\0".join(sorted(preexist_inodes))
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _write_session_seal(
+    manifest: Path,
+    *,
+    started_at: str,
+    preexist_paths: list[str],
+    preexist_inodes: list[str],
+) -> None:
+    """
+    Create a write-once seal (O_CREAT|O_EXCL, mode 0444) pinning init inventory.
+    """
+    seal = _session_seal_path(manifest)
+    st = manifest.stat()
+    payload = {
+        "schema": SESSION_SEAL_SCHEMA,
+        "inventory_sha256": _seal_inventory_digest(
+            started_at, preexist_paths, preexist_inodes
+        ),
+        "manifest_inode": int(st.st_ino),
+        "floor_entry_count": len(preexist_paths),
+    }
+    raw = (json.dumps(payload, indent=2, sort_keys=True) + chr(10)).encode("utf-8")
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    if hasattr(os, "O_CLOEXEC"):
+        flags |= os.O_CLOEXEC
+    fd = os.open(str(seal), flags, 0o444)
+    try:
+        os.write(fd, raw)
+    finally:
+        os.close(fd)
+    os.chmod(str(seal), 0o444)
+
+
+def _load_seal_dict(seal: Path) -> dict | None:
+    try:
+        raw = seal.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _session_seal_ok(
+    manifest: Path,
+    *,
+    started_at: str,
+    preexist_paths: list[str],
+    preexist_inodes: list[str],
+) -> bool:
+    """
+    Fail closed when seal missing, changed, mismatched, or inventory laundered.
+    """
+    seal = _session_seal_path(manifest)
+    if not seal.is_file():
+        return False
+    data = _load_seal_dict(seal)
+    if data is None:
+        return False
+    if data.get("schema") != SESSION_SEAL_SCHEMA:
+        return False
+    expected = data.get("inventory_sha256")
+    if not isinstance(expected, str) or not expected:
+        return False
+    digest = _seal_inventory_digest(started_at, preexist_paths, preexist_inodes)
+    if not hmac.compare_digest(expected.strip().lower(), digest.lower()):
+        return False
+    try:
+        mst = manifest.stat()
+        sst = seal.stat()
+    except OSError:
+        return False
+    inode = data.get("manifest_inode")
+    if not isinstance(inode, int) or inode != int(mst.st_ino):
+        return False
+    floor_count = data.get("floor_entry_count")
+    if not isinstance(floor_count, int) or floor_count < 0:
+        return False
+    if floor_count > 0 and len(preexist_paths) == 0:
+        return False
+    try:
+        started_f = float(started_at)
+    except (TypeError, ValueError):
+        return False
+    # started_at must not predate seal ctime/mtime (small skew).
+    seal_floor = max(float(sst.st_mtime), float(sst.st_ctime)) - SESSION_SEAL_TIME_TOLERANCE_S
+    if started_f < seal_floor:
+        return False
+    return True
+
+
+def _inode_token(st: os.stat_result) -> str:
+    return f"{st.st_dev}:{st.st_ino}"
+
+
+def _birth_or_ctime_ns(st: os.stat_result) -> int:
+    birth = getattr(st, "st_birthtime", None)
+    if birth is not None:
+        try:
+            return int(float(birth) * 1_000_000_000)
+        except (TypeError, ValueError, OSError):
+            # Birthtime present but unusable; fall through to ctime.
+            pass
+    return int(getattr(st, "st_ctime_ns", int(st.st_ctime * 1_000_000_000)))
+
+
+def _proof_token(real: Path, st: os.stat_result) -> str:
+    return f"{real}|{_inode_token(st)}|{_birth_or_ctime_ns(st)}"
+
+
+def _record_preexist_entry(
+    entry: os.DirEntry,
+    paths: set[str],
+    inodes: set[str],
+    stack: list[Path],
+) -> None:
+    """Add one scandir entry to the preexist inventory or descend into dirs."""
+    if entry.is_symlink():
+        return
+    if entry.is_dir(follow_symlinks=False):
+        stack.append(Path(entry.path))
+        return
+    if not entry.is_file(follow_symlinks=False):
+        return
+    st = entry.stat(follow_symlinks=False)
+    paths.add(str(Path(os.path.realpath(entry.path))))
+    inodes.add(_inode_token(st))
+
+
+def _walk_preexist_root(real_root: Path, paths: set[str], inodes: set[str], cap: int) -> None:
+    """DFS walk one containment root into path/inode sets (capped)."""
+    stack = [real_root]
+    while stack and len(paths) < cap:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    if len(paths) >= cap:
+                        break
+                    try:
+                        _record_preexist_entry(entry, paths, inodes, stack)
+                    except OSError:
+                        # Unreadable entry; skip and keep scanning.
+                        continue
+        except OSError:
+            # Unreadable directory; skip remainder of this branch.
+            continue
+
+
+def _snapshot_preexist(roots: list[Path]) -> tuple[list[str], list[str]]:
+    """
+    Inventory existing real paths + inodes under floors at session start.
+
+    Fail-closed bound: capped walk; errors skip that root's remainder.
+    """
+    paths: set[str] = set()
+    inodes: set[str] = set()
+    cap = 50_000
+    for root in roots:
+        if len(paths) >= cap:
+            break
+        try:
+            real_root = Path(os.path.realpath(root))
+        except OSError:
+            continue
+        if not real_root.is_dir():
+            continue
+        _walk_preexist_root(real_root, paths, inodes, cap)
+    return sorted(paths), sorted(inodes)
+
+
+def _load_manifest_dict(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _realpath_root(path: Path) -> Path | None:
+    try:
+        return Path(os.path.realpath(path))
+    except OSError:
+        return None
+
+
+def _is_acceptable_containment_root(root: Path) -> bool:
+    """Return False for ``/``, near-root dirs, ``$HOME``, and never-touch paths."""
+    resolved = _realpath_root(root)
+    if resolved is None:
+        return False
+    # Depth < 3 => filesystem root or a single top-level dir (/, /etc, /home, /tmp).
+    if len(resolved.parts) < 3:
+        return False
+    try:
+        home = _realpath_root(Path.home())
+        if home is not None and resolved == home:
+            return False
+    except OSError:
+        # HOME unresolvable: skip the home equality check only.
+        pass
+    if never_touch(resolved):
+        return False
+    return True
+
+
+def _discover_git_toplevel(hint: Path | None = None) -> Path | None:
+    """
+    Real ``git rev-parse --show-toplevel`` from hint and process cwd only.
+
+    ``CHAOS_SESSION_WORKTREE`` is never probed here — it must not expand floors.
+    Git env redirects are scrubbed inside ``_git``.
+    """
+    probes: list[Path] = []
+    if hint is not None:
+        probes.append(hint)
+    probes.append(Path.cwd())
+    seen: set[str] = set()
+    for probe in probes:
+        key = str(probe)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            cwd = _existing(probe)
+        except OSError:
+            continue
+        result = _git(cwd, "rev-parse", "--show-toplevel")
+        if result.returncode != 0:
+            continue
+        top_raw = result.stdout.strip()
+        if not top_raw:
+            continue
+        top = _realpath_root(Path(top_raw))
+        if top is None or not _is_acceptable_containment_root(top):
+            continue
+        return top
+    return None
+
+
+def _scoped_session_floor(manifest: Path) -> Path | None:
+    """
+    Return the scoped temp dir for this manifest.
+
+    Uses ``…/chaos-engine-sessions/<id>`` when present, else an acceptable
+    manifest parent (never ``/`` or ``$HOME``).
+    """
+    parent = _realpath_root(manifest.parent)
+    if parent is None:
+        return None
+    parts = parent.parts
+    for index, part in enumerate(parts):
+        if part != "chaos-engine-sessions" or index + 1 >= len(parts):
+            continue
+        candidate = Path(parts[0]).joinpath(*parts[1 : index + 2])
+        resolved = _realpath_root(candidate)
+        if resolved is not None and _is_acceptable_containment_root(resolved):
+            return resolved
+    if _is_acceptable_containment_root(parent):
+        return parent
+    return None
+
+
+def _floor_containment_roots(manifest: Path) -> list[Path]:
+    """
+    Independently derived max roots.
+
+    A floor must sit inside the scoped manifest floor, or be the process cwd's
+    real git toplevel. ``CHAOS_SESSION_WORKTREE`` never adds a floor.
+    """
+    floors: list[Path] = []
+    seen: set[str] = set()
+    scoped = _scoped_session_floor(manifest)
+    if scoped is not None:
+        floors.append(scoped)
+        seen.add(str(scoped))
+    # Process cwd real toplevel only (git env scrubbed; WORKTREE env not probed).
+    cwd_top = _discover_git_toplevel()
+    if cwd_top is not None and str(cwd_top) not in seen:
+        floors.append(cwd_top)
+    return floors
+
+
+def _root_under_floors(root: Path, floors: list[Path]) -> bool:
+    if not floors:
+        return False
+    return any(_is_under_root(root, floor) for floor in floors)
+
+
+def _signed_roots_within_floors(root_strs: list[str], floors: list[Path]) -> bool:
+    """False when any signed JSON root escapes the live floor (policy forge)."""
+    if not root_strs:
+        return True
+    if not floors:
+        return False
+    for item in root_strs:
+        resolved = _realpath_root(Path(os.path.expanduser(item.strip())))
+        if resolved is None:
+            return False
+        if not _is_acceptable_containment_root(resolved):
+            return False
+        if not _root_under_floors(resolved, floors):
+            return False
+    return True
+
+
+def _resolve_containment_roots(
+    *,
+    manifest: Path,
+    explicit_roots: list[Path] | None = None,
+    data_roots: list | None = None,
+) -> list[Path]:
+    """
+    Roots that may contain allowlisted session-created paths.
+
+    Floor roots come only from the scoped manifest dir and a real git toplevel.
+    Env / explicit / JSON candidates are untrusted: kept only when acceptable and
+    under those floors. ``CHAOS_SESSION_WORKTREE`` is never a root and never a discover probe.
+    """
+    floors = _floor_containment_roots(manifest)
+    candidates: list[Path] = []
+    if explicit_roots:
+        candidates.extend(Path(r) for r in explicit_roots)
+    env_raw = os.environ.get(SESSION_CONTAINMENT_ROOTS_ENV, "").strip()
+    if env_raw:
+        for part in env_raw.split(os.pathsep):
+            part = part.strip()
+            if part:
+                candidates.append(Path(os.path.expanduser(part)))
+    # Intentionally ignore SESSION_WORKTREE_ENV (never a root; never expands floors).
+    if data_roots:
+        for item in data_roots:
+            if isinstance(item, str) and item.strip():
+                candidates.append(Path(os.path.expanduser(item.strip())))
+    out: list[Path] = list(floors)
+    seen: set[str] = {str(item) for item in floors}
+    for root in candidates:
+        resolved = _realpath_root(root)
+        if resolved is None:
+            continue
+        if not _is_acceptable_containment_root(resolved):
+            continue
+        if not _root_under_floors(resolved, floors):
+            continue
+        key = str(resolved)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(resolved)
+    return out
+
+
+def _is_under_root(real: Path, root: Path) -> bool:
+    try:
+        real.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _path_escape_or_symlink_reason(path: Path, roots: list[Path]) -> str:
+    """
+    Non-empty when path is a symlink, escapes containment, or cannot be resolved."""
+    try:
+        expanded = Path(os.path.expanduser(str(path)))
+    except OSError:
+        return "unresolvable path"
+    # Reject symlink leafs and any symlink in the recorded path chain.
+    probe = expanded if expanded.is_absolute() else Path.cwd() / expanded
+    try:
+        # Walk parents for symlinks; also reject the leaf when it is a symlink.
+        if probe.is_symlink():
+            return "symlink refused"
+        for parent in [probe, *probe.parents]:
+            if parent.is_symlink():
+                return "symlink refused"
+            if parent == parent.anchor or parent == Path(parent.anchor):
+                break
+    except OSError:
+        return "unresolvable path"
+    try:
+        real = Path(os.path.realpath(probe))
+    except OSError:
+        return "unresolvable path"
+    if not any(_is_under_root(real, root) for root in roots):
+        return "outside session containment"
+    return ""
+
+
+def _str_list(raw) -> list[str] | None:
+    if not isinstance(raw, list):
+        return None
+    return [item for item in raw if isinstance(item, str) and item.strip()]
+
+
+def _verified_manifest_fields(path: Path) -> tuple[list[str], list[str], list[str], list[str], list[str]] | None:
+    """
+    Return (roots, paths, preexist_paths, preexist_inodes, proofs) when HMAC+schema ok.
+    """
+    data = _load_manifest_dict(path)
+    if data is None:
+        return None
+    path_strs = _str_list(data.get("paths"))
+    root_strs = _str_list(data.get("roots"))
+    preexist_paths = _str_list(data.get("preexist_paths"))
+    preexist_inodes = _str_list(data.get("preexist_inodes"))
+    proofs = _str_list(data.get("proofs"))
+    started_at = data.get("started_at")
+    supplied = data.get("hmac")
+    if None in (path_strs, root_strs, preexist_paths, preexist_inodes, proofs):
+        return None
+    if not isinstance(started_at, (int, float, str)):
+        return None
+    try:
+        hmac_key = _read_session_hmac_key(path)
+    except OSError:
+        return None
+    if hmac_key is None:
+        return None
+    if not _verify_manifest_hmac(
+        hmac_key,
+        root_strs,
+        path_strs,
+        supplied if isinstance(supplied, str) else "",
+        started_at=str(started_at),
+        preexist_paths=preexist_paths,
+        preexist_inodes=preexist_inodes,
+        proofs=proofs,
+    ):
+        return None
+    if not _session_seal_ok(
+        path,
+        started_at=str(started_at),
+        preexist_paths=preexist_paths,
+        preexist_inodes=preexist_inodes,
+    ):
+        return None
+    return root_strs, path_strs, preexist_paths, preexist_inodes, proofs
+
+
+def _proof_map(proofs: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in proofs:
+        if "|" not in item:
+            continue
+        out[item.split("|", 1)[0]] = item
+    return out
+
+
+def _proven_session_paths(
+    path_strs: list[str],
+    roots: list[Path],
+    preexist_paths: set[str],
+    preexist_inodes: set[str],
+    proof_by_path: dict[str, str],
+) -> set[str]:
+    out: set[str] = set()
+    for item in path_strs:
+        candidate = Path(os.path.expanduser(item.strip()))
+        if _path_escape_or_symlink_reason(candidate, roots):
+            continue
+        try:
+            real = Path(os.path.realpath(candidate))
+            st = real.stat()
+        except OSError:
+            continue
+        real_s = str(real)
+        if real_s in preexist_paths or _inode_token(st) in preexist_inodes:
+            continue
+        expected = proof_by_path.get(real_s)
+        if expected is None or expected != _proof_token(real, st):
+            continue
+        out.add(real_s)
+    return out
+
+
+def load_session_created_paths(manifest: Path | None = None) -> set[str]:
+    """
+    Absolute realpath strings recorded as self-created by this session.
+
+    Forge-closed: missing/invalid HMAC yields an empty set. Signed JSON ``roots``
+    that escape the live floor fail the whole load. Paths that escape containment
+    or are symlinks are dropped. Containment is never expanded from JSON alone.
+    Pre-existing inventory and per-path proofs must verify or the entry is dropped.
+    """
+    path = session_manifest_path(manifest)
+    if path is None or not path.is_file():
+        return set()
+    fields = _verified_manifest_fields(path)
+    if fields is None:
+        return set()
+    root_strs, path_strs, preexist_paths, preexist_inodes, proofs = fields
+    floors = _floor_containment_roots(path)
+    if not _signed_roots_within_floors(root_strs, floors):
+        return set()
+    roots = _resolve_containment_roots(manifest=path, data_roots=None)
+    return _proven_session_paths(
+        path_strs,
+        roots,
+        set(preexist_paths),
+        set(preexist_inodes),
+        _proof_map(proofs),
+    )
+
+
+def init_session_created_manifest(
+    *,
+    manifest: Path | None = None,
+    roots: list | None = None,
+) -> Path:
+    """
+    Create an empty HMAC manifest with session-start inventory.
+
+    Call before creating session files, then ``record_session_created_paths``.
+    Idempotent when an existing manifest verifies.
+    """
+    path = session_manifest_path(manifest)
+    if path is None:
+        path = (
+            Path(tempfile.gettempdir())
+            / "chaos-engine-sessions"
+            / str(os.getpid())
+            / SESSION_CREATED_MANIFEST_NAME
+        )
+        os.environ[SESSION_CREATED_MANIFEST_ENV] = str(path)
+    path = Path(path)
+    if path.is_file():
+        data = _load_manifest_dict(path)
+        if data is not None:
+            try:
+                hmac_key = _read_session_hmac_key(path)
+            except OSError:
+                hmac_key = None
+            roots_raw = data.get("roots") if isinstance(data.get("roots"), list) else []
+            paths_raw = data.get("paths") if isinstance(data.get("paths"), list) else []
+            pre_p = data.get("preexist_paths") if isinstance(data.get("preexist_paths"), list) else []
+            pre_i = data.get("preexist_inodes") if isinstance(data.get("preexist_inodes"), list) else []
+            proofs = data.get("proofs") if isinstance(data.get("proofs"), list) else []
+            started_at = data.get("started_at")
+            if (
+                hmac_key is not None
+                and isinstance(started_at, (int, float, str))
+                and _verify_manifest_hmac(
+                    hmac_key,
+                    [x for x in roots_raw if isinstance(x, str)],
+                    [x for x in paths_raw if isinstance(x, str)],
+                    data.get("hmac") if isinstance(data.get("hmac"), str) else "",
+                    started_at=str(started_at),
+                    preexist_paths=[x for x in pre_p if isinstance(x, str)],
+                    preexist_inodes=[x for x in pre_i if isinstance(x, str)],
+                    proofs=[x for x in proofs if isinstance(x, str)],
+                )
+                and _session_seal_ok(
+                    path,
+                    started_at=str(started_at),
+                    preexist_paths=[x for x in pre_p if isinstance(x, str)],
+                    preexist_inodes=[x for x in pre_i if isinstance(x, str)],
+                )
+            ):
+                return path
+    explicit_roots = [Path(r) for r in (roots or [])]
+    containment = _resolve_containment_roots(manifest=path, explicit_roots=explicit_roots or None)
+    preexist_paths, preexist_inodes = _snapshot_preexist(containment)
+    started_at = time.time()
+    root_strs = sorted({str(r) for r in containment})
+    path_strs: list[str] = []
+    proof_strs: list[str] = []
+    hmac_key = _load_or_create_session_hmac_key(path)
+    payload = {
+        "schema": SESSION_MANIFEST_SCHEMA,
+        "started_at": started_at,
+        "roots": root_strs,
+        "paths": path_strs,
+        "preexist_paths": preexist_paths,
+        "preexist_inodes": preexist_inodes,
+        "proofs": proof_strs,
+        "hmac": _sign_manifest(
+            hmac_key,
+            root_strs,
+            path_strs,
+            started_at=str(started_at),
+            preexist_paths=preexist_paths,
+            preexist_inodes=preexist_inodes,
+            proofs=proof_strs,
+        ),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + chr(10), encoding="utf-8")
+    path.chmod(0o600)
+    _write_session_seal(
+        path,
+        started_at=str(started_at),
+        preexist_paths=preexist_paths,
+        preexist_inodes=preexist_inodes,
+    )
+    return path
+
+
+def _refuse_or_proof_new_path(
+    candidate: Path,
+    *,
+    containment: list[Path],
+    preexist_path_set: set[str],
+    preexist_inode_set: set[str],
+    started_ns: int,
+) -> tuple[str, str]:
+    """
+    Return (realpath, proof_token) or raise PermissionError.
+    """
+    reason = _path_escape_or_symlink_reason(candidate, containment)
+    if reason:
+        raise PermissionError(f"session-manifest refused `{candidate}`: {reason}")
+    try:
+        real = Path(os.path.realpath(candidate))
+        st = real.stat()
+    except OSError as exc:
+        raise PermissionError(f"session-manifest refused `{candidate}`: unresolvable path") from exc
+    hit = never_touch(real)
+    if hit:
+        raise PermissionError(f"session-manifest refused `{candidate}`: {hit}")
+    real_s = str(real)
+    if real_s in preexist_path_set or _inode_token(st) in preexist_inode_set:
+        raise PermissionError(
+            f"session-manifest refused `{candidate}`: pre-existing before session start"
+        )
+    # Fail closed: birth/ctime must not predate session start (1s skew).
+    if _birth_or_ctime_ns(st) < started_ns - 1_000_000_000:
+        raise PermissionError(
+            f"session-manifest refused `{candidate}`: pre-existing before session start"
+        )
+    return real_s, _proof_token(real, st)

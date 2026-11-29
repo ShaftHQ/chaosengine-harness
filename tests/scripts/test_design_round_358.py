@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime"))
+sys.path.insert(0, str(ROOT / "addons" / "design-skills" / "scripts"))
 
 import design_round  # noqa: E402
 import honesty  # noqa: E402

@@ -9,7 +9,7 @@ description: Use when a .pptx or Google Slides deck contains Arabic or mixed Ara
 
 An Arabic or bilingual deck is built or repaired as editable PPTX.
 Companion to [C12 training decks](../craft/training-decks.md) and
-[deck system](deck-system.md). Scope note: [L02](../lessons/mixed-script-captions.md)
+[deck system](deck-system.md). Scope note: [L02](../lessons/index.md#mixed-script-captions)
 LRI/PDI isolates are for burned captions and HTML only, never PPTX.
 
 ## Rules
