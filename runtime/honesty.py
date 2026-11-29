@@ -204,3 +204,61 @@ def load(path: Path) -> dict:
     loaded.setdefault("coverage", "unknown")
     loaded.setdefault("outcome", "unknown")
     return loaded
+
+
+_CLAIM_WORDS = re.compile(r"\b(verified|confirmed|measured)\b", re.IGNORECASE)
+_PASS_WORDS = re.compile(r"\b(passed|pass|green)\b", re.IGNORECASE)
+
+
+def _probability_rejected(evidence: dict) -> bool:
+    if "probability" not in evidence:
+        return False
+    value = evidence.get("probability")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return True
+    return not 0 <= value <= 1
+
+
+def evidence_label(evidence: object) -> str:
+    """below-bar, advisory, measured, pending-confirmation, or inferred.
+
+    ``deciding``, ``bar``, and ``value`` ride on the existing receipt fields.
+    There is no second schema.
+    """
+    if not isinstance(evidence, dict):
+        raise HonestyError("evidence must be an object")
+    if _probability_rejected(evidence):
+        raise HonestyError("probability outside 0 to 1")
+    value = evidence.get("value")
+    bar = evidence.get("bar")
+    numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if numeric and bar is not None and not isinstance(bar, bool) and value < bar:
+        return "below-bar"
+    if numeric and evidence.get("bar") is None:
+        return "advisory"
+    if str(evidence.get("status") or "").strip().casefold() == "pending-confirmation":
+        return "pending-confirmation"
+    if evidence.get("ran") is True and evidence.get("howObtained") in MEASURED:
+        return "measured"
+    return "inferred"
+
+
+def pre_done_problems(report: object, evidence: object) -> list[str]:
+    """Report lines that over-claim an advisory, below-bar, or inferred field."""
+    if not isinstance(evidence, dict):
+        return ["honesty fields required: evidence"]
+    if _probability_rejected(evidence):
+        raise HonestyError("probability outside 0 to 1")
+    text = report if isinstance(report, str) else ""
+    reasons: list[str] = []
+    label = evidence_label(evidence)
+    value = evidence.get("value")
+    if label == "advisory" and isinstance(value, (int, float)) and not isinstance(value, bool):
+        quoted = str(value) in text
+        if quoted and "advisory" not in text.casefold():
+            reasons.append("numeric result without a bar must say advisory")
+    if label == "below-bar" and _PASS_WORDS.search(text):
+        reasons.append("below-bar is not a pass")
+    if label in {"inferred", "pending-confirmation"} and _CLAIM_WORDS.search(text):
+        reasons.append(f"{label} field must not say verified, confirmed, or measured")
+    return reasons

@@ -8,7 +8,7 @@ Standard order. A one-file reversible change uses the 1-line bigger-picture note
 2. Run at most 3 PDCA iterations (Plan, Do, Check, Act). Stop when Check accepts. Do not start a fourth iteration. Two failed attempts on one approach: step back and re-plan. "At most 3" is a cap, not a quota.
 3. Self-accept, then push and start adversarial review 1 together. Do not wait for CI before review 1. Do not start review 1 and review 2 in the same step. Do not run the two reviews in parallel.
 
-Ordinary reversible changes, including a typo-sized diff and non-code work, get one fresh-context adversarial review. There is no zero-review path. Public-contract or hard-to-reverse changes, irreversible work, or an outbound action get two independent adversarial reviews, and those two run one after another. The author is neither reviewer.
+Ordinary reversible changes, including a typo-sized diff and non-code work, get one fresh-context adversarial review. There is no zero-review path. Public-contract or hard-to-reverse changes, irreversible work, an outbound action, or money, auth, and secrets get two independent adversarial reviews, and those two run one after another. The author is neither reviewer.
 
 Sequence:
 
@@ -49,7 +49,7 @@ On the fourth iteration the orchestrator stops and reports. Reviewers run the br
 
 Set the budget before the first review.
 
-- **MIN.** At least 1. There is no zero-review path. Two reviewers for a public contract, irreversible work, or an outbound action (ShaftHQ/SHAFT_ENGINE#8048 R2, ShaftHQ/SHAFT_ENGINE#8055). This budget does not lower that floor.
+- **MIN.** At least 1. There is no zero-review path. Two reviewers for a public contract, irreversible work, an outbound action, or money, auth, and secrets (ShaftHQ/SHAFT_ENGINE#8048 R2, ShaftHQ/SHAFT_ENGINE#8055). This budget does not lower that floor.
 - **MAX.** Small reversible work (docs only, or one file): MAX = MIN. A larger change is 2. MAX never exceeds two adversarial reviews. The PDCA cap of 3 counts the class-close edit. It does not add a third reviewer.
 - **At MAX.** A finding blocks only if it is wrong, unsafe, or untruthful. Log every other finding as a follow-up. It does not start another round.
 - **Next review.** A blocker fix on review 1 is a new head and the second sequential review, which counts as a round. A second failed review ends the chain: close that class in the edit and prove it with the named test; no third reviewer runs unless lifted by explicit owner instruction. A timeout counts as the round already used and falls back to self-review with no retry. If no round is left within MAX, stop and report.

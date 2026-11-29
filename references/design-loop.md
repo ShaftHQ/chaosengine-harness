@@ -44,6 +44,8 @@ Video briefs, storyboards, and visual-direction documents from the optional
 This contract does not execute the PR plan; delivery stays on
 [work-github-playbook](work-github-playbook.md).
 
+A round carries one of four labels: **rejected** when a mechanical fail comes with fewer open findings, **unverified** when a mechanical pass leaves the finding count unchanged, **improved** when a viewed pass reduces findings, and **cycle** when the artifact hash matches the previous round. A missing tool stays unchecked and is not a pass.
+
 ## ICM Architect (advisory)
 
 For workspace / process structure ("ICM this", folder-as-architecture), load
