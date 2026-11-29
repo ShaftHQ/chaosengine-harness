@@ -97,8 +97,34 @@ class DoctorSummaryJsonAgreementTest(unittest.TestCase):
         document, summary, doctor_code, summary_code = self._views()
         self.assertTrue(summary.startswith("doctor: fail"), summary)
         self.assertNotEqual("healthy", str(document.get("status")))
+        row = document["components"]["secret-guard"]
+        self.assertEqual("recovery-required", row["status"])
+        self.assertEqual("required", row["taskImpact"])
+        self.assertNotIn("token", row)
         self.assertEqual(1, doctor_code)
         self.assertEqual(1, summary_code)
+
+    def test_diagnostic_value_keeps_status_rows_and_drops_credential_scalars(self):
+        rendered = self.install._diagnostic_value(
+            {
+                "token": "raw-credential",
+                "authorization": {"password": "raw-credential", "user": "kept-name"},
+                "tokens": ["raw-credential"],
+                "secret-guard": {
+                    "status": "recovery-required",
+                    "taskImpact": "required",
+                    "detail": "drift",
+                    "token": "raw-credential",
+                },
+            },
+            self.project,
+        )
+        self.assertNotIn("token", rendered)
+        self.assertNotIn("authorization", rendered)
+        self.assertNotIn("tokens", rendered)
+        self.assertEqual("recovery-required", rendered["secret-guard"]["status"])
+        self.assertEqual("drift", rendered["secret-guard"]["detail"])
+        self.assertNotIn("token", rendered["secret-guard"])
 
     def test_passing_rows_keep_json_healthy_and_summary_pass(self):
         document, summary, doctor_code, summary_code = self._views()
