@@ -55,6 +55,8 @@ One writer-selection rule. Stop at the first rung that applies. Do not restate t
 
 Adversarial review stays on a fresh-context host reviewer at most intelligent setting; the writer never reviews its diff. Direct host edit: only one tightly coupled change whose brief costs more than the edit (`rung=direct`). Receipt: `rung` (`free|ask|paid|direct`), `effort`, `why`, rung-2 brief; `paid` needs `free=unreachable-declined|too-complex`; `free` needs `high|max` unless mechanical. A timed follow-up agent is replaced by the pull-request watch `scripts/agents/watch_pr_checks.py` plus the 3–5 minute stall check.
 
+Host writer launch: every headless host writer and reviewer is started with `--always-approve`. A mode that still prompts for shell approval drops the tool call, because a headless process cannot ask. The brief tells the writer to ask the orchestrator, by a consultation note in the stream report, before any choice the brief does not already make. Do not guess an owner decision, and do not block on an approval prompt.
+
 ## Check and deliver
 
 - PDCA cap is 3, not a quota. Review 1 starts with the self-accept push (review 1 with the self-accept push) ([delivery cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step.
