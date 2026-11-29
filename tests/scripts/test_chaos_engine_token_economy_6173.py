@@ -319,7 +319,7 @@ class InstallHygieneTest(unittest.TestCase):
 class OverlayCleanupTest(unittest.TestCase):
     """#6180."""
 
-    ALWAYS_LOADED = ("AGENTS.md", "chaos-engine/identity.md", "chaos-engine/skills/chaos-engine/SKILL.md")
+    ALWAYS_LOADED = ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md")
 
     def test_identity_line_matches_6171(self):
         identity = (SOURCE / "references/delegation.md").read_text(encoding="utf-8")
