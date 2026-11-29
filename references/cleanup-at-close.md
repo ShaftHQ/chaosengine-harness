@@ -114,3 +114,5 @@ BLOCKED-INFRA board row when warn, block, or ≥80% used. Close gate: clean git 
 [cleanup scopes](cleanup-scopes.md), [delete-check discipline](delete-check-discipline.md),
 `scripts/ci/box_disk_guard.py`, `scripts/ci/worktree_hygiene.py`,
 `scripts/ci/worker_ownership.py`, `scripts/ci/delivery_cleanup.py`.
+
+After a delivery merges, remove this repository's other worktrees and leave one checkout fast-forwarded to origin/main, then refresh Graphify and MemPalace.
