@@ -6868,6 +6868,43 @@ def owned_claude_plugin_version_bytes(
 
 
 
+def _chaos_plugin_source_path(source: object) -> str | None:
+    """``plugins/<name>`` when ``source`` is already a ChaosEngine plugin path.
+
+    Accepts ``./plugins/<name>`` and ``plugins/<name>`` for the shipped plugin
+    names. Any other source, including a foreign path, stays unrecognized.
+    """
+    path = source.get("path") if isinstance(source, dict) else source
+    if not isinstance(path, str):
+        return None
+    names = {PLUGIN_NAME, *COMPANION_PLUGIN_NAMES}
+    for prefix in ("./plugins/", "plugins/"):
+        if path.startswith(prefix):
+            name = path[len(prefix):]
+            if name in names:
+                return f"plugins/{name}"
+            return None
+    return None
+
+
+def _rewrite_agents_collision_sources(marketplace: dict) -> None:
+    """On an ownership collision, drop a redundant ``./`` on our plugin paths."""
+    plugins = marketplace.get("plugins")
+    if not isinstance(plugins, list):
+        return
+    for item in plugins:
+        if not isinstance(item, dict):
+            continue
+        rewritten = _chaos_plugin_source_path(item.get("source"))
+        if rewritten is None:
+            continue
+        source = item.get("source")
+        if isinstance(source, dict):
+            source["path"] = rewritten
+        else:
+            item["source"] = rewritten
+
+
 def desired_content(
     before: dict[str, bytes | None],
     maven_runtime: tuple[Path, Path] | None | bool = False,
@@ -7016,9 +7053,10 @@ def desired_content(
             "plugin marketplace entry exists with unknown ownership",
             json.dumps(desired_agents_marketplace, indent=2, sort_keys=True) + "\n",
         )
+        _rewrite_agents_collision_sources(marketplace)
         after[".agents/plugins/marketplace.json"] = (
-            b"" if marketplace_before is None else marketplace_before
-        )
+            json.dumps(marketplace, indent=2, sort_keys=True) + "\n"
+        ).encode()
     else:
         if existing_plugin is None:
             marketplace["plugins"].append(plugin_entry)
