@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -797,6 +798,59 @@ def _brief_sha256(brief: str) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _eval_suite():
+    """Load pass^k and flakiness from the harness eval suite. Do not copy the math."""
+    path = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    spec = importlib.util.spec_from_file_location("chaos_engine_harness_eval_suite", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _format_metric(value: float) -> str:
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return str(number)
+
+
+def qualify_report(rows: list[dict], task_class: str) -> str:
+    """A set qualifies at three matches on one brief hash, with no env-broken row."""
+    selected = [
+        row
+        for row in rows
+        if str(row.get("task_class") or row.get("task") or "") == task_class
+    ]
+    broken = [row for row in selected if row.get("verdict") == "env-broken"]
+    scored = [row for row in selected if row.get("verdict") != "env-broken"]
+    flags = [row.get("verdict") == "match" for row in scored]
+    suite = _eval_suite()
+    pass_pow = suite.pass_pow_k(flags)
+    flake = suite.flakiness(flags)
+    lines: list[str] = []
+    if len(scored) < 3:
+        lines.append("insufficient-trials")
+        for index, row in enumerate(selected, start=1):
+            if row.get("verdict") == "env-broken":
+                lines.append(f"env-broken row={index} trial={row.get('trial') or ''}")
+    else:
+        hashes = {str(row.get("brief_sha256") or "") for row in scored}
+        if len(hashes) != 1:
+            lines.append("not-qualified")
+            lines.append("reason=brief-changed")
+        elif flags and all(flags) and not broken:
+            lines.append("qualified")
+            lines.append("qualified at k=3")
+        else:
+            lines.append("not-qualified")
+    lines.append(f"k={len(scored)}")
+    lines.append(f"pass_pow_k={_format_metric(pass_pow)}")
+    lines.append(f"flakiness={_format_metric(flake)}")
+    return "\n".join(lines)
+
+
 def _summary_text(rows: list[dict]) -> str:
     groups: dict[tuple[str, str, bool], int] = {}
     verdicts: dict[str, int] = {}
@@ -855,6 +909,9 @@ def outcome(args: argparse.Namespace) -> int:
         return 2
     divergence = str(args.divergence or "")
     head = str(args.head or "")
+    task_class = str(getattr(args, "task_class", "") or "").strip() or task
+    trial_set = str(getattr(args, "trial_set", "") or "")
+    trial = str(getattr(args, "trial", "") or "")
     for label, value in (
         ("task", task),
         ("divergence", divergence),
@@ -862,6 +919,9 @@ def outcome(args: argparse.Namespace) -> int:
         ("head", head),
         ("note", note),
         ("class", failure_class),
+        ("task-class", task_class),
+        ("trial-set", trial_set),
+        ("trial", trial),
     ):
         problem = _bounded_text(value, label)
         if problem:
@@ -888,6 +948,9 @@ def outcome(args: argparse.Namespace) -> int:
         "prior_outcome": args.prior_outcome,
         "class": failure_class,
         "note": note,
+        "task_class": task_class,
+        "trial_set": trial_set,
+        "trial": trial,
         "rung": receipt.get("rung"),
         "effort": receipt.get("effort"),
         "free": receipt.get("free"),
@@ -928,10 +991,25 @@ def record(args: argparse.Namespace) -> int:
     if problem:
         print(f"delegation ladder: {problem}", file=sys.stderr)
         return 2
+    task_class = str(getattr(args, "task_class", "") or "").strip()
+    if task_class:
+        status = qualify_report(load_outcome_rows(root), task_class).splitlines()[0]
+        if status != "qualified":
+            print(f"unqualified rung for task class {task_class}", file=sys.stderr)
     path = receipt_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(path.as_posix())
+    return 0
+
+
+def qualify(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    task_class = str(args.task_class or "").strip()
+    if not task_class:
+        print("delegation qualify: --task-class is required", file=sys.stderr)
+        return 2
+    print(qualify_report(load_outcome_rows(root), task_class))
     return 0
 
 
@@ -947,6 +1025,7 @@ def _record_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--mechanical", action="store_true")
     parser.add_argument("--escalated", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
+    parser.add_argument("--task-class", dest="task_class", default="")
     parser.add_argument("--root", default=".")
 
 
@@ -962,7 +1041,16 @@ def _outcome_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--prior-outcome", dest="prior_outcome", type=int, default=None)
     parser.add_argument("--class", dest="outcome_class", default="")
     parser.add_argument("--note", default="")
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--trial-set", dest="trial_set", default="")
+    parser.add_argument("--trial", default="")
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--root", default=".")
+
+
+def _qualify_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("qualify")
+    parser.add_argument("--task-class", dest="task_class", default="")
     parser.add_argument("--root", default=".")
 
 
@@ -971,6 +1059,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     _record_parser(sub)
     _outcome_parser(sub)
+    _qualify_parser(sub)
     return parser
 
 
@@ -978,6 +1067,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "outcome":
         return outcome(args)
+    if args.command == "qualify":
+        return qualify(args)
     return record(args)
 
 
