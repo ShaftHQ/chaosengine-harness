@@ -51,7 +51,7 @@ For every candidate idea, one row, with evidence (local path, source path + SHA)
 | --- | --- | --- | --- | --- |
 | … | already-have / improve-existing / new / reject | … | … | … |
 
-A learning request is an initial wish and does not promise a lessons spec. See #417 and #418. Every candidate idea has one existing verdict (`already-have` / `improve-existing` / `new` / `reject`). `already-have` and `reject` never become a ticket or a REQ. If none survive as `improve-existing` or `new`, the result is a short disposition and no lessons spec and no new issue. A later "just spec it" does not waive that unless the owner names a use case that changes a verdict. The same rules cover a link, repo, doc, post, video, owner correction, retro, or failure. The trigger stays an external repository, skill set, or agent harness, and also those inputs. Worked example: the aictx review on 2026-11-29 wrote a disposition and no lessons spec. Safety findings may still be filed under #417's near-miss rule.
+A learning request is an initial wish and does not promise a lessons spec. See #417 and #418. Every candidate idea has one existing verdict (`already-have` / `improve-existing` / `new` / `reject`). `already-have` and `reject` never become a ticket or a REQ. If none survive as `improve-existing` or `new`, the result is a short disposition and no lessons spec and no new issue. A later "just spec it" does not waive that unless the owner names a use case that changes a verdict. The same rules cover a link, repo, doc, post, video, owner correction, retro, or failure. Worked example: the aictx review on 2026-11-29 wrote a disposition and no lessons spec. Safety findings may still be filed under #417's near-miss rule.
 
 Verdict rules:
 
