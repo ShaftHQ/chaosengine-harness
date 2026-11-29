@@ -56,9 +56,22 @@ def installer():
 @lru_cache(maxsize=1)
 def installed_layout() -> frozenset[str]:
     """Relative paths under `.chaos-engine/` in a portable install."""
+    return frozenset(_installed_sources())
+
+
+@lru_cache(maxsize=1)
+def _installed_sources() -> dict[str, Path]:
+    """Installed relative path to the source file that is copied there."""
     staged = installer()
-    files = staged.source_files(SOURCE, "portable")
-    return frozenset(staged.payload_relative(SOURCE, path).as_posix() for path in files)
+    found: dict[str, Path] = {}
+    for path in staged.source_files(SOURCE, "portable"):
+        found[staged.payload_relative(SOURCE, path).as_posix()] = path
+    return found
+
+
+def source_for_installed(relative: str) -> Path:
+    """Source file for an installed path. Unmapped paths stay under the source root."""
+    return _installed_sources().get(relative, SOURCE / relative)
 
 
 def parity_hosts() -> list[str]:

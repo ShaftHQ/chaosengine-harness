@@ -24,7 +24,7 @@ MISSING = "missing-fresh-install"
 # Doctor fails when a shipped ethics or identity card does not match.
 ETHICS_TEXT_SHA256 = {
     "companions/ethics-card.md": "d4978444698a231168f4a13e1933567919965c3ac6bad348e3d02baa14f79cf6",
-    "references/ethical-conduct.md": "ed67e2d48b93d1d7c1b260c2ca8f26e63f851f64f922443ee815127b29fae1d1",
+    "references/ethical-conduct.md": "948cb242c73af42075251b3b4c0bdde84ada67328e690fe37dbdc5ce0730ff6d",
     "identity.md": "64528a87f74517be2f759f8af6ae049e187f63336947da87b9bf2281b1e2e1c5",
 }
 

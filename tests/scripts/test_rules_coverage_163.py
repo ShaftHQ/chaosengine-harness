@@ -19,6 +19,7 @@ BRIDGE = ROOT / "rules" / "pre_done_bridge.py"
 CASES = (
     ("avatar_likeness_gate", {}, "glasses-missing"),
     ("cms_block_identity", {}, "missing-current-block-text"),
+    ("consent_stops", "chrome --remote-debugging-port=9222", "personal-profile"),
     ("design_fix_loop", {"full_regen_failures": 2}, "need-localized-masked-edit-after-cap-2"),
     ("ethics_check", None, "blocks-submit"),
     ("gate_proven_red", {}, "gate-not-red"),
