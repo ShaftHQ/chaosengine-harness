@@ -17,8 +17,6 @@ One owner each: [identity](../../identity.md), [ponytail](../../companions/ponyt
 
 Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
 
-One file and reversible: one line.
-
 ## Triage
 
 | Worse answer | Depth |

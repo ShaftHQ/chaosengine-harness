@@ -167,35 +167,57 @@ def test_tree_size_dead_modules_and_production_loader() -> None:
     assert "sdlc_flows.py" in loaded
 
 
-def test_invariant_needles_match_case_and_the_tree_has_one_owner(tmp_path: Path) -> None:
-    skill = tmp_path / "skills" / "chaos-engine"
-    skill.mkdir(parents=True)
-    (tmp_path / "identity.md").write_text("evidence over inference\n", encoding="utf-8")
-    (skill / "SKILL.md").write_text("Evidence over inference\n", encoding="utf-8")
-    assert hygiene.invariant_owners(tmp_path)["evidence"] == [
-        "identity.md",
-        "skills/chaos-engine/SKILL.md",
-    ]
-    ethics = tmp_path / "companions"
-    ethics.mkdir()
-    (ethics / "ethics-card.md").write_text(
-        "No invented numbers\nExternally visible\n",
+def _clean_invariants(root: Path) -> None:
+    (root / "identity.md").write_text(
+        "do not lie\nInvented Numbers\nevidence over inference\nnever weaken\n"
+        "measure thrice\nBigger Picture\ntwo failed\n",
         encoding="utf-8",
     )
-    (tmp_path / "identity.md").write_text("do not lie\nmeasure thrice\n", encoding="utf-8")
-    (skill / "SKILL.md").write_text("irreversible\nbigger picture\n", encoding="utf-8")
-    bot = tmp_path / "references"
-    bot.mkdir()
-    (bot / "bot-entry.md").write_text("owner approval\n", encoding="utf-8")
-    split = hygiene.invariant_owners(tmp_path)
-    assert split["truth"] == ["identity.md", "companions/ethics-card.md"]
-    assert split["measure"] == ["identity.md", "skills/chaos-engine/SKILL.md"]
-    assert split["authority"] == [
-        "companions/ethics-card.md",
-        "skills/chaos-engine/SKILL.md",
-        "references/bot-entry.md",
-    ]
-    assert all(len(found) == 1 for found in hygiene.invariant_owners(ROOT).values())
+    skill = root / "skills" / "chaos-engine"
+    skill.mkdir(parents=True, exist_ok=True)
+    (skill / "SKILL.md").write_text("irreversible\ntool.py retrieve\n", encoding="utf-8")
+    companions = root / "companions"
+    companions.mkdir(exist_ok=True)
+    (companions / "ponytail-ultra.md").write_text("smallest correct change\n", encoding="utf-8")
+    (companions / "caveman-ultra.md").write_text("bot-to-bot\n", encoding="utf-8")
+    (companions / "ethics-card.md").write_text("No unrun checks.\n", encoding="utf-8")
+    refs = root / "references"
+    refs.mkdir(exist_ok=True)
+    (refs / "bot-entry.md").write_text("tool.py delete-check\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("3.14.0\n", encoding="utf-8")
+
+
+def test_invariant_problems_reject_a_dropped_or_reworded_decision(tmp_path: Path) -> None:
+    _clean_invariants(tmp_path)
+    assert hygiene.invariant_problems(tmp_path) == []
+    (tmp_path / "identity.md").write_text(
+        "do not lie\nevidence over inference\nnever weaken\n"
+        "measure thrice\nbigger picture\ntwo failed\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "companions" / "ethics-card.md").write_text("No unrun checks.\n", encoding="utf-8")
+    dropped = hygiene.invariant_problems(tmp_path)
+    assert any("invented numbers" in item and "identity.md" in item for item in dropped)
+    _clean_invariants(tmp_path)
+    (tmp_path / "identity.md").write_text(
+        "do not lie\ninvented numbers\nevidence over inference\nnever weaken\n"
+        "measure thrice\ntwo failed\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "skills" / "chaos-engine" / "SKILL.md").write_text(
+        "irreversible\ntool.py retrieve\nOne file and reversible: one line.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "references" / "bot-entry.md").write_text(
+        "Name the goal before a patch ([card](bigger-picture-first.md)).\n",
+        encoding="utf-8",
+    )
+    reworded = hygiene.invariant_problems(tmp_path)
+    assert any("bigger picture" in item and "identity.md" in item for item in reworded)
+    assert any("one file and reversible" in item and "SKILL.md" in item for item in reworded)
+    assert any("bot-entry.md" in item and "bigger[- ]picture" in item for item in reworded)
+    assert any("name the goal before a patch" in item for item in reworded)
+    assert hygiene.invariant_problems(ROOT) == []
 
 
 def test_installer_output_goldens_stay_within_cap() -> None:
