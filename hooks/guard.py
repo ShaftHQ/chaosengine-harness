@@ -2359,21 +2359,31 @@ def _indirect_tools_use(source: str) -> bool:
 
 
 def _literals_guarded(strings: list[str]) -> bool:
+    return bool(_destructive_literals(strings))
+
+
+def _destructive_literals(strings: list[str]) -> tuple[str, ...]:
+    """Destructive text a dynamic process call could not be separated from."""
+    found: list[str] = []
     folded = {item.casefold() for item in strings}
-    blob = "\n".join(folded)
+    for item in strings:
+        text = item.strip()
+        low = text.casefold()
+        if (
+            re.search(r"\bgit\s+(?:push|reset|merge)\b", low)
+            or re.search(r"\bgh\s+pr\s+merge\b", low)
+            or re.search(r"\brm\s+(?:-r|-rf|-fr|--recursive)\b", low)
+        ):
+            found.append(text[:160])
+    if found:
+        return tuple(dict.fromkeys(found))
     if "git" in folded and folded & {"push", "reset", "merge"}:
-        return True
+        found.append("git " + " ".join(sorted(folded & {"push", "reset", "merge"})))
     if "gh" in folded and "merge" in folded:
-        return True
+        found.append("gh merge")
     if "rm" in folded and folded & {"-r", "-rf", "-fr", "--recursive"}:
-        return True
-    if re.search(r"\bgit\s+(?:push|reset|merge)\b", blob):
-        return True
-    if re.search(r"\bgh\s+pr\s+merge\b", blob):
-        return True
-    if re.search(r"\brm\s+(?:-r|-rf|-fr|--recursive)\b", blob):
-        return True
-    return False
+        found.append("rm " + " ".join(sorted(folded & {"-r", "-rf", "-fr", "--recursive"})))
+    return tuple(dict.fromkeys(found))
 
 
 def _literal_str(node: ast.AST) -> str | None:
@@ -2438,13 +2448,13 @@ def _py_literal_command(node: ast.Call, kind: str) -> str | None:
     return None
 
 
-def _python_process_commands(source: str) -> tuple[tuple[str, ...], bool]:
+def _python_process_commands(source: str) -> tuple[tuple[str, ...], str]:
     try:
         tree = ast.parse(source)
     except SyntaxError:
-        return (), False
+        return (), ""
     commands: list[str] = []
-    hidden = False
+    hidden = ""
     literals = [
         node.value
         for node in ast.walk(tree)
@@ -2458,7 +2468,7 @@ def _python_process_commands(source: str) -> tuple[tuple[str, ...], bool]:
             continue
         command = _py_literal_command(node, kind)
         if command is None:
-            hidden = hidden or _literals_guarded(literals)
+            hidden = hidden or "; ".join(_destructive_literals(literals))
         elif command:
             commands.append(command)
     return tuple(commands), hidden
@@ -2550,9 +2560,9 @@ def _js_command_from(name: str, first: object, second: object) -> str | None:
     return None
 
 
-def _js_process_commands(source: str) -> tuple[tuple[str, ...], bool]:
+def _js_process_commands(source: str) -> tuple[tuple[str, ...], str]:
     commands: list[str] = []
-    hidden = False
+    hidden = ""
     literals = _js_string_literals(source)
     for match in _JS_CALL.finditer(source):
         name = match.group(0).split("(", 1)[0]
@@ -2563,8 +2573,7 @@ def _js_process_commands(source: str) -> tuple[tuple[str, ...], bool]:
             second, _index = _read_js_value(source, comma + 1)
         command = _js_command_from(name, first, second)
         if command is None:
-            if _literals_guarded(literals):
-                hidden = True
+            hidden = hidden or "; ".join(_destructive_literals(literals))
         elif command:
             commands.append(command)
     return tuple(commands), hidden
@@ -2848,19 +2857,19 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
     return bodies
 
 
-def _language_commands(lang: str, body: str) -> tuple[tuple[str, ...], bool]:
+def _language_commands(lang: str, body: str) -> tuple[tuple[str, ...], str]:
     if lang in _PY_LANGS:
         return _python_process_commands(body)
     if lang in _JS_LANGS:
         return _js_process_commands(body)
-    return (body,) if body.strip() else (), False
+    return (body,) if body.strip() else (), ""
 
 
-def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], bool]:
+def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], str]:
     if depth >= _INDIRECTION_LIMIT or not command.strip():
-        return [], False
+        return [], ""
     found: list[str] = []
-    hidden = False
+    hidden = ""
     for lang, body, kind in _code_bodies(command, cwd):
         if kind == "shell":
             found.append(body)
@@ -2880,8 +2889,13 @@ def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], bo
 
 def _inspected_commands(commands: tuple[str, ...], cwd: Path) -> tuple[str, ...]:
     """Commands plus static inner commands. Nothing here is executed."""
+    inspected, _found = _inspect_command_text(commands, cwd)
+    return inspected
+
+
+def _inspect_command_text(commands: tuple[str, ...], cwd: Path) -> tuple[tuple[str, ...], str]:
     extra: list[str] = []
-    hidden = False
+    hidden = ""
     for command in commands:
         if command == _UNINSPECTED_PROCESS:
             continue
@@ -2890,7 +2904,7 @@ def _inspected_commands(commands: tuple[str, ...], cwd: Path) -> tuple[str, ...]
         hidden = hidden or command_hidden
     if hidden:
         extra.append(_UNINSPECTED_PROCESS)
-    return tuple(dict.fromkeys((*commands, *extra)))
+    return tuple(dict.fromkeys((*commands, *extra))), hidden
 
 
 def functions_exec_source(tool_input: object) -> str:
@@ -3814,10 +3828,29 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
     return _pending_watch_claim_reason(event)
 
 
+def blocked_outcome_reason(text: str) -> str | None:
+    """One block reason. None when the text is a product-check failure."""
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    blob = "\n".join(lines)
+    folded = blob.casefold()
+    if "github.com" in folded and ("failed to connect" in folded or "unable to access" in folded):
+        return "Blocked: GitHub could not be reached. This is not a product-check failure."
+    for line in lines:
+        low = line.casefold()
+        if "no upstream information" in low:
+            return "Blocked: the branch has no upstream. This is not a product-check failure."
+        if "chaosengine rejected" in low or low.startswith("delete guard") or "delegation ladder:" in low:
+            return line
+        if low.startswith("reflection required"):
+            return line
+    return None
+
+
 def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Classify a failed command beside the failure_class write.
 
-    Returns ``(env-unavailable, tool)`` or ``(tool-failure, None)``.
+    Returns ``(env-unavailable, tool)``, ``(blocked, None)``, or ``(tool-failure, None)``.
+    A block is a safety or environment stop, not a product-check failure.
     """
     payload = result if isinstance(result, dict) else {}
     exit_code = payload.get("exit_code", payload.get("exitCode"))
@@ -3832,14 +3865,17 @@ def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[
     if errno_name == 2:
         errno_name = "ENOENT"
     command = commands[0] if commands else ""
+    blob = "\n".join(parts)
     tool = reflection.classify_env_unavailable(
         exit_code=exit_code,
-        stderr="\n".join(parts),
+        stderr=blob,
         errno_name=errno_name,
         command=command,
     )
     if tool:
         return "env-unavailable", tool
+    if blocked_outcome_reason(blob):
+        return "blocked", None
     return "tool-failure", None
 
 
@@ -3875,20 +3911,29 @@ def _record_failed_result(
                 )
     if event.get("is_interrupt"):
         failure_class, missing_tool = "interrupted", None
+        block_reason = None
     else:
         failure_class, missing_tool = classify_result_failure(
             result if isinstance(result, dict) else {}, commands
         )
+        shown = result if isinstance(result, dict) else {}
+        chunks = [
+            str(shown.get(key) or "")
+            for key in ("stderr", "stdout", "error", "message", "output")
+        ]
+        block_reason = blocked_outcome_reason("\n".join(chunks)) if failure_class == "blocked" else None
     reflection.record_failure(
         session_id,
         phase="tool-outcome",
         target=target,
         failure_class=failure_class,
         platform=event.get("platform") or sys.platform,
-        attempted=not read_only and missing_tool is None,
+        attempted=not read_only and missing_tool is None and failure_class != "blocked",
         observation_id=event.get("tool_use_id") or event.get("toolUseId"),
         missing_tool=missing_tool,
     )
+    if block_reason:
+        print(json.dumps({"additionalContext": block_reason}))
     if missing_tool:
         note = reflection.env_unavailable_owner_note(session_id, missing_tool)
         if note:
@@ -3936,7 +3981,7 @@ def _command_guard_state(
 ) -> tuple[bool, bool, str]:
     project = Path(str(event.get("cwd") or Path.cwd()))
     original = commands
-    commands = _inspected_commands(commands, project)
+    commands, uninspected_found = _inspect_command_text(commands, project)
     receipt_command = any(reflection_recovery(candidate) for candidate in commands)
     if event_name == "PostToolUse" and not receipt_command:
         _record_observed_pull_request_merge(event, commands, session_id)
@@ -3991,7 +4036,9 @@ def _command_guard_state(
         tool_name, tool_input, functions_source, functions_direct, original
     )
     project = Path(str(event.get("cwd") or Path.cwd()))
-    reason = "" if reflection_only else _destructive_scope_reason(commands, project, uninspectable)
+    reason = "" if reflection_only else _destructive_scope_reason(
+        commands, project, uninspectable, found=uninspected_found
+    )
     if reason:
         return receipt_command, mutation, reason
     return receipt_command, mutation, ""
@@ -4039,7 +4086,9 @@ def _compound_installer_reason(command: str, project: Path) -> str | None:
     return ""
 
 
-def _destructive_scope_reason(commands: tuple[str, ...], project: Path, uninspectable: bool) -> str:
+def _destructive_scope_reason(
+    commands: tuple[str, ...], project: Path, uninspectable: bool, found: str = ""
+) -> str:
     if uninspectable:
         return _scope_denial("uninspectable", "functions.exec")
     for candidate in commands:
@@ -4056,7 +4105,11 @@ def _destructive_scope_reason(commands: tuple[str, ...], project: Path, uninspec
             return compound
         return _scope_denial("destructive", candidate)
     if _UNINSPECTED_PROCESS in commands:
-        return _scope_denial("uninspected", _visible_command(commands))
+        visible = _visible_command(commands)
+        # Name the destructive text the inspection found. A command with none is not uninspected.
+        if not str(found or "").strip():
+            return ""
+        return _scope_denial("uninspected", f"found={found} in {visible}")
     return ""
 
 
