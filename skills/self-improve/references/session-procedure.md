@@ -132,6 +132,8 @@ The answer follows Start-Stop-Continue. Each line is a behavior. The note ends w
 - start doing
 - next action: one change, or nothing actionable
 
+An owner correction, retro, failure, or reflection is abstracted and generalized to every similar learning case, deduped against `main` and open and closed issues, and filed only when something new remains. Otherwise nothing is filed, and "Nothing actionable" includes that case. Abstract it (strip host, source, and case-only tokens) and generalize it so it applies to every similar learning case before a harness change. The generalized rule is compared with `main` and with open and closed issues. If after abstraction, generalization, and dedupe nothing new remains, write no spec and say so. A surviving rule is filed under the #417 gate. A rule that covers only one source kind is generalized before filing. Worked example: `/workspace/research/generalized-learning-rules-spec-2026-11-29.md`.
+
 An actionable line would change a later session and is not already shipped on
 the default branch or already an open issue. File it with `gh` before the note,
 then cite the issue URL on that line. Cite an existing issue instead of opening

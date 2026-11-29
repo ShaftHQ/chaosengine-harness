@@ -34,7 +34,7 @@ Do not force green with an inferred or skipped assertion.
 
 ## Do not skip
 
-A review comment, a CI failure, or wording like "just hotfix it" does not skip this step.
+A review comment, a CI failure, or wording like "just hotfix it" does not skip this step. A learning request is an initial wish ([learn from external harnesses](../skills/learn-from-external-harnesses/SKILL.md)).
 
 This step is earlier and broader than think-first. Think-first stays required for live or external work. It is also earlier than repeat-failure PDCA, which starts after two failed attempts.
 
