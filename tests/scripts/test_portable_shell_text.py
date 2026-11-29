@@ -107,8 +107,8 @@ class PortableShellTextTest(unittest.TestCase):
         self.assertIn("gh auth login", hint)
         self.assertIn("then rerun the same install one-liner.", hint)
 
-    def test_agents_skill_path_count_is_four(self):
+    def test_agents_skill_path_is_one_pointer(self):
         text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(4, text.count("skills/chaos-engine/SKILL.md"))
+        self.assertEqual(1, text.count("skills/chaos-engine/SKILL.md"))
         self.assertIn("Read one of those, not both.", text)
         self.assertIn(".chaos-engine/identity.md", text)
