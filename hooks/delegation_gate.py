@@ -1003,6 +1003,67 @@ def record(args: argparse.Namespace) -> int:
     return 0
 
 
+_LINT_HEADING = "no heading containing don't, traps, or known failure"
+_LINT_EXPECT = "fenced command with no expect, should see, or exit 0 within the next 3 lines"
+_LINT_BACKGROUND = (
+    "serve, dev server, watch, or npm start mentioned with no background instruction"
+)
+_LINT_VERIFY = "no verify-before-done block naming a command"
+_FENCE = re.compile(r"(?ms)^```[^\n]*\n.*?^```[^\n]*$")
+_HEADING_LINE = re.compile(r"(?m)^#{1,6}\s+(.+)$")
+_SERVER_MENTION = re.compile(r"\bserve\b|dev server|\bwatch\b|npm start", re.IGNORECASE)
+_EXPECT_NEAR = re.compile(r"expect|should see|exit 0", re.IGNORECASE)
+_VERIFY_HEADING = re.compile(r"^#{1,6}\s+.*verify-before-done\b", re.IGNORECASE)
+_NAMED_COMMAND = re.compile(r"`[^`\n]+`")
+
+
+def lint_brief_warnings(text: str) -> list[str]:
+    """Advisory brief checks. None of these change brief_ok."""
+    warnings: list[str] = []
+    headings = _HEADING_LINE.findall(text)
+    if not any(re.search(r"don't|traps|known failure", heading, re.IGNORECASE) for heading in headings):
+        warnings.append(_LINT_HEADING)
+    for match in _FENCE.finditer(text):
+        window = "\n".join(text[match.end() :].splitlines()[:3])
+        if _EXPECT_NEAR.search(window) is None:
+            warnings.append(_LINT_EXPECT)
+            break
+    if _SERVER_MENTION.search(text) and "background" not in text.casefold():
+        warnings.append(_LINT_BACKGROUND)
+    if not _verify_block_names_command(text):
+        warnings.append(_LINT_VERIFY)
+    return warnings
+
+
+def _verify_block_names_command(text: str) -> bool:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if _VERIFY_HEADING.match(line):
+            start = index + 1
+            break
+    if start is None:
+        return False
+    body: list[str] = []
+    for line in lines[start:]:
+        if re.match(r"^#{1,6}\s+", line):
+            break
+        body.append(line)
+    return _NAMED_COMMAND.search("\n".join(body)) is not None
+
+
+def lint_brief(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read brief ({exc})")
+        return 0
+    for warning in lint_brief_warnings(text):
+        print(warning)
+    return 0
+
+
 def qualify(args: argparse.Namespace) -> int:
     root = project_root(Path(args.root).resolve())
     task_class = str(args.task_class or "").strip()
@@ -1048,6 +1109,11 @@ def _outcome_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--root", default=".")
 
 
+def _lint_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("lint-brief")
+    parser.add_argument("path")
+
+
 def _qualify_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser("qualify")
     parser.add_argument("--task-class", dest="task_class", default="")
@@ -1060,6 +1126,7 @@ def _parser() -> argparse.ArgumentParser:
     _record_parser(sub)
     _outcome_parser(sub)
     _qualify_parser(sub)
+    _lint_parser(sub)
     return parser
 
 
@@ -1069,6 +1136,8 @@ def main(argv: list[str] | None = None) -> int:
         return outcome(args)
     if args.command == "qualify":
         return qualify(args)
+    if args.command == "lint-brief":
+        return lint_brief(args)
     return record(args)
 
 
