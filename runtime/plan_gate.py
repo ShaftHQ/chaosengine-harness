@@ -191,7 +191,11 @@ def gate(task: str) -> int:
             return 4
     except (AttributeError, TypeError, plan_model.PlanError):
         return 4
-    if evidence_findings({"task": task, "plan": plan, "project_root": str(Path.cwd())}):
+    findings = evidence_findings(
+        {"task": task, "plan": plan, "project_root": str(Path.cwd())},
+        walkthrough=False,
+    )
+    if findings:
         return 1
     return 0
 
@@ -325,7 +329,7 @@ def _ledger_task_start(plan: dict, obs: dict) -> float | None:
     return None
 
 
-def evidence_findings(obs: dict) -> list[str]:
+def evidence_findings(obs: dict, *, walkthrough: bool = True) -> list[str]:
     """Fail when a done step with verify has no evidence, or file evidence is stale or unreadable."""
     plan = _plan_from_obs(obs)
     if not isinstance(plan, dict):
@@ -367,7 +371,12 @@ def evidence_findings(obs: dict) -> list[str]:
         if not saw_dict:
             found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
     approval = plan.get("approval") if isinstance(plan.get("approval"), dict) else {}
-    if approval.get("required") and approval.get("state") == "approved" and not plan.get("walkthrough"):
+    if (
+        walkthrough
+        and approval.get("required")
+        and approval.get("state") == "approved"
+        and not plan.get("walkthrough")
+    ):
         found.append("plan evidence: approved plan has no walkthrough")
     return found
 

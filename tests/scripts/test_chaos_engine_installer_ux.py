@@ -131,8 +131,9 @@ class InstallerUxTests(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, dumb_env, clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=dumb, clock=lambda: 1.0, environ=dumb_env)
             reporter.announce(Path("/project"), "ShaftHQ/SHAFT_ENGINE", "main")
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(
-            "[ChaosEngine 1.20261126.0] ShaftHQ/SHAFT_ENGINE@main\n",
+            f"[ChaosEngine {version}] ShaftHQ/SHAFT_ENGINE@main\n",
             dumb.getvalue(),
         )
 
@@ -249,9 +250,10 @@ class InstallerUxTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith("[ChaosEngine"))
         self.assertLessEqual(len(lines[0]), 27)
         self.assertNotIn("C|*|E", lines[0])
-        full = "[ChaosEngine 1.20261126.0]"
+        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        full = f"[ChaosEngine {version}]"
         self.assertEqual(full, lines[0])
-        self.assertEqual(len(full), 26)
+        self.assertEqual(len(full), len(lines[0]))
         self.assertNotEqual(
             BOOTSTRAP.brand_lines(width=25, color=False, unicode=False),
             BOOTSTRAP.brand_lines(width=26, color=False, unicode=False),

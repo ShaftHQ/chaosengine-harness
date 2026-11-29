@@ -16,6 +16,7 @@ RETIRED: dict[str, str] = {}
 WIRED = (
     "avatar_likeness_gate",
     "cms_block_identity",
+    "consent_stops",
     "design_fix_loop",
     "ethics_check",
     "gate_proven_red",
@@ -118,9 +119,16 @@ def _remote(module, payload):
     return {"ok": reason is None, "hits": [] if reason is None else [reason]}
 
 
+def _consent(module, payload):
+    text = payload if isinstance(payload, str) else ""
+    reason = module.consent_command_reason(text) or module.consent_text_reason(text)
+    return {"ok": reason == "", "hits": [reason] if reason else []}
+
+
 _CALLERS = {
     "avatar_likeness_gate": _evaluate,
     "cms_block_identity": _evaluate,
+    "consent_stops": _consent,
     "design_fix_loop": _evaluate,
     "ethics_check": _ethics,
     "gate_proven_red": _proven,
