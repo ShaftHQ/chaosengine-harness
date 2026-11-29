@@ -445,6 +445,177 @@ def git_push_command(command: str) -> bool:
     return head == "git" and arguments[:1] == ["push"]
 
 
+_PUSH_VALUE_FLAGS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+
+
+def _push_ref_branch(refspec: str, head_branch: str) -> str:
+    spec = refspec[1:] if refspec.startswith("+") else refspec
+    if spec.startswith("refs/heads/"):
+        spec = spec[len("refs/heads/") :]
+    local = spec.split(":", 1)[0]
+    if local in {"", "HEAD"}:
+        return head_branch
+    return local
+
+
+def push_target_branch(command: str, head_branch: str) -> str | None:
+    """Branch a single ``git push`` updates, or None when the command is not that push."""
+    if not git_push_command(command):
+        return None
+    _head, arguments = command_head(shell_tokens(command))
+    if arguments[:1] != ["push"]:
+        return None
+    arguments = arguments[1:]
+    index = 0
+    positionals: list[str] = []
+    while index < len(arguments):
+        item = arguments[index]
+        if item == "--":
+            positionals.extend(arguments[index + 1 :])
+            break
+        if item.startswith("--push-option=") or item.startswith("--repo="):
+            index += 1
+            continue
+        if item in _PUSH_VALUE_FLAGS:
+            index += 2
+            continue
+        if item.startswith("-"):
+            index += 1
+            continue
+        positionals.append(item)
+        index += 1
+    if len(positionals) >= 2:
+        return _push_ref_branch(positionals[1], head_branch)
+    return head_branch
+
+
+def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
+    """OPEN, MERGED, CLOSED, None when no pull request, or ``unavailable``.
+
+    Tests set ``read_pull_request_state.inject``. A missing gh binary or a
+    failed read is ``unavailable`` so the push is allowed with a warning.
+    """
+    inject = getattr(read_pull_request_state, "inject", None)
+    if inject is not None:
+        return inject(branch)
+    gh = shutil.which("gh")
+    if not gh:
+        return "unavailable"
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
+            [gh, "pr", "view", branch, "--json", "state", "--jq", ".state"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    if completed.returncode != 0:
+        blob = f"{completed.stdout}\n{completed.stderr}".casefold()
+        if "no pull request" in blob:
+            return None
+        return "unavailable"
+    state = completed.stdout.strip().upper()
+    if state in {"OPEN", "MERGED", "CLOSED"}:
+        return state
+    return "unavailable"
+
+
+def _push_head_branch(cwd: Path | None = None) -> str:
+    inject = getattr(_push_head_branch, "inject", None)
+    if callable(inject):
+        return str(inject())
+    git = shutil.which("git")
+    if not git:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    name = completed.stdout.strip()
+    return "" if name == "HEAD" else name
+
+
+def merged_pr_push_reason(commands: tuple[str, ...], *, lookup, head_branch: str) -> str:
+    """Deny a push whose known pull request is MERGED or CLOSED.
+
+    No pull request leaves the push unchanged. OPEN allows it. When the
+    lookup cannot read state, allow the push and warn with the branch name.
+    """
+    for command in commands:
+        branch = push_target_branch(command, head_branch)
+        if branch is None:
+            continue
+        try:
+            state = lookup(branch)
+        except Exception:
+            state = "unavailable"
+        if state is None or str(state).strip() == "":
+            continue
+        folded = str(state).strip().upper()
+        if folded == "OPEN":
+            continue
+        if folded in {"MERGED", "CLOSED"}:
+            return (
+                f"ChaosEngine refused git push: pull request for {branch} is {folded}. "
+                "Open a new pull request from the default branch."
+            )
+        print(
+            f"WARNING: pull request state for branch {branch} could not be read "
+            "(gh or network unavailable). The push is allowed.",
+            file=sys.stderr,
+        )
+    return ""
+
+
+def merged_pr_push_block(commands: tuple[str, ...], cwd: Path) -> str:
+    head = _push_head_branch(cwd) or "HEAD"
+
+    def lookup(branch: str) -> str | None:
+        return read_pull_request_state(branch, cwd)
+
+    return merged_pr_push_reason(commands, lookup=lookup, head_branch=head)
+
+
+def _consent_stops_module():
+    cached = getattr(_consent_stops_module, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "rules" / "consent_stops.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_consent_stops", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    _consent_stops_module.module = module
+    return module
+
+
+def consent_stop_block(commands: tuple[str, ...]) -> str:
+    """Profile-attach, third-party remake, and rea-video install denies."""
+    module = _consent_stops_module()
+    if module is None:
+        return ""
+    for command in commands:
+        reason = module.consent_command_reason(command) or module.consent_text_reason(command)
+        if reason:
+            return reason
+    return ""
+
+
 def gh_pr_command(command: str) -> bool:
     """True for a ``gh pr`` write (create, edit, merge, and the other delivery verbs)."""
     parsed = shell_tokens(command)
@@ -3490,6 +3661,27 @@ def delivery_goal_open_pull_request(event: dict) -> bool:
     return not out_of_scope_pull_request(Path(str(cwd)), number, repository=repository)
 
 
+_OPEN_PULL_REQUEST_NAME = ".chaos-engine-state/open-pull-request.json"
+_OPEN_PULL_REQUEST_CORRUPT = (
+    f"{_OPEN_PULL_REQUEST_NAME} is corrupt. "
+    "Remove the corrupt file so the harness can write a fresh one."
+)
+
+
+def _open_pull_request_corrupt_reason(cwd: Path) -> str:
+    """Deny text when the open-PR mark exists but is not a JSON object."""
+    path = _open_pull_request_state_path(cwd)
+    if not path.is_file():
+        return ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    if not isinstance(payload, dict):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    return ""
+
+
 def _open_pull_request_reason(session_id: str, event: dict) -> str:
     """An open delivery PR is unfinished until gh pr merge is recorded.
 
@@ -3497,7 +3689,13 @@ def _open_pull_request_reason(session_id: str, event: dict) -> str:
     with an open pull request counts even when this session never ran
     ``gh pr create``. #7443: only a numbered open-PR mark is an identity —
     activity alone or a numberless mark must not demand ``--until-merged``.
+    Invalid JSON or a non-object denies Stop. A missing file does not.
     """
+    cwd = event.get("cwd")
+    if cwd:
+        corrupt = _open_pull_request_corrupt_reason(Path(str(cwd)))
+        if corrupt:
+            return corrupt
     activities = {
         item.get("activity")
         for item in reflection.entries(session_id)
@@ -3616,6 +3814,35 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
     return _pending_watch_claim_reason(event)
 
 
+def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[str, str | None]:
+    """Classify a failed command beside the failure_class write.
+
+    Returns ``(env-unavailable, tool)`` or ``(tool-failure, None)``.
+    """
+    payload = result if isinstance(result, dict) else {}
+    exit_code = payload.get("exit_code", payload.get("exitCode"))
+    if isinstance(exit_code, str) and exit_code.strip().lstrip("-").isdigit():
+        exit_code = int(exit_code.strip())
+    parts: list[str] = []
+    for key in ("stderr", "stdout", "error", "message", "output"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    errno_name = payload.get("errno_name", payload.get("errno", ""))
+    if errno_name == 2:
+        errno_name = "ENOENT"
+    command = commands[0] if commands else ""
+    tool = reflection.classify_env_unavailable(
+        exit_code=exit_code,
+        stderr="\n".join(parts),
+        errno_name=errno_name,
+        command=command,
+    )
+    if tool:
+        return "env-unavailable", tool
+    return "tool-failure", None
+
+
 def _record_failed_result(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, session_id: str
 ) -> bool:
@@ -3646,15 +3873,26 @@ def _record_failed_result(
                     kind="issue",
                     text=f"tool failure: {tool}" if tool else "tool failure",
                 )
+    if event.get("is_interrupt"):
+        failure_class, missing_tool = "interrupted", None
+    else:
+        failure_class, missing_tool = classify_result_failure(
+            result if isinstance(result, dict) else {}, commands
+        )
     reflection.record_failure(
         session_id,
         phase="tool-outcome",
         target=target,
-        failure_class="interrupted" if event.get("is_interrupt") else "tool-failure",
+        failure_class=failure_class,
         platform=event.get("platform") or sys.platform,
-        attempted=not read_only,
+        attempted=not read_only and missing_tool is None,
         observation_id=event.get("tool_use_id") or event.get("toolUseId"),
+        missing_tool=missing_tool,
     )
+    if missing_tool:
+        note = reflection.env_unavailable_owner_note(session_id, missing_tool)
+        if note:
+            print(json.dumps({"additionalContext": note}))
     _soft_significance_capture(
         event, event_name, failed=True, denied=False, tool_name=tool_name
     )
@@ -3722,11 +3960,14 @@ def _command_guard_state(
         boundary_block = _operation_boundary_block(commands, project)
         if boundary_block:
             return receipt_command, mutation, boundary_block
-    push_block = (
-        (_overlay_push_block(commands) or _pr_body_block(commands))
-        if _preventive_event(event_name) and not reflection_only
-        else ""
-    )
+    push_block = ""
+    if _preventive_event(event_name) and not reflection_only:
+        push_block = (
+            _overlay_push_block(commands)
+            or _pr_body_block(commands)
+            or merged_pr_push_block(commands, project)
+            or consent_stop_block(commands)
+        )
     if push_block:
         return receipt_command, mutation, push_block
     if _preventive_event(event_name) and not reflection_only:
@@ -3863,20 +4104,38 @@ def _schedule_store_refresh(cwd: Path) -> None:
         return
 
 
+def _phase_ledger_module():
+    path = _overlay_module("phase_ledger.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _phase_ledger_triage(session_id: str) -> str | None:
     """Read triage from zero-LLM phase ledger when present (#5623)."""
     if not session_id:
         return None
     try:
-        path = _overlay_module("phase_ledger.py")
-        if not path.is_file():
+        module = _phase_ledger_module()
+        if module is None:
             return None
-        spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         return module.session_triage(session_id)
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        return None
+
+
+def _phase_ledger_corrupt_reason() -> str | None:
+    """Name a corrupt phase ledger. A missing file is not corrupt."""
+    try:
+        module = _phase_ledger_module()
+        if module is None:
+            return None
+        return module.corrupt_reason()
     except (OSError, RuntimeError, ValueError, AttributeError):
         return None
 
@@ -3885,6 +4144,9 @@ def _research_before_mutation_reason(event_name: str, mutation: bool, session_id
     """Triage-scaled research gate (#5623); hard for public-contract, soft for one-file."""
     if not _preventive_event(event_name) or not mutation:
         return None
+    corrupt = _phase_ledger_corrupt_reason()
+    if corrupt:
+        return corrupt
     triage = _phase_ledger_triage(session_id)
     flag = str(os.environ.get("CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT") or "").strip().casefold()
     env_on = flag in {"1", "true", "yes", "on"}

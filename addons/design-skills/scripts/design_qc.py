@@ -592,9 +592,32 @@ EASING = {
 LINT_SUFFIXES = {".css", ".scss", ".html", ".htm", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".mdx"}
 
 
-def lint(check: str, root: str, rules: dict[str, str], allow: list[str]) -> int:
+# Tailwind default spacing scale, in px (0.25rem = 4px). [Npx] on this set is not arbitrary.
+TAILWIND_SPACING_PX = frozenset({
+    0, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48,
+    56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240,
+    256, 288, 320, 384,
+})
+_PULSE = re.compile(r"(?<![\w-])animate-(?:pulse|ping)(?![\w-])")
+_HOVER_SCALE_UTIL = re.compile(r"(?<![\w-])hover:scale-")
+_ARBITRARY_PX = re.compile(r"\[(\d+)px\]")
+_UI_TEXT = re.compile(r"<(button|h[1-6]|label|th|li)\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
+_INNER_TAGS = re.compile(r"<[^>]+>")
+_NAMED_RGB = {
+    "black": (0, 0, 0), "white": (255, 255, 255), "gray": (128, 128, 128), "grey": (128, 128, 128),
+    "red": (255, 0, 0), "blue": (0, 0, 255), "green": (0, 128, 0), "orange": (255, 165, 0), "purple": (128, 0, 128),
+}
+
+
+def lint_files(root: str) -> list[Path]:
     base = Path(root)
-    files = [base] if base.is_file() else [p for p in base.rglob("*") if p.suffix in LINT_SUFFIXES and p.is_file()]
+    if base.is_file():
+        return [base]
+    return [p for p in base.rglob("*") if p.suffix in LINT_SUFFIXES and p.is_file()]
+
+
+def lint(check: str, root: str, rules: dict[str, str], allow: list[str]) -> int:
+    files = lint_files(root)
     hits = []
     for file in files:
         for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -606,8 +629,262 @@ def lint(check: str, root: str, rules: dict[str, str], allow: list[str]) -> int:
     return report(check, FAIL if hits else PASS, files=len(files), hits=hits)
 
 
+def _blank_allowed(text: str) -> str:
+    return "\n".join("" if "design-qc: allow" in line else line for line in text.splitlines())
+
+
+def _parse_color(token: str) -> tuple[int, int, int] | None:
+    hex_match = re.search(r"#([0-9a-fA-F]{3,8})\b", token)
+    if hex_match:
+        hexpart = hex_match.group(1)
+        if len(hexpart) in {3, 4}:
+            hexpart = "".join(ch * 2 for ch in hexpart[:3])
+        else:
+            hexpart = hexpart[:6]
+        return tuple(int(hexpart[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+    rgb_match = re.search(r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)", token, re.IGNORECASE)
+    if rgb_match:
+        channels = []
+        for raw in rgb_match.groups():
+            number = float(raw)
+            if number <= 1 and "." in raw:
+                number *= 255
+            channels.append(int(round(number)))
+        return tuple(channels)  # type: ignore[return-value]
+    named = re.search(r"\b(black|white|gray|grey|red|blue|green|orange|purple)\b", token, re.IGNORECASE)
+    if named:
+        return _NAMED_RGB[named.group(1).lower()]
+    return None
+
+
+def _shadow_is_coloured_glow(value: str) -> bool:
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(value):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            parts.append(value[start:index])
+            start = index + 1
+    parts.append(value[start:])
+    for part in parts:
+        body = re.sub(r"rgba?\([^)]*\)", " ", part, flags=re.IGNORECASE)
+        body = re.sub(r"#[0-9a-fA-F]{3,8}", " ", body)
+        body = re.sub(r"\b(?:inset|black|white|gray|grey|red|blue|green|orange|purple)\b", " ", body, flags=re.IGNORECASE)
+        lengths: list[float] = []
+        for tok in body.split():
+            if re.fullmatch(r"0(?:\.0+)?(?:px)?", tok):
+                lengths.append(0.0)
+            elif re.fullmatch(r"-?[\d.]+px", tok):
+                lengths.append(float(tok[:-2]))
+        if len(lengths) < 3 or lengths[0] != 0 or lengths[1] != 0 or lengths[2] < 12:
+            continue
+        color = _parse_color(part)
+        if color and max(color) - min(color) > 12:
+            return True
+    return False
+
+
+def _hue_degrees(rgb: tuple[int, int, int]) -> float | None:
+    red, green, blue = (channel / 255 for channel in rgb)
+    high, low = max(red, green, blue), min(red, green, blue)
+    if high - low < 1e-6:
+        return None
+    if high == red:
+        hue = ((green - blue) / (high - low)) % 6
+    elif high == green:
+        hue = (blue - red) / (high - low) + 2
+    else:
+        hue = (red - green) / (high - low) + 4
+    return hue * 60
+
+
+def _colors_in(text: str) -> list[tuple[int, int, int]]:
+    found: list[tuple[int, int, int]] = []
+    spans: list[tuple[int, int]] = []
+    for match in re.finditer(r"#([0-9a-fA-F]{3,8})\b|rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+", text, re.IGNORECASE):
+        color = _parse_color(match.group(0))
+        if color:
+            found.append(color)
+            spans.append(match.span())
+    for match in re.finditer(r"\b(black|white|gray|grey|red|blue|green|orange|purple)\b", text, re.IGNORECASE):
+        if any(start <= match.start() < end for start, end in spans):
+            continue
+        found.append(_NAMED_RGB[match.group(1).lower()])
+    return found
+
+
+def _hue_distance(left: float, right: float) -> float:
+    delta = abs(left - right) % 360
+    return min(delta, 360 - delta)
+
+
+def _line_has_hue_wash(line: str) -> bool:
+    for match in re.finditer(r"(?:linear|radial|conic)-gradient\(", line, re.IGNORECASE):
+        depth = 1
+        end = match.end()
+        while end < len(line) and depth:
+            if line[end] == "(":
+                depth += 1
+            elif line[end] == ")":
+                depth -= 1
+            end += 1
+        hues = [hue for hue in (_hue_degrees(color) for color in _colors_in(line[match.end():end])) if hue is not None]
+        for index, left in enumerate(hues):
+            for right in hues[index + 1:]:
+                if _hue_distance(left, right) > 40:
+                    return True
+    return False
+
+
+def _is_pictograph(char: str) -> bool:
+    code = ord(char)
+    return (
+        0x1F300 <= code <= 0x1FAFF
+        or 0x1F000 <= code <= 0x1F2FF
+        or 0x2600 <= code <= 0x27BF
+        or 0x1F1E6 <= code <= 0x1F1FF
+    )
+
+
+def _hover_transform_over_one(line: str) -> bool:
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", line):
+        selector, body = match.group(1), match.group(2)
+        if ":hover" not in selector:
+            continue
+        for scale in re.finditer(r"scale(?:X|Y|3d)?\(\s*(-?\d+(?:\.\d+)?)", body, re.IGNORECASE):
+            if float(scale.group(1)) > 1:
+                return True
+    return False
+
+
+def extra_unslop(path: Path, raw: str, allow: list[str]) -> list[str]:
+    """Named slop hits beyond the original line patterns. An allow comment drops that line."""
+    text = _blank_allowed(raw)
+    hits: list[str] = []
+
+    def add(line: int, rule: str) -> None:
+        if rule not in allow:
+            hits.append(f"{path}:{line} {rule}")
+
+    for number, line in enumerate(text.splitlines(), 1):
+        if _PULSE.search(line):
+            add(number, "pulse-loop")
+        if _HOVER_SCALE_UTIL.search(line) or _hover_transform_over_one(line):
+            add(number, "hover-scale")
+        if any(int(match.group(1)) not in TAILWIND_SPACING_PX for match in _ARBITRARY_PX.finditer(line)):
+            add(number, "arbitrary-px")
+        shadow_values = re.findall(r"box-shadow\s*:\s*([^;}{]+)", line, re.IGNORECASE)
+        shadow_values += re.findall(r"drop-shadow\(\s*([^)]*)\)", line, re.IGNORECASE)
+        if any(_shadow_is_coloured_glow(value) for value in shadow_values):
+            add(number, "coloured-glow")
+        if _line_has_hue_wash(line):
+            add(number, "hue-wash")
+    for match in _UI_TEXT.finditer(text):
+        inner = _INNER_TAGS.sub("", match.group(2))
+        line = text[:match.start()].count("\n") + 1
+        if "!" in inner:
+            add(line, "ui-exclamation")
+        if any(_is_pictograph(char) for char in inner):
+            add(line, "ui-emoji")
+    return hits
+
+
 def cmd_unslop(args: argparse.Namespace) -> int:
-    return lint("unslop", args.path, UNSLOP, args.allow)
+    files = lint_files(args.path)
+    hits: list[str] = []
+    for file in files:
+        raw = file.read_text(encoding="utf-8", errors="replace")
+        for number, line in enumerate(raw.splitlines(), 1):
+            if "design-qc: allow" in line:
+                continue
+            for rule, pattern in UNSLOP.items():
+                if rule not in args.allow and re.search(pattern, line, re.IGNORECASE):
+                    hits.append(f"{file}:{number} {rule}")
+        hits.extend(extra_unslop(file, raw, args.allow))
+    return report("unslop", FAIL if hits else PASS, files=len(files), hits=hits)
+
+
+_RTL_DECLARE = re.compile(
+    r"dir\s*=\s*['\"]rtl['\"]|\[dir\s*=\s*rtl\]|lang\s*=\s*['\"]ar['\"]",
+    re.IGNORECASE,
+)
+_CSS_PHYSICAL = re.compile(
+    r"(?<![\w-])(?:margin|padding|border)-(?:left|right)\b"
+    r"|(?<![\w-])float\s*:\s*(?:left|right)\b"
+    r"|(?<![\w-])text-align\s*:\s*(?:left|right)\b"
+    r"|(?<![\w-])(?:left|right)\s*:"
+    r"|(?<![\w-])inset\s*:",
+    re.IGNORECASE,
+)
+_TW_PHYSICAL = re.compile(r"(?<![\w-])(?:text-left|text-right|ml|mr|pl|pr|left|right)-(?=[\w\[])")
+_SCALE_FLIP = re.compile(r"scaleX\(\s*-1(?:\.0+)?(?![\d.])|scale\(\s*-1(?:\.0+)?(?![\d.])", re.IGNORECASE)
+_FLIP_EXEMPT = re.compile(r"icon|arrow|chevron|caret", re.IGNORECASE)
+_ARABIC_LETTER = re.compile(r"[\u0621-\u063A\u0641-\u064A\u0671-\u06D3]")
+_WESTERN_DIGIT = re.compile(r"[0-9]")
+_EASTERN_DIGIT = re.compile(r"[\u0660-\u0669\u06F0-\u06F9]")
+_SIGNED_OR_PERCENT = re.compile(r"[+\-]\d|(?:\d|[\u0660-\u0669\u06F0-\u06F9])\s*[%٪]")
+_HTML_ROOT = re.compile(r"<html\b([^>]*)>", re.IGNORECASE)
+
+
+def _blank_regions(text: str, pattern: re.Pattern[str]) -> str:
+    def repl(match: re.Match[str]) -> str:
+        return "".join("\n" if char == "\n" else " " for char in match.group(0))
+
+    return pattern.sub(repl, text)
+
+
+def _rtl_prose(text: str) -> str:
+    """Drop isolates, code, and tags. Newlines stay so line numbers still match."""
+    masked = _blank_regions(text, re.compile(r"<bdi\b[^>]*>.*?</bdi>", re.IGNORECASE | re.DOTALL))
+    masked = _blank_regions(masked, re.compile(r"[\u2066\u2067\u2068][^\u2069]*\u2069"))
+    masked = _blank_regions(masked, re.compile(r"<(script|style|code|pre)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL))
+    return re.sub(r"<[^>]+>", " ", masked)
+
+
+def rtl_hits(path: Path, raw: str, allow: list[str]) -> list[str]:
+    text = _blank_allowed(raw)
+    if not _RTL_DECLARE.search(text):
+        return []
+    hits: list[str] = []
+
+    def add(line: int, rule: str) -> None:
+        if rule not in allow and f"{path}:{line} {rule}" not in hits:
+            hits.append(f"{path}:{line} {rule}")
+
+    for number, line in enumerate(text.splitlines(), 1):
+        if _CSS_PHYSICAL.search(line) or _TW_PHYSICAL.search(line):
+            add(number, "physical-prop")
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+        selector, body = match.group(1), match.group(2)
+        if _SCALE_FLIP.search(body) and not _FLIP_EXEMPT.search(selector):
+            add(text[:match.start()].count("\n") + 1, "scale-flip")
+    for match in _HTML_ROOT.finditer(text):
+        attrs = match.group(1)
+        if re.search(r"lang\s*=\s*['\"]ar['\"]", attrs, re.IGNORECASE) and not re.search(r"\bdir\s*=", attrs, re.IGNORECASE):
+            add(text[:match.start()].count("\n") + 1, "root-dir")
+    prose = _rtl_prose(text)
+    for number, line in enumerate(prose.splitlines(), 1):
+        visible = re.sub(r"[A-Za-z][A-Za-z0-9_+./#-]*", " ", line)
+        if not _ARABIC_LETTER.search(visible):
+            continue
+        if _WESTERN_DIGIT.search(visible) and _EASTERN_DIGIT.search(visible):
+            add(number, "mixed-digits")
+        if _SIGNED_OR_PERCENT.search(visible):
+            add(number, "unisolated-sign")
+    return hits
+
+
+def cmd_rtlcss(args: argparse.Namespace) -> int:
+    files = lint_files(args.path)
+    hits: list[str] = []
+    for file in files:
+        raw = file.read_text(encoding="utf-8", errors="replace")
+        hits.extend(rtl_hits(file, raw, args.allow))
+    return report("rtlcss", FAIL if hits else PASS, files=len(files), hits=hits)
 
 
 def cmd_easing(args: argparse.Namespace) -> int:
@@ -3170,7 +3447,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("storyboard")
     p = add("manifest", cmd_manifest, "asset licences and checksums")
     p.add_argument("manifest")
-    for name, func, text in (("unslop", cmd_unslop, "banned visual patterns"), ("easing", cmd_easing, "linear or inline easing")):
+    for name, func, text in (
+        ("unslop", cmd_unslop, "banned visual patterns"),
+        ("easing", cmd_easing, "linear or inline easing"),
+        ("rtlcss", cmd_rtlcss, "physical CSS, flips, and digits in RTL files"),
+    ):
         p = add(name, func, text)
         p.add_argument("path")
         p.add_argument("--allow", action="append", default=[])

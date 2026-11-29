@@ -1,0 +1,4 @@
+{
+  "boxes": ["hello"],
+  "fills": [{"hex": "#112233", "height": 24}]
+}

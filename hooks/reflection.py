@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sys
 import tempfile
 from datetime import UTC, datetime
@@ -220,6 +221,107 @@ def _bounded_token(value: object, fallback: str = "unknown") -> str:
     return rendered[:80] or fallback
 
 
+_MISSING_TOOL_LINE = re.compile(
+    r"(?i)(?:^|\s)(?P<tool>[A-Za-z0-9_.+-]{1,64}): (?:command not found|not found)\s*$"
+)
+_ENOENT_QUOTED = re.compile(
+    r"(?i)No such file or directory: ['\"](?P<tool>[^'\"]+)['\"]"
+)
+
+
+def _command_tool(command: str) -> str:
+    raw = str(command or "").strip()
+    if not raw:
+        return "tool"
+    try:
+        parts = shlex.split(raw, posix=True)
+    except ValueError:
+        parts = raw.split()
+    index = 0
+    while index < len(parts) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", parts[index] or ""):
+        index += 1
+    if index >= len(parts):
+        return "tool"
+    base = parts[index].replace("\\", "/").rstrip("/").split("/")[-1]
+    return base or "tool"
+
+
+def classify_env_unavailable(
+    *,
+    exit_code: object = None,
+    stderr: object = "",
+    errno_name: object = "",
+    command: object = "",
+) -> str | None:
+    """Return the missing tool when the executable is not on PATH.
+
+    Exit 1 and exit 139 stay real attempts. Exit 127, ENOENT, and a short
+    named missing-tool line are env-unavailable.
+    """
+    if exit_code in {1, 139}:
+        return None
+    text = str(stderr or "").strip()
+    short = text if len(text) <= 200 and text.count("\n") <= 2 else ""
+    named = None
+    if short:
+        match = None
+        for line in short.splitlines():
+            match = _MISSING_TOOL_LINE.search(line.strip())
+            if match:
+                break
+        if match:
+            named = match.group("tool")
+        else:
+            quoted = _ENOENT_QUOTED.search(short)
+            if quoted:
+                named = quoted.group("tool").replace("\\", "/").rstrip("/").split("/")[-1]
+            elif re.search(r"(?i)command not found|no such file or directory", short) and len(short) <= 120:
+                named = _command_tool(str(command))
+    errno = str(errno_name or "").strip().upper()
+    enoent = errno in {"ENOENT", "2"}
+    if exit_code == 127 or enoent or named:
+        tool = named or _command_tool(str(command))
+        return tool.split("/")[-1] or "tool"
+    return None
+
+
+def attempted_failure_count(session_id: str) -> int:
+    """Attempted task failures that still count toward third-fix and repeated-fingerprint."""
+    return sum(
+        1
+        for item in active_entries(session_id)
+        if item.get("kind") == "task-failure"
+    )
+
+
+def unchecked_report(session_id: str) -> str:
+    """Gate lines for env-unavailable tools. pre-done must list these and not treat them as pass."""
+    lines = []
+    for item in entries(session_id):
+        if item.get("kind") != "task-failure" or item.get("failureClass") != "env-unavailable":
+            continue
+        tool = str(item.get("missingTool") or "tool")
+        lines.append(f"unchecked: {tool}")
+    return "\n".join(lines)
+
+
+def env_unavailable_owner_note(session_id: str, tool: str) -> str:
+    """After three misses of one tool, tell the owner instead of retrying."""
+    count = sum(
+        1
+        for item in entries(session_id)
+        if item.get("kind") == "task-failure"
+        and item.get("failureClass") == "env-unavailable"
+        and item.get("missingTool") == tool
+    )
+    if count < 3:
+        return ""
+    return (
+        f"Note to the owner: {tool} is unchecked: {tool} (env-unavailable). "
+        "Do not retry this tool."
+    )
+
+
 def record_failure(
     session_id: str,
     *,
@@ -231,6 +333,7 @@ def record_failure(
     head: object = "unknown",
     attempted: bool = True,
     observation_id: object = None,
+    missing_tool: object = None,
 ) -> dict | None:
     _ensure_session_token(session_id)
     observation = None
@@ -247,10 +350,13 @@ def record_failure(
         )
         if duplicate is not None:
             return duplicate
+    failure_token = _bounded_token(failure_class)
+    if failure_token == "env-unavailable":
+        attempted = False
     fields = {
         "phase": _bounded_token(phase),
         "target": _bounded_token(target),
-        "failureClass": _bounded_token(failure_class),
+        "failureClass": failure_token,
         "platform": _bounded_token(platform),
         "invariant": _bounded_token(invariant),
         "head": _bounded_token(head),
@@ -269,6 +375,8 @@ def record_failure(
     }
     if observation:
         entry["observationId"] = observation
+    if missing_tool:
+        entry["missingTool"] = _bounded_token(missing_tool)
     return entry if append_entry(session_id, entry) else None
 
 

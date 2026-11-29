@@ -808,7 +808,7 @@
       "path": "references/design-loop.md"
     },
     {
-      "description": "Use when a question needs bounded parallel research with verification and a cited final report.",
+      "description": "Use when a question needs bounded parallel research with verification and a cited final report. Not for single-fact lookups.",
       "family": "reference",
       "hosts": {
         "antigravity": "catalog",

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Unique-sentence check for the lean implement texts."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+RETIRED_LEAN_SENTENCES = frozenset({
+    "- One blocking CI wait per push; retry at most once.",
+    "Stop and report.",
+    "- An in-tree copy is not a resolved upstream adapter, even when its unit test passes.",
+})
+
+_LEAN_PATHS = (
+    "identity.md",
+    "skills/chaos-engine/SKILL.md",
+    "references/delegate-card.md",
+    "references/parallel-streams.md",
+)
+
+
+def _sentences(text: str) -> list[str]:
+    flat = " ".join(text.split())
+    parts = re.split(r"(?<=[.!?])\s+", flat)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def unique_sentence_loss(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, str]]:
+    """Sentences that had a single home and are absent after the edit."""
+    surviving: set[str] = set()
+    for text in after.values():
+        surviving.update(_sentences(text))
+    losses: list[tuple[str, str]] = []
+    for path, text in before.items():
+        for sentence in _sentences(text):
+            if sentence in RETIRED_LEAN_SENTENCES or sentence in surviving:
+                continue
+            losses.append((path, sentence))
+    return losses
+
+
+def _file_at(root: Path, rev: str, relative: str) -> str | None:
+    show = subprocess.run(
+        ["git", "-C", str(root), "show", f"{rev}:{relative}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if show.returncode != 0:
+        return None
+    return show.stdout
+
+
+def _lean_implement_texts(root: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Texts at the merge-base with origin/main, then at HEAD."""
+    base = subprocess.run(
+        ["git", "-C", str(root), "merge-base", "HEAD", "origin/main"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if base.returncode != 0 or not base.stdout.strip():
+        return {}, {}
+    rev = base.stdout.strip()
+    before: dict[str, str] = {}
+    after: dict[str, str] = {}
+    for relative in _LEAN_PATHS:
+        prior = _file_at(root, rev, relative)
+        if prior is not None:
+            before[relative] = prior
+        current = root / relative
+        if current.is_file():
+            after[relative] = current.read_text(encoding="utf-8")
+    return before, after

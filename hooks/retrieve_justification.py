@@ -353,8 +353,37 @@ ROUTER_SUFFIXES = (
 _FAIL_OPEN = frozenset({"degraded", "skipped"})
 
 
+RETRIEVE_LEDGER_CORRUPT = (
+    f"{RECEIPT_NAME} is corrupt. "
+    "Remove the corrupt file so the harness can write a fresh one."
+)
+
+
+def _payload_is_corrupt(project: Path) -> bool:
+    """True when the ledger file exists and is not a JSON object.
+
+    A missing file is an empty ledger, not a corrupt one.
+    """
+    path = receipt_path(project)
+    if not path.is_file():
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return True
+    return not isinstance(payload, dict)
+
+
+def corrupt_payload_reason(project: Path) -> str | None:
+    if not _payload_is_corrupt(project):
+        return None
+    return RETRIEVE_LEDGER_CORRUPT
+
+
 def _load_payload(project: Path) -> dict:
     path = receipt_path(project)
+    if _payload_is_corrupt(project):
+        return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
@@ -363,7 +392,13 @@ def _load_payload(project: Path) -> dict:
 
 
 def _write_payload(project: Path, payload: dict) -> None:
-    """Atomically replace the ledger. A crash must not leave a partial JSON file."""
+    """Atomically replace the ledger. A crash must not leave a partial JSON file.
+
+    A corrupt file stays in place until it is removed. Replacing it here would
+    drop the failure the gate just named.
+    """
+    if _payload_is_corrupt(project):
+        return
     destination = receipt_path(project)
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
@@ -620,7 +655,11 @@ def session_retrieve_gap(project: Path, session_id: str) -> str | None:
 
     No broad search means ``retrieveOwed`` is absent, so Stop does not ask.
     A denied project retrieve clears the ask until a later successful retrieve.
+    Invalid JSON or a non-object denies Stop. A missing file does not.
     """
+    corrupt = corrupt_payload_reason(project)
+    if corrupt:
+        return corrupt
     sessions = _live_sessions(_load_payload(project))
     row = sessions.get(_session_key(session_id))
     if not isinstance(row, dict) or row.get("retrieved") or not row.get("retrieveOwed"):

@@ -183,15 +183,31 @@ def verification_status(receipt: dict) -> str:
     return "passed"
 
 
+def _assumption_lines(receipt: dict) -> list[str]:
+    rows = receipt.get("rows")
+    if not isinstance(rows, list):
+        rows = receipt.get("assumptions") if isinstance(receipt.get("assumptions"), list) else []
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("tag") or "").casefold() != "assumption":
+            continue
+        text = " ".join(str(row.get("text") or row.get("label") or "").split())
+        if text:
+            lines.append(f"assumption: {text}")
+    return lines or ["assumptions: none"]
+
+
 def resume_from_receipt(receipt: dict) -> str:
-    """SHA, open step, verification, and one outcome line. No token meter."""
+    """SHA, open step, verification, outcome, and assumption rows. No token meter."""
     if not isinstance(receipt, dict):
         receipt = {}
     opened = receipt.get("open") if isinstance(receipt.get("open"), dict) else {}
     outcome = " ".join(str(receipt.get("outcome") or "unknown").split()) or "unknown"
-    return (
-        f"SHA: {receipt.get('headSha') or 'unknown'}\n"
-        f"open: {opened.get('next') or 'unknown'}\n"
-        f"verification: {verification_status(receipt)}\n"
-        f"outcome: {outcome}\n"
-    )
+    lines = [
+        f"SHA: {receipt.get('headSha') or 'unknown'}",
+        f"open: {opened.get('next') or 'unknown'}",
+        f"verification: {verification_status(receipt)}",
+        f"outcome: {outcome}",
+        *_assumption_lines(receipt),
+    ]
+    return "\n".join(lines[:10]) + "\n"
