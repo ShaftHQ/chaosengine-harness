@@ -177,3 +177,5 @@ The route table is [route-table.md](../skills/chaos-engine/route-table.md). Cata
 Measure thrice, cut once. Evidence over inference. Smallest correct change.
 
 - Two failed attempts on one approach: step back and re-plan.
+
+## Bigger picture first One file and reversible: one line.
