@@ -66,6 +66,8 @@ def corrupt_reason(project: Path | None = None) -> str | None:
         return LEDGER_CORRUPT
     if not isinstance(document, dict):
         return LEDGER_CORRUPT
+    if "sessions" in document and not isinstance(document.get("sessions"), dict):
+        return LEDGER_CORRUPT
     return None
 
 

@@ -127,6 +127,14 @@ def test_unreadable_fingerprint_resets_the_baseline() -> None:
     TURNS.check_turn(
         state, task_type="implement", delegate="writer-a", before=None, after="abc", completed=True
     )
+    assert state["streak"] == 1
+    TURNS.check_turn(
+        state, task_type="fix", delegate="writer-a", before="", after="", completed=True
+    )
+    assert state["streak"] == 1
+    TURNS.check_turn(
+        state, task_type="implement", delegate="writer-a", before="abc", after="def", completed=True
+    )
     assert state["streak"] == 0
     TURNS.check_turn(
         state, task_type="implement", delegate="writer-a", before="abc", after="abc", completed=True

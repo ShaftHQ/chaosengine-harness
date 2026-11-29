@@ -229,6 +229,10 @@ class CorruptStateFailsClosed(unittest.TestCase):
                 path.write_text("[]", encoding="utf-8")
                 denied = GUARD._research_before_mutation_reason("PreToolUse", True, "s")
                 _assert_corrupt_denial(self, denied or "", PHASE_LEDGER)
+                path.write_text(json.dumps({"sessions": []}), encoding="utf-8")
+                denied = GUARD._research_before_mutation_reason("PreToolUse", True, "s")
+                _assert_corrupt_denial(self, denied or "", PHASE_LEDGER)
+                self.assertIn(PHASE_LEDGER, PHASE.corrupt_reason(root) or "")
                 self.assertIsNone(
                     GUARD._research_before_mutation_reason("PreToolUse", False, "s")
                 )

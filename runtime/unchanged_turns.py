@@ -49,7 +49,6 @@ def check_turn(
     if not completed or task_type not in _COUNTED:
         return
     if not before or not after:
-        state["streak"] = 0
         return
     if before != after:
         state["streak"] = 0

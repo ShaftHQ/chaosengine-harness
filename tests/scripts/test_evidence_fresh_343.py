@@ -138,6 +138,53 @@ def test_screenshot_bytes_and_location(tmp_path: Path):
         outside.unlink(missing_ok=True)
 
 
+def test_ledger_start_sha_mismatch_and_nondict(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.chdir(tmp_path)
+    import task_ledger
+
+    log = tmp_path / "run.log"
+    log.write_text("ok\nexit: 0\n", encoding="utf-8")
+    os.utime(log, (10, 10))
+    item = plan_model.build_evidence(f"command:{log.name}", tmp_path)
+    plan = _plan([_done([item])])
+    plan_model.save(plan)
+
+    omitted = {"project_root": str(tmp_path), "task": "sample", "plan": plan}
+    missing_start = plan_gate.evidence_findings(omitted)
+    assert any("task start" in line for line in missing_start)
+    assert plan_gate.gate("sample") == 1
+    assert any("task start" in line for line in pre_done_review.mechanical_problems(omitted))
+
+    task_ledger.record("sample", "begin", start=True, now=10_000)
+    stale = plan_gate.evidence_findings(omitted)
+    assert any("mtime" in line for line in stale)
+    assert plan_gate.gate("sample") == 1
+    assert any("mtime" in line for line in pre_done_review.mechanical_problems(omitted))
+
+    task_ledger.record("fresh-task", "begin", start=True, now=1)
+    mismatched = dict(item)
+    mismatched["sha256"] = "0" * 64
+    bad = _plan([_done([mismatched])])
+    bad["task"] = "fresh-task"
+    plan_model.save(bad)
+    digest = plan_gate.evidence_findings(
+        {"project_root": str(tmp_path), "task": "fresh-task", "plan": bad}
+    )
+    assert any("sha" in line for line in digest)
+    assert plan_gate.gate("fresh-task") == 1
+
+    bare = _plan([_done(["command:run.log"])])  # type: ignore[arg-type]
+    nondict = plan_gate.evidence_findings(
+        {"project_root": str(tmp_path), "plan": bare, "task_start": 1}
+    )
+    assert any("no evidence" in line for line in nondict)
+    pre = pre_done_review.mechanical_problems(
+        {"project_root": str(tmp_path), "plan": bare, "task_start": 1}
+    )
+    assert any("no evidence" in line for line in pre)
+
+
 def test_recorded_at_when_mtime_is_unavailable(tmp_path: Path, monkeypatch):
     log = tmp_path / "run.log"
     log.write_text("ok\n", encoding="utf-8")
