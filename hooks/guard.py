@@ -3661,6 +3661,27 @@ def delivery_goal_open_pull_request(event: dict) -> bool:
     return not out_of_scope_pull_request(Path(str(cwd)), number, repository=repository)
 
 
+_OPEN_PULL_REQUEST_NAME = ".chaos-engine-state/open-pull-request.json"
+_OPEN_PULL_REQUEST_CORRUPT = (
+    f"{_OPEN_PULL_REQUEST_NAME} is corrupt. "
+    "Remove the corrupt file so the harness can write a fresh one."
+)
+
+
+def _open_pull_request_corrupt_reason(cwd: Path) -> str:
+    """Deny text when the open-PR mark exists but is not a JSON object."""
+    path = _open_pull_request_state_path(cwd)
+    if not path.is_file():
+        return ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    if not isinstance(payload, dict):
+        return _OPEN_PULL_REQUEST_CORRUPT
+    return ""
+
+
 def _open_pull_request_reason(session_id: str, event: dict) -> str:
     """An open delivery PR is unfinished until gh pr merge is recorded.
 
@@ -3668,7 +3689,13 @@ def _open_pull_request_reason(session_id: str, event: dict) -> str:
     with an open pull request counts even when this session never ran
     ``gh pr create``. #7443: only a numbered open-PR mark is an identity —
     activity alone or a numberless mark must not demand ``--until-merged``.
+    Invalid JSON or a non-object denies Stop. A missing file does not.
     """
+    cwd = event.get("cwd")
+    if cwd:
+        corrupt = _open_pull_request_corrupt_reason(Path(str(cwd)))
+        if corrupt:
+            return corrupt
     activities = {
         item.get("activity")
         for item in reflection.entries(session_id)
@@ -4077,20 +4104,38 @@ def _schedule_store_refresh(cwd: Path) -> None:
         return
 
 
+def _phase_ledger_module():
+    path = _overlay_module("phase_ledger.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _phase_ledger_triage(session_id: str) -> str | None:
     """Read triage from zero-LLM phase ledger when present (#5623)."""
     if not session_id:
         return None
     try:
-        path = _overlay_module("phase_ledger.py")
-        if not path.is_file():
+        module = _phase_ledger_module()
+        if module is None:
             return None
-        spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         return module.session_triage(session_id)
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        return None
+
+
+def _phase_ledger_corrupt_reason() -> str | None:
+    """Name a corrupt phase ledger. A missing file is not corrupt."""
+    try:
+        module = _phase_ledger_module()
+        if module is None:
+            return None
+        return module.corrupt_reason()
     except (OSError, RuntimeError, ValueError, AttributeError):
         return None
 
@@ -4099,6 +4144,9 @@ def _research_before_mutation_reason(event_name: str, mutation: bool, session_id
     """Triage-scaled research gate (#5623); hard for public-contract, soft for one-file."""
     if not _preventive_event(event_name) or not mutation:
         return None
+    corrupt = _phase_ledger_corrupt_reason()
+    if corrupt:
+        return corrupt
     triage = _phase_ledger_triage(session_id)
     flag = str(os.environ.get("CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT") or "").strip().casefold()
     env_on = flag in {"1", "true", "yes", "on"}
