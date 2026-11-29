@@ -60,6 +60,22 @@ Verdict rules:
 
 An explicit **do-not-adopt** list is required, even if short.
 
+## 5.1 Filing gate
+
+Each REQ carries `use-case:` naming an incident, a current job, or an owner ask. A REQ without one moves to the do-not-adopt list with `reopen-trigger:`. Only **improve-existing** or **new** verdicts become tickets. **already-have** and **reject** never do. Drafts in one session are compared to each other and to open and closed issues before filing. Default cap is 3 REQs per source unless an owner message id raises the cap. Zero REQs is valid and the study comments on the closest issue instead of opening an empty epic. The spec records the planned count.
+
+## 5.2 Speaker
+
+Every decision, number, or preference names its speaker. The owner needs a message id and a short verbatim quote. An agent proposal names the agent. A source names a path and SHA or a URL. A body that says the owner wants, asked, decided, chose, or set something without a message id fails the check.
+
+Decisions keep this table:
+
+| Date (Africa/Cairo) | Decided by | Delegated by | Decision |
+| --- | --- | --- | --- |
+| YYYY-MM-DD | agent name, or owner message id plus a short verbatim quote | owner message id when delegated, otherwise — | the decision |
+
+A delegated decision records Decided by the agent and Delegated by the owner with an id.
+
 ## 6. Anti-bloat gates
 
 All of these must hold. A failed gate turns a **new** row into **reject** or **improve-existing**.
@@ -96,3 +112,5 @@ This prune is part of the skill, not a second skill.
 ## Worked example (github/spec-kit)
 
 Pin: `https://github.com/github/spec-kit` @ `2ee2b1e8005905db05f5717300a469b3068b908f` (v1.4.0, MIT). Inventory local owners first. Headings, specify/plan/tasks/implement, and constitution-shaped principles are **already-have**. Converge, cross-artifact analyze, bounded clarify, and a constitution check that cites the live principles file are **improve-existing**. `specify` CLI, `.specify/`, an MCP server, a host pack, a workflow engine, and copied prompts are **reject**. A new skill is **new** only when §6 passes. Deliver the tracked adoption issue, not a vendored clone.
+
+Zero-REQ outcome for that pin: drafts in the session were compared to each other and to open and closed issues. Rows that look **improve-existing** already have tickets, and **already-have** and **reject** never become tickets, so the planned count recorded on the spec is 0. The study comments on the closest issue and does not open an empty epic.

@@ -21,6 +21,20 @@ When a session must stop with work still open, finish what this session can stil
 
 Contract and adapters: [work-item.md](../../references/work-item.md).
 
+## Speaker
+
+Every decision, number, or preference names its speaker. The owner needs a message id and a short verbatim quote. An agent proposal names the agent. A source names a path and SHA or a URL. A body that says the owner wants, asked, decided, chose, or set something without a message id fails the check.
+
+Decisions keep this table:
+
+| Date (Africa/Cairo) | Decided by | Delegated by | Decision |
+| --- | --- | --- | --- |
+| YYYY-MM-DD | agent name, or owner message id plus a short verbatim quote | owner message id when delegated, otherwise — | the decision |
+
+A delegated decision records Decided by the agent and Delegated by the owner with an id.
+
+A lessons REQ filed through this skill carries `use-case:` naming an incident, a current job, or an owner ask. A REQ without one moves to the do-not-adopt list with `reopen-trigger:`. Only improve-existing or new verdicts become tickets. already-have and reject never do.
+
 ## One item, one problem
 
 One work item owns one actionable problem. Trackers list children; they do not
