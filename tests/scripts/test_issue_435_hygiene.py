@@ -176,6 +176,25 @@ def test_invariant_needles_match_case_and_the_tree_has_one_owner(tmp_path: Path)
         "identity.md",
         "skills/chaos-engine/SKILL.md",
     ]
+    ethics = tmp_path / "companions"
+    ethics.mkdir()
+    (ethics / "ethics-card.md").write_text(
+        "No invented numbers\nExternally visible\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "identity.md").write_text("do not lie\nmeasure thrice\n", encoding="utf-8")
+    (skill / "SKILL.md").write_text("irreversible\nbigger picture\n", encoding="utf-8")
+    bot = tmp_path / "references"
+    bot.mkdir()
+    (bot / "bot-entry.md").write_text("owner approval\n", encoding="utf-8")
+    split = hygiene.invariant_owners(tmp_path)
+    assert split["truth"] == ["identity.md", "companions/ethics-card.md"]
+    assert split["measure"] == ["identity.md", "skills/chaos-engine/SKILL.md"]
+    assert split["authority"] == [
+        "companions/ethics-card.md",
+        "skills/chaos-engine/SKILL.md",
+        "references/bot-entry.md",
+    ]
     assert all(len(found) == 1 for found in hygiene.invariant_owners(ROOT).values())
 
 
