@@ -445,6 +445,149 @@ def git_push_command(command: str) -> bool:
     return head == "git" and arguments[:1] == ["push"]
 
 
+_PUSH_VALUE_FLAGS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+
+
+def _push_ref_branch(refspec: str, head_branch: str) -> str:
+    spec = refspec[1:] if refspec.startswith("+") else refspec
+    if spec.startswith("refs/heads/"):
+        spec = spec[len("refs/heads/") :]
+    local = spec.split(":", 1)[0]
+    if local in {"", "HEAD"}:
+        return head_branch
+    return local
+
+
+def push_target_branch(command: str, head_branch: str) -> str | None:
+    """Branch a single ``git push`` updates, or None when the command is not that push."""
+    if not git_push_command(command):
+        return None
+    _head, arguments = command_head(shell_tokens(command))
+    if arguments[:1] != ["push"]:
+        return None
+    arguments = arguments[1:]
+    index = 0
+    positionals: list[str] = []
+    while index < len(arguments):
+        item = arguments[index]
+        if item == "--":
+            positionals.extend(arguments[index + 1 :])
+            break
+        if item.startswith("--push-option=") or item.startswith("--repo="):
+            index += 1
+            continue
+        if item in _PUSH_VALUE_FLAGS:
+            index += 2
+            continue
+        if item.startswith("-"):
+            index += 1
+            continue
+        positionals.append(item)
+        index += 1
+    if len(positionals) >= 2:
+        return _push_ref_branch(positionals[1], head_branch)
+    return head_branch
+
+
+def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
+    """OPEN, MERGED, CLOSED, None when no pull request, or ``unavailable``.
+
+    Tests set ``read_pull_request_state.inject``. A missing gh binary or a
+    failed read is ``unavailable`` so the push is allowed with a warning.
+    """
+    inject = getattr(read_pull_request_state, "inject", None)
+    if inject is not None:
+        return inject(branch)
+    gh = shutil.which("gh")
+    if not gh:
+        return "unavailable"
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
+            [gh, "pr", "view", branch, "--json", "state", "--jq", ".state"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    if completed.returncode != 0:
+        blob = f"{completed.stdout}\n{completed.stderr}".casefold()
+        if "no pull request" in blob:
+            return None
+        return "unavailable"
+    state = completed.stdout.strip().upper()
+    if state in {"OPEN", "MERGED", "CLOSED"}:
+        return state
+    return "unavailable"
+
+
+def _push_head_branch(cwd: Path | None = None) -> str:
+    inject = getattr(_push_head_branch, "inject", None)
+    if callable(inject):
+        return str(inject())
+    git = shutil.which("git")
+    if not git:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(cwd or Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    name = completed.stdout.strip()
+    return "" if name == "HEAD" else name
+
+
+def merged_pr_push_reason(commands: tuple[str, ...], *, lookup, head_branch: str) -> str:
+    """Deny a push whose known pull request is MERGED or CLOSED.
+
+    No pull request leaves the push unchanged. OPEN allows it. When the
+    lookup cannot read state, allow the push and warn with the branch name.
+    """
+    for command in commands:
+        branch = push_target_branch(command, head_branch)
+        if branch is None:
+            continue
+        try:
+            state = lookup(branch)
+        except Exception:
+            state = "unavailable"
+        if state is None or str(state).strip() == "":
+            continue
+        folded = str(state).strip().upper()
+        if folded == "OPEN":
+            continue
+        if folded in {"MERGED", "CLOSED"}:
+            return (
+                f"ChaosEngine refused git push: pull request for {branch} is {folded}. "
+                "Open a new pull request from the default branch."
+            )
+        print(
+            f"WARNING: pull request state for branch {branch} could not be read "
+            "(gh or network unavailable). The push is allowed.",
+            file=sys.stderr,
+        )
+    return ""
+
+
+def merged_pr_push_block(commands: tuple[str, ...], cwd: Path) -> str:
+    head = _push_head_branch(cwd) or "HEAD"
+
+    def lookup(branch: str) -> str | None:
+        return read_pull_request_state(branch, cwd)
+
+    return merged_pr_push_reason(commands, lookup=lookup, head_branch=head)
+
+
 def gh_pr_command(command: str) -> bool:
     """True for a ``gh pr`` write (create, edit, merge, and the other delivery verbs)."""
     parsed = shell_tokens(command)
@@ -3762,11 +3905,13 @@ def _command_guard_state(
         boundary_block = _operation_boundary_block(commands, project)
         if boundary_block:
             return receipt_command, mutation, boundary_block
-    push_block = (
-        (_overlay_push_block(commands) or _pr_body_block(commands))
-        if _preventive_event(event_name) and not reflection_only
-        else ""
-    )
+    push_block = ""
+    if _preventive_event(event_name) and not reflection_only:
+        push_block = (
+            _overlay_push_block(commands)
+            or _pr_body_block(commands)
+            or merged_pr_push_block(commands, project)
+        )
     if push_block:
         return receipt_command, mutation, push_block
     if _preventive_event(event_name) and not reflection_only:
