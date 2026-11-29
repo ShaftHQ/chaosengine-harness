@@ -35,7 +35,9 @@ class HostWriterLaunchTest(unittest.TestCase):
         self.assertIn("--pure", auto)
         self.assertIn("--pure", off)
         self.assertNotIn("--pure", plain)
-        self.assertNotIn("--always-approve", auto)
+        self.assertIn("--always-approve", auto)
+        self.assertNotIn("--always-approve", off)
+        self.assertNotIn("--always-approve", plain)
 
 
 if __name__ == "__main__":

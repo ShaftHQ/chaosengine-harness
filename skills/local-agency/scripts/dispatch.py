@@ -473,6 +473,7 @@ def opencode_argv(
     if variant:
         argv.extend(["--variant", variant])
     if auto:
+        argv.append("--always-approve")
         argv.append("--auto")
     argv.extend(["--model", str(chosen["opencode_model"])])
     if workdir:

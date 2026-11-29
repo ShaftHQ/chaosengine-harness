@@ -86,7 +86,7 @@ def test_c5_failure_caps_and_pr_babysit_coexist():
     assert "Two failed attempts on one approach" in cycle
     for relative in ("skills/chaos-engine/SKILL.md", "references/bot-entry.md"):
         text = _read(relative)
-        assert "Two failed attempts on one approach" in text or "two failed attempts on one approach" in text
+        assert "two failed" not in text.casefold()
         assert "3 local PDCA" in text or "at most 3" in text or "PDCA cap is 3" in text
         assert "blocking: unverifiable" in text
         assert "no retry cap" not in text

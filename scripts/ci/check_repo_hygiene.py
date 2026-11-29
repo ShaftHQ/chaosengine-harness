@@ -88,16 +88,16 @@ ALWAYS_LOADED = (
 )
 
 INVARIANT_NEEDLES = {
-    "truth": "do not lie",
-    "evidence": "Evidence over inference",
-    "tests": "Never weaken",
-    "smallest": "Smallest correct change",
-    "measure": "Measure thrice",
-    "step-back": "two failed",
-    "authority": "Irreversible",
-    "register": "bot-to-bot",
-    "retrieve": "tool.py retrieve",
-    "python-pin": "3.14.0",
+    "truth": ("do not lie", "no lies"),
+    "evidence": ("evidence over inference",),
+    "tests": ("never weaken",),
+    "smallest": ("smallest correct change",),
+    "measure": ("measure thrice",),
+    "step-back": ("two failed",),
+    "authority": ("irreversible",),
+    "register": ("bot-to-bot",),
+    "retrieve": ("tool.py retrieve",),
+    "python-pin": ("3.14.0",),
 }
 
 FORBIDDEN_SKILL_DIRS = (
@@ -183,14 +183,15 @@ def _entry_stdout_bytes(root: Path) -> int:
 
 
 def invariant_owners(root: Path) -> dict[str, list[str]]:
-    """Always-loaded files whose text contains each invariant needle."""
+    """Case-insensitive always-loaded owners. A tuple is one decision, many phrases."""
     root = Path(root)
     present = [relative for relative in ALWAYS_LOADED if (root / relative).is_file()]
-    texts = {relative: _read(root / relative) for relative in present}
-    return {
-        name: [relative for relative in present if needle in texts[relative]]
-        for name, needle in INVARIANT_NEEDLES.items()
-    }
+    folded = {relative: _read(root / relative).casefold() for relative in present}
+    owners: dict[str, list[str]] = {}
+    for name, needles in INVARIANT_NEEDLES.items():
+        phrases = tuple(item.casefold() for item in (needles if isinstance(needles, tuple) else (needles,)))
+        owners[name] = [relative for relative in present if any(phrase in folded[relative] for phrase in phrases)]
+    return owners
 
 
 def prose_pin_files(root: Path) -> list[str]:

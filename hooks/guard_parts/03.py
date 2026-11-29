@@ -1074,6 +1074,46 @@ def _cursor_secret_path_reason(event: dict) -> str:
     return str(found[0])
 
 
+_MEMORY_DENY = "ChaosEngine refuses a direct .memory/** write. Use tool.py memory save."
+
+
+def _memory_part(path: str) -> bool:
+    for token in path.replace("\\", "/").split():
+        parts = [part for part in token.strip("\"'").split("/") if part not in {"", "."}]
+        if ".memory" in parts:
+            return True
+    return False
+
+
+def direct_memory_write_reason(tool_name: str, tool_input: object, commands: tuple[str, ...] = ()) -> str:
+    """Deny a Write, Edit, patch, or shell copy aimed at ``.memory/**``."""
+    texts = [item for item in commands if isinstance(item, str)]
+    if isinstance(tool_input, dict):
+        extra = tool_input.get("command") or tool_input.get("cmd")
+        if isinstance(extra, str) and extra not in texts:
+            texts.append(extra)
+    for text in texts:
+        folded = text.replace("\\", "/")
+        if re.search(r">>?\s*[^\s;&|]*\.memory(?:/|\s|$)", folded):
+            return _MEMORY_DENY
+        copied = re.search(r"\b(tee|cp|mv|install)\b(.*)$", folded)
+        if copied:
+            tail = copied.group(2)
+            target = tail if copied.group(1) == "tee" else (tail.split()[-1] if tail.split() else "")
+            if _memory_part(target):
+                return _MEMORY_DENY
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind not in {"write", "edit", "applypatch"} or not isinstance(tool_input, dict):
+        return ""
+    payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input))
+    if _memory_part(str(payload.path or "")):
+        return _MEMORY_DENY
+    patch = str(payload.patch or "")
+    if kind == "applypatch" and re.search(r"(?m)^(?:\*\*\* |\+\+\+ |--- |diff --git ).*\.memory/", patch.replace("\\", "/")):
+        return _MEMORY_DENY
+    return ""
+
+
 def _guarded_event(event: dict, host: str) -> int:
     """#7251: the delete guard runs first on PreToolUse, session-independent like R8."""
     event_name = ""
@@ -1104,14 +1144,15 @@ def _guarded_event(event: dict, host: str) -> int:
     if isinstance(event, dict) and (_preventive_event(event_name) or codex_permission):
         tool_input = event.get("tool_input", {})
         cwd = Path(str(event.get("cwd") or Path.cwd()))
+        raw_commands = _event_commands(str(event.get("tool_name", "")), tool_input)
         commands = tuple(
             command
-            for command in _inspected_commands(
-                _event_commands(str(event.get("tool_name", "")), tool_input), cwd
-            )
+            for command in _inspected_commands(raw_commands, cwd)
             if command != _UNINSPECTED_PROCESS
         )
-        reason = delete_guard_reason(commands, cwd)
+        reason = delete_guard_reason(commands, cwd) or direct_memory_write_reason(
+            str(event.get("tool_name", "")), tool_input, raw_commands
+        )
         if reason:
             native = str(event.get("hook_event_name") or event.get("hookEventName") or "")
             return _deny(event, native, str(event.get("tool_name", "")), reason)

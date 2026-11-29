@@ -167,6 +167,18 @@ def test_tree_size_dead_modules_and_production_loader() -> None:
     assert "sdlc_flows.py" in loaded
 
 
+def test_invariant_needles_match_case_and_the_tree_has_one_owner(tmp_path: Path) -> None:
+    skill = tmp_path / "skills" / "chaos-engine"
+    skill.mkdir(parents=True)
+    (tmp_path / "identity.md").write_text("evidence over inference\n", encoding="utf-8")
+    (skill / "SKILL.md").write_text("Evidence over inference\n", encoding="utf-8")
+    assert hygiene.invariant_owners(tmp_path)["evidence"] == [
+        "identity.md",
+        "skills/chaos-engine/SKILL.md",
+    ]
+    assert all(len(found) == 1 for found in hygiene.invariant_owners(ROOT).values())
+
+
 def test_installer_output_goldens_stay_within_cap() -> None:
     output = ROOT / "tests" / "scripts" / "golden" / "installer-output"
     frames = ROOT / "tests" / "scripts" / "golden" / "installer-frame"
