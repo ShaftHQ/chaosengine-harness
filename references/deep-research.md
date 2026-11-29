@@ -1,6 +1,6 @@
 ---
 name: deep-research
-description: Use when a question needs bounded parallel research with verification and a cited final report.
+description: Use when a question needs bounded parallel research with verification and a cited final report. Not for single-fact lookups.
 ---
 
 # Deep research
@@ -27,6 +27,22 @@ independent evidence. Isolated explore still follows
 
 Do not pretend a host TUI workflow ran if the host has no workflow runner.
 Bounded parallelism and citation validation remain mandatory on every host.
+The verify phase stays mandatory. Hosts without subagents keep serial tracks.
+
+## Track budget
+
+Each research track has a tool-step budget, defaulting to 10. When that
+budget is spent, the track returns its findings plus its gaps and stops.
+That partial-findings stop is the end of the track.
+
+A stalled track is cancelled as a gap. Each track gets at most one
+follow-up pass.
+
+## Breadth
+
+A single-fact question is not a broad run. Single-fact questions use 0-2
+tracks. The plan cap stays 4 and the hard cap stays 6. When the run is
+slow, breadth drops to at most 3.
 
 Scaffold a run directory (every host):
 
