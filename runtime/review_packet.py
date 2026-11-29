@@ -294,6 +294,45 @@ def budget(
     }
 
 
+def normalize_review_record(review: object) -> dict:
+    """Carry reviewer_model, same_model_as_writer, and verified. Do not read host logs."""
+    body = dict(review) if isinstance(review, dict) else {}
+    model = str(body.get("reviewer_model") or "").strip() or "unrecorded"
+    same = body.get("same_model_as_writer", "unknown")
+    if isinstance(same, str):
+        folded = same.strip().casefold()
+        if folded == "true":
+            same = True
+        elif folded == "false":
+            same = False
+        else:
+            same = "unknown"
+    elif same is not True and same is not False:
+        same = "unknown"
+    verified = str(body.get("verified") or "").strip() or "none"
+    if verified not in {"app-log", "self-reported", "none"}:
+        verified = "none"
+    body["reviewer_model"] = model
+    body["same_model_as_writer"] = same
+    body["verified"] = verified
+    return body
+
+
+def review_model_problems(text: str, review: object) -> list[str]:
+    """Fail an unrecorded model, a same-model report without its label, or 'independent' unless the models differ."""
+    record = normalize_review_record(review)
+    reasons: list[str] = []
+    if record["reviewer_model"] == "unrecorded":
+        reasons.append("reviewer_model unrecorded")
+    if record["same_model_as_writer"] is not False:
+        lines = {line.strip().casefold() for line in (text or "").splitlines()}
+        if "second lens unavailable" not in lines and "same-model review" not in lines:
+            reasons.append('same-model review requires the line "second lens unavailable" or "same-model review"')
+        if re.search(r"(?i)(?<![A-Za-z0-9_])independent(?![A-Za-z0-9_])", text or ""):
+            reasons.append("independent requires same_model_as_writer false")
+    return reasons
+
+
 def blocks_at_max(finding: str, *, at_max: bool) -> bool:
     """At MAX, only a wrong, unsafe, or untruthful finding still blocks."""
     if not at_max:
