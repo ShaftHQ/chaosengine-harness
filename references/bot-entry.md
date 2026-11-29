@@ -2,7 +2,7 @@
 
 No auto-load: Grok Bot, OpenBot, and a custom GPT. The delegation ladder applies.
 
-1. Bigger picture first ([card](bigger-picture-first.md)).
+1. Name the goal before a patch ([card](bigger-picture-first.md)).
 2. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `skills/chaos-engine/SKILL.md`, `companions/caveman-ultra.md`, `companions/ponytail-ultra.md`. Then retrieve ([retrieve-first](retrieve-first.md)).
 3. `tool.py delete-check <paths>` before delete.
 

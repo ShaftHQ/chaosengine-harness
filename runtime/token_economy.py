@@ -23,7 +23,7 @@ PERSONA_MAX_BYTES = 2048
 MISSING = "missing-fresh-install"
 # Doctor fails when a shipped ethics or identity card does not match.
 ETHICS_TEXT_SHA256 = {
-    "companions/ethics-card.md": "a8b20aa7a06c6f5ec9cc65b5dc5cd49e54917670a517b52f7fa81cbde1881f14",
+    "companions/ethics-card.md": "a84dc2ac02ad3a377b20fdca2cbb1943a24bbdacc58985d6c8036c25aa6ba397",
     "references/ethical-conduct.md": "948cb242c73af42075251b3b4c0bdde84ada67328e690fe37dbdc5ce0730ff6d",
     "identity.md": "0dbd63da2d901b3208fd0570a7c31ad8ebab34b378de213e66635558cc7e621d",
 }
