@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Retrieve fixes (`#263`): Graphify shadow dedupe keeps bare path and line even when a `source/` shadow arrives first, real `source/` files are never rewritten, and `project_root` stops at linked-worktree `.git` boundaries.
 - Harness contradiction cleanup and OpenCode parallel delegation workflow: reconciled review counts, delegation ladder fallback/install prose, local runtime ranking, host parity tables, Learning Session triggers, WIP caps, broken Markdown anchors, `guard.py` R8 quote-aware stash parsing and explicit staging, and shrunk always-loaded bundle to 18,573 bytes.
 
+## 1.20261129.23 - 2026-11-29
+
+- Generated reference pages name the same version as `VERSION`.
+
 ## 1.20261129.22 - 2026-11-29
 
 - The source tree stays a root layout: no wrapping `chaos-engine/` directory. Always-loaded text is `AGENTS.md`, `identity.md`, and `skills/chaos-engine/SKILL.md`.
