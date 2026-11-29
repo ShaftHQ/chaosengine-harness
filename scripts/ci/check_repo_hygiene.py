@@ -88,13 +88,13 @@ ALWAYS_LOADED = (
 )
 
 INVARIANT_NEEDLES = {
-    "truth": ("do not lie", "no lies"),
+    "truth": ("do not lie", "no lies", "invented numbers"),
     "evidence": ("evidence over inference",),
     "tests": ("never weaken",),
     "smallest": ("smallest correct change",),
-    "measure": ("measure thrice",),
+    "measure": ("measure thrice", "bigger picture"),
     "step-back": ("two failed",),
-    "authority": ("irreversible",),
+    "authority": ("irreversible", "externally visible", "owner approval"),
     "register": ("bot-to-bot",),
     "retrieve": ("tool.py retrieve",),
     "python-pin": ("3.14.0",),
