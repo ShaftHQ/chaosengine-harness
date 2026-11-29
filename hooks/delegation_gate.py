@@ -8,6 +8,8 @@ that does not match a receipt for that rule.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -18,6 +20,21 @@ import time
 from pathlib import Path, PurePosixPath
 
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
+OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
+VERDICTS = ("match", "close", "miss", "broken", "env-broken")
+OUTCOME_CLASSES = (
+    "skipped-step",
+    "misread-step",
+    "tool-misuse",
+    "hard-part",
+    "declared-done-unchecked",
+    "lost-thread",
+    "env-broken",
+    "other",
+)
+_FREE_TEXT_LIMIT = 200
+_PRIOR_OUTCOME = re.compile(r"^outcome:(\d+)$")
+_EVIDENCE = re.compile(r"^[^:\s]+:[^:\s].*$")
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
 REVIEW_CHAIN_CAP = 2
 REVIEW_CAP_LIFT_ENV = "CHAOS_ENGINE_REVIEW_CAP_LIFT"
@@ -716,8 +733,255 @@ def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
     return payload
 
 
+def outcomes_path(root: Path) -> Path:
+    return root / OUTCOMES_NAME
+
+
+def load_outcome_rows(root: Path) -> list[dict]:
+    path = outcomes_path(root)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _receipt_for_outcome(root: Path) -> tuple[dict | None, str]:
+    path = receipt_path(root)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, "no receipt"
+    loaded = load_receipt(root)
+    if loaded is not None:
+        return loaded, ""
+    recorded = raw.get("recorded_at") if isinstance(raw, dict) else None
+    if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
+        if time.time() - float(recorded) > TTL_SECONDS:
+            return None, "receipt is older than TTL"
+    return None, "no receipt"
+
+
+def resolve_prior(root: Path, prior: str) -> tuple[str, str | None]:
+    """Map outcome:N to that ledger row. Any other prior text is kept."""
+    match = _PRIOR_OUTCOME.fullmatch(prior.strip())
+    if match is None:
+        return prior, None
+    index = int(match.group(1))
+    rows = load_outcome_rows(root)
+    if index < 1 or index > len(rows):
+        return "", f"outcome row {index} does not exist"
+    row = rows[index - 1]
+    resolved = f"outcome:{index} verdict={row.get('verdict')} rung={row.get('rung')}"
+    return resolved[:_FREE_TEXT_LIMIT], None
+
+
+def _bounded_text(value: str, label: str) -> str | None:
+    if len(value) > _FREE_TEXT_LIMIT:
+        return f"{label} is longer than {_FREE_TEXT_LIMIT} characters"
+    return None
+
+
+def _brief_sha256(brief: str) -> str:
+    path = Path(brief)
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest()
+
+
+def _eval_suite():
+    """Load pass^k and flakiness from the harness eval suite. Do not copy the math."""
+    path = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    spec = importlib.util.spec_from_file_location("chaos_engine_harness_eval_suite", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _format_metric(value: float) -> str:
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return str(number)
+
+
+def qualify_report(rows: list[dict], task_class: str) -> str:
+    """A set qualifies at three matches on one brief hash, with no env-broken row."""
+    selected = [
+        row
+        for row in rows
+        if str(row.get("task_class") or row.get("task") or "") == task_class
+    ]
+    broken = [row for row in selected if row.get("verdict") == "env-broken"]
+    scored = [row for row in selected if row.get("verdict") != "env-broken"]
+    flags = [row.get("verdict") == "match" for row in scored]
+    suite = _eval_suite()
+    pass_pow = suite.pass_pow_k(flags)
+    flake = suite.flakiness(flags)
+    lines: list[str] = []
+    if len(scored) < 3:
+        lines.append("insufficient-trials")
+        for index, row in enumerate(selected, start=1):
+            if row.get("verdict") == "env-broken":
+                lines.append(f"env-broken row={index} trial={row.get('trial') or ''}")
+    else:
+        hashes = {str(row.get("brief_sha256") or "") for row in scored}
+        if len(hashes) != 1:
+            lines.append("not-qualified")
+            lines.append("reason=brief-changed")
+        elif flags and all(flags) and not broken:
+            lines.append("qualified")
+            lines.append("qualified at k=3")
+        else:
+            lines.append("not-qualified")
+    lines.append(f"k={len(scored)}")
+    lines.append(f"pass_pow_k={_format_metric(pass_pow)}")
+    lines.append(f"flakiness={_format_metric(flake)}")
+    return "\n".join(lines)
+
+
+def _summary_text(rows: list[dict]) -> str:
+    groups: dict[tuple[str, str, bool], int] = {}
+    verdicts: dict[str, int] = {}
+    for row in rows:
+        key = (str(row.get("rung")), str(row.get("effort")), bool(row.get("mechanical")))
+        groups[key] = groups.get(key, 0) + 1
+        verdict = str(row.get("verdict"))
+        verdicts[verdict] = verdicts.get(verdict, 0) + 1
+    lines: list[str] = []
+    for (rung, effort, mechanical), count in sorted(groups.items()):
+        flag = "true" if mechanical else "false"
+        lines.append(f"rung={rung} effort={effort} mechanical={flag} count={count}")
+    for verdict, count in sorted(verdicts.items()):
+        lines.append(f"verdict={verdict} count={count}")
+    if not rows or any(row.get("tokens") is None for row in rows):
+        lines.append("tokens: unknown")
+    else:
+        lines.append(f"tokens: {sum(int(row['tokens']) for row in rows)}")
+    return "\n".join(lines)
+
+
+def outcome(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    if args.summary:
+        print(_summary_text(load_outcome_rows(root)))
+        return 0
+    verdict = str(args.verdict or "").strip()
+    if verdict not in VERDICTS:
+        print(f"delegation outcome: unknown verdict {verdict!r}", file=sys.stderr)
+        return 2
+    failure_class = str(args.outcome_class or "").strip()
+    if failure_class and failure_class not in OUTCOME_CLASSES:
+        print(
+            "delegation outcome: --class must be "
+            + ", ".join(OUTCOME_CLASSES),
+            file=sys.stderr,
+        )
+        return 2
+    note = str(args.note or "")
+    if failure_class == "other" and not note.strip():
+        print("delegation outcome: class other needs a note", file=sys.stderr)
+        return 2
+    evidence = str(args.evidence or "").strip()
+    if verdict == "match" and not evidence:
+        print(
+            "delegation outcome: the delegate's own report is not evidence",
+            file=sys.stderr,
+        )
+        return 2
+    if evidence and _EVIDENCE.fullmatch(evidence) is None:
+        print("delegation outcome: --evidence must be KIND:REF", file=sys.stderr)
+        return 2
+    task = str(args.task or "").strip()
+    if not task:
+        print("delegation outcome: --task is required", file=sys.stderr)
+        return 2
+    divergence = str(args.divergence or "")
+    head = str(args.head or "")
+    task_class = str(getattr(args, "task_class", "") or "").strip() or task
+    trial_set = str(getattr(args, "trial_set", "") or "")
+    trial = str(getattr(args, "trial", "") or "")
+    for label, value in (
+        ("task", task),
+        ("divergence", divergence),
+        ("evidence", evidence),
+        ("head", head),
+        ("note", note),
+        ("class", failure_class),
+        ("task-class", task_class),
+        ("trial-set", trial_set),
+        ("trial", trial),
+    ):
+        problem = _bounded_text(value, label)
+        if problem:
+            print(f"delegation outcome: {problem}", file=sys.stderr)
+            return 2
+    receipt, reason = _receipt_for_outcome(root)
+    if receipt is None:
+        print(f"delegation outcome: {reason}", file=sys.stderr)
+        return 2
+    brief = str(receipt.get("brief") or "")
+    try:
+        brief_sha = _brief_sha256(brief) if brief else hashlib.sha256(b"").hexdigest()
+    except OSError as exc:
+        print(f"delegation outcome: cannot read brief ({exc})", file=sys.stderr)
+        return 2
+    row = {
+        "task": task,
+        "verdict": verdict,
+        "evidence": evidence or None,
+        "divergence": divergence,
+        "head": head,
+        "wall_s": args.wall_s,
+        "tokens": args.tokens,
+        "prior_outcome": args.prior_outcome,
+        "class": failure_class,
+        "note": note,
+        "task_class": task_class,
+        "trial_set": trial_set,
+        "trial": trial,
+        "rung": receipt.get("rung"),
+        "effort": receipt.get("effort"),
+        "free": receipt.get("free"),
+        "mechanical": bool(receipt.get("mechanical")),
+        "tier": receipt.get("tier"),
+        "brief": brief,
+        "brief_sha256": brief_sha,
+        "recorded_at": time.time(),
+    }
+    for key, value in row.items():
+        if isinstance(value, str) and key not in {"brief", "brief_sha256"} and len(value) > _FREE_TEXT_LIMIT:
+            print(
+                f"delegation outcome: {key} is longer than {_FREE_TEXT_LIMIT} characters",
+                file=sys.stderr,
+            )
+            return 2
+    path = outcomes_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(path.as_posix())
+    return 0
+
+
 def record(args: argparse.Namespace) -> int:
     root = project_root(Path(args.root).resolve())
+    prior, prior_problem = resolve_prior(root, str(args.prior or ""))
+    if prior_problem:
+        print(f"delegation ladder: {prior_problem}", file=sys.stderr)
+        return 2
+    args.prior = prior
     try:
         payload = _payload_from_args(args, root)
     except SystemExit as exc:
@@ -727,6 +991,11 @@ def record(args: argparse.Namespace) -> int:
     if problem:
         print(f"delegation ladder: {problem}", file=sys.stderr)
         return 2
+    task_class = str(getattr(args, "task_class", "") or "").strip()
+    if task_class:
+        status = qualify_report(load_outcome_rows(root), task_class).splitlines()[0]
+        if status != "qualified":
+            print(f"unqualified rung for task class {task_class}", file=sys.stderr)
     path = receipt_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -734,9 +1003,79 @@ def record(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
-    parser.add_argument("command", choices=("record",))
+_LINT_HEADING = "no heading containing don't, traps, or known failure"
+_LINT_EXPECT = "fenced command with no expect, should see, or exit 0 within the next 3 lines"
+_LINT_BACKGROUND = (
+    "serve, dev server, watch, or npm start mentioned with no background instruction"
+)
+_LINT_VERIFY = "no verify-before-done block naming a command"
+_FENCE = re.compile(r"(?ms)^```[^\n]*\n.*?^```[^\n]*$")
+_HEADING_LINE = re.compile(r"(?m)^#{1,6}\s+(.+)$")
+_SERVER_MENTION = re.compile(r"\bserve\b|dev server|\bwatch\b|npm start", re.IGNORECASE)
+_EXPECT_NEAR = re.compile(r"expect|should see|exit 0", re.IGNORECASE)
+_VERIFY_HEADING = re.compile(r"^#{1,6}\s+.*verify-before-done\b", re.IGNORECASE)
+_NAMED_COMMAND = re.compile(r"`[^`\n]+`")
+
+
+def lint_brief_warnings(text: str) -> list[str]:
+    """Advisory brief checks. None of these change brief_ok."""
+    warnings: list[str] = []
+    headings = _HEADING_LINE.findall(text)
+    if not any(re.search(r"don't|traps|known failure", heading, re.IGNORECASE) for heading in headings):
+        warnings.append(_LINT_HEADING)
+    for match in _FENCE.finditer(text):
+        window = "\n".join(text[match.end() :].splitlines()[:3])
+        if _EXPECT_NEAR.search(window) is None:
+            warnings.append(_LINT_EXPECT)
+            break
+    if _SERVER_MENTION.search(text) and "background" not in text.casefold():
+        warnings.append(_LINT_BACKGROUND)
+    if not _verify_block_names_command(text):
+        warnings.append(_LINT_VERIFY)
+    return warnings
+
+
+def _verify_block_names_command(text: str) -> bool:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if _VERIFY_HEADING.match(line):
+            start = index + 1
+            break
+    if start is None:
+        return False
+    body: list[str] = []
+    for line in lines[start:]:
+        if re.match(r"^#{1,6}\s+", line):
+            break
+        body.append(line)
+    return _NAMED_COMMAND.search("\n".join(body)) is not None
+
+
+def lint_brief(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read brief ({exc})")
+        return 0
+    for warning in lint_brief_warnings(text):
+        print(warning)
+    return 0
+
+
+def qualify(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    task_class = str(args.task_class or "").strip()
+    if not task_class:
+        print("delegation qualify: --task-class is required", file=sys.stderr)
+        return 2
+    print(qualify_report(load_outcome_rows(root), task_class))
+    return 0
+
+
+def _record_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("record")
     parser.add_argument("--rung", required=True, choices=RUNGS)
     parser.add_argument("--effort", required=True, choices=EFFORTS)
     parser.add_argument("--free", required=True, choices=FREE_STATES)
@@ -747,12 +1086,59 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--mechanical", action="store_true")
     parser.add_argument("--escalated", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
+    parser.add_argument("--task-class", dest="task_class", default="")
     parser.add_argument("--root", default=".")
+
+
+def _outcome_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("outcome")
+    parser.add_argument("--task", default="")
+    parser.add_argument("--verdict", default="")
+    parser.add_argument("--evidence", default="")
+    parser.add_argument("--divergence", default="")
+    parser.add_argument("--head", default="")
+    parser.add_argument("--wall-s", dest="wall_s", type=float, default=None)
+    parser.add_argument("--tokens", type=int, default=None)
+    parser.add_argument("--prior-outcome", dest="prior_outcome", type=int, default=None)
+    parser.add_argument("--class", dest="outcome_class", default="")
+    parser.add_argument("--note", default="")
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--trial-set", dest="trial_set", default="")
+    parser.add_argument("--trial", default="")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--root", default=".")
+
+
+def _lint_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("lint-brief")
+    parser.add_argument("path")
+
+
+def _qualify_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("qualify")
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--root", default=".")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
+    sub = parser.add_subparsers(dest="command", required=True)
+    _record_parser(sub)
+    _outcome_parser(sub)
+    _qualify_parser(sub)
+    _lint_parser(sub)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    return record(_parser().parse_args(argv))
+    args = _parser().parse_args(argv)
+    if args.command == "outcome":
+        return outcome(args)
+    if args.command == "qualify":
+        return qualify(args)
+    if args.command == "lint-brief":
+        return lint_brief(args)
+    return record(args)
 
 
 if __name__ == "__main__":
