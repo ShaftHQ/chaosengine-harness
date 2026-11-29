@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Retrieve fixes (`#263`): Graphify shadow dedupe keeps bare path and line even when a `source/` shadow arrives first, real `source/` files are never rewritten, and `project_root` stops at linked-worktree `.git` boundaries.
 - Harness contradiction cleanup and OpenCode parallel delegation workflow: reconciled review counts, delegation ladder fallback/install prose, local runtime ranking, host parity tables, Learning Session triggers, WIP caps, broken Markdown anchors, `guard.py` R8 quote-aware stash parsing and explicit staging, and shrunk always-loaded bundle to 18,573 bytes.
 
+## 1.20261129.24 - 2026-11-29
+
+- The kernel host-contract check skips when `scripts.agents.guard` is absent, and still compares the portable host with the legacy guard host when that module imports.
+
 ## 1.20261129.23 - 2026-11-29
 
 - Generated reference pages name the same version as `VERSION`.
