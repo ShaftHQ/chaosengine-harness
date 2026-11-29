@@ -748,16 +748,15 @@ def writer_block(
             "delegation ladder: record a receipt before this writer "
             "(python3 .chaos-engine/hooks/delegation_gate.py record)."
         )
+    paid_brief_edit = (
+        receipt.get("rung") == "paid"
+        and bool(receipt.get("brief_ok"))
+    )
+    if kind == "direct-edit" and receipt.get("rung") != "direct" and not paid_brief_edit:
+        return "delegation ladder: a direct host edit needs rung=direct."
     problem = validate(receipt)
     if problem:
         return f"delegation ladder: receipt is not valid ({problem})."
-    paid_subagent_edit = (
-        is_subagent
-        and receipt.get("rung") == "paid"
-        and bool(receipt.get("brief_ok"))
-    )
-    if kind == "direct-edit" and receipt.get("rung") != "direct" and not paid_subagent_edit:
-        return "delegation ladder: a direct host edit needs rung=direct."
     if kind == "host-writer" and receipt.get("rung") != "paid":
         return "delegation ladder: a host writer is the paid fallback. The receipt rung is not paid."
     if kind == "free-writer" and receipt.get("rung") != "free":

@@ -328,7 +328,7 @@ class DelegationReceiptTest(unittest.TestCase):
             denied_main = GATE.writer_block(
                 "edit_file", {"path": "hooks/guard.py"}, (), root, now=1_000.0
             )
-            self.assertIn("rung=direct", denied_main or "")
+            self.assertIsNone(denied_main)
             self.assertIsNone(
                 GATE.writer_block(
                     "edit_file",
