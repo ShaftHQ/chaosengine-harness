@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Plan approval gate. Default is advisory. Enforcement needs the owner code."""
+"""Plan approval gate. Default is advisory. Enforcement needs the owner code.
+
+When file mtime is unavailable, freshness compares recordedAt.
+"""
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import os
@@ -177,20 +181,140 @@ def gate(task: str) -> int:
     return 0
 
 
+def _epoch(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1]
+    try:
+        return float(calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%S")))
+    except ValueError:
+        return None
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _screenshot_problems(path: Path, root: Path, evidence_root: Path | None, step_id: object) -> list[str]:
+    reasons: list[str] = []
+    try:
+        size = path.stat().st_size
+        payload = path.read_bytes()
+    except OSError:
+        return [f"plan evidence: step {step_id} evidence file is missing"]
+    if size == 0 or not payload:
+        reasons.append(f"plan evidence: step {step_id} screenshot is zero bytes")
+    elif not (payload.startswith(b"\x89PNG\r\n\x1a\n") or payload.startswith(b"\xff\xd8\xff")):
+        reasons.append(f"plan evidence: step {step_id} screenshot is not PNG or JPEG magic")
+    in_project = _inside(path, root)
+    in_folder = evidence_root is not None and _inside(path, evidence_root)
+    if not in_project and not in_folder:
+        reasons.append(f"plan evidence: step {step_id} screenshot is outside the project and the task evidence folder")
+    return reasons
+
+
+def _file_evidence_problems(
+    item: dict,
+    *,
+    step_id: object,
+    task_start: float | None,
+    root: Path,
+    evidence_root: Path | None,
+) -> list[str]:
+    kind = str(item.get("kind") or "")
+    if kind not in plan_model.FILE_EVIDENCE:
+        return []
+    reasons: list[str] = []
+    if not item.get("sha256"):
+        reasons.append(f"plan evidence: step {step_id} file evidence has no sha256")
+    path = plan_model.evidence_path(str(item.get("ref") or ""), root)
+    if path is None or not path.is_file():
+        reasons.append(f"plan evidence: step {step_id} evidence file is missing")
+        return reasons
+    if kind == "screenshot":
+        reasons.extend(_screenshot_problems(path, root, evidence_root, step_id))
+    if task_start is None:
+        return reasons
+    # When file mtime is unavailable, freshness compares recordedAt.
+    mtime = _mtime(path)
+    if mtime is None:
+        recorded = _epoch(item.get("recordedAt"))
+        if recorded is None or recorded < task_start:
+            reasons.append(f"plan evidence: step {step_id} evidence recordedAt is earlier than the task start")
+    elif mtime < task_start:
+        reasons.append(f"plan evidence: step {step_id} evidence file mtime is earlier than the task start")
+    return reasons
+
+
+def listed_evidence(obs: dict) -> list[str]:
+    """Waiver notes and evidence refs for a plan observation. A waiver is listed, not a failure."""
+    plan = _plan_from_obs(obs)
+    if not isinstance(plan, dict):
+        return []
+    lines: list[str] = []
+    for step in plan.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        note = str(step.get("note") or "")
+        if note.startswith("no-evidence:"):
+            lines.append(note)
+        for item in step.get("evidence") or []:
+            if isinstance(item, dict):
+                lines.append(f"{item.get('kind')}:{item.get('ref')}")
+    return lines
+
+
 def evidence_findings(obs: dict) -> list[str]:
-    """Fail when a done step with verify has no evidence."""
+    """Fail when a done step with verify has no evidence, or file evidence is stale or unreadable."""
     plan = _plan_from_obs(obs)
     if not isinstance(plan, dict):
         return []
     found: list[str] = []
+    task_start = _epoch(obs.get("task_start")) if isinstance(obs, dict) else None
+    root = Path(str(obs.get("project_root") or obs.get("root") or ".")) if isinstance(obs, dict) else Path(".")
+    evidence_value = obs.get("evidence_dir") if isinstance(obs, dict) else None
+    evidence_root = Path(str(evidence_value)) if evidence_value else None
     for step in plan.get("steps") or []:
         if not isinstance(step, dict) or step.get("status") != "done" or not step.get("verify"):
             continue
         if str(step.get("note") or "").startswith("no-evidence:"):
             continue
-        if step.get("evidence"):
+        evidence = step.get("evidence") or []
+        if not evidence:
+            found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
             continue
-        found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
+        if not isinstance(evidence, list):
+            found.append(f"plan evidence: step {step.get('id')} is done with verify and no evidence")
+            continue
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            found.extend(
+                _file_evidence_problems(
+                    item,
+                    step_id=step.get("id"),
+                    task_start=task_start,
+                    root=root,
+                    evidence_root=evidence_root,
+                )
+            )
     approval = plan.get("approval") if isinstance(plan.get("approval"), dict) else {}
     if approval.get("required") and approval.get("state") == "approved" and not plan.get("walkthrough"):
         found.append("plan evidence: approved plan has no walkthrough")
