@@ -2245,9 +2245,16 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_confirmation_callbacks_reach_dependencies_maven_and_activation(self):
         bootstrap = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
-        installer = (ROOT / "install.py").read_text(encoding="utf-8")
-        dependencies = (ROOT / "runtime" / "dependencies.py").read_text(encoding="utf-8")
-        hosts = (ROOT / "runtime" / "hosts.py").read_text(encoding="utf-8")
+        def _split_text(path: Path) -> str:
+            folder = path.parent / f"{path.stem}_parts"
+            chunks = [path.read_text(encoding="utf-8")]
+            if folder.is_dir():
+                chunks.extend(item.read_text(encoding="utf-8") for item in sorted(folder.glob("*.py")))
+            return "".join(chunks)
+
+        installer = _split_text(ROOT / "install.py")
+        dependencies = _split_text(ROOT / "runtime" / "dependencies.py")
+        hosts = _split_text(ROOT / "runtime" / "hosts.py")
         self.assertIn("reporter=reporter", bootstrap)
         self.assertIn("confirmer=confirm", bootstrap)
         self.assertIn("confirmer=confirmer", installer)

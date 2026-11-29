@@ -1,56 +1,54 @@
-"""Contract tests for ChaosEngine learning ticket #5852."""
+"""Memory provenance gate: structured accept, and refusal of an untrusted stamp.
+
+No runtime function records ``memory save --stdin``. This calls the shipped
+provenance gate, which returns a structured decision and refuses a trusted
+stamp on an untrusted origin.
+"""
 
 from __future__ import annotations
 
-import json
+import importlib.util
 import unittest
 from pathlib import Path
 
+
 ROOT = Path(__file__).resolve().parents[2]
-PLAYBOOK = ROOT / "references/work-github-playbook.md"
-RETRIEVE = ROOT / "references/retrieve-first.md"
-PROCESS = ROOT / "references/process-owner-scrum-master.md"
-ACTIVATION = ROOT / "skills/self-improve/references/activation.md"
-GOTCHAS = ROOT / ".memory/memory/gotchas"
-SLUG = "learning-session-memory-save-is-the-default-write-path"
+
+
+def _load():
+    path = ROOT / "runtime" / "memory_provenance.py"
+    spec = importlib.util.spec_from_file_location("ce_memory_provenance_5852", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Learning5852Test(unittest.TestCase):
-    def test_playbook_requires_memory_save_not_manual_sidecars(self) -> None:
-        text = PLAYBOOK.read_text(encoding="utf-8")
-        self.assertIn("memory save --stdin", text)
-        self.assertIn("hand-author `.memory/**` sidecars", text)
-        self.assertNotIn("`memory remember`", text)
-
-    def test_retrieve_first_completion_uses_memory_save(self) -> None:
-        text = RETRIEVE.read_text(encoding="utf-8")
-        self.assertIn("`memory save --stdin`", text)
-        self.assertIn("hand-edit `.memory/**`", text)
-        self.assertNotIn("`memory remember`", text)
-
-    def test_process_owner_and_activation_drop_manual_sidecars(self) -> None:
-        process = PROCESS.read_text(encoding="utf-8")
-        self.assertIn("memory save --stdin", process)
-        self.assertIn("Manual `.memory/**` sidecar authoring", process)
-        activation = ACTIVATION.read_text(encoding="utf-8")
-        self.assertIn("memory save --stdin", activation)
-        self.assertIn("hand-edit `.memory/**` sidecars", activation)
-
-    def test_gotcha_md_and_json_exist_runtime_shaped_and_cite_issue(self) -> None:
-        md = GOTCHAS / f"{SLUG}.md"
-        js = GOTCHAS / f"{SLUG}.json"
-        self.assertTrue(md.is_file(), md)
-        self.assertTrue(js.is_file(), js)
-        body = md.read_text(encoding="utf-8")
-        self.assertIn("#5852", body)
-        self.assertIn("memory save --stdin", body)
-        self.assertIn("hand-edit", body)
-        sidecar = json.loads(js.read_text(encoding="utf-8"))
-        self.assertEqual(f"gotcha.{SLUG}", sidecar["id"])
-        self.assertEqual("gotcha", sidecar["type"])
-        self.assertNotIn("scope", sidecar)
-        self.assertNotIn("facets", sidecar)
-        self.assertIn("#5852", json.dumps(sidecar))
+    def test_note_gate_returns_a_decision_and_untrusted_stamp_is_refused(self) -> None:
+        provenance = _load()
+        accepted = provenance.accept_memory_note(
+            "A reusable lesson stays local until the owner records it."
+        )
+        self.assertEqual({"ok": True, "rejected": False, "reasons": []}, accepted)
+        caused = provenance.accept_memory_note("The root cause is a missing gate.")
+        self.assertFalse(caused["ok"])
+        self.assertTrue(caused["rejected"])
+        self.assertIn("cause-without-hypothesis-or-verified", caused["reasons"])
+        marked = provenance.accept_memory_note(
+            {
+                "text": "The root cause is a missing gate.",
+                "hypothesis": "The gate drops the write.",
+            }
+        )
+        self.assertTrue(marked["ok"])
+        self.assertFalse(marked["rejected"])
+        stamped = provenance.stamp_fields(origin="owner")
+        self.assertEqual("trusted", stamped["trust"])
+        self.assertEqual("owner", stamped["origin"])
+        with self.assertRaises(ValueError):
+            provenance.stamp_fields(origin="web", trust="trusted")
 
 
 if __name__ == "__main__":

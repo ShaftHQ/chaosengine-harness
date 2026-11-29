@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# GENERATED-BUNDLE-OK: scripts/ci/build_bootstrap.py
 """Resolve and install the latest portable ChaosEngine from a GitHub branch."""
 
 from __future__ import annotations

@@ -11,6 +11,15 @@ from unittest import TestCase, mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+
 RUNTIME_FILES = (
     "hooks/kernel.py",
     "hooks/launch.js",
@@ -122,7 +131,7 @@ class TokenMaxTests(TestCase):
         self.assertIn("Prefer gh for GitHub", error)
 
     def test_user_and_project_ids_share_one_heal_prompt(self):
-        text = (ROOT / "runtime" / "hosts.py").read_text(encoding="utf-8")
+        text = _module_text(ROOT / "runtime" / "hosts.py")
         self.assertIn("CLI over MCP when both exist", text)
         self.assertIn(".chaos-engine/", self.hosts.instruction_block("chaos-engine"))
         self.assertIn(".chaos-engine/", self.hosts.instruction_block(".chaos-engine"))

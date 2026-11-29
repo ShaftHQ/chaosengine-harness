@@ -256,6 +256,12 @@ class MissingCoreRecoveryTest(unittest.TestCase):
                 if not source.is_file():
                     source = SOURCE / "runtime" / name
                 (runtime / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+                part_dir = source.parent / f"{source.stem}_parts"
+                if part_dir.is_dir():
+                    destination = runtime / part_dir.name
+                    destination.mkdir(exist_ok=True)
+                    for child in part_dir.glob("*.py"):
+                        (destination / child.name).write_bytes(child.read_bytes())
             spec = importlib.util.spec_from_file_location(
                 "chaos_engine_tool_heal", runtime / "tool.py"
             )

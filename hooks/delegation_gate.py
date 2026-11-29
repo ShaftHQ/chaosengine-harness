@@ -767,6 +767,19 @@ def writer_block(
     return None
 
 
+def _load_runtime(relative: str):
+    path = Path(__file__).resolve().parents[1] / relative
+    spec = importlib.util.spec_from_file_location(
+        "ce_" + relative.replace("/", "_").removesuffix(".py"),
+        path,
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
     brief_text = ""
     brief = ""
@@ -795,6 +808,15 @@ def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
     }
     if args.review_cap is not None:
         payload["review_cap"] = args.review_cap
+    text = brief_text or str(args.why or "")
+    fits = _load_runtime("runtime/capability_profile.py").brief_fits(
+        text, "delegate", len(text.encode("utf-8"))
+    )
+    if fits.get("fits") is False:
+        payload["cap_fits"] = False
+    plan = _load_runtime("runtime/raise_the_bar.py").consider({"asked": str(args.why or "")})
+    if plan.get("taken"):
+        payload["raise_stop"] = bool(plan.get("stop_for_yes"))
     return payload
 
 
@@ -1025,6 +1047,9 @@ def outcome(args: argparse.Namespace) -> int:
         "brief_sha256": brief_sha,
         "recorded_at": time.time(),
     }
+    row["report_status"] = _load_runtime("runtime/delegate_return.py").check_report(
+        note or divergence or evidence
+    )["status"]
     for key, value in row.items():
         if isinstance(value, str) and key not in {"brief", "brief_sha256"} and len(value) > _FREE_TEXT_LIMIT:
             print(

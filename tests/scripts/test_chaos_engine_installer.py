@@ -151,6 +151,32 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def module_source(path: Path) -> str:
+    """Loader text plus ordered part files when the module is split."""
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+def rewrite_split(path: Path, old: str, new: str) -> None:
+    """Replace a phrase in a split module. The phrase may live in a part file."""
+    targets = [path]
+    part_dir = path.parent / f"{path.stem}_parts"
+    if part_dir.is_dir():
+        targets.extend(sorted(part_dir.glob("*.py")))
+    changed = False
+    for target in targets:
+        text = target.read_text(encoding="utf-8")
+        updated = text.replace(old, new)
+        if updated != text:
+            target.write_text(updated, encoding="utf-8")
+            changed = True
+    if not changed:
+        raise AssertionError(f"{old!r} not found under {path}")
+
+
 def copy_source(destination: Path) -> Path:
     patterns = shutil.ignore_patterns("__pycache__", "*.pyc")
 
@@ -361,12 +387,18 @@ class ChaosEngineInstallerTest(unittest.TestCase):
             project.mkdir()
             base_source = copy_source(Path(temporary) / "base-source")
             base_hosts_py = base_source / "runtime" / "hosts.py"
-            base_hosts_py.write_text(
-                base_hosts_py.read_text(encoding="utf-8").replace(
-                    '        "antigravity": "AGENTS.md",\n', ""
-                ),
-                encoding="utf-8",
-            )
+            needle = '        "antigravity": "AGENTS.md",\n'
+            targets = [base_hosts_py]
+            part_dir = base_hosts_py.parent / "hosts_parts"
+            if part_dir.is_dir():
+                targets.extend(sorted(part_dir.glob("*.py")))
+            before = "".join(path.read_text(encoding="utf-8") for path in targets)
+            after = []
+            for path in targets:
+                updated = path.read_text(encoding="utf-8").replace(needle, "")
+                after.append(updated)
+                path.write_text(updated, encoding="utf-8")
+            self.assertNotEqual(before, "".join(after))
             load_controller = MODULE.load_dependency_controller
 
             def load_account_controller(installed_root):
@@ -2658,7 +2690,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
 
     def test_portable_installer_avoids_flagged_host_and_xml_parsers(self):
-        installer = INSTALLER.read_text(encoding="utf-8")
+        installer = module_source(INSTALLER)
         self.assertNotIn("xml.etree", installer)
         self.assertNotIn("ElementTree", installer)
         self.assertNotIn("Write-Host", (SOURCE / "install.ps1").read_text(encoding="utf-8"))
@@ -2673,7 +2705,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         self.assertIn('Join-Path $env:LOCALAPPDATA "chaos-engine\\python"', powershell)
 
     def test_portable_installer_source_does_not_name_the_repository_profile(self):
-        text = INSTALLER.read_text(encoding="utf-8").casefold()
+        text = module_source(INSTALLER).casefold()
         self.assertNotIn("shaft", text)
 
     def test_default_distribution_installs_only_neutral_portable_payload(self):
@@ -3181,41 +3213,52 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             legacy_source = copy_source(root / "legacy-source")
             legacy_dependencies = legacy_source / "runtime" / "dependencies.py"
-            text = legacy_dependencies.read_text(encoding="utf-8")
-            legacy_text = text.replace(
-                "RUNTIME_CONTRACT_VERSION = 2\n", ""
-            ).replace(
-                '        "runtimeContractVersion": RUNTIME_CONTRACT_VERSION,\n', ""
-            ).replace(
-                '    encoded = json.dumps(\n'
-                '        {"runtimeContractVersion": RUNTIME_CONTRACT_VERSION, "specification": tool_specification},\n'
-                '        sort_keys=True,\n'
-                '        separators=(",", ":"),\n'
-                '    ).encode()\n',
-                '    encoded = json.dumps(tool_specification, sort_keys=True, separators=(",", ":")).encode()\n',
-            ).replace(
-                '        contract_changed = receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
-                '        return (\n'
-                '            "specification-stale"\n'
-                '            if specification_changed or capability_changed or contract_changed\n'
-                '            else "healthy"\n'
-                '        )\n',
-                '        return "specification-stale" if specification_changed or capability_changed else "healthy"\n',
-            ).replace(
-                '    if (\n'
-                '        specification is not None\n'
-                '        and receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
-                '    ):\n'
-                '        raise ValueError("dependency runtime contract drift detected")\n',
-                "",
-            ).replace(
-                '            state = runtime_ownership_state(runtime, current, specification)\n'
-                '            if state == "healthy" and not force:\n',
-                '            verify_receipt(runtime, current)\n'
-                '            if not force:\n',
-            )
-            self.assertNotEqual(text, legacy_text)
-            legacy_dependencies.write_text(legacy_text, encoding="utf-8")
+            part_dir = legacy_dependencies.parent / "dependencies_parts"
+            targets = [legacy_dependencies]
+            if part_dir.is_dir():
+                targets.extend(sorted(part_dir.glob("*.py")))
+
+            def _legacy(text: str) -> str:
+                return text.replace(
+                    "RUNTIME_CONTRACT_VERSION = 2\n", ""
+                ).replace(
+                    '        "runtimeContractVersion": RUNTIME_CONTRACT_VERSION,\n', ""
+                ).replace(
+                    '    encoded = json.dumps(\n'
+                    '        {"runtimeContractVersion": RUNTIME_CONTRACT_VERSION, "specification": tool_specification},\n'
+                    '        sort_keys=True,\n'
+                    '        separators=(",", ":"),\n'
+                    '    ).encode()\n',
+                    '    encoded = json.dumps(tool_specification, sort_keys=True, separators=(",", ":")).encode()\n',
+                ).replace(
+                    '        contract_changed = receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
+                    '        return (\n'
+                    '            "specification-stale"\n'
+                    '            if specification_changed or capability_changed or contract_changed\n'
+                    '            else "healthy"\n'
+                    '        )\n',
+                    '        return "specification-stale" if specification_changed or capability_changed else "healthy"\n',
+                ).replace(
+                    '    if (\n'
+                    '        specification is not None\n'
+                    '        and receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
+                    '    ):\n'
+                    '        raise ValueError("dependency runtime contract drift detected")\n',
+                    "",
+                ).replace(
+                    '            state = runtime_ownership_state(runtime, current, specification)\n'
+                    '            if state == "healthy" and not force:\n',
+                    '            verify_receipt(runtime, current)\n'
+                    '            if not force:\n',
+                )
+
+            before = "".join(path.read_text(encoding="utf-8") for path in targets)
+            after = []
+            for path in targets:
+                updated = _legacy(path.read_text(encoding="utf-8"))
+                after.append(updated)
+                path.write_text(updated, encoding="utf-8")
+            self.assertNotEqual(before, "".join(after))
             legacy_module = load_module(legacy_dependencies)
             current_module = load_module(SOURCE / "runtime" / "dependencies.py")
 
@@ -3736,12 +3779,10 @@ module.install_with_dependencies(project, source, "3" * 40)
             ).read_bytes()
             changed_source = copy_source(root / "changed")
             hosts = changed_source / "runtime" / "hosts.py"
-            hosts.write_text(
-                hosts.read_text(encoding="utf-8").replace(
-                    "Load the canonical installed ChaosEngine before every task.",
-                    "UPDATED host generation.",
-                ),
-                encoding="utf-8",
+            rewrite_split(
+                hosts,
+                "Load the canonical installed ChaosEngine before every task.",
+                "UPDATED host generation.",
             )
 
             with self.assertRaisesRegex(RuntimeError, "offline"):
@@ -3774,12 +3815,10 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
             changed_source = copy_source(root / "changed")
             hosts = changed_source / "runtime" / "hosts.py"
-            hosts.write_text(
-                hosts.read_text(encoding="utf-8").replace(
-                    "Load the canonical installed ChaosEngine before every task.",
-                    "UPDATED host generation.",
-                ),
-                encoding="utf-8",
+            rewrite_split(
+                hosts,
+                "Load the canonical installed ChaosEngine before every task.",
+                "UPDATED host generation.",
             )
 
             def fail_after_host_update(*_args, **_kwargs):
@@ -3807,12 +3846,10 @@ module.install_with_dependencies(project, source, "3" * 40)
             old_adapter = project.joinpath(".agents/skills/chaos-engine/SKILL.md").read_bytes()
             changed_source = copy_source(root / "changed")
             hosts = changed_source / "runtime" / "hosts.py"
-            hosts.write_text(
-                hosts.read_text(encoding="utf-8").replace(
-                    "Load the canonical installed ChaosEngine before every task.",
-                    "UPDATED host generation.",
-                ),
-                encoding="utf-8",
+            rewrite_split(
+                hosts,
+                "Load the canonical installed ChaosEngine before every task.",
+                "UPDATED host generation.",
             )
             MODULE.install_with_dependencies(
                 project, changed_source, "2" * 40, provisioner=lambda *_args, **_kwargs: None
@@ -3837,12 +3874,10 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
             changed_source = copy_source(root / "changed")
             hosts = changed_source / "runtime" / "hosts.py"
-            hosts.write_text(
-                hosts.read_text(encoding="utf-8").replace(
-                    "Load the canonical installed ChaosEngine before every task.",
-                    "UPDATED host generation.",
-                ),
-                encoding="utf-8",
+            rewrite_split(
+                hosts,
+                "Load the canonical installed ChaosEngine before every task.",
+                "UPDATED host generation.",
             )
             MODULE.install_with_dependencies(
                 project, changed_source, "2" * 40, provisioner=lambda *_args, **_kwargs: None

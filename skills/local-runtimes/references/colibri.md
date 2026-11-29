@@ -10,9 +10,9 @@ the [loopback runtime contract](loopback-runtime-contract.md).
 | --- | --- |
 | Loopback | `http://127.0.0.1:8000` (OpenAI `/v1`) |
 | CLI | `coli` |
-| Probe | [`probe.py`](../../colibri/scripts/probe.py): `python3 .chaos-engine/skills/colibri/scripts/probe.py [attest\|models --json]` |
+| Probe | [`probe.py`](../scripts/colibri/probe.py): `python3 .chaos-engine/skills/local-runtimes/scripts/colibri/probe.py [attest\|models --json]` |
 | Ignored ambient variables | `COLIBRI_BASE_URL`, `OPENAI_BASE_URL` |
-| Guide | repo-only `chaos-engine/guides/colibri.md` |
+| Guide | repo-only `chaos-engine/skills/local-runtimes/references/colibri.md` |
 
 **Standalone from OmniRoute and FreeToken.** None requires another.
 

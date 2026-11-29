@@ -121,10 +121,12 @@ def test_c7_caveman_fragments_are_bot_to_bot_only():
 
 
 def test_c8_python_floor_and_managed_pin_are_both_stated():
-    for relative in ("AGENTS.md", "references/bot-entry.md"):
-        text = _read(relative)
-        assert "3.11" in text
-        assert "3.14.0" in text
+    text = _read("AGENTS.md")
+    assert "3.11" in text
+    assert "3.14.0" in text
+    bot = _read("references/bot-entry.md")
+    assert "3.14.0" not in bot
+    assert "3.11" not in bot
     contributing = _read("CONTRIBUTING.md")
     assert "3.11" in contributing
     assert "3.14.0" in contributing

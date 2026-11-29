@@ -1,44 +1,44 @@
-"""Host Parity Matrix v0 artifact (#5578)."""
+"""Conformance-matrix host ids that the host router enumerates are present."""
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import unittest
 from pathlib import Path
 
+
 ROOT = Path(__file__).resolve().parents[2]
-MATRIX = ROOT / "references/host-parity-matrix.md"
+
+
+def _hosts():
+    path = ROOT / "runtime" / "hosts.py"
+    spec = importlib.util.spec_from_file_location("ce_hosts_parity_matrix", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class HostParityMatrixTests(unittest.TestCase):
-    def test_matrix_covers_five_hosts_and_lists_gaps(self):
-        text = MATRIX.read_text(encoding="utf-8")
-        self.assertTrue(MATRIX.is_file())
-        for host in ("Claude Code", "Codex", "Grok", "Gemini", "Copilot", "OpenBot"):
-            self.assertIn(host, text)
-        for surface in (
-            "Install / doctor human UX",
-            "Router skill",
-            "Lifecycle hooks",
-            "Exit-2",
-            "SessionStart",
-            "Companions",
-            "Self-improve",
-            "Retrieval soft-degrade",
-            "Learning Session",
-        ):
-            self.assertIn(surface, text)
-        self.assertIn("Measured gaps", text)
-        self.assertIn("GAP-EXIT2", text)
-        self.assertIn("GAP-OPENBOT-HOOKS", text)
-        self.assertIn(
-            "the Learning Session after every confirmed final delivery (with or without a failure, surprise, or owner ask)",
-            text,
+    def test_enumerated_host_ids_are_in_the_conformance_matrix(self) -> None:
+        hosts = _hosts()
+        matrix = json.loads(
+            (ROOT / "evals" / "conformance-matrix.json").read_text(encoding="utf-8")
         )
-        self.assertIn("| Antigravity | not proven |", text)
-        self.assertIn("| OpenBot | not proven |", text)
-        self.assertIn("severity", text.casefold())
+        matrix_ids = {
+            row["host"]
+            for row in matrix["hosts"]
+            if isinstance(row, dict) and isinstance(row.get("host"), str)
+        }
+        enumerated = set(hosts.host_routes())
+        self.assertTrue(enumerated)
+        matched = sorted(host_id for host_id in matrix_ids if host_id in enumerated)
+        self.assertTrue(matched)
+        missing = sorted(host_id for host_id in enumerated if host_id not in matrix_ids)
+        self.assertEqual([], missing)
 
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -1,12 +1,12 @@
 # Repository layout
 
-One map of this checkout. The installer copies the tree into `.chaos-engine/` and leaves out `docs/`, `guides/`, `tests/`, and the other origin-only paths.
+One map of this checkout. The installer copies the tree into `.chaos-engine/` and leaves out `docs/`, `tests/`, and the other origin-only paths.
 
 | Path | What it is |
 | --- | --- |
 | `skills/` | Agent skills. Start at `skills/chaos-engine/SKILL.md`. |
 | `references/` | On-demand contract pages linked from skills. |
-| `guides/` | Human guides: overview, roles, architecture, per-tool pages. Not installed into adopter projects. |
+| `docs/guides/` | Human guides: overview, roles, architecture, per-tool pages. Not installed into adopter projects. |
 | `runtime/` | Python modules the entry points load by path. Not an import package. |
 | `hooks/` | Lifecycle hook runtime. |
 | `rules/` | Rule modules. |
@@ -28,3 +28,4 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `docs/` | Maintainer notes, evidence, this map, and the generated inventory. Not installed. |
 | `graphify-out/` | Derived Graphify index. Gitignored. Not installed. |
 | `install.sh`, `install.ps1`, `bootstrap.py`, `install.py`, `tool.py`, `chaosengine_harness.py` | Install and tool entry points. They stay at the repository root. |
+| `install_parts/`, `bootstrap_parts/` | Hand-maintained sources. The loaders concatenate them into `install.py` and `bootstrap.py`. |

@@ -1,7 +1,7 @@
 {
   "version": 2,
   "frozen": "2026-11-22",
-  "frozen_questions_sha256": "2c1bfea74d7edd58bddba5cda5db8c8577771d43695a37a5e0f40b74582c328f",
+  "frozen_questions_sha256": "d64cb764b0e5b9a764c38b358fdc9de9063fbf4c0394adcd51b5cbe21c880b86",
   "note": "Frozen before the measured run. Each gold path:line was checked in this tree. implicit is corpus_split rare-token overlap via question_rare_tokens. Questions with no rare tokens are the K2 implicit-clue slice.",
   "questions": [
     {
@@ -83,7 +83,7 @@
       "expect": "sqlite_exact",
       "gold": [
         {
-          "path": "runtime/stores.py",
+          "path": "runtime/stores_parts/00.py",
           "line": 29
         }
       ]
@@ -154,7 +154,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 15
+          "line": 13
         }
       ]
     },
@@ -168,7 +168,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 17
+          "line": 14
         }
       ]
     },
@@ -182,7 +182,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 26
+          "line": 16
         }
       ]
     },
@@ -195,8 +195,8 @@
       "expect": "respect WIP limits",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 21
+          "path": "references/preserved-decisions.md",
+          "line": 13
         }
       ]
     },
@@ -223,8 +223,8 @@
       "expect": "Industry-standard output",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 25
+          "path": "references/preserved-decisions.md",
+          "line": 21
         }
       ]
     },
@@ -237,7 +237,7 @@
       "expect": "def inject_graphify_arguments",
       "gold": [
         {
-          "path": "runtime/stores.py",
+          "path": "runtime/stores_parts/00.py",
           "line": 449
         }
       ]
@@ -251,7 +251,7 @@
       "expect": "GRAPHIFY_GRAPH_COMMANDS",
       "gold": [
         {
-          "path": "runtime/stores.py",
+          "path": "runtime/stores_parts/00.py",
           "line": 35
         }
       ]
@@ -265,7 +265,7 @@
       "expect": "def read_wing",
       "gold": [
         {
-          "path": "runtime/stores.py",
+          "path": "runtime/stores_parts/00.py",
           "line": 810
         }
       ]
@@ -349,7 +349,7 @@
       "expect": "GRAPHIFY_GRAPH_COMMANDS",
       "gold": [
         {
-          "path": "runtime/stores.py",
+          "path": "runtime/stores_parts/00.py",
           "line": 451
         }
       ]
@@ -377,7 +377,7 @@
       "expect": "def project_root",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 77
         }
       ]
@@ -391,7 +391,7 @@
       "expect": "def pick_store",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 87
         }
       ]
@@ -405,7 +405,7 @@
       "expect": "def classify_scope",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 164
         }
       ]
@@ -419,7 +419,7 @@
       "expect": "def reciprocal_rank_fusion",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 236
         }
       ]
@@ -461,7 +461,7 @@
       "expect": "def implicit_clue",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 158
         }
       ]
@@ -489,7 +489,7 @@
       "expect": "def graph_freshness_field",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 950
         }
       ]
@@ -503,7 +503,7 @@
       "expect": "def question_rare_tokens",
       "gold": [
         {
-          "path": "runtime/retrieve.py",
+          "path": "runtime/retrieve_parts/00.py",
           "line": 149
         }
       ]
@@ -532,7 +532,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 10
+          "line": 8
         }
       ]
     },
@@ -546,7 +546,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 8
+          "line": 6
         }
       ]
     },
@@ -560,7 +560,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 9
+          "line": 7
         }
       ]
     },
@@ -573,8 +573,8 @@
       "expect": "never jump to conclusions",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 16
+          "path": "references/preserved-decisions.md",
+          "line": 9
         }
       ]
     },
@@ -588,7 +588,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 27
+          "line": 17
         }
       ]
     },
@@ -601,8 +601,8 @@
       "expect": "never force-merge",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 28
+          "path": "references/preserved-decisions.md",
+          "line": 23
         }
       ]
     },
@@ -629,8 +629,8 @@
       "expect": "before the first edit",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 16
+          "path": "references/preserved-decisions.md",
+          "line": 9
         }
       ]
     },
@@ -643,8 +643,8 @@
       "expect": "Truth changes need explicit owner review",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 31
+          "path": "references/preserved-decisions.md",
+          "line": 27
         }
       ]
     },
@@ -742,7 +742,7 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 10
+          "line": 8
         }
       ]
     },
@@ -755,8 +755,8 @@
       "expect": "makes no sense",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 18
+          "path": "references/preserved-decisions.md",
+          "line": 11
         }
       ]
     },
@@ -769,8 +769,8 @@
       "expect": "Eliminate waste",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 22
+          "path": "references/preserved-decisions.md",
+          "line": 15
         }
       ]
     },
@@ -783,8 +783,8 @@
       "expect": "fixed or filed",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 23
+          "path": "references/preserved-decisions.md",
+          "line": 17
         }
       ]
     },
@@ -797,8 +797,8 @@
       "expect": "Smallest correct change",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 24
+          "path": "references/preserved-decisions.md",
+          "line": 19
         }
       ]
     },
@@ -811,8 +811,8 @@
       "expect": "always be learning",
       "gold": [
         {
-          "path": "identity.md",
-          "line": 29
+          "path": "references/preserved-decisions.md",
+          "line": 25
         }
       ]
     },

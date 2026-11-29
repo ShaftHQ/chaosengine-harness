@@ -11,6 +11,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
@@ -151,7 +160,7 @@ class HostParity5698Tests(unittest.TestCase):
         self.assertIn("chaos-engine/skills/chaos-engine/SKILL.md", pointer)
         self.assertNotIn("## Iron laws", pointer)
         # desired_content must regenerate the same class of pointer, never preserve foreign bodies
-        source = (ROOT / "runtime" / "hosts.py").read_text(encoding="utf-8")
+        source = _module_text(ROOT / "runtime" / "hosts.py")
         self.assertNotIn(
             'before.get(".agents/skills/chaos-engine/SKILL.md")',
             source,

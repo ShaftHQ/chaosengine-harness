@@ -15,7 +15,7 @@ unless a file below is the subject of the task.
 
 ## guides
 
-[colibri.md](../guides/colibri.md), [freetoken-5867-closeout-proof.md](../guides/freetoken-5867-closeout-proof.md), [freetoken.md](../guides/freetoken.md), [local-agency.md](../guides/local-agency.md), [local-openai-compat.md](../guides/local-openai-compat.md), [omniroute.md](../guides/omniroute.md).
+[colibri.md](../skills/local-runtimes/references/colibri.md), [freetoken-5867-closeout-proof.md](../skills/local-runtimes/references/freetoken.md), [freetoken.md](../skills/local-runtimes/references/freetoken.md), [local-agency.md](../docs/guides/local-agency.md), [local-openai-compat.md](../skills/local-runtimes/references/local-openai-compat.md), [omniroute.md](../skills/local-runtimes/references/omniroute.md).
 
 ## hooks
 
@@ -27,7 +27,7 @@ unless a file below is the subject of the task.
 
 ## references
 
-[caveman.LICENSE](../references/caveman.LICENSE), [orchestrator-bootstrap.md](../references/orchestrator-bootstrap.md), [ponytail.LICENSE](../references/ponytail.LICENSE).
+[caveman.LICENSE](caveman.LICENSE), [orchestrator-bootstrap.md](orchestrator-bootstrap.md), [ponytail license](../vendor/ponytail/LICENSE).
 
 ## top-level
 

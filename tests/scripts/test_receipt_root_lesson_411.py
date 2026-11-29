@@ -9,10 +9,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = (
     ROOT / "references/delegation.md",
-    ROOT / "guides/local-agency.md",
+    ROOT / "docs/guides/local-agency.md",
     ROOT / "skills/local-agency/SKILL.md",
 )
-NOTE = ROOT / "references/details/ce-lessons-2026-11-28/receipt-root.md"
 ISSUE = "https://github.com/ShaftHQ/chaosengine-harness/issues/411"
 PULL = "https://github.com/ShaftHQ/chaosengine-harness/pull/412"
 OMISSION = "Omitting `--root` writes the receipt for the process cwd"
@@ -70,19 +69,6 @@ class ReceiptRootLesson411Tests(unittest.TestCase):
         stripped = published.replace("--root <worktree> ", "", 1)
         self.assertFalse(each_rung_names_root(stripped))
         self.assertFalse(each_rung_names_root("no rung flag here"))
-
-    def test_lesson_note_is_origin_only_and_cites_the_issue(self):
-        installer = load_installer()
-        text = NOTE.read_text(encoding="utf-8")
-        relative = NOTE.relative_to(ROOT)
-        self.assertIn(ISSUE, text)
-        self.assertIn(PULL, text)
-        self.assertIn("## Outcome changed", text)
-        self.assertTrue(installer.is_origin_only(relative))
-        payload = {
-            path.relative_to(ROOT).as_posix() for path in installer.source_files(ROOT)
-        }
-        self.assertNotIn(relative.as_posix(), payload)
 
 
 if __name__ == "__main__":

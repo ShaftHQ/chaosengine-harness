@@ -2,3 +2,13 @@ __pycache__/
 *.pyc
 .chaos-engine-state/
 .chaos-engine/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+dist/
+build/
+*.egg-info/
+experiments/installer-url-cap/RESULTS.md
+experiments/retrieve-router/REPORT.md
+experiments/retrieve-router/last-score.json

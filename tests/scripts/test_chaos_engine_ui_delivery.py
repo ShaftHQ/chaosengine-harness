@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT
 UI = SOURCE / "references/ui-delivery.md"
-ROUTER = SOURCE / "skills/chaos-engine/SKILL.md"
+ROUTER = SOURCE / "skills/chaos-engine/route-table.md"
 LEVEL1 = SOURCE / "references/level-1-catalog.md"
 INDEX = SOURCE / "harness-index.json"
 PORTABLE_ROUTING = SOURCE / "profiles/portable/references/routing.md"

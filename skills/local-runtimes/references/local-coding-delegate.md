@@ -14,11 +14,11 @@ This skill is a **compatibility shim**.
 
 Stdlib hardware size-class probe (no downloads, no vendor model names):
 
-See [`chaos-engine/skills/local-coding-delegate/scripts/probe_hardware.py`](../../local-coding-delegate/scripts/probe_hardware.py).
-Shim imports use [`hardware_probe.py`](../../local-coding-delegate/hardware_probe.py), which re-exports that home:
+See [`chaos-engine/skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py`](../scripts/local-coding-delegate/probe_hardware.py).
+Shim imports use [`hardware_probe.py`](../scripts/local-coding-delegate/hardware_probe.py), which re-exports that home:
 
 ```text
-python3 .chaos-engine/skills/local-coding-delegate/scripts/probe_hardware.py
+python3 .chaos-engine/skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py
 ```
 
 Use it as an optional hint before choosing a checkpoint size class

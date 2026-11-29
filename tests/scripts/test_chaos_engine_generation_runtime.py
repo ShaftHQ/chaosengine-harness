@@ -302,6 +302,10 @@ class GenerationRuntimeTests(unittest.TestCase):
             project = Path(temporary)
             generation, active = self.generation_fixture(controller, project)
             shutil.copy2(CONTROLLER, project / ".chaos-engine/dependencies.py")
+            for part_name in ("dependencies_parts", "stores_parts"):
+                part_src = SOURCE / "runtime" / part_name
+                if part_src.is_dir():
+                    shutil.copytree(part_src, project / ".chaos-engine" / part_name)
             shutil.copy2(SOURCE / "runtime" / "stores.py", project / ".chaos-engine/stores.py")
             shutil.copy2(SOURCE / "dependencies.json", project / ".chaos-engine/dependencies.json")
             self.publish(controller, project, active)

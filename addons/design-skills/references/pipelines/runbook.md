@@ -13,7 +13,7 @@ work. Five stages, in order; one CPU-heavy job at a time.
 - Write three directions of different kinds (for example a UI documentary of
   one task, a typographic essay, a real-output montage) before any storyboard.
   Each direction gets: the one idea, the hook frame, the hero moment, the
-  matching [craft cards](../craft/), and one idea from the
+  matching [craft cards](../craft), and one idea from the
   [innovation bank](../craft/innovation-bank.md).
 - Run the cover-the-logo test (would it still work for a competitor? then it
   is not the idea) and the first-association test on each.

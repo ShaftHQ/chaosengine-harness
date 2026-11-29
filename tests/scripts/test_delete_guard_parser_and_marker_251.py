@@ -16,6 +16,15 @@ from pathlib import Path
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
 
+def _module_text(path: Path) -> str:
+    parts = path.parent / f"{path.stem}_parts"
+    chunks = [path.read_text(encoding="utf-8")]
+    if parts.is_dir():
+        chunks.extend(item.read_text(encoding="utf-8") for item in sorted(parts.glob("*.py")))
+    return "".join(chunks)
+
+
+
 
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -26,7 +35,7 @@ def _load(name: str, path: Path):
 
 
 GUARD = _load("chaos_engine_delete_guard_251", ROOT / "runtime" / "delete_guard.py")
-GATE = _load("chaos_engine_test_quality_gate_251", ROOT / "rules" / "test_quality_gate.py")
+GATE = _load("chaos_engine_test_quality_gate_251", ROOT / "rules" / "quality_gate_tests.py")
 HOOK = _load("chaos_engine_guard_251", ROOT / "hooks" / "guard.py")
 BOUNDARY = _load("chaos_engine_operation_boundary_262", ROOT / "rules" / "operation_boundary.py")
 
@@ -526,7 +535,7 @@ class OperationBoundary262Test(unittest.TestCase):
 
 class MarkerAlignment251Test(unittest.TestCase):
     def test_guard_hint_unblocks_quality_gate_both_markers(self) -> None:
-        source = (ROOT / "hooks" / "guard.py").read_text(encoding="utf-8")
+        source = _module_text(ROOT / "hooks" / "guard.py")
         self.assertIn("`assert-justified: <reason>`", source)
         old = "def test_pays():\n    assertEqual(1, 1)\n"
 

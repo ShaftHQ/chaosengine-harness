@@ -17,28 +17,32 @@ BRIDGE = ROOT / "rules" / "pre_done_bridge.py"
 
 # Known-bad inputs for the shipped function. Needles are hit substrings, not copies of the rule.
 CASES = (
-    ("avatar_likeness_gate", {}, "glasses-missing"),
-    ("cms_block_identity", {}, "missing-current-block-text"),
     ("consent_stops", "chrome --remote-debugging-port=9222", "personal-profile"),
-    ("design_fix_loop", {"full_regen_failures": 2}, "need-localized-masked-edit-after-cap-2"),
     ("ethics_check", None, "blocks-submit"),
     ("gate_proven_red", {}, "gate-not-red"),
     ("large_read_deny", None, "Read denied"),
-    ("lessons_2026_11_01", {}, "missing-resumable-batches"),
-    ("lessons_2026_11_02", {"owner_status_requested": True}, "missing-fresh-poll"),
-    ("lessons_2026_11_06", {"multi_agent_order": True}, "missing-shared-instruction-file"),
-    ("lessons_l82_l92", "", "redaction"),
-    ("lessons_repeat_failure_pdca", {"chained_fix_after_fail": True}, "chained-fix-after-fail"),
+    ("worker_budget", {}, "missing-resumable-batches"),
+    ("status_board", {"owner_status_requested": True}, "missing-fresh-poll"),
+    ("delegation_cycle", {"multi_agent_order": True}, "missing-shared-instruction-file"),
+    ("evidence_compose", "", "redaction"),
+    ("pdca_cap", {"chained_fix_after_fail": True}, "chained-fix-after-fail"),
     ("mega_pr", "ship one PR per ticket", "one-pr-per-ticket"),
     ("memory_full_dump", "x" * 90, "truncated-memory"),
-    ("no_probe_live", {"action": "write", "path": "/etc/hostname", "live_roots": ["/etc"]}, "probe-write-on-live-path"),
     ("operation_boundary", "password=hunter2", "password-in-output"),
-    ("orchestrator_pre_publish", {"surface": "web", "live_publish": True}, "missing-orchestrator-gate-pass"),
-    ("preview_at_real_width", {}, "missing-orchestrator-pass"),
     ("public_facts", {"trainee_count": "484", "assert_founded_year": False}, "superseded-trainee-count-484"),
     ("remote_credential_guard", "https://user:secret@example.com/repo", "userinfo-password"),
-    ("test_quality_gate", "time.sleep(1)\n", "sleep"),
+    ("quality_gate_tests", "time.sleep(1)\n", "sleep"),
     ("verify_dropped", "redo the task", "missing-live-state-receipt"),
+)
+
+DESIGN = ROOT / "addons" / "design-skills" / "rules"
+DESIGN_CASES = (
+    ("avatar_likeness_gate", {}, "glasses-missing"),
+    ("cms_block_identity", {}, "missing-current-block-text"),
+    ("design_fix_loop", {"full_regen_failures": 2}, "need-localized-masked-edit-after-cap-2"),
+    ("no_probe_live", {"action": "write", "path": "/etc/hostname", "live_roots": ["/etc"]}, "probe-write-on-live-path"),
+    ("orchestrator_pre_publish", {"surface": "web", "live_publish": True}, "missing-orchestrator-gate-pass"),
+    ("preview_at_real_width", {}, "missing-orchestrator-pass"),
     ("web_ui_gate", {}, "bidi-not-ok"),
 )
 
@@ -84,6 +88,23 @@ def test_every_rule_module_is_wired_or_retired(tmp_path: Path):
     assert direct["hits"] == via["hits"]
     ethics = bridge.load_module("ethics_check")
     assert ethics.blocks_submit(None) is True
+
+
+def _load_design(name: str):
+    path = DESIGN / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"ce_design_{name}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_design_rules_keep_their_evaluate_contract():
+    for name, payload, needle in DESIGN_CASES:
+        result = _load_design(name).evaluate(payload)
+        assert result["ok"] is False, name
+        assert any(needle in str(hit) for hit in result["hits"]), (name, result)
 
 
 def test_pre_done_and_dod_call_the_shipped_rule():

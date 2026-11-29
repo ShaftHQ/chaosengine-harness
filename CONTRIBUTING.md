@@ -36,7 +36,7 @@ Adversarial review 1 starts with the push of the self-accepted head. Do not star
 
 Say in the pull request whether you requested one review or two.
 
-This floor is for pull requests to this repository. The two-review step in the [overview](guides/overview.md#what-it-does) delivery loop describes how ChaosEngine itself runs work in an adopting project; it is not this repository's merge rule.
+This floor is for pull requests to this repository. The two-review step in the [overview](docs/guides/overview.md#what-it-does) delivery loop describes how ChaosEngine itself runs work in an adopting project; it is not this repository's merge rule.
 
 ## Local checks
 

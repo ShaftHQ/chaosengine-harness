@@ -1,0 +1,1475 @@
+from __future__ import annotations
+def merge_readiness_reason(snapshot: Mapping) -> str:
+    """Empty when merge is allowed. A denial when checks or review threads are not ready.
+
+    A pending check is not success. An empty check list has not finished.
+    A skipped required check is not success. When at least one check is
+    required, only that set is decided: ``isRequired: false`` does not block.
+    One exception: an installer diff (``install.py``, ``bootstrap.py``,
+    ``runtime/dependencies.py``, ``install.sh``, or ``install.ps1``) — or a
+    truncated/unreadable file list — still blocks on a failed, cancelled, or
+    pending installer-contract check that is not required. ``SKIPPED`` and
+    ``NEUTRAL`` stay outside that set.
+    When no check is required, ``SKIPPED`` and ``NEUTRAL`` with
+    ``isRequired: false`` stay outside the set, and a failure, cancellation,
+    or pending check still blocks. An unmarked skip still blocks, so a probe
+    that cannot read ``isRequired`` does not let every skip pass.
+    ``DRAFT``, ``DIRTY``, and ``BLOCKED`` deny. ``BEHIND`` does not deny by itself.
+    ``UNSTABLE`` does not deny by itself.
+    """
+    error = str(snapshot.get("error") or "").strip()
+    if error:
+        return "ChaosEngine refused gh pr merge: " + error
+    state = str(snapshot.get("mergeStateStatus") or "").strip().upper()
+    merge_queue_enqueue = (
+        state == "BLOCKED"
+        and snapshot.get("baseHasMergeQueue") is True
+        and snapshot.get("hasStrategyFlag") is not True
+        and str(snapshot.get("reviewDecision") or "").strip().upper()
+        not in {"CHANGES_REQUESTED", "REVIEW_REQUIRED"}
+    )
+    if state in {"DRAFT", "DIRTY"} or (state == "BLOCKED" and not merge_queue_enqueue):
+        return "ChaosEngine refused gh pr merge: merge state is " + state + "."
+    if snapshot.get("hasNextPage") is True:
+        return "ChaosEngine refused gh pr merge: review threads did not fit in one page."
+    unresolved = snapshot.get("unresolved")
+    if isinstance(unresolved, bool) or not isinstance(unresolved, int) or unresolved < 0:
+        return "ChaosEngine refused gh pr merge: review threads could not be read."
+    if unresolved:
+        return "ChaosEngine refused gh pr merge: review comments are still open."
+    checks = snapshot.get("checks")
+    if not isinstance(checks, list) or not checks:
+        return "ChaosEngine refused gh pr merge: CI checks have not finished."
+    required_present = any(
+        isinstance(check, Mapping) and check.get("isRequired") is True for check in checks
+    )
+    installer_diff = _diff_touches_installer(snapshot) or _diff_files_incomplete(snapshot)
+    for check in checks:
+        if isinstance(check, Mapping) and check.get("isRequired") is False:
+            outside = _check_conclusion(check) in _OUTSIDE_REQUIRED_CONCLUSIONS
+            # A non-required installer-contract cell still blocks an installer diff
+            # or a PR whose changed-file list could not be proven complete.
+            # Skip and neutral stay outside the set on every diff.
+            binds = installer_diff and _is_installer_contract_check(check)
+            if outside or (required_present and not binds):
+                continue
+        reason = _check_block_reason(check)
+        if reason:
+            if installer_diff and isinstance(check, Mapping) and _is_installer_contract_check(check):
+                if "installer-contract" not in reason.casefold():
+                    reason = "installer-contract " + reason
+            return "ChaosEngine refused gh pr merge: " + reason
+    return ""
+
+
+def _gh_json(args: list[str]) -> tuple[object | None, str]:
+    gh = shutil.which("gh")
+    if not gh:
+        return None, "gh is missing."
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
+            [gh, *args],
+            capture_output=True,
+            text=True,
+            timeout=_OPEN_PR_GH_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "gh timed out."
+    except OSError:
+        return None, "gh could not be started."
+    if completed.returncode != 0:
+        return None, "gh could not read the pull request."
+    try:
+        return json.loads(completed.stdout or ""), ""
+    except json.JSONDecodeError:
+        return None, "gh returned invalid JSON."
+
+
+def checks_from_rollup_contexts(nodes: list) -> list:
+    """Map GraphQL status-check nodes to the dicts ``merge_readiness_reason`` reads.
+
+    ``isRequired`` is copied only when GitHub returned a boolean. A missing flag
+    stays unmarked so the gate treats that check as required.
+    """
+    checks: list = []
+    for node in nodes:
+        if not isinstance(node, Mapping):
+            checks.append(node)
+            continue
+        if node.get("__typename") == "StatusContext":
+            item: dict = {
+                "context": str(node.get("context") or ""),
+                "state": str(node.get("state") or ""),
+            }
+        else:
+            item = {
+                "name": str(node.get("name") or ""),
+                "status": str(node.get("status") or ""),
+                "conclusion": str(node.get("conclusion") or ""),
+            }
+        if isinstance(node.get("isRequired"), bool):
+            item["isRequired"] = node["isRequired"]
+        workflow = _check_workflow_name(node)
+        if workflow:
+            item["workflowName"] = workflow
+        checks.append(item)
+    return checks
+
+
+def _check_workflow_name(node: Mapping) -> str:
+    """Workflow name from a direct field or ``checkSuite.workflowRun.workflow.name``."""
+    direct = node.get("workflowName")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    suite = node.get("checkSuite")
+    if not isinstance(suite, Mapping):
+        return ""
+    run = suite.get("workflowRun")
+    if not isinstance(run, Mapping):
+        return ""
+    workflow = run.get("workflow")
+    if not isinstance(workflow, Mapping):
+        return ""
+    name = workflow.get("name")
+    return name.strip() if isinstance(name, str) else ""
+
+
+def _file_paths(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    paths: list[str] = []
+    for item in value:
+        if isinstance(item, str):
+            paths.append(item)
+        elif isinstance(item, Mapping):
+            path = item.get("path")
+            if isinstance(path, str):
+                paths.append(path)
+    return paths
+
+
+def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> tuple[list | None, str]:
+    """Return checks with ``isRequired`` set, or ``(None, "")`` when the query cannot be read.
+
+    A rollup that does not fit in one page is an error. A failed query falls
+    back to the unmarked REST rollup instead of allowing every skip.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", pr_id or ""):
+        return None, ""
+    query = (
+        "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
+        "{ commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) "
+        "{ pageInfo { hasNextPage } nodes { __typename "
+        "... on CheckRun { name status conclusion isRequired(pullRequestId: \"%s\") "
+        "checkSuite { workflowRun { workflow { name } } } } "
+        "... on StatusContext { context state isRequired(pullRequestId: \"%s\") } "
+        "} } } } } } } } }"
+        % (owner, name, int(number), pr_id, pr_id)
+    )
+    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    if graph_error or not isinstance(graph, dict) or graph.get("errors"):
+        return None, ""
+    try:
+        commit = graph["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+        contexts = commit["statusCheckRollup"]["contexts"]
+        page = contexts["pageInfo"]
+        nodes = contexts["nodes"]
+    except (KeyError, TypeError, IndexError):
+        return None, ""
+    if not isinstance(page, dict) or not isinstance(nodes, list):
+        return None, ""
+    if page.get("hasNextPage") is True:
+        return None, "CI checks did not fit in one page."
+    return checks_from_rollup_contexts(nodes), ""
+
+
+def _paginate_pr_files(
+    owner: str,
+    name: str,
+    number: str,
+    initial_files: list[str],
+    end_cursor: object,
+) -> tuple[list[str], bool]:
+    """Fetch remaining PR file pages until ``hasNextPage`` is false (fail-closed on gap)."""
+    collected = list(initial_files)
+    cursor = end_cursor if isinstance(end_cursor, str) and end_cursor else ""
+    for _ in range(30):
+        if not cursor or not re.fullmatch(r"[A-Za-z0-9_=+/.-]+", cursor):
+            return collected, False
+        query = (
+            "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
+            "{ files(first: 100, after: \"%s\") { pageInfo { hasNextPage endCursor } nodes { path } } } } }"
+            % (owner, name, int(number), cursor)
+        )
+        graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+        if graph_error or not isinstance(graph, dict) or graph.get("errors"):
+            return collected, False
+        try:
+            connection = graph["data"]["repository"]["pullRequest"]["files"]
+            page_info = connection["pageInfo"]
+            nodes = connection["nodes"]
+        except (KeyError, TypeError):
+            return collected, False
+        if not isinstance(page_info, dict) or not isinstance(nodes, list):
+            return collected, False
+        collected.extend(_file_paths(nodes))
+        has_next = page_info.get("hasNextPage")
+        if has_next is False:
+            return collected, True
+        if has_next is not True:
+            return collected, False
+        next_cursor = page_info.get("endCursor")
+        cursor = next_cursor if isinstance(next_cursor, str) and next_cursor else ""
+    return collected, False
+
+
+def live_merge_probe(
+    target: str, *, repo: str | None = None, has_strategy_flag: bool | None = None
+) -> dict:
+    """Read check rollup, complete PR files, and unresolved review threads. Fail closed on any gap."""
+    view = [
+        "pr", "view", "--json",
+        "id,statusCheckRollup,url,mergeStateStatus,baseRefName,reviewDecision,files",
+    ]
+    if repo:
+        view.extend(["--repo", repo])
+    if target:
+        view.insert(2, target)
+    payload, error = _gh_json(view)
+    if error:
+        return {"error": error}
+    if not isinstance(payload, dict):
+        return {"error": "gh could not read the pull request."}
+    match = _PR_URL.search(str(payload.get("url") or ""))
+    if match is None:
+        return {"error": "the pull request URL could not be read."}
+    owner, name, number = match.group(1), match.group(2), match.group(3)
+    if _GITHUB_NAME.fullmatch(owner) is None or _GITHUB_NAME.fullmatch(name) is None:
+        return {"error": "the pull request URL could not be read."}
+    merge_state = str(payload.get("mergeStateStatus") or "").strip().upper()
+    base_ref = str(payload.get("baseRefName") or "").strip()
+    review_decision = str(payload.get("reviewDecision") or "").strip()
+    base_has_merge_queue = False
+    if merge_state == "BLOCKED" and has_strategy_flag is not True and base_ref:
+        encoded_base = urllib.parse.quote(base_ref, safe="")
+        rules_path = "repos/%s/%s/rules/branches/%s" % (owner, name, encoded_base)
+        rules, rules_error = _gh_json(["api", rules_path])
+        if not rules_error and isinstance(rules, list):
+            base_has_merge_queue = any(
+                isinstance(rule, Mapping) and rule.get("type") == "merge_queue"
+                for rule in rules
+            )
+    query = (
+        "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
+        "{ files(first: 100) { pageInfo { hasNextPage endCursor } nodes { path } } "
+        "reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } } } } }"
+        % (owner, name, int(number))
+    )
+    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    if graph_error:
+        return {"error": graph_error}
+    if not isinstance(graph, dict) or graph.get("errors"):
+        return {"error": "review threads could not be read."}
+    try:
+        pull = graph["data"]["repository"]["pullRequest"]
+        threads = pull["reviewThreads"]
+        page = threads["pageInfo"]
+        nodes = threads["nodes"]
+    except (KeyError, TypeError):
+        return {"error": "review threads could not be read."}
+    graphql_files: list[str] = []
+    files_complete = False
+    if isinstance(pull, dict):
+        connection = pull.get("files")
+        if isinstance(connection, dict):
+            graphql_files = _file_paths(connection.get("nodes"))
+            file_page = connection.get("pageInfo")
+            if isinstance(file_page, dict) and file_page.get("hasNextPage") is True:
+                graphql_files, files_complete = _paginate_pr_files(
+                    owner, name, number, graphql_files, file_page.get("endCursor")
+                )
+            elif isinstance(file_page, dict) and file_page.get("hasNextPage") is False:
+                files_complete = True
+            elif graphql_files and len(graphql_files) < 100:
+                files_complete = True
+    if not isinstance(nodes, list) or not isinstance(page, dict):
+        return {"error": "review threads could not be read."}
+    unresolved = 0
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("isResolved") is not True:
+            unresolved += 1
+    checks = payload.get("statusCheckRollup")
+    if not isinstance(checks, list):
+        checks = []
+    marked, mark_error = _marked_required_checks(owner, name, number, str(payload.get("id") or ""))
+    if mark_error:
+        return {"error": mark_error}
+    if marked is not None:
+        checks = marked
+    view_files = _file_paths(payload.get("files"))
+    if graphql_files:
+        combined_files = list(dict.fromkeys([*view_files, *graphql_files]))
+    else:
+        combined_files = view_files
+        if view_files:
+            files_complete = len(view_files) < 100
+    return {
+        "checks": checks,
+        "unresolved": unresolved,
+        "hasNextPage": page.get("hasNextPage") is True,
+        "mergeStateStatus": str(payload.get("mergeStateStatus") or ""),
+        "baseHasMergeQueue": base_has_merge_queue,
+        "reviewDecision": review_decision,
+        "hasStrategyFlag": has_strategy_flag is True,
+        "files": combined_files,
+        "filesComplete": files_complete,
+    }
+
+
+def _merge_command_statements(command: str) -> list[str]:
+    """Split on ``&&``, ``||``, ``;``, and newlines that are outside quotes.
+
+    A separator inside ``--body`` must stay one merge statement. A quote-blind
+    split turns that statement into fragments ``shell_tokens`` cannot read, and
+    the gate then allows the merge.
+
+    An odd run of unquoted backslashes before a newline is a continuation:
+    drop that one backslash and do not split. An even run is a real separator.
+    A newline inside quotes stays in that statement.
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            buf.append(char)
+            if char == quote and command[index - 1] != "\\":
+                quote = ""
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            buf.append(char)
+            index += 1
+            continue
+        if command.startswith("&&", index) or command.startswith("||", index):
+            parts.append("".join(buf))
+            buf = []
+            index += 2
+            continue
+        if char == "\n":
+            slashes = 0
+            while slashes < len(buf) and buf[-1 - slashes] == "\\":
+                slashes += 1
+            if slashes % 2 == 1:
+                buf.pop()
+                index += 1
+                continue
+            parts.append("".join(buf))
+            buf = []
+            index += 1
+            continue
+        if char == ";":
+            parts.append("".join(buf))
+            buf = []
+            index += 1
+            continue
+        buf.append(char)
+        index += 1
+    parts.append("".join(buf))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def merge_before_ready_reason(command: str, probe=None) -> str:
+    """Refuse ``gh pr merge`` until the required checks are ready and review threads are resolved.
+
+    A skipped or neutral check outside the required set does not block. A failed,
+    cancelled, or pending check blocks when it is required and when no check is
+    marked required. An unmarked skip blocks. An empty check list is not success.
+    ``--auto`` is not an exception. On a repository with auto-merge disabled
+    that flag merges immediately, so a pending check must still deny it.
+    """
+    reader = live_merge_probe if probe is None else probe
+    parts = _merge_command_statements(command) or [command]
+    saw = False
+    for part in parts:
+        target = pull_request_merge_target(part)
+        if target is None:
+            continue
+        saw = True
+        if target is _UNREADABLE_MERGE:
+            return "ChaosEngine refused gh pr merge: the command could not be read."
+        parsed = shell_tokens(part)
+        _head, arguments = command_head(parsed) if parsed else ("", [])
+        tail = _gh_pr_merge_tail(arguments) if parsed else None
+        if tail is None:
+            continue
+        normalized, pre_repo = tail
+        if pre_repo is _UNREADABLE_MERGE:
+            return "ChaosEngine refused gh pr merge: the command could not be read."
+        target, repo, has_strategy = _parse_gh_pr_merge(
+            normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
+        )
+        if target is _UNREADABLE_MERGE:
+            return "ChaosEngine refused gh pr merge: the command could not be read."
+        try:
+            try:
+                snapshot = reader(target, repo=repo, has_strategy_flag=has_strategy)
+            except TypeError:
+                snapshot = reader(target)
+        except Exception:
+            # Any probe failure denies the merge. Allowing it would merge on unread checks.
+            return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
+        if not isinstance(snapshot, Mapping):
+            return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
+        if isinstance(snapshot, dict):
+            snapshot = dict(snapshot)
+            snapshot["hasStrategyFlag"] = has_strategy
+        reason = merge_readiness_reason(snapshot)
+        if reason:
+            return reason
+    if saw:
+        return ""
+    if not shell_tokens(command) and re.search(r"\bgh\s+pr\s+merge\b", command):
+        return "ChaosEngine refused gh pr merge: the command could not be read."
+    return ""
+
+
+def learning_session_finalize_command(command: str) -> bool:
+    """True only for one direct terminal Learning Session finalizer."""
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    if head not in {"py", "python", "python3"}:
+        return False
+    while arguments and arguments[0] in {"-3", "-u", "-B"}:
+        arguments = arguments[1:]
+    if len(arguments) < 4:
+        return False
+    script = arguments[0].replace("\\", "/").casefold()
+    portable = (
+        script.endswith("scripts/agents/learning_session.py")
+        or script.endswith("chaos-engine/learning_session.py")
+        or script.endswith(".chaos-engine/learning_session.py")
+        or script.endswith("/learning_session.py")
+        and ("chaos-engine" in script or "scripts/agents" in script)
+    )
+    return bool(
+        portable
+        and arguments[1] in {"finalize", "finalize-runtime"}
+        and "--session-id" in arguments[2:]
+    )
+
+
+def read_only_diagnostic_command(command: str) -> bool:
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    head, arguments = command_head(parsed)
+    if head in {"rg", "grep", "get-content"}:
+        return True
+    if head != "git" or not arguments:
+        return False
+    if arguments[0] in {"status", "diff", "show", "log", "rev-parse"}:
+        return True
+    return arguments == ["branch", "--show-current"]
+
+
+def checkpoint_reason(checkpoint: dict, session_id: str = "<session-id>") -> str:
+    return reflection.recovery_message(_reflection_controller(), session_id, checkpoint)
+
+
+def _reflection_controller() -> Path:
+    return Path(__file__).resolve().with_name("reflection.py")
+
+
+def _loads_same_reflection_controller(path: Path) -> bool:
+    """True for the installed controller or an adapter that loads that file."""
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    controller = _reflection_controller()
+    if resolved == controller:
+        return True
+    if resolved.name != "reflection.py":
+        return False
+    try:
+        text = resolved.read_text(encoding="utf-8").replace("\\", "/")
+    except OSError:
+        return False
+    return "chaos-engine/hooks/reflection.py" in text or ".chaos-engine/hooks/reflection.py" in text
+
+
+def _reflection_invocation(command: str) -> tuple[Path, str] | None:
+    arguments = shell_tokens(command)
+    if not arguments or any(item in {";", "&&", "||", "|", "&"} for item in arguments):
+        return None
+    head, remaining = command_head(arguments)
+    if head not in {"py", "python", "python3"}:
+        return None
+    script_index = 0
+    while script_index < len(remaining) and remaining[script_index] in {"-3", "-u", "-B"}:
+        script_index += 1
+    if script_index + 1 >= len(remaining):
+        return None
+    supplied = Path(remaining[script_index])
+    if not supplied.is_absolute():
+        supplied = Path.cwd() / supplied
+    operation = remaining[script_index + 1]
+    if operation not in {"receipt", "trigger", "non-attempt"} or "--session-id" not in remaining:
+        return None
+    return supplied, operation
+
+
+def reflection_recovery(command: str) -> str | None:
+    invocation = _reflection_invocation(command)
+    if invocation is None:
+        return None
+    supplied, operation = invocation
+    if not _loads_same_reflection_controller(supplied):
+        return None
+    return operation
+
+
+def denied_reflection_retry(command: str) -> bool:
+    """A reflection CLI attempt whose script is not the installed controller."""
+    invocation = _reflection_invocation(command)
+    return invocation is not None and reflection_recovery(command) is None
+
+
+def reflection_only_commands(commands: tuple[str, ...]) -> bool:
+    """True when every inspected command is the installed reflection controller.
+
+    Proof text may name an HTTP route or a push. That text is not a second
+    command. A joined shell, or any hidden process, still fails closed.
+    """
+    if not commands or _UNINSPECTED_PROCESS in commands:
+        return False
+    return all(reflection_recovery(command) for command in commands)
+
+
+def tokens(command: str) -> list[str]:
+    try:
+        return shlex.split(command, posix=True)
+    except ValueError:
+        return []
+
+
+def command_head(arguments: list[str]) -> tuple[str, list[str]]:
+    index = 0
+    while index < len(arguments):
+        item = arguments[index]
+        if ENV_ASSIGNMENT.match(item):
+            index += 1
+            continue
+        head = re.split(r"[/\\]", item.strip("\"'"))[-1].casefold()
+        if head in {"command", "env", "sudo", "timeout"}:
+            index += 1
+            while index < len(arguments) and (
+                arguments[index].startswith("-") or ENV_ASSIGNMENT.match(arguments[index])
+            ):
+                index += 1
+            if head == "timeout" and index < len(arguments) and re.fullmatch(
+                r"\d+[smhd]?", arguments[index]
+            ):
+                index += 1
+            continue
+        return head, arguments[index + 1 :]
+    return "", []
+
+
+def catastrophic_target(target: str) -> bool:
+    normalized = posixpath.normpath(re.sub(r"/+", "/", target.replace("\\", "/")))
+    if normalized in {"/", "/*", "~", "$home", "${home}"}:
+        return True
+    return bool(re.fullmatch(r"/(?:bin|boot|dev|etc|lib|sbin|usr|var)(?:/\*)?", normalized))
+
+
+def broad_rm(command: str) -> bool:
+    head, arguments = command_head(tokens(command))
+    if head != "rm":
+        return False
+    recursive = False
+    targets: list[str] = []
+    for argument in arguments:
+        lowered = argument.casefold()
+        if lowered == "--recursive":
+            recursive = True
+        elif lowered.startswith("-") and not lowered.startswith("--"):
+            recursive = recursive or "r" in lowered
+        else:
+            targets.append(lowered)
+    return recursive and any(catastrophic_target(target) for target in targets)
+
+
+_SEGMENT = re.compile(r"[A-Za-z0-9_.-]+\Z")
+_RAW_HOST = "raw.githubusercontent.com"
+_INSTALL_DIR = "chaos-engine"
+_INSTALL_SCRIPT = "install.sh"
+
+
+def _installer_url(url: str) -> tuple[str, str] | None:
+    """Owner and repo for a raw install.sh URL, else None.
+
+    The longer ``/chaos-engine/install.sh`` marker wins so a nested script is
+    not parsed as the repository-root ``install.sh`` one-liner.
+    """
+    prefix = "https://" + _RAW_HOST + "/"
+    if not url.startswith(prefix):
+        return None
+    marker = ""
+    for candidate in (
+        "/" + _INSTALL_DIR + "/" + _INSTALL_SCRIPT,
+        "/" + _INSTALL_SCRIPT,
+    ):
+        if url.endswith(candidate):
+            marker = candidate
+            break
+    if not marker:
+        return None
+    parts = url[len(prefix) : -len(marker)].split("/")
+    if len(parts) < 3:
+        return None
+    owner, repo, *ref = parts
+    if _SEGMENT.fullmatch(owner) is None or _SEGMENT.fullmatch(repo) is None:
+        return None
+    if not ref or any(
+        _SEGMENT.fullmatch(part) is None or part in {".", ".."} for part in ref
+    ):
+        return None
+    return owner, repo
+
+
+# Same ids as bootstrap.INSTALL_HOST_IDS. Closed set so a host token cannot
+# hide a substitution. Fail closed if the installer list grows.
+_INSTALL_HOST_IDS = frozenset({
+    "claude",
+    "codex",
+    "grok",
+    "gemini",
+    "copilot",
+    "opencode",
+    "cursor",
+    "antigravity",
+    "agy",
+    "grok-bot",
+})
+_STDOUT_REDIRECT_OPS = frozenset({">", ">>", "1>", "1>>", "2>", "2>>", "&>", "&>>"})
+_STDOUT_DUP = frozenset({"2>&1", "1>&2"})
+_ATTACHED_STDOUT = re.compile(r"(?:&>>?|[12]?>>?)[^$`<>()|&;\s]+\Z")
+_PLAIN_REDIRECT_TARGET = re.compile(r"[A-Za-z0-9_./~@+=,:-]+\Z")
+
+
+def _without_trailing_stdout_redirects(argv: list[str]) -> list[str]:
+    """Drop a trailing stdout redirect. Leave stdin and substitutions in place."""
+    items = list(argv)
+    while items:
+        last = items[-1]
+        if last in _STDOUT_DUP:
+            items.pop()
+            continue
+        if _ATTACHED_STDOUT.fullmatch(last):
+            items.pop()
+            continue
+        if (
+            len(items) >= 2
+            and items[-2] in _STDOUT_REDIRECT_OPS
+            and _PLAIN_REDIRECT_TARGET.fullmatch(items[-1])
+        ):
+            items = items[:-2]
+            continue
+        break
+    return items
+
+
+def _installer_shell(shell: list[str], url: str) -> bool:
+    """True for ``bash -s -- URL`` plus optional ``--hosts <id>`` and stdout redirects."""
+    if len(shell) < 4 or shell[:4] != ["bash", "-s", "--", url]:
+        return False
+    extra = _without_trailing_stdout_redirects(shell[4:])
+    if not extra:
+        return True
+    return len(extra) == 2 and extra[0] == "--hosts" and extra[1] in _INSTALL_HOST_IDS
+
+
+def documented_installer_command(command: str) -> tuple[str, str] | None:
+    """Owner and repo when one statement is ``curl -fsSL URL | bash -s -- URL``.
+
+    The tail may be ``--hosts <install client id>`` and stdout redirects.
+    Compounds are not one statement; the scope check walks those separately.
+    """
+    statements = [part.strip() for part in re.split(r"&&|\|\||;|\r?\n", command) if part.strip()]
+    if len(statements) != 1:
+        return None
+    stages = [part.strip() for part in re.split(r"(?<!\|)\|(?!\|)", statements[0]) if part.strip()]
+    if len(stages) != 2:
+        return None
+    try:
+        download = shlex.split(stages[0], posix=True)
+        shell = shlex.split(stages[1], posix=True)
+    except ValueError:
+        return None
+    if len(download) != 3 or download[0] != "curl" or download[1] != "-fsSL":
+        return None
+    if not _installer_shell(shell, download[2]):
+        return None
+    return _installer_url(download[2])
+
+
+def _origin_slug(project: Path) -> str:
+    git = shutil.which("git")
+    if git is None:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, "remote", "get-url", "origin"],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    if completed.returncode != 0:
+        return ""
+    match = re.search(
+        r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$",
+        completed.stdout.strip(),
+    )
+    return match.group(1) if match else ""
+
+
+# Published consumer one-liners. Plaintext slugs; both URL shapes are allowed.
+_PUBLISHED_INSTALLERS = frozenset({
+    "ShaftHQ/SHAFT_ENGINE".casefold(),
+    "ShaftHQ/chaosengine-harness".casefold(),
+})
+_INSTALLER_ORIGIN_DENIAL = (
+    "ChaosEngine rejected this install.sh pipe: the URL owner/repo is not "
+    "this checkout's GitHub origin and is not the published consumer one-liner. "
+    "Download the script, then run that file."
+)
+
+
+def documented_installer_for_project(command: str, project: Path) -> bool:
+    """True for this checkout's GitHub origin installer, or the published consumer one-liner."""
+    parsed = documented_installer_command(command)
+    if parsed is None:
+        return False
+    owner, repo = parsed
+    slug = f"{owner}/{repo}".casefold()
+    if slug in _PUBLISHED_INSTALLERS:
+        return True
+    return slug == _origin_slug(project).casefold()
+
+
+def catastrophic_posix(command: str) -> bool:
+    if any(
+        command_head(tokens(stage))[0] in DOWNLOADERS
+        and any(command_head(tokens(later))[0] in SHELLS for later in pipeline[index + 1 :])
+        for pipeline in (re.split(r"(?<!\|)\|(?!\|)", statement) for statement in re.split(r"&&|\|\||;|\r?\n", command))
+        for index, stage in enumerate(pipeline)
+    ):
+        return True
+    for segment in re.split(r"&&|\|\||;|\r?\n", command):
+        head, arguments = command_head(tokens(segment))
+        if head == "rm" and broad_rm(segment):
+            return True
+        if head == "find" and arguments and catastrophic_target(arguments[0]) and (
+            "-delete" in arguments or "-exec" in arguments
+        ):
+            return True
+        if head == "dd" and any(re.fullmatch(r"of=/dev/(?:disk|hd|mmcblk|nvme|sd|vd|xvd).+", item) for item in arguments):
+            return True
+        if re.fullmatch(r"mkfs(?:\.[a-z0-9]+)?", head) and any(item.startswith("/dev/") for item in arguments):
+            return True
+        if head == "chmod":
+            values = [item for item in arguments if not item.startswith("-")]
+            if len(values) >= 2 and re.fullmatch(r"[0-7]*777[0-7]*", values[0]) and catastrophic_target(values[1]):
+                return True
+    return bool(re.search(r": ?\(\)\s*\{", command))
+
+
+def wrapped_exec_commands(source: str) -> tuple[str, ...]:
+    commands: list[str] = []
+    for match in re.finditer(
+        r'''\btools\.exec_command\s*\(\s*\{.*?\b(?:cmd|command)\s*:\s*(?P<literal>"(?:\\.|[^"\\])*")''',
+        source,
+        re.DOTALL,
+    ):
+        try:
+            command = json.loads(match.group("literal"))
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(command, str) and command:
+            commands.append(command)
+    return tuple(commands)
+
+
+def wrapped_exec_call_count(source: str) -> int:
+    return len(re.findall(r"\btools\s*\.\s*exec_command\s*\(", source))
+
+
+_UNINSPECTED_PROCESS = "\x00uninspected-process"
+_INDIRECTION_LIMIT = 4
+_SCRIPT_CAP = 256 * 1024
+_PY_LANGS = frozenset({"python", "python3", "py"})
+_JS_LANGS = frozenset({"node", "deno", "nodejs"})
+_SHELL_LANGS = frozenset({"bash", "sh", "zsh", "pwsh", "powershell"})
+_PY_ARGV = frozenset({"run", "call", "check_call", "check_output", "Popen"})
+_PY_STRING = frozenset({"system", "popen", "getoutput", "getstatusoutput"})
+_PY_VECTOR = frozenset({"execv", "execve", "execvp", "execvpe"})
+_PY_LISTARGS = frozenset({"execl", "execle", "execlp", "execlpe"})
+_HEREDOC_START = re.compile(
+    r"(?P<lang>python3|python|py|node|deno|bash|sh|zsh|pwsh|powershell)\b"
+    r".*?<<-?\s*(?P<quote>['\"]?)(?P<delim>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)\s*$"
+)
+_JS_CALL = re.compile(
+    r"\b(?:execFileSync|execSync|spawnSync|execFile|execaCommandSync|execaCommand|execaSync|execa|spawn|fork|exec)\s*\("
+)
+_DIRECT_TOOLS_CALL = re.compile(r"\s*\.\s*[A-Za-z_$][\w$]*\s*\(")
+
+
+def _mask_js_literals(source: str) -> str:
+    """Blank strings and comments so an identifier scan sees code only."""
+    out: list[str] = []
+    index = 0
+    length = len(source)
+    while index < length:
+        char = source[index]
+        nxt = source[index + 1] if index + 1 < length else ""
+        if char == "/" and nxt == "/":
+            while index < length and source[index] != "\n":
+                out.append(" ")
+                index += 1
+            continue
+        if char == "/" and nxt == "*":
+            while index + 1 < length and not (source[index] == "*" and source[index + 1] == "/"):
+                out.append("\n" if source[index] == "\n" else " ")
+                index += 1
+            out.extend("  ")
+            index = min(length, index + 2)
+            continue
+        if char in {"'", '"', "`"}:
+            quote = char
+            out.append(" ")
+            index += 1
+            while index < length:
+                if source[index] == "\\":
+                    out.append(" ")
+                    index += 1
+                    if index < length:
+                        out.append(" ")
+                        index += 1
+                    continue
+                if source[index] == quote:
+                    out.append(" ")
+                    index += 1
+                    break
+                out.append("\n" if source[index] == "\n" else " ")
+                index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _indirect_tools_use(source: str) -> bool:
+    """True when ``tools`` or ``ALL_TOOLS`` is not a direct ``tools.name(`` call."""
+    if not source:
+        return False
+    masked = _mask_js_literals(source)
+    if re.search(r"\bALL_TOOLS\b", masked):
+        return True
+    for match in re.finditer(r"\btools\b", masked):
+        if _DIRECT_TOOLS_CALL.match(masked[match.end() :]) is None:
+            return True
+    return False
+
+
+def _literals_guarded(strings: list[str]) -> bool:
+    return bool(_destructive_literals(strings))
+
+
+def _destructive_literals(strings: list[str]) -> tuple[str, ...]:
+    """Destructive text a dynamic process call could not be separated from."""
+    found: list[str] = []
+    folded = {item.casefold() for item in strings}
+    for item in strings:
+        text = item.strip()
+        low = text.casefold()
+        if (
+            re.search(r"\bgit\s+(?:push|reset|merge)\b", low)
+            or re.search(r"\bgh\s+pr\s+merge\b", low)
+            or re.search(r"\brm\s+(?:-r|-rf|-fr|--recursive)\b", low)
+        ):
+            found.append(text[:160])
+    if found:
+        return tuple(dict.fromkeys(found))
+    if "git" in folded and folded & {"push", "reset", "merge"}:
+        found.append("git " + " ".join(sorted(folded & {"push", "reset", "merge"})))
+    if "gh" in folded and "merge" in folded:
+        found.append("gh merge")
+    if "rm" in folded and folded & {"-r", "-rf", "-fr", "--recursive"}:
+        found.append("rm " + " ".join(sorted(folded & {"-r", "-rf", "-fr", "--recursive"})))
+    return tuple(dict.fromkeys(found))
+
+
+def _literal_str(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _literal_argv(node: ast.AST) -> list[str] | None:
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        return None
+    items: list[str] = []
+    for elt in node.elts:
+        text = _literal_str(elt)
+        if text is None:
+            return None
+        items.append(text)
+    return items
+
+
+def _py_call_kind(func: ast.AST) -> str | None:
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        owner, name = func.value.id, func.attr
+        if owner == "subprocess" and name in _PY_ARGV:
+            return "argv"
+        if owner == "subprocess" and name in {"getoutput", "getstatusoutput"}:
+            return "string"
+        if owner == "os" and name in _PY_STRING:
+            return "string"
+        if owner == "os" and name in _PY_VECTOR:
+            return "vector"
+        if owner == "os" and name in _PY_LISTARGS:
+            return "listargs"
+        return None
+    if isinstance(func, ast.Name) and func.id in _PY_ARGV:
+        return "argv"
+    return None
+
+
+def _py_literal_command(node: ast.Call, kind: str) -> str | None:
+    if not node.args:
+        return None
+    first = node.args[0]
+    if kind == "string":
+        return _literal_str(first)
+    if kind == "argv":
+        argv = _literal_argv(first)
+        if argv is not None:
+            return shlex.join(argv) if argv else ""
+        return _literal_str(first)
+    if kind == "vector" and len(node.args) >= 2:
+        argv = _literal_argv(node.args[1])
+        return shlex.join(argv) if argv else None
+    if kind == "listargs":
+        parts: list[str] = []
+        for arg in node.args:
+            text = _literal_str(arg)
+            if text is None:
+                return None
+            parts.append(text)
+        return shlex.join(parts) if parts else None
+    return None
+
+
+def _python_process_commands(source: str) -> tuple[tuple[str, ...], str]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return (), ""
+    commands: list[str] = []
+    hidden = ""
+    literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        kind = _py_call_kind(node.func)
+        if kind is None:
+            continue
+        command = _py_literal_command(node, kind)
+        if command is None:
+            hidden = hidden or "; ".join(_destructive_literals(literals))
+        elif command:
+            commands.append(command)
+    return tuple(commands), hidden
+
+
+def _skip_js_ws(source: str, index: int) -> int:
+    while index < len(source) and source[index] in " \t\r\n":
+        index += 1
+    return index
+
+
+def _read_js_string(source: str, index: int) -> tuple[str | None, int]:
+    quote = source[index]
+    index += 1
+    chars: list[str] = []
+    while index < len(source):
+        char = source[index]
+        if char == "\\":
+            if index + 1 >= len(source):
+                return None, index + 1
+            chars.append(source[index + 1])
+            index += 2
+            continue
+        if char == quote:
+            text = "".join(chars)
+            if quote == "`" and "${" in text:
+                return None, index + 1
+            return text, index + 1
+        chars.append(char)
+        index += 1
+    return None, index
+
+
+def _read_js_array(source: str, index: int) -> tuple[list[str] | None, int]:
+    index += 1
+    items: list[str] = []
+    while index < len(source):
+        index = _skip_js_ws(source, index)
+        if index < len(source) and source[index] == "]":
+            return items, index + 1
+        if index >= len(source) or source[index] not in "'\"`":
+            return None, index
+        text, index = _read_js_string(source, index)
+        if text is None:
+            return None, index
+        items.append(text)
+        index = _skip_js_ws(source, index)
+        if index < len(source) and source[index] == ",":
+            index += 1
+    return None, index
+
+
+def _read_js_value(source: str, index: int) -> tuple[object, int]:
+    index = _skip_js_ws(source, index)
+    if index >= len(source):
+        return None, index
+    char = source[index]
+    if char in "'\"`":
+        text, index = _read_js_string(source, index)
+        return text, index
+    if char == "[":
+        return _read_js_array(source, index)
+    return None, index
+
+
+def _js_string_literals(source: str) -> list[str]:
+    found: list[str] = []
+    index = 0
+    while index < len(source):
+        if source[index] in "'\"`":
+            text, index = _read_js_string(source, index)
+            if text:
+                found.append(text)
+            continue
+        index += 1
+    return found
+
+
+def _js_command_from(name: str, first: object, second: object) -> str | None:
+    shell_names = {"execSync", "exec", "execaCommand", "execaCommandSync"}
+    if name in shell_names and isinstance(first, str):
+        return first
+    if isinstance(first, list):
+        return shlex.join(first) if first else ""
+    if isinstance(first, str) and isinstance(second, list):
+        return shlex.join([first, *second])
+    if isinstance(first, str) and name in {"spawn", "spawnSync", "execFile", "execFileSync", "fork", "execa", "execaSync"}:
+        return first
+    return None
+
+
+def _js_process_commands(source: str) -> tuple[tuple[str, ...], str]:
+    commands: list[str] = []
+    hidden = ""
+    literals = _js_string_literals(source)
+    for match in _JS_CALL.finditer(source):
+        name = match.group(0).split("(", 1)[0]
+        first, index = _read_js_value(source, match.end())
+        second = None
+        comma = _skip_js_ws(source, index)
+        if comma < len(source) and source[comma] == ",":
+            second, _index = _read_js_value(source, comma + 1)
+        command = _js_command_from(name, first, second)
+        if command is None:
+            hidden = hidden or "; ".join(_destructive_literals(literals))
+        elif command:
+            commands.append(command)
+    return tuple(commands), hidden
+
+
+def _flag_value(arguments: list[str], flags: tuple[str, ...]) -> str | None:
+    short_c = "-c" in flags
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg in flags:
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+        for flag in flags:
+            if flag.startswith("--") and arg.startswith(flag + "="):
+                return arg.split("=", 1)[1]
+        if (
+            short_c
+            and arg.startswith("-")
+            and not arg.startswith("--")
+            and arg not in {"-", "-c"}
+            and "c" in arg[1:]
+        ):
+            return arguments[index + 1] if index + 1 < len(arguments) else None
+        index += 1
+    return None
+
+
+def _positional_script(arguments: list[str], value_flags: tuple[str, ...]) -> str | None:
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--":
+            nxt = arguments[index + 1] if index + 1 < len(arguments) else ""
+            return nxt or None
+        if arg == "-":
+            return None
+        if arg.startswith("-"):
+            bare = arg.split("=", 1)[0]
+            if bare in value_flags and "=" not in arg:
+                index += 2
+                continue
+            index += 1
+            continue
+        return arg
+    return None
+
+
+def _path_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def _script_path(script: str, cwd: Path) -> Path | None:
+    text = script.replace("\\", "/")
+    path = Path(text)
+    if not path.is_absolute():
+        path = cwd / path
+    try:
+        return path.resolve()
+    except OSError:
+        return None
+
+
+def _install_roots(cwd: Path) -> tuple[Path, ...]:
+    """cwd up through the retrieve project root, and no further."""
+    try:
+        current = cwd.resolve()
+    except OSError:
+        return (cwd,)
+    stop = current
+    if justification is not None:
+        try:
+            stop = justification.project_root(cwd).resolve()
+        except OSError:
+            stop = current
+    found: list[Path] = []
+    seen: set[Path] = set()
+    while current not in seen:
+        seen.add(current)
+        found.append(current)
+        if current == stop or current.parent == current:
+            break
+        if stop != current and stop not in current.parents:
+            break
+        current = current.parent
+    return tuple(found)
+
+
+def _is_harness_source_tool(resolved: Path) -> bool:
+    """True for this repository's root ``tool.py``, not a nested copy."""
+    if resolved.name != "tool.py":
+        return False
+    parent = resolved.parent
+    return (parent / "hooks" / "guard.py").is_file() and (parent / "runtime" / "hosts.py").is_file()
+
+
+def _is_project_tool_py(script: str, cwd: Path) -> bool:
+    """True for this checkout's tool.py, including a child overlay under a parent git root."""
+    resolved = _script_path(script, cwd)
+    if resolved is None:
+        return False
+    if _is_harness_source_tool(resolved):
+        return True
+    for root in _install_roots(cwd):
+        try:
+            if resolved == (root / ".chaos-engine" / "tool.py").resolve():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _is_verified_project_install_sh(script: str, cwd: Path) -> bool:
+    """True for this tree's install.sh whose only delete is the bootstrap work dir.
+
+    A non-comment pipe into a shell (optional path prefix or ``.exe``), ``git clean``
+    with global options before ``clean``, or ``find`` ``-delete``/``-exec``/``-execdir``
+    is not that script.
+    """
+    raw = Path(script)
+    if not raw.is_absolute():
+        raw = cwd / raw
+    try:
+        if raw.is_symlink():
+            return False
+    except OSError:
+        return False
+    resolved = _script_path(script, cwd)
+    if resolved is None:
+        return False
+    located = False
+    for root in _install_roots(cwd):
+        try:
+            overlay = (root / ".chaos-engine" / "install.sh").resolve()
+            source = (root / "install.sh").resolve()
+        except OSError:
+            continue
+        if resolved == overlay and (root / ".chaos-engine" / "bootstrap.py").is_file():
+            located = True
+            break
+        if (
+            resolved == source
+            and (root / "bootstrap.py").is_file()
+            and (root / "hooks" / "guard.py").is_file()
+        ):
+            located = True
+            break
+    if not located:
+        return False
+    text = _read_script(script, cwd)
+    if (
+        not text
+        or 'work="$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bootstrap-XXXXXX")"' not in text
+    ):
+        return False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if re.search(r"\b(?:rm|unlink|shred|rmtree)\b", stripped) and stripped != 'rm -rf "$work"':
+            return False
+        if re.search(
+            r"\|\s*(?:\S*[/\\])?(?:powershell|pwsh|bash|zsh|dash|sh)(?:\.exe)?\b"
+            r"|\bgit\b(?:\s+\S+)*\s+clean\b"
+            r"|\bfind\b.*(?:-delete|-execdir|-exec)\b",
+            stripped,
+        ):
+            return False
+    return True
+
+
+def _read_script(script: str, cwd: Path) -> str | None:
+    if not script or script == "-" or script.startswith("-"):
+        return None
+    path = Path(script)
+    if not path.is_absolute():
+        path = cwd / path
+    try:
+        resolved = path.resolve()
+        roots = [cwd.resolve(), Path(tempfile.gettempdir()).resolve()]
+    except OSError:
+        return None
+    for key in ("TMPDIR", "TEMP", "TMP"):
+        value = os.environ.get(key, "").strip()
+        if not value:
+            continue
+        try:
+            roots.append(Path(value).resolve())
+        except OSError:
+            continue
+    if not resolved.is_file() or not any(_path_within(resolved, root) for root in roots):
+        return None
+    try:
+        if resolved.stat().st_size > _SCRIPT_CAP:
+            return None
+        return resolved.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _heredoc_segments(command: str) -> list[tuple[str, str]]:
+    lines = command.splitlines()
+    found: list[tuple[str, str]] = []
+    index = 0
+    while index < len(lines):
+        match = _HEREDOC_START.search(lines[index])
+        if match is None:
+            index += 1
+            continue
+        delim = match.group("delim")
+        body: list[str] = []
+        index += 1
+        while index < len(lines) and lines[index].strip() != delim:
+            body.append(lines[index])
+            index += 1
+        found.append((match.group("lang"), "\n".join(body)))
+        index += 1
+    return found
+
+
+def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
+    bodies: list[tuple[str, str, str]] = []
+    heredocs = _heredoc_segments(command)
+    for lang, body in heredocs:
+        kind = "shell" if lang in _SHELL_LANGS else "code"
+        bodies.append((lang, body, kind))
+    parsed = tokens(command)
+    if not parsed:
+        return bodies
+    head, arguments = command_head(parsed)
+    lang = head.removesuffix(".exe")
+    if lang not in _PY_LANGS | _JS_LANGS | _SHELL_LANGS:
+        return bodies
+    if lang in _PY_LANGS:
+        code = _flag_value(arguments, ("-c",))
+        if code is not None:
+            return [*bodies, (lang, code, "code")]
+        if heredocs:
+            return bodies
+        script = _positional_script(arguments, ("-W", "-X", "-m", "-Q"))
+        if script and _is_project_tool_py(script, cwd):
+            return bodies
+        text = _read_script(script, cwd) if script else None
+        if text is not None:
+            bodies.append((lang, text, "code"))
+        return bodies
+    if lang == "deno":
+        if arguments and arguments[0] == "eval":
+            rest = arguments[2:] if len(arguments) > 1 and arguments[1] == "--" else arguments[1:]
+            for arg in rest:
+                if not arg.startswith("-"):
+                    return [*bodies, (lang, arg, "code")]
+        return bodies
+    if lang in _JS_LANGS:
+        code = _flag_value(arguments, ("-e", "--eval"))
+        if code is not None:
+            return [*bodies, (lang, code, "code")]
+        if heredocs:
+            return bodies
+        script = _positional_script(arguments, ("-r", "--require"))
+        text = _read_script(script, cwd) if script else None
+        if text is not None:
+            bodies.append(("node", text, "code"))
+        return bodies
+    code = _flag_value(arguments, ("-c", "--command", "-Command", "-C"))
+    if code is not None:
+        return [*bodies, (lang, code, "shell")]
+    if heredocs:
+        return bodies
+    script = _flag_value(arguments, ("-File", "-f")) if lang in {"pwsh", "powershell"} else None
+    if script is None:
+        script = _positional_script(arguments, ())
+    if script and lang in SHELLS and _is_verified_project_install_sh(script, cwd):
+        return bodies
+    text = _read_script(script, cwd) if script else None
+    if text is not None:
+        bodies.append((lang, text, "shell"))
+    return bodies
+
+
+def _language_commands(lang: str, body: str) -> tuple[tuple[str, ...], str]:
+    if lang in _PY_LANGS:
+        return _python_process_commands(body)
+    if lang in _JS_LANGS:
+        return _js_process_commands(body)
+    return (body,) if body.strip() else (), ""
+
+
+def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], str]:
+    if depth >= _INDIRECTION_LIMIT or not command.strip():
+        return [], ""
+    found: list[str] = []
+    hidden = ""
+    for lang, body, kind in _code_bodies(command, cwd):
+        if kind == "shell":
+            found.append(body)
+            inner, nested_hidden = _nested_commands(body, cwd, depth + 1)
+            found.extend(inner)
+            hidden = hidden or nested_hidden
+            continue
+        extracted, nested_hidden = _language_commands(lang, body)
+        hidden = hidden or nested_hidden
+        for item in extracted:
+            found.append(item)
+            inner, item_hidden = _nested_commands(item, cwd, depth + 1)
+            found.extend(inner)
+            hidden = hidden or item_hidden
+    return found, hidden
+
+
+def _inspected_commands(commands: tuple[str, ...], cwd: Path) -> tuple[str, ...]:
+    """Commands plus static inner commands. Nothing here is executed."""
+    inspected, _found = _inspect_command_text(commands, cwd)
+    return inspected
+
+
+def _inspect_command_text(commands: tuple[str, ...], cwd: Path) -> tuple[tuple[str, ...], str]:
+    extra: list[str] = []
+    hidden = ""
+    for command in commands:
+        if command == _UNINSPECTED_PROCESS:
+            continue
+        inner, command_hidden = _nested_commands(command, cwd, 0)
+        extra.extend(inner)
+        hidden = hidden or command_hidden
+    if hidden:
+        extra.append(_UNINSPECTED_PROCESS)
+    return tuple(dict.fromkeys((*commands, *extra))), hidden
+
+
+def functions_exec_source(tool_input: object) -> str:
+    if isinstance(tool_input, str):
+        return tool_input
+    if isinstance(tool_input, dict):
+        for key in ("input", "source", "code"):
+            source = tool_input.get(key)
+            if isinstance(source, str):
+                return source
+    return ""
+
+
+def functions_exec_direct_command(tool_input: object) -> str:
+    if isinstance(tool_input, dict):
+        command = tool_input.get("cmd") or tool_input.get("command")
+        if isinstance(command, str):
+            return command
+    return ""
+
+
+def _event_commands(tool_name: str, tool_input: object) -> tuple[str, ...]:
+    functions_source = functions_exec_source(tool_input)
+    functions_direct = functions_exec_direct_command(tool_input)
+    if tool_name == "functions.exec" and functions_direct:
+        return (functions_direct,)
+    if tool_name == "functions.exec" and functions_source:
+        return wrapped_exec_commands(functions_source)
+    if not isinstance(tool_input, dict):
+        return ()
+    command = str(tool_input.get("command") or tool_input.get("cmd") or "")
+    return (command,) if command else ()
+
+

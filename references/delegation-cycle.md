@@ -2,7 +2,7 @@
 
 Peer agents share one instruction file. Chat carries a path and "read and execute", not the essay. This is the file-pointer cycle. In-process subagent dispatch stays in the existing delegation notes.
 
-Enforced by [`lessons_2026_11_02.py`](../rules/lessons_2026_11_02.py) (`evaluate_status_board`, `evaluate_run_state`) and [`lessons_2026_11_06.py`](../rules/lessons_2026_11_06.py) (`evaluate_delegation_cycle`).
+Enforced by [`status_board.py`](../rules/status_board.py) (`evaluate_status_board`, `evaluate_run_state`) and [`delegation_cycle.py`](../rules/delegation_cycle.py) (`evaluate_delegation_cycle`).
 
 ## Shared file
 

@@ -72,7 +72,7 @@ Rail carries most text; embed is earned (≤1 per beat, never two co-visible).
 3. For the vertical cut, render styled captions (ASS or an HTML overlay).
 4. Export chapters from the EDL for the description and the player.
 
-Mixed RTL and Latin captions: [L02](lessons/mixed-script-captions.md); hook cards over speech: [L01](lessons/hook-speech-match.md); splices, sampling and ASR: [L06](lessons/caption-video-qc.md); Shorts caption groups and blends: [V07](video-craft/shorts-safe-area-captions.md).
+Mixed RTL and Latin captions: [L02](lessons/index.md#mixed-script-captions); hook cards over speech: [L01](lessons/index.md#hook-speech-match); splices, sampling and ASR: [L06](lessons/index.md#caption-video-qc); Shorts caption groups and blends: [V07](video-craft/shorts-safe-area-captions.md).
 
 ## Verify
 

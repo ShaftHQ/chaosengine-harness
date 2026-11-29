@@ -12,7 +12,7 @@ permissions:
 
 # Local runtimes
 
-Model choice is the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). This skill only picks a READY local runtime after that ladder has selected a local writer. Pick one row, then open only that route. A local writer never reviews its own diff.
+Model choice is the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder). This skill only picks a READY local runtime after that ladder has selected a local writer. Pick one row, then open only that route. A local writer never reviews its own diff.
 
 | Need | Route | Open |
 | --- | --- | --- |
@@ -36,4 +36,4 @@ Rules:
 - Descriptions, paths and host exposure live in the
   [catalog](../../references/catalog.md).
 
-Writer selection: the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder).
+Writer selection: the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder).

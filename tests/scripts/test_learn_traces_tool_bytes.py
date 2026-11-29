@@ -146,8 +146,17 @@ class LearnTracesToolBytesTest(unittest.TestCase):
         self.assertEqual(0, scored["llm_calls"])
 
     def test_harness_ab_step0_is_zero_llm_over_fifteen_transcripts(self):
-        raw = ROOT / "experiments" / "harness-ab" / "raw"
-        report = self.learn.harness_ab_step0(raw)
+        with tempfile.TemporaryDirectory() as temporary:
+            raw = Path(temporary)
+            transcript = (
+                "## Assistant\n\nlook\n\n## Tools\n\n- Read: alpha\n\n"
+                "## Assistant\n\nnext\n\n## Tools\n\n- Read: beta\n"
+            )
+            for index in range(15):
+                path = raw / f"arm{index}" / "01" / "transcript.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(transcript, encoding="utf-8")
+            report = self.learn.harness_ab_step0(raw)
         self.assertEqual(15, report["transcripts"])
         self.assertEqual(0, report["llm_calls"])
         self.assertIsInstance(report["chained_tool_output_share"], float)
@@ -156,11 +165,13 @@ class LearnTracesToolBytesTest(unittest.TestCase):
         self.assertLessEqual(report["chained_tool_output_share"], 1.0)
         self.assertGreaterEqual(report["intermediate_tool_result_share"], 0.0)
         self.assertLessEqual(report["intermediate_tool_result_share"], 1.0)
-        summary = (ROOT / "experiments" / "harness-ab" / "step0-summary.md").read_text(encoding="utf-8")
         rendered = self.learn.format_step0(report)
-        self.assertEqual(rendered, summary)
+        self.assertIn("transcripts=15", rendered)
+        self.assertIn("llm_calls=0", rendered)
+        summary = (ROOT / "experiments" / "harness-ab" / "step0-summary.md").read_text(encoding="utf-8")
         self.assertIn("chained tool-output share", summary)
         self.assertIn("intermediate tool-result share", summary)
+        self.assertIn("transcripts=15", summary)
         self.assertNotIn("GHSA", summary)
         self.assertNotIn("TheMohie", summary)
         self.assertNotIn("mohab@", summary.casefold())

@@ -10,7 +10,7 @@ locks Code Injection, so only Custom CSS and Code blocks are available.
 
 ## Custom CSS (LESS 1.3.3)
 
-- Lesson gate: [L33](../lessons/less-css-grid-calc.md) (`lessgrid`). The
+- Lesson gate: [L33](../lessons/index.md#less-css-grid-calc) (`lessgrid`). The
   minifier breaks `clamp()`, `calc()` arithmetic and the `a / b` grid
   shorthand. Use fixed sizes per breakpoint and longhand grid properties;
   escape calc as `~"calc(...)"` or split a padding sum across two elements.
@@ -64,7 +64,7 @@ locks Code Injection, so only Custom CSS and Code blocks are available.
   If `data:` is allowed, small brand marks may be `data:` URIs; otherwise
   absolute `https://` only. In local previews, when `data:` is blocked,
   serve assets through an intercepted same-origin URL. See
-  [hosted-cms-embed](hosted-cms-embed.md) Assets and [L24](../lessons/hosted-cms-assets.md).
+  [hosted-cms-embed](hosted-cms-embed.md) Assets and [L24](../lessons/index.md#hosted-cms-assets).
 - Motion rules: [D08](../motion-principles.md). RTL text:
   [D05](../typography-layout.md).
 
@@ -77,11 +77,11 @@ locks Code Injection, so only Custom CSS and Code blocks are available.
   `.sqs-code-container .sqs-code-container` count must be 0.
 - After every GUI paste from the **build artifact**, run the headless
   livecms matrix on the public URL at 390 and 1440
-  ([L28](../lessons/live-verify-cms-embed.md),
-  [L31](../lessons/paste-then-reverify.md)). Editor toasts are untrusted.
+  ([L28](../lessons/index.md#live-verify-cms-embed),
+  [L31](../lessons/index.md#paste-then-reverify)). Editor toasts are untrusted.
 - Product/landing embeds under existing site chrome: follow
   [hosted-cms-embed](hosted-cms-embed.md). Sticky header offset for the
-  first paste section is [L23](../lessons/hosted-cms-no-dup-chrome.md).
+  first paste section is [L23](../lessons/index.md#hosted-cms-no-dup-chrome).
 - Read the plan and the site-language list before planning SEO work. The
   Personal plan has no Code Injection (needs Core+); JSON-LD still works via a
   Code block (verified live). The http `og:image`/`twitter:image` emitted for
