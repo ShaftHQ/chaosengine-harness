@@ -37,8 +37,6 @@ After install, hosts load `.chaos-engine/`. This source checkout stays synced vi
 
 Stop and report when the specification is ambiguous, a premise is false, a test and the requirement disagree, or the work would leave your scope. Do not guess and do not widen scope.
 
-A headless writer is launched with `--always-approve` and leaves a consultation note for the orchestrator instead of guessing or prompting.
-
 ## Report
 
 Return one short report: outcome, files touched, exact checks run with results, anything not done, and open risks. No raw transcripts.
