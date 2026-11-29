@@ -45,13 +45,37 @@ def _empty_ledger() -> dict[str, Any]:
     }
 
 
-def load_ledger(project: Path | None = None) -> dict[str, Any]:
+LEDGER_NAME = ".chaos-engine-state/phase-ledger.json"
+LEDGER_CORRUPT = (
+    f"{LEDGER_NAME} is corrupt. "
+    "Remove the corrupt file so the harness can write a fresh one."
+)
+
+
+def corrupt_reason(project: Path | None = None) -> str | None:
+    """Deny text when the ledger file exists but is not a JSON object.
+
+    A missing file is an empty ledger. Invalid JSON or a non-object is not.
+    """
     path = ledger_path(project)
     if not path.is_file():
+        return None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return LEDGER_CORRUPT
+    if not isinstance(document, dict):
+        return LEDGER_CORRUPT
+    return None
+
+
+def load_ledger(project: Path | None = None) -> dict[str, Any]:
+    path = ledger_path(project)
+    if not path.is_file() or corrupt_reason(project):
         return _empty_ledger()
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return _empty_ledger()
     if not isinstance(document, dict):
         return _empty_ledger()
@@ -63,6 +87,9 @@ def load_ledger(project: Path | None = None) -> dict[str, Any]:
 
 
 def save_ledger(document: dict[str, Any], project: Path | None = None) -> Path:
+    reason = corrupt_reason(project)
+    if reason:
+        raise ValueError(reason)
     path = ledger_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
     document = dict(document)
