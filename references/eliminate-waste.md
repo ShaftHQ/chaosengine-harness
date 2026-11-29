@@ -46,3 +46,18 @@ A dispatch for a named assertion fix must include the file path and
 the test command. Stop when that test is red for the deletion and
 green for the fix. Hundreds of tool calls with a clean worktree
 against a precise spec is a miss (Yagni; small CLs).
+
+## Mega-PR orchestrator
+
+Learned on the 2026-11-29 issue 435 delivery. The goal counter was
+1,531,823 tokens at 2h17m and 1,949,301 at 3h33m. Seven compaction
+checkpoints reloaded the plan and the tool record. That reload was
+the largest spend. There is no per-cause token bill beyond those
+counters.
+
+- Keep the root transcript to decisions, paths, and exit codes. Do not paste writer transcripts, full diffs, or a green log back into the orchestrator.
+- Regenerate `references/harness-map.md`, the catalogs, and the inventory in the same turn as the edit that changes them. Run the freshness test, then one full pytest. A second full suite is only for a new red test.
+- Before the first push, run the CI markdown link walk and `python3 scripts/ci/docs_drift.py --links`. The installed-overlay scanner skips `docs/`, so a deleted guide link can stay green locally and fail `Offline structure and syntax checks`.
+- After deleting a test, every module named in `evals/harness-suite/manifest.json` must still exist and execute the harness.
+- Run the tracked-size check after each edit that adds bytes. The cap is 12 MiB (`12 * 1024 * 1024`). This tree finished with under 400 bytes of slack before the duplicate route table was removed.
+- Run git and pytest from the feature worktree. The dirty main checkout is not the branch.
