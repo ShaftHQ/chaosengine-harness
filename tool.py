@@ -1473,9 +1473,9 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             return handled
     if tool == "entry":
         if arguments[:1] == ["--bot-paste"]:
-            import runpy
+            import runpy as _runpy
 
-            module = runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
+            module = _runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
             return int(module["main"](arguments[1:]))
         # entry is a read. Skipping the store refresh keeps the cold start off the git probe.
         full, project, request, tier, phrase, role = _entry_cli(arguments)
