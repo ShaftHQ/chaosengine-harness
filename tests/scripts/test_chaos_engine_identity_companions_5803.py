@@ -41,8 +41,8 @@ class IdentityMdTests(unittest.TestCase):
             self.assertNotIn("omitting awkward facts", protected)
             # Non-truth edits allowed
             refined = before.replace(
-                "Lean engineer: measure thrice, cut once.",
-                "Lean engineer, slightly warmer tone: measure thrice, cut once.",
+                "Lean engineer: measure thrice, cut once, bigger picture first.",
+                "Lean engineer, slightly warmer tone: measure thrice, cut once, bigger picture first.",
             )
             kept = mod.protect_truth_section(before, refined)
             self.assertIn("slightly warmer tone", kept)
