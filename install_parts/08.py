@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 
+from runtime.installer_ux import corners
 from runtime.installer_ux import errors as ux_errors
 from runtime.installer_ux import preview as ux_preview
 from runtime.installer_ux import wizard as ux_wizard
@@ -117,6 +118,12 @@ def _run_install_command(args, requested, removed) -> object:
     refusal = linked_worktree_refusal(args.project)
     if refusal:
         raise RuntimeError(refusal)
+    project = Path(args.project)
+    for entry in project.rglob("*"):
+        if entry.is_symlink():
+            refusal = corners.refuse_escaped_symlink(str(project), str(entry))
+            if refusal:
+                raise RuntimeError("symlink escapes the project")
     targets = completion_targets_from_args(args)
     planned, addons = plan_install(args.project, args.source, requested, removed)
     args.distribution = args.distribution or planned
