@@ -187,6 +187,30 @@ jobs:
             scope: project
             instructions_mode: merge
             pre_existing: none
+          - os: windows-latest
+            mode: fresh
+            context: empty
+            framework: none
+            timeout: 20
+            output: log
+            config_source: none
+            scope: project
+            instructions_mode: merge
+            pre_existing: none
+            path_case: spaces-unicode
+            stdout: inherited
+          - os: ubuntu-latest
+            mode: fresh
+            context: non-maven
+            framework: none
+            timeout: 15
+            output: log
+            config_source: none
+            scope: project
+            instructions_mode: merge
+            pre_existing: none
+            path_case: plain
+            stdout: piped-non-tty
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,6 +233,8 @@ jobs:
             --scope "${{ matrix.scope }}" \
             --instructions-mode "${{ matrix.instructions_mode }}" \
             --pre-existing "${{ matrix.pre_existing }}" \
+            --path-case "${{ matrix.path_case || 'plain' }}" \
+            --stdout "${{ matrix.stdout || 'inherited' }}" \
             > installer-contract-cell.log 2>&1 < /dev/null
 
       - name: Upload cell log

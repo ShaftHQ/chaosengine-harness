@@ -1343,6 +1343,9 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         if handled is not None:
             return handled
     if tool == "entry":
+        if arguments[:1] == ["--bot-paste"]:
+            module = runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
+            return int(module["main"](arguments[1:]))
         try:
             stores = _load_stores(installed_root)
             spawn = stores.get("maybe_spawn_refresh")
@@ -1401,6 +1404,9 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return 0
     if tool in SCRIPT_TOOLS:
         return script_tool(installed_root, tool, arguments)
+    if tool == "verify-turn":
+        module = runpy.run_path(str(runtime_module(installed_root, "verify_turn.py")))
+        return int(module["main"](arguments))
     if tool == "stores":
         return stores_command(installed_root, arguments)
     if tool == "retrieve":

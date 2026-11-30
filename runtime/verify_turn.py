@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""One deterministic pass/fail body for a completed turn fixture."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+REQUIRED_GATES = ("pre-done", "ethics-check")
+
+
+def evaluate(document: object) -> tuple[bool, list[str]]:
+    if not isinstance(document, dict):
+        return False, ["fixture must be one JSON object"]
+    reasons: list[str] = []
+    if not document.get("entry"):
+        reasons.append("entry block missing")
+    if not document.get("retrieve"):
+        reasons.append("retrieve justification missing")
+    gates = document.get("gates")
+    if not isinstance(gates, list):
+        reasons.append("gates list missing")
+    else:
+        for gate in REQUIRED_GATES:
+            if gate not in gates:
+                reasons.append(f"gate {gate} missing")
+    return not reasons, reasons
+
+
+def main(arguments: list[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if arguments is None else arguments)
+    fixture: Path | None = None
+    index = 0
+    while index < len(arguments):
+        if arguments[index] == "--fixture" and index + 1 < len(arguments):
+            fixture = Path(arguments[index + 1])
+            index += 2
+            continue
+        if arguments[index] in {"-h", "--help"}:
+            print("usage: tool.py verify-turn --fixture FILE")
+            return 0
+        print(f"verify-turn: unexpected argument {arguments[index]}", file=sys.stderr)
+        return 2
+    if fixture is None:
+        print("verify-turn: --fixture is required", file=sys.stderr)
+        return 2
+    try:
+        document = json.loads(fixture.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"verify-turn: FAIL\nfixture: unreadable ({type(error).__name__})")
+        return 1
+    passed, reasons = evaluate(document)
+    if passed:
+        print("verify-turn: PASS\nfixture: " + fixture.name + "\ngates: " + ", ".join(REQUIRED_GATES))
+        return 0
+    print("verify-turn: FAIL\nfixture: " + fixture.name + "\n" + "\n".join(reasons))
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

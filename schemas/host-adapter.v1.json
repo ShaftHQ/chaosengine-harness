@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chaosengine.local/schemas/host-adapter.v1.json",
+  "title": "host-adapter/v1",
+  "type": "object",
+  "required": ["schemaVersion", "backstop_hosts", "claude_instructions_flag", "hosts"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "backstop_hosts": {"type": "array", "items": {"type": "string"}},
+    "claude_instructions_flag": {"const": "--instructions-placement"},
+    "hosts": {"type": "array", "minItems": 10, "items": {"$ref": "#/$defs/host"}}
+  },
+  "$defs": {
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "entry_point", "entry_point_args", "hooks", "skill_projection", "plugin_packaging", "mcp"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "entry_point": {"type": "string"},
+        "entry_point_args": {"type": "array", "items": {"type": "string"}},
+        "hooks": {"type": "array", "items": {"type": "string"}},
+        "skill_projection": {"type": "string"},
+        "plugin_packaging": {"type": "string"},
+        "mcp": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "servers", "github_mcp"],
+          "properties": {
+            "path": {"type": "string"},
+            "servers": {"type": "array", "items": {"type": "string"}},
+            "github_mcp": {"const": false}
+          }
+        }
+      }
+    }
+  },
+  "schemaVersion": 1,
+  "backstop_hosts": ["copilot", "cursor", "opencode", "antigravity"],
+  "claude_instructions_flag": "--instructions-placement",
+  "hosts": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "entry_point": "hooks/launch.py",
+      "entry_point_args": ["--instructions-placement", "inline"],
+      "hooks": ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/01.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify", "context7"], "github_mcp": false}
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "entry_point": "hooks/launch.py",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/01.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify", "context7"], "github_mcp": false}
+    },
+    {
+      "id": "grok",
+      "name": "Grok CLI",
+      "entry_point": "hooks/launch.py",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/06.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "entry_point": "hooks/launch.js",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/04.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "copilot",
+      "name": "GitHub Copilot",
+      "entry_point": "hooks/launch.js",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/04.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "entry_point": "hooks/launch.py",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/04.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "entry_point": "hooks/launch.js",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/05.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "entry_point": "hooks/launch.py",
+      "entry_point_args": [],
+      "hooks": ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "runtime/hosts_parts/02.py",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace", "graphify"], "github_mcp": false}
+    },
+    {
+      "id": "grok-bot",
+      "name": "Grok Bot",
+      "entry_point": "tool.py",
+      "entry_point_args": ["entry", "--bot-paste"],
+      "hooks": [],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "references/bot-entry.md",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace"], "github_mcp": false}
+    },
+    {
+      "id": "openbot",
+      "name": "OpenBot",
+      "entry_point": "tool.py",
+      "entry_point_args": ["entry", "--bot-paste"],
+      "hooks": [],
+      "skill_projection": "skills/architect/SKILL.md",
+      "plugin_packaging": "references/bot-entry.md",
+      "mcp": {"path": "runtime/mcp_policy.py", "servers": ["mempalace"], "github_mcp": false}
+    }
+  ]
+}
