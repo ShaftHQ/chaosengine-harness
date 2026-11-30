@@ -70,7 +70,9 @@ def _output_text(completed: subprocess.CompletedProcess[str]) -> str:
 
 def _fetch_flake(completed: subprocess.CompletedProcess[str]) -> bool:
     text = _output_text(completed)
-    return completed.returncode != 0 and ("Failed to fetch" in text or "wget:" in text)
+    if completed.returncode == 0:
+        return False
+    return "Failed to fetch" in text or "wget:" in text or "error: 618" in text
 
 
 def _rate_limited(completed: subprocess.CompletedProcess[str]) -> bool:
