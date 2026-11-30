@@ -1,0 +1,1 @@
+"""Stable package marker for craft_qc.\n"""\nPACKAGE = "craft_qc_pkg"\n
