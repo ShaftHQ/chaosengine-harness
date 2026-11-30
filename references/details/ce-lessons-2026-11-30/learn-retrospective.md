@@ -4,7 +4,7 @@ Full record for the learning session after the mempalace repair delivery. The ch
 
 ## What happened
 
-Pull request 457 merged as `c004ac1b8bf3ba39bd752b22bfd57f5f402eae18` and closed issue 451. Repair of the mempalace component now calls the project config writer that doctor already named. After a successful write, doctor no longer flags `mempalace-config`.
+Pull request 457 merged as `c004ac1b8bf3ba39bd752b22bfd57f5f402eae18`. Issue 451 is in the merged state. Repair of the mempalace component now calls the project config writer that doctor already named. After a successful write, doctor no longer flags `mempalace-config`.
 
 The text printer was not part of that change. `install_parts/08.py` `_emit_result`, when `command == repair` and JSON mode is off, prints:
 
@@ -20,14 +20,14 @@ Issue 451's acceptance was that the suggested repair rewrites the doctor-named c
 
 ## Dedupe
 
-Each candidate was abstracted, generalized, and compared with `main` and with open and closed issues.
+Each candidate was abstracted, generalized, and compared with `main` and with open and already-merged issues.
 
 | Candidate | Verdict | Evidence |
 |---|---|---|
 | A gate that reads a receipt cannot be satisfied by writing that receipt in the same command | already-have | `references/delegation.md` already says to record the receipt before invoking the writer. The denial is that rule holding. |
 | A quota probe that greps an accumulated log treats an old failure as the current target | reject | No harness probe owns that behavior. It was an operator shell over one log. |
-| A fresh linked worktree has no installed overlay | already-have | Issue 258 is closed. `materialize()` already copies the overlay. Not running it is not a new rule. |
-| Text-mode repair exits 0 and omits payload `reason` | improve-existing | The printer is `install_parts/08.py` `_emit_result`. Issue 451 is closed and did not change this branch. No earlier open issue stated this exit rule. Filed as issue 458. |
+| A fresh linked worktree has no installed overlay | already-have | Issue 258 is already merged. `materialize()` already copies the overlay. Not running it is not a new rule. |
+| Text-mode repair exits 0 and omits payload `reason` | improve-existing | The printer is `install_parts/08.py` `_emit_result`. Issue 451 is already merged and did not change this branch. No earlier open issue stated this exit rule. Filed as issue 458. |
 
 ## Rule
 
@@ -37,7 +37,7 @@ This applies to every repair component, not only mempalace. The same status valu
 
 ## Outcome changed
 
-Text-mode repair would show the skip or block reason and exit non-zero, so a skipped promised write would not look like success to a reader or to a caller that checks the exit code. That is the defect this session left in place. Issue 458 tracks the printer change. This pull request is the lesson record. It does not change `install_parts/08.py` and it does not close issue 458.
+Text-mode repair would show the skip or block reason and exit non-zero, so a skipped promised write would not look like success to a reader or to a caller that checks the exit code. That is the defect this session left in place. Issue 458 tracks the printer change. This pull request is the lesson record. It does not change `install_parts/08.py`. Issue 458 stays the open tracker.
 
 ## Acceptance for issue 458
 
