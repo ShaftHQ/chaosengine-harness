@@ -3,16 +3,24 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import os
-import re
-import runpy
-import shutil
-import subprocess  # nosec B404 - executes only fixed owned tool names.
 import sys
 import time
 from pathlib import Path
+
+# Cold `entry` skips stdlib the read path does not execute. Importing this
+# file (tests, other commands) still binds subprocess for patches.
+_ENTRY_MAIN = __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "entry"
+if _ENTRY_MAIN:
+    hashlib = json = re = runpy = shutil = subprocess = None
+else:
+    import hashlib
+    import json
+    import re
+    import runpy
+    import shutil
+    import subprocess  # nosec B404 - executes only fixed owned tool names.
 
 
 def runtime_module(root: Path, name: str) -> Path:
@@ -51,32 +59,22 @@ _COMPANION_FILES = {
 }
 
 
-_LIFECYCLE: list = []
-
-
-def _lifecycle():
-    """One source for the card set and stop phrases: the CLI SessionStart hook's own.
-
-    Loaded on first use, not at import, so a partial core still reaches its heal path.
-    """
-    if not _LIFECYCLE:
-        spec = importlib.util.spec_from_file_location(
-            "_chaos_engine_lifecycle", Path(__file__).resolve().parent / "hooks" / "lifecycle.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _LIFECYCLE.append(module)
-    return _LIFECYCLE[0]
-
-
 def stopped_companions(opt_out: str) -> frozenset[str]:
-    return _lifecycle().stopped_companion_names(opt_out)
+    """Same phrases as hooks/lifecycle.py stopped_companion_names. Entry does not import it."""
+    folded = str(opt_out or "").casefold()
+    if "normal mode" in folded:
+        return frozenset(_COMPANION_FILES)
+    stopped = set()
+    if "stop caveman" in folded:
+        stopped.add("caveman")
+    if "stop ponytail" in folded:
+        stopped.add("ponytail")
+    return frozenset(stopped)
 
 
 def entry_files(opt_out: str = "") -> tuple[str, ...]:
     stopped = stopped_companions(opt_out)
-    cards = _lifecycle().COMPANION_CARDS
-    return CORE_ENTRY_FILES + tuple(card for name, card in cards.items() if name not in stopped)
+    return CORE_ENTRY_FILES + tuple(card for name, card in _COMPANION_FILES.items() if name not in stopped)
 
 
 def python_cli() -> str:
@@ -210,11 +208,77 @@ def entry_identity_line(installed_root: Path) -> str:
     return (warn + "\n") if warn else ""
 
 
+def _tasks_root() -> Path:
+    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    if override:
+        return Path(override)
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "chaos-engine" / "tasks"
+
+
+def _entry_unfinished_fast(project: Path) -> str:
+    """Same listing as task_ledger.unfinished_listing, without importing that module."""
+    root = _tasks_root()
+    if not root.is_dir():
+        return ""
+    import json
+
+    try:
+        stale_days = float(os.environ.get("CHAOS_ENGINE_RESUME_STALE_DAYS") or 7)
+    except ValueError:
+        stale_days = 7.0
+    missing_next = "(missing: rerun checkpoint with --next \"<exact next step>\")"
+    now = time.time()
+    project_real = os.path.realpath(project)
+    rows_out = []
+    for path in sorted(root.glob("*.jsonl")):
+        parsed = []
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            try:
+                parsed.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        stepped = [row for row in parsed if "step" in row]
+        if not stepped or stepped[-1].get("step") == "done":
+            continue
+        timed = [row for row in parsed if "t" in row]
+        if not timed:
+            continue
+        workdir = ""
+        nxt = ""
+        for row in reversed(parsed):
+            if not workdir and row.get("workdir"):
+                workdir = str(row["workdir"])
+            if not nxt and row.get("next"):
+                nxt = str(row["next"])
+            if workdir and nxt:
+                break
+        if not workdir:
+            continue
+        wd = os.path.realpath(workdir)
+        if not (wd == project_real or wd.startswith(project_real + os.sep) or project_real.startswith(wd.rstrip(os.sep) + os.sep)):
+            continue
+        last_t = timed[-1]["t"]
+        rows_out.append((last_t, path.stem, workdir, nxt or missing_next, now - last_t > stale_days * 86400))
+    if not rows_out:
+        return ""
+    rows_out.sort(key=lambda row: row[0], reverse=True)
+    lines = ["Unfinished tasks (run `tool.py resume TASK` first; follow its `Resume at:`):"]
+    for last_t, name, _workdir, nxt, stale in rows_out:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(last_t))
+        tag = " [stale]" if stale else ""
+        lines.append(f"- {name}{tag} ({when}): Resume at: {nxt}")
+    return "\n".join(lines) + "\n"
+
+
 def entry_unfinished(installed_root: Path) -> str:
     """#8065 R3: unfinished task checkpoints for this project, newest first ('' when none)."""
-    candidate = runtime_module(installed_root, "task_ledger.py")
-    if not candidate.is_file():
-        return ""
+    project = installed_root.parent if installed_root.name == ".chaos-engine" else Path.cwd()
+    return _entry_unfinished_fast(project)
     project = installed_root.parent if installed_root.name == ".chaos-engine" else Path.cwd()
     try:
         module = runpy.run_path(str(candidate))
@@ -247,13 +311,59 @@ def _env_memory_project(installed_root: Path) -> Path:
     return installed_root
 
 
+def _claude_project_key(root: str) -> str:
+    """ASCII twin of wake_pack's ``re.sub(r'[^A-Za-z0-9-]', '-', root)``."""
+    return "".join(ch if ("A" <= ch <= "Z" or "a" <= ch <= "z" or ch.isdigit() or ch == "-") else "-" for ch in root)
+
+
+def _memory_index_present(project: Path) -> bool:
+    """shortcut: miss-path of wake_pack.find_memory_index_files, upgrade when that finder grows a root."""
+    environ = os.environ
+    root = Path(project).resolve()
+    candidates: list[Path] = []
+    raw_memory_dir = str(environ.get("MEMORY_DIR") or "").strip()
+    if raw_memory_dir:
+        mem_path = Path(raw_memory_dir)
+        candidates.append(mem_path if mem_path.is_file() else mem_path / "MEMORY.md")
+    candidates.append(root / ".memory" / "MEMORY.md")
+    candidates.append(root / ".claude" / "memory" / "MEMORY.md")
+    raw_home = str(environ.get("HOME") or environ.get("USERPROFILE") or "").strip()
+    if not raw_home:
+        expanded = os.path.expanduser("~")
+        if expanded and not expanded.startswith("~"):
+            raw_home = expanded
+    if raw_home:
+        home = Path(raw_home)
+        root_text = str(root)
+        encoded = (
+            _claude_project_key(root_text),
+            root_text.replace("\\", "-").replace("/", "-").replace(":", "-"),
+        )
+        seen: set[str] = set()
+        for item in encoded:
+            if item in seen:
+                continue
+            seen.add(item)
+            candidates.append(home / ".claude" / "projects" / item / "memory" / "MEMORY.md")
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def entry_env_memory(installed_root: Path) -> str:
     """#205: surface OS/shell/tools memory index hints only when entries match (0 bytes otherwise)."""
     try:
+        project = _env_memory_project(installed_root)
+        if not _memory_index_present(project):
+            return ""
         module = _load_wake_pack(installed_root)
         if module is None or not hasattr(module, "env_memory_hints"):
             return ""
-        hints = module.env_memory_hints(_env_memory_project(installed_root))
+        hints = module.env_memory_hints(project)
         return (hints + "\n") if hints else ""
     except Exception:  # nosec B110 - entry must not crash
         return ""
@@ -392,6 +502,8 @@ def _entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -
     bundle = entry_bundle(installed_root, opt_out)
     if installed_root.name != ".chaos-engine":
         return bundle
+    import hashlib
+
     digest = hashlib.sha256(bundle.encode("utf-8")).hexdigest()[:12]
     stamp = installed_root / "runtime" / "entry-stamp"
     try:
@@ -407,6 +519,8 @@ def _entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -
 
 def write_entry_stamp(installed_root: Path, opt_out: str = "", digest: str = "") -> None:
     """The one load-stamp writer: `entry` (bots) and SessionStart/PreCompact (CLI hooks)."""
+    import hashlib
+
     if not digest:
         digest = hashlib.sha256(entry_bundle(installed_root, opt_out).encode("utf-8")).hexdigest()[:12]
     stamp = installed_root / "runtime" / "entry-stamp"
@@ -483,14 +597,27 @@ MAINTAIN_RELOAD = (
 )
 
 
-def _maintain_git(project: Path, *args: str, runner=subprocess.run) -> subprocess.CompletedProcess:
-    return runner(  # nosec B603 - fixed Git argv, no shell.
+def _bind_runner(runner):
+    """Default runner is subprocess.run. Entry leaves subprocess unbound until a git command."""
+    if runner is not None:
+        return runner
+    global subprocess
+    if subprocess is None:
+        import subprocess as module
+
+        subprocess = module
+    return subprocess.run
+
+
+def _maintain_git(project: Path, *args: str, runner=None) -> subprocess.CompletedProcess:
+    return _bind_runner(runner)(  # nosec B603 - fixed Git argv, no shell.
         [_git_executable(), *args], cwd=project, capture_output=True, text=True, check=False
     )
 
 
-def maintain_sync(project: Path, *, runner=subprocess.run) -> tuple[bool, str]:
+def maintain_sync(project: Path, *, runner=None) -> tuple[bool, str]:
     """Fast-forward the default-branch checkout, keeping tracked edits (#6377)."""
+    runner = _bind_runner(runner)
     def git(*args: str) -> subprocess.CompletedProcess:
         return _maintain_git(project, *args, runner=runner)
 
@@ -690,8 +817,9 @@ def refresh_runs_superseded_code(installed_root: Path, project: Path) -> bool:
     return float(lease.get("started_at") or 0) < installed_at
 
 
-def maintain(installed_root: Path, *, runner=subprocess.run) -> int:
+def maintain(installed_root: Path, *, runner=None) -> int:
     """`tool.py maintain`: sync, reinstall, doctor, refresh, reload (#6377)."""
+    runner = _bind_runner(runner)
     project = shared_project_root(installed_root.resolve().parent)
     ok, summary = maintain_sync(project, runner=runner)
     print(summary)
@@ -729,11 +857,12 @@ def maintain(installed_root: Path, *, runner=subprocess.run) -> int:
     return 0
 
 
-def upgrade(installed_root: Path, arguments: list[str], *, runner=subprocess.run) -> int:
+def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
     """`tool.py upgrade`: reinstall the installed overlay in place via bootstrap.py (#184)."""
     if arguments and arguments[0] in HELP_FLAGS:
         print(UPGRADE_USAGE)
         return 0
+    runner = _bind_runner(runner)
 
     def given(flag: str) -> bool:
         prefix = flag + "="
@@ -1344,20 +1473,11 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             return handled
     if tool == "entry":
         if arguments[:1] == ["--bot-paste"]:
+            import runpy
+
             module = runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
             return int(module["main"](arguments[1:]))
-        try:
-            stores = _load_stores(installed_root)
-            spawn = stores.get("maybe_spawn_refresh")
-            if callable(spawn):
-                # An installed copy lives in <project>/.chaos-engine or chaos-engine.
-                # A source checkout's tool.py is the project root itself.
-                project = installed_root.resolve()
-                if project.name in {".chaos-engine", "chaos-engine"}:
-                    project = project.parent
-                spawn(project)
-        except (OSError, RuntimeError, ValueError, TypeError):
-            pass
+        # entry is a read. Skipping the store refresh keeps the cold start off the git probe.
         full, project, request, tier, phrase, role = _entry_cli(arguments)
         project_path = Path(project) if project else None
         print(

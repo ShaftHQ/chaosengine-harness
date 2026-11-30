@@ -7,9 +7,8 @@ row fails when any core always-on card or the lazy map is missing or stale.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
-import json
+import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -41,7 +40,12 @@ def _load(path: Path, name: str):
 def persona_files(root: Path = HERE) -> list[Path]:
     """Add-on manifests may name one `persona` file relative to the add-on directory."""
     found = []
-    for manifest in sorted((root / "addons").glob("*/addon.json")):
+    manifests = sorted((root / "addons").glob("*/addon.json"))
+    if not manifests:
+        return found
+    import json
+
+    for manifest in manifests:
         try:
             relative = json.loads(manifest.read_text(encoding="utf-8")).get("persona")
         except (OSError, ValueError):
@@ -53,18 +57,43 @@ def persona_files(root: Path = HERE) -> list[Path]:
     return found
 
 
+def _env_path(name: str) -> Path | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else None
+
+
+def _drawer_count(palace: Path) -> int | None:
+    database = palace / "sqlite_exact.sqlite3"
+    if not database.is_file():
+        return None
+    import sqlite3
+
+    try:
+        uri = "file:" + database.resolve().as_posix() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True)
+        try:
+            row = connection.execute("select count(*) from documents").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    return int(row[0]) if row else 0
+
+
 def store_states(project: Path) -> tuple[str, str]:
-    """`ready` when a store exists on disk; fresh installs report it honestly."""
+    """`ready` when a store exists on disk; fresh installs report it honestly.
+
+    Entry uses the env override or the project-local path. It does not spawn git.
+    """
     try:
-        stores = _load(_RUNTIME / "stores.py", "_ce_stores_receipt")
-        palace = stores.resolve_palace(project)
-        graph = stores.resolve_graph_out(project)
-    except Exception:  # nosec B110 - receipt must never break entry
+        palace = _env_path("CHAOS_ENGINE_MEMPALACE") or (project / ".chaos-engine-state" / "mempalace")
+        graph = _env_path("CHAOS_ENGINE_GRAPHIFY_OUT") or (project / "graphify-out")
+        drawers = _drawer_count(palace)
+    except OSError:
         return MISSING, MISSING
-    try:
-        drawers = stores.palace_drawer_count(palace)
-    except (OSError, TypeError, ValueError):
-        drawers = None
     mem = "ready" if isinstance(drawers, int) and drawers > 0 else MISSING
     gra = "ready" if (graph / "graph.json").is_file() else MISSING
     return mem, gra
@@ -76,15 +105,28 @@ def receipt(root: Path = HERE, project: Path | None = None, stopped: frozenset[s
              for name, rel in CORE_CARDS.items() if name != "ethics"}
     ethics = "loaded" if (root / CORE_CARDS["ethics"]).is_file() else "missing"
     persona = "loaded" if persona_files(root) else "none"
-    try:
-        count = len(_load(_RUNTIME / "harness_map.py", "_ce_map_receipt").mapped_files(root))
-    except Exception:  # nosec B110
-        count = 0
+    count = _index_count(root)
     mem, gra = store_states(project)
     return (
         f"entry: caveman={cards['caveman']} ponytail={cards['ponytail']} ethics={ethics} "
         f"persona={persona} index={count} retrieve=mempalace:{mem} graphify:{gra}\n"
     )
+
+
+def _index_count(root: Path) -> int:
+    """Line count of the generated map. Falls back to a live walk when the map is absent."""
+    path = root / "references" / "harness-map.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    count = sum(1 for line in text.splitlines() if line.startswith("- `"))
+    if count:
+        return count
+    try:
+        return len(_load(_RUNTIME / "harness_map.py", "_ce_map_receipt").mapped_files(root))
+    except Exception:  # nosec B110
+        return 0
 
 
 INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".github/copilot-instructions.md")
@@ -135,6 +177,8 @@ def ethics_fixture_status(root: Path) -> tuple[str, str]:
     path = root / _ETHICS_FIXTURE
     if not path.is_file():
         return "pass", ""
+    import json
+
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
@@ -150,6 +194,8 @@ def ethics_fixture_status(root: Path) -> tuple[str, str]:
 
 def ethics_text_status(root: Path = HERE) -> tuple[str, str]:
     """Fail when ethics-card, ethical-conduct, or identity bytes drift from the pin."""
+    import hashlib
+
     for rel, digest in ETHICS_TEXT_SHA256.items():
         path = root / rel
         try:
