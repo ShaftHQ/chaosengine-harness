@@ -825,6 +825,10 @@ function Write-ChaosEngineStage0Note {
     }
 }
 $work = $null
+$snap = $null
+$snapReady = $false
+$done = $false
+$bootstrapExit = 0
 try {
     Assert-ChaosEngineMavenToolsJdkPreflight -WithMavenTools:$WithMavenTools -MavenToolsMode $MavenToolsMode
     $python = Get-ChaosEnginePython
@@ -838,6 +842,10 @@ try {
     }
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("chaos-engine-bootstrap-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
+    $snap = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-snap-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $snap | Out-Null
+    Save-ChaosEngineProjectBytes -Project $project -Snap $snap
+    $snapReady = $true
     $bootstrap = Join-Path $work "bootstrap.py"
     if ($PSBoundParameters.ContainsKey("Verbose")) {
         Write-ChaosEngineStage0Note
@@ -934,7 +942,10 @@ try {
         else {
             [Console]::Error.WriteLine("ChaosEngine bootstrap failed with exit $code")
         }
-        exit $code
+        $bootstrapExit = $code
+    }
+    else {
+        $done = $true
     }
 }
 catch {
@@ -942,7 +953,16 @@ catch {
     throw
 }
 finally {
+    if ($snapReady -and -not $done) {
+        Restore-ChaosEngineProjectBytes -Project $project -Snap $snap
+    }
     if ($null -ne $work) {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($null -ne $snap) {
+        Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+if (-not $done -and $bootstrapExit -ne 0) {
+    exit $bootstrapExit
 }
