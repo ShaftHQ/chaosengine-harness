@@ -228,10 +228,17 @@ def _run_core_install(
     reporter.detail = source_url
     if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1":
         if getattr(download_source, "last_manifest_used", False):
-            raise DryRunDone(list(getattr(download_source, "last_actions", []) or []), commit)
-        actions, reason = plan_dry_run_file_actions(project, source)
+            actions = list(getattr(download_source, "last_actions", []) or [])
+            reason = None
+        else:
+            actions, reason = plan_dry_run_file_actions(project, source)
         if reason is not None:
             raise DryRunDone([], commit, missing_reason=reason)
+        planned = {str(row.get("path")) for row in actions}
+        for row in dry_run_host_surface_actions(project, source, completion_targets):
+            if str(row.get("path")) not in planned:
+                actions.append(row)
+                planned.add(str(row.get("path")))
         raise DryRunDone(actions, commit)
     # Remote manifest sync already refuses before download. A local-clone
     # fallback never sees that manifest, so compare the installed tree here
@@ -693,6 +700,9 @@ def install_latest(
         retired = [str(row["path"]) for row in done.actions if row.get("retired")]
         if retired:
             summary += "; retired receipts: " + ", ".join(retired)
+        host_files = [str(row["path"]) for row in done.actions if row.get("host_surface")]
+        if host_files:
+            summary += "; host files: " + ", ".join(host_files)
         if os.environ.get("CHAOS_ENGINE_QUIET") != "1":
             print(summary, file=sys.stderr)
         return {
