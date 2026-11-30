@@ -1,0 +1,786 @@
+"""Push, remote, delete, and secret policy for operation-boundary checks."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from .parser import (
+    _ASSIGN,
+    _BURIED_ASSIGN,
+    _DELETE,
+    _DELETE_CHECK_INVOCATION,
+    _DELETE_CODE,
+    _FORCE,
+    _FORCE_WORD,
+    _REMOTE_ADD,
+    _UNSAFE_ARG,
+    _command_pieces,
+    _escaped,
+    _has_git_push,
+    _is_approve_invocation,
+    _normalized,
+    _shell_statements,
+    _strip_unquoted_comment,
+    _unquoted_code,
+)
+
+# Sibling rule modules live next to the facade, one directory above this package.
+_FACADE = (Path(__file__).resolve().parents[1] / "operation_boundary.py").resolve()
+
+def _load(path: Path, name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _rules() -> Any:
+    return _load(_FACADE.with_name("delegation_cycle.py"), "ce_boundary_lessons")
+
+
+def _pdca() -> Any:
+    return _load(_FACADE.with_name("pdca_cap.py"), "ce_boundary_pdca")
+
+
+def _approval_root(root: Path) -> Path:
+    """Git toplevel, so a subdirectory tool call sees the recorded approval."""
+    current = Path(root)
+    for candidate in (current, *current.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return current
+
+
+def _collapsed_force(command: str) -> bool:
+    """True when one statement still contains a force push.
+
+    An unquoted newline separates statements, but a continuation, quote,
+    here-document, or substitution keeps the flag on the same push. A hash
+    ends its own line. Only a one-line approval command is left out.
+    """
+    if "\n" not in (command or "") and "\r" not in (command or "") and _is_approve_invocation(command):
+        return False
+    segments = [part for part in _shell_statements(command or "") if _has_git_push(part)]
+    return any(_FORCE.search(part) for part in segments)
+
+
+def force_push_block(root: Path, command: str) -> str | None:
+    text = _normalized(command)
+    pieces = _command_pieces(command or "")
+    segments = [
+        part
+        for part in pieces
+        if _has_git_push(part) and not _is_approve_invocation(part)
+    ]
+    borrowed = any(re.search(r"[`$]", part) for part in segments) and any(
+        (
+            _ASSIGN.match(part.strip()) is not None
+            or _BURIED_ASSIGN.search(part) is not None
+        )
+        and _FORCE.search(part) is not None
+        for part in pieces
+    )
+    if (
+        not any(_FORCE.search(part) for part in segments)
+        and not (segments and _FORCE_WORD.search(_unquoted_code(text)))
+        and not borrowed
+        and not _collapsed_force(command)
+    ):
+        return None
+    path = _approval_root(root) / ".chaos-engine-state" / "force-push-approval.txt"
+    recorded: list[str] = []
+    if path.is_file():
+        recorded = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if text in recorded:
+        recorded.remove(text)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{line}\n" for line in recorded), encoding="utf-8")
+        return None
+    return "force-push-without-approval"
+
+
+def force_push_hint(command: str) -> str:
+    """User-facing approval step. The denial token itself stays exact."""
+    text = _normalized(command)
+    lease = re.search(r"--force-with-lease=\S+:[0-9a-fA-F]{7,}", text) is not None
+    form = "--force-with-lease=<ref>:<sha>" if lease else "bare --force"
+    return (
+        f"{form}. Ask the user to run `python3 .chaos-engine/tool.py force-push-approve -- {text}`"
+    )
+
+
+def _shell_tokens(text: str) -> list[str]:
+    """Split one statement on whitespace. An empty quoted argument stays empty."""
+    tokens: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    started = False
+    for char in text:
+        if quote:
+            if char == quote:
+                quote = ""
+            else:
+                buf.append(char)
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            started = True
+            continue
+        if char.isspace():
+            if started:
+                tokens.append("".join(buf))
+                buf = []
+                started = False
+            continue
+        buf.append(char)
+        started = True
+    if started:
+        tokens.append("".join(buf))
+    return tokens
+
+
+def _checked_out_branch(root: Path) -> str | None:
+    """Local branch name. Detached HEAD and a missing checkout are unknown."""
+    result = _git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    if result is None or result.returncode != 0:
+        return None
+    name = (result.stdout or "").strip()
+    if not name or name == "HEAD":
+        return None
+    return name
+
+
+def _absolute_git_path(cwd: Path, text: str) -> Path | None:
+    """rev-parse prints a cwd-relative path when the repo root is cwd."""
+    path = Path(text)
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    try:
+        return path.resolve()
+    except OSError:
+        return None
+
+
+def _git_dir_and_common(cwd: Path) -> tuple[Path, Path] | None:
+    result = _git(cwd, ["rev-parse", "--git-dir", "--git-common-dir"])
+    if result is None or result.returncode != 0:
+        return None
+    lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
+    if len(lines) != 2:
+        return None
+    git_dir = _absolute_git_path(cwd, lines[0])
+    common = _absolute_git_path(cwd, lines[1])
+    if git_dir is None or common is None:
+        return None
+    return git_dir, common
+
+
+def _linked_worktree_checkout(root: Path) -> Path | None:
+    """Process cwd when it is a linked worktree of root, not root itself."""
+    try:
+        cwd = Path.cwd()
+        if not cwd.is_dir():
+            return None
+    except OSError:
+        return None
+    root_dirs = _git_dir_and_common(root)
+    other = _git_dir_and_common(cwd)
+    if root_dirs is None or other is None:
+        return None
+    other_git, other_common = other
+    if other_common != root_dirs[1] or other_git == other_common:
+        return None
+    return cwd
+
+
+_DIRECTORY_COMMANDS = frozenset({"cd", "set-location", "push-location"})
+
+
+def _dynamic_path(text: str) -> bool:
+    return (not text) or any(char in text for char in "$`*?~()<>")
+
+
+def _directory_operand(statement: str) -> str | None:
+    """Literal path, or empty when a directory change is not one literal path.
+
+    None means the statement is not a cd, Set-Location, or Push-Location.
+    """
+    tokens = _shell_tokens(_strip_unquoted_comment(statement).strip())
+    if not tokens or tokens[0].lower() not in _DIRECTORY_COMMANDS:
+        return None
+    if len(tokens) != 2 or _dynamic_path(tokens[1]):
+        return ""
+    return tokens[1]
+
+
+def _leading_directory(pieces: list[str], root: Path) -> Path | None:
+    """Directory selected before the first HEAD push.
+
+    None means no directory statement precedes that push, so the caller keeps
+    the process-cwd fallback. One literal cd, Set-Location, or Push-Location
+    returns that path. A second or dynamic change returns the hook root.
+    Statements after the first HEAD push do not count.
+    """
+    found: list[str] = []
+    for piece in pieces:
+        _workdir, destinations = _head_push_pairs(piece, root)
+        if destinations:
+            break
+        operand = _directory_operand(piece)
+        if operand is None:
+            continue
+        found.append(operand)
+    if not found:
+        return None
+    if len(found) == 1 and found[0]:
+        path = Path(found[0])
+        return path if path.is_absolute() else Path(root) / path
+    return Path(root)
+
+
+def _head_push_pairs(statement: str, root: Path) -> tuple[str | None, list[str | None]]:
+    """
+    Return the directory flag path and destinations whose source is HEAD.
+
+    None in the destination list means a push of HEAD with no colon.
+    A source that is not the token HEAD is ignored. A later relative
+    directory flag is relative to the earlier one. An empty one keeps it.
+    An unquoted comment is not a push, so it cannot end the prefix scan.
+    """
+    tokens = _shell_tokens(_strip_unquoted_comment(statement))
+    workdir: Path | None = None
+    directory_flag = "-" + "C"
+
+    def remember(argument: str) -> None:
+        nonlocal workdir
+        if argument == "":
+            return
+        candidate = Path(argument)
+        if candidate.is_absolute():
+            workdir = candidate
+            return
+        base = workdir if workdir is not None else Path(root)
+        workdir = base / candidate
+
+    index = 0
+    while index < len(tokens) and tokens[index] != "git":
+        index += 1
+    if index >= len(tokens):
+        return None, []
+    index += 1
+    while index < len(tokens) and tokens[index] != "push":
+        token = tokens[index]
+        if token == directory_flag and index + 1 < len(tokens):
+            remember(tokens[index + 1])
+            index += 2
+            continue
+        if token.startswith(directory_flag) and len(token) > len(directory_flag):
+            remember(token[len(directory_flag) :])
+            index += 1
+            continue
+        index += 1
+    if index >= len(tokens):
+        return None if workdir is None else str(workdir), []
+    destinations: list[str | None] = []
+    for token in tokens[index + 1 :]:
+        if token.startswith("-"):
+            continue
+        bare = token[1:] if token.startswith("+") else token
+        if bare == "HEAD":
+            destinations.append(None)
+        elif bare.startswith("HEAD:"):
+            destinations.append(bare.split(":", 1)[1])
+    return None if workdir is None else str(workdir), destinations
+
+
+def head_destination_block(root: Path, command: str) -> str | None:
+    """
+    Refuse a HEAD push whose destination branch is not the checked-out branch.
+
+    An explicit commit or branch name is not the token HEAD, so it stays
+    allowed. HEAD with no destination names the checked-out branch.
+    Options between git and push, including a directory flag, still count.
+    One literal cd, Set-Location, or Push-Location before the first HEAD
+    push selects that directory. A second or dynamic directory change before
+    that push keeps the hook root. Statements after that push do not count.
+    With neither a directory flag nor that prefix, a process cwd that is a
+    linked worktree of the hook root is the checkout. Any other cwd keeps
+    the hook root. Force-push stays a separate block. This read is local
+    rev-parse only.
+    """
+    root_path = Path(root)
+    pieces = _command_pieces(command or "")
+    prefixed = _leading_directory(pieces, root_path)
+    for part in pieces:
+        if _is_approve_invocation(part):
+            continue
+        workdir, destinations = _head_push_pairs(part, root_path)
+        if not destinations:
+            continue
+        base = root_path
+        if workdir:
+            candidate = Path(workdir)
+            base = candidate if candidate.is_absolute() else (root_path / candidate)
+        elif prefixed is not None:
+            base = prefixed
+        else:
+            linked = _linked_worktree_checkout(base)
+            if linked is not None:
+                base = linked
+        branch = _checked_out_branch(base)
+        for destination in destinations:
+            # ``git push origin HEAD`` names the checked-out branch. A colon
+            # destination is a different ref, and an unknown checkout cannot
+            # prove that ref is the one checked out.
+            if destination is None:
+                continue
+            name = destination.removeprefix("refs/heads/")
+            if branch is None or name != branch:
+                return "head-destination-mismatch"
+    return None
+
+
+def private_remote_block(root: Path, command: str) -> str | None:
+    if not _REMOTE_ADD.search(command or ""):
+        return None
+    marker = Path(root) / ".chaos-engine-state" / "private-working-copy"
+    if marker.is_file():
+        return "remote-on-private-copy"
+    return None
+
+
+def _exemption_is_unsafe(text: str) -> bool:
+    """True when a delete-check exemption still carries shell syntax.
+
+    Single-quoted spans are payload, and ``'`` always ends one. Double-quoted
+    spans end only when ``_escaped`` is false, and are unsafe only when they
+    contain ``$`` or a backtick. After the quote ends, unquoted text uses
+    ``_UNSAFE_ARG``.
+    """
+    quote = ""
+    start = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote and (quote == "'" or not _escaped(text, index)):
+                if quote == '"' and ("$" in text[start:index] or "`" in text[start:index]):
+                    return True
+                quote = ""
+                start = index + 1
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            if _UNSAFE_ARG.search(text[start:index]) is not None:
+                return True
+            quote = char
+            index += 1
+            start = index
+            continue
+        index += 1
+    if quote == "'":
+        return False
+    if quote == '"':
+        return "$" in text[start:] or "`" in text[start:]
+    return _UNSAFE_ARG.search(text[start:]) is not None
+
+
+def relayed_delete_block(command: str) -> str | None:
+    """A delete code inside the agent command was relayed, not typed by the human.
+
+    ``tool.py delete-check`` after an owner paste is the check tool, not a
+    relay. ``cleanup --delete-code`` and other non-check statements stay
+    refused. A check prefix with substitutions, process-subs, or a
+    lookalike basename is not an exemption (#7991). A ``#`` comment ends
+    on its line, so a later line in the same group stays visible.
+    """
+    text = command or ""
+    statements = _command_pieces(text) or [text]
+    for statement in statements:
+        stripped = _strip_unquoted_comment(statement)
+        if (
+            _DELETE_CHECK_INVOCATION.search(stripped)
+            and not _exemption_is_unsafe(stripped)
+        ):
+            continue
+        if _DELETE.search(stripped) and _DELETE_CODE.search(stripped):
+            return "relayed-delete-code"
+    return None
+
+
+def secret_failures(text: str, *, kind: str = "output") -> list[str]:
+    result = _rules().evaluate_secrets_text(text or "", kind=kind)
+    return list(result.get("hits") or [])
+
+
+_STAGE = re.compile(r"\b(?:pytest|unittest)\b|\bmvn\b[^\n]*\btest\b|\bnpm\b[^\n]*\btest\b")
+_STAGE_FLAG = re.compile(r"--stage(?:=|\s+)([A-Za-z0-9_.-]+)")
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# #6216: origin/HEAD is the configured default. These names are only a fallback
+# when that symref was never written, which a fetch-only checkout often skips.
+_REMOTE_BRANCH_FALLBACKS = ("main", "master")
+
+
+def stage_of_command(command: str) -> str | None:
+    flagged = _STAGE_FLAG.search(command or "")
+    if flagged:
+        return flagged.group(1)
+    if _STAGE.search(command or ""):
+        return "test"
+    return None
+
+
+def _pdca_dir(root: Path) -> Path:
+    return Path(root) / ".chaos-engine-state" / "repeat-failure-pdca"
+
+
+def _replay_events(path: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("stage") or "").strip()
+        if not name:
+            continue
+        counts[name] = counts.get(name, 0) + 1 if item.get("failed") is True else 0
+    return counts
+
+
+def record_stage_event(root: Path, stage: str, *, failed: bool) -> str | None:
+    """Append one observed failure or reset. The events file is the source of truth."""
+    folder = _pdca_dir(root)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        events = folder / "events.jsonl"
+        with events.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"stage": stage, "failed": bool(failed)}) + "\n")
+        counts = _replay_events(events)
+        (folder / "failures.json").write_text(json.dumps({"stages": counts}), encoding="utf-8")
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return "pdca-state-unavailable"
+    return None
+
+
+def observe_commands(root: Path, commands: list[str] | tuple[str, ...], *, failed: bool) -> str | None:
+    """Persist a stage event for a command the host actually ran."""
+    for command in commands:
+        stage = stage_of_command(command)
+        if not stage:
+            continue
+        problem = record_stage_event(root, stage, failed=failed)
+        if problem:
+            return problem
+    return None
+
+
+# Base64 alphabet plus wrapping whitespace. A character outside this class ends
+# the run, so punctuation keeps unrelated prose tokens from being joined.
+_B64_WS_RUN = re.compile(r"[A-Za-z0-9+/=_-]+(?:[ \t\r\n\f\v]+[A-Za-z0-9+/=_-]+)*")
+
+
+def _base64_whitespace_blobs(text: str) -> list[bytes]:
+    """Collapse whitespace inside each base64 run of at least 16 alphabet chars.
+
+    Contiguous runs are skipped; the direct form check already covers them.
+    Whitespace is stripped only inside the matched run.
+    """
+    blobs: list[bytes] = []
+    for match in _B64_WS_RUN.finditer(text):
+        piece = match.group(0)
+        if not any(char.isspace() for char in piece):
+            continue
+        compact = "".join(char for char in piece if not char.isspace())
+        if len(compact) >= 16:
+            blobs.append(compact.encode("ascii", errors="ignore"))
+    return blobs
+
+
+def _output_has_guarded_secret(guard: Any, encoded: bytes, values: set[bytes]) -> bool:
+    """True when output holds a guarded value or a base64 / percent-encoded form.
+
+    Forms come from ``secret_guard`` (raw, standard and URL-safe base64 with and
+    without ``=``, ``quote`` and ``quote_plus``). ``%HH`` hex digits match in
+    any case. ``unquote`` and ``unquote_plus`` each run up to two passes,
+    stopping when a pass does not change the text. Each pass is checked against
+    the raw values, so a double encoding (``c`` as ``%2563``, or
+    ``quote(quote(...))``) is withheld and a third encoding is not. Maximal
+    runs of the base64 alphabet plus whitespace whose non-whitespace length is
+    at least 16 are collapsed inside that run only and checked against
+    ``_secret_byte_forms``. Decoding uses ``guard.urllib.parse``. This module
+    does not import ``base64`` or ``urllib.parse``.
+    """
+    forms: set[bytes] = set()
+    raws: list[bytes] = []
+    for value in values:
+        if not value:
+            continue
+        raws.append(value)
+        forms.update(guard._secret_byte_forms(value))
+    ordered: list[bytes] = []
+    if forms:
+        ordered = sorted(forms, key=len, reverse=True)
+        if guard._scrub_bytes(encoded, ordered) != encoded:
+            return True
+    if not raws:
+        return False
+    text = encoded.decode("utf-8", errors="ignore")
+    parse = guard.urllib.parse
+    ordered_raw = sorted(set(raws), key=len, reverse=True)
+
+    def _percent_chain(decoder: Any) -> bool:
+        current = text
+        for _pass in range(2):
+            decoded = decoder(current)
+            if decoded == current:
+                return False
+            raw_decoded = decoded.encode("utf-8", errors="ignore")
+            if guard._scrub_bytes(raw_decoded, ordered_raw) != raw_decoded:
+                return True
+            current = decoded
+        return False
+
+    if _percent_chain(parse.unquote) or _percent_chain(parse.unquote_plus):
+        return True
+    for blob in _base64_whitespace_blobs(text):
+        if ordered and guard._scrub_bytes(blob, ordered) != blob:
+            return True
+    return False
+
+
+def output_secret_block(result: object, root: Path | None = None) -> str | None:
+    """Scan tool stdout/stderr/output. The command string is not this evidence."""
+    if not isinstance(result, dict):
+        return None
+    text = "\n".join(str(result.get(key) or "") for key in ("stdout", "stderr", "output"))
+    hits = secret_failures(text, kind="output") if text.strip() else []
+    if root is not None and text.strip() and not hits:
+        tree = _FACADE.parents[1]
+        nested = tree / "runtime" / "secret_guard.py"
+        guard = _load(nested if nested.is_file() else tree / "secret_guard.py", "ce_boundary_secret_guard")
+        names = [part.strip() for part in str(guard.DEFAULT_GUARDED_FILES).split(",") if part.strip()]
+        encoded = text.encode("utf-8", errors="ignore")
+        if _output_has_guarded_secret(guard, encoded, guard.secret_values(Path(root), names)):
+            hits.append("secret-in-output")
+    if not hits:
+        return None
+    code = result.get("exit_code", result.get("exitCode", 0))
+    return (
+        f"{hits[0]}; output withheld; the command already finished with exit code {code}; "
+        "to read secret-like IDs inside a script without echoing them, use "
+        "`secret_guard.py --exec-with-secret KEY=ENV_VAR -- <cmd>` or `read_secret_key`"
+    )
+
+
+def _git(root: Path, args: list[str]):
+    import subprocess  # nosec B404 - fixed git argv, no shell.
+
+    try:
+        return subprocess.run(  # nosec B603 B607 - git from PATH, argument list, no shell.
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+
+
+def _remote_candidates(root: Path) -> list[str] | None:
+    head = _git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+    if head is None:
+        return None
+    names: list[str] = []
+    text = (head.stdout or "").strip()
+    if head.returncode == 0 and text:
+        names.append(text)
+    names.append("origin/HEAD")
+    names.extend(f"refs/remotes/origin/{name}" for name in _REMOTE_BRANCH_FALLBACKS)
+    return names
+
+
+def _remote_base(root: Path) -> str | None:
+    """Merge base with the remote default branch. ``''`` means no such branch."""
+    names = _remote_candidates(root)
+    if names is None:
+        return None
+    for name in names:
+        verified = _git(root, ["rev-parse", "--verify", "--quiet", name])
+        if verified is None:
+            return None
+        if verified.returncode != 0 or not (verified.stdout or "").strip():
+            continue
+        merged = _git(root, ["merge-base", "HEAD", name])
+        if merged is None or merged.returncode != 0 or not (merged.stdout or "").strip():
+            return None
+        return merged.stdout.strip()
+    return ""
+
+
+def _outgoing_base(root: Path) -> str | None:
+    """Commit range being published. ``None`` means the range cannot be read."""
+    upstream = _git(root, ["rev-parse", "--verify", "--quiet", "@{upstream}"])
+    if upstream is not None and upstream.returncode == 0 and (upstream.stdout or "").strip():
+        base = _git(root, ["merge-base", "HEAD", "@{upstream}"])
+        if base is not None and base.returncode == 0 and (base.stdout or "").strip():
+            return base.stdout.strip()
+        return None
+    remote = _remote_base(root)
+    if remote is None:
+        return None
+    if remote:
+        return remote
+    inside = _git(root, ["rev-parse", "--is-inside-work-tree"])
+    if inside is None or inside.returncode != 0:
+        return ""
+    count = _git(root, ["rev-list", "--count", "HEAD"])
+    if count is None or count.returncode != 0:
+        return None
+    try:
+        commits = int((count.stdout or "0").strip() or "0")
+    except ValueError:
+        return None
+    if commits > 40:
+        return None
+    return _EMPTY_TREE
+
+
+def _added_diff_text(patch: str) -> str:
+    """Additions in one surviving patch. ``+++`` headers are not additions.
+
+    A line a later commit removed is absent from the tip diff, so it is not kept.
+    """
+    added: list[str] = []
+    for line in (patch or "").splitlines():
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        added.append(line[1:])
+    return "\n".join(added)
+
+
+def committed_secret_failures(root: Path) -> list[str]:
+    """Scan the surviving tip and the index. History that the tip dropped is not a secret."""
+    if not (Path(root) / ".git").exists():
+        return []
+    base = _outgoing_base(Path(root))
+    if base is None:
+        return ["outgoing-diff-unavailable"]
+    if not base:
+        return []
+    exclude = [".", ":(exclude)tests", ":(exclude)tests/**"]
+    head = _git(Path(root), ["diff", "--no-color", f"{base}..HEAD", "--", *exclude])
+    staged = _git(Path(root), ["diff", "--cached", "--no-color", "--", *exclude])
+    if head is None or staged is None or head.returncode != 0 or staged.returncode != 0:
+        return ["outgoing-diff-unavailable"]
+    text = "\n".join(_added_diff_text(item) for item in (head.stdout or "", staged.stdout or ""))
+    return secret_failures(text, kind="commit")
+
+
+def pdca_push_failures(root: Path) -> list[str]:
+    """A second consecutive observed failure blocks push until that stage's note exists."""
+    folder = _pdca_dir(root)
+    events = folder / "events.jsonl"
+    summary = folder / "failures.json"
+    if not folder.exists() and not events.exists() and not summary.exists():
+        return []
+    if events.exists():
+        try:
+            return _pdca_stage_hits(Path(root), _replay_events(events))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return ["pdca-state-unavailable"]
+    if summary.is_file():
+        return _summary_stage_hits(Path(root), summary)
+    return [] if folder.is_dir() else ["pdca-state-unavailable"]
+
+
+def _summary_stage_hits(root: Path, summary: Path) -> list[str]:
+    try:
+        payload = json.loads(summary.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ["pdca-state-unavailable"]
+    stages = payload.get("stages") if isinstance(payload, dict) else None
+    if not isinstance(stages, dict):
+        return ["pdca-state-unavailable"]
+    return _pdca_stage_hits(root, stages)
+
+
+def _pdca_stage_hits(root: Path, stages: dict[str, Any]) -> list[str]:
+    notes = _pdca()
+    hits: list[str] = []
+    for stage, count in stages.items():
+        try:
+            consecutive = int(count)
+        except (TypeError, ValueError):
+            continue
+        if consecutive < 2:
+            continue
+        note_path = root / ".chaos-engine-state" / "repeat-failure-pdca" / f"{stage}.json"
+        note = None
+        if note_path.is_file():
+            try:
+                loaded = json.loads(note_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                loaded = None
+            note = loaded if isinstance(loaded, dict) else None
+        if not notes.note_covers_stage(note, str(stage)):
+            hits.append(f"push-without-rca:{stage}")
+    return hits
+
+
+def command_blocks(root: Path, command: str) -> list[str]:
+    """Guards that read the command about to run and the files already on disk."""
+    hits: list[str] = []
+    for item in (
+        force_push_block(root, command),
+        head_destination_block(root, command),
+        private_remote_block(root, command),
+        relayed_delete_block(command),
+    ):
+        if item:
+            hits.append(item)
+    hits.extend(secret_failures(command, kind="command"))
+    return hits
+
+
+def _watcher_loop_failures(root: Path, changed: list[str]) -> list[str]:
+    interesting = [relative for relative in changed if relative.replace("\\", "/").endswith("watch_pr_checks.py")]
+    if not interesting:
+        return []
+    watcher = _load(
+        _FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py",
+        "ce_boundary_watch",
+    )
+    hits: list[str] = []
+    for relative in interesting:
+        normal = relative.replace("\\", "/")
+        if not normal.endswith("watch_pr_checks.py"):
+            continue
+        path = Path(root) / relative
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for item in watcher.preflight_unbounded_loops(text):
+            hits.append(f"watcher:{item}")
+    return hits
+
+
+def disk_blocks(root: Path, changed: list[str] | None = None) -> list[str]:
+    """Push-time evidence: PDCA events, outgoing blobs, bounded watcher loops."""
+    hits = list(pdca_push_failures(root))
+    hits.extend(committed_secret_failures(root))
+    hits.extend(_watcher_loop_failures(root, list(changed or [])))
+    return hits
