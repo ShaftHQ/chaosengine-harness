@@ -27,24 +27,9 @@ class _PartLoader(importlib.machinery.SourceFileLoader):
 
 
 def load_parts(parent: dict, directory: Path, module_name: str) -> None:
-    """Run each part with the parent module's __name__ and __file__."""
-    parent_name = str(parent.get("__name__") or module_name)
-    parent_file = str(parent.get("__file__") or directory)
-    shared = {key: value for key, value in parent.items() if not key.startswith("__")}
+    """Run each part in the parent globals so later parts see earlier names."""
     for part in sorted(path for path in directory.glob("*.py") if path.name != "__init__.py"):
         name = f"{module_name}_{part.stem}"
-        loader = _PartLoader(name, str(part), parent_name, parent_file)
-        spec = importlib.util.spec_from_loader(name, loader, origin=parent_file)
-        if spec is None:
-            raise ImportError(part)
-        module = importlib.util.module_from_spec(spec)
-        module.__dict__.update(shared)
-        sys.modules[name] = module
-        try:
-            loader.exec_module(module)
-        finally:
-            sys.modules.pop(name, None)
-        for key, value in module.__dict__.items():
-            if not key.startswith("__"):
-                shared[key] = value
-                parent[key] = value
+        loader = importlib.machinery.SourceFileLoader(name, str(part))
+        code = loader.get_code(name)
+        _bootstrap._call_with_frames_removed(eval, code, parent)
