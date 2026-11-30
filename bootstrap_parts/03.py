@@ -1419,7 +1419,11 @@ def dry_run_host_surface_actions(
     surfaces = _hook_surfaces_module(project, source)
     if surfaces is None:
         return []
-    selected = set(hosts or ())
+    # No host flag wires every shim. An explicit set unwires the others.
+    if hosts is None:
+        selected = {host for host, _relative, _uninstall in _HOST_SURFACE_FILES}
+    else:
+        selected = set(hosts)
     rows: list[dict[str, object]] = []
     for host, relative, uninstall_name in _HOST_SURFACE_FILES:
         target = project / relative
