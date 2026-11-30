@@ -1477,7 +1477,18 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
 
             module = _runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
             return int(module["main"](arguments[1:]))
-        # entry is a read. Skipping the store refresh keeps the cold start off the git probe.
+        try:
+            stores = _load_stores(installed_root)
+            spawn = stores.get("maybe_spawn_refresh")
+            if callable(spawn):
+                # An installed copy lives in <project>/.chaos-engine or chaos-engine.
+                # A source checkout's tool.py is the project root itself.
+                project = installed_root.resolve()
+                if project.name in {".chaos-engine", "chaos-engine"}:
+                    project = project.parent
+                spawn(project)
+        except (OSError, RuntimeError, ValueError, TypeError):
+            pass
         full, project, request, tier, phrase, role = _entry_cli(arguments)
         project_path = Path(project) if project else None
         print(

@@ -58,6 +58,7 @@ SELF_ENFORCED = (
 CORE_HOOKS = (
     "hooks/guard.py",
     "hooks/kernel.py",
+    "hooks/_part_loader.py",
     "hooks/launch.js",
     "hooks/launch.py",
     "hooks/lifecycle.py",
