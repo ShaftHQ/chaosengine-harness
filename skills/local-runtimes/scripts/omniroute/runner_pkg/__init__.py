@@ -1,1 +1,1 @@
-"""Importable omniroute runner package.\n"""\n
+"""Importable omniroute runner package."""

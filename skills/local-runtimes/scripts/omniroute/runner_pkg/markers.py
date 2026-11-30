@@ -1,1 +1,3 @@
-"""Package marker for the omniroute runner.\n"""\nPACKAGE = "runner_pkg"\n
+"""Package marker for the omniroute runner."""
+
+PACKAGE = "runner_pkg"
