@@ -1,0 +1,24 @@
+Historical sentences. Their old relative links pointed from the skill file.
+
+
+license: MIT --- # ChaosEngine [d](../../references/delegate-card.md).
+
+[i](../../identity.md).
+
+## Iron laws One owner each: [identity](../../identity.md), [ponytail](../../companions/ponytail-ultra.md), [ethics](../../companions/ethics-card.md).
+
+Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
+
+| Before a broad search, run `<python> .chaos-engine/tool.py retrieve` and record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
+
+## Implement Companions at task start via `tool.py entry`: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md).
+
+Review 1 starts with the self-accept push (review 1 with the self-accept push) ([cycle](../../references/delivery-cycle.md)).
+
+## Route <!-- HARNESS-ROUTES:START --> [a](../local-runtimes/SKILL.md), [b](../local-agency/SKILL.md), [c](../work-item/SKILL.md), [d](../self-improve/SKILL.md), [e](../kanban/SKILL.md), [f](../architect/SKILL.md), [g](../git-cleanup/SKILL.md), [h](../ci-cd/SKILL.md), [i](../security-audit/SKILL.md).
+
+[j](../../references/level-1-catalog.md), [k](../../references/catalog.md), [m](../../references/harness-map.md), [n](../../references/router-contract.md).
+
+[r](route-table.md).
+
+Docs follow the change ([o](../../references/docs-follow-change.md)).
