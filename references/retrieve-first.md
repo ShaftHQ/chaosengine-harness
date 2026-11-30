@@ -90,12 +90,12 @@ python3 .chaos-engine/tool.py retrieve --store graphify "what calls Foo?"
 python3 .chaos-engine/runtime/retrieve.py --dry-run "probe"
 ```
 
-With no `--store`, call or dependency words plus a symbol select graphify,
-two symbols select a graphify path, history words select mempalace, and
-gotcha or constraint words select memory. A question with no rare token
-selects mempalace search, and graphify runs only when that search misses.
+With no `--store`, call or dependency words select graphify, history words
+select mempalace, and gotcha or constraint words select memory. Any other
+question selects graphify, so a bare retrieve does not stop on memory.
 Name the function in the query when you need callers. A MemPalace hit that
-does not contain the symbol is not a caller answer.
+does not contain the symbol is not a caller answer. `retrieve --mode impact`
+ranks documentation pages and is not a caller query.
 
 Owner-curated wake pack (≤~120 tokens) lives at
 `.chaos-engine-state/wake-pack.md`. MemPalace may write
