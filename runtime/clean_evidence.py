@@ -15,22 +15,25 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _porcelain(checkout: Path) -> tuple[list[str], list[str], str]:
-    result = _git(checkout, "status", "--porcelain")
+def _porcelain(checkout: Path) -> tuple[list[str], list[str], list[str], str]:
+    result = _git(checkout, "status", "--porcelain", "--ignored")
     if result.returncode != 0:
         message = (result.stderr or "git status failed").strip()
-        return [], [], message or "git status failed"
+        return [], [], [], message or "git status failed"
     tracked: list[str] = []
     untracked: list[str] = []
+    ignored: list[str] = []
     for line in result.stdout.splitlines():
         if not line.strip():
             continue
         path = line[3:].strip() if len(line) > 3 else line.strip()
         if line.startswith("??"):
             untracked.append(path)
+        elif line.startswith("!!"):
+            ignored.append(path)
         else:
             tracked.append(path)
-    return tracked, untracked, ""
+    return tracked, untracked, ignored, ""
 
 
 def _head(checkout: Path) -> str:
@@ -41,9 +44,12 @@ def _head(checkout: Path) -> str:
 
 
 def accept_pass(checkout: Path, commit: str = "") -> dict:
-    """Refuse a tracked edit or an untracked file. A clean tree of the commit passes."""
+    """Refuse a tracked edit, an untracked file, or a gitignored file.
+
+    A clean tree of the named commit passes. A different commit does not.
+    """
     checkout = Path(checkout)
-    tracked, untracked, error = _porcelain(checkout)
+    tracked, untracked, ignored, error = _porcelain(checkout)
     if error:
         return {"ok": False, "reason": error, "commit": ""}
     reasons: list[str] = []
@@ -51,6 +57,8 @@ def accept_pass(checkout: Path, commit: str = "") -> dict:
         reasons.append("tracked edit: " + ", ".join(tracked))
     if untracked:
         reasons.append("untracked file: " + ", ".join(untracked))
+    if ignored:
+        reasons.append("ignored file: " + ", ".join(ignored))
     head = _head(checkout)
     if reasons:
         return {"ok": False, "reason": "; ".join(reasons), "commit": head}

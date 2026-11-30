@@ -56,6 +56,49 @@ def test_tracked_edit_or_untracked_file_refuses_the_pass(tmp_path: Path):
     assert "untracked" in untracked["reason"]
 
 
+def test_gitignored_file_hidden_from_porcelain_is_not_evidence(tmp_path: Path):
+    repo = tmp_path / "parent"
+    _repo(repo)
+    (repo / ".gitignore").write_text("secret.log\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "ignore secret")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "secret.log").write_text("hidden\n", encoding="utf-8")
+    hidden = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "secret.log" not in hidden.stdout
+    evidence = _load("clean_evidence_455_ignored", "runtime/clean_evidence.py")
+    refused = evidence.accept_pass(repo, commit=sha)
+    assert refused["ok"] is False
+    assert "ignored" in refused["reason"]
+    (repo / "secret.log").unlink()
+    accepted = evidence.accept_pass(repo, commit=sha)
+    assert accepted["ok"] is True
+    assert accepted["commit"] == sha
+
+
+def test_different_full_sha_is_not_the_commit(tmp_path: Path):
+    repo = tmp_path / "parent"
+    first = _repo(repo)
+    (repo / "tracked.txt").write_text("next\n", encoding="utf-8")
+    _git(repo, "add", "tracked.txt")
+    _git(repo, "commit", "-m", "next")
+    head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert head != first
+    assert len(head) == len(first)
+    evidence = _load("clean_evidence_455_sha", "runtime/clean_evidence.py")
+    refused = evidence.accept_pass(repo, commit=first)
+    assert refused["ok"] is False
+    assert refused["reason"] == "not the commit"
+    accepted = evidence.accept_pass(repo, commit=head)
+    assert accepted["ok"] is True
+    assert accepted["commit"] == head
+
+
 def test_clean_worktree_of_the_commit_accepts_the_pass(tmp_path: Path):
     repo = tmp_path / "parent"
     sha = _repo(repo)

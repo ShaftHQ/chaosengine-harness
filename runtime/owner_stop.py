@@ -17,6 +17,7 @@ _END_SESSION = re.compile(
 )
 _BARE_STOP = re.compile(r"(?i)^\s*stop[.!]?\s*$")
 _NEGATED = re.compile(r"(?i)\b(?:do not|don't|never)\s+(?:stop|end|halt)\b")
+_SENTENCE_BREAK = re.compile(r"[.!?\n]+")
 
 
 def _latest(instructions: object) -> str:
@@ -29,10 +30,20 @@ def _latest(instructions: object) -> str:
     return latest
 
 
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in _SENTENCE_BREAK.split(text) if part.strip()]
+
+
 def _ends_session(text: str) -> bool:
-    if not text or _NEGATED.search(text):
+    """A stop sentence ends the session. Negation applies only in that sentence."""
+    if not text:
         return False
-    return bool(_BARE_STOP.match(text) or _END_SESSION.search(text))
+    for sentence in _sentences(text):
+        if _NEGATED.search(sentence):
+            continue
+        if _BARE_STOP.match(sentence) or _END_SESSION.search(sentence):
+            return True
+    return False
 
 
 def _issue_number(value: object) -> int | None:
@@ -63,18 +74,22 @@ def _cite(issues: list[int]) -> dict:
 def next_step(instructions: object, criteria: object = None, nudge: str = "") -> dict:
     """Return stop, a follow-up citation, or one implementation step.
 
-    A completion nudge after a stop or an open follow-up is not an
-    implementation step. The result of a stop does not name a branch.
+    A completion nudge after a stop cites an open follow-up and still
+    stops, with no branch. Negation applies only inside its own sentence.
     """
     rows = [item for item in list(criteria or []) if isinstance(item, dict)]
-    if _ends_session(_latest(instructions)):
-        return {"action": "stop", "detail": "stop"}
     blocked = [row for row in rows if _open_follow_up(row)]
     issues = [
         number
         for number in (_issue_number(row.get("follow_up_issue")) for row in blocked)
         if number is not None
     ]
+    if _ends_session(_latest(instructions)):
+        if issues and str(nudge or "").strip():
+            cited = _cite(issues)
+            cited["action"] = "stop"
+            return cited
+        return {"action": "stop", "detail": "stop"}
     if blocked and str(nudge or "").strip():
         return _cite(issues)
     free = [row for row in rows if row not in blocked]
