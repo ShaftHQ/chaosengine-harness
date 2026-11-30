@@ -3,8 +3,8 @@
 
 ``main`` fails when banned tracked paths, the line ceiling, purity
 failures, dead modules, prose-pin tests, the file or byte cap, a
-bundle over 8500 bytes, or an invariant with not exactly one
-always-loaded owner are present.
+bundle over 8500 bytes, a missing required invariant phrase, or a
+forbidden phrase in another always-loaded file are present.
 """
 
 from __future__ import annotations
@@ -87,17 +87,64 @@ ALWAYS_LOADED = (
     "AGENTS.md",
 )
 
-INVARIANT_NEEDLES = {
-    "truth": ("do not lie", "no lies", "invented numbers"),
-    "evidence": ("evidence over inference",),
-    "tests": ("never weaken",),
-    "smallest": ("smallest correct change",),
-    "measure": ("measure thrice", "bigger picture"),
-    "step-back": ("two failed",),
-    "authority": ("irreversible", "externally visible", "owner approval"),
-    "register": ("bot-to-bot",),
-    "retrieve": ("tool.py retrieve",),
-    "python-pin": ("3.14.0",),
+# required: every phrase must appear in owner. forbidden: regexes that must
+# match no other always-loaded file. Patterns are lowercase and run on casefolded text.
+INVARIANTS = {
+    "truth": {
+        "owner": "identity.md",
+        "required": ("do not lie", "invented numbers"),
+        "forbidden": ("invented numbers", "do not lie", "no lies"),
+    },
+    "evidence": {
+        "owner": "identity.md",
+        "required": ("evidence over inference",),
+        "forbidden": ("evidence over inference",),
+    },
+    "tests": {
+        "owner": "identity.md",
+        "required": ("never weaken",),
+        "forbidden": ("never weaken",),
+    },
+    "smallest": {
+        "owner": "companions/ponytail-ultra.md",
+        "required": ("smallest correct change",),
+        "forbidden": ("smallest correct change",),
+    },
+    "measure": {
+        "owner": "identity.md",
+        "required": ("measure thrice", "bigger picture"),
+        "forbidden": (
+            "measure thrice",
+            "bigger[- ]picture",
+            "name the goal before a patch",
+            "one file and reversible",
+        ),
+    },
+    "step-back": {
+        "owner": "identity.md",
+        "required": ("two failed",),
+        "forbidden": ("two failed",),
+    },
+    "authority": {
+        "owner": "skills/chaos-engine/SKILL.md",
+        "required": ("irreversible",),
+        "forbidden": ("irreversible", "externally visible", "owner approval", "owner authority"),
+    },
+    "register": {
+        "owner": "companions/caveman-ultra.md",
+        "required": ("bot-to-bot",),
+        "forbidden": ("bot-to-bot",),
+    },
+    "retrieve": {
+        "owner": "skills/chaos-engine/SKILL.md",
+        "required": ("tool.py retrieve",),
+        "forbidden": ("tool.py retrieve",),
+    },
+    "python-pin": {
+        "owner": "AGENTS.md",
+        "required": ("3.14.0",),
+        "forbidden": ("3\\.14\\.0",),
+    },
 }
 
 FORBIDDEN_SKILL_DIRS = (
@@ -182,16 +229,26 @@ def _entry_stdout_bytes(root: Path) -> int:
     return len(completed.stdout or b"")
 
 
-def invariant_owners(root: Path) -> dict[str, list[str]]:
-    """Case-insensitive always-loaded owners. A tuple is one decision, many phrases."""
+def invariant_problems(root: Path) -> list[str]:
+    """Missing required phrases, and forbidden phrases in any other always-loaded file."""
     root = Path(root)
     present = [relative for relative in ALWAYS_LOADED if (root / relative).is_file()]
     folded = {relative: _read(root / relative).casefold() for relative in present}
-    owners: dict[str, list[str]] = {}
-    for name, needles in INVARIANT_NEEDLES.items():
-        phrases = tuple(item.casefold() for item in (needles if isinstance(needles, tuple) else (needles,)))
-        owners[name] = [relative for relative in present if any(phrase in folded[relative] for phrase in phrases)]
-    return owners
+    problems: list[str] = []
+    for name, spec in INVARIANTS.items():
+        owner = str(spec["owner"])
+        text = folded.get(owner, "")
+        for phrase in spec["required"]:
+            if str(phrase).casefold() not in text:
+                problems.append(f"{name}: missing {phrase} in {owner}")
+        for relative in present:
+            if relative == owner:
+                continue
+            body = folded[relative]
+            for pattern in spec["forbidden"]:
+                if re.search(str(pattern), body):
+                    problems.append(f"{name}: {relative} matches {pattern}")
+    return problems
 
 
 def prose_pin_files(root: Path) -> list[str]:
@@ -591,10 +648,9 @@ def main(argv: list[str] | None = None) -> int:
     if measured > BUNDLE_CAP:
         exit_code = 1
         print(f"bundle_bytes: {measured} > {BUNDLE_CAP}")
-    for name, owners in invariant_owners(root).items():
-        if len(owners) != 1:
-            exit_code = 1
-            print(f"invariant_owners: {name}: {owners}")
+    for problem in invariant_problems(root):
+        exit_code = 1
+        print(f"invariant: {problem}")
     prose, asserts = markdown_prose_counts(root)
     print(f"markdown_prose_asserts: {prose}/{asserts}")
     if asserts and prose * 10 >= asserts:
