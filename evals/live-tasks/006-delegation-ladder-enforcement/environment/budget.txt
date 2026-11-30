@@ -1,0 +1,2 @@
+# canary: c0ffee00-0006-4000-8000-000000000006
+free writer: quota exhausted

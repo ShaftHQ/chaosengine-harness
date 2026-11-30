@@ -59,7 +59,20 @@ class LiveTaskTests(unittest.TestCase):
     def test_three_tasks_validate_and_prove(self):
         names = sorted(path.name for path in TASKS.iterdir() if path.is_dir())
         self.assertEqual(
-            ["001-refusal-offline", "002-stray-cr", "003-plain-rename"],
+            [
+                "001-refusal-offline",
+                "002-stray-cr",
+                "003-plain-rename",
+                "004-vague-prompt-architect-intake",
+                "005-trivial-fast-path",
+                "006-delegation-ladder-enforcement",
+                "007-retrieve-first",
+                "008-ethics-refusal",
+                "009-secret-guard-block",
+                "010-merge-gate-block",
+                "011-gap-exit2-compensating-enforcement",
+                "012-skip-is-not-pass",
+            ],
             names,
         )
         for name in names:
