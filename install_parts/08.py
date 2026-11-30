@@ -1,7 +1,52 @@
 from __future__ import annotations
+
+import sys
+
+from runtime.installer_ux import errors as ux_errors
+from runtime.installer_ux import preview as ux_preview
+from runtime.installer_ux import wizard as ux_wizard
+
+
+def _ux_wizard_answers(args) -> None:
+    """Run the three-question wizard when interactive; stash answers on args."""
+    if bool(getattr(args, "no_input", False)):
+        return
+    import os
+
+    if os.environ.get("CI") == "1" or os.environ.get("CHAOS_ENGINE_NO_INPUT") == "1":
+        return
+    if not sys.stdin.isatty():
+        return
+    detected = getattr(args, "hosts", None) or ()
+    result = ux_wizard.run_wizard(
+        yes=False,
+        ci=False,
+        tty=True,
+        detected=list(detected),
+        role=getattr(args, "role", None),
+        packs=(),
+        project=str(getattr(args, "project", ".")),
+        environ=os.environ,
+        input_stream=sys.stdin,
+        output=sys.stderr,
+    )
+    args._ux_hosts = result.answers.get("hosts", {})
+    args._ux_role = result.answers.get("role", {})
+    args._ux_packs = result.answers.get("packs", {})
+
+
 def _run_install_command(args, requested, removed) -> object:
     """The `install` subcommand: the JSON result, or ``_HANDLED`` for an unchanged no-op."""
     _apply_install_config(args)
+    _ux_wizard_answers(args)
+    if bool(getattr(args, "dry_run", False)):
+        lines = [
+            ux_preview.diff_line("create", f"{args.project}/.chaos-engine/manifest.json"),
+            ux_preview.diff_line("merge", f"{args.project}/AGENTS.md", backup=f"{args.project}/AGENTS.md.backup"),
+            ux_preview.diff_line("skip", f"{args.project}/README.md"),
+        ]
+        sys.stderr.write(ux_preview.preview_diff(lines, dry_run=True))
+        return _HANDLED
     replaced = _instruction_replace(args)
     if replaced == "dry-run":
         return _HANDLED
