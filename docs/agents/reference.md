@@ -82,6 +82,9 @@ One fact per row. The owner link is the normative file.
 | Name | Class | Opt | Default | Effect | Source |
 | --- | --- | --- | --- | --- | --- |
 | `CE_ALLOW_BOX_LOCAL_AGENCY` | user | opt-in | `unset` | Set to 1 to allow the local-agency box pa… | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
+| `CE_HOOK_DAEMON` | user | opt-in | `unset` | Set to 1 to answer hook payloads from the… | [owner](../../hooks/hook_daemon.py#L116) |
+| `CE_HOOK_DAEMON_SOCK` | user | value | `unset` | Unix socket path for the hook worker. Def… | [owner](../../hooks/hook_daemon.py#L118) |
+| `CE_HOOK_SESSION` | user | value | `unset` | Session id used to name the hook worker s… | [owner](../../hooks/hook_daemon.py#L119) |
 | `CE_HOOK_TRACE` | user | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L396) |
 | `CE_NEUTRAL_TERMS_FILE` | maint | value | `unset` | unknown — see read site | [owner](../../addons/job-search/scripts/check_abstraction.py#L24) |
 | `CE_OPENCODE_GUARD_TIMEOUT_MS` | user | value | `unset` | unknown — see read site | [owner](../../runtime/hook_surfaces.py#L210) |
