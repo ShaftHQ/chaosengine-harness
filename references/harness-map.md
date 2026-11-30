@@ -8,9 +8,10 @@ By [harness_map.py](../runtime/harness_map.py).
 
 ## Companions
 
-- `companions/caveman-ultra.md`: Caveman ultra
+- `companions/caveman-ultra.md`: (no summary; open to read)
 - `companions/ethics-card.md`: Ethics card
-- `companions/ponytail-ultra.md`: Ponytail ultra
+- `companions/ponytail-ultra.md`: (no summary; open to read)
+- `companions/style-card.md`: Style
 - `companions/token-tactics.md`: Token tactics card
 
 ## Skills
@@ -185,6 +186,7 @@ By [harness_map.py](../runtime/harness_map.py).
 - `install.py`: Ordered parts of this module. Edit the part fil…
 - `tool.py`: Resolve and run a project-local tool.
 - `runtime/addon_catalog.py`: Optional ChaosEngine add-ons: discovery, select…
+- `runtime/architect_intake.py`: Deterministic architect intake. No LLM and no n…
 - `runtime/backups_watch.py`: Optional watcher for a backups parking director…
 - `runtime/capability_profile.py`: On-demand cited host caps. Unknown and missing…
 - `runtime/ce_brief.py`: Locator-only ChaosEngine system brief for local…

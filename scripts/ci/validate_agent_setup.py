@@ -21,6 +21,8 @@ _LEAN_PATHS = (
     # Decisions cut from the always-loaded bundle stay sentences here.
     # This file is not linked, so its historical relative links are not a route.
     "references/preserved-decisions.md",
+    # Same sentences when a markdown link would not resolve from references/.
+    "references/preserved-decisions.txt",
 )
 
 

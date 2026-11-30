@@ -381,6 +381,35 @@ def _session_token(event_name: str, session_id: str):
     return None
 
 
+def _architect_intake():
+    if getattr(_architect_intake, "loaded", False):
+        return _architect_intake.module
+    _architect_intake.loaded = True
+    _architect_intake.module = None
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "architect_intake.py",
+        here.parent / "runtime" / "architect_intake.py",
+    )
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if path is None:
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None
+    _architect_intake.module = module
+    return module
+
+
+def _architect_project(event: dict) -> Path:
+    return Path(str(event.get("cwd") or Path.cwd()))
+
+
 def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
     if event_name != "UserPromptSubmit":
         return None
@@ -389,8 +418,13 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
         with contextlib.suppress(Exception):
             module.reset_session(session_id)
     prompt = event.get("prompt") or event.get("user_prompt") or ""
+    intake = ""
     if isinstance(prompt, str):
         _lifecycle.record_companion_opt_out(session_id, prompt)
+        architect = _architect_intake()
+        if architect is not None and architect.intake_required(prompt):
+            architect.mark(_architect_project(event), session_id)
+            intake = architect.DIRECTIVE
     if learning_requested(event):
         reflection.record_activity(session_id, "learning-requested")
     # #7424: /goal finish-delivery writes the owner-finish-goal marker automatically.
@@ -401,11 +435,16 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
     # subagent-start event; Claude and Codex use this only when SubagentStart
     # did not already inject for this agent scope.
     if host == "grok" or not session_id or _entry_injected(session_id):
+        if intake and host != "grok":
+            print(json.dumps({"additionalContext": intake}))
+            return 0
         return None
     _mark_entry_injected(session_id)
     context = _lifecycle.session_start_context(
         reflection.record_session_start(session_id), ACTIVATION, session_id=session_id
     )
+    if intake:
+        context = intake + "\n" + context
     print(json.dumps({"additionalContext": context}))
     return 0
 
@@ -841,6 +880,12 @@ def _emit_notes(
 
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
+    if event_name == "PreToolUse" and isinstance(event, dict):
+        architect = _architect_intake()
+        if architect is not None:
+            reason = architect.write_block(tool_name, _architect_project(event), _scope_session(event))
+            if reason:
+                return _deny(event, event_name, tool_name, reason)
     ethics_reason = _ethics_pretool_reason(event, commands, tool_input)
     if ethics_reason:
         return _deny(event, event_name, tool_name, ethics_reason)

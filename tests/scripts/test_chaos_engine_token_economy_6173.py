@@ -169,7 +169,9 @@ class AlwaysLoadedTest(unittest.TestCase):
     def test_single_pointer(self):
         self.assertEqual("@AGENTS.md\n", (ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(1, agents.count("skills/chaos-engine/SKILL.md"))
+        self.assertIn("Read one, never both.", agents)
+        self.assertNotIn("Read one of those", agents)
+        self.assertIn("or `skills/chaos-engine/SKILL.md`", agents)
         hosts = load_module("ce_e_hosts", SOURCE / "runtime" / "hosts.py")
         self.assertEqual("@AGENTS.md\n", hosts.claude_pointer_bytes().decode("utf-8"))
 
