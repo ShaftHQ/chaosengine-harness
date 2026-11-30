@@ -82,6 +82,80 @@ def _hosts_module():
     )
 
 
+def _written_hook_surfaces() -> dict[str, str]:
+    """Hook surfaces the upgrade writes: receipt paths plus receipt shims."""
+    from runtime.hook_surfaces import HOOK_SURFACE_PATHS
+    from runtime.hosts import managed_paths
+
+    shim_paths = {
+        ".cursor/hooks.json",
+        ".opencode/plugins/chaos-engine/index.js",
+        ".agents/hooks.json",
+    }
+    written_paths = set(managed_paths()) | shim_paths
+    return {
+        host: relative
+        for host, relative in HOOK_SURFACE_PATHS.items()
+        if relative in written_paths
+    }
+
+
+def _shim_gated_hosts() -> frozenset[str]:
+    return frozenset({"cursor", "opencode", "antigravity"})
+
+
+def _manifest_project(temporary: str) -> Path:
+    project = Path(temporary) / "project"
+    project.mkdir()
+    core = project / ".chaos-engine"
+    core.mkdir()
+    (core / "manifest.json").write_text(
+        json.dumps({"files": {"README.md": _sha(INSTALLED_README)}}),
+        encoding="utf-8",
+    )
+    return project
+
+
+def _install_dry_run(case: unittest.TestCase, project: Path, *, hosts: str | None = None):
+    module = bootstrap_tests.load()
+    with _dry_run_env():
+        with mock.patch.object(module, "_dry_run_hosts_module", return_value=_hosts_module()), mock.patch.object(
+            bootstrap_tests, "source_payload", return_value=_source_payload()
+        ), mock.patch.object(module, "_prepare_shaft_addons", return_value=None):
+            opener, _calls = bootstrap_tests.ChaosEngineBootstrapTest.opener(case, [(COMMIT, "")])
+            kwargs: dict[str, object] = {
+                "repository": "ShaftHQ/SHAFT_ENGINE",
+                "branch": "main",
+                "skip_tools": True,
+                "opener": opener,
+            }
+            if hosts is not None:
+                kwargs["hosts"] = hosts
+            return module.install_latest(project, **kwargs)
+
+
+def _uninstall_unlinks(project: Path, host: str, relative: str) -> bool:
+    """True when the real host uninstall would unlink this file. The project stays put."""
+    import runtime.hook_surfaces as surfaces
+
+    uninstall = getattr(surfaces, f"uninstall_{host}", None)
+    if not callable(uninstall):
+        return False
+    target = project / relative
+    if not target.is_file() or target.is_symlink():
+        return False
+    with tempfile.TemporaryDirectory() as temporary:
+        copy_root = Path(temporary)
+        copy = copy_root / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(target.read_bytes())
+        try:
+            uninstall(copy_root)
+        except (OSError, ValueError, TypeError):
+            return False
+        return not copy.exists()
+
+
 class TestIssue461UpgradeDryRun(unittest.TestCase):
     def test_owned_cursor_hosts_removal_plan(self):
         """Case 1: hosts="claude", .cursor/hooks.json is owned -> plan has remove with untracked: true."""
@@ -510,3 +584,87 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             self.assertIn(plan_paths[".cursor/hooks.json"]["action"], {"add", "update"})
             self.assertNotEqual("remove", plan_paths[".cursor/hooks.json"]["action"])
             self.assertEqual(original, cursor.read_text(encoding="utf-8"))
+
+    def test_written_hook_surfaces_are_in_the_dry_run_plan(self):
+        """No host flag lists every HOOK_SURFACE path the upgrade writes, as a shim write."""
+        written = _written_hook_surfaces()
+        self.assertTrue(written)
+        with tempfile.TemporaryDirectory() as temporary:
+            project = _manifest_project(temporary)
+            result = _install_dry_run(self, project)
+        self.assertEqual("dry-run", result["status"])
+        plan_paths = {str(row["path"]): row for row in result["plan"]}
+        missing = [path for path in written.values() if path not in plan_paths]
+        self.assertFalse(
+            missing,
+            f"upgrade-written hook surfaces missing from dry-run: {missing}",
+        )
+        for host, path in written.items():
+            self.assertIn(plan_paths[path]["action"], {"add", "update"}, host)
+            self.assertNotEqual("remove", plan_paths[path]["action"], host)
+
+    def test_receipt_hook_surfaces_stay_planned_when_not_selected(self):
+        """A host flag does not drop a receipt hook file the upgrade still writes."""
+        from runtime.hosts import managed_paths
+
+        written = _written_hook_surfaces()
+        managed = set(managed_paths())
+        required = {
+            host: path
+            for host, path in written.items()
+            if path in managed and host not in _shim_gated_hosts()
+        }
+        self.assertGreaterEqual(
+            set(required), {"claude", "codex", "copilot", "gemini", "grok"}
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            project = _manifest_project(temporary)
+            originals: dict[str, bytes] = {}
+            for path in required.values():
+                target = project / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                originals[path] = b'{"foreign": true}\n'
+                target.write_bytes(originals[path])
+            result = _install_dry_run(self, project, hosts="cursor")
+            self.assertEqual("dry-run", result["status"])
+            plan_paths = {str(row["path"]): row for row in result["plan"]}
+            for host, path in required.items():
+                self.assertIn(path, plan_paths, host)
+                self.assertEqual("update", plan_paths[path]["action"], host)
+                self.assertFalse(plan_paths[path].get("untracked", False), host)
+                self.assertEqual(originals[path], (project / path).read_bytes(), host)
+
+    def test_removal_only_when_uninstall_unlinks_an_owned_file(self):
+        """Untracked remove only if uninstall unlinks. A kept or foreign file is not a removal."""
+        written = _written_hook_surfaces()
+        with tempfile.TemporaryDirectory() as temporary:
+            project = _manifest_project(temporary)
+            originals: dict[str, bytes] = {}
+            foreign = b'{"hooks": {"SessionStart": [{"command": "some/foreign/command"}]}}\n'
+            for path in written.values():
+                target = project / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                originals[path] = foreign
+                target.write_bytes(foreign)
+            cursor = ".cursor/hooks.json"
+            originals[cursor] = (
+                json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n"
+            ).encode()
+            (project / cursor).write_bytes(originals[cursor])
+            result = _install_dry_run(self, project, hosts="claude")
+            self.assertEqual("dry-run", result["status"])
+            plan_paths = {str(row["path"]): row for row in result["plan"]}
+            for host, path in written.items():
+                row = plan_paths.get(path)
+                if _uninstall_unlinks(project, host, path):
+                    self.assertIsNotNone(row, host)
+                    self.assertEqual("remove", row["action"], host)
+                    self.assertTrue(row.get("untracked") is True, host)
+                elif row is not None:
+                    self.assertNotEqual("remove", row["action"], host)
+                self.assertEqual(originals[path], (project / path).read_bytes(), host)
+            self.assertNotIn(".opencode/plugins/chaos-engine/index.js", plan_paths)
+            self.assertNotIn(
+                ".agents/hooks.json",
+                {path for path, row in plan_paths.items() if row.get("action") == "remove"},
+            )
