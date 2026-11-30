@@ -4,9 +4,9 @@ def _ce_version_after_upgrade_finding(
 ) -> dict[str, object] | None:
     """L92: installed .chaos-engine/VERSION must match the intended source version.
 
-    A commit-date source pin is derived from git HEAD, so a stale static
-    ``VERSION`` is not treated as the intended version. ``target`` is the
-    installed overlay. Comparing it to itself always matched.
+    A stale commit-date VERSION (it does not match the commit that wrote it)
+    is not the intended version. A pin that matches that commit is.
+    ``target`` is the installed overlay. Comparing it to itself always matched.
     The manifest ``source.commit`` stays a 40-hex pin; this finding does not
     rewrite it. A pack VERSION may differ when the core pin matches.
     """
@@ -719,39 +719,137 @@ def commit_version_or_none(root: Path, ref: str = "HEAD") -> str | None:
     return value if valid_commit_version(value) else None
 
 
+def _version_file_text(root: Path) -> str:
+    try:
+        return (Path(root) / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _directory_is_git_root(root: Path) -> bool:
+    """True only when ``root`` itself is the work tree. A parent repo does not count."""
+    git = shutil.which("git")
+    if git is None:
+        return False
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed argv, no shell.
+            [git, "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if completed.returncode != 0:
+        return False
+    try:
+        return Path(completed.stdout.strip()).resolve() == Path(root).resolve()
+    except OSError:
+        return False
+
+
+def _version_writer_commit(root: Path) -> str | None:
+    """Commit that last changed VERSION, or None when it is untracked or not a repo."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed argv, no shell.
+            [git, "-C", str(root), "rev-list", "-n", "1", "HEAD", "--", "VERSION"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    sha = completed.stdout.strip()
+    return sha if COMMIT_PATTERN.fullmatch(sha) else None
+
+
+def _repo_is_shallow(root: Path) -> bool:
+    """True when this checkout cannot see the commit that wrote VERSION."""
+    git_path = Path(root) / ".git"
+    try:
+        if git_path.is_dir():
+            return (git_path / "shallow").is_file()
+        if git_path.is_file():
+            line = git_path.read_text(encoding="utf-8").strip()
+            if not line.startswith("gitdir:"):
+                return False
+            raw = Path(line.split(":", 1)[1].strip())
+            git_dir = raw if raw.is_absolute() else (Path(root) / raw).resolve()
+            return (git_dir / "shallow").is_file()
+    except OSError:
+        return False
+    return False
+
+
+def _usable_payload_pin(root: Path) -> str:
+    """VERSION when it is the release label, else empty so derivation can run.
+
+    A tracked pin wins, including on a shallow checkout whose only visible
+    commit is a later merge. An untracked pin loses to ``derive(HEAD)``.
+    A pin is stale only when the commit that wrote it derives a different
+    version and that history is actually present.
+    """
+    static = _version_file_text(root)
+    if not valid_commit_version(static):
+        return ""
+    if not _directory_is_git_root(root):
+        return static
+    if _repo_is_shallow(root):
+        return static
+    writer = _version_writer_commit(root)
+    if writer is None:
+        if commit_version_or_none(Path(root)) is not None:
+            return ""
+        return static
+    derived = commit_version_or_none(Path(root), ref=writer)
+    if derived is None or derived == static:
+        return static
+    return ""
+
+
 def source_version(source_root: Path | None = None) -> str:
-    """Static VERSION unless a propagated or local commit-date version applies."""
+    """Legacy pin, else a usable commit-date pin, else override, else HEAD, else the file."""
+    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    static = _version_file_text(root)
+    if static and not valid_commit_version(static):
+        return static
+    pin = _usable_payload_pin(root)
+    if pin:
+        return pin
     override = derived_version_override()
     if override:
         return override
-    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
     derived = commit_version_or_none(root)
     if derived:
         return derived
-    try:
-        return (root / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+    return static
 
 
 def resolved_source_version(source: Path) -> str:
     """Version recorded in ``manifest.source.version``; payload bytes stay untouched.
 
-    A non-empty legacy pin (``0.4.x``) is authoritative: a commit-date version
-    is never stamped over it. An explicit override or a non-shallow checkout's
-    first-parent derivation records that resolved version. An already
-    authoritative commit-date payload pin needs no extra record.
+    A non-empty legacy pin is authoritative. A usable commit-date VERSION pin
+    is the release label. An override or first-parent derivation is recorded
+    only when that pin is missing or stale.
     """
-    try:
-        static = (Path(source) / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        static = ""
+    root = Path(source)
+    static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static
+    pin = _usable_payload_pin(root)
+    if pin:
+        return pin
     override = derived_version_override()
     if override:
         return override
-    return commit_version_or_none(Path(source)) or ""
+    return commit_version_or_none(root) or ""
 
 
 def _read_installed_version(overlay: Path) -> str:
@@ -771,8 +869,20 @@ def _read_installed_version(overlay: Path) -> str:
 
 
 def overlay_release_version(overlay: Path | None = None) -> str:
-    """Installed release label. Empty when neither manifest nor VERSION is readable."""
+    """Installed release label. A usable payload pin wins over a derived manifest stamp.
+
+    A git checkout whose pin is stale or untracked uses the derived release,
+    not the rejected VERSION bytes. A directory that is not a git root has no
+    writer history, so its VERSION file stays the label.
+    """
     root = Path(overlay) if overlay is not None else Path(__file__).resolve().parent
+    pin = _usable_payload_pin(root)
+    if pin:
+        return pin
+    if _directory_is_git_root(root):
+        resolved = resolved_source_version(root)
+        if resolved:
+            return resolved
     return _read_installed_version(root)
 
 

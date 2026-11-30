@@ -58,6 +58,12 @@ Set the budget before the first review.
 
 Spec: ShaftHQ/SHAFT_ENGINE#8063.
 
+## Headless review
+
+In headless mode, including `CHAOS_ENGINE_HEADLESS=1` or a host prompt flag `-p`, a harness review is a blocking wait. The timeout equals the tier budget: small 300s, normal 600s, high-risk 1200s. Without headless, the review step stays background.
+
+Pass `--background-wait-timeout` so the host wait outlasts the reviewer. The rule is that the reviewer budget + 60 seconds is less than `--background-wait-timeout`. A 1200s high-risk budget needs the flag above 1260. `1800` covers every tier. A reviewer stopped for exceeding its budget is recorded `timed-out`, and that verdict is not passed.
+
 ## Session lift
 
 An explicit owner instruction may lift the iteration cap or the review cap for the active session only when it names the cap. Deliver, finalize, and ship do not name the cap. Review 1 still starts with the self-accept push, and the two reviewers still do not start in one step. Do not review an unchanged head a third time unless that same instruction lifts that sentence too.

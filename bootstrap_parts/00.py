@@ -404,7 +404,7 @@ def _telemetry_facts() -> dict[str, str]:
         "windows_kind": windows_kind,
         "shell": Path(shell).name if shell else "",
         "python_version": sys.version.split()[0][:32],
-        "version": product_version(),
+        "version": _version_file_text(Path(__file__).resolve().parent) or _EMBEDDED_VERSION,
         "flags": flags,
     }
 

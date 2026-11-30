@@ -720,6 +720,49 @@ def _review_chain_block(
     return record_review_round(tool_input, cwd)
 
 
+_SMALL_REVIEWER_EDIT = (
+    "delegation ladder: a reviewer prompt that changes product files needs a paid receipt. "
+    "Fields: rung, free, effort, brief, why. "
+    "Command: python3 .chaos-engine/hooks/delegation_gate.py record "
+    "--rung paid --free too-complex --effort low --brief BRIEF.md "
+    '--why "reviewer edits product files".'
+)
+
+
+def _recorded_tier(cwd: Path) -> str:
+    path = project_root(cwd) / ".chaos-engine-state" / "tier.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    tier = str(payload.get("tier") or "")
+    return tier if tier in {"small", "normal", "high-risk"} else ""
+
+
+def _reviewer_changes_product(tool_input: object) -> bool:
+    """Reviewer subagent whose prompt instructs a product-file change."""
+    if _REVIEW_TYPE.search(_subagent_type(tool_input) or "") is None:
+        return False
+    return _review_instruction(_prompt_only(tool_input, _blob(tool_input)))
+
+
+def _readonly_same_host_reviewer(tool_input: object) -> bool:
+    """Subagent type contains reviewer, the text is an adversarial review, and nothing edits a product file."""
+    if _REVIEW_TYPE.search(_subagent_type(tool_input) or "") is None:
+        return False
+    if _REVIEW_TEXT.search(_blob(tool_input)) is None:
+        return False
+    return not _reviewer_changes_product(tool_input)
+
+
+def _small_product_reviewer_denial(tool_input: object, cwd: Path) -> str | None:
+    if _recorded_tier(cwd) != "small" or not _reviewer_changes_product(tool_input):
+        return None
+    return _SMALL_REVIEWER_EDIT
+
+
 def writer_block(
     tool_name: str,
     tool_input: object,
@@ -733,7 +776,11 @@ def writer_block(
     kind = classify(tool_name, tool_input, commands)
     if kind is None:
         return None
-    if kind == "review":
+    if kind == "review" or (
+        kind == "host-writer"
+        and _recorded_tier(cwd) == "small"
+        and _readonly_same_host_reviewer(tool_input)
+    ):
         return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
     root = project_root(cwd)
     receipt = load_receipt(root, now)
@@ -744,6 +791,9 @@ def writer_block(
     if receipt is None:
         if kind == "direct-edit":
             return "delegation ladder: a direct host edit needs rung=direct."
+        denied = _small_product_reviewer_denial(tool_input, cwd)
+        if denied:
+            return denied
         return (
             "delegation ladder: record a receipt before this writer "
             "(python3 .chaos-engine/hooks/delegation_gate.py record)."
@@ -758,6 +808,9 @@ def writer_block(
     if problem:
         return f"delegation ladder: receipt is not valid ({problem})."
     if kind == "host-writer" and receipt.get("rung") != "paid":
+        denied = _small_product_reviewer_denial(tool_input, cwd)
+        if denied:
+            return denied
         return "delegation ladder: a host writer is the paid fallback. The receipt rung is not paid."
     if kind == "free-writer" and receipt.get("rung") != "free":
         return "delegation ladder: a free writer needs rung=free."

@@ -90,6 +90,10 @@ to one per file at its best rank: the best section keeps `label` and `line`,
 `labels` lists up to three matching sections, and the freed slots go to more
 distinct files.
 
+`tool.py retrieve --mode impact` ranks skill and documentation pages for a
+contract flag. It does not walk callers. For a symbol use `explain`,
+`affected`, or `path`. A path that only shares a file is not a call.
+
 Useful bounded reads:
 
 ```text

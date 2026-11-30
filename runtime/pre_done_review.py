@@ -753,6 +753,31 @@ def mechanical_problems(obs: dict) -> list[str]:
     found.extend(_plan_evidence_findings(obs))
     found.extend(_docs_drift_findings(obs))
     found.extend(_review_model_findings(obs))
+    found.extend(_ceremony_findings(obs))
+    return found
+
+
+def _runtime_sibling(name: str):
+    directory = str(Path(__file__).resolve().parent)
+    if directory not in sys.path:
+        sys.path.insert(0, directory)
+    return __import__(name)
+
+
+def ceremony_receipt(obs: dict) -> dict:
+    """ceremony.tier, ceremony.harnessCalls, ceremony.harnessChars, ceremony.references."""
+    return _runtime_sibling("ceremony_tier").ceremony_receipt(obs)
+
+
+def ceremony_warnings(obs: dict) -> list[str]:
+    """Budget overrun warns. Callers must not treat these strings as a failed gate."""
+    return _runtime_sibling("ceremony_tier").ceremony_warnings(obs)
+
+
+def _ceremony_findings(obs: dict) -> list[str]:
+    sibling = _runtime_sibling
+    found = list(sibling("headless_review").pre_done_findings(obs))
+    found.extend(sibling("requirements_file").pre_done_findings(obs))
     return found
 
 

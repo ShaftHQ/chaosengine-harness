@@ -709,6 +709,11 @@ Overall doctor status stays **healthy** when the only non-healthy findings are `
 ```bash
 python3 .chaos-engine/install.py repair --project . --component plugins
 python3 .chaos-engine/install.py repair --project . --component mempalace
+Repair and install write `chaos-engine/mempalace-config/config.json` with
+`backend` `sqlite_exact` and `embedding_model` set to the embedder recorded
+on the palace. A MiniLM palace stays on MiniLM. Repair does not download
+EmbeddingGemma and does not re-embed. Graphify, MemPalace, and their extras
+are pinned to the latest stable release in `dependencies.json`.
 A degraded MemPalace or Graphify retrieve is blocking doctor row `retrieve-mempalace` or `retrieve-graphify`. Use that existing repair command. Do not auto-migrate `~/.mempalace` and do not refresh stores from doctor.
 Doctor row `mempalace-backend` flags a backend selection other than
 `sqlite_exact`: a host MCP entry blocks (`repair --component hosts`), an ambient

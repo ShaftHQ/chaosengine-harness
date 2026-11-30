@@ -102,11 +102,24 @@ def _create_missing_external_sqlite(palace: Path) -> None:
         _drop_created_exact_sqlite(database)
 
 
+def _align_mempalace_project_config(project: Path) -> None:
+    """Point the project MemPalace config at sqlite_exact and the palace embedder."""
+    module = _stores_status_module()
+    align = getattr(module, "ensure_mempalace_project_config", None) if module is not None else None
+    if not callable(align):
+        return
+    try:
+        align(project)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        return
+
+
 def initialize_mempalace_runtime(project: Path) -> None:
     """Create only a fresh empty sqlite_exact collection; never migrate user state."""
     project = project.resolve()
     # #7465: merge owned excludes whenever runtime init is consulted (healthy or not).
     ensure_owned_mempalace_excludes(project)
+    _align_mempalace_project_config(project)
     status = mempalace_runtime_status(project)["status"]
     if status == "healthy":
         return

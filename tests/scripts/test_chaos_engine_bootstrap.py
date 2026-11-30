@@ -890,12 +890,14 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
             self.assertEqual(COMMIT_ONE, first["commit"])
             manifest = json.loads((project / ".chaos-engine/manifest.json").read_text(encoding="utf-8"))
+            payload = (Path(__file__).resolve().parents[2] / "VERSION").read_text(encoding="utf-8").strip()
             self.assertEqual(
                 {
                     "kind": "git-digest",
                     "repositorySha256": mock.ANY,
                     "branchSha256": mock.ANY,
                     "commit": COMMIT_ONE,
+                    "version": payload,
                 },
                 manifest["source"],
             )
