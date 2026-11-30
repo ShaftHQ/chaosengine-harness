@@ -547,6 +547,59 @@ def _brief_only_edit(tool_input: object, receipt: dict | None) -> bool:
     return bool(targets) and all(_brief_path(item, receipt) for item in targets)
 
 
+def _anchored_edit_path(raw: str, cwd: Path) -> Path:
+    """Relative edit paths are relative to the hook cwd, not the process cwd."""
+    path = Path(raw.strip())
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _direct_edit_denial(receipt: dict | None) -> str | None:
+    paid_brief = (
+        receipt is not None
+        and receipt.get("rung") == "paid"
+        and bool(receipt.get("brief_ok"))
+    )
+    if receipt is None or (receipt.get("rung") != "direct" and not paid_brief):
+        return "delegation ladder: a direct host edit needs rung=direct."
+    problem = validate(receipt)
+    if problem:
+        return f"delegation ladder: receipt is not valid ({problem})."
+    return None
+
+
+def _direct_edit_block(
+    tool_input: object,
+    cwd: Path,
+    session_root: Path,
+    session_receipt: dict | None,
+    now: float | None,
+) -> str | None:
+    """Allow a product edit only when that file's project root receipt is direct.
+
+    The session cwd receipt is a different tree when ``record --root`` wrote
+    the worktree. A direct receipt does not authorize an edit in another root.
+    """
+    targets = _edit_targets(tool_input)
+    if not targets:
+        return _direct_edit_denial(session_receipt)
+    for raw in targets:
+        edit_root = project_root(_anchored_edit_path(raw, cwd))
+        file_receipt = (
+            session_receipt if edit_root == session_root else load_receipt(edit_root, now)
+        )
+        if _brief_path(raw, file_receipt) or _brief_path(raw, session_receipt):
+            continue
+        denied = _direct_edit_denial(file_receipt)
+        if denied:
+            return denied
+    return None
+
+
 def review_subject(tool_input: object, cwd: Path) -> str:
     """Branch key for one review chain. The session checkout is not a subject."""
     blob = _blob(tool_input)
@@ -785,12 +838,12 @@ def writer_block(
     root = project_root(cwd)
     receipt = load_receipt(root, now)
     # Briefs are written before a free receipt exists, and again while it is active.
-    # A product path in the same call still needs rung=direct.
+    # A product path in the same call still needs rung=direct on its own root.
     if kind == "direct-edit" and _brief_only_edit(tool_input, receipt):
         return None
+    if kind == "direct-edit":
+        return _direct_edit_block(tool_input, cwd, root, receipt, now)
     if receipt is None:
-        if kind == "direct-edit":
-            return "delegation ladder: a direct host edit needs rung=direct."
         denied = _small_product_reviewer_denial(tool_input, cwd)
         if denied:
             return denied
@@ -798,12 +851,6 @@ def writer_block(
             "delegation ladder: record a receipt before this writer "
             "(python3 .chaos-engine/hooks/delegation_gate.py record)."
         )
-    paid_brief_edit = (
-        receipt.get("rung") == "paid"
-        and bool(receipt.get("brief_ok"))
-    )
-    if kind == "direct-edit" and receipt.get("rung") != "direct" and not paid_brief_edit:
-        return "delegation ladder: a direct host edit needs rung=direct."
     problem = validate(receipt)
     if problem:
         return f"delegation ladder: receipt is not valid ({problem})."
