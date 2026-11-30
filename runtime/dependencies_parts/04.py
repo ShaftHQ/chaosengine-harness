@@ -52,7 +52,9 @@ def _install_candidate_payload(
             try:
                 result = command_runner(command, environment)
             except (OSError, subprocess.SubprocessError) as error:
-                raise RuntimeError(f"{tool} install command failed: {command[0]}") from error
+                raise RuntimeError(
+                    f"{tool} install command failed: {command[0]}{_command_failure_suffix(error)}"
+                ) from error
             validate_holds()
             completed[tool].append((result.stdout or result.stderr).strip())
     canonicalize_runtime_links(generation)
@@ -1007,11 +1009,53 @@ def probe_plan(runtime: Path) -> dict[str, list[list[str]]]:
     }
 
 
+_TOOL_INSTALL_TIMEOUT_ENV = "CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT"
+_DEFAULT_TOOL_INSTALL_TIMEOUT = 900
+
+
+def tool_install_timeout() -> int:
+    """Npm and tool install limit. Default is above 300s; the env var overrides it."""
+    raw = (os.environ.get(_TOOL_INSTALL_TIMEOUT_ENV) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            value = 0
+        if value > 0:
+            return value
+    return _DEFAULT_TOOL_INSTALL_TIMEOUT
+
+
+def _command_failure_suffix(error: BaseException) -> str:
+    """Timeout, exit code, or stderr tail. The command path alone is not the failure."""
+    details: list[str] = []
+    if isinstance(error, subprocess.TimeoutExpired):
+        details.append(f"timed out after {error.timeout} seconds")
+    elif isinstance(error, subprocess.CalledProcessError):
+        details.append(f"exit code {error.returncode}")
+    stderr = getattr(error, "stderr", None)
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    if isinstance(stderr, str) and stderr.strip():
+        tail = stderr.strip()
+        if len(tail) > 400:
+            tail = tail[-400:]
+        details.append(tail)
+    if not details:
+        details.append(str(error).strip() or error.__class__.__name__)
+    return " (" + "; ".join(details) + ")"
+
+
 def run_command(command: list[str], environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     merged = os.environ.copy()
     merged.update(environment)
     return subprocess.run(  # nosec B603
-        command, check=True, capture_output=True, text=True, env=merged, timeout=300
+        command,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=merged,
+        timeout=tool_install_timeout(),
     )
 
 
@@ -1030,7 +1074,7 @@ def invoke_tool_runner(runner, command: list[str], environment: dict[str, str]):
             capture_output=True,
             text=True,
             env=merged,
-            timeout=300,
+            timeout=tool_install_timeout(),
         )
 
 
@@ -1048,7 +1092,9 @@ def execute_plan(
             try:
                 result = invoke_tool_runner(runner, command, environment)
             except (OSError, subprocess.SubprocessError) as error:
-                raise RuntimeError(f"{tool} install command failed: {command[0]}") from error
+                raise RuntimeError(
+                    f"{tool} install command failed: {command[0]}{_command_failure_suffix(error)}"
+                ) from error
             completed[tool].append((result.stdout or result.stderr).strip())
     canonicalize_runtime_links(runtime)
     probes: dict[str, list[str]] = {}
