@@ -11,7 +11,7 @@ license: MIT
 
 ## Iron laws
 
-[identity](../../identity.md). [ponytail](../../companions/ponytail-ultra.md). [ethics](../../companions/ethics-card.md).
+[identity](../../identity.md). [ponytail](../../companions/ponytail-ultra.md). [ethics](../../companions/ethics-card.md). Irreversible: owner.
 
 ## Triage
 
@@ -21,7 +21,7 @@ No plan document. Before a broad search, run `tool.py retrieve` and record `retr
 
 Companions at task start: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md). Off: `stop caveman`, `stop ponytail`, `normal mode`.
 
-Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman fragments are bot-to-bot only. Architect briefs, respec/replan text, and owner questions stay full prose. Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
+Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman fragments stay between bots. Architect briefs, respec/replan text, and owner questions stay full prose. Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
 
 ### Delegation ladder
 
