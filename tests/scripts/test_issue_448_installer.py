@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import inspect
+import io
 import os
+import socket
 import stat
+import tempfile
+import unittest.mock as mock
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -209,3 +216,167 @@ def test_refuse_symlink_whose_target_escapes_repo(tmp_path):
     refuse = _symlink_refuser()
     assert refuse(repo, escaped) is True
     assert refuse(repo, stayed) is False
+
+
+def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, monkeypatch):
+    """Issue 452: a fresh TTY install reads three answers, previews, and is byte-reversible."""
+    direct = wizard.run_wizard(
+        tty=True,
+        detected=[],
+        environ={},
+        input_stream=io.StringIO("grok\nProduct Owner\nshaft-engine-users\n"),
+        output=io.StringIO(),
+    )
+    assert direct.question_count == 3
+    assert direct.answers["hosts"]["selected"] == ["grok"]
+    assert direct.answers["role"]["selected"] == "Product Owner"
+    assert direct.answers["packs"]["selected"] == ["shaft-engine-users"]
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("ce_issue_452_installer", root / "install.py")
+    assert spec is not None and spec.loader is not None
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "AGENTS.md").write_bytes(b"# Team rules\r\nkeep me\r\n")
+    (project / "README.md").write_bytes(b"# Repo\nuser readme\n")
+    (project / "src").mkdir()
+    (project / "src" / "App.java").write_bytes(b"class App {}\n")
+
+    def snapshot(folder: Path) -> dict[str, bytes]:
+        return {
+            path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in sorted(folder.rglob("*"))
+            if path.is_file()
+        }
+
+    before = snapshot(project)
+
+    class Tty(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("the installer opened a socket")
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("CHAOS_ENGINE_NO_INPUT", raising=False)
+    monkeypatch.setenv("CHAOS_ENGINE_STORE_REFRESH", "0")
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(urllib.request, "urlopen", no_network)
+
+    real_install_with_dependencies = installer.install_with_dependencies
+
+    def offline_install_with_dependencies(target, source, commit, **kwargs):
+        kwargs["provisioner"] = lambda *_args, **_kwargs: None
+        return real_install_with_dependencies(target, source, commit, **kwargs)
+
+    monkeypatch.setattr(installer, "install_with_dependencies", offline_install_with_dependencies)
+    monkeypatch.setattr(
+        installer,
+        "repair_component",
+        lambda *_args, **_kwargs: {"status": "skipped", "component": "core"},
+    )
+
+    answers = ("claude", "Tester", "design-skills")
+    flags = [
+        "install",
+        "--project",
+        str(project),
+        "--source",
+        str(root),
+        "--commit",
+        "c004ac1b8bf3ba39bd752b22bfd57f5f402eae18",
+        "--skip-tools",
+        "--without-memory",
+        "--without-mempalace",
+        "--without-graphify",
+        "--without-ponytail",
+        "--without-caveman",
+        "--without-icm-architect",
+    ]
+
+    def run(argv: list[str], *, stdin: Tty | None = None):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        patches = [
+            mock.patch.object(installer.sys, "argv", ["install.py", *argv]),
+            mock.patch.object(installer.sys, "stdout", stdout),
+            mock.patch.object(installer.sys, "stderr", stderr),
+        ]
+        if stdin is not None:
+            patches.append(mock.patch.object(installer.sys, "stdin", stdin))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            code = installer.main()
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    dry_stdout, dry_stderr = "", ""
+    code, dry_stdout, dry_stderr = run([*flags, "--dry-run"], stdin=Tty("\n".join(answers) + "\n"))
+    assert code == 0
+    dry_text = dry_stdout + dry_stderr
+    assert [line for line in dry_text.splitlines() if line.startswith("Q: ")] == [
+        "Q: Which hosts should ChaosEngine complete?",
+        "Q: What is your role on this team?",
+        "Q: Which optional packs should be installed?",
+    ]
+    for answer in answers:
+        assert answer in dry_text
+    assert "Dry-run: no files will be written." in dry_stderr
+    assert "Planned mutations:" in dry_stderr
+    assert ".chaos-engine/skills/chaos-engine/SKILL.md" in dry_stderr
+    assert len([line for line in dry_stderr.splitlines() if line.startswith("  create ")]) > 3
+    assert snapshot(project) == before, "dry-run wrote to the project"
+
+    stderr_at_first_write: list[str] = []
+    real_install = installer.install
+
+    def recording_install(*args, **kwargs):
+        stderr_at_first_write.append(installer.sys.stderr.getvalue())
+        return real_install(*args, **kwargs)
+
+    monkeypatch.setattr(installer, "install", recording_install)
+    code, stdout, stderr = run(flags, stdin=Tty("\n".join(answers) + "\n"))
+    assert code == 0, stderr
+    transcript = stdout + stderr
+    assert [line for line in transcript.splitlines() if line.startswith("Q: ")][:3] == [
+        "Q: Which hosts should ChaosEngine complete?",
+        "Q: What is your role on this team?",
+        "Q: Which optional packs should be installed?",
+    ]
+    assert stderr_at_first_write and "Dry-run: no files will be written." in stderr_at_first_write[0]
+    assert "Planned mutations:" in stderr
+    assert "Next 60 seconds (Claude Code)" in stderr
+    assert "Activate:" in stderr
+    assert "Run a quick ChaosEngine health check and summarize this repo's architecture" in stderr
+    for command in ("doctor --project", "upgrade --project", "uninstall --project"):
+        assert command in stderr
+    assert '"status":"installed"' in stdout
+
+    healthy = {
+        "schemaVersion": 2,
+        "identity": installer.CANONICAL_IDENTITY,
+        "kind": "doctor",
+        "status": "healthy",
+        "commit": "c004ac1b8bf3ba39bd752b22bfd57f5f402eae18",
+        "distribution": "portable",
+        "policySha256": "0" * 64,
+        "kernel": {"status": "healthy"},
+        "hosts": {"status": "healthy"},
+        "dependencies": {"status": "healthy"},
+        "components": {"core": {"status": "healthy", "taskImpact": "required"}},
+        "clients": {},
+    }
+    with mock.patch.object(installer, "status_json", return_value=healthy):
+        code, doctor_stdout, doctor_stderr = run(["doctor", "--project", str(project)])
+    assert code == 0, doctor_stderr
+    assert "ChaosEngine doctor: healthy" in doctor_stdout
+
+    code, uninstall_stdout, uninstall_stderr = run(["uninstall", "--project", str(project)])
+    assert code == 0, uninstall_stderr
+    assert snapshot(project) == before, "uninstall left or removed files"
+    assert not (project / ".chaos-engine").exists()
