@@ -9,51 +9,30 @@ license: MIT
 
 # ChaosEngine
 
-[d](../../references/delegate-card.md). [i](../../identity.md). `<python>`: `py -3` Windows, `python3` Linux/macOS.
-
 ## Iron laws
 
-One owner each: [identity](../../identity.md), [ponytail](../../companions/ponytail-ultra.md), [ethics](../../companions/ethics-card.md).
-
-Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
+[identity](../../identity.md). [ponytail](../../companions/ponytail-ultra.md). [ethics](../../companions/ethics-card.md). Irreversible: owner.
 
 ## Triage
 
-| Worse answer | Depth |
-| --- | --- |
-| One file, reversible | No plan document. |
-| One module | Short plan, two options. |
-| Hard to reverse | Written spec. |
-
-Before a broad search, run `<python> .chaos-engine/tool.py retrieve` and record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
+No plan document. Before a broad search, run `tool.py retrieve` and record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
 
 ## Implement
 
-Companions at task start via `tool.py entry`: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md). Off only: `stop caveman`, `stop ponytail`, `normal mode`.
+Companions at task start: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md). Off: `stop caveman`, `stop ponytail`, `normal mode`.
+
+Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman fragments stay between bots. Architect briefs, respec/replan text, and owner questions stay full prose. Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
 
 ### Delegation ladder
 
-Stop at the first rung. Do not restate this ladder. Do not add or cut a decision to hit a byte cap.
-
-1. Free writer. Proactively decompose small file-disjoint items for the smartest free or local model at its highest available reasoning effort. A quota failure is not "nothing free is reachable" while a local runtime answers. Before any paid writer, stay on that local model only when the item is mechanical. The smaller-model rule applies only while a smarter free model is reachable.
-2. Brief: goal, file scope, acceptance checks, test command, stop conditions. A host session subagent is not the default writer.
-3. Nothing free is reachable: explicit approval to install OpenCode models that fit the hardware (RAM, VRAM, CPU). Yes: rung 1. No: `free=unreachable-declined`, then rung 4. Silence: do not dispatch. Best judgment after a dismissed question is silence, not owner approval.
-4. Acceptance failure: `free=too-complex`, then the cheapest paid model at the lowest reasoning effort sufficient. Newer generation over older generation.
-5. `rung=direct` only when the brief costs more than the edit.
-
-Antigravity blocks an unreceipted writer. Grok Bot and OpenBot load this card. `dispatch.py` blocks an unreceipted free writer. Adversarial review stays on a fresh-context host reviewer. A stall is no product-file change and no delegate-log progress. Headless writers start with `--always-approve`.
+Do not cut a decision to hit a byte cap. 1. Free writer, highest available reasoning effort. A quota failure is not "nothing free is reachable". 2. Brief the goal, scope, checks, test, and stop. A host session subagent is not the default. 3. Nothing free is reachable: approve OpenCode. No: `free=unreachable-declined`. Silence: do not dispatch. 4. `free=too-complex`: cheapest paid, lowest reasoning effort. 5. `rung=direct` when the brief costs more than the edit. Grok Bot loads this card. Adversarial review stays fresh-context. A stall is no product-file change and no delegate-log progress. `--always-approve` starts headless writers.
 
 ## Check and deliver
 
-- PDCA cap is 3, not a quota. Review 1 starts with the self-accept push (review 1 with the self-accept push) ([cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step.
-- Reversible: one fresh-context adversarial review. hard-to-reverse: two in sequence.
-- The gate refuses another. A second failed review ends the chain.
-- A pending check is not success. Babysit until merged or `blocking: unverifiable`.
-- Learning Session after every final delivery.
-- Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
+PDCA cap is 3, not a quota. Review 1 starts with the self-accept push. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step. Reversible: one fresh-context adversarial review. hard-to-reverse: two in sequence. The gate refuses another. A second failed review ends the chain. A pending check is not success. Babysit until merged or `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
 
 ## Route
 
 <!-- HARNESS-ROUTES:START -->
-[a](../local-runtimes/SKILL.md), [b](../local-agency/SKILL.md), [c](../work-item/SKILL.md), [d](../self-improve/SKILL.md), [e](../kanban/SKILL.md), [f](../architect/SKILL.md), [g](../git-cleanup/SKILL.md), [h](../ci-cd/SKILL.md), [i](../security-audit/SKILL.md). [j](../../references/level-1-catalog.md), [k](../../references/catalog.md), [m](../../references/harness-map.md), [n](../../references/router-contract.md). [r](route-table.md). Docs follow the change ([o](../../references/docs-follow-change.md)).
+[local runtimes: pick a runtime](../local-runtimes/SKILL.md). [local agency: delegate](../local-agency/SKILL.md). [work item: issue](../work-item/SKILL.md). [self-improve: after delivery](../self-improve/SKILL.md). [kanban: many items](../kanban/SKILL.md). [architect: design](../architect/SKILL.md). [git cleanup: dirty tree](../git-cleanup/SKILL.md). [ci: slow merges](../ci-cd/SKILL.md). [security audit: owned repo](../security-audit/SKILL.md). [level-1 catalog: secondary skill](../../references/level-1-catalog.md). [catalog: on demand](../../references/catalog.md). [harness map: locate](../../references/harness-map.md). [router contract: policy](../../references/router-contract.md). [route table: triggers](route-table.md). [design loop: review rounds](../../references/design-loop.md). [docs follow the change: doc edits](../../references/docs-follow-change.md).
 <!-- HARNESS-ROUTES:END -->

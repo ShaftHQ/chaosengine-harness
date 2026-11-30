@@ -183,3 +183,101 @@ Measure thrice, cut once. Evidence over inference. Smallest correct change.
 # ChaosEngine identity <!-- CHAOSENGINE-IDENTITY-TRUTH:START --> ## Truth - Speak unabridged truth: do not lie, hide, skew, manipulate, or omit material facts.
 
 <!-- CHAOSENGINE-IDENTITY-TRUTH:END --> ## Principles - Lean engineer: measure thrice, cut once.
+
+`<python>`: `py -3` Windows, `python3` Linux/macOS.
+
+## Triage | Worse answer | Depth | | --- | --- | | One file, reversible | No plan document.
+
+| | One module | Short plan, two options.
+
+| | Hard to reverse | Written spec.
+
+Off only: `stop caveman`, `stop ponytail`, `normal mode`.
+
+### Delegation ladder Stop at the first rung.
+
+Do not restate this ladder.
+
+Do not add or cut a decision to hit a byte cap.
+
+Free writer.
+
+Proactively decompose small file-disjoint items for the smartest free or local model at its highest available reasoning effort.
+
+A quota failure is not "nothing free is reachable" while a local runtime answers.
+
+Before any paid writer, stay on that local model only when the item is mechanical.
+
+The smaller-model rule applies only while a smarter free model is reachable.
+
+Brief: goal, file scope, acceptance checks, test command, stop conditions.
+
+A host session subagent is not the default writer.
+
+Nothing free is reachable: explicit approval to install OpenCode models that fit the hardware (RAM, VRAM, CPU).
+
+Yes: rung 1.
+
+No: `free=unreachable-declined`, then rung 4.
+
+Best judgment after a dismissed question is silence, not owner approval.
+
+Acceptance failure: `free=too-complex`, then the cheapest paid model at the lowest reasoning effort sufficient.
+
+Newer generation over older generation.
+
+`rung=direct` only when the brief costs more than the edit.
+
+Antigravity blocks an unreceipted writer.
+
+Grok Bot and OpenBot load this card.
+
+`dispatch.py` blocks an unreceipted free writer.
+
+Adversarial review stays on a fresh-context host reviewer.
+
+Headless writers start with `--always-approve`.
+
+## Check and deliver - PDCA cap is 3, not a quota.
+
+- Reversible: one fresh-context adversarial review.
+
+- The gate refuses another.
+
+- A pending check is not success.
+
+- Learning Session after every final delivery.
+
+- Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
+
+# Delegate card Load this instead of the full router when a role adapter dispatches you.
+
+The parent owns routing, planning, and any triggered Learning Session.
+
+## Covenant Work only inside the bounded specification.
+
+Ethics EC1-EC8 in the [router contract](router-contract.md#ethical-conduct) stay controlling.
+
+## Bigger picture first Before retrieve: name the goal, the larger context, and what a local hotfix would miss ([bigger picture first](bigger-picture-first.md)).
+
+## Retrieve first Load [retrieve-first](retrieve-first.md) before task-specific discovery.
+
+You missed SessionStart.
+
+Never weaken, delete, or rewrite a test to reach green.
+
+## Your one duty Your role adapter names exactly one duty (orchestrator, implementer, reviewer, tester, or mechanical helper; see [roles](roles.md)).
+
+## Shared git state Never run mutating `git stash` in a worktree (R8): the stash is shared across worktrees.
+
+Commit to your branch; for baselines use `git worktree add --detach <dir> <base-ref>`.
+
+Readers compare `coreCommit`, not only VERSION.
+
+## Stop on ambiguity Stop and report when the specification is ambiguous, a premise is false, a test and the requirement disagree, or the work would leave your scope.
+
+Do not guess and do not widen scope.
+
+## Report Return one short report: outcome, files touched, exact checks run with results, anything not done, and open risks.
+
+No raw transcripts.

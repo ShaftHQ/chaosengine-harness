@@ -5897,7 +5897,9 @@ class TokenEconomyWave2HostsParityTest(unittest.TestCase):
             set(self.hosts.INSTRUCTION_ONLY_HOSTS),
         )
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(1, agents.count("skills/chaos-engine/SKILL.md"))
+        self.assertIn("Read one, never both.", agents)
+        self.assertNotIn("Read one of those", agents)
+        self.assertIn("or `skills/chaos-engine/SKILL.md`", agents)
 
     def test_hook_documents_use_portable_interpreters(self):
         managed = Path("/opt/example/python3")

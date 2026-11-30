@@ -109,6 +109,8 @@ class PortableShellTextTest(unittest.TestCase):
 
     def test_agents_skill_path_is_one_pointer(self):
         text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertEqual(1, text.count("skills/chaos-engine/SKILL.md"))
-        self.assertIn("Read one of those, not both.", text)
+        self.assertIn("Read one, never both.", text)
+        self.assertNotIn("Read one of those", text)
+        self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", text)
+        self.assertIn("or `skills/chaos-engine/SKILL.md`", text)
         self.assertIn(".chaos-engine/identity.md", text)
