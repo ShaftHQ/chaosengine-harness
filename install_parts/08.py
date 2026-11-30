@@ -2,9 +2,47 @@ from __future__ import annotations
 
 import sys
 
+from runtime.installer_ux import corners
 from runtime.installer_ux import errors as ux_errors
 from runtime.installer_ux import preview as ux_preview
 from runtime.installer_ux import wizard as ux_wizard
+
+
+def _planned_install_diff(args, requested, removed) -> list:
+    """The real dry-run diff: every payload file plus the host instruction merges."""
+    project = Path(getattr(args, "project", "."))
+    source = getattr(args, "source", None)
+    if source is None:
+        return []
+    source = normalize_install_source(Path(source))
+    catalog = addon_catalog()
+    found = catalog.discover(source)
+    files_record, current = installed_record(project)
+    persisted = catalog.installed(found, files_record, current)
+    selected = tuple(
+        catalog.resolve(found, set(requested or ()), set(removed or ()), persisted)
+    )
+    distribution = catalog.distribution(found, list(selected), DEFAULT_DISTRIBUTION)
+    files = source_files(source, distribution, selected)
+    ownership, _, _ = payload_ownership(source, files)
+
+    lines = []
+    for relative in sorted(ownership):
+        target = project / INSTALL_DIRECTORY / relative
+        if target.is_file():
+            lines.append(ux_preview.diff_line("merge", target, backup=f"{target}.backup"))
+        else:
+            lines.append(ux_preview.diff_line("create", target))
+    for relative in load_source_controller("hosts").managed_paths():
+        if relative not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md"}:
+            continue
+        target = project / relative
+        if target.is_file():
+            lines.append(ux_preview.diff_line("merge", target, backup=f"{target}.backup"))
+        else:
+            lines.append(ux_preview.diff_line("create", target))
+    lines.append(ux_preview.diff_line("skip", project / "README.md"))
+    return lines
 
 
 def _ux_wizard_answers(args) -> None:
@@ -39,8 +77,11 @@ def _run_install_command(args, requested, removed) -> object:
     """The `install` subcommand: the JSON result, or ``_HANDLED`` for an unchanged no-op."""
     _apply_install_config(args)
     _ux_wizard_answers(args)
+    interactive = getattr(args, "_ux_hosts", None) is not None
+    before_bytes = _install_snapshot(Path(args.project)) if interactive else None
+    before_dirs = _install_directories(Path(args.project)) if interactive else None
     if bool(getattr(args, "dry_run", False)):
-        # Source-tree replace still refuses. A consumer dry-run prints the plan below.
+        # Source-tree replace still refuses. A consumer dry-run prints the real plan.
         if (
             getattr(args, "_resolved_mode", "merge") == "replace"
             and not getattr(args, "force_replace_source_tree", False)
@@ -50,13 +91,11 @@ def _run_install_command(args, requested, removed) -> object:
             if instruction_mode.source_tree_kind(Path(args.project)):
                 print("CE_MODE_REPLACE_SOURCE_TREE", file=sys.stderr)
                 raise SystemExit(2)
-        lines = [
-            ux_preview.diff_line("create", f"{args.project}/.chaos-engine/manifest.json"),
-            ux_preview.diff_line("merge", f"{args.project}/AGENTS.md", backup=f"{args.project}/AGENTS.md.backup"),
-            ux_preview.diff_line("skip", f"{args.project}/README.md"),
-        ]
-        sys.stderr.write(ux_preview.preview_diff(lines, dry_run=True))
+        sys.stderr.write(ux_preview.preview_diff(_planned_install_diff(args, requested, removed)))
         return _HANDLED
+    if interactive:
+        # A TTY install shows the same diff before the first project write.
+        sys.stderr.write(ux_preview.preview_diff(_planned_install_diff(args, requested, removed)))
     replaced = _instruction_replace(args)
     if replaced == "dry-run":
         return _HANDLED
@@ -79,6 +118,26 @@ def _run_install_command(args, requested, removed) -> object:
     refusal = linked_worktree_refusal(args.project)
     if refusal:
         raise RuntimeError(refusal)
+    project = Path(args.project)
+    for entry in project.rglob("*"):
+        if entry.is_symlink():
+            refusal = corners.refuse_escaped_symlink(str(project), str(entry))
+            if refusal:
+                raise RuntimeError("symlink escapes the project")
+    project_path = Path(args.project)
+    if project_path.is_dir():
+        try:
+            result = subprocess.run(  # nosec B603 B607 - fixed git argv, no shell.
+                ["git", "status", "--porcelain"],
+                cwd=str(project_path),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.stdout.strip():
+                print(f"dirty git tree: install will not stash or clean", file=sys.stderr)
+        except Exception:
+            pass  # non-git project skips the warning
     targets = completion_targets_from_args(args)
     planned, addons = plan_install(args.project, args.source, requested, removed)
     args.distribution = args.distribution or planned
@@ -178,6 +237,14 @@ def _run_install_command(args, requested, removed) -> object:
             result["instructions"] = report.read_text(encoding="utf-8").splitlines()[0]
     except (OSError, ValueError):
         pass
+    if interactive and before_bytes is not None:
+        _write_pre_install_receipt(Path(args.project), before_bytes, before_dirs)
+        hosts_answer = getattr(args, "_ux_hosts", None) or {}
+        selected = hosts_answer.get("selected") or [] if isinstance(hosts_answer, dict) else []
+        host = selected[0] if selected else (ux_wizard.detected_hosts() or ["claude"])[0]
+        sys.stderr.write(
+            ux_wizard.next_60_card(str(host), project=str(getattr(args, "project", ".")))
+        )
     return result
 
 
@@ -546,11 +613,17 @@ def _emit_result(args, result) -> int:
     if args.command == "repair" and not getattr(args, "json", False):
         if not isinstance(result, dict):
             raise TypeError("repair result must be an object")
+        status = result.get("status")
         print(
-            f"ChaosEngine repair: {result.get('status')} "
+            f"ChaosEngine repair: {status} "
             f"component={result.get('component')} "
             f"action={result.get('action')}"
         )
+        if str(status or "") in {"skipped", "blocked"}:
+            reason = result.get("reason")
+            if isinstance(reason, str) and reason.strip():
+                print(f"reason: {reason}", file=sys.stderr)
+            return 1
         refresh = result.get("storeRefresh")
         if isinstance(refresh, str) and refresh.startswith("skipped"):
             print(f"store refresh: {refresh}")

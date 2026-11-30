@@ -1392,12 +1392,107 @@ def restore_kept_edits(project: Path, stamp: str) -> dict[str, object]:
     return {"status": "restored", "stamp": stamp, "files": copied}
 
 
+PRE_INSTALL_RECEIPT = ".chaos-engine-state/pre-install-bytes.json"
+_RETAINED_STATE_PREFIXES = (".chaos-engine-state/mempalace/",)
+
+
+def _install_directories(project: Path) -> set[str]:
+    """Relative directories that exist now, excluding git's private tree."""
+    directories: set[str] = set()
+    for path in project.rglob("*"):
+        if not path.is_dir() or path.is_symlink():
+            continue
+        relative = path.relative_to(project).as_posix()
+        if relative == ".git" or relative.startswith(".git/"):
+            continue
+        directories.add(relative)
+    return directories
+
+
+def _install_snapshot(project: Path) -> dict[str, bytes]:
+    """Bytes of every ordinary project file before an interactive install."""
+    snapshot: dict[str, bytes] = {}
+    for path in sorted(project.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        relative = path.relative_to(project).as_posix()
+        if relative == ".git" or relative.startswith(".git/"):
+            continue
+        if relative.startswith(_RETAINED_STATE_PREFIXES) or relative == "mempalace.yaml":
+            continue
+        snapshot[relative] = path.read_bytes()
+    return snapshot
+
+
+def _write_pre_install_receipt(
+    project: Path, before: dict[str, bytes], before_dirs: set[str] | None = None
+) -> None:
+    """Record exactly what the installer created and which bytes it replaced."""
+    after = _install_snapshot(project)
+    created_dirs = _install_directories(project) - (before_dirs or set())
+    payload = {
+        "schemaVersion": 1,
+        "created": sorted(set(after) - set(before)),
+        "created_dirs": sorted(created_dirs),
+        "changed": {
+            relative: base64.b64encode(before[relative]).decode("ascii")
+            for relative in sorted(before)
+            if relative in after and before[relative] != after[relative]
+        },
+    }
+    receipt = project / PRE_INSTALL_RECEIPT
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _restore_pre_install_bytes(project: Path) -> None:
+    """Undo only the files this installer created or rewrote, then drop the receipt."""
+    receipt = project / PRE_INSTALL_RECEIPT
+    if not receipt.is_file() or receipt.is_symlink():
+        return
+    try:
+        payload = json.loads(receipt.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    changed = payload.get("changed") or {}
+    if isinstance(changed, dict):
+        for relative, encoded in changed.items():
+            target = project / str(relative)
+            if target.is_file() and not target.is_symlink() and isinstance(encoded, str):
+                target.write_bytes(base64.b64decode(encoded))
+    created = payload.get("created") or []
+    if isinstance(created, list):
+        for relative in created:
+            target = project / str(relative)
+            with contextlib.suppress(OSError):
+                if target.is_file() or target.is_symlink():
+                    target.unlink()
+    created_dirs = payload.get("created_dirs") or []
+    if isinstance(created_dirs, list):
+        managed_dirs = {
+            name for name in created_dirs
+            if name == ".chaos-engine-state" or str(name).startswith(".chaos-engine-state/")
+        }
+        for directory in sorted(managed_dirs, key=lambda name: str(name).count("/"), reverse=True):
+            candidate = project / str(directory)
+            for path in sorted(candidate.rglob("*")) if candidate.is_dir() else ():
+                with contextlib.suppress(OSError):
+                    if path.is_file() or path.is_symlink():
+                        path.unlink()
+            with contextlib.suppress(OSError):
+                if candidate.is_dir() and not any(candidate.iterdir()):
+                    candidate.rmdir()
+    with contextlib.suppress(OSError):
+        receipt.unlink()
+
+
 def uninstall(
     project: Path,
     expected_commit: str | None = None,
     _locked: bool = False,
     *,
     allow_content_edits: bool = False,
+    restore_project_bytes: bool = True,
 ) -> None:
     project = project.resolve()
     target = project / INSTALL_DIRECTORY
@@ -1410,6 +1505,8 @@ def uninstall(
         if not target.exists():
             if backup.exists():
                 verify_install(backup)
+            if restore_project_bytes:
+                _restore_pre_install_bytes(project)
             return
         preserve_owned_edits(project)
         manifest = _manifest_for_removal(target, allow_content_edits=allow_content_edits)
@@ -1429,6 +1526,8 @@ def uninstall(
             if backup.exists():
                 backup.replace(old_backup)
                 shutil.rmtree(old_backup)
+            if restore_project_bytes:
+                _restore_pre_install_bytes(project)
             return
         journal = write_journal(project, "uninstall", str(manifest["source"]["commit"]))  # type: ignore[index]
         target.replace(removed)
@@ -1448,6 +1547,8 @@ def uninstall(
             shutil.rmtree(old_backup)
         archive.unlink()
         journal.unlink()
+        if restore_project_bytes:
+            _restore_pre_install_bytes(project)
 
 
 def preflight_uninstall(project: Path, *, allow_content_edits: bool = False) -> None:
