@@ -156,7 +156,8 @@ function Assert-ChaosEngineMavenToolsJdkPreflight {
         [Console]::Error.WriteLine("ChaosEngine: JAVA_HOME='$jdkHome' is not a usable JDK (missing javac or Oracle javapath/reparse stub); using managed JDK at $managed for this install.")
         return
     }
-    throw "CE-INSTALL-FAILED: JAVA_HOME='$jdkHome' is not a JDK with bin\java.exe and bin\javac.exe. fix-next: `$jdk='<Adoptium-JDK-25-home>'; [Environment]::SetEnvironmentVariable('JAVA_HOME',$jdk,'User'); `$env:JAVA_HOME=$jdk; `$p=[Environment]::GetEnvironmentVariable('Path','User'); if (`$p -notlike ('*'+$jdk+'\bin*')) { [Environment]::SetEnvironmentVariable('Path', (`$p.TrimEnd(';')+';'+$jdk+'\bin'),'User') }; open a new PowerShell; verify echo `$env:JAVA_HOME; java -version; javac -version; rerun install."
+    $fixNext = '$jdk=''<Adoptium-JDK-25-home>''; [Environment]::SetEnvironmentVariable(''JAVA_HOME'',$jdk,''User''); $env:JAVA_HOME=$jdk; $p=[Environment]::GetEnvironmentVariable(''Path'',''User''); if ($p -notlike (''*''+$jdk+''\bin*'')) { [Environment]::SetEnvironmentVariable(''Path'', ($p.TrimEnd('';'')+'';''+$jdk+''\bin''),''User'') }; open a new PowerShell; verify echo $env:JAVA_HOME; java -version; javac -version; rerun install.'
+    throw "CE-INSTALL-FAILED: JAVA_HOME='$jdkHome' is not a JDK with bin\java.exe and bin\javac.exe. fix-next: $fixNext"
 }
 
 function Test-ChaosEngineStorePython([string]$Path) {
@@ -236,7 +237,7 @@ function Invoke-ChaosEngineCurlDownload([string]$Url, [string]$Destination) {
 function Get-ChaosEnginePython {
     # Python 3.11 is the supported floor; an older interpreter falls back to uv-managed Python.
     # Windows Store python3.exe is not an interpreter even when the alias exits 0.
-    $floor = "import sys; sys.stdout.write('CEPY' if sys.version_info >= (3, 11) else 'OLD')"
+    $floor = "import sys; sys.stdout.write('CEPY' if not (sys.version_info < (3, 11)) else 'OLD')"
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($null -ne $py -and -not (Test-ChaosEngineStorePython ([string]$py.Source))) {
         $nonce = & $py.Source -3 -c $floor 2>$null
@@ -830,7 +831,6 @@ $snapReady = $false
 $done = $false
 $bootstrapExit = 0
 try {
-    Assert-ChaosEngineMavenToolsJdkPreflight -WithMavenTools:$WithMavenTools -MavenToolsMode $MavenToolsMode
     $python = Get-ChaosEnginePython
     if ($env:CHAOS_ENGINE_PYTHON_PROBE_ONLY -eq "1") {
         if ($null -eq $python) {
@@ -840,6 +840,7 @@ try {
         }
         return
     }
+    Assert-ChaosEngineMavenToolsJdkPreflight -WithMavenTools:$WithMavenTools -MavenToolsMode $MavenToolsMode
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("chaos-engine-bootstrap-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
     $snap = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-snap-" + [guid]::NewGuid().ToString("N"))
