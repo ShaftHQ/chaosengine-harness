@@ -415,17 +415,20 @@ def test_install_dirty_git_tree_warning(tmp_path, monkeypatch):
 
 def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, monkeypatch):
     """Issue 452: a fresh TTY install reads three answers, previews, and is byte-reversible."""
-    direct = wizard.run_wizard(
-        tty=True,
-        detected=[],
-        environ={},
-        input_stream=io.StringIO("grok\nProduct Owner\nshaft-engine-users\n"),
-        output=io.StringIO(),
-    )
-    assert direct.question_count == 3
-    assert direct.answers["hosts"]["selected"] == ["grok"]
-    assert direct.answers["role"]["selected"] == "Product Owner"
-    assert direct.answers["packs"]["selected"] == ["shaft-engine-users"]
+    for process_ci in ("1", "true"):
+        monkeypatch.setenv("CI", process_ci)
+        direct = wizard.run_wizard(
+            tty=True,
+            detected=[],
+            environ={},
+            input_stream=io.StringIO("grok\nProduct Owner\nshaft-engine-users\n"),
+            output=io.StringIO(),
+        )
+        assert direct.question_count == 3
+        assert direct.answers["hosts"]["selected"] == ["grok"]
+        assert direct.answers["role"]["selected"] == "Product Owner"
+        assert direct.answers["packs"]["selected"] == ["shaft-engine-users"]
+    monkeypatch.delenv("CI", raising=False)
 
     root = Path(__file__).resolve().parents[2]
     spec = importlib.util.spec_from_file_location("ce_issue_452_installer", root / "install.py")
@@ -495,8 +498,10 @@ def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, mo
         "--without-icm-architect",
     ]
 
-    def run(argv: list[str], *, stdin: Tty | None = None):
-        stdout, stderr = io.StringIO(), io.StringIO()
+    def run(argv: list[str], *, stdin: Tty | None = None, stderr: io.StringIO | None = None):
+        stdout = io.StringIO()
+        if stderr is None:
+            stderr = io.StringIO()
         patches = [
             mock.patch.object(installer.sys, "argv", ["install.py", *argv]),
             mock.patch.object(installer.sys, "stdout", stdout),
@@ -527,15 +532,16 @@ def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, mo
     assert len([line for line in dry_stderr.splitlines() if line.startswith("  create ")]) > 3
     assert snapshot(project) == before, "dry-run wrote to the project"
 
-    stderr_at_first_write: list[str] = []
-    real_install = installer.install
+    preview_snapshots: list[dict[str, bytes]] = []
 
-    def recording_install(*args, **kwargs):
-        stderr_at_first_write.append(installer.sys.stderr.getvalue())
-        return real_install(*args, **kwargs)
+    class PreviewStderr(io.StringIO):
+        def write(self, text: str) -> int:
+            if "Dry-run: no files will be written." in text and not preview_snapshots:
+                preview_snapshots.append(snapshot(project))
+            return super().write(text)
 
-    monkeypatch.setattr(installer, "install", recording_install)
-    code, stdout, stderr = run(flags, stdin=Tty("\n".join(answers) + "\n"))
+    live_stderr = PreviewStderr()
+    code, stdout, stderr = run(flags, stdin=Tty("\n".join(answers) + "\n"), stderr=live_stderr)
     assert code == 0, stderr
     transcript = stdout + stderr
     assert [line for line in transcript.splitlines() if line.startswith("Q: ")][:3] == [
@@ -543,7 +549,7 @@ def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, mo
         "Q: What is your role on this team?",
         "Q: Which optional packs should be installed?",
     ]
-    assert stderr_at_first_write and "Dry-run: no files will be written." in stderr_at_first_write[0]
+    assert preview_snapshots == [before], "planned diff was emitted after a project write"
     assert "Planned mutations:" in stderr
     assert "Next 60 seconds (Claude Code)" in stderr
     assert "Activate:" in stderr
