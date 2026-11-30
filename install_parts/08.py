@@ -73,8 +73,62 @@ def _ux_wizard_answers(args) -> None:
     args._ux_packs = result.answers.get("packs", {})
 
 
+def relocate_wsl_cache(project: Path) -> None:
+    """Move a WSL /mnt/<drive> cache onto a native filesystem path."""
+    if not corners.is_wsl_mnt_path(project):
+        return
+    candidates: list[Path] = []
+    override = os.environ.get("CHAOS_ENGINE_CACHE_DIR", "").strip()
+    if override:
+        candidates.append(Path(override))
+    home = os.environ.get("HOME", "").strip()
+    if home:
+        candidates.append(Path(home) / ".cache" / "chaos-engine")
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    if xdg:
+        candidates.append(Path(xdg) / "chaos-engine")
+    if xdg and not corners.is_wsl_mnt_path(xdg):
+        destination = Path(xdg) / "chaos-engine"
+    else:
+        native_home = ""
+        try:
+            import pwd
+
+            native_home = pwd.getpwuid(os.getuid()).pw_dir
+        except (ImportError, KeyError, OSError):
+            native_home = ""
+        if native_home and not corners.is_wsl_mnt_path(native_home):
+            destination = Path(native_home) / ".cache" / "chaos-engine"
+        else:
+            destination = Path("/var/tmp/chaos-engine-cache")
+    destination.mkdir(parents=True, exist_ok=True)
+    try:
+        dest_resolved = destination.resolve()
+    except OSError:
+        dest_resolved = destination
+    moved = False
+    for source in candidates:
+        if not corners.is_wsl_mnt_path(source) or not source.is_dir():
+            continue
+        try:
+            if source.resolve() == dest_resolved:
+                continue
+        except OSError:
+            continue
+        for child in list(source.iterdir()):
+            target = destination / child.name
+            if target.exists():
+                continue
+            shutil.move(os.fspath(child), os.fspath(target))
+            moved = True
+    os.environ["CHAOS_ENGINE_CACHE_DIR"] = os.fspath(destination)
+    if moved:
+        print(corners.wsl_cache_path_hint(str(project)), file=sys.stderr)
+
+
 def _run_install_command(args, requested, removed) -> object:
     """The `install` subcommand: the JSON result, or ``_HANDLED`` for an unchanged no-op."""
+    relocate_wsl_cache(Path(getattr(args, "project", ".")))
     _apply_install_config(args)
     _ux_wizard_answers(args)
     interactive = getattr(args, "_ux_hosts", None) is not None

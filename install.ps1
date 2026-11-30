@@ -36,6 +36,8 @@ param(
     [switch]$NoModifyPath,
     [switch]$KeepEdits,
     [switch]$Offline,
+    [string]$FromBundle,
+    [string]$CaBundle,
     [switch]$Force,
     [switch]$NoAutoAddons,
     [switch]$SkipPackPostInstall,
@@ -157,20 +159,95 @@ function Assert-ChaosEngineMavenToolsJdkPreflight {
     throw "CE-INSTALL-FAILED: JAVA_HOME='$jdkHome' is not a JDK with bin\java.exe and bin\javac.exe. fix-next: `$jdk='<Adoptium-JDK-25-home>'; [Environment]::SetEnvironmentVariable('JAVA_HOME',$jdk,'User'); `$env:JAVA_HOME=$jdk; `$p=[Environment]::GetEnvironmentVariable('Path','User'); if (`$p -notlike ('*'+$jdk+'\bin*')) { [Environment]::SetEnvironmentVariable('Path', (`$p.TrimEnd(';')+';'+$jdk+'\bin'),'User') }; open a new PowerShell; verify echo `$env:JAVA_HOME; java -version; javac -version; rerun install."
 }
 
+function Test-ChaosEngineStorePython([string]$Path) {
+    # Same suffix as runtime/installer_ux/corners.py is_windows_store_python.
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $candidates.Add($Path) | Out-Null
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -ne $item) {
+        foreach ($target in @($item.Target)) {
+            if ([string]::IsNullOrWhiteSpace([string]$target)) { continue }
+            $text = [string]$target
+            if (-not [System.IO.Path]::IsPathRooted($text)) {
+                $text = Join-Path (Split-Path -Parent $Path) $text
+            }
+            $candidates.Add($text) | Out-Null
+        }
+    }
+    $root = [string]$PSScriptRoot
+    $helper = Join-Path $root "runtime/installer_ux/corners.py"
+    $checker = "/usr/bin/python3"
+    foreach ($candidate in $candidates) {
+        $name = $candidate.Replace("\", "/").ToLowerInvariant()
+        if ($name.EndsWith("/windowsapps/python3.exe") -or $name.EndsWith("windowsapps/python3.exe")) {
+            return $true
+        }
+        if ((Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $checker)) {
+            & $checker -c @'
+import sys
+sys.path.insert(0, sys.argv[1])
+from runtime.installer_ux.corners import is_windows_store_python
+raise SystemExit(0 if is_windows_store_python(sys.argv[2]) else 1)
+'@ $root $candidate
+            if ($LASTEXITCODE -eq 0) { return $true }
+        }
+    }
+    return $false
+}
+
+function Get-ChaosEngineProxy {
+    foreach ($name in @("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy")) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return $value }
+    }
+    return ""
+}
+
+function Get-ChaosEngineCaBundle {
+    if (-not [string]::IsNullOrWhiteSpace($CaBundle)) { return $CaBundle }
+    foreach ($name in @("CHAOS_ENGINE_CA_BUNDLE", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE")) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return $value }
+    }
+    return ""
+}
+
+function Invoke-ChaosEngineCurlDownload([string]$Url, [string]$Destination) {
+    $curl = Get-Command curl -ErrorAction SilentlyContinue
+    if ($null -eq $curl) { return $false }
+    $proxy = Get-ChaosEngineProxy
+    $ca = Get-ChaosEngineCaBundle
+    if ([string]::IsNullOrWhiteSpace($proxy) -and [string]::IsNullOrWhiteSpace($ca)) { return $false }
+    $argv = @("-fsSL", "--retry", "3", "--retry-delay", "2")
+    if (-not [string]::IsNullOrWhiteSpace($proxy)) { $argv += @("--proxy", $proxy) }
+    if (-not [string]::IsNullOrWhiteSpace($ca)) { $argv += @("--cacert", $ca) }
+    if ([string]::IsNullOrWhiteSpace([string]$env:CHAOS_ENGINE_FIXTURE_ORIGIN)) {
+        $argv += @("--proto", "=https", "--tlsv1.2")
+    }
+    $argv += @("-o", $Destination, $Url)
+    & $curl.Source @argv
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to download ChaosEngine bootstrap (network or URL). Check connectivity, then rerun the irm one-liner."
+    }
+    return $true
+}
+
 function Get-ChaosEnginePython {
     # Python 3.11 is the supported floor; an older interpreter falls back to uv-managed Python.
-    $floor = "import sys; sys.exit(sys.version_info < (3, 11))"
+    # Windows Store python3.exe is not an interpreter even when the alias exits 0.
+    $floor = "import sys; sys.stdout.write('CEPY' if sys.version_info >= (3, 11) else 'OLD')"
     $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($null -ne $py) {
-        & $py.Source -3 -c $floor 2>$null
-        if ($LASTEXITCODE -eq 0) { return @($py.Source, "-3") }
+    if ($null -ne $py -and -not (Test-ChaosEngineStorePython ([string]$py.Source))) {
+        $nonce = & $py.Source -3 -c $floor 2>$null
+        if ($LASTEXITCODE -eq 0 -and ([string]$nonce).Trim() -eq "CEPY") { return @($py.Source, "-3") }
     }
-    foreach ($name in @("python3", "python")) {
+    foreach ($name in @("python3", "python", "python3.exe")) {
         $found = Get-Command $name -ErrorAction SilentlyContinue
-        if ($null -ne $found) {
-            & $found.Source -c $floor 2>$null
-            if ($LASTEXITCODE -eq 0) { return @($found.Source) }
-        }
+        if ($null -eq $found) { continue }
+        if (Test-ChaosEngineStorePython ([string]$found.Source)) { continue }
+        $nonce = & $found.Source -c $floor 2>$null
+        if ($LASTEXITCODE -eq 0 -and ([string]$nonce).Trim() -eq "CEPY") { return @($found.Source) }
     }
     return $null
 }
@@ -187,7 +264,15 @@ function Install-ChaosEngineUv([string]$Work) {
     }
     else { throw "Unsupported ChaosEngine platform: Windows/$architecture" }
     $archive = Join-Path $Work "uv.zip"
-    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/0.13.9/uv-$target.zip" -OutFile $archive
+    $uvUrl = "https://github.com/astral-sh/uv/releases/download/0.13.9/uv-$target.zip"
+    if (-not (Invoke-ChaosEngineCurlDownload $uvUrl $archive)) {
+        $proxy = Get-ChaosEngineProxy
+        if (-not [string]::IsNullOrWhiteSpace($proxy)) {
+            Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $archive -Proxy $proxy -TimeoutSec 30
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $archive
+        }
+    }
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
     if ($actual -ne $digest) { throw "uv download checksum verification failed" }
     Expand-Archive -LiteralPath $archive -DestinationPath $Work
@@ -462,10 +547,25 @@ function ConvertTo-ChaosEngineFixtureUrl([string]$Url) {
 
 function Read-ChaosEngineUrl([string]$Url) {
     $Url = ConvertTo-ChaosEngineFixtureUrl $Url
+    $proxy = Get-ChaosEngineProxy
+    $ca = Get-ChaosEngineCaBundle
+    if (-not [string]::IsNullOrWhiteSpace($proxy) -or -not [string]::IsNullOrWhiteSpace($ca)) {
+        $out = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-dl-" + [guid]::NewGuid().ToString("N"))
+        if (Invoke-ChaosEngineCurlDownload $Url $out) {
+            try {
+                return @{ Content = [System.IO.File]::ReadAllText($out) }
+            } finally {
+                Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
     $transient = @(408, 425, 429, 500, 502, 503, 504)
     for ($attempt = 0; $attempt -lt 4; $attempt++) {
         $delay = [Math]::Pow(2, $attempt)
         try {
+            if (-not [string]::IsNullOrWhiteSpace($proxy)) {
+                return Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 30 -Proxy $proxy
+            }
             return Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 30
         }
         catch {
@@ -499,6 +599,136 @@ function Read-ChaosEngineUrl([string]$Url) {
         }
     }
     throw "Unable to download ChaosEngine bootstrap (network or URL). Check connectivity, then rerun the irm one-liner."
+}
+
+function Save-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
+    $root = [System.IO.Path]::GetFullPath($Project)
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $directory = New-Object System.IO.DirectoryInfo ($root.TrimEnd($sep))
+    foreach ($file in $directory.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+        if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        $full = $file.FullName
+        if (-not $full.StartsWith($root)) { continue }
+        $relative = $full.Substring($root.Length).Replace("\", "/")
+        if ($relative -eq ".git" -or $relative.StartsWith(".git/")) { continue }
+        $dest = Join-Path $Snap ($relative.Replace("/", $sep))
+        $parent = [System.IO.Path]::GetDirectoryName($dest)
+        if (-not [string]::IsNullOrWhiteSpace($parent)) {
+            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        }
+        [System.IO.File]::Copy($full, $dest, $true)
+    }
+}
+
+function Restore-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
+    if (-not (Test-Path -LiteralPath $Snap)) { return }
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($Project)
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $snapRoot = [System.IO.Path]::GetFullPath($Snap)
+    if (-not $snapRoot.EndsWith($sep)) { $snapRoot = $snapRoot + $sep }
+    $known = @{}
+    $snapDir = New-Object System.IO.DirectoryInfo ($snapRoot.TrimEnd($sep))
+    foreach ($file in $snapDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+        $full = $file.FullName
+        if (-not $full.StartsWith($snapRoot)) { continue }
+        $relative = $full.Substring($snapRoot.Length).Replace("\", "/")
+        $known[$relative] = $full
+    }
+    $extras = New-Object System.Collections.Generic.List[string]
+    $projectDir = New-Object System.IO.DirectoryInfo ($root.TrimEnd($sep))
+    foreach ($file in $projectDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+        $full = $file.FullName
+        if (-not $full.StartsWith($root)) { continue }
+        $relative = $full.Substring($root.Length).Replace("\", "/")
+        if ($relative -eq ".git" -or $relative.StartsWith(".git/")) { continue }
+        if (-not $known.ContainsKey($relative)) { $extras.Add($full) | Out-Null }
+    }
+    foreach ($extra in $extras) { [System.IO.File]::Delete($extra) }
+    foreach ($relative in @($known.Keys)) {
+        $dest = Join-Path $root.TrimEnd($sep) ([string]$relative).Replace("/", $sep)
+        $parent = [System.IO.Path]::GetDirectoryName($dest)
+        if (-not [string]::IsNullOrWhiteSpace($parent)) {
+            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        }
+        [System.IO.File]::Copy([string]$known[$relative], $dest, $true)
+    }
+}
+
+function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
+    if (-not (Test-Path -LiteralPath $Bundle -PathType Leaf)) {
+        throw "--from-bundle not found: $Bundle"
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-bundle-" + [guid]::NewGuid().ToString("N"))
+    $snap = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-snap-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $work | Out-Null
+    New-Item -ItemType Directory -Path $snap | Out-Null
+    $snapReady = $false
+    $done = $false
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($Bundle)
+        try {
+            $manifestEntry = $zip.GetEntry("chaos-engine-bundle.json")
+            if ($null -eq $manifestEntry) { throw "bundle checksum mismatch: chaos-engine-bundle.json" }
+            $reader = New-Object System.IO.StreamReader ($manifestEntry.Open())
+            try { $manifestText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $manifest = $manifestText | ConvertFrom-Json
+            $files = $manifest.files
+            if ($null -eq $files) { throw "bundle checksum mismatch: manifest" }
+            $checked = @()
+            foreach ($prop in @($files.PSObject.Properties)) {
+                $name = [string]$prop.Name
+                $digest = ([string]$prop.Value).ToLowerInvariant()
+                if ([System.IO.Path]::IsPathRooted($name) -or $name.Contains("..") -or $name.Contains("\")) {
+                    throw "bundle checksum mismatch: $name"
+                }
+                $entry = $zip.GetEntry($name)
+                if ($null -eq $entry) { throw "bundle checksum mismatch: $name" }
+                $stream = $entry.Open()
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                try {
+                    $actual = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+                } finally {
+                    $sha.Dispose()
+                    $stream.Dispose()
+                }
+                if ($actual -ne $digest) { throw "bundle checksum mismatch: $name" }
+                $checked += $name
+            }
+            foreach ($name in $checked) {
+                $entry = $zip.GetEntry($name)
+                $target = Join-Path $work $name
+                $parent = [System.IO.Path]::GetDirectoryName($target)
+                if (-not [string]::IsNullOrWhiteSpace($parent)) {
+                    [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+                }
+                $output = [System.IO.File]::Create($target)
+                $entryStream = $entry.Open()
+                try { $entryStream.CopyTo($output) } finally { $entryStream.Dispose(); $output.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+        Save-ChaosEngineProjectBytes -Project $Project -Snap $snap
+        $snapReady = $true
+        $python = @(Get-ChaosEnginePython)
+        $exe = ""
+        if ($python.Count -ge 1) { $exe = [string]$python[0] }
+        if ([string]::IsNullOrWhiteSpace($exe)) { throw "Python 3.11+ is required for --from-bundle." }
+        $argv = @()
+        if ($python.Count -gt 1) { $argv = @($python[1..($python.Count - 1)]) }
+        $bootstrap = Join-Path $work "bootstrap.py"
+        $argv += @($bootstrap, "--project", $Project)
+        & $exe @argv
+        if ($LASTEXITCODE -eq 0) { $done = $true }
+    } finally {
+        if ($snapReady -and -not $done) {
+            Restore-ChaosEngineProjectBytes -Project $Project -Snap $snap
+        }
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $done) { exit 130 }
 }
 
 if ($ParseOnly) {
@@ -580,6 +810,10 @@ if ($env:CHAOS_ENGINE_ARGV_ONLY -eq "1") {
     Write-Output ($preview -join " ")
     return
 }
+if (-not [string]::IsNullOrWhiteSpace($FromBundle)) {
+    Install-ChaosEngineFromBundle -Bundle $FromBundle -Project $project
+    return
+}
 $script:ChaosEngineStage0Noted = $false
 function Write-ChaosEngineStage0Note {
     if ($script:ChaosEngineStage0Noted) { return }
@@ -594,6 +828,14 @@ $work = $null
 try {
     Assert-ChaosEngineMavenToolsJdkPreflight -WithMavenTools:$WithMavenTools -MavenToolsMode $MavenToolsMode
     $python = Get-ChaosEnginePython
+    if ($env:CHAOS_ENGINE_PYTHON_PROBE_ONLY -eq "1") {
+        if ($null -eq $python) {
+            Write-Output ""
+        } else {
+            Write-Output (Split-Path -Leaf ([string]@($python)[0]))
+        }
+        return
+    }
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("chaos-engine-bootstrap-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
     $bootstrap = Join-Path $work "bootstrap.py"
