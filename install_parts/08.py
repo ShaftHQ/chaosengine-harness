@@ -75,6 +75,10 @@ def _ux_wizard_answers(args) -> None:
 
 def relocate_wsl_cache(project: Path) -> None:
     """Move a WSL /mnt/<drive> cache onto a native filesystem path."""
+    try:
+        project = project.resolve()
+    except OSError:
+        pass
     if not corners.is_wsl_mnt_path(project):
         return
     candidates: list[Path] = []

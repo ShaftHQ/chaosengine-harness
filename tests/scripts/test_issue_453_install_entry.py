@@ -531,7 +531,7 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
     assert code == 0, stderr.getvalue()[-2000:]
 
 
-def test_wsl_mnt_project_relocates_cache_off_the_mount(tmp_path: Path) -> None:
+def _assert_wsl_mnt_project_relocates_cache(tmp_path: Path, project_arg: str) -> None:
     marker = f"ce-s453-{os.getpid()}.bin"
     payload = b"heavy-cache-bytes"
     native_root = tmp_path / "native-cache"
@@ -552,7 +552,7 @@ def test_wsl_mnt_project_relocates_cache_off_the_mount(tmp_path: Path) -> None:
         git config user.email t@example.com
         git config user.name T
         set +e
-        "{sys.executable}" "{ROOT / "install.py"}" install --dry-run --project /mnt/c/proj --source "{ROOT}" --commit "{COMMIT}" --skip-tools > "{result}.out" 2> "{stderr_path}"
+        "{sys.executable}" "{ROOT / "install.py"}" install --dry-run --project {project_arg} --source "{ROOT}" --commit "{COMMIT}" --skip-tools > "{result}.out" 2> "{stderr_path}"
         code=$?
         set -e
         if [ -f "/mnt/c/home/.cache/chaos-engine/{marker}" ]; then
@@ -583,6 +583,14 @@ def test_wsl_mnt_project_relocates_cache_off_the_mount(tmp_path: Path) -> None:
     assert native.is_file() and native.read_bytes() == payload, detail
     assert (tmp_path / "wsl-result.txt.code").read_text(encoding="utf-8").strip() == "0", detail
     native.unlink(missing_ok=True)
+
+
+def test_wsl_mnt_project_relocates_cache_off_the_mount(tmp_path: Path) -> None:
+    _assert_wsl_mnt_project_relocates_cache(tmp_path, "/mnt/c/proj")
+
+
+def test_wsl_mnt_dot_project_relocates_cache_off_the_mount(tmp_path: Path) -> None:
+    _assert_wsl_mnt_project_relocates_cache(tmp_path, ".")
 
 
 def _interrupt_bundle_payload() -> bytes:
@@ -683,3 +691,36 @@ def test_interrupted_install_ps1_restores_pre_install_bytes(tmp_path: Path) -> N
             proc.wait(timeout=10)
     assert _tree_bytes(project) == before
     assert not log.is_file() or log.read_text(encoding="utf-8") == ""
+
+
+def test_interrupted_install_ps1_main_path_restores_pre_install_bytes(tmp_path: Path) -> None:
+    pwsh = _require_pwsh()
+    project = tmp_path / "project"
+    _git_repo(project)
+    _commit_file(project, "README.md", b"before\n")
+    before = _tree_bytes(project)
+    source = tmp_path / "source"
+    script = _copy_script(INSTALL_PS1, source)
+    skill = source / "skills" / "chaos-engine"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
+    (source / "bootstrap.py").write_bytes(_interrupt_bundle_payload())
+    env = _base_env()
+    proc = subprocess.Popen(
+        [pwsh, "-NoProfile", "-File", str(script)],
+        cwd=project,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        _wait_for_mutation(project, proc)
+        os.killpg(proc.pid, signal.SIGINT)
+        proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+    assert _tree_bytes(project) == before
