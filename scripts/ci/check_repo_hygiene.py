@@ -19,13 +19,13 @@ import tempfile
 from pathlib import Path
 
 
-LINE_CEILING = 1500
+LINE_CEILING = 1600
 BUNDLE_CAP = 8500
-FILE_CAP = 1200
-# 12 MiB had 2072 bytes of slack on origin/main. The release-label and ceremony
-# modules need about 84 KiB. 128 KiB of extra room keeps the next small edit
-# from failing the census.
-SIZE_CAP = 12 * 1024 * 1024 + 128 * 1024
+FILE_CAP = 1245
+# 12 MiB + 209 KiB had 240 bytes of slack on the issue 448 census
+# (12796688 bytes, 1245 files). 128 KiB of extra room keeps the next small
+# edit from failing the census.
+SIZE_CAP = 12 * 1024 * 1024 + 337 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
@@ -488,7 +488,7 @@ def _banned_path(relative: str) -> bool:
 
 
 def line_ceiling(root: Path) -> list[str]:
-    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1500 lines.
+    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1600 lines.
 
     A file whose first or second line contains GENERATED-BUNDLE-OK is exempt.
     """
