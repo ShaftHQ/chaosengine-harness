@@ -66,7 +66,7 @@ class GrokBotTest(unittest.TestCase):
         self.assertEqual((BOT_ENTRY,), overlay.HOST_FILES["grok-bot"])
 
     def test_bot_entry_names_every_startup_step(self):
-        body = (ROOT / BOT_ENTRY).read_text(encoding="utf-8")
+        body = (ROOT / "references/bot-entry.md").read_text(encoding="utf-8")
         for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "caveman-ultra.md",
                        "ponytail-ultra.md", "retrieve-first.md", "bigger-picture-first.md",
                        "Grok Bot", "GPT"):

@@ -152,6 +152,7 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
     isolated["CHAOS_ENGINE_MEMPALACE"] = str(tmp_path / "no-palace")
     isolated["CHAOS_ENGINE_GRAPHIFY_OUT"] = str(tmp_path / "no-graph")
     isolated["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp_path / "no-registry")
+    isolated["CHAOS_ENGINE_TASKS_DIR"] = str(tmp_path / "no-tasks")
     entry = subprocess.check_output(
         ["python3", "tool.py", "entry", "--full"],
         cwd=ROOT,

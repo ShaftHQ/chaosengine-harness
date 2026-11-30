@@ -45,6 +45,10 @@ _CAPTURE_STORES = frozenset({"mempalace", "graphify"})
 
 
 CORE_ENTRY_FILES = ("identity.md", "companions/ethics-card.md", "skills/chaos-engine/SKILL.md")
+_COMPANION_FILES = {
+    "caveman": "companions/caveman-ultra.md",
+    "ponytail": "companions/ponytail-ultra.md",
+}
 
 
 _LIFECYCLE: list = []
@@ -102,10 +106,67 @@ def entry_full_hint(digest: str) -> str:
     )
 
 
+def _style_sections(text: str) -> dict[str, str]:
+    sections: dict[str, str] = {}
+    current = ""
+    for line in text.splitlines(keepends=True):
+        if line.startswith("<!-- caveman -->"):
+            current = "caveman"
+            sections[current] = ""
+            continue
+        if line.startswith("<!-- ponytail -->"):
+            current = "ponytail"
+            sections[current] = ""
+            continue
+        if current:
+            sections[current] += line
+    return {name: body.strip() for name, body in sections.items()}
+
+
+def _companion_bundle(installed_root: Path, opt_out: str) -> str:
+    """One style card. Stop phrases drop a register. A divergent card file still shows."""
+    stopped = stopped_companions(opt_out)
+    card = installed_root / "companions" / "style-card.md"
+    sections = _style_sections(card.read_text(encoding="utf-8")) if card.is_file() else {}
+    parts = []
+    for name, relative in _COMPANION_FILES.items():
+        if name in stopped:
+            continue
+        section = sections.get(name, "")
+        path = installed_root / relative
+        file_text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        if file_text and file_text not in section:
+            body = (section + "\n" + file_text).strip() if section else file_text
+        else:
+            body = section or file_text
+        if body:
+            parts.append(f"<!-- {relative} -->\n{body}\n")
+    return "\n".join(parts)
+
+
+def delegate_entry(installed_root: Path) -> str:
+    """Identity Truth, the ethics card, and the delegate card. No router."""
+    identity = (installed_root / "identity.md").read_text(encoding="utf-8")
+    start = identity.find("<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->")
+    end = identity.find("<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->")
+    truth = identity[start:end].strip() if start != -1 and end != -1 else ""
+    ethics = (installed_root / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
+    card = (installed_root / "references" / "delegate-card.md").read_text(encoding="utf-8").strip()
+    return "\n\n".join(part for part in (truth, ethics, card) if part) + "\n"
+
+
 def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
     """#6377: one startup bundle for bots that auto-load nothing (Grok Bot, GPTs)."""
     parts = []
+    companions = False
     for relative in entry_files(opt_out):
+        if relative in _COMPANION_FILES.values():
+            if not companions:
+                rendered = _companion_bundle(installed_root, opt_out)
+                if rendered:
+                    parts.append(rendered)
+                companions = True
+            continue
         path = installed_root / relative
         if path.is_file():
             parts.append(f"<!-- {relative} -->\n{path.read_text(encoding='utf-8').strip()}\n")
@@ -251,11 +312,14 @@ def entry_output(
     project: Path | None = None,
     tier: str = "",
     record: bool = False,
+    role: str = "",
 ) -> str:
     """Installed re-runs print one line while the bundle is unchanged (token economy).
 
     A small fixture prints the compact tier bundle. This large repo stays on the normal bundle.
     """
+    if role == "delegate":
+        return delegate_entry(installed_root)
     if request or project is not None or tier:
         ceremony = _load_runtime_file("ceremony_tier.py")
         project_path = Path(project) if project is not None else None
@@ -274,11 +338,12 @@ def entry_output(
     )
 
 
-def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str]:
+def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str, str]:
     full = False
     project = ""
     request = ""
     tier = ""
+    role = ""
     rest: list[str] = []
     index = 0
     while index < len(arguments):
@@ -300,10 +365,15 @@ def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str]:
             tier = arguments[index]
         elif arg.startswith("--tier="):
             tier = arg.split("=", 1)[1]
+        elif arg == "--role" and index + 1 < len(arguments):
+            index += 1
+            role = arguments[index]
+        elif arg.startswith("--role="):
+            role = arg.split("=", 1)[1]
         else:
             rest.append(arg)
         index += 1
-    return full, project, request, tier, " ".join(rest)
+    return full, project, request, tier, " ".join(rest), role
 
 
 def _memory_save_main(arguments: list[str]) -> int | None:
@@ -1285,7 +1355,7 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
                 spawn(project)
         except (OSError, RuntimeError, ValueError, TypeError):
             pass
-        full, project, request, tier, phrase = _entry_cli(arguments)
+        full, project, request, tier, phrase, role = _entry_cli(arguments)
         project_path = Path(project) if project else None
         print(
             entry_output(
@@ -1296,6 +1366,7 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
                 project=project_path,
                 tier=tier,
                 record=project_path is not None,
+                role=role,
             ),
             end="",
         )
