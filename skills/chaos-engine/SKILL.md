@@ -29,7 +29,7 @@ Do not cut a decision to hit a byte cap. 1. Free writer, highest available reaso
 
 ## Check and deliver
 
-PDCA cap is 3, not a quota. Review 1 starts with the self-accept push. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step. Reversible: one fresh-context adversarial review. hard-to-reverse: two in sequence. The gate refuses another. A second failed review ends the chain. Babysit until merged or `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
+PDCA cap is 3, not a quota. Review 1 starts with the self-accept push. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Do not start both reviewers in one step. Reversible: one fresh-context adversarial review. hard-to-reverse: two in sequence. The gate refuses another. A second failed review ends the chain. A pending check is not success. Babysit until merged or `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
 
 ## Route
 

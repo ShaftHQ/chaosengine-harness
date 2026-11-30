@@ -382,15 +382,26 @@ def _session_token(event_name: str, session_id: str):
 
 
 def _architect_intake():
-    module = getattr(_architect_intake, "module", None)
-    if module is not None:
-        return module
-    path = Path(__file__).resolve().parents[1] / "runtime" / "architect_intake.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
-    if spec is None or spec.loader is None:
+    if getattr(_architect_intake, "loaded", False):
+        return _architect_intake.module
+    _architect_intake.loaded = True
+    _architect_intake.module = None
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "architect_intake.py",
+        here.parent / "runtime" / "architect_intake.py",
+    )
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if path is None:
         return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None
     _architect_intake.module = module
     return module
 
