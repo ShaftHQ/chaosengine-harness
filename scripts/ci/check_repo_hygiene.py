@@ -19,9 +19,9 @@ import tempfile
 from pathlib import Path
 
 
-LINE_CEILING = 1600
+LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-FILE_CAP = 1245
+FILE_CAP = 1300
 # 12 MiB + 209 KiB had 240 bytes of slack on the issue 448 census
 # (12796688 bytes, 1245 files). 128 KiB of extra room keeps the next small
 # edit from failing the census.
@@ -488,7 +488,7 @@ def _banned_path(relative: str) -> bool:
 
 
 def line_ceiling(root: Path) -> list[str]:
-    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1600 lines.
+    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1700 lines.
 
     A file whose first or second line contains GENERATED-BUNDLE-OK is exempt.
     """

@@ -30,17 +30,42 @@ SCOPES = (
 )
 
 
+def _files_named(directory: Path, suffix: str) -> list[str]:
+    if not directory.is_dir():
+        return []
+    found = [entry.name for entry in directory.iterdir() if entry.is_file() and entry.name.endswith(suffix)]
+    found.sort()
+    return found
+
+
 def mapped_files(root: Path = HERE) -> list[tuple[str, str]]:
+    root = Path(root)
     seen: set[str] = set()
-    rows = []
-    for group, patterns in SCOPES:
-        for pattern in patterns:
-            for path in sorted(root.glob(pattern)):
-                relative = path.relative_to(root).as_posix()
-                if relative in seen or relative == MAP or not path.is_file():
-                    continue
-                seen.add(relative)
-                rows.append((group, relative))
+    rows: list[tuple[str, str]] = []
+
+    def add(group: str, relative: str) -> None:
+        if relative in seen or relative == MAP:
+            return
+        seen.add(relative)
+        rows.append((group, relative))
+
+    if (root / "identity.md").is_file():
+        add("Core", "identity.md")
+    for name in _files_named(root / "companions", ".md"):
+        add("Companions", f"companions/{name}")
+    skills = root / "skills"
+    if skills.is_dir():
+        for entry in sorted(skills.iterdir(), key=lambda item: item.name):
+            if entry.is_dir() and (entry / "SKILL.md").is_file():
+                add("Skills", f"skills/{entry.name}/SKILL.md")
+    for name in _files_named(root / "references", ".md"):
+        add("References", f"references/{name}")
+    for name in _files_named(root / "hooks", ".py"):
+        add("Hooks", f"hooks/{name}")
+    for name in _files_named(root, ".py"):
+        add("Tools", name)
+    for name in _files_named(root / "runtime", ".py"):
+        add("Tools", f"runtime/{name}")
     return rows
 
 

@@ -49,8 +49,8 @@ def test_banned_pyc_in_gitless_tree(tmp_path: Path) -> None:
 def test_line_ceiling_reports_1501_and_skips_generated_marker(tmp_path: Path) -> None:
     runtime = tmp_path / "runtime"
     runtime.mkdir()
-    (runtime / "big.py").write_text("\n".join(["x"] * 1601) + "\n", encoding="utf-8")
-    generated = ["# GENERATED-BUNDLE-OK"] + ["y"] * 1601
+    (runtime / "big.py").write_text("\n".join(["x"] * 1701) + "\n", encoding="utf-8")
+    generated = ["# GENERATED-BUNDLE-OK"] + ["y"] * 1701
     (runtime / "generated.py").write_text("\n".join(generated) + "\n", encoding="utf-8")
     found = hygiene.line_ceiling(tmp_path)
     assert "runtime/big.py" in found
