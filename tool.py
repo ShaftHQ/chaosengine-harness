@@ -1169,13 +1169,15 @@ def load_host_controller(installed_root: Path):
 
 def _load_stores(installed_root: Path):
     """Load the colocated store resolver, including a source tree beside tool.py."""
+    import runpy as runpy_mod
+
     candidates = (
         runtime_module(installed_root, "stores.py"),
         runtime_module(Path(__file__).resolve().parent, "stores.py"),
     )
     for path in candidates:
         if path.is_file():
-            return runpy.run_path(str(path), run_name="_chaos_engine_stores")
+            return runpy_mod.run_path(str(path), run_name="_chaos_engine_stores")
     raise ValueError("ChaosEngine store resolver could not be loaded")
 
 
