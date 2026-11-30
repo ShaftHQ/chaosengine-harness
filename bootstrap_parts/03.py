@@ -1369,6 +1369,83 @@ def plan_dry_run_file_actions(
     return actions, None
 
 
+_HOST_SURFACE_FILES = (
+    ("cursor", ".cursor/hooks.json", "uninstall_cursor"),
+    ("opencode", ".opencode/plugins/chaos-engine/index.js", "uninstall_opencode"),
+    ("antigravity", ".agents/hooks.json", "uninstall_antigravity"),
+)
+
+
+def _hook_surfaces_module(source: Path):
+    """Load hook_surfaces.py by path. curl|bash must not import the runtime package."""
+    candidates = (
+        source / "runtime" / "hook_surfaces.py",
+        Path(__file__).resolve().parent / "runtime" / "hook_surfaces.py",
+    )
+    for path in candidates:
+        if not path.is_file() or path.is_symlink():
+            continue
+        spec = importlib.util.spec_from_file_location("ce_dry_run_hook_surfaces", path)
+        if spec is None or spec.loader is None:
+            continue
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (OSError, SyntaxError, ImportError, ValueError):
+            continue
+        return module
+    return None
+
+
+def _uninstall_would_unlink(project: Path, relative: str, uninstall) -> bool:
+    """True when the real uninstall would unlink this file. The project is not written."""
+    target = project / relative
+    if not target.is_file() or target.is_symlink():
+        return False
+    with tempfile.TemporaryDirectory() as temporary:
+        copy_root = Path(temporary)
+        copy = copy_root / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(target.read_bytes())
+        try:
+            uninstall(copy_root)
+        except (OSError, ValueError, TypeError):
+            return False
+        return not copy.exists()
+
+
+def dry_run_host_surface_actions(
+    project: Path, source: Path, hosts: tuple[str, ...] | None
+) -> list[dict[str, object]]:
+    """Plan host-surface adds, updates, and owned removals without writing the project."""
+    surfaces = _hook_surfaces_module(source)
+    if surfaces is None:
+        return []
+    selected = set(hosts or ())
+    rows: list[dict[str, object]] = []
+    for host, relative, uninstall_name in _HOST_SURFACE_FILES:
+        target = project / relative
+        if host in selected:
+            exists = target.is_file() and not target.is_symlink()
+            rows.append({
+                "path": relative,
+                "action": "update" if exists else "add",
+                "host_surface": True,
+            })
+            continue
+        uninstall = getattr(surfaces, uninstall_name, None)
+        if not callable(uninstall):
+            continue
+        if _uninstall_would_unlink(project, relative, uninstall):
+            rows.append({
+                "path": relative,
+                "action": "remove",
+                "untracked": True,
+                "host_surface": True,
+            })
+    return rows
+
+
 def _is_addon_receipt_path(path: str) -> bool:
     parts = PurePosixPath(path).parts
     return len(parts) == 3 and parts[0] == "addons" and parts[2] == "receipt.json"
