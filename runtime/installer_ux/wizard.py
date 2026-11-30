@@ -99,8 +99,6 @@ def prompt_skipped(
     """True when the wizard should not ask any questions."""
     if yes or ci:
         return True
-    if os_ci() or os_no_input():
-        return True
     return not tty
 
 
@@ -270,7 +268,7 @@ def run_wizard(
     env = _environ(environ)
     skip = prompt_skipped(
         yes=yes,
-        ci=ci or env.get("CI") == "1",
+        ci=ci or os_ci(env) or os_no_input(env),
         tty=tty,
     )
     if skip:
