@@ -232,13 +232,90 @@ def env_memory_command(installed_root: Path, arguments: list[str]) -> int:
     return 0
 
 
-def entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -> str:
-    """Installed re-runs print one line while the bundle is unchanged (token economy)."""
+def _load_runtime_file(name: str):
+    path = Path(__file__).resolve().parent / "runtime" / name
+    spec = importlib.util.spec_from_file_location(f"_ce_tool_{name.replace('.', '_')}", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def entry_output(
+    installed_root: Path,
+    full: bool = False,
+    opt_out: str = "",
+    *,
+    request: str = "",
+    project: Path | None = None,
+    tier: str = "",
+    record: bool = False,
+) -> str:
+    """Installed re-runs print one line while the bundle is unchanged (token economy).
+
+    A small fixture prints the compact tier bundle. This large repo stays on the normal bundle.
+    """
+    if request or project is not None or tier:
+        ceremony = _load_runtime_file("ceremony_tier.py")
+        project_path = Path(project) if project is not None else None
+        if tier in ceremony.TIERS:
+            decision = {"tier": tier, "reasons": ["explicit tier"]}
+        else:
+            decision = ceremony.classify_task(request, root=project_path)
+        if record and project_path is not None:
+            ceremony.record_tier(project_path, decision)
+        if decision.get("tier") == "small":
+            return ceremony.small_entry_text()
     return (
         entry_unfinished(installed_root)
         + entry_env_memory(installed_root)
         + _entry_output(installed_root, full, opt_out)
     )
+
+
+def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str]:
+    full = False
+    project = ""
+    request = ""
+    tier = ""
+    rest: list[str] = []
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--full":
+            full = True
+        elif arg == "--project" and index + 1 < len(arguments):
+            index += 1
+            project = arguments[index]
+        elif arg.startswith("--project="):
+            project = arg.split("=", 1)[1]
+        elif arg == "--request" and index + 1 < len(arguments):
+            index += 1
+            request = arguments[index]
+        elif arg.startswith("--request="):
+            request = arg.split("=", 1)[1]
+        elif arg == "--tier" and index + 1 < len(arguments):
+            index += 1
+            tier = arguments[index]
+        elif arg.startswith("--tier="):
+            tier = arg.split("=", 1)[1]
+        else:
+            rest.append(arg)
+        index += 1
+    return full, project, request, tier, " ".join(rest)
+
+
+def _memory_save_main(arguments: list[str]) -> int | None:
+    outcome = _load_runtime_file("memory_save.py").intercept(arguments)
+    if outcome is None:
+        return None
+    code, out, err = outcome
+    if out:
+        sys.stdout.write(out)
+    if err:
+        sys.stderr.write(err)
+    return code
 
 
 def _entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -> str:
@@ -1191,6 +1268,10 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
 
 
 def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int | None:
+    if tool == "memory":
+        handled = _memory_save_main(arguments)
+        if handled is not None:
+            return handled
     if tool == "entry":
         try:
             stores = _load_stores(installed_root)
@@ -1204,8 +1285,20 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
                 spawn(project)
         except (OSError, RuntimeError, ValueError, TypeError):
             pass
-        phrase = " ".join(arg for arg in arguments if arg != "--full")
-        print(entry_output(installed_root, full="--full" in arguments, opt_out=phrase), end="")
+        full, project, request, tier, phrase = _entry_cli(arguments)
+        project_path = Path(project) if project else None
+        print(
+            entry_output(
+                installed_root,
+                full=full,
+                opt_out=phrase,
+                request=request,
+                project=project_path,
+                tier=tier,
+                record=project_path is not None,
+            ),
+            end="",
+        )
         return 0
     if tool == "env-memory":
         return env_memory_command(installed_root, arguments)
