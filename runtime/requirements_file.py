@@ -142,10 +142,16 @@ def pre_done_findings(obs: dict) -> list[str]:
             text = ""
     if not str(text or "").strip():
         return ["vague task is missing REQUIREMENTS.md"]
+    body = str(text)
+    findings = list(lint_requirements(body))
+    request = str(obs.get("source_request") or "").strip()
+    source = _SOURCE.search(body)
+    quoted = source.group(1).strip().strip("\"'").strip() if source else ""
+    if request and quoted != request:
+        findings.append("source request is not the verbatim task")
     tests = str(obs.get("tests_text") or "")
     linked = obs.get("linked_tests") if isinstance(obs.get("linked_tests"), list) else []
-    findings = []
-    for item in acceptance_criteria(str(text)):
+    for item in acceptance_criteria(body):
         if item["manual"]:
             continue
         if _criterion_linked(item["id"], tests, linked):

@@ -126,6 +126,20 @@ class RequirementsLintTest(unittest.TestCase):
         })
         self.assertTrue(any(item.startswith("AC-1 has no linked test") for item in only_ten))
         self.assertFalse(any(item.startswith("AC-10 has no linked test") for item in only_ten))
+        dirty = PRE_DONE.mechanical_problems({
+            "proof_required": False,
+            "source_request": "build me a calculator",
+            "requirements_text": (
+                'Source request: "make a todo app"\n'
+                "Mode: headless\n"
+                "## Acceptance criteria\n"
+                "AC-1: the calculator should feel pleasant\n"
+            ),
+            "tests_text": "def test_feel():\n    # AC-1\n    assert True\n",
+        })
+        self.assertTrue(any("not measurable" in item for item in dirty))
+        self.assertTrue(any("verbatim" in item for item in dirty))
+        self.assertTrue(any("assumptions are empty" in item for item in dirty))
 
     def test_headless_entry_does_not_block_on_a_question(self) -> None:
         env = {"CHAOS_ENGINE_HEADLESS": "1"}
