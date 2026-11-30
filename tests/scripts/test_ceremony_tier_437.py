@@ -198,6 +198,25 @@ class CeremonyTierTest(unittest.TestCase):
             self.assertIn("Fields: rung, free, effort, brief, why", denied)
             self.assertIn("--rung paid", denied)
 
+    def test_small_readonly_reviewer_does_not_allow_a_free_writer_command(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            TIER.record_tier(root, {"tier": "small", "reasons": ["test"]})
+            tool_input = {
+                "subagent_type": "chaos-engine-reviewer",
+                "prompt": "This is an adversarial review. Read only. Do not edit product files.",
+                "command": "opencode run --variant low",
+            }
+            denied = GATE.writer_block(
+                "run_terminal_command",
+                tool_input,
+                ("opencode run --variant low",),
+                root,
+                now=1_000.0,
+            ) or ""
+            self.assertIn("receipt", denied)
+            self.assertNotIn("does not need a paid-rung receipt", denied)
+
     def test_historical_writer_denial_is_unchanged_without_a_small_tier(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
