@@ -606,3 +606,25 @@ def test_repair_text_printer_repaired_exits_zero_without_a_reason():
     assert code == 0
     assert "ChaosEngine repair: repaired" in stdout
     assert "reason" not in stderr_text
+
+
+def test_install_python_probe_skips_windows_store_python3(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir()
+    (stub_dir / "python3").write_text('#!/usr/bin/env sh\necho "Windows Store"\nexit 0\n', encoding="utf-8")
+    (stub_dir / "python").write_text('#!/usr/bin/env sh\necho "CEPY"\nexit 0\n', encoding="utf-8")
+    os.chmod(stub_dir / "python3", 0o755)
+    os.chmod(stub_dir / "python", 0o755)
+
+    env = {"PATH": f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}", "CHAOS_ENGINE_PYTHON_PROBE_ONLY": "1"}
+    result = subprocess.run(
+        ["sh", str(root / "install.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=root,
+        check=False,
+    )
+    stdout = result.stdout.strip()
+    assert stdout == "python", f"Expected 'python', got '{stdout}' stderr={result.stderr}"
