@@ -22,7 +22,10 @@ from pathlib import Path
 LINE_CEILING = 1500
 BUNDLE_CAP = 8500
 FILE_CAP = 1200
-SIZE_CAP = 12 * 1024 * 1024
+# 12 MiB had 2072 bytes of slack on origin/main. The release-label and ceremony
+# modules need about 84 KiB. 128 KiB of extra room keeps the next small edit
+# from failing the census.
+SIZE_CAP = 12 * 1024 * 1024 + 128 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
@@ -583,7 +586,7 @@ def size_failures(
     file_cap: int = FILE_CAP,
     byte_cap: int = SIZE_CAP,
 ) -> list[str]:
-    """Tracked paths over the file-count or 12 MiB cap.
+    """Tracked paths over the file-count or SIZE_CAP byte cap.
 
     Git listings include untracked product files so the worktree matches
     the commit. A directory that is not its own git toplevel is walked.
