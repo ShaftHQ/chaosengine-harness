@@ -146,10 +146,25 @@ yes_flag=
 forwarded_flags=
 pending_hosts=
 pending=
+from_bundle=
+ca_bundle_arg=
+pending_from_bundle=
+pending_ca_bundle=
 for argument in "$@"; do
   if [ -n "$pending_hosts" ]; then
     forwarded_flags="$forwarded_flags --hosts $argument"
     pending_hosts=
+    continue
+  fi
+  if [ -n "$pending_from_bundle" ]; then
+    from_bundle=$argument
+    pending_from_bundle=
+    continue
+  fi
+  if [ -n "$pending_ca_bundle" ]; then
+    ca_bundle_arg=$argument
+    forwarded_flags="$forwarded_flags --ca-bundle $argument"
+    pending_ca_bundle=
     continue
   fi
   if [ -n "$pending" ]; then
@@ -165,6 +180,19 @@ for argument in "$@"; do
   case "$argument" in
     --hosts)
       pending_hosts=1
+      ;;
+    --from-bundle)
+      pending_from_bundle=1
+      ;;
+    --from-bundle=*)
+      from_bundle=${argument#--from-bundle=}
+      ;;
+    --ca-bundle)
+      pending_ca_bundle=1
+      ;;
+    --ca-bundle=*)
+      ca_bundle_arg=${argument#--ca-bundle=}
+      forwarded_flags="$forwarded_flags $argument"
       ;;
     --version|--shaft-skills-version|--color|--config|--mode|--scope|--instructions-placement|--user-hosts)
       pending=$argument
@@ -192,6 +220,8 @@ for argument in "$@"; do
 done
 [ -z "$pending_hosts" ] || fail "--hosts requires a client id"
 [ -z "$pending" ] || fail "$pending requires a value"
+[ -z "$pending_from_bundle" ] || fail "--from-bundle requires a value"
+[ -z "$pending_ca_bundle" ] || fail "--ca-bundle requires a value"
 
 
 _chaos_engine_jdk_home_under() {
@@ -286,27 +316,91 @@ chaos_engine_python_accepts() {
   return 1
 }
 
+resolve_link() {
+  path=$1
+  seen=0
+  while [ -L "$path" ]; do
+    seen=$((seen + 1))
+    if [ "$seen" -gt 20 ]; then
+      break
+    fi
+    target=$(readlink "$path") || break
+    case "$target" in
+      /*) path=$target ;;
+      *) path=$(dirname -- "$path")/$target ;;
+    esac
+  done
+  printf '%s\n' "$path"
+}
+
+installer_dir() {
+  script_path=$(printf '%s' "$0" | sed 's#\\#/#g')
+  case "$script_path" in
+    */*)
+      CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd
+      ;;
+    *)
+      pwd
+      ;;
+  esac
+}
+
+is_store_python() {
+  # Same suffix as runtime/installer_ux/corners.py is_windows_store_python.
+  path=$1
+  [ -n "$path" ] || return 1
+  dir=$(installer_dir)
+  if [ -f "$dir/runtime/installer_ux/corners.py" ] && [ -x /usr/bin/python3 ]; then
+    if /usr/bin/python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from runtime.installer_ux.corners import is_windows_store_python
+raise SystemExit(0 if is_windows_store_python(sys.argv[2]) else 1)' "$dir" "$path"; then
+      return 0
+    fi
+  fi
+  folded=$(printf '%s' "$path" | sed 's#\\#/#g' | tr '[:upper:]' '[:lower:]')
+  case "$folded" in
+    */windowsapps/python3.exe|windowsapps/python3.exe) return 0 ;;
+  esac
+  return 1
+}
+
+consider_python_candidate() {
+  candidate=$1
+  shift
+  command -v "$candidate" >/dev/null 2>&1 || return 1
+  resolved=$(command -v "$candidate")
+  real=$(resolve_link "$resolved")
+  if is_store_python "$real" || is_store_python "$resolved"; then
+    return 1
+  fi
+  if chaos_engine_python_accepts "$candidate" "$@"; then
+    python=$candidate
+    if [ "$candidate" = "py" ]; then
+      python_launcher=1
+    fi
+    return 0
+  fi
+  return 1
+}
+
 select_chaos_engine_python() {
   python=
   python_launcher=
   case $(uname -s) in
     MINGW*|MSYS*|CYGWIN*)
-      if command -v py >/dev/null 2>&1 && chaos_engine_python_accepts py -3; then
-        python=py
-        python_launcher=1
+      if consider_python_candidate py -3; then
         return 0
       fi
-      for candidate in python python3; do
-        if command -v "$candidate" >/dev/null 2>&1 && chaos_engine_python_accepts "$candidate"; then
-          python=$candidate
+      for candidate in python python3 python3.exe; do
+        if consider_python_candidate "$candidate"; then
           return 0
         fi
       done
       ;;
     *)
-      for candidate in python3 python; do
-        if command -v "$candidate" >/dev/null 2>&1 && chaos_engine_python_accepts "$candidate"; then
-          python=$candidate
+      for candidate in python3 python python3.exe; do
+        if consider_python_candidate "$candidate"; then
           return 0
         fi
       done
@@ -314,6 +408,191 @@ select_chaos_engine_python() {
   esac
   return 0
 }
+
+ce_first_nonempty() {
+  for candidate in "$@"; do
+    if [ -n "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+download_proxy() {
+  ce_first_nonempty \
+    "${HTTPS_PROXY:-}" \
+    "${https_proxy:-}" \
+    "${ALL_PROXY:-}" \
+    "${all_proxy:-}" \
+    "${HTTP_PROXY:-}" \
+    "${http_proxy:-}" || true
+}
+
+download_ca() {
+  ce_first_nonempty \
+    "${ca_bundle_arg:-}" \
+    "${CHAOS_ENGINE_CA_BUNDLE:-}" \
+    "${SSL_CERT_FILE:-}" \
+    "${REQUESTS_CA_BUNDLE:-}" \
+    "${CURL_CA_BUNDLE:-}" || true
+}
+
+snapshot_project_bytes() {
+  # -c so a python3 test double that forwards -c to a real interpreter still snapshots.
+  "$ce_restore_python" -c '
+import os, sys
+from pathlib import Path
+project, snap = Path(sys.argv[1]), Path(sys.argv[2])
+for dirpath, dirnames, filenames in os.walk(project):
+    relative_dir = Path(dirpath).relative_to(project)
+    if relative_dir.parts[:1] == (".git",):
+        dirnames.clear()
+        continue
+    dirnames[:] = [name for name in dirnames if name != ".git"]
+    for name in filenames:
+        source = Path(dirpath) / name
+        if source.is_symlink():
+            continue
+        destination = snap / relative_dir / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(source.read_bytes())
+' "$project" "$ce_project_snap"
+  ce_snapshot_ready=1
+}
+
+restore_project_bytes() {
+  [ "${ce_snapshot_ready:-}" = 1 ] || return 0
+  [ -n "${ce_project_snap:-}" ] || return 0
+  [ -d "$ce_project_snap" ] || return 0
+  "$ce_restore_python" -c '
+import os, sys
+from pathlib import Path
+project, snap = Path(sys.argv[1]), Path(sys.argv[2])
+snap_files = {}
+snap_dirs = set()
+for dirpath, dirnames, filenames in os.walk(snap):
+    relative_dir = Path(dirpath).relative_to(snap)
+    if relative_dir.parts[:1] == (".git",):
+        continue
+    if relative_dir != Path("."):
+        snap_dirs.add(relative_dir.as_posix())
+    for name in filenames:
+        path = Path(dirpath) / name
+        snap_files[(relative_dir / name).as_posix()] = path
+for dirpath, dirnames, filenames in os.walk(project, topdown=False):
+    relative_dir = Path(dirpath).relative_to(project)
+    if relative_dir.parts[:1] == (".git",):
+        continue
+    for name in filenames:
+        path = Path(dirpath) / name
+        relative = (relative_dir / name).as_posix()
+        if relative not in snap_files and (path.is_file() or path.is_symlink()):
+            path.unlink()
+    if (
+        relative_dir != Path(".")
+        and relative_dir.as_posix() not in snap_dirs
+        and relative_dir.parts[:1] != (".git",)
+    ):
+        try:
+            Path(dirpath).rmdir()
+        except OSError:
+            pass
+for relative, source in snap_files.items():
+    destination = project / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    data = source.read_bytes()
+    if not destination.is_file() or destination.read_bytes() != data:
+        destination.write_bytes(data)
+' "$project" "$ce_project_snap"
+}
+
+on_interrupt() {
+  ce_interrupted=1
+  restore_project_bytes || true
+  rm -rf "${work:-}" "${ce_project_snap:-}"
+  ce_project_snap=
+  ce_snapshot_ready=
+  trap - EXIT INT TERM
+  exit 130
+}
+
+cleanup_install() {
+  if [ "${ce_interrupted:-}" = 1 ]; then
+    restore_project_bytes || true
+  fi
+  rm -rf "${work:-}" "${ce_project_snap:-}"
+  ce_project_snap=
+  ce_snapshot_ready=
+}
+
+install_offline_bundle() {
+  bundle=$1
+  [ -f "$bundle" ] || fail "--from-bundle not found: $bundle"
+  project=$(pwd)
+  ce_restore_python=
+  for candidate in python3 python python3.exe; do
+    command -v "$candidate" >/dev/null 2>&1 || continue
+    resolved=$(command -v "$candidate")
+    real=$(resolve_link "$resolved")
+    if is_store_python "$real" || is_store_python "$resolved"; then
+      continue
+    fi
+    ce_restore_python=$candidate
+    break
+  done
+  [ -n "$ce_restore_python" ] || fail "Python 3.11+ is required for --from-bundle."
+  work=$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bundle-XXXXXX")
+  ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+  ce_snapshot_ready=
+  ce_interrupted=
+  trap on_interrupt INT TERM
+  trap cleanup_install EXIT
+  "$ce_restore_python" - "$bundle" "$work" <<'PY'
+import hashlib, json, sys, zipfile
+from pathlib import Path
+bundle, dest = sys.argv[1], Path(sys.argv[2])
+with zipfile.ZipFile(bundle) as archive:
+    try:
+        manifest = json.loads(archive.read("chaos-engine-bundle.json"))
+    except KeyError:
+        sys.stderr.write("bundle checksum mismatch: chaos-engine-bundle.json\n")
+        raise SystemExit(1)
+    files = manifest.get("files") if isinstance(manifest, dict) else None
+    if not isinstance(files, dict):
+        sys.stderr.write("bundle checksum mismatch: manifest\n")
+        raise SystemExit(1)
+    for name, digest in files.items():
+        pure = Path(name)
+        if pure.is_absolute() or ".." in pure.parts or "\\" in name:
+            sys.stderr.write(f"bundle checksum mismatch: {name}\n")
+            raise SystemExit(1)
+        try:
+            payload = archive.read(name)
+        except KeyError:
+            sys.stderr.write(f"bundle checksum mismatch: {name}\n")
+            raise SystemExit(1)
+        if hashlib.sha256(payload).hexdigest() != digest:
+            sys.stderr.write(f"bundle checksum mismatch: {name}\n")
+            raise SystemExit(1)
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+PY
+  snapshot_project_bytes
+  set +e
+  "$ce_restore_python" "$work/bootstrap.py" --project "$project"
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ]; then
+    ce_interrupted=1
+  fi
+  exit "$status"
+}
+
+if [ -n "$from_bundle" ]; then
+  install_offline_bundle "$from_bundle"
+fi
 
 fixture_url() {
   url=$1
@@ -334,15 +613,47 @@ fixture_url() {
 
 if command -v curl >/dev/null 2>&1; then
   _fetch_bytes() {
+    dest=$1
+    url=$2
+    proxy=$(download_proxy)
+    ca=$(download_ca)
     if [ -n "${CHAOS_ENGINE_FIXTURE_ORIGIN:-}" ]; then
-      curl -fsSL --retry 3 --retry-delay 2 -o "$1" "$2"
+      if [ -n "$proxy" ] && [ -n "$ca" ]; then
+        curl -fsSL --retry 3 --retry-delay 2 --proxy "$proxy" --cacert "$ca" -o "$dest" "$url"
+      elif [ -n "$proxy" ]; then
+        curl -fsSL --retry 3 --retry-delay 2 --proxy "$proxy" -o "$dest" "$url"
+      elif [ -n "$ca" ]; then
+        curl -fsSL --retry 3 --retry-delay 2 --cacert "$ca" -o "$dest" "$url"
+      else
+        curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url"
+      fi
     else
-      curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 -o "$1" "$2"
+      if [ -n "$proxy" ] && [ -n "$ca" ]; then
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --proxy "$proxy" --cacert "$ca" -o "$dest" "$url"
+      elif [ -n "$proxy" ]; then
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --proxy "$proxy" -o "$dest" "$url"
+      elif [ -n "$ca" ]; then
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --cacert "$ca" -o "$dest" "$url"
+      else
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 -o "$dest" "$url"
+      fi
     fi
   }
 elif command -v wget >/dev/null 2>&1; then
   _fetch_bytes() {
-    wget -q -O "$1" "$2"
+    dest=$1
+    url=$2
+    proxy=$(download_proxy)
+    ca=$(download_ca)
+    if [ -n "$proxy" ] && [ -n "$ca" ]; then
+      wget -q -e "https_proxy=$proxy" -e "http_proxy=$proxy" --ca-certificate="$ca" -O "$dest" "$url"
+    elif [ -n "$proxy" ]; then
+      wget -q -e "https_proxy=$proxy" -e "http_proxy=$proxy" -O "$dest" "$url"
+    elif [ -n "$ca" ]; then
+      wget -q --ca-certificate="$ca" -O "$dest" "$url"
+    else
+      wget -q -O "$dest" "$url"
+    fi
   }
 else
   fail "curl or wget is required to download the ChaosEngine bootstrap. Install curl, then rerun the one-liner."
@@ -401,10 +712,17 @@ case "${1:-}" in
 esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bootstrap-XXXXXX")"
-cleanup() {
-  rm -rf "$work"
-}
-trap cleanup EXIT INT TERM
+ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+ce_snapshot_ready=
+ce_interrupted=
+if [ -n "${python:-}" ]; then
+  ce_restore_python=$python
+elif [ -x /usr/bin/python3 ]; then
+  ce_restore_python=/usr/bin/python3
+fi
+trap on_interrupt INT TERM
+trap cleanup_install EXIT
+snapshot_project_bytes
 
 bootstrap="$work/bootstrap.py"
 if [ -n "$verbose" ]; then

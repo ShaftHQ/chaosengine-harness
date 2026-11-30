@@ -70,7 +70,9 @@ def _output_text(completed: subprocess.CompletedProcess[str]) -> str:
 
 def _fetch_flake(completed: subprocess.CompletedProcess[str]) -> bool:
     text = _output_text(completed)
-    return completed.returncode != 0 and ("Failed to fetch" in text or "wget:" in text)
+    if completed.returncode == 0:
+        return False
+    return "Failed to fetch" in text or "wget:" in text or "error: 618" in text
 
 
 def _rate_limited(completed: subprocess.CompletedProcess[str]) -> bool:
@@ -573,11 +575,31 @@ def _recapture_saved(project: Path, saved: dict[str, bytes]) -> dict[str, bytes]
     return current
 
 
-def _restore_round_trip(workspace: Path, project: Path, saved: dict[str, bytes], timeout: int) -> None:
+def _replace_stamp(project: Path, saved: dict[str, bytes]) -> str:
+    """The replace backup that still holds the pre-replace bytes.
+
+    A fetch retry runs install again. A later backup then stores the file the
+    failed attempt already replaced, so the newest stamp is the wrong generation.
+    """
     backups = project / ".chaos-engine-state" / "backups"
     stamps = sorted(path.name for path in backups.iterdir() if path.name.endswith("-replace"))
     if not stamps:
         raise SystemExit("replace left no backup")
+    for stamp in stamps:
+        files = backups / stamp / "files"
+        agents = files / "AGENTS.md"
+        if "AGENTS.md" in saved and (not agents.is_file() or agents.read_bytes() != saved["AGENTS.md"]):
+            continue
+        if all(
+            not (files / relative).is_file() or (files / relative).read_bytes() == data
+            for relative, data in saved.items()
+        ):
+            return stamp
+    return stamps[-1]
+
+
+def _restore_round_trip(workspace: Path, project: Path, saved: dict[str, bytes], timeout: int) -> None:
+    stamp = _replace_stamp(project, saved)
     _run(
         [
             sys.executable,
@@ -586,7 +608,7 @@ def _restore_round_trip(workspace: Path, project: Path, saved: dict[str, bytes],
             "--project",
             str(project),
             "--backup",
-            stamps[-1],
+            stamp,
         ],
         cwd=project,
         timeout=timeout,
