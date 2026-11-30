@@ -5047,13 +5047,13 @@ def _downloaded_tree_index(source: Path) -> dict[str, str]:
     return index
 
 
-def _dry_run_hosts_module(project: Path, source: Path):
-    """Load hosts.py by path; curl|bash must not import the runtime package."""
+def _dry_run_runtime_module(project: Path, source: Path, name: str, module_name: str):
+    """Load one runtime file by path. curl|bash must not import the runtime package."""
     for root in (source, project / ".chaos-engine", Path(__file__).resolve().parent):
-        path = runtime_module(root, "hosts.py")
+        path = runtime_module(root, name)
         if not path.is_file() or path.is_symlink():
             continue
-        spec = importlib.util.spec_from_file_location("ce_dry_run_receipts", path)
+        spec = importlib.util.spec_from_file_location(module_name, path)
         if spec is None or spec.loader is None:
             continue
         module = importlib.util.module_from_spec(spec)
@@ -5063,6 +5063,11 @@ def _dry_run_hosts_module(project: Path, source: Path):
             continue
         return module
     return None
+
+
+def _dry_run_hosts_module(project: Path, source: Path):
+    """Load hosts.py by path; curl|bash must not import the runtime package."""
+    return _dry_run_runtime_module(project, source, "hosts.py", "ce_dry_run_receipts")
 
 
 def _retired_receipt_removals(project: Path, hosts) -> list[str]:
@@ -5136,6 +5141,12 @@ _HOST_SURFACE_FILES = (
     ("grok", ".grok/hooks/lifecycle.json", None),
 )
 _OPENCODE_LEGACY_PLUGIN = ".opencode/plugins/chaos-engine-receipt.js"
+# install RECEIPT_SHIM_TARGETS. Receipt-owned means this set and managed_paths.
+_RECEIPT_SHIM_RELATIVES = (
+    ".cursor/hooks.json",
+    ".opencode/plugins/chaos-engine/index.js",
+    ".agents/hooks.json",
+)
 
 
 def _hook_surfaces_module(project: Path, source: Path):
@@ -5173,6 +5184,76 @@ def _uninstall_would_unlink(project: Path, relative: str, uninstall) -> bool:
         return not copy.exists()
 
 
+def _consumer_tracked_shims(project: Path, source: Path, relatives: tuple[str, ...]) -> set[str]:
+    """Paths completion restore will not rewrite because consumer mode keeps them tracked."""
+    module = _dry_run_runtime_module(
+        project, source, "consumer_mode.py", "ce_dry_run_consumer_mode"
+    )
+    if module is None:
+        return set()
+    try:
+        if not module.enabled(project):
+            return set()
+        tracked = module.tracked(project, relatives)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return set()
+    if not isinstance(tracked, (set, list, tuple, frozenset)):
+        return set()
+    return {item for item in tracked if isinstance(item, str)}
+
+
+def _receipt_restored_shims(project: Path, source: Path) -> frozenset[str]:
+    """Shim paths completion restore would write back after unwire.
+
+    Omit a dry-run remove only for these. Cursor and OpenCode are not managed,
+    so an uninstall that unlinks them stays a real removal.
+    """
+    hosts = _dry_run_hosts_module(project, source)
+    if hosts is None:
+        return frozenset()
+    try:
+        managed = hosts.managed_paths()
+    except (OSError, ValueError, AttributeError, TypeError):
+        return frozenset()
+    if not isinstance(managed, (tuple, list, set, frozenset)):
+        return frozenset()
+    candidates = tuple(
+        relative for relative in _RECEIPT_SHIM_RELATIVES if relative in managed
+    )
+    if not candidates:
+        return frozenset()
+    tracked = _consumer_tracked_shims(project, source, candidates)
+    candidates = tuple(relative for relative in candidates if relative not in tracked)
+    if not candidates:
+        return frozenset()
+    try:
+        receipt, raw = hosts.read_receipt(project)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return frozenset()
+    if not isinstance(receipt, dict) or receipt.get("phase") != "installed":
+        return frozenset()
+    # read_receipt backfills missing paths from the live tree. Restore runs
+    # after unwire, so only keys stored in the receipt after-image count.
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, AttributeError):
+        return frozenset()
+    stored_after = document.get("after") if isinstance(document, dict) else None
+    if not isinstance(stored_after, dict):
+        return frozenset()
+    try:
+        after = hosts.decode_images(receipt.get("after"), nullable=True)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return frozenset()
+    if not isinstance(after, dict):
+        return frozenset()
+    return frozenset(
+        relative
+        for relative in candidates
+        if relative in stored_after and isinstance(after.get(relative), bytes)
+    )
+
+
 def dry_run_host_surface_actions(
     project: Path, source: Path, hosts: tuple[str, ...] | None
 ) -> list[dict[str, object]]:
@@ -5186,6 +5267,12 @@ def dry_run_host_surface_actions(
     else:
         selected = set(hosts)
     rows: list[dict[str, object]] = []
+    restored = frozenset()
+    if any(
+        host not in selected and uninstall_name is not None
+        for host, _relative, uninstall_name in _HOST_SURFACE_FILES
+    ):
+        restored = _receipt_restored_shims(project, source)
     for host, relative, uninstall_name in _HOST_SURFACE_FILES:
         target = project / relative
         if host in selected or uninstall_name is None:
@@ -5200,6 +5287,8 @@ def dry_run_host_surface_actions(
         if not callable(uninstall):
             continue
         if _uninstall_would_unlink(project, relative, uninstall):
+            if relative in restored:
+                continue
             rows.append({
                 "path": relative,
                 "action": "remove",
