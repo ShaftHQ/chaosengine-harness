@@ -1223,8 +1223,19 @@ def _is_project_tool_py(script: str, cwd: Path) -> bool:
     return False
 
 
+_INSTALL_SH_DELETE_LINES = frozenset({
+    'rm -rf "$work"',
+    'rm -rf "${work:-}" "${ce_project_snap:-}"',
+    "path.unlink()",
+})
+
+
 def _is_verified_project_install_sh(script: str, cwd: Path) -> bool:
-    """True for this tree's install.sh whose only delete is the bootstrap work dir.
+    """True for this tree's install.sh whose deletes are the temp dirs and the restore.
+
+    The shell removes only the bootstrap work dir and the pre-install snapshot.
+    ``path.unlink()`` is the restore helper dropping a file the snapshot does not
+    contain. Any other delete line is not that script.
 
     A non-comment pipe into a shell (optional path prefix or ``.exe``), ``git clean``
     with global options before ``clean``, or ``find`` ``-delete``/``-exec``/``-execdir``
@@ -1270,7 +1281,7 @@ def _is_verified_project_install_sh(script: str, cwd: Path) -> bool:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if re.search(r"\b(?:rm|unlink|shred|rmtree)\b", stripped) and stripped != 'rm -rf "$work"':
+        if re.search(r"\b(?:rm|unlink|shred|rmtree)\b", stripped) and stripped not in _INSTALL_SH_DELETE_LINES:
             return False
         if re.search(
             r"\|\s*(?:\S*[/\\])?(?:powershell|pwsh|bash|zsh|dash|sh)(?:\.exe)?\b"

@@ -439,7 +439,8 @@ download_ca() {
 }
 
 snapshot_project_bytes() {
-  "$ce_restore_python" - "$project" "$ce_project_snap" <<'PY'
+  # -c so a python3 test double that forwards -c to a real interpreter still snapshots.
+  "$ce_restore_python" -c '
 import os, sys
 from pathlib import Path
 project, snap = Path(sys.argv[1]), Path(sys.argv[2])
@@ -456,7 +457,7 @@ for dirpath, dirnames, filenames in os.walk(project):
         destination = snap / relative_dir / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(source.read_bytes())
-PY
+' "$project" "$ce_project_snap"
   ce_snapshot_ready=1
 }
 
@@ -464,7 +465,7 @@ restore_project_bytes() {
   [ "${ce_snapshot_ready:-}" = 1 ] || return 0
   [ -n "${ce_project_snap:-}" ] || return 0
   [ -d "$ce_project_snap" ] || return 0
-  "$ce_restore_python" - "$project" "$ce_project_snap" <<'PY'
+  "$ce_restore_python" -c '
 import os, sys
 from pathlib import Path
 project, snap = Path(sys.argv[1]), Path(sys.argv[2])
@@ -503,7 +504,7 @@ for relative, source in snap_files.items():
     data = source.read_bytes()
     if not destination.is_file() or destination.read_bytes() != data:
         destination.write_bytes(data)
-PY
+' "$project" "$ce_project_snap"
 }
 
 on_interrupt() {

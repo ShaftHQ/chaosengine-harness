@@ -164,6 +164,7 @@ def _base_env(path_prefix: Path | None = None) -> dict[str, str]:
         "CHAOS_ENGINE_RESOLVE_ONLY",
         "CHAOS_ENGINE_ARGV_ONLY",
         "CHAOS_ENGINE_PYTHON_PROBE_ONLY",
+        "JAVA_HOME",
     ):
         env.pop(key, None)
     env["CI"] = "1"
@@ -532,6 +533,15 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
 
 
 def _assert_wsl_mnt_project_relocates_cache(tmp_path: Path, project_arg: str) -> None:
+    probe = subprocess.run(
+        ["unshare", "-rm", "true"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if probe.returncode != 0:
+        pytest.skip("user namespace is not permitted: " + (probe.stderr or probe.stdout).strip())
     marker = f"ce-s453-{os.getpid()}.bin"
     payload = b"heavy-cache-bytes"
     native_root = tmp_path / "native-cache"
