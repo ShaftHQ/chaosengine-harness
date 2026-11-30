@@ -5,7 +5,7 @@
     "portable": {
       "profile": "portable",
       "forbiddenTokens": ["mohab", "act-as-mohab", "act as mohab"],
-      "runtimeFiles": ["hooks/kernel.py", "hooks/launch.js", "hooks/lifecycle.py", "hooks/matchers.json"],
+      "runtimeFiles": ["hooks/kernel.py", "hooks/_part_loader.py", "hooks/launch.js", "hooks/lifecycle.py", "hooks/matchers.json"],
       "components": {
         "core": {"owner": "installer", "scope": "project", "lifecycle": "receipt-owned", "taskImpact": "required"},
         "skills": {"owner": "installer", "scope": "project", "lifecycle": "receipt-owned", "taskImpact": "required"},

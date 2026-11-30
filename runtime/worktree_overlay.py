@@ -538,6 +538,7 @@ _REQUIRED_DELEGATE_HOOKS = (
     "launch.py",
     "lifecycle.py",
     "kernel.py",
+    "_part_loader.py",
     "retrieve_justification.py",
     "reflection.py",
     "session_scratch.py",

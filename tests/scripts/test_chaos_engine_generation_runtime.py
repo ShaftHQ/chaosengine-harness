@@ -307,6 +307,9 @@ class GenerationRuntimeTests(unittest.TestCase):
                 if part_src.is_dir():
                     shutil.copytree(part_src, project / ".chaos-engine" / part_name)
             shutil.copy2(SOURCE / "runtime" / "stores.py", project / ".chaos-engine/stores.py")
+            helper_dir = project / "hooks"
+            helper_dir.mkdir(exist_ok=True)
+            shutil.copy2(SOURCE / "hooks" / "_part_loader.py", helper_dir / "_part_loader.py")
             shutil.copy2(SOURCE / "dependencies.json", project / ".chaos-engine/dependencies.json")
             self.publish(controller, project, active)
             receipt = json.loads(

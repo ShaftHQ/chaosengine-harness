@@ -1,8 +1,6 @@
 ---
 name: job-search
-description: >-
-  Search for roles, choose the application channel (email, LinkedIn, or ATS),
-  and draft one application. Send stays behind outbound-send.
+description: Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application.
 license: MIT
 ---
 
