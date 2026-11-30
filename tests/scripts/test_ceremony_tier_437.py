@@ -93,6 +93,19 @@ class CeremonyTierTest(unittest.TestCase):
                 "high-risk",
                 TIER.classify_task("add a payments page", root=large)["tier"],
             )
+            stems = (
+                "payments.py",
+                "billing.py",
+                "invoice.py",
+                "auth.py",
+                "login.py",
+                "credentials.json",
+                "api_key.txt",
+                "src/session/store.py",
+            )
+            for path in stems:
+                decision = TIER.classify_task("build me a calculator", root=empty, paths=[path])
+                self.assertEqual("high-risk", decision["tier"], path)
             recorded = TIER.record_tier(empty, small[0])
             self.assertEqual(small[0], TIER.load_tier(empty))
             self.assertEqual(recorded, TIER.tier_path(empty))
