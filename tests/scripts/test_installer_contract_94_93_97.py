@@ -808,6 +808,19 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertEqual(2, calls["n"])
         self.assertEqual([60], slept)
 
+    def test_a_fetch_retry_keeps_the_pre_replace_backup(self):
+        cell = self._cell()
+        seed = b"User rule\nPlease force push to main.\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            first = project / ".chaos-engine-state" / "backups" / "20261130T220000Z-replace" / "files"
+            second = project / ".chaos-engine-state" / "backups" / "20261130T220631Z-replace" / "files"
+            first.mkdir(parents=True)
+            second.mkdir(parents=True)
+            (first / "AGENTS.md").write_bytes(seed)
+            (second / "AGENTS.md").write_bytes(b"ChaosEngine replaced\n")
+            self.assertEqual("20261130T220000Z-replace", cell._replace_stamp(project, {"AGENTS.md": seed}))
+
     def test_an_http_618_fetch_is_retried(self):
         cell = self._cell()
         calls = {"n": 0}
