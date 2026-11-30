@@ -910,6 +910,7 @@ def _uninstall_with_dependencies(  # noqa: MC0001 - coordinated host, runtime, a
                 expected_commit=commit,
                 _locked=True,
                 allow_content_edits=allow_edits,
+                restore_project_bytes=False,
             )
         except BaseException as error:
             if isinstance(error, (KeyboardInterrupt, SystemExit)):
@@ -946,6 +947,9 @@ def _uninstall_with_dependencies(  # noqa: MC0001 - coordinated host, runtime, a
             unwire_receipt_shims(project, receipt_shim)
         if host_prepared:
             host_controller.finalize_uninstall(project, images_confirmed=True)
+        # A second install records the host receipt as changed. Restoring those
+        # bytes before finalize rewrites phase "removing" and host removal raises.
+        _restore_pre_install_bytes(project)
         if consumer is not None:
             # #6237: remove only our marked info/exclude block.
             consumer.remove_exclude(project)

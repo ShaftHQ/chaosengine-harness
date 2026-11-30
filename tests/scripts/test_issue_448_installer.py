@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib.util
 import inspect
 import io
+import json
 import os
 import socket
 import stat
@@ -411,6 +413,89 @@ def test_install_dirty_git_tree_warning(tmp_path, monkeypatch):
         check=False,
     )
     assert "stash list is empty" in proc2.stderr or not proc2.stdout.strip(), f"Expected empty stash list, got: {proc2.stdout.strip()}"
+
+
+def test_host_uninstall_restores_bytes_after_removal_stays_prepared(tmp_path, monkeypatch):
+    """A second install's receipt must not rewrite phase removing before host finalize."""
+    module = _load_install_module()
+    project = tmp_path / "project"
+    core = project / module.INSTALL_DIRECTORY
+    core.mkdir(parents=True)
+    hosts = project / ".chaos-engine-hosts.json"
+    removing = b'{"phase":"removing"}\n'
+    installed = b'{"phase":"installed"}\n'
+    hosts.write_bytes(installed)
+    state = project / ".chaos-engine-state"
+    state.mkdir()
+    receipt = state / "pre-install-bytes.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "created": [],
+                "created_dirs": [],
+                "changed": {
+                    ".chaos-engine-hosts.json": base64.b64encode(installed).decode("ascii"),
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    seen: list[str] = []
+
+    def prepare_uninstall(bound):
+        seen.append("prepare")
+        hosts.write_bytes(removing)
+
+    def assert_host_removal_images(bound):
+        seen.append("assert")
+        if hosts.read_bytes() != removing:
+            raise ValueError("ChaosEngine host removal is not prepared")
+
+    def finalize_uninstall(bound, images_confirmed=False):
+        seen.append("finalize")
+        if hosts.read_bytes() != removing:
+            raise ValueError("ChaosEngine host removal is not prepared")
+        hosts.unlink()
+
+    host = SimpleNamespace(
+        RECEIPT_NAME=".chaos-engine-hosts.json",
+        prepare_uninstall=prepare_uninstall,
+        assert_host_removal_images=assert_host_removal_images,
+        finalize_uninstall=finalize_uninstall,
+        cancel_uninstall=lambda bound: seen.append("cancel"),
+    )
+    controller = SimpleNamespace(
+        POINTER_NAME=".chaos-engine-generation",
+        POINTER_REMOVING_NAME=".chaos-engine-generation.removing",
+        load_specification=lambda path: {},
+    )
+
+    def unavailable():
+        raise ImportError
+
+    monkeypatch.setattr(module, "read_account_rollback_journal", lambda bound: None)
+    monkeypatch.setattr(module, "read_cross_rollback_journal", lambda bound: None)
+    monkeypatch.setattr(module, "_receipt_shim_module", unavailable)
+    monkeypatch.setattr(module, "_consumer_mode_module", unavailable)
+    monkeypatch.setattr(module, "preserve_owned_edits", lambda bound: None)
+    monkeypatch.setattr(module, "content_edits_allow_uninstall", lambda bound: True)
+    monkeypatch.setattr(module, "installed_payload", lambda target: None)
+    monkeypatch.setattr(module, "load_dependency_controller", lambda target: controller)
+    monkeypatch.setattr(module, "load_installed_controller", lambda target, name: host)
+    monkeypatch.setattr(module, "preflight_uninstall", lambda bound, allow_content_edits=False: None)
+    monkeypatch.setattr(
+        module,
+        "_manifest_for_removal",
+        lambda target, allow_content_edits=False: {"source": {"commit": "abc"}},
+    )
+
+    module._uninstall_with_dependencies(project)
+
+    assert seen == ["prepare", "assert", "finalize"]
+    assert not hosts.exists()
+    assert not receipt.exists()
 
 
 def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, monkeypatch):

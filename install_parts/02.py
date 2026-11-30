@@ -1492,6 +1492,7 @@ def uninstall(
     _locked: bool = False,
     *,
     allow_content_edits: bool = False,
+    restore_project_bytes: bool = True,
 ) -> None:
     project = project.resolve()
     target = project / INSTALL_DIRECTORY
@@ -1504,7 +1505,8 @@ def uninstall(
         if not target.exists():
             if backup.exists():
                 verify_install(backup)
-            _restore_pre_install_bytes(project)
+            if restore_project_bytes:
+                _restore_pre_install_bytes(project)
             return
         preserve_owned_edits(project)
         manifest = _manifest_for_removal(target, allow_content_edits=allow_content_edits)
@@ -1524,7 +1526,8 @@ def uninstall(
             if backup.exists():
                 backup.replace(old_backup)
                 shutil.rmtree(old_backup)
-            _restore_pre_install_bytes(project)
+            if restore_project_bytes:
+                _restore_pre_install_bytes(project)
             return
         journal = write_journal(project, "uninstall", str(manifest["source"]["commit"]))  # type: ignore[index]
         target.replace(removed)
@@ -1544,7 +1547,8 @@ def uninstall(
             shutil.rmtree(old_backup)
         archive.unlink()
         journal.unlink()
-        _restore_pre_install_bytes(project)
+        if restore_project_bytes:
+            _restore_pre_install_bytes(project)
 
 
 def preflight_uninstall(project: Path, *, allow_content_edits: bool = False) -> None:
