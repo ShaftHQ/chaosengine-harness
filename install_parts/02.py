@@ -299,16 +299,54 @@ def read_cross_rollback_journal(project: Path) -> dict[str, str | bytes] | None:
     return result
 
 
+def _antivirus_file_lock(error: BaseException) -> bool:
+    if not isinstance(error, OSError):
+        return False
+    if getattr(error, "winerror", None) in {32, 33}:
+        return True
+    message = str(error).casefold()
+    return any(
+        needle in message
+        for needle in (
+            "used by another process",
+            "sharing violation",
+            "lock violation",
+            "antivirus",
+        )
+    )
+
+
+def replace_sharing(source: Path, destination: Path) -> None:
+    """Retry an antivirus share lock, then replace. Other OSErrors propagate."""
+    from runtime.installer_ux import corners
+
+    delays = corners.antivirus_retry_delays()
+    for delay in delays:
+        try:
+            os.replace(source, destination)
+            return
+        except OSError as error:
+            if not _antivirus_file_lock(error):
+                raise
+            time.sleep(delay)
+    try:
+        os.replace(source, destination)
+    except OSError as error:
+        if _antivirus_file_lock(error):
+            print(corners.antivirus_exclusion_hint(), file=sys.stderr)
+        raise
+
+
 def publish_staged_tree(stage: Path, target: Path, displaced: Path) -> None:
     previous = target.exists()
     if previous:
         require_absent(displaced, "update displaced-tree path")
-        target.replace(displaced)
+        replace_sharing(target, displaced)
     try:
-        stage.replace(target)
+        replace_sharing(stage, target)
     except BaseException:
         if previous and displaced.exists() and not target.exists():
-            displaced.replace(target)
+            replace_sharing(displaced, target)
         raise
 
 
