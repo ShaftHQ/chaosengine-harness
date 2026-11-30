@@ -184,26 +184,13 @@ Measure thrice, cut once. Evidence over inference. Smallest correct change.
 
 <!-- CHAOSENGINE-IDENTITY-TRUTH:END --> ## Principles - Lean engineer: measure thrice, cut once.
 
-
-license: MIT --- # ChaosEngine [d](../../references/delegate-card.md).
-
-[i](../../identity.md).
-
 `<python>`: `py -3` Windows, `python3` Linux/macOS.
-
-## Iron laws One owner each: [identity](../../identity.md), [ponytail](../../companions/ponytail-ultra.md), [ethics](../../companions/ethics-card.md).
-
-Irreversible actions need explicit owner authority ([ethics](../../companions/ethics-card.md)).
 
 ## Triage | Worse answer | Depth | | --- | --- | | One file, reversible | No plan document.
 
 | | One module | Short plan, two options.
 
 | | Hard to reverse | Written spec.
-
-| Before a broad search, run `<python> .chaos-engine/tool.py retrieve` and record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
-
-## Implement Companions at task start via `tool.py entry`: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md).
 
 Off only: `stop caveman`, `stop ponytail`, `normal mode`.
 
@@ -253,8 +240,6 @@ Headless writers start with `--always-approve`.
 
 ## Check and deliver - PDCA cap is 3, not a quota.
 
-Review 1 starts with the self-accept push (review 1 with the self-accept push) ([cycle](../../references/delivery-cycle.md)).
-
 - Reversible: one fresh-context adversarial review.
 
 - The gate refuses another.
@@ -264,14 +249,6 @@ Review 1 starts with the self-accept push (review 1 with the self-accept push) (
 - Learning Session after every final delivery.
 
 - Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
-
-## Route <!-- HARNESS-ROUTES:START --> [a](../local-runtimes/SKILL.md), [b](../local-agency/SKILL.md), [c](../work-item/SKILL.md), [d](../self-improve/SKILL.md), [e](../kanban/SKILL.md), [f](../architect/SKILL.md), [g](../git-cleanup/SKILL.md), [h](../ci-cd/SKILL.md), [i](../security-audit/SKILL.md).
-
-[j](../../references/level-1-catalog.md), [k](../../references/catalog.md), [m](../../references/harness-map.md), [n](../../references/router-contract.md).
-
-[r](route-table.md).
-
-Docs follow the change ([o](../../references/docs-follow-change.md)).
 
 # Delegate card Load this instead of the full router when a role adapter dispatches you.
 
