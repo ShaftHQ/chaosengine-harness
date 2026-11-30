@@ -1,6 +1,29 @@
 """Ordered parts of this module. Edit the part files, not this loader."""
 from __future__ import annotations
 
+import sys
+
+
+def _stdin_text() -> str:
+    stream = sys.stdin
+    if stream is None or stream.closed:
+        return ""
+    try:
+        if stream.isatty():
+            return ""
+    except OSError:
+        return ""
+    return stream.read()
+
+
+if __name__ == "__main__":
+    _raw = _stdin_text()
+    if not _raw and not any(arg in {"--help", "-h"} for arg in sys.argv[1:]):
+        raise SystemExit(0)
+    import io
+
+    sys.stdin = io.StringIO(_raw)
+
 import importlib.util
 from pathlib import Path
 
