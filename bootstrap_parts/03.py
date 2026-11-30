@@ -1369,10 +1369,17 @@ def plan_dry_run_file_actions(
     return actions, None
 
 
+# uninstall name None: hosts.install writes the path on every upgrade. A host
+# flag does not uninstall it. Shim hosts still uninstall when they are not selected.
 _HOST_SURFACE_FILES = (
     ("cursor", ".cursor/hooks.json", "uninstall_cursor"),
     ("opencode", ".opencode/plugins/chaos-engine/index.js", "uninstall_opencode"),
     ("antigravity", ".agents/hooks.json", "uninstall_antigravity"),
+    ("claude", ".claude/settings.json", None),
+    ("codex", ".codex/hooks.json", None),
+    ("copilot", ".github/hooks/chaos-engine.json", None),
+    ("gemini", ".gemini/settings.json", None),
+    ("grok", ".grok/hooks/lifecycle.json", None),
 )
 _OPENCODE_LEGACY_PLUGIN = ".opencode/plugins/chaos-engine-receipt.js"
 
@@ -1427,7 +1434,7 @@ def dry_run_host_surface_actions(
     rows: list[dict[str, object]] = []
     for host, relative, uninstall_name in _HOST_SURFACE_FILES:
         target = project / relative
-        if host in selected:
+        if host in selected or uninstall_name is None:
             exists = target.is_file() and not target.is_symlink()
             rows.append({
                 "path": relative,
