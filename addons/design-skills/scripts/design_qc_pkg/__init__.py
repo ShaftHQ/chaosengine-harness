@@ -1,1 +1,1 @@
-"""Importable design_qc package.\n"""\n
+"""Importable design_qc package."""
