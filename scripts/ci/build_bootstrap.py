@@ -2,7 +2,8 @@
 """Rebuild bootstrap.py from bootstrap_parts.
 
 curl still needs one file. The parts are the source of truth. This script
-writes the single-file bundle. Do not hand-edit bootstrap.py.
+writes the single-file bundle. Do not hand-edit bootstrap.py. ``--check``
+exits 1 when the committed bundle bytes differ.
 """
 from __future__ import annotations
 
@@ -28,10 +29,30 @@ def bundle_text() -> str:
     return lines[0] + MARKER + "".join(lines[1:])
 
 
-def main() -> int:
-    text = bundle_text()
-    TARGET.write_text(text, encoding="utf-8")
-    print(f"wrote {TARGET.name} {len(text.splitlines())} lines")
+def bundle_bytes() -> bytes:
+    return bundle_text().encode("utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    payload = bundle_bytes()
+    if args == ["--check"]:
+        current = TARGET.read_bytes() if TARGET.is_file() else b""
+        if current != payload:
+            print(
+                "bootstrap.py drift: run python3 scripts/ci/build_bootstrap.py",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+    if args:
+        print(
+            "usage: python3 scripts/ci/build_bootstrap.py [--check]",
+            file=sys.stderr,
+        )
+        return 2
+    TARGET.write_text(payload.decode("utf-8"), encoding="utf-8")
+    print(f"wrote {TARGET.name} {len(payload.splitlines())} lines")
     return 0
 
 

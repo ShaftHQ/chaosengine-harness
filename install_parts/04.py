@@ -512,6 +512,7 @@ _KERNEL_CAPS = None
 _CORE_HOOK_SCRIPTS = (
     "hooks/guard.py",
     "hooks/kernel.py",
+    "hooks/_part_loader.py",
     "hooks/launch.js",
     "hooks/launch.py",
     "hooks/lifecycle.py",
@@ -946,6 +947,7 @@ def attach_component_status(
         "hooks": [
             target / "hooks/guard.py",
             target / "hooks/kernel.py",
+            target / "hooks/_part_loader.py",
             target / "hooks/launch.js",
             target / "hooks/launch.py",
             target / "hooks/lifecycle.py",

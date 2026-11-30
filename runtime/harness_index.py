@@ -84,16 +84,8 @@ SKILLS = (
      "Use before claiming Done, signing off, or handing off: reconcile every item. "
      "On demand only.", "on-demand"),
     # On demand: core-card group row when applying for a job.
-    ("job-apply", "portable", "addons/job-search/job-apply/SKILL.md",
-     "Use when applying for one job. Default is draft only until a named send permission and the gate both pass.",
-     "on-demand"),
-    # On demand: core-card group row when searching for jobs.
-    ("job-search", "portable", "addons/job-search/job-search/SKILL.md",
-     "Use when searching for jobs: eligibility filter, verified work mode, End-key scroll, and tracker hygiene.",
-     "on-demand"),
-    # On demand: core-card group row for multi-channel applications.
-    ("job-applications", "portable", "addons/job-search/job-applications/SKILL.md",
-     "Use when choosing only the application channel (email, LinkedIn, or ATS). Draft and send stay in job-apply.",
+    ("job-search", "portable", "addons/job-search/SKILL.md",
+     "Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application.",
      "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",

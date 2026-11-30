@@ -1428,6 +1428,7 @@ def strip_known_json_ownership(
 PACKAGE_HOOK_FILES = (
     "guard.py",
     "kernel.py",
+    "_part_loader.py",
     "launch.js",
     "launch.py",
     "lifecycle.py",

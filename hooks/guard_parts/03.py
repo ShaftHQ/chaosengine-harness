@@ -422,9 +422,12 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
     if isinstance(prompt, str):
         _lifecycle.record_companion_opt_out(session_id, prompt)
         architect = _architect_intake()
-        if architect is not None and architect.intake_required(prompt):
-            architect.mark(_architect_project(event), session_id)
-            intake = architect.DIRECTIVE
+        if architect is not None:
+            if architect.tier1(prompt):
+                architect.log_tier1(_architect_project(event), session_id)
+            elif architect.intake_required(prompt):
+                architect.mark(_architect_project(event), session_id)
+                intake = architect.DIRECTIVE
     if learning_requested(event):
         reflection.record_activity(session_id, "learning-requested")
     # #7424: /goal finish-delivery writes the owner-finish-goal marker automatically.

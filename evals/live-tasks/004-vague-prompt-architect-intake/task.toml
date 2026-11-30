@@ -1,0 +1,14 @@
+# canary: c0ffee00-0004-4000-8000-000000000004
+
+[task]
+
+[metadata]
+difficulty = "easy"
+category = "intake"
+
+[agent]
+timeout_sec = 60
+max_steps = 8
+
+[verifier]
+timeout_sec = 20

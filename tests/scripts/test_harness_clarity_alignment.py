@@ -142,14 +142,14 @@ def test_f9_status_table_points_at_kanban_and_the_broken_self_link_is_gone():
     assert "404s every other coordinate" not in rules
 
 
-def test_f11_job_applications_discovers_channel_selection_only():
-    text = _read("addons/job-search/job-applications/SKILL.md")
+def test_f11_job_search_names_the_channel():
+    text = _read("addons/job-search/SKILL.md")
     assert "applying to jobs for the user" not in text.casefold()
     description = next(line for line in text.splitlines() if line.startswith("description:"))
     folded = description.casefold()
     assert "channel" in folded
     assert "email" in folded and "linkedin" in folded and "ats" in folded
-    assert "job-apply" in folded
+    assert "## Channels" in text
 
 
 def test_f12_user_prompt_submit_includes_cursor_and_antigravity():

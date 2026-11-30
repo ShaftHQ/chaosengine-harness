@@ -346,6 +346,7 @@ HOOK_CONTROLLER_NAMES = (
     "guard.py",
     "lifecycle.py",
     "kernel.py",
+    "_part_loader.py",
     "launch.js",
     "launch.py",
     "matchers.json",

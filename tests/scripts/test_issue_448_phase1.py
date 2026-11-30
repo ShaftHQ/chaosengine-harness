@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import os
@@ -227,21 +226,24 @@ def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None
 def test_job_search_checkers_are_not_copies_and_channels_stay_split() -> None:
     addon = ROOT / "addons/job-search"
     checkers = sorted(addon.rglob("check_abstraction.py")) + sorted(addon.rglob("check_abstraction.sh"))
-    digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in checkers]
-    assert len(checkers) >= 4
-    assert len(set(digests)) == len(digests)
-    shared = (addon / "scripts/check_abstraction.py").read_text(encoding="utf-8")
+    assert checkers == [addon / "scripts" / "check_abstraction.py"]
+    shared = checkers[0].read_text(encoding="utf-8")
     assert "ISO_DATE" in shared
     assert "CE_NEUTRAL_TERMS_FILE" in shared
     for name in ("gate.md", "lessons.md"):
         copies = sorted(addon.rglob(name))
-        assert len(copies) >= 2
-        assert len({path.read_bytes() for path in copies}) == len(copies)
-    channel = (addon / "job-applications/SKILL.md").read_text(encoding="utf-8").casefold()
-    for word in ("email", "linkedin", "ats", "job-apply"):
-        assert word in channel
-    assert "applying to jobs for the user" not in channel
-    assert (addon / "job-apply/SKILL.md").is_file()
+        assert copies == [addon / "references" / name]
+    skill = (addon / "SKILL.md").read_text(encoding="utf-8")
+    folded = skill.casefold()
+    for word in ("email", "linkedin", "ats"):
+        assert word in folded
+    assert "cv attached" in folded
+    assert "easy apply" in folded
+    assert "prefer not to say" in folded
+    assert "applying to jobs for the user" not in folded
+    assert not (addon / "job-apply" / "SKILL.md").exists()
+    assert not (addon / "job-applications" / "SKILL.md").exists()
+    assert not (addon / "job-search" / "SKILL.md").exists()
 
 
 def test_intake_boundary_is_a_pure_function_of_the_prompt() -> None:
@@ -255,6 +257,86 @@ def test_intake_boundary_is_a_pure_function_of_the_prompt() -> None:
     assert intake.intake_required("fix typo in skills/chaos-engine/SKILL.md") is False
     assert intake.intake_required(broad + " just patch") is False
     assert intake.intake_required(broad + " --fast-track") is False
+
+
+BLOCKING_PROMPTS = (
+    "build a billing system",
+    "refactor auth",
+    "improve performance",
+    "redesign the database schema",
+    "migrate the API",
+    "overhaul security",
+    "build a CLI installer",
+    "integrate multi-host support",
+    "architect the CI pipeline",
+    "rewrite the OS adapter",
+)
+NON_BLOCKING_PROMPTS = (
+    "fix typo in README.md",
+    "rename foo to bar in src/app.py",
+    "bump version in VERSION:1",
+    "path/to/file.py:42",
+    "fix typo in skills/chaos-engine/SKILL.md",
+    "rename the function in hooks/kernel.py:10",
+    "bump version",
+    "adjust spacing in src/main.py:3",
+    "just patch the title in docs/readme.md:2",
+    "skip plan and fix typo in a.py:1",
+)
+
+
+def test_weighted_score_blocks_the_ten_vague_prompts() -> None:
+    intake = _load("ce_weighted_448", "runtime/architect_intake.py")
+    for prompt in BLOCKING_PROMPTS:
+        assert intake.score(prompt) >= 5, prompt
+        assert intake.intake_required(prompt) is True, prompt
+
+
+def test_weighted_score_allows_the_ten_scoped_prompts() -> None:
+    intake = _load("ce_weighted_448", "runtime/architect_intake.py")
+    for prompt in NON_BLOCKING_PROMPTS:
+        assert intake.score(prompt) <= 4, prompt
+        assert intake.intake_required(prompt) is False, prompt
+
+
+def test_weighted_score_exact_boundary_prompts() -> None:
+    intake = _load("ce_weighted_448", "runtime/architect_intake.py")
+    four = "auth keeps timing out"
+    five = "refactor the load function"
+    assert intake.score(four) == 4
+    assert intake.intake_required(four) is False
+    assert intake.score(five) == 5
+    assert intake.intake_required(five) is True
+
+
+def test_tier1_scoped_prompt_is_logged_and_does_not_block(tmp_path: Path) -> None:
+    env = _isolated_env(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    _seed(project)
+    session = "tier1-session"
+    prompt = (
+        "rename the load function in `runtime/plan_model.py` and `runtime/stores.py`, "
+        "acceptance is `tests/scripts/test_issue_448_phase1.py` exits 0"
+    )
+    first = _prompt(env, project, prompt, session)
+    second = _prompt(env, project, prompt, session)
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    assert DIRECTIVE not in _rendered(first)
+    assert DIRECTIVE not in _rendered(second)
+    write = _tool(env, project, "Write", session)
+    assert write.returncode == 0, write.stdout + write.stderr
+    assert "Architect intake" not in write.stderr
+    tree = project / ".chaos-engine-state" / "architect-intake"
+    lines = [
+        line
+        for path in tree.rglob("*")
+        if path.is_file()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if "tier1" in line
+    ]
+    assert len(lines) == 1
 
 
 def test_hook_denies_a_vague_write_until_the_stored_plan_is_approved(tmp_path: Path) -> None:

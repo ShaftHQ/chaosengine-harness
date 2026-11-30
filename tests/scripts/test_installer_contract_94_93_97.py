@@ -651,7 +651,7 @@ class WorkflowContractTest(unittest.TestCase):
             r"\s+framework: (?P<framework>\S+)\n\s+timeout: (?P<timeout>\d+)",
             text,
         )
-        self.assertEqual(16, len(rows))
+        self.assertEqual(18, len(rows))
         self.assertLess(len(rows), 30)
         pairs = {(context, mode) for _os, mode, context, _framework, _timeout in rows}
         for pair in ISSUE_97:
@@ -686,8 +686,10 @@ class WorkflowContractTest(unittest.TestCase):
             r"\s+instructions_mode: (?P<instructions>\S+)\n\s+pre_existing: (?P<pre>\S+)",
             text,
         )
-        self.assertEqual(16, len(factors))
-        assigned = {(row[0], row[1], row[2]): row[3:] for row in factors}
+        self.assertEqual(18, len(factors))
+        assigned = {}
+        for row in factors:
+            assigned.setdefault((row[0], row[1], row[2]), row[3:])
         self.assertEqual(
             ("none", "user", "merge", "rich"),
             assigned[("windows-latest", "fresh", "empty")],
