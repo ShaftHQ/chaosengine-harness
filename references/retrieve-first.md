@@ -59,8 +59,8 @@ range. Do not turn the path into an absolute path or read the whole file.
 | Question you actually have | Store |
 | --- | --- |
 | Has this constraint or gotcha already bitten us? | native Memory — `<python> .chaos-engine/tool.py memory query`, then `<python> .chaos-engine/tool.py memory inspect <id>` |
-| What did we decide, when, or what happened around this? | MemPalace default search. Do not pass `--query-task code` or `--include-media` unless the palace embedder is already `embeddinggemma2`. A MiniLM palace stays on MiniLM. |
-| What calls, depends on, or reaches this symbol? | [Graphify](graphify.md) `explain`, `affected`, or `path`. Put the symbol in the query. `retrieve --mode impact` ranks documentation pages; it is not a caller query. A missing edge is not "no callers". |
+| What happened around this before, and what does it touch? | MemPalace default search. Do not pass `--query-task code` or `--include-media` unless the palace embedder is already `embeddinggemma2`. A MiniLM palace stays on MiniLM. |
+| What calls or depends on this? | [Graphify](graphify.md) `explain`, `affected`, or `path`. Put the symbol in the query. `retrieve --mode impact` ranks documentation pages; it is not a caller query. A missing edge is not "no callers". |
 | What does the code do right now? | targeted `rg` and exact reads; a cheap read does not wait for a store. `rg` settles a disagreement. |
 
 Only the last one settles a disagreement. A retrieved claim is a lead: confirm
