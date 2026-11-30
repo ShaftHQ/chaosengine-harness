@@ -776,9 +776,11 @@ def writer_block(
     kind = classify(tool_name, tool_input, commands)
     if kind is None:
         return None
-    if _recorded_tier(cwd) == "small" and _readonly_same_host_reviewer(tool_input):
-        return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
-    if kind == "review":
+    if kind == "review" or (
+        kind == "host-writer"
+        and _recorded_tier(cwd) == "small"
+        and _readonly_same_host_reviewer(tool_input)
+    ):
         return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
     root = project_root(cwd)
     receipt = load_receipt(root, now)

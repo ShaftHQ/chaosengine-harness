@@ -74,7 +74,9 @@ def _install_candidate_payload(
                 environment,
             )
         except (OSError, subprocess.SubprocessError) as error:
-            raise RuntimeError(f"{name} entrypoint probe failed") from error
+            raise RuntimeError(
+                f"{name} entrypoint probe failed: {_command_failure_suffix(error)}"
+            ) from error
         validate_holds()
         _verify_dispatch_set(generation, records)
         records[name]["resolved"] = (result.stdout or result.stderr).strip()
@@ -1104,7 +1106,9 @@ def execute_plan(
             try:
                 result = invoke_tool_runner(runner, command, environment)
             except (OSError, subprocess.SubprocessError) as error:
-                raise RuntimeError(f"{tool} entrypoint probe failed: {command[0]}") from error
+                raise RuntimeError(
+                    f"{tool} entrypoint probe failed: {command[0]}{_command_failure_suffix(error)}"
+                ) from error
             probes[tool].append((result.stdout or result.stderr).strip())
     records = {}
     tools = specification["tools"]  # validated by install_plan

@@ -148,7 +148,15 @@ def pre_done_findings(obs: dict) -> list[str]:
     for item in acceptance_criteria(str(text)):
         if item["manual"]:
             continue
-        if item["id"] in tests or item["id"] in linked:
+        if _criterion_linked(item["id"], tests, linked):
             continue
         findings.append(f"{item['id']} has no linked test")
     return findings
+
+
+def _criterion_linked(criterion_id: str, tests: str, linked: list) -> bool:
+    """``AC-1`` does not match ``AC-10`` or ``AC-11``."""
+    pattern = re.compile(rf"(?<![\w-]){re.escape(criterion_id)}(?!\d)")
+    if pattern.search(tests):
+        return True
+    return any(pattern.search(str(item)) for item in linked)

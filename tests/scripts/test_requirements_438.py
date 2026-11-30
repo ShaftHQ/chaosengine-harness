@@ -110,6 +110,22 @@ class RequirementsLintTest(unittest.TestCase):
             "tests_text": linked,
         })
         self.assertFalse(any("REQUIREMENTS" in item or "linked test" in item for item in passed))
+        only_ten = PRE_DONE.mechanical_problems({
+            "proof_required": False,
+            "source_request": "build me a calculator",
+            "requirements_text": (
+                'Source request: "build me a calculator"\n'
+                "Mode: headless\n"
+                "## Acceptance criteria\n"
+                "AC-1: `2+3*4` shows `14`\n"
+                "AC-10: `1+1` shows `2`\n"
+                "## Assumptions\n"
+                "A-1: recorded — because stated; alternative: other\n"
+            ),
+            "tests_text": "def test_ten():\n    # AC-10\n    assert True\n",
+        })
+        self.assertTrue(any(item.startswith("AC-1 has no linked test") for item in only_ten))
+        self.assertFalse(any(item.startswith("AC-10 has no linked test") for item in only_ten))
 
     def test_headless_entry_does_not_block_on_a_question(self) -> None:
         env = {"CHAOS_ENGINE_HEADLESS": "1"}
