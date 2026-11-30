@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -262,6 +263,9 @@ class MissingCoreRecoveryTest(unittest.TestCase):
                     destination.mkdir(exist_ok=True)
                     for child in part_dir.glob("*.py"):
                         (destination / child.name).write_bytes(child.read_bytes())
+            helper_dir = project / "hooks"
+            helper_dir.mkdir(exist_ok=True)
+            shutil.copy2(SOURCE / "hooks" / "_part_loader.py", helper_dir / "_part_loader.py")
             spec = importlib.util.spec_from_file_location(
                 "chaos_engine_tool_heal", runtime / "tool.py"
             )
