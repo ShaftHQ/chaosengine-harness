@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import os
@@ -227,21 +226,24 @@ def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None
 def test_job_search_checkers_are_not_copies_and_channels_stay_split() -> None:
     addon = ROOT / "addons/job-search"
     checkers = sorted(addon.rglob("check_abstraction.py")) + sorted(addon.rglob("check_abstraction.sh"))
-    digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in checkers]
-    assert len(checkers) >= 4
-    assert len(set(digests)) == len(digests)
-    shared = (addon / "scripts/check_abstraction.py").read_text(encoding="utf-8")
+    assert checkers == [addon / "scripts" / "check_abstraction.py"]
+    shared = checkers[0].read_text(encoding="utf-8")
     assert "ISO_DATE" in shared
     assert "CE_NEUTRAL_TERMS_FILE" in shared
     for name in ("gate.md", "lessons.md"):
         copies = sorted(addon.rglob(name))
-        assert len(copies) >= 2
-        assert len({path.read_bytes() for path in copies}) == len(copies)
-    channel = (addon / "job-applications/SKILL.md").read_text(encoding="utf-8").casefold()
-    for word in ("email", "linkedin", "ats", "job-apply"):
-        assert word in channel
-    assert "applying to jobs for the user" not in channel
-    assert (addon / "job-apply/SKILL.md").is_file()
+        assert copies == [addon / "references" / name]
+    skill = (addon / "SKILL.md").read_text(encoding="utf-8")
+    folded = skill.casefold()
+    for word in ("email", "linkedin", "ats"):
+        assert word in folded
+    assert "cv attached" in folded
+    assert "easy apply" in folded
+    assert "prefer not to say" in folded
+    assert "applying to jobs for the user" not in folded
+    assert not (addon / "job-apply" / "SKILL.md").exists()
+    assert not (addon / "job-applications" / "SKILL.md").exists()
+    assert not (addon / "job-search" / "SKILL.md").exists()
 
 
 def test_intake_boundary_is_a_pure_function_of_the_prompt() -> None:

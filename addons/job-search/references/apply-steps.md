@@ -1,6 +1,6 @@
 # Job apply steps
 
-The 13-step procedure for the [job-apply skill](../SKILL.md). Send authority stays in [outbound-send.md](../../../../references/outbound-send.md).
+The 13-step procedure for [Apply](../SKILL.md#apply). Send authority stays in [outbound-send.md](../../../references/outbound-send.md).
 
 Before drafting, run:
 
@@ -11,11 +11,10 @@ python3 .chaos-engine/tool.py retrieve --store mempalace "job apply cover letter
 
 Record `retrieve: used|skipped(<reason>)` in the task receipt. Then run the
 abstraction self-check on this skill directory
-([check_abstraction.sh](../scripts/check_abstraction.sh) →
-[check_abstraction.py](../scripts/check_abstraction.py)):
+([check_abstraction.py](../scripts/check_abstraction.py)):
 
 ```bash
-bash chaos-engine/addons/job-search/job-apply/scripts/check_abstraction.sh
+python3 addons/job-search/scripts/check_abstraction.py
 ```
 
 ## Process
@@ -87,14 +86,14 @@ Detail cards: [research](research.md),
 - A recorded standing order changes which drafts are produced, inside the scope that order names. The scope text stays in the private store. A draft-scope order is not a send permission.
 - Distinct contacts or channels are separate drafts.
 - The remote ask goes in the subject and in the body.
-- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../../references/outbound-send.md).
+- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../references/outbound-send.md).
 - Public-by-link happens through the browser share dialog and is confirmed this turn. The agent does not publish.
 - After two identical ATS verification errors, stop and draft the next channel. Do not submit it.
 - The ledger is a cache. Read the tracker back after every write. The sheet location stays in the private store.
 - Search the Sent folder before any resend.
 - Cover letters and emails do not use founder or CEO titles, client names, or tool claims that are not in the CV or a project README.
 - Default is draft only. A recorded owner standing send permission that names the channel class may send only after the shared gate passes on the exact final text. A form submit the permission did not name still needs an explicit yes.
-- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../../companions/ethics-card.md)).
+- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../companions/ethics-card.md)).
 - Never invent achievements, features, or metrics.
 - Never put applicant names, emails, phones, employers, or personal stats into
   this skill tree; keep them in the private per-user applicant profile / live
@@ -102,4 +101,4 @@ Detail cards: [research](research.md),
 - Payroll vendor vs end client: use "with" (not "at") when the vendor only runs
   payroll.
 - Include salary only when the posting asks; otherwise omit or mark Negotiable.
-- Run [check_abstraction.sh](../scripts/check_abstraction.sh) (wraps [check_abstraction.py](../scripts/check_abstraction.py)) before claiming the skill content is clean.
+- Run [check_abstraction.py](../scripts/check_abstraction.py) before claiming the skill content is clean.

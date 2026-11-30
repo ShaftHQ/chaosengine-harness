@@ -11,5 +11,5 @@ Strip personal data, credentials, client names, and prices before attaching.
 This PR's attached file: [RETRO-job-search.md](RETRO-job-search.md).
 
 Harness-wide wording also lives in
-[reflection-checkpoints.md](../../../../references/reflection-checkpoints.md)
-and [self-improve](../../../../skills/self-improve/SKILL.md).
+[reflection-checkpoints.md](../../../references/reflection-checkpoints.md)
+and [self-improve](../../../skills/self-improve/SKILL.md).
