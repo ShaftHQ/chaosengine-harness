@@ -357,14 +357,94 @@ def commit_version_or_none(root: Path, ref: str = "HEAD") -> str | None:
     return value if valid_commit_version(value) else None
 
 
+def _version_file_text(root: Path) -> str:
+    try:
+        return (Path(root) / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _directory_is_git_root(root: Path) -> bool:
+    """True only when ``root`` itself is the work tree. A parent repo does not count."""
+    git = shutil.which("git")
+    if not git:
+        return False
+    try:
+        completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell.
+            [git, "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if completed.returncode != 0:
+        return False
+    try:
+        return Path(completed.stdout.strip()).resolve() == Path(root).resolve()
+    except OSError:
+        return False
+
+
+def _version_writer_commit(root: Path) -> str | None:
+    """Commit that last changed VERSION, or None when it is untracked or not a repo."""
+    git = shutil.which("git")
+    if not git:
+        return None
+    try:
+        completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell.
+            [git, "-C", str(root), "rev-list", "-n", "1", "HEAD", "--", "VERSION"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    sha = completed.stdout.strip()
+    return sha if COMMIT.fullmatch(sha) else None
+
+
+def _usable_payload_pin(root: Path) -> str:
+    """VERSION when it is the release label, else empty so derivation can run.
+
+    Usable means a valid commit-date pin that history does not prove stale.
+    Stale means the commit that wrote VERSION derives a different version.
+    An untracked VERSION loses to a derivable HEAD. With no history, the file
+    is the only label.
+    """
+    static = _version_file_text(root)
+    if not valid_commit_version(static):
+        return ""
+    if not _directory_is_git_root(root):
+        return static
+    writer = _version_writer_commit(root)
+    if writer is None:
+        if commit_version_or_none(Path(root)) is not None:
+            return ""
+        return static
+    derived = commit_version_or_none(Path(root), ref=writer)
+    if derived is None or derived == static:
+        return static
+    return ""
+
+
 def startup_commit_version() -> str | None:
     """Version of the checkout running bootstrap, before any network access.
 
-    ``git show``/``git log`` are purely local, so offline installs launched
-    from a checkout still know their own version. ``CHAOS_ENGINE_OFFLINE``
-    only blocks the network derivation in ``derive_remote_commit_version``.
+    A usable VERSION pin wins over ``derive(HEAD)``. ``git show``/``git log``
+    are purely local, so offline installs launched from a checkout still know
+    their own version. ``CHAOS_ENGINE_OFFLINE`` only blocks the network
+    derivation in ``derive_remote_commit_version``.
     """
-    return commit_version_or_none(Path(__file__).resolve().parent)
+    root = Path(__file__).resolve().parent
+    pin = _usable_payload_pin(root)
+    if pin:
+        return pin
+    return commit_version_or_none(root)
 
 
 def _iso_day(value: object) -> str | None:
@@ -492,24 +572,35 @@ def derive_remote_commit_version(
 def product_version(source_root: Path | None = None) -> str:
     """Version string shipped in this bootstrap.
 
-    A propagated remote version wins; an explicitly named checkout is derived
-    from its first-parent history. Everything else uses the sibling ``VERSION``
-    file, then the embedded copy for a lone ``bootstrap.py`` one-liner.
+    A usable payload VERSION pin wins over a recomputed HEAD index. An override
+    that is neither that pin nor this checkout's own HEAD derivation still wins,
+    so a standalone announce can name another ref. A lone ``bootstrap.py`` with
+    no sibling VERSION and no git history uses the embedded pin before a
+    recomputed index. An explicitly named checkout with no usable pin is derived
+    from its first-parent history, then the sibling ``VERSION`` file, then the
+    embedded copy.
     """
+    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    pin = _usable_payload_pin(root)
+    if (
+        not pin
+        and source_root is None
+        and not _version_file_text(root)
+        and commit_version_or_none(root) is None
+        and valid_commit_version(_EMBEDDED_VERSION)
+    ):
+        pin = _EMBEDDED_VERSION
     override = derived_version_override()
+    local = commit_version_or_none(root) if _directory_is_git_root(root) else None
+    if pin:
+        if override and override != pin and local is not None and override != local:
+            return override
+        return pin
     if override:
         return override
-    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
-    if source_root is not None:
-        derived = commit_version_or_none(root)
-        if derived:
-            return derived
-    path = root / "VERSION"
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        text = ""
-    return text or _EMBEDDED_VERSION
+    if source_root is not None and local:
+        return local
+    return _version_file_text(root) or _EMBEDDED_VERSION
 
 
 def brand_lockup() -> str:

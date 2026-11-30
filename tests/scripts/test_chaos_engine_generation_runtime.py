@@ -2039,6 +2039,25 @@ class GenerationRuntimeTests(unittest.TestCase):
                     generation, {"tools": mutated}, "memory-mcp", ["--help"]
                 )
 
+    def test_memory_install_failure_keeps_command_and_names_timeout(self):
+        module = load_controller()
+        specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        self.assertGreater(module.tool_install_timeout(), 300)
+
+        def runner(command, environment):
+            del environment
+            if any("npm" in Path(part).name for part in command[:2]):
+                raise subprocess.TimeoutExpired(command, module.tool_install_timeout())
+            return SimpleNamespace(stdout="ok\n", stderr="")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(RuntimeError, "install command failed") as raised:
+                module.execute_plan(Path(temporary), specification, runner=runner)
+        message = str(raised.exception)
+        self.assertIn("memory install command failed", message)
+        self.assertIn("timed out after", message)
+        self.assertIn(str(module.tool_install_timeout()), message)
+
 
 if __name__ == "__main__":
     unittest.main()
