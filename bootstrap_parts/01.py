@@ -628,7 +628,7 @@ def product_version(source_root: Path | None = None) -> str:
         return pin
     if override:
         return override
-    if local:
+    if source_root is not None and local:
         return local
     return _version_file_text(root) or _EMBEDDED_VERSION
 
