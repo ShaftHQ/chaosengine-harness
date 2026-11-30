@@ -408,24 +408,58 @@ def _version_writer_commit(root: Path) -> str | None:
     return sha if COMMIT.fullmatch(sha) else None
 
 
-def _usable_payload_pin(root: Path) -> str:
-    """A valid commit-date VERSION file is the release label.
+def _repo_is_shallow(root: Path) -> bool:
+    """True when this checkout cannot see the commit that wrote VERSION."""
+    git_path = Path(root) / ".git"
+    try:
+        if git_path.is_dir():
+            return (git_path / "shallow").is_file()
+        if git_path.is_file():
+            line = git_path.read_text(encoding="utf-8").strip()
+            if not line.startswith("gitdir:"):
+                return False
+            raw = Path(line.split(":", 1)[1].strip())
+            git_dir = raw if raw.is_absolute() else (Path(root) / raw).resolve()
+            return (git_dir / "shallow").is_file()
+    except OSError:
+        return False
+    return False
 
-    ``derive(HEAD)`` is a later first-parent index after merges, including a
-    shallow pull-request checkout. It does not replace a pin that is already
-    a valid ``<major>.<YYYYMMDD>.<index>`` string.
+
+def _usable_payload_pin(root: Path) -> str:
+    """VERSION when it is the release label, else empty so derivation can run.
+
+    A tracked pin wins, including on a shallow checkout whose only visible
+    commit is a later merge. An untracked pin loses to ``derive(HEAD)``.
+    A pin is stale only when the commit that wrote it derives a different
+    version and that history is actually present.
     """
     static = _version_file_text(root)
-    return static if valid_commit_version(static) else ""
+    if not valid_commit_version(static):
+        return ""
+    if not _directory_is_git_root(root):
+        return static
+    if _repo_is_shallow(root):
+        return static
+    writer = _version_writer_commit(root)
+    if writer is None:
+        if commit_version_or_none(Path(root)) is not None:
+            return ""
+        return static
+    derived = commit_version_or_none(Path(root), ref=writer)
+    if derived is None or derived == static:
+        return static
+    return ""
 
 
 def startup_commit_version() -> str | None:
     """Version of the checkout running bootstrap, before any network access.
 
-    A usable VERSION pin wins over ``derive(HEAD)``. ``git show``/``git log``
-    are purely local, so offline installs launched from a checkout still know
-    their own version. ``CHAOS_ENGINE_OFFLINE`` only blocks the network
-    derivation in ``derive_remote_commit_version``.
+    A pin that matches the commit that wrote it wins over ``derive(HEAD)``.
+    A stale or untracked pin loses. ``git show``/``git log`` are purely local,
+    so offline installs launched from a checkout still know their own version.
+    ``CHAOS_ENGINE_OFFLINE`` only blocks the network derivation in
+    ``derive_remote_commit_version``.
     """
     root = Path(__file__).resolve().parent
     pin = _usable_payload_pin(root)

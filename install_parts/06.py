@@ -1274,8 +1274,6 @@ def source_intended_version(project: Path) -> str:
         static = pin.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
-    if valid_commit_version(static):
-        return static
     return source_version(pin.parent) or static
 
 

@@ -815,8 +815,11 @@ def _usable_payload_pin(root: Path) -> str:
 
 
 def source_version(source_root: Path | None = None) -> str:
-    """Usable payload VERSION, else a propagated override, else HEAD, else the file."""
+    """Legacy pin, else a usable commit-date pin, else override, else HEAD, else the file."""
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    static = _version_file_text(root)
+    if static and not valid_commit_version(static):
+        return static
     pin = _usable_payload_pin(root)
     if pin:
         return pin
@@ -826,7 +829,7 @@ def source_version(source_root: Path | None = None) -> str:
     derived = commit_version_or_none(root)
     if derived:
         return derived
-    return _version_file_text(root)
+    return static
 
 
 def resolved_source_version(source: Path) -> str:
