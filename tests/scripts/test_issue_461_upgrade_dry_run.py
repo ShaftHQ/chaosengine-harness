@@ -7,6 +7,7 @@ A removal is marked only when the real uninstall would unlink that file.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import tempfile
@@ -87,10 +88,10 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             # Create owned .cursor/hooks.json (uninstall_cursor would unlink it)
             cursor_hook = ".cursor/hooks.json"
             (project / cursor_hook).parent.mkdir(parents=True, exist_ok=True)
-            (project / cursor_hook).write_text(
-                json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n",
-                encoding="utf-8",
+            owned_bytes = (
+                json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n"
             )
+            (project / cursor_hook).write_text(owned_bytes, encoding="utf-8")
 
             # Create installed project with manifest
             core = project / ".chaos-engine"
@@ -133,9 +134,7 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             self.assertTrue(cursor_row.get("untracked", False),
                             f"{cursor_hook} removal should have 'untracked': True")
 
-            # File should still exist after dry-run (bytes unchanged)
-            self.assertTrue((project / cursor_hook).exists(),
-                            f"{cursor_hook} should still exist after dry-run")
+            self.assertEqual(owned_bytes, (project / cursor_hook).read_text(encoding="utf-8"))
 
     def test_foreign_cursor_hosts_no_removal_plan(self):
         """Case 2: hosts="claude", .cursor/hooks.json has foreign command -> no remove row."""
@@ -388,3 +387,84 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
                     "// ChaosEngine guard bridge"
                 )
             )
+
+    def test_legacy_opencode_receipt_is_a_removal_when_owned(self):
+        """uninstall_opencode also unlinks the legacy receipt plugin."""
+        module = bootstrap_tests.load()
+        legacy = ".opencode/plugins/chaos-engine-receipt.js"
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            target = project / legacy
+            target.parent.mkdir(parents=True)
+            original = "// ChaosEngine research-receipt shim\nowned\n"
+            target.write_text(original, encoding="utf-8")
+            core = project / ".chaos-engine"
+            core.mkdir()
+            (core / "manifest.json").write_text(
+                json.dumps({"files": {"README.md": _sha(INSTALLED_README)}}),
+                encoding="utf-8",
+            )
+            with _dry_run_env():
+                opener, _calls = bootstrap_tests.ChaosEngineBootstrapTest.opener(self, [(COMMIT, "")])
+                with mock.patch.object(module, "_dry_run_hosts_module", return_value=_hosts_module()), mock.patch.object(
+                    bootstrap_tests, "source_payload", return_value=_source_payload()
+                ), mock.patch.object(module, "_prepare_shaft_addons", return_value=None):
+                    result = module.install_latest(
+                        project,
+                        repository="ShaftHQ/SHAFT_ENGINE",
+                        branch="main",
+                        skip_tools=True,
+                        opener=opener,
+                        hosts="claude",
+                    )
+            plan_paths = {str(row["path"]): row for row in result["plan"]}
+            self.assertEqual("remove", plan_paths[legacy]["action"])
+            self.assertTrue(plan_paths[legacy].get("untracked"))
+            self.assertEqual(original, target.read_text(encoding="utf-8"))
+
+    def test_curl_bootstrap_loads_hook_surfaces_from_the_installed_tree(self):
+        """A bootstrap with no runtime sibling still plans an owned removal."""
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            alone = temp / "alone"
+            alone.mkdir()
+            bootstrap_path = alone / "bootstrap.py"
+            bootstrap_path.write_bytes((root / "bootstrap.py").read_bytes())
+            self.assertFalse((alone / "runtime").exists())
+            project = temp / "project"
+            project.mkdir()
+            installed = project / ".chaos-engine" / "runtime" / "hook_surfaces.py"
+            installed.parent.mkdir(parents=True)
+            installed.write_bytes((root / "runtime" / "hook_surfaces.py").read_bytes())
+            cursor = project / ".cursor" / "hooks.json"
+            cursor.parent.mkdir()
+            original = json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n"
+            cursor.write_text(original, encoding="utf-8")
+            (project / ".chaos-engine" / "manifest.json").write_text(
+                json.dumps({"files": {"README.md": _sha(INSTALLED_README)}}),
+                encoding="utf-8",
+            )
+            spec = importlib.util.spec_from_file_location("ce_bootstrap_alone_461", bootstrap_path)
+            self.assertIsNotNone(spec)
+            self.assertIsNotNone(spec.loader)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            with _dry_run_env():
+                opener, _calls = bootstrap_tests.ChaosEngineBootstrapTest.opener(self, [(COMMIT, "")])
+                with mock.patch.object(module, "_dry_run_hosts_module", return_value=_hosts_module()), mock.patch.object(
+                    bootstrap_tests, "source_payload", return_value=_source_payload()
+                ), mock.patch.object(module, "_prepare_shaft_addons", return_value=None):
+                    result = module.install_latest(
+                        project,
+                        repository="ShaftHQ/SHAFT_ENGINE",
+                        branch="main",
+                        skip_tools=True,
+                        opener=opener,
+                        hosts="claude",
+                    )
+            plan_paths = {str(row["path"]): row for row in result["plan"]}
+            self.assertEqual("remove", plan_paths[".cursor/hooks.json"]["action"])
+            self.assertTrue(plan_paths[".cursor/hooks.json"].get("untracked"))
+            self.assertEqual(original, cursor.read_text(encoding="utf-8"))
