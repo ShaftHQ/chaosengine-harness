@@ -679,7 +679,7 @@ class InstallReporter:
             total=total,
             clients=client_map,
             trace=install_trace_path(Path(project)).as_posix(),
-            version=derived_version_override(),
+            version=product_version(Path(project) / ".chaos-engine"),
         )
         self.close()
         write_install_receipt(Path(project), self.install_receipt)

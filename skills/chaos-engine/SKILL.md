@@ -50,6 +50,7 @@ Antigravity blocks an unreceipted writer. Grok Bot and OpenBot load this card. `
 - The gate refuses another. A second failed review ends the chain.
 - A pending check is not success. Babysit until merged or `blocking: unverifiable`.
 - Learning Session after every final delivery.
+- Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
 
 ## Route
 
