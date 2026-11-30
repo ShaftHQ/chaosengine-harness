@@ -336,6 +336,83 @@ def test_install_entry_point_refuses_a_symlink_escaping_project(tmp_path, monkey
     assert "symlink escapes the project" in transcript
 
 
+def test_install_dirty_git_tree_warning(tmp_path, monkeypatch):
+    """Install warns about a dirty git tree and does not stash or clean."""
+    module = _load_install_module()
+    root = Path(__file__).resolve().parents[2]
+    main_repo = tmp_path / "main"
+    main_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=main_repo, check=True, capture_output=True)
+    (main_repo / "README.md").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=main_repo, check=True, capture_output=True)
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=str(project), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(project), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=str(project), check=True, capture_output=True)
+    (project / "README.md").write_text("y", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=str(project), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(project), check=True, capture_output=True)
+    # Make an unstaged change to README.md in the project
+    (project / "README.md").write_text("z", encoding="utf-8")
+
+    monkeypatch.setenv("CI", "1")
+    monkeypatch.setenv("CHAOS_ENGINE_NO_INPUT", "1")
+    monkeypatch.setenv("CHAOS_ENGINE_STORE_REFRESH", "0")
+
+    def run(argv: list[str]):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        patches = [
+            mock.patch.object(module.sys, "argv", ["install.py", *argv]),
+            mock.patch.object(module.sys, "stdout", stdout),
+            mock.patch.object(module.sys, "stderr", stderr),
+        ]
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            code = module.main()
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    code, stdout, stderr = run(
+        [
+            "install",
+            "--project",
+            str(project),
+            "--source",
+            str(root),
+            "--commit",
+            "c004ac1b8bf3ba39bd752b22bfd57f5f402eae18",
+            "--skip-tools",
+        ]
+    )
+    transcript = stdout + stderr
+    assert "dirty git tree" in transcript, f"Expected 'dirty git tree' in transcript, got: {transcript}"
+    assert code == 1 or "dirty git tree" in transcript
+    # README.md should still have the dirty bytes
+    assert (project / "README.md").read_text(encoding="utf-8") == "z"
+    # git status --porcelain should still show the change
+    proc = subprocess.run(  # nosec B603 B607 - fixed git argv, no shell.
+        ["git", "status", "--porcelain"],
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.stdout.strip(), "Expected git status --porcelain to show unstaged change"
+    # git stash list should be empty
+    proc2 = subprocess.run(  # nosec B603 B607 - fixed git argv, no shell.
+        ["git", "stash", "list"],
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "stash list is empty" in proc2.stderr or not proc2.stdout.strip(), f"Expected empty stash list, got: {proc2.stdout.strip()}"
+
+
 def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, monkeypatch):
     """Issue 452: a fresh TTY install reads three answers, previews, and is byte-reversible."""
     direct = wizard.run_wizard(
