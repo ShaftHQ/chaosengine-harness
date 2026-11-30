@@ -131,10 +131,14 @@ class ReleaseLabel436Test(unittest.TestCase):
                 self.assertEqual("1.20261126.0", self.install.source_version(repo))
                 self.assertEqual("1.20261126.0", self.install.overlay_release_version(repo))
                 self.assertEqual("1.20261126.0", self.bootstrap.product_version(repo))
+                with mock.patch.object(self.bootstrap, "__file__", str(repo / "bootstrap.py")):
+                    self.assertEqual("1.20261126.0", self.bootstrap.product_version())
                 report = self.install.format_health_report(
-                    {"kind": "doctor", "status": "healthy", "commit": "ab" * 20}
+                    {"kind": "doctor", "status": "healthy", "commit": "ab" * 20},
+                    release_root=repo,
                 )
-            self.assertIn("release: 1.20261129.26", report)
+            self.assertIn("release: 1.20261126.0", report)
+            self.assertNotIn("1.20261120.0", report)
 
 
 if __name__ == "__main__":

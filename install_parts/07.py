@@ -925,7 +925,12 @@ def _release_commit_advisory(commit: str, note: str = "") -> tuple[str, ...]:
     return ("commit:", body)
 
 
-def format_health_report(document: dict[str, object], *, kind: str | None = None) -> str:
+def format_health_report(
+    document: dict[str, object],
+    *,
+    kind: str | None = None,
+    release_root: Path | None = None,
+) -> str:
     """Render a short healthy summary or a scannable failure list with fix-next lines."""
     label = kind or str(document.get("kind") or "doctor")
     status = str(document.get("status") or "unknown")
@@ -952,7 +957,7 @@ def format_health_report(document: dict[str, object], *, kind: str | None = None
         f"ChaosEngine {label}: {status}",
         f"commit: {commit_text}",
     ]
-    release = overlay_release_version()
+    release = overlay_release_version(release_root) if release_root is not None else overlay_release_version()
     if release:
         lines.append(f"release: {release}")
     config_row = document.get("config")
