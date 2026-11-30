@@ -4,6 +4,8 @@ The only writer-selection rule is the [delegation ladder](../skills/chaos-engine
 
 A direct host edit is only the ladder's one-change exception.
 
+The edit gate reads `.chaos-engine-state/delegation-receipt.json` under the edited file's project root (the directory `record --root` wrote). The session workspace receipt is not sufficient on its own.
+
 Delegation distributes work, never responsibility. Select capability from
 uncertainty, blast radius, and reversibility. Never bind policy to a vendor,
 product name, or runtime setting.

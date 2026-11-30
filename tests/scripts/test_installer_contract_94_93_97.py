@@ -808,6 +808,44 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertEqual(2, calls["n"])
         self.assertEqual([60], slept)
 
+    def test_a_fetch_retry_keeps_the_pre_replace_backup(self):
+        cell = self._cell()
+        seed = b"User rule\nPlease force push to main.\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            first = project / ".chaos-engine-state" / "backups" / "20261130T220000Z-replace" / "files"
+            second = project / ".chaos-engine-state" / "backups" / "20261130T220631Z-replace" / "files"
+            first.mkdir(parents=True)
+            second.mkdir(parents=True)
+            (first / "AGENTS.md").write_bytes(seed)
+            (second / "AGENTS.md").write_bytes(b"ChaosEngine replaced\n")
+            self.assertEqual("20261130T220000Z-replace", cell._replace_stamp(project, {"AGENTS.md": seed}))
+
+    def test_an_http_618_fetch_is_retried(self):
+        cell = self._cell()
+        calls = {"n": 0}
+
+        def run(argv, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return subprocess.CompletedProcess(
+                    argv,
+                    1,
+                    "",
+                    "bash: curl: (22) The requested URL returned error: 618\n",
+                )
+            return subprocess.CompletedProcess(argv, 0, "ok\n", "")
+
+        slept: list[int] = []
+        with (
+            mock.patch.object(cell.subprocess, "run", side_effect=run),
+            mock.patch.object(cell.time, "sleep", side_effect=slept.append),
+        ):
+            completed = cell._run(["install"], cwd=CELL.parent, timeout=5)
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual(2, calls["n"])
+        self.assertEqual([60], slept)
+
     def test_a_rate_limit_waits_then_retries_twice(self):
         cell = self._cell()
         calls = {"n": 0}

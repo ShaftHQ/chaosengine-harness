@@ -1027,6 +1027,38 @@ def owner_finish_goal_active(project: Path | None = None) -> bool:
     return isinstance(payload, dict) and payload.get("active") is True
 
 
+def _load_sibling(stem: str):
+    """Load a runtime sibling by path so a spec-loaded ledger still finds it."""
+    import importlib.util
+
+    name = f"chaos_engine_{stem}"
+    module = sys.modules.get(name)
+    if module is not None:
+        return module
+    path = Path(__file__).resolve().parent / f"{stem}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"missing {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def next_implementation_step(instructions, criteria=None, nudge=""):
+    """Delegate the next implementation step. Does not read owner-finish-goal.json.
+
+    session_gate does not call this. That path only relaxes the checkpoint budget
+    and does not choose an implementation step.
+    """
+    return _load_sibling("owner_stop").next_step(instructions, criteria, nudge=nudge)
+
+
+def evidence_pass(checkout, commit=""):
+    """Delegate a pass check. A dirty checkout is not evidence about the commit."""
+    return _load_sibling("clean_evidence").accept_pass(checkout, commit=commit)
+
+
 def session_gate(name: str, minutes: float, now: float | None = None) -> int:
     """Hard stop after the step is recorded: exit 3 past the budget, warn in its last minutes.
 
