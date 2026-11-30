@@ -23,13 +23,28 @@ _SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".chaos-engine"
 _SUFFIXES = {".py", ".js", ".ts", ".tsx", ".jsx", ".java", ".go", ".rs", ".rb", ".c", ".h", ".css", ".html"}
 _INTEGRATIONS = ("postgres", "postgresql", "kafka", "redis", "kubernetes", "graphql", "firebase", "dynamodb")
 
-# Same money, auth, and secrets tokens as runtime/review_packet.py risk categories.
-_RISK = (
-    ("money", ("payment", "payments", "billing", "invoice", "checkout", "wallet", "refund", "payout", "stripe", "paypal")),
-    ("auth", ("auth", "oauth", "login", "signin", "sign-in", "password", "jwt", "sso", "openid")),
-    ("secrets", ("secret", "secrets", "vault", "credentials", "api_key", "api-key", "apikey", "client_secret", "private_key")),
+# Same path tokens and suffixes as runtime/review_packet.py. Keywords stay request-only.
+_MONEY_PATHS = (
+    "payment", "payments", "billing", "invoice", "invoices", "checkout",
+    "wallet", "refund", "refunds", "payout", "payouts",
 )
-_RISK_SUFFIXES = (".env", ".env.local", ".pem", ".p12", ".key")
+_MONEY_WORDS = ("stripe", "paypal", "braintree", "charge_amount", "purchase_order")
+_AUTH_PATHS = (
+    "auth", "oauth", "login", "logins", "signin", "sign-in", "session",
+    "sessions", "jwt", "sso", "saml", "password", "passwords",
+)
+_AUTH_WORDS = ("oauth", "openid", "jsonwebtoken")
+_SECRET_PATHS = (
+    "secret", "secrets", "secret-guard", "secret_guard", "vault",
+    "credentials", "api-key", "api_key", "apikey",
+)
+_SECRET_WORDS = ("api_key", "client_secret", "private_key")
+_RISK = (
+    ("money", _MONEY_PATHS, _MONEY_WORDS),
+    ("auth", _AUTH_PATHS, _AUTH_WORDS),
+    ("secrets", _SECRET_PATHS, _SECRET_WORDS),
+)
+_RISK_SUFFIXES = (".env.local", ".env", ".pem", ".p12", ".key")
 
 
 def _whole_word(text: str, token: str) -> bool:
@@ -62,21 +77,37 @@ def product_loc(root: Path, *, stop_at: int = LARGE_LOC) -> int:
     return total
 
 
+def _path_names(path: str) -> set[str]:
+    """Path segments plus the filename stem, matching review_packet."""
+    normalized = str(path or "").replace("\\", "/").strip()
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    names = {part.casefold() for part in parts}
+    if parts:
+        filename = parts[-1]
+        stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+        if stem:
+            names.add(stem.casefold())
+    return names
+
+
 def _risk_reasons(request: str, paths: list[str]) -> list[str]:
     found: set[str] = set()
     blob = request or ""
-    for category, tokens in _RISK:
-        if any(_whole_word(blob, token) for token in tokens):
-            found.add(category)
+    names: set[str] = set()
     for path in paths:
+        names.update(_path_names(path))
         normalized = str(path or "").replace("\\", "/")
-        names = {part.casefold() for part in normalized.split("/") if part not in {"", "."}}
         filename = normalized.rsplit("/", 1)[-1].casefold()
         if any(filename.endswith(suffix) for suffix in _RISK_SUFFIXES):
             found.add("secrets")
-        for category, tokens in _RISK:
-            if names.intersection(token.casefold() for token in tokens):
-                found.add(category)
+        if "runtime/secret_guard.py" in normalized.casefold():
+            found.add("secrets")
+    for category, path_tokens, keywords in _RISK:
+        if names.intersection(token.casefold() for token in path_tokens):
+            found.add(category)
+        words = path_tokens + keywords
+        if any(_whole_word(blob, token) for token in words):
+            found.add(category)
     if not found:
         return []
     return [f"high-risk signals: {', '.join(sorted(found))}"]
