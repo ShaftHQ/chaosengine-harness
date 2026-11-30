@@ -154,6 +154,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_TASKS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L116) |
 | `CHAOS_ENGINE_TEST_REPO_GUARD` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/stores.py#L2118) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | value | `balanced` | Selects ultra-lean (alias lean), balanced… | [owner](../../hooks/lifecycle.py#L69) |
+| `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | value | `900` | Seconds allowed for an npm or tool instal… | [owner](../../runtime/dependencies_parts/04.py#L1014) |
 | `CHAOS_ENGINE_TRACE` |  |  | `off` |  |  |
 | `CHAOS_ENGINE_UPSTREAM_REPO` | user | value | `unset` | unknown — see read site | [owner](../../hooks/session_scratch.py#L254) |
 | `CHAOS_ENGINE_USER_HOME` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/user_paths.py#L29) |

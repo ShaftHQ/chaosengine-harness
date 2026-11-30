@@ -285,17 +285,25 @@ class InstallConverges181Tests(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-            stamped = subprocess.run(
-                ["git", "-C", str(ROOT), "show", "-s", "--format=%cI", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            # The seed commit shares HEAD's UTC day. A stamp of "now" makes the
-            # intended version newer than the installed commit-date after midnight.
+            payload = (project / "VERSION").read_text(encoding="utf-8").strip()
+            pin_parts = payload.split(".")
+            if len(pin_parts) == 3 and len(pin_parts[1]) == 8 and pin_parts[1].isdigit():
+                day = pin_parts[1]
+                seed_stamp = f"{day[:4]}-{day[4:6]}-{day[6:8]}T12:00:00Z"
+            else:
+                stamped = subprocess.run(
+                    ["git", "-C", str(ROOT), "show", "-s", "--format=%cI", "HEAD"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                seed_stamp = stamped.stdout.strip()
+            # One commit on the payload pin's UTC day derives an older index than
+            # that pin, so L92 stays a checkout-drift advisory. A later HEAD day
+            # makes the intended version newer than the installed release label.
             seed_env = os.environ.copy()
-            seed_env["GIT_AUTHOR_DATE"] = stamped.stdout.strip()
-            seed_env["GIT_COMMITTER_DATE"] = stamped.stdout.strip()
+            seed_env["GIT_AUTHOR_DATE"] = seed_stamp
+            seed_env["GIT_COMMITTER_DATE"] = seed_stamp
             subprocess.run(
                 [
                     "git", "-C", str(project),

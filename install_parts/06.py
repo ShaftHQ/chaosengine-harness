@@ -1262,10 +1262,10 @@ def _source_pin_version(project: Path) -> Path | None:
 
 
 def source_intended_version(project: Path) -> str:
-    """L92 intended version: an auto-derived commit version supersedes stale static VERSION.
+    """L92 intended version.
 
-    Repositories still on the legacy quarter/calver scheme keep their static pin;
-    only the commit-date scheme opts into automatic derivation.
+    A commit-date VERSION that matches the commit that wrote it is the pin.
+    Derivation supersedes only a stale pin. Legacy quarter/calver pins stay static.
     """
     pin = _source_pin_version(project)
     if pin is None:
@@ -1274,10 +1274,7 @@ def source_intended_version(project: Path) -> str:
         static = pin.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
-    derived = source_version(pin.parent)
-    if valid_commit_version(static) and valid_commit_version(derived) and derived != static:
-        return derived
-    return static
+    return source_version(pin.parent) or static
 
 
 def _pack_version_exception(project: Path, core: str) -> str:

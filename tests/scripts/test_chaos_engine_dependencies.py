@@ -3783,8 +3783,8 @@ class GraphifyExtraRepairTest(unittest.TestCase):
         self.assertIn("--force", command)
         self.assertNotIn("--reinstall", command)
         self.assertEqual(["--python", "3.14.2"], command[command.index("--python"): command.index("--python") + 2])
-        self.assertIn("anyio==4.14.2", command)
-        self.assertIn("tree-sitter-sql==0.3.11", command)
+        self.assertIn("anyio==4.16.0", command)
+        self.assertIn("tree-sitter-sql==0.3.13", command)
         self.assertEqual(specification["tools"]["graphify"]["package"], command[-1])
 
     def test_missing_graphify_and_healthy_anyio_do_not_reinstall(self):
@@ -3868,7 +3868,7 @@ class GraphifyExtraRepairTest(unittest.TestCase):
         install = [command for command in seen if "tool" in command and "install" in command]
         self.assertEqual(1, len(install))
         self.assertEqual(str(uv), install[0][0])
-        self.assertIn("anyio==4.14.2", install[0])
+        self.assertIn("anyio==4.16.0", install[0])
 
     def test_windows_graphify_probe_handles_appdata_path_with_spaces(self):
         module = load_controller()

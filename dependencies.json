@@ -289,10 +289,10 @@
       ]
     },
     "graphify": {
-      "package": "graphifyy==0.9.118",
+      "package": "graphifyy==0.9.123",
       "with": [
-        "tree-sitter-sql==0.3.11",
-        "anyio==4.14.2"
+        "tree-sitter-sql==0.3.13",
+        "anyio==4.16.0"
       ],
       "commands": [
         "graphify"
