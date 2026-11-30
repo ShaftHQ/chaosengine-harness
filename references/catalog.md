@@ -19,9 +19,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | architect | Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt. | `skills/architect/SKILL.md` | [portable](../skills/architect/SKILL.md) |
 | technical-presentations | Use when planning, building, or reviewing a technical talk or training deck. On demand only. | `skills/technical-presentations/SKILL.md` | [portable](../skills/technical-presentations/SKILL.md) |
 | pre-done-self-review | Use before claiming Done, signing off, or handing off: reconcile every item. On demand only. | `skills/pre-done-self-review/SKILL.md` | [portable](../skills/pre-done-self-review/SKILL.md) |
-| job-apply | Use when applying for one job. Default is draft only until a named send permission and the gate both pass. | `addons/job-search/job-apply/SKILL.md` | [portable](addons.md) |
-| job-search | Use when searching for jobs: eligibility filter, verified work mode, End-key scroll, and tracker hygiene. | `addons/job-search/job-search/SKILL.md` | [portable](addons.md) |
-| job-applications | Use when choosing only the application channel (email, LinkedIn, or ATS). Draft and send stay in job-apply. | `addons/job-search/job-applications/SKILL.md` | [portable](addons.md) |
+| job-search | Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application. | `addons/job-search/SKILL.md` | [portable](addons.md) |
 | docs-hygiene | Use when editing source-of-truth docs or status tables: three sources, Done / In progress / Not started, and live hour formulas. On demand only. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
 | git-cleanup | Use when a git worktree is dirty or another local branch or worktree exists. Ask before cleanup unless the session is unattended. | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
 | ci-cd | Use when PR merge waits are long or CI/CD is being designed, audited, or sped up. | `skills/ci-cd/SKILL.md` | [portable](../skills/ci-cd/SKILL.md) |

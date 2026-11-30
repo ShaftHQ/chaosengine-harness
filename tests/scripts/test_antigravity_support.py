@@ -251,6 +251,7 @@ class AntigravitySupportTests(unittest.TestCase):
                 "launch.py",
                 "guard.py",
                 "kernel.py",
+                "_part_loader.py",
                 "lifecycle.py",
                 "matchers.json",
                 "reflection.py",
@@ -291,6 +292,12 @@ class AntigravitySupportTests(unittest.TestCase):
                 src = ROOT / "rules" / name
                 if src.is_file():
                     (overlay / "rules" / name).write_bytes(src.read_bytes())
+                    package = src.parent / f"{src.stem}_pkg"
+                    if package.is_dir():
+                        copied = overlay / "rules" / package.name
+                        copied.mkdir(exist_ok=True)
+                        for child in package.glob("*.py"):
+                            (copied / child.name).write_bytes(child.read_bytes())
             (overlay / "identity.md").write_text("# Identity\n## Truth\n- Speak truth.\n", encoding="utf-8")
             (overlay / "skills" / "chaos-engine" / "SKILL.md").write_text("---\nname: chaos-engine\n---\n", encoding="utf-8")
             (project / "big.log").write_bytes(b"x" * 10000)

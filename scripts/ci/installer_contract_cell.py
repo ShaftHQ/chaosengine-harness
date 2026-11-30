@@ -27,6 +27,7 @@ SHAFT_REPO = "https://github.com/ShaftHQ/SHAFT_ENGINE.git"
 SENTINEL_NAME = "sentinel.txt"
 SENTINEL = "chaos-engine-installer-contract-sentinel\n"
 _FACTOR_ENV: dict[str, str] = {}
+_PIPED_STDOUT = False
 _CONFIG_FIXTURE = """schema = 1
 hosts.enabled = ["claude", "codex"]
 
@@ -163,6 +164,12 @@ def _prepare(context: str, framework: str, project: Path, workspace: Path, timeo
 
 
 def _assert_output(output: str, completed: subprocess.CompletedProcess[str]) -> None:
+    if _PIPED_STDOUT:
+        text = _output_text(completed)
+        if "(y/n)" in text or "[Y/n]" in text or "[y/N]" in text:
+            raise SystemExit("piped non-TTY install asked an interactive question")
+        if "\x1b[" in text:
+            raise SystemExit("piped non-TTY install emitted a cursor sequence")
     if output == "log":
         if "\x1b[" in _output_text(completed):
             raise SystemExit("log output contained a CSI cursor sequence")
@@ -601,8 +608,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scope", default="project", choices=("project", "user", "both"))
     parser.add_argument("--instructions-mode", default="merge", choices=("merge", "replace"))
     parser.add_argument("--pre-existing", default="none", choices=("none", "rich"))
+    parser.add_argument("--path-case", default="plain", choices=("plain", "spaces-unicode"))
+    parser.add_argument("--stdout", default="inherited", choices=("inherited", "piped-non-tty"))
     parser.add_argument("--workspace", type=Path, default=ROOT)
     args = parser.parse_args(argv)
+    global _PIPED_STDOUT
+    _PIPED_STDOUT = args.stdout == "piped-non-tty"
     budget = max(60, args.timeout_minutes * 60 - 90)
     workspace = args.workspace.resolve()
     parent = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
@@ -612,7 +623,11 @@ def main(argv: list[str] | None = None) -> int:
         prefix="installer-contract-", dir=parent, ignore_cleanup_errors=True
     ) as temporary:
         root = Path(temporary)
-        project = root / "project"
+        project = (
+            root / "project with spaces chéng-日本語"
+            if args.path_case == "spaces-unicode"
+            else root / "project"
+        )
         _isolate(root)
         _prepare(args.context, args.framework, project, workspace, budget)
         if args.context in {"harness-dev", "shaft-dev"}:
