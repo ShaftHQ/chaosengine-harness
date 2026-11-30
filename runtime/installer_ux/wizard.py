@@ -25,6 +25,48 @@ HOOKLESS_BOTS = ("Grok Bot", "OpenBot")
 # Question 1 host ids detected on PATH.
 DETECTABLE_HOSTS = ("claude", "codex", "grok", "gemini")
 
+HOST_LABELS = {
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "grok": "Grok",
+    "gemini": "Gemini CLI",
+    "copilot": "GitHub Copilot",
+}
+
+HOST_ACTIVATION = {
+    "claude": "Open Claude Code in this project and ask it to use the chaos-engine skill.",
+    "codex": "Start a Codex session in this project and ask it to use chaos-engine.",
+    "grok": "Open Grok in this project and ask it to follow AGENTS.md / chaos-engine.",
+    "gemini": "Open Gemini CLI in this project and ask it to use the chaos-engine skill.",
+    "copilot": "Open this repo in an IDE with GitHub Copilot and ask Copilot to use chaos-engine.",
+}
+
+NEXT_60_SMOKE_PROMPT = (
+    "Run a quick ChaosEngine health check and summarize this repo's architecture"
+)
+
+
+def next_60_card(
+    host: str,
+    *,
+    cli: str = "python3 .chaos-engine/install.py",
+    project: str = ".",
+) -> str:
+    """The first-minute onboarding card for the host the operator selected."""
+    host_id = str(host).strip().casefold()
+    label = HOST_LABELS.get(host_id, str(host).strip() or "this host")
+    activation = HOST_ACTIVATION.get(
+        host_id, f"Open {label} in this project and ask it to use chaos-engine."
+    )
+    return (
+        f"Next 60 seconds ({label}):\n"
+        f"  1. Activate: {activation}\n"
+        f"  2. Smoke: {NEXT_60_SMOKE_PROMPT}\n"
+        f"  3. Health: {cli} doctor --project {project}\n"
+        f"  4. Upgrade: {cli} upgrade --project {project}\n"
+        f"  5. Uninstall: {cli} uninstall --project {project}\n"
+    )
+
 
 class WizardResult:
     """Outcome of the three-question wizard.
@@ -56,8 +98,6 @@ def prompt_skipped(
 ) -> bool:
     """True when the wizard should not ask any questions."""
     if yes or ci:
-        return True
-    if os_ci() or os_no_input():
         return True
     return not tty
 
@@ -147,6 +187,67 @@ def _repo_scan(project: Path) -> dict[str, object]:
     }
 
 
+def _answer_line(input_stream) -> str:
+    """Read one answer line; no stream means keep the offered default."""
+    if input_stream is None:
+        return ""
+    reader = getattr(input_stream, "readline", None)
+    if not callable(reader):
+        return ""
+    try:
+        return str(reader() or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def _tokens(line: str) -> list[str]:
+    return [token for token in line.replace(",", " ").split() if token]
+
+
+def _chosen_hosts(answer: str, offered: list[str], fallback: list[str]) -> list[str]:
+    tokens = _tokens(answer)
+    if not tokens:
+        return list(fallback)
+    known = {name.casefold(): name for name in (*DETECTABLE_HOSTS, *HOOKLESS_BOTS)}
+    chosen: list[str] = []
+    for token in tokens:
+        if token.isdigit():
+            index = int(token) - 1
+            if 0 <= index < len(offered):
+                chosen.append(offered[index])
+            continue
+        name = known.get(token.casefold())
+        if name is not None and name not in chosen:
+            chosen.append(name)
+    return chosen or list(fallback)
+
+
+def _chosen_role(answer: str, fallback: str | None) -> str | None:
+    token = answer.strip()
+    if not token:
+        return fallback
+    if token.isdigit():
+        index = int(token) - 1
+        return ROLES[index] if 0 <= index < len(ROLES) else fallback
+    for role in ROLES:
+        if role.casefold() == token.casefold():
+            return role
+    return fallback
+
+
+def _chosen_packs(answer: str, suggested: list[str], available: list[str]) -> list[str]:
+    tokens = _tokens(answer)
+    if not tokens:
+        return []
+    known = {name.casefold(): name for name in (*suggested, *available)}
+    chosen: list[str] = []
+    for token in tokens:
+        name = known.get(token.casefold())
+        if name is not None and name not in chosen:
+            chosen.append(name)
+    return chosen
+
+
 def run_wizard(
     *,
     yes: bool = False,
@@ -167,22 +268,43 @@ def run_wizard(
     env = _environ(environ)
     skip = prompt_skipped(
         yes=yes,
-        ci=ci or env.get("CI") == "1",
+        ci=ci or os_ci(env) or os_no_input(env),
         tty=tty,
     )
     if skip:
         return WizardResult(skipped=True)
 
     answers: dict[str, object] = {}
-    answers["hosts"] = hosts_question(detected=detected)
-    answers["role"] = role_question(role=role)
-    answers["packs"] = packs_question(project=project, suggested=packs)
+    hosts_answer = hosts_question(detected=detected)
+    role_answer = role_question(role=role)
+    packs_answer = packs_question(project=project, suggested=packs)
 
-    # Echo the three questions to output when provided.
+    # Exactly three reads: hosts, role, packs. Empty answers keep the offered
+    # defaults, so a TTY operator can accept every question with Enter.
+    hosts_answer["selected"] = _chosen_hosts(
+        _answer_line(input_stream),
+        [*hosts_answer["prechecked"], *hosts_answer["available"]],
+        list(hosts_answer["prechecked"]),
+    )
+    role_answer["selected"] = _chosen_role(_answer_line(input_stream), role_answer["selected"])
+    packs_answer["selected"] = _chosen_packs(
+        _answer_line(input_stream),
+        list(packs_answer["suggested"]),
+        list(packs_answer["repo_scan"]["packs_available"]),
+    )
+    answers["hosts"] = hosts_answer
+    answers["role"] = role_answer
+    answers["packs"] = packs_answer
+
     out = output if output is not None else sys.stdout
     if out is not None:
         for key in ("hosts", "role", "packs"):
             answer = answers[key]
             out.write(f"Q: {answer['question']}\n")
+            selected = answer.get("selected") or []
+            if isinstance(selected, (list, tuple)):
+                out.write(f"  A: {', '.join(str(item) for item in selected) or '(default)'}\n")
+            else:
+                out.write(f"  A: {selected or '(default)'}\n")
             out.flush()
     return WizardResult(skipped=False, answers=answers)
