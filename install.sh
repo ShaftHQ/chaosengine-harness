@@ -358,7 +358,7 @@ raise SystemExit(0 if is_windows_store_python(sys.argv[2]) else 1)' "$dir" "$pat
       return 0
     fi
   fi
-  folded=$(printf '%s' "$path" | tr '\\' '/' | tr '[:upper:]' '[:lower:]')
+  folded=$(printf '%s' "$path" | sed 's#\\#/#g' | tr '[:upper:]' '[:lower:]')
   case "$folded" in
     */windowsapps/python3.exe|windowsapps/python3.exe) return 0 ;;
   esac
