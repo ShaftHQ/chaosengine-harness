@@ -44,6 +44,12 @@ def _dry_run_env():
         "CHAOS_ENGINE_FORCE",
         "CHAOS_ENGINE_CONSUMER",
         "CHAOS_ENGINE_HOST",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_PLUGIN_ROOT",
+        "CODEX_HOME",
+        "GROK_HOOK_EVENT",
+        "CURSOR_AGENT",
+        "CURSOR_CONVERSATION_ID",
     )
     saved = {key: os.environ.get(key) for key in keys}
     for key in keys:
@@ -451,11 +457,14 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             self.assertIsNotNone(spec.loader)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            with _dry_run_env():
+            self.assertNotIn("runtime/hook_surfaces.py", _source_payload())
+            with _dry_run_env(), mock.patch.object(
+                bootstrap_tests, "source_payload", return_value=_source_payload()
+            ):
                 opener, _calls = bootstrap_tests.ChaosEngineBootstrapTest.opener(self, [(COMMIT, "")])
                 with mock.patch.object(module, "_dry_run_hosts_module", return_value=_hosts_module()), mock.patch.object(
-                    bootstrap_tests, "source_payload", return_value=_source_payload()
-                ), mock.patch.object(module, "_prepare_shaft_addons", return_value=None):
+                    module, "_prepare_shaft_addons", return_value=None
+                ):
                     result = module.install_latest(
                         project,
                         repository="ShaftHQ/SHAFT_ENGINE",
@@ -467,4 +476,37 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             plan_paths = {str(row["path"]): row for row in result["plan"]}
             self.assertEqual("remove", plan_paths[".cursor/hooks.json"]["action"])
             self.assertTrue(plan_paths[".cursor/hooks.json"].get("untracked"))
+            self.assertEqual(original, cursor.read_text(encoding="utf-8"))
+
+    def test_no_host_flag_plans_shim_writes_not_removals(self):
+        """A dry-run with no host flag follows wire_receipt_shims, which writes every shim."""
+        module = bootstrap_tests.load()
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            cursor = project / ".cursor" / "hooks.json"
+            cursor.parent.mkdir()
+            original = json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n"
+            cursor.write_text(original, encoding="utf-8")
+            core = project / ".chaos-engine"
+            core.mkdir()
+            (core / "manifest.json").write_text(
+                json.dumps({"files": {"README.md": _sha(INSTALLED_README)}}),
+                encoding="utf-8",
+            )
+            with _dry_run_env():
+                opener, _calls = bootstrap_tests.ChaosEngineBootstrapTest.opener(self, [(COMMIT, "")])
+                with mock.patch.object(module, "_dry_run_hosts_module", return_value=_hosts_module()), mock.patch.object(
+                    bootstrap_tests, "source_payload", return_value=_source_payload()
+                ), mock.patch.object(module, "_prepare_shaft_addons", return_value=None):
+                    result = module.install_latest(
+                        project,
+                        repository="ShaftHQ/SHAFT_ENGINE",
+                        branch="main",
+                        skip_tools=True,
+                        opener=opener,
+                    )
+            plan_paths = {str(row["path"]): row for row in result["plan"]}
+            self.assertIn(plan_paths[".cursor/hooks.json"]["action"], {"add", "update"})
+            self.assertNotEqual("remove", plan_paths[".cursor/hooks.json"]["action"])
             self.assertEqual(original, cursor.read_text(encoding="utf-8"))
