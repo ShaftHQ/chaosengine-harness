@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 
 from runtime.installer_ux import corners
@@ -124,6 +125,20 @@ def _run_install_command(args, requested, removed) -> object:
             refusal = corners.refuse_escaped_symlink(str(project), str(entry))
             if refusal:
                 raise RuntimeError("symlink escapes the project")
+    project_path = Path(args.project)
+    if project_path.is_dir():
+        try:
+            result = subprocess.run(  # nosec B603 B607 - fixed git argv, no shell.
+                ["git", "status", "--porcelain"],
+                cwd=str(project_path),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.stdout.strip():
+                print(f"dirty git tree: install will not stash or clean", file=sys.stderr)
+        except Exception:
+            pass  # non-git project skips the warning
     targets = completion_targets_from_args(args)
     planned, addons = plan_install(args.project, args.source, requested, removed)
     args.distribution = args.distribution or planned
