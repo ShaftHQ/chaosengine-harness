@@ -75,6 +75,23 @@ _SHIM = _PREAMBLE + """if [ -n "$chained" ] && [ -x "$chained/{name}" ]; then
   exec "$chained/{name}" "$@"
 fi
 """
+_BACKSTOP_COMMIT = """# #448 opt-out host backstop: deny test-weakening even without a proven exit-2 block.
+if git diff --cached --unified=0 2>/dev/null | grep -E '^[+].*(pytest[.]skip|unittest[.]skip|@pytest[.]mark[.]skip|xfail[(])' >/dev/null 2>&1; then
+  printf '%s\\n' 'BLOCKED: test-weakening requires owner approval' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"test-weakening"}'
+  exit 1
+fi
+"""
+_BACKSTOP_PUSH = """# #448 opt-out host backstop: verify the turn and guard force-push to the default branch.
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || ROOT=
+OBS="$ROOT/.chaos-engine-state/obs.json"
+if [ -n "$ROOT" ] && [ -f "$OBS" ]; then
+  "$PY" "$ROOT/tool.py" pre-done --gate "$OBS" || exit 1
+fi
+if printf '%s\\n' "$refs" | grep -Eq 'refs/heads/(main|master)'; then
+  printf '%s\\n' 'BLOCKED: force-push guard rejects main and master' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"force-push-without-approval"}'
+  exit 1
+fi
+"""
 
 
 def _git(project: Path, *args: str, missing_ok: bool = False) -> str:
@@ -104,14 +121,58 @@ def _write_executable(path: Path, text: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def hook_text(name: str) -> str:
-    """Script text for one hook: the guard for pre-commit, pre-push, and pre-rebase, else a pass-through shim."""
+def hook_text(name: str, *, backstop: bool = False) -> str:
+    """Script text for one hook; ``backstop`` adds the #448 opt-out host layer."""
     template = {
         "pre-commit": _PRE_COMMIT,
         "pre-push": _PRE_PUSH,
         "pre-rebase": _PRE_REBASE,
     }.get(name, _SHIM)
-    return template.replace("{key}", CHAIN_KEY).replace("{name}", name)
+    text = template.replace("{key}", CHAIN_KEY).replace("{name}", name)
+    if backstop:
+        layer = {"pre-commit": _BACKSTOP_COMMIT, "pre-push": _BACKSTOP_PUSH}.get(name, "")
+        if layer:
+            text = text.replace('if [ -n "$chained" ]', layer + 'if [ -n "$chained" ]', 1)
+    return text
+
+
+def install_backstop(project: Path, hosts: tuple[str, ...] | list[str] | set[str]) -> dict[str, object]:
+    """Write the #448 opt-out backstop into the guard's hook directory."""
+    if not hosts:
+        return {"status": "skipped", "reason": "no host opted out of exit-2"}
+    current = _git(project, "config", "--get", "core.hooksPath", missing_ok=True)
+    if not current:
+        return {"status": "skipped", "reason": "secret guard hooks are not installed"}
+    target = _absolute(project, current)
+    if target.name != HOOKS_DIRECTORY:
+        return {"status": "skipped", "reason": f"not the guard hook dir: {current}"}
+    for name in ("pre-commit", "pre-push"):
+        _write_executable(target / name, hook_text(name, backstop=True))
+    status, reason = guard_health(project)
+    if status != "pass":
+        raise RuntimeError(f"installed host backstop is broken: {reason}")
+    return {"status": "installed", "hooksPath": str(target), "hosts": sorted(hosts)}
+
+
+def doctor_line(project: Path) -> str:
+    """Doctor row for the opt-out backstop layer."""
+    current = _git(project, "config", "--get", "core.hooksPath", missing_ok=True)
+    if not current:
+        return "git-hooks: inactive"
+    target = _absolute(project, current)
+    if target.name != HOOKS_DIRECTORY:
+        return "git-hooks: inactive"
+    commit = target / "pre-commit"
+    try:
+        active = commit.is_file() and "BLOCKED:" in commit.read_text(encoding="utf-8")
+    except OSError:
+        active = False
+    return "git-hooks: active" if active else "git-hooks: inactive"
+
+
+def lock_is_stale(age_seconds: float, limit: float | None = 30.0) -> bool:
+    """True when a lock older than ``limit`` may be cleared after a stale-lock timeout."""
+    return limit is not None and age_seconds >= limit
 
 
 def _absolute(project: Path, value: str) -> Path:

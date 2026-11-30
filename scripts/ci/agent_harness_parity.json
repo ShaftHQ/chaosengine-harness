@@ -14,70 +14,173 @@
   ],
   "capabilities": [
     {
+      "id": "entry_point_autoload",
+      "claude": ["hooks/launch.py"],
+      "codex": ["hooks/launch.py"],
+      "copilot": ["hooks/launch.js"],
+      "gemini": ["hooks/launch.js"],
+      "grok": ["hooks/launch.py"],
+      "opencode": ["hooks/launch.js"],
+      "cursor": ["hooks/launch.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py entry --bot-paste is the documented bot autoload substitute"],
+      "openbot": ["control:references/bot-entry.md: tool.py entry --bot-paste is the documented bot autoload substitute"],
+      "antigravity": ["hooks/launch.py"]
+    },
+    {
+      "id": "session_start_identity",
+      "claude": ["hooks/lifecycle.py"],
+      "codex": ["hooks/lifecycle.py"],
+      "copilot": ["hooks/lifecycle.py"],
+      "gemini": ["hooks/lifecycle.py"],
+      "grok": ["hooks/lifecycle.py"],
+      "opencode": ["hooks/lifecycle.py"],
+      "cursor": ["hooks/lifecycle.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py entry prints the identity block at task start"],
+      "openbot": ["control:references/bot-entry.md: tool.py entry prints the identity block at task start"],
+      "antigravity": ["hooks/lifecycle.py"]
+    },
+    {
+      "id": "user_prompt_architect_intake",
+      "claude": ["runtime/architect_intake.py"],
+      "codex": ["runtime/architect_intake.py"],
+      "copilot": ["runtime/architect_intake.py"],
+      "gemini": ["runtime/architect_intake.py"],
+      "grok": ["runtime/architect_intake.py"],
+      "opencode": ["runtime/architect_intake.py"],
+      "cursor": ["runtime/architect_intake.py"],
+      "grok-bot": ["control:references/bot-entry.md: the bot entry card carries architect intake as prose"],
+      "openbot": ["control:references/bot-entry.md: the bot entry card carries architect intake as prose"],
+      "antigravity": ["runtime/hosts_parts/05.py"]
+    },
+    {
+      "id": "pre_tool_use_guard",
+      "claude": ["hooks/guard.py"],
+      "codex": ["hooks/guard.py"],
+      "copilot": ["hooks/guard.py"],
+      "gemini": ["hooks/guard.py"],
+      "grok": ["hooks/guard.py"],
+      "opencode": ["hooks/guard.py"],
+      "cursor": ["hooks/guard.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py delete-check and ethics-check are manual pre-tool gates"],
+      "openbot": ["control:references/bot-entry.md: tool.py delete-check and ethics-check are manual pre-tool gates"],
+      "antigravity": ["hooks/guard.py"]
+    },
+    {
+      "id": "post_tool_use_firewall",
+      "claude": ["runtime/tool_output_store.py"],
+      "codex": ["runtime/tool_output_store.py"],
+      "copilot": ["runtime/tool_output_store.py"],
+      "gemini": ["runtime/tool_output_store.py"],
+      "grok": ["runtime/tool_output_store.py"],
+      "opencode": ["runtime/tool_output_store.py"],
+      "cursor": ["runtime/tool_output_store.py"],
+      "grok-bot": ["control:references/bot-entry.md: output stays in the host window and is not replayed by the harness"],
+      "openbot": ["control:references/bot-entry.md: output stays in the host window and is not replayed by the harness"],
+      "antigravity": ["runtime/tool_output_store.py"]
+    },
+    {
+      "id": "stop_verification_gate",
+      "claude": ["runtime/pre_done_review.py"],
+      "codex": ["runtime/pre_done_review.py"],
+      "copilot": ["runtime/pre_done_review.py"],
+      "gemini": ["runtime/pre_done_review.py"],
+      "grok": ["runtime/pre_done_review.py"],
+      "opencode": ["runtime/pre_done_review.py"],
+      "cursor": ["runtime/pre_done_review.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py pre-done --gate is the manual Stop substitute"],
+      "openbot": ["control:references/bot-entry.md: tool.py pre-done --gate is the manual Stop substitute"],
+      "antigravity": ["runtime/pre_done_review.py"]
+    },
+    {
+      "id": "exit2_or_compensating_backstop",
+      "claude": ["hooks/kernel.py"],
+      "codex": ["hooks/kernel.py"],
+      "copilot": ["control:docs/guides/tools/copilot.md: exit 2 is not a proven process block; opt-out git backstop in runtime/git_hooks.py"],
+      "gemini": ["control:docs/guides/tools/gemini.md: Node launcher reports the verdict; git backstop is available when hooks are not trusted"],
+      "grok": ["control:docs/guides/tools/grok.md: hooks trust is required; git backstop covers untrusted projects"],
+      "opencode": ["control:docs/guides/tools/opencode.md: process_exit2_honored stays false; opt-out git backstop in runtime/git_hooks.py"],
+      "cursor": ["control:docs/guides/tools/cursor.md: exit 2 is not yet a proven process block; opt-out git backstop in runtime/git_hooks.py"],
+      "grok-bot": ["control:references/bot-entry.md: no hooks; manual gates plus opt-out git backstop"],
+      "openbot": ["control:references/bot-entry.md: no hooks; manual gates plus opt-out git backstop"],
+      "antigravity": ["control:docs/guides/tools/antigravity.md: non-zero hook exit is fail-open; opt-out git backstop in runtime/git_hooks.py"]
+    },
+    {
+      "id": "skill_discovery",
+      "claude": ["skills/architect/SKILL.md"],
+      "codex": ["skills/architect/SKILL.md"],
+      "copilot": ["skills/architect/SKILL.md"],
+      "gemini": ["skills/architect/SKILL.md"],
+      "grok": ["skills/architect/SKILL.md"],
+      "opencode": ["skills/architect/SKILL.md"],
+      "cursor": ["skills/architect/SKILL.md"],
+      "grok-bot": ["skills/architect/SKILL.md"],
+      "openbot": ["skills/architect/SKILL.md"],
+      "antigravity": ["skills/architect/SKILL.md"]
+    },
+    {
+      "id": "plugin_or_adapter_packaging",
+      "claude": ["runtime/hosts_parts/01.py"],
+      "codex": ["runtime/hosts_parts/01.py"],
+      "copilot": ["runtime/hosts_parts/04.py"],
+      "gemini": ["runtime/hosts_parts/04.py"],
+      "grok": ["runtime/hosts_parts/06.py"],
+      "opencode": ["runtime/hosts_parts/05.py"],
+      "cursor": ["runtime/hosts_parts/04.py"],
+      "grok-bot": ["references/bot-entry.md"],
+      "openbot": ["references/bot-entry.md"],
+      "antigravity": ["runtime/hosts_parts/02.py"]
+    },
+    {
+      "id": "mcp_projection_no_github_mcp",
+      "claude": ["runtime/mcp_policy.py"],
+      "codex": ["runtime/mcp_policy.py"],
+      "copilot": ["runtime/mcp_policy.py"],
+      "gemini": ["runtime/mcp_policy.py"],
+      "grok": ["runtime/mcp_policy.py"],
+      "opencode": ["runtime/mcp_policy.py"],
+      "cursor": ["runtime/mcp_policy.py"],
+      "grok-bot": ["runtime/mcp_policy.py"],
+      "openbot": ["runtime/mcp_policy.py"],
+      "antigravity": ["runtime/mcp_policy.py"]
+    },
+    {
       "id": "architect_skill",
-      "claude": [
-        "skills/architect/SKILL.md"
-      ],
-      "codex": [
-        "skills/architect/SKILL.md"
-      ],
-      "copilot": [
-        "skills/architect/SKILL.md"
-      ],
-      "gemini": [
-        "skills/architect/SKILL.md"
-      ],
-      "grok": [
-        "skills/architect/SKILL.md"
-      ],
-      "opencode": [
-        "skills/architect/SKILL.md"
-      ],
-      "cursor": [
-        "skills/architect/SKILL.md"
-      ],
-      "grok-bot": [
-        "skills/architect/SKILL.md"
-      ],
-      "openbot": [
-        "skills/architect/SKILL.md"
-      ],
-      "antigravity": [
-        "skills/architect/SKILL.md"
-      ]
+      "claude": ["skills/architect/SKILL.md"],
+      "codex": ["skills/architect/SKILL.md"],
+      "copilot": ["skills/architect/SKILL.md"],
+      "gemini": ["skills/architect/SKILL.md"],
+      "grok": ["skills/architect/SKILL.md"],
+      "opencode": ["skills/architect/SKILL.md"],
+      "cursor": ["skills/architect/SKILL.md"],
+      "grok-bot": ["skills/architect/SKILL.md"],
+      "openbot": ["skills/architect/SKILL.md"],
+      "antigravity": ["skills/architect/SKILL.md"]
+    },
+    {
+      "id": "doctor_self_heal",
+      "claude": ["install_parts/06.py"],
+      "codex": ["install_parts/06.py"],
+      "copilot": ["install_parts/06.py"],
+      "gemini": ["install_parts/06.py"],
+      "grok": ["install_parts/06.py"],
+      "opencode": ["install_parts/06.py"],
+      "cursor": ["install_parts/06.py"],
+      "grok-bot": ["control:references/bot-entry.md: doctor is run by the bot at the end of the turn"],
+      "openbot": ["control:references/bot-entry.md: doctor is run by the bot at the end of the turn"],
+      "antigravity": ["install_parts/06.py"]
     },
     {
       "id": "technical_presentations_skill",
-      "claude": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "codex": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "copilot": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "gemini": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "grok": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "opencode": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "cursor": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "grok-bot": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "openbot": [
-        "skills/technical-presentations/SKILL.md"
-      ],
-      "antigravity": [
-        "skills/technical-presentations/SKILL.md"
-      ]
+      "claude": ["skills/technical-presentations/SKILL.md"],
+      "codex": ["skills/technical-presentations/SKILL.md"],
+      "copilot": ["skills/technical-presentations/SKILL.md"],
+      "gemini": ["skills/technical-presentations/SKILL.md"],
+      "grok": ["skills/technical-presentations/SKILL.md"],
+      "opencode": ["skills/technical-presentations/SKILL.md"],
+      "cursor": ["skills/technical-presentations/SKILL.md"],
+      "grok-bot": ["skills/technical-presentations/SKILL.md"],
+      "openbot": ["skills/technical-presentations/SKILL.md"],
+      "antigravity": ["skills/technical-presentations/SKILL.md"]
     }
   ]
 }
