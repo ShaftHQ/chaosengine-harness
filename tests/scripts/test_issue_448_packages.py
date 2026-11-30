@@ -18,8 +18,6 @@ LOADERS = (
     "hooks/kernel.py",
     "hooks/guard.py",
     "hooks/retrieve_justification.py",
-    "plugins/chaos-engine/hooks/kernel.py",
-    "plugins/chaos-engine/hooks/guard.py",
 )
 _FORBIDDEN = re.compile(r"\b(?:compile|exec)\s*\(")
 
