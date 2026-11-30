@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 
 import runpy
@@ -17,6 +20,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _load(name: str, relative: str):
     return runpy.run_path(str(ROOT / relative), run_name=name)
+
+
+def _load_module(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(relative)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _repo(path: Path, model: str) -> None:
@@ -85,6 +98,51 @@ class MempalaceProjectConfigTest(unittest.TestCase):
             self.assertEqual("disagree", row["reason"])
             self.assertIn("repair --project . --component mempalace", row["fixNext"])
             self.assertEqual("healthy", result["status"])
+
+    def test_repair_rewrites_the_doctor_named_config(self) -> None:
+        overlay = _load("ce_mempalace_config_repair_overlay", "runtime/overlay_match.py")
+        stores = _load("ce_mempalace_config_repair_stores", "runtime/stores.py")
+        install = _load_module("ce_mempalace_config_repair_install", "install.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _repo(root, "minilm")
+            (root / ".chaos-engine").mkdir()
+            (root / ".chaos-engine-dependencies.json").write_text(
+                json.dumps({"commands": {}}), encoding="utf-8"
+            )
+            config = root / ".git" / "chaos-engine" / "mempalace-config" / "config.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(
+                json.dumps(
+                    {"backend": "chroma", "embedding_model": "embeddinggemma2", "kept": 7}
+                ),
+                encoding="utf-8",
+            )
+            before = {"status": "healthy", "components": {}}
+            overlay["apply_mempalace_backend_doctor"](before, root)
+            self.assertEqual("degraded", before["components"]["mempalace-config"]["status"])
+
+            controller = mock.Mock()
+            with mock.patch.object(
+                install, "verify_install", return_value={"source": {"commit": "a" * 40}}
+            ), mock.patch.object(
+                install, "load_installed_controller", return_value=mock.Mock()
+            ), mock.patch.object(
+                install, "load_dependency_controller", return_value=controller
+            ):
+                repaired = install.repair_component(root, "mempalace")
+
+            self.assertEqual("repaired", repaired["status"])
+            self.assertIs(True, repaired["configWritten"])
+            self.assertEqual("minilm", repaired["configEmbeddingModel"])
+            written = json.loads(config.read_text(encoding="utf-8"))
+            self.assertEqual("sqlite_exact", written["backend"])
+            self.assertEqual("minilm", written["embedding_model"])
+            self.assertEqual(7, written["kept"])
+            self.assertIsNone(stores["mempalace_config_gap"](root))
+            after = {"status": "healthy", "components": {}}
+            overlay["apply_mempalace_backend_doctor"](after, root)
+            self.assertNotIn("mempalace-config", after["components"])
 
     def test_runtime_init_writes_the_config_for_an_existing_palace(self) -> None:
         hosts = _load("ce_mempalace_config_hosts", "runtime/hosts.py")
