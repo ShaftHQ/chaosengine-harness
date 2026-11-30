@@ -5128,15 +5128,13 @@ _HOST_SURFACE_FILES = (
     ("opencode", ".opencode/plugins/chaos-engine/index.js", "uninstall_opencode"),
     ("antigravity", ".agents/hooks.json", "uninstall_antigravity"),
 )
+_OPENCODE_LEGACY_PLUGIN = ".opencode/plugins/chaos-engine-receipt.js"
 
 
-def _hook_surfaces_module(source: Path):
+def _hook_surfaces_module(project: Path, source: Path):
     """Load hook_surfaces.py by path. curl|bash must not import the runtime package."""
-    candidates = (
-        source / "runtime" / "hook_surfaces.py",
-        Path(__file__).resolve().parent / "runtime" / "hook_surfaces.py",
-    )
-    for path in candidates:
+    for root in (source, project / ".chaos-engine", Path(__file__).resolve().parent):
+        path = runtime_module(root, "hook_surfaces.py")
         if not path.is_file() or path.is_symlink():
             continue
         spec = importlib.util.spec_from_file_location("ce_dry_run_hook_surfaces", path)
@@ -5172,7 +5170,7 @@ def dry_run_host_surface_actions(
     project: Path, source: Path, hosts: tuple[str, ...] | None
 ) -> list[dict[str, object]]:
     """Plan host-surface adds, updates, and owned removals without writing the project."""
-    surfaces = _hook_surfaces_module(source)
+    surfaces = _hook_surfaces_module(project, source)
     if surfaces is None:
         return []
     selected = set(hosts or ())
@@ -5197,6 +5195,16 @@ def dry_run_host_surface_actions(
                 "untracked": True,
                 "host_surface": True,
             })
+    legacy_uninstall = getattr(surfaces, "uninstall_opencode", None)
+    if callable(legacy_uninstall) and _uninstall_would_unlink(
+        project, _OPENCODE_LEGACY_PLUGIN, legacy_uninstall
+    ):
+        rows.append({
+            "path": _OPENCODE_LEGACY_PLUGIN,
+            "action": "remove",
+            "untracked": True,
+            "host_surface": True,
+        })
     return rows
 
 
