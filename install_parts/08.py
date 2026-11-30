@@ -40,6 +40,16 @@ def _run_install_command(args, requested, removed) -> object:
     _apply_install_config(args)
     _ux_wizard_answers(args)
     if bool(getattr(args, "dry_run", False)):
+        # Source-tree replace still refuses. A consumer dry-run prints the plan below.
+        if (
+            getattr(args, "_resolved_mode", "merge") == "replace"
+            and not getattr(args, "force_replace_source_tree", False)
+        ):
+            import runtime.instruction_mode as instruction_mode
+
+            if instruction_mode.source_tree_kind(Path(args.project)):
+                print("CE_MODE_REPLACE_SOURCE_TREE", file=sys.stderr)
+                raise SystemExit(2)
         lines = [
             ux_preview.diff_line("create", f"{args.project}/.chaos-engine/manifest.json"),
             ux_preview.diff_line("merge", f"{args.project}/AGENTS.md", backup=f"{args.project}/AGENTS.md.backup"),

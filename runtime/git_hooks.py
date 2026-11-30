@@ -40,6 +40,29 @@ case "$chained" in
   ""|/*|?:*) ;;
   *) chained="$(git rev-parse --show-toplevel)/$chained" ;;
 esac
+# Git for Windows has no Unix exec bit, and its bash treats '\\' as an escape,
+# so a chained hook written with a native path never creates its target.
+if [ -n "$WINDIR" ]; then
+  chained=$(printf '%s' "$chained" | sed 's/\\\\/\\//g' | tr -d '\\015')
+fi
+run_chained() {
+  hook=$1
+  shift
+  [ -f "$hook" ] || return 0
+  if [ -n "$WINDIR" ]; then
+    norm=$(mktemp 2>/dev/null || printf '/tmp/ce-hook-%s' $$)
+    sed '/[A-Za-z]:\\\\/ s/\\\\/\\//g' "$hook" | tr -d '\\015' > "$norm" || return 1
+    sh "$norm" "$@"
+    rc=$?
+    rm -f "$norm"
+    return $rc
+  fi
+  if [ -x "$hook" ]; then
+    exec "$hook" "$@"
+    return $?
+  fi
+  return 0
+}
 """
 _PRE_COMMIT = _PREAMBLE + """PY=$(command -v python3 || command -v python)
 "$PY" "$(dirname "$0")/secret_guard.py" --staged || exit 1
@@ -53,26 +76,29 @@ if [ -n "$ROOT" ]; then
     fi
   done
 fi
-if [ -n "$chained" ] && [ -x "$chained/pre-commit" ]; then
-  exec "$chained/pre-commit" "$@"
+if [ -n "$chained" ]; then
+  run_chained "$chained/pre-commit" "$@"
+  exit $?
 fi
 """
 _PRE_PUSH = _PREAMBLE + """PY=$(command -v python3 || command -v python)
 refs=$(cat)
 printf '%s\\n' "$refs" | "$PY" "$(dirname "$0")/secret_guard.py" --push || exit 1
-if [ -n "$chained" ] && [ -x "$chained/pre-push" ]; then
-  printf '%s\\n' "$refs" | "$chained/pre-push" "$@"
+if [ -n "$chained" ]; then
+  printf '%s\\n' "$refs" | run_chained "$chained/pre-push" "$@"
   exit $?
 fi
 """
 _PRE_REBASE = _PREAMBLE + """PY=$(command -v python3 || command -v python)
 "$PY" "$(dirname "$0")/secret_guard.py" --pre-rebase "$1" "$2" || exit $?
-if [ -n "$chained" ] && [ -x "$chained/pre-rebase" ]; then
-  exec "$chained/pre-rebase" "$@"
+if [ -n "$chained" ]; then
+  run_chained "$chained/pre-rebase" "$@"
+  exit $?
 fi
 """
-_SHIM = _PREAMBLE + """if [ -n "$chained" ] && [ -x "$chained/{name}" ]; then
-  exec "$chained/{name}" "$@"
+_SHIM = _PREAMBLE + """if [ -n "$chained" ]; then
+  run_chained "$chained/{name}" "$@"
+  exit $?
 fi
 """
 _BACKSTOP_COMMIT = """# #448 opt-out host backstop: deny test-weakening even without a proven exit-2 block.
