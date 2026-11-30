@@ -195,6 +195,7 @@ def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None
     assert "<!-- companions/caveman-ultra.md -->" in full
     assert "<!-- companions/ponytail-ultra.md -->" in full
     assert full.count("Fragments fine") == 1
+    assert "bot-to-bot" in full
     stopped = _entry("stop", "caveman", env=env)
     assert "<!-- companions/caveman-ultra.md -->" not in stopped
     assert "<!-- companions/ponytail-ultra.md -->" in stopped
@@ -207,7 +208,7 @@ def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None
     for sentence in (
         "Architect lens sets the design boundary.",
         "Ponytail minimizes inside it.",
-        "Caveman fragments are bot-to-bot only.",
+        "Caveman fragments stay between bots.",
         "Architect briefs, respec/replan text, and owner questions stay full prose.",
         "Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.",
     ):
