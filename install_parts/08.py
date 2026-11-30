@@ -592,11 +592,17 @@ def _emit_result(args, result) -> int:
     if args.command == "repair" and not getattr(args, "json", False):
         if not isinstance(result, dict):
             raise TypeError("repair result must be an object")
+        status = result.get("status")
         print(
-            f"ChaosEngine repair: {result.get('status')} "
+            f"ChaosEngine repair: {status} "
             f"component={result.get('component')} "
             f"action={result.get('action')}"
         )
+        if str(status or "") in {"skipped", "blocked"}:
+            reason = result.get("reason")
+            if isinstance(reason, str) and reason.strip():
+                print(f"reason: {reason}", file=sys.stderr)
+            return 1
         refresh = result.get("storeRefresh")
         if isinstance(refresh, str) and refresh.startswith("skipped"):
             print(f"store refresh: {refresh}")

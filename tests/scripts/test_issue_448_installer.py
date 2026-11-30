@@ -9,10 +9,12 @@ import io
 import os
 import socket
 import stat
+import subprocess
 import tempfile
 import unittest.mock as mock
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,6 +28,71 @@ def _labeled_line(text: str, label: str) -> bool:
         if stripped.startswith(needle) or stripped.startswith(f"{needle}:"):
             return True
     return False
+
+
+def _load_install_module():
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("ce_issue_458_repair_text", root / "install.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _emit_repair(module, result, *, json_mode: bool = False):
+    args = SimpleNamespace(command="repair", json=json_mode)
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        code = module._emit_result(args, result)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+def test_install_entry_point_refuses_a_linked_worktree(tmp_path, monkeypatch):
+    module = _load_install_module()
+    root = Path(__file__).resolve().parents[2]
+    main_repo = tmp_path / "main"
+    main_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=main_repo, check=True, capture_output=True)
+    (main_repo / "README.md").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=main_repo, check=True, capture_output=True)
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "worktree", "add", str(linked), "HEAD"], cwd=main_repo, check=True, capture_output=True)
+
+    monkeypatch.setenv("CI", "1")
+    monkeypatch.setenv("CHAOS_ENGINE_NO_INPUT", "1")
+    monkeypatch.setenv("CHAOS_ENGINE_STORE_REFRESH", "0")
+
+    def run(argv: list[str]):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        patches = [
+            mock.patch.object(module.sys, "argv", ["install.py", *argv]),
+            mock.patch.object(module.sys, "stdout", stdout),
+            mock.patch.object(module.sys, "stderr", stderr),
+        ]
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            code = module.main()
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    code, stdout, stderr = run(
+        [
+            "install",
+            "--project",
+            str(linked),
+            "--source",
+            str(root),
+            "--commit",
+            "c004ac1b8bf3ba39bd752b22bfd57f5f402eae18",
+            "--skip-tools",
+        ]
+    )
+    transcript = stdout + stderr
+    assert code == 1
+    assert "linked git worktree" in transcript
 
 
 def test_roles_exact():
@@ -380,3 +447,34 @@ def test_tty_install_reads_answers_previews_card_and_restores_bytes(tmp_path, mo
     assert code == 0, uninstall_stderr
     assert snapshot(project) == before, "uninstall left or removed files"
     assert not (project / ".chaos-engine").exists()
+
+
+def test_repair_text_printer_prints_reason_and_exits_non_zero_for_skipped():
+    module = _load_install_module()
+    result = {
+        "status": "skipped",
+        "component": "mempalace",
+        "action": "config-write",
+        "reason": "config-write-failed: OSError",
+    }
+    code, stdout, stderr = _emit_repair(module, result)
+    assert code == 1
+    assert "ChaosEngine repair: skipped" in stdout
+    assert "reason: config-write-failed: OSError" in stderr
+
+
+def test_repair_text_printer_exits_non_zero_for_blocked_without_inventing_a_reason():
+    module = _load_install_module()
+    code, stdout, stderr_text = _emit_repair(module, {"status": "blocked", "component": "core"})
+    assert code == 1
+    assert "ChaosEngine repair: blocked" in stdout
+    assert stderr_text == ""
+
+
+def test_repair_text_printer_repaired_exits_zero_without_a_reason():
+    module = _load_install_module()
+    result = {"status": "repaired", "component": "core", "action": "restored-tool.py"}
+    code, stdout, stderr_text = _emit_repair(module, result)
+    assert code == 0
+    assert "ChaosEngine repair: repaired" in stdout
+    assert "reason" not in stderr_text
