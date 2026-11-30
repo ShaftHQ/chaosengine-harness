@@ -48,7 +48,9 @@ def test_c2_review_floor_is_one_or_two_not_both_always():
 
 def test_c3_one_file_fast_path_has_no_multi_page_spec():
     skill = _read("skills/chaos-engine/SKILL.md")
-    assert "One file and reversible: one line" in skill
+    identity = _read("identity.md")
+    assert "measure thrice" in identity and "bigger picture" in identity
+    assert "One file and reversible: one line" not in skill
     assert "No plan document" in skill
     assert "tool.py retrieve" in skill
     cycle = _read("references/delivery-cycle.md")
