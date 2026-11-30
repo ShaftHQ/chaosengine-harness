@@ -321,7 +321,7 @@ def derive_commit_version(root: Path, *, major: int = _MAJOR_VERSION, ref: str =
             env=env,
             timeout=15,
         )
-        return completed.returncode, completed.stdout.strip()
+        return completed.returncode, (completed.stdout or "").strip()
 
     status, shallow = git_output("rev-parse", "--is-shallow-repository")
     if status == 0 and shallow == "true":
@@ -605,12 +605,6 @@ def product_version(source_root: Path | None = None) -> str:
     static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static
-    override = derived_version_override()
-    # No root means the running banner. A sibling commit-date file is that
-    # label, and this path must not launch git (the failure panel stubs it).
-    # An explicit checkout still rejects a stale pin below.
-    if source_root is None and valid_commit_version(static) and (not override or override == static):
-        return static
     pin = _usable_payload_pin(root)
     if (
         not pin
@@ -628,9 +622,11 @@ def product_version(source_root: Path | None = None) -> str:
         return pin
     if override:
         return override
-    if source_root is not None and local:
+    # A readable commit-date file that failed the pin check is stale. Derive
+    # it even for the no-root banner. An unreadable file stays on the embedded pin.
+    if local and (source_root is not None or static):
         return local
-    return _version_file_text(root) or _EMBEDDED_VERSION
+    return static or _EMBEDDED_VERSION
 
 
 def brand_lockup() -> str:

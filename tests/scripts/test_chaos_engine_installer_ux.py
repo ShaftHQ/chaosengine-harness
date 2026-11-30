@@ -2784,7 +2784,8 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
                 "owner/repo",
                 reporter=reporter,
             )
-        self.assertEqual([], calls)
+        self.assertTrue(calls)
+        self.assertTrue(all(call and call[0].endswith("git") for call in calls))
         self.assertIn("\x1b]52;c;", tty_stream.getvalue())
         self.assertIn("copied to clipboard", tty_stream.getvalue())
 
