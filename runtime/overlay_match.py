@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import subprocess  # nosec B404 - git show of a validated commit, no shell
 import sys
 import tarfile
@@ -733,6 +734,7 @@ def apply_mempalace_backend_doctor(
             ),
         }
 
+    apply_mempalace_config_doctor(result, project)
     apply_mempalace_owned_excludes_doctor(result, project)
     policy = _sibling_module("mcp_policy.py", "ce_overlay_mcp_policy")
     if policy is not None and hasattr(policy, "apply_mcp_report_doctor"):
@@ -742,6 +744,37 @@ def apply_mempalace_backend_doctor(
         warning = hosts.windows_mcp_python_warning(project)
         if warning and isinstance(components, dict):
             components["windows-mcp-python"] = warning
+
+
+def apply_mempalace_config_doctor(result: dict[str, object], project: Path) -> None:
+    """Advisory when the project MemPalace config does not match the palace embedder.
+
+    Repair rewrites the config to ``sqlite_exact`` and the recorded model.
+    A MiniLM palace is not moved to EmbeddingGemma 2.
+    """
+    components = result.get("components")
+    if not isinstance(components, dict):
+        return
+    stores = _sibling_module("stores.py", "ce_overlay_mempalace_config")
+    gap_of = getattr(stores, "mempalace_config_gap", None) if stores is not None else None
+    if not callable(gap_of):
+        return
+    try:
+        gap = gap_of(project)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        return
+    if not gap:
+        return
+    components["mempalace-config"] = {
+        "status": "degraded",
+        "taskImpact": "advisory",
+        "reason": gap,
+        "fixNext": (
+            "python3 .chaos-engine/install.py repair --project . --component mempalace "
+            "(rewrites chaos-engine/mempalace-config to sqlite_exact and the palace embedder; "
+            "does not re-embed)"
+        ),
+    }
 
 
 def apply_mempalace_owned_excludes_doctor(result: dict[str, object], project: Path) -> None:

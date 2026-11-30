@@ -59,9 +59,9 @@ range. Do not turn the path into an absolute path or read the whole file.
 | Question you actually have | Store |
 | --- | --- |
 | Has this constraint or gotcha already bitten us? | native Memory — `<python> .chaos-engine/tool.py memory query`, then `<python> .chaos-engine/tool.py memory inspect <id>` |
-| What happened around this before, and what does it touch? | MemPalace |
-| What calls or depends on this? | [Graphify](graphify.md) — unclassified extract skips are coverage, not a failed install |
-| What does the code do right now? | targeted `rg` and exact reads; a cheap read does not wait for a store |
+| What did we decide, when, or what happened around this? | MemPalace default search. Do not pass `--query-task code` or `--include-media` unless the palace embedder is already `embeddinggemma2`. A MiniLM palace stays on MiniLM. |
+| What calls, depends on, or reaches this symbol? | [Graphify](graphify.md) `explain`, `affected`, or `path`. Put the symbol in the query. `retrieve --mode impact` ranks documentation pages; it is not a caller query. A missing edge is not "no callers". |
+| What does the code do right now? | targeted `rg` and exact reads; a cheap read does not wait for a store. `rg` settles a disagreement. |
 
 Only the last one settles a disagreement. A retrieved claim is a lead: confirm
 it against the file on disk before acting, and never let an index outrank what
@@ -90,9 +90,12 @@ python3 .chaos-engine/tool.py retrieve --store graphify "what calls Foo?"
 python3 .chaos-engine/runtime/retrieve.py --dry-run "probe"
 ```
 
-With no `--store`, call or dependency words select graphify, history words
-select mempalace, and gotcha or constraint words select memory. Any other
-question selects graphify, so a bare retrieve does not stop on memory.
+With no `--store`, call or dependency words plus a symbol select graphify,
+two symbols select a graphify path, history words select mempalace, and
+gotcha or constraint words select memory. A question with no rare token
+selects mempalace search, and graphify runs only when that search misses.
+Name the function in the query when you need callers. A MemPalace hit that
+does not contain the symbol is not a caller answer.
 
 Owner-curated wake pack (≤~120 tokens) lives at
 `.chaos-engine-state/wake-pack.md`. MemPalace may write

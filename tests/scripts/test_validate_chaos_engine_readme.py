@@ -88,7 +88,7 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
 
         uv_pin = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))["tools"]["uv"]["package"]
         self.assertIn(uv_pin, sections["managed-dependencies"])
-        self.assertIn("tree-sitter-sql==0.3.11", sections["managed-dependencies"])
+        self.assertIn("tree-sitter-sql==0.3.13", sections["managed-dependencies"])
         for skill in (
             "chaos-engine",
             "caveman",
