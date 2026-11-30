@@ -2,7 +2,7 @@
 
 No auto-load: Grok Bot, OpenBot, and a custom GPT. The delegation ladder applies.
 
-1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `skills/chaos-engine/SKILL.md`, `companions/caveman-ultra.md`, `companions/ponytail-ultra.md`. Then retrieve ([retrieve-first](retrieve-first.md)).
+1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `companions/ethics-card.md`, `skills/chaos-engine/SKILL.md`, `companions/caveman-ultra.md`, `companions/ponytail-ultra.md`. Then retrieve ([retrieve-first](retrieve-first.md)). See bigger-picture-first.md.
 2. `tool.py delete-check <paths>` before delete.
 
 `tool.py pre-done` uses ~90 lines or `size_waiver`. Small vertical slice. An epic or batch waiver can name one grouped pull request.
