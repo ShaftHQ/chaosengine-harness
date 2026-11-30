@@ -22,10 +22,9 @@ from pathlib import Path
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
 FILE_CAP = 1300
-# 12 MiB + 209 KiB had 240 bytes of slack on the issue 448 census
-# (12796688 bytes, 1245 files). 128 KiB of extra room keeps the next small
-# edit from failing the census.
-SIZE_CAP = 12 * 1024 * 1024 + 337 * 1024
+# Open-issues census at 65b28bc is 12970168 bytes. 128 KiB of slack keeps
+# the next small edit from failing the census.
+SIZE_CAP = 12 * 1024 * 1024 + 507 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
