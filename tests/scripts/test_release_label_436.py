@@ -104,6 +104,38 @@ class ReleaseLabel436Test(unittest.TestCase):
                 self.assertEqual("1.20261126.0", self.install.source_version(repo))
                 self.assertEqual("1.20261126.0", self.install.resolved_source_version(repo))
 
+    def test_stale_committed_pin_loses_on_the_release_line(self) -> None:
+        """A committed commit-date pin that does not match its writer loses to derive."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "harness"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True)
+            (repo / "VERSION").write_text("1.20261120.0\n", encoding="utf-8")
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test User",
+                "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "Test User",
+                "GIT_COMMITTER_EMAIL": "test@example.invalid",
+                "GIT_AUTHOR_DATE": "2026-11-26T01:00:00Z",
+                "GIT_COMMITTER_DATE": "2026-11-26T01:00:00Z",
+            }
+            subprocess.run(["git", "-C", str(repo), "add", "VERSION"], check=True, env=env)
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-qm", "pin"], check=True, env=env
+            )
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_DERIVED_VERSION": ""}, clear=False):
+                os.environ.pop("CHAOS_ENGINE_DERIVED_VERSION", None)
+                self.assertEqual("1.20261126.0", self.install.source_version(repo))
+                self.assertEqual("1.20261126.0", self.install.overlay_release_version(repo))
+                self.assertEqual("1.20261126.0", self.bootstrap.product_version(repo))
+                report = self.install.format_health_report(
+                    {"kind": "doctor", "status": "healthy", "commit": "ab" * 20}
+                )
+            self.assertIn("release: 1.20261129.26", report)
+
 
 if __name__ == "__main__":
     unittest.main()

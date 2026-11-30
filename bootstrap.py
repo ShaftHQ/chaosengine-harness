@@ -405,7 +405,7 @@ def _telemetry_facts() -> dict[str, str]:
         "windows_kind": windows_kind,
         "shell": Path(shell).name if shell else "",
         "python_version": sys.version.split()[0][:32],
-        "version": product_version(),
+        "version": _version_file_text(Path(__file__).resolve().parent) or _EMBEDDED_VERSION,
         "flags": flags,
     }
 
@@ -1803,7 +1803,7 @@ def _version_writer_commit(root: Path) -> str | None:
         return None
     if completed.returncode != 0:
         return None
-    sha = completed.stdout.strip()
+    sha = (completed.stdout or "").strip()
     return sha if COMMIT.fullmatch(sha) else None
 
 
@@ -2002,7 +2002,12 @@ def product_version(source_root: Path | None = None) -> str:
     """
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
     static = _version_file_text(root)
+    if static and not valid_commit_version(static):
+        return static
     override = derived_version_override()
+    # No root means the running banner. A sibling commit-date file is that
+    # label, and this path must not launch git (the failure panel stubs it).
+    # An explicit checkout still rejects a stale pin below.
     if source_root is None and valid_commit_version(static) and (not override or override == static):
         return static
     pin = _usable_payload_pin(root)
@@ -2022,7 +2027,7 @@ def product_version(source_root: Path | None = None) -> str:
         return pin
     if override:
         return override
-    if source_root is not None and local:
+    if local:
         return local
     return _version_file_text(root) or _EMBEDDED_VERSION
 

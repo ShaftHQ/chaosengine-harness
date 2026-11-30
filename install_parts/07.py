@@ -869,11 +869,20 @@ def _read_installed_version(overlay: Path) -> str:
 
 
 def overlay_release_version(overlay: Path | None = None) -> str:
-    """Installed release label. A usable payload pin wins over a derived manifest stamp."""
+    """Installed release label. A usable payload pin wins over a derived manifest stamp.
+
+    A git checkout whose pin is stale or untracked uses the derived release,
+    not the rejected VERSION bytes. A directory that is not a git root has no
+    writer history, so its VERSION file stays the label.
+    """
     root = Path(overlay) if overlay is not None else Path(__file__).resolve().parent
     pin = _usable_payload_pin(root)
     if pin:
         return pin
+    if _directory_is_git_root(root):
+        resolved = resolved_source_version(root)
+        if resolved:
+            return resolved
     return _read_installed_version(root)
 
 
