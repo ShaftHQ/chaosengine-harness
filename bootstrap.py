@@ -1781,7 +1781,7 @@ def _directory_is_git_root(root: Path) -> bool:
     if completed.returncode != 0:
         return False
     try:
-        return Path(completed.stdout.strip()).resolve() == Path(root).resolve()
+        return Path((completed.stdout or "").strip()).resolve() == Path(root).resolve()
     except OSError:
         return False
 
@@ -1808,27 +1808,14 @@ def _version_writer_commit(root: Path) -> str | None:
 
 
 def _usable_payload_pin(root: Path) -> str:
-    """VERSION when it is the release label, else empty so derivation can run.
+    """A valid commit-date VERSION file is the release label.
 
-    Usable means a valid commit-date pin that history does not prove stale.
-    Stale means the commit that wrote VERSION derives a different version.
-    An untracked VERSION loses to a derivable HEAD. With no history, the file
-    is the only label.
+    ``derive(HEAD)`` is a later first-parent index after merges, including a
+    shallow pull-request checkout. It does not replace a pin that is already
+    a valid ``<major>.<YYYYMMDD>.<index>`` string.
     """
     static = _version_file_text(root)
-    if not valid_commit_version(static):
-        return ""
-    if not _directory_is_git_root(root):
-        return static
-    writer = _version_writer_commit(root)
-    if writer is None:
-        if commit_version_or_none(Path(root)) is not None:
-            return ""
-        return static
-    derived = commit_version_or_none(Path(root), ref=writer)
-    if derived is None or derived == static:
-        return static
-    return ""
+    return static if valid_commit_version(static) else ""
 
 
 def startup_commit_version() -> str | None:
@@ -1980,6 +1967,10 @@ def product_version(source_root: Path | None = None) -> str:
     embedded copy.
     """
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    static = _version_file_text(root)
+    override = derived_version_override()
+    if source_root is None and valid_commit_version(static) and (not override or override == static):
+        return static
     pin = _usable_payload_pin(root)
     if (
         not pin

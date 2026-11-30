@@ -770,18 +770,38 @@ def _version_writer_commit(root: Path) -> str | None:
     return sha if COMMIT_PATTERN.fullmatch(sha) else None
 
 
+def _repo_is_shallow(root: Path) -> bool:
+    """True when this checkout cannot see the commit that wrote VERSION."""
+    git_path = Path(root) / ".git"
+    try:
+        if git_path.is_dir():
+            return (git_path / "shallow").is_file()
+        if git_path.is_file():
+            line = git_path.read_text(encoding="utf-8").strip()
+            if not line.startswith("gitdir:"):
+                return False
+            raw = Path(line.split(":", 1)[1].strip())
+            git_dir = raw if raw.is_absolute() else (Path(root) / raw).resolve()
+            return (git_dir / "shallow").is_file()
+    except OSError:
+        return False
+    return False
+
+
 def _usable_payload_pin(root: Path) -> str:
     """VERSION when it is the release label, else empty so derivation can run.
 
-    Usable means a valid commit-date pin that history does not prove stale.
-    Stale means the commit that wrote VERSION derives a different version.
-    An untracked VERSION loses to a derivable HEAD. With no history, the file
-    is the only label.
+    A tracked pin wins, including on a shallow checkout whose only visible
+    commit is a later merge. An untracked pin loses to ``derive(HEAD)``.
+    A pin is stale only when the commit that wrote it derives a different
+    version and that history is actually present.
     """
     static = _version_file_text(root)
     if not valid_commit_version(static):
         return ""
     if not _directory_is_git_root(root):
+        return static
+    if _repo_is_shallow(root):
         return static
     writer = _version_writer_commit(root)
     if writer is None:

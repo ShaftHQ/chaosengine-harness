@@ -2507,7 +2507,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
             (project / ".chaos-engine-state" / "install-receipt.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
-            {"clients", "commit", "doctorHealthy", "doctorStatus", "doctorTotal", "trace"},
+            {"clients", "commit", "doctorHealthy", "doctorStatus", "doctorTotal", "trace", "version"},
             set(receipt),
         )
         self.assertEqual("e" * 40, receipt["commit"])
@@ -2747,7 +2747,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         )
         calls: list[list[str]] = []
 
-        def run(argv, input=None, check=False):  # noqa: A002 - subprocess.run signature
+        def run(argv, input=None, check=False, **_kwargs):  # noqa: A002 - subprocess.run signature
             calls.append(list(argv))
             return subprocess.CompletedProcess(argv, 0)
 

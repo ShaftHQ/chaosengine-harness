@@ -1274,10 +1274,9 @@ def source_intended_version(project: Path) -> str:
         static = pin.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
-    derived = source_version(pin.parent)
-    if valid_commit_version(static) and valid_commit_version(derived) and derived != static:
-        return derived
-    return static
+    if valid_commit_version(static):
+        return static
+    return source_version(pin.parent) or static
 
 
 def _pack_version_exception(project: Path, core: str) -> str:
