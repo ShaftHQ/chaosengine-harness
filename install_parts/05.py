@@ -1237,6 +1237,22 @@ def _repair_dependency_component(
                 controller = load_dependency_controller(target)
                 merge = getattr(controller, "apply_owned_mempalace_excludes", None)
                 payload["ownedExcludesMerged"] = bool(merge(project)) if callable(merge) else False
+            try:
+                config_result = _load_stores_module()["ensure_mempalace_project_config"](project)
+            except (KeyError, OSError, RuntimeError, ValueError) as error:
+                payload["status"] = "skipped"
+                payload["reason"] = f"config-write-failed: {type(error).__name__}"
+            else:
+                if config_result.get("status") == "skipped":
+                    payload["status"] = "skipped"
+                    payload["reason"] = config_result.get("reason") or "config-skipped"
+                elif config_result.get("status") == "aligned":
+                    payload["configWritten"] = bool(config_result.get("wrote"))
+                    payload["configEmbeddingModel"] = config_result.get("embeddingModel")
+                    payload["configStatus"] = "aligned"
+                else:
+                    payload["status"] = "skipped"
+                    payload["reason"] = str(config_result.get("reason") or "config-write-failed")
         if name in {"mempalace", "graphify"}:
             payload["storeRefresh"] = _refresh_shared_store(project, name)
             _install_store_schedule(project)
