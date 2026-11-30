@@ -74,6 +74,23 @@ def test_end_this_session_stops_and_a_negated_end_does_not():
     assert "branch" not in still
 
 
+def test_negation_in_a_later_sentence_does_not_reopen_the_stop():
+    criteria = [{"id": "c1", "branch": "ChaosEngine/c1"}]
+    for text in (
+        "End this session. Do not end the branch.",
+        "End the session. Do not stop filing follow-ups.",
+    ):
+        result = _step([text], criteria)
+        assert result["action"] == "stop"
+        assert "branch" not in result
+        assert result.get("criterion") in (None, "")
+        assert "ChaosEngine/" not in json.dumps(result)
+    negated = _step(["Ship the patch. Do not end this session."], criteria)
+    assert negated["action"] == "implement"
+    assert negated["criterion"] == "c1"
+    assert negated["branch"] == "ChaosEngine/c1"
+
+
 def test_open_follow_up_cites_the_issue_and_does_not_schedule_that_criterion():
     result = _step(
         ["continue the delivery"],
@@ -147,6 +164,29 @@ def test_completion_nudge_after_stop_or_follow_up_is_not_implementation():
     assert nudged_follow.get("criterion") in (None, "")
     assert "branch" not in nudged_follow
     assert "ChaosEngine/" not in json.dumps(nudged_follow)
+
+
+def test_completion_nudge_after_stop_cites_an_open_follow_up():
+    cited = _step(
+        ["End this session"],
+        [{"id": "c1", "branch": "ChaosEngine/c1", "follow_up_issue": 455}],
+        nudge="completion nudge",
+    )
+    assert cited["action"] == "stop"
+    assert cited["action"] != "implement"
+    assert cited["issue"] == 455
+    assert "#455" in json.dumps(cited)
+    assert "branch" not in cited
+    assert cited.get("criterion") in (None, "")
+    assert "ChaosEngine/" not in json.dumps(cited)
+    stopped = _step(
+        ["End this session"],
+        [{"id": "c1", "branch": "ChaosEngine/c1"}],
+        nudge="completion nudge",
+    )
+    assert stopped["action"] == "stop"
+    assert "branch" not in stopped
+    assert "ChaosEngine/" not in json.dumps(stopped)
 
 
 def test_nudge_without_stop_or_follow_up_still_schedules():
