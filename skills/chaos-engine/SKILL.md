@@ -1,7 +1,9 @@
 ---
 name: chaos-engine
 description: >-
-  Canonical provider-neutral skill router and working contract. Use at task start.
+  Canonical provider-neutral skill router and working contract. Use at the
+  start of every task, on every host, in every main thread and delegate,
+  before discovery, planning, edits, or answering.
 license: MIT
 ---
 
@@ -15,9 +17,9 @@ license: MIT
 
 |Tier|Frame|
 |-|-|
-|Trivial (1 file)|1-line frame; No plan document.|
-|Scoped (module)|Short plan + 2 options.|
-|Big/Vague/Contract|Architect Rephrase → Respec → Replan → Confirm; `ce-plan/v1` approval.|
+|Trivial|1-line; No plan document.|
+|Scoped|Short plan, 2 options.|
+|Big/Vague/Contract|Architect Rephrase→Respec→Replan→Confirm; `ce-plan/v1`.|
 
 Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
 
@@ -28,7 +30,7 @@ Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman f
 
 ### Delegation ladder
 
-1. Free writer, highest available effort. 2. Brief goal, scope, checks, test. 3. Hardware-fit + owner approval before OpenCode install: `free=unreachable-declined` if no; silence: no dispatch. 4. `free=too-complex`: cheapest paid, low effort. 5. `rung=direct` when brief > edit. Grok Bot loads this; review stays fresh-context. Stall: no product-file/delegate-log progress. `--always-approve` starts headless writers.
+1. Free writer, highest available reasoning effort. 2. Brief goal, scope, checks, test. 3. Hardware-fit + owner approval before OpenCode install: `free=unreachable-declined` if no; silence: no dispatch. 4. `free=too-complex`: cheapest paid, low effort. 5. `rung=direct` when brief > edit. Grok Bot loads this; review stays fresh-context. Stall: no product-file change or delegate-log progress. `--always-approve` starts headless writers.
 
 ## Check and deliver
 
