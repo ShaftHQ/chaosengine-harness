@@ -387,27 +387,6 @@ def _directory_is_git_root(root: Path) -> bool:
         return False
 
 
-def _version_writer_commit(root: Path) -> str | None:
-    """Commit that last changed VERSION, or None when it is untracked or not a repo."""
-    git = shutil.which("git")
-    if not git:
-        return None
-    try:
-        completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell.
-            [git, "-C", str(root), "rev-list", "-n", "1", "HEAD", "--", "VERSION"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
-    sha = (completed.stdout or "").strip()
-    return sha if COMMIT.fullmatch(sha) else None
-
-
 def _repo_is_shallow(root: Path) -> bool:
     """True when this checkout cannot see the commit that wrote VERSION."""
     git_path = Path(root) / ".git"
@@ -426,46 +405,41 @@ def _repo_is_shallow(root: Path) -> bool:
     return False
 
 
-def _usable_payload_pin(root: Path) -> str:
-    """VERSION when it is the release label, else empty so derivation can run.
+def _local_git_version(root: Path) -> str | None:
+    """``derive(HEAD)`` when ``root`` itself is a full-history git work tree, else None."""
+    if not _directory_is_git_root(root) or _repo_is_shallow(root):
+        return None
+    return commit_version_or_none(Path(root))
 
-    A tracked pin wins, including on a shallow checkout whose only visible
-    commit is a later merge. An untracked pin loses to ``derive(HEAD)``.
-    A pin is stale only when the commit that wrote it derives a different
-    version and that history is actually present.
+
+def _usable_payload_pin(root: Path) -> str:
+    """VERSION as a fallback label, or empty when history can name HEAD (#475).
+
+    A committed VERSION cannot hold its own merge commit's index, so it is
+    never preferred over a derivation. A full-history git root derives HEAD.
+    Elsewhere (a downloaded payload, a lone bootstrap, a shallow clone) the
+    pin is only the offline fallback; callers try the derived override first.
     """
     static = _version_file_text(root)
     if not valid_commit_version(static):
         return ""
-    if not _directory_is_git_root(root):
-        return static
-    if _repo_is_shallow(root):
-        return static
-    writer = _version_writer_commit(root)
-    if writer is None:
-        if commit_version_or_none(Path(root)) is not None:
-            return ""
-        return static
-    derived = commit_version_or_none(Path(root), ref=writer)
-    if derived is None or derived == static:
-        return static
-    return ""
+    if _local_git_version(root) is not None:
+        return ""
+    return static
 
 
 def startup_commit_version() -> str | None:
     """Version of the checkout running bootstrap, before any network access.
 
-    A pin that matches the commit that wrote it wins over ``derive(HEAD)``.
-    A stale or untracked pin loses. ``git show``/``git log`` are purely local,
-    so offline installs launched from a checkout still know their own version.
-    ``CHAOS_ENGINE_OFFLINE`` only blocks the network derivation in
-    ``derive_remote_commit_version``.
+    Only a full-history git root knows its own version (``derive(HEAD)``).
+    A sibling VERSION file is a fallback label, not a startup version: it
+    may be a stale committed pin (#475), and propagating it as the derived
+    override would let it beat the remote derivation. ``git show``/``git log``
+    are purely local, so offline installs launched from a checkout still know
+    their own version. ``CHAOS_ENGINE_OFFLINE`` only blocks the network
+    derivation in ``derive_remote_commit_version``.
     """
-    root = Path(__file__).resolve().parent
-    pin = _usable_payload_pin(root)
-    if pin:
-        return pin
-    return commit_version_or_none(root)
+    return _local_git_version(Path(__file__).resolve().parent)
 
 
 def _iso_day(value: object) -> str | None:
@@ -591,40 +565,24 @@ def derive_remote_commit_version(
 
 
 def product_version(source_root: Path | None = None) -> str:
-    """Version string shipped in this bootstrap.
+    """Version string shown by this bootstrap (#253 scheme, #475 precedence).
 
-    A usable payload VERSION pin wins over a recomputed HEAD index. An override
-    that is neither that pin nor this checkout's own HEAD derivation still wins,
-    so a standalone announce can name another ref. A lone ``bootstrap.py`` with
-    no sibling VERSION and no git history uses the embedded pin before a
-    recomputed index. An explicitly named checkout with no usable pin is derived
-    from its first-parent history, then the sibling ``VERSION`` file, then the
-    embedded copy.
+    1. A non-empty legacy (non commit-date) VERSION stays authoritative.
+    2. The version derived for the commit being installed wins: the
+       propagated override (GitHub metadata or the startup derivation), then
+       ``derive(HEAD)`` when ``root`` is a full-history git root.
+    3. Only then the payload VERSION, then the embedded copy, as an offline
+       fallback. A stale pin never beats a derivation.
     """
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
     static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static
-    pin = _usable_payload_pin(root)
-    if (
-        not pin
-        and source_root is None
-        and not _version_file_text(root)
-        and commit_version_or_none(root) is None
-        and valid_commit_version(_EMBEDDED_VERSION)
-    ):
-        pin = _EMBEDDED_VERSION
     override = derived_version_override()
-    local = commit_version_or_none(root) if _directory_is_git_root(root) else None
-    if pin:
-        if override and override != pin and local is not None and override != local:
-            return override
-        return pin
     if override:
         return override
-    # A readable commit-date file that failed the pin check is stale. Derive
-    # it even for the no-root banner. An unreadable file stays on the embedded pin.
-    if local and (source_root is not None or static):
+    local = _local_git_version(root)
+    if local:
         return local
     return static or _EMBEDDED_VERSION
 
