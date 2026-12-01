@@ -109,6 +109,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_BOOT_TIME` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L109) |
 | `CHAOS_ENGINE_BRAND_SHOWN` | internal | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L2692) |
 | `CHAOS_ENGINE_CLIENT_NAME_DENYLIST` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L1058) |
+| `CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT` | user | value | `30` | Timeout in seconds for host CLI probe bef… | [owner](../../runtime/hosts_parts/01.py#L469) |
 | `CHAOS_ENGINE_CONFIG_HOME` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/install_config.py#L95) |
 | `CHAOS_ENGINE_CONSENT_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/learning_session.py#L237) |
 | `CHAOS_ENGINE_COPY_PROMPT` | internal | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L7520) |
