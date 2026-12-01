@@ -74,7 +74,9 @@ def stopped_companions(opt_out: str) -> frozenset[str]:
 
 def entry_files(opt_out: str = "") -> tuple[str, ...]:
     stopped = stopped_companions(opt_out)
-    return CORE_ENTRY_FILES + tuple(card for name, card in _COMPANION_FILES.items() if name not in stopped)
+    if len(stopped) >= len(_COMPANION_FILES):
+        return CORE_ENTRY_FILES
+    return CORE_ENTRY_FILES + ("companions/style-card.md",)
 
 
 def python_cli() -> str:
@@ -125,7 +127,8 @@ def _companion_bundle(installed_root: Path, opt_out: str) -> str:
     """One style card. Stop phrases drop a register. A divergent card file still shows."""
     stopped = stopped_companions(opt_out)
     card = installed_root / "companions" / "style-card.md"
-    sections = _style_sections(card.read_text(encoding="utf-8")) if card.is_file() else {}
+    card_text = card.read_text(encoding="utf-8") if card.is_file() else ""
+    sections = _style_sections(card_text) if card_text else {}
     parts = []
     for name, relative in _COMPANION_FILES.items():
         if name in stopped:
@@ -139,6 +142,8 @@ def _companion_bundle(installed_root: Path, opt_out: str) -> str:
             body = section or file_text
         if body:
             parts.append(f"<!-- {relative} -->\n{body}\n")
+    if not parts and card_text.strip():
+        parts.append(f"<!-- companions/style-card.md -->\n{card_text.strip()}\n")
     return "\n".join(parts)
 
 
@@ -158,7 +163,7 @@ def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
     parts = []
     companions = False
     for relative in entry_files(opt_out):
-        if relative in _COMPANION_FILES.values():
+        if relative in _COMPANION_FILES.values() or relative == "companions/style-card.md":
             if not companions:
                 rendered = _companion_bundle(installed_root, opt_out)
                 if rendered:
