@@ -754,6 +754,11 @@ def provision_account_dependencies(
         kwargs["background_mine_allowed"] = (
             not upgrade if background_mine is None else background_mine
         )
+    disabled = tuple(
+        name for name in ("graphify", "mempalace") if not bundle.get(name, True)
+    )
+    if disabled and "disabled_components" in parameters:
+        kwargs["disabled_components"] = disabled
     account_receipt = install_account(project, specification, **kwargs)
     if bundle.get("mempalace", True):
         # #6236: inside the rollback capture window below.

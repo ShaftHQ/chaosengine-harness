@@ -1,0 +1,656 @@
+"""Issue #471: Windows Smart App Control installer contract (R1-R8)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+import unittest.mock as mock
+from pathlib import Path
+from types import SimpleNamespace
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTROLLER = ROOT / "runtime" / "dependencies.py"
+BOOTSTRAP = ROOT / "bootstrap.py"
+SPECIFICATION = ROOT / "dependencies.json"
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"could not load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_controller():
+    return _load(CONTROLLER, "ce_issue_471_dependencies")
+
+
+def load_bootstrap():
+    return _load(BOOTSTRAP, "ce_issue_471_bootstrap")
+
+
+def healthy(name: str = "1.0") -> dict[str, object]:
+    return {"healthy": True, "status": "healthy", "version": name, "detail": "passed"}
+
+
+def app_control_error(module):
+    component = {
+        "status": "broken",
+        "detail": "exit-4551",
+        "exitCode": 4551,
+        "executable": r"C:\\Users\\operator\\AppData\\Roaming\\uv\\tools\\graphifyy\\Scripts\\graphify.exe",
+        "classification": "code-integrity-blocked",
+        "stderrTail": "Application Control policy has blocked this file",
+        "argv": ["graphify.exe", "--version"],
+    }
+    return module.DependencyVerificationError(
+        "dependency verification failed: graphify: broken "
+        "(exit-4551, App Control block) at C:\\graphify.exe",
+        unhealthy=("graphify",),
+        components={"graphify": component},
+        code="CE-OS-APP-CONTROL-BLOCKED",
+        fix_next="install signed python.org CPython 3.14",
+    )
+
+
+class ProbeEvidenceTest(unittest.TestCase):
+    """R1: probe failures keep bounded, redacted evidence."""
+
+    def setUp(self):
+        self.module = load_controller()
+        self.specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        self.contract = self.specification["dependencies"]["graphify"]
+
+    def test_failed_probe_records_exit_argv_executable_and_redacted_tail(self):
+        secret = "ghp_" + "Z" * 20
+        stdout = f"home {Path.home()} token={secret}"
+        stderr = "Application Control policy has blocked this file"
+        calls = []
+
+        def runner(command, **kwargs):
+            calls.append((list(command), kwargs))
+            return SimpleNamespace(returncode=4551, stdout=stdout, stderr=stderr)
+
+        result = self.module.probe_account_dependency(
+            "graphify", "/opt/tools/graphify", self.contract, runner=runner
+        )
+        self.assertFalse(result["healthy"])
+        self.assertEqual(4551, result["exitCode"])
+        self.assertEqual("/opt/tools/graphify", result["executable"])
+        self.assertEqual(
+            ["/opt/tools/graphify", "--version"], result["argv"]
+        )
+        self.assertEqual("code-integrity-blocked", result["classification"])
+        self.assertEqual("CE-OS-APP-CONTROL-BLOCKED", result["code"])
+        self.assertIn("stderrTail", result)
+        self.assertNotIn(str(Path.home()), result["stderrTail"])
+        self.assertNotIn(secret, result["stderrTail"])
+        self.assertEqual(30.0, calls[0][1]["timeout"])
+
+    def test_oserror_keeps_none_exit_code_winerror_and_classification(self):
+        def runner(*_args, **_kwargs):
+            error = OSError(22, "blocked")
+            error.winerror = 4551
+            raise error
+
+        result = self.module.probe_account_dependency(
+            "graphify", "/opt/tools/graphify", self.contract, runner=runner
+        )
+        self.assertIsNone(result["exitCode"])
+        self.assertEqual(4551, result["winError"])
+        self.assertEqual("code-integrity-blocked", result["classification"])
+        self.assertEqual("CE-OS-APP-CONTROL-BLOCKED", result["code"])
+
+    def test_stderr_tail_is_bounded_to_at_least_two_kilobytes(self):
+        def runner(*_args, **_kwargs):
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr=("x" * 5000) + "TAIL-MARKER"
+            )
+
+        result = self.module.probe_account_dependency(
+            "graphify", "/opt/tools/graphify", self.contract, runner=runner
+        )
+        tail = result["stderrTail"]
+        self.assertGreaterEqual(len(tail), 2048)
+        self.assertLessEqual(len(tail), 4096)
+        self.assertTrue(tail.endswith("TAIL-MARKER"))
+
+
+class DependencyVerificationErrorTest(unittest.TestCase):
+    """R2: typed failure names every unhealthy component and its evidence."""
+
+    def test_install_raises_typed_error_with_components_and_prefix(self):
+        module = load_controller()
+        specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        names = ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
+        local = {name: healthy() for name in names}
+        local["graphify"] = {
+            "healthy": False,
+            "status": "broken",
+            "version": None,
+            "detail": "exit-4551",
+            "exitCode": 4551,
+            "executable": "C:\\tools\\graphify.exe",
+            "classification": "code-integrity-blocked",
+            "stderrTail": "Application Control policy has blocked",
+            "argv": ["C:\\tools\\graphify.exe", "--version"],
+        }
+        commands = {"uv": "/tools/uv", "npm": "/tools/npm"}
+        actions = {name: {"action": "reused"} for name in names}
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            with mock.patch.object(
+                module,
+                "discover_account_commands",
+                side_effect=lambda *_a, **_k: (
+                    {name: dict(record) for name, record in local.items()},
+                    dict(commands),
+                ),
+            ), mock.patch.object(module, "resolve_account_actions", return_value=actions), \
+                    mock.patch.object(module, "_resolve_account_python", return_value=(None, None, "")), \
+                    mock.patch.object(module, "account_tool_plan", return_value={}), \
+                    mock.patch.object(module, "_run_account_mempalace_setup"):
+                with self.assertRaises(module.DependencyVerificationError) as raised:
+                    module.install_account_dependencies(
+                        project, specification, runner=lambda *_a, **_k: None, allow_root=True
+                    )
+        error = raised.exception
+        self.assertEqual(("graphify",), error.unhealthy)
+        self.assertEqual("CE-OS-APP-CONTROL-BLOCKED", error.code)
+        self.assertEqual(4551, error.components["graphify"]["exitCode"])
+        self.assertEqual("C:\\tools\\graphify.exe", error.components["graphify"]["executable"])
+        self.assertIn("dependency verification failed:", str(error))
+        self.assertIn("graphify: broken", str(error))
+        self.assertIn("exit-4551", str(error))
+        self.assertIn("App Control block", str(error))
+        self.assertIn("C:\\tools\\graphify.exe", str(error))
+
+    def test_issue_fields_never_fall_back_to_not_reported(self):
+        module = load_controller()
+        bootstrap = load_bootstrap()
+        error = app_control_error(module)
+        fields = bootstrap.installer_issue_fields(
+            "CE-OS-APP-CONTROL-BLOCKED", error, None, None, "status", "doctor"
+        )
+        self.assertEqual("graphify", fields["unhealthy"])
+        self.assertIn("exitCode=4551", fields["doctor_details"])
+        self.assertIn("graphify.exe", fields["doctor_details"])
+        self.assertIn("code-integrity-blocked", fields["doctor_details"])
+
+
+class AppControlClassificationTest(unittest.TestCase):
+    """R3: classify OS code-integrity blocks and stop the repair loop."""
+
+    def setUp(self):
+        self.module = load_controller()
+
+    def test_exit_codes_and_messages_classify(self):
+        cases = (
+            (4551, ""),
+            (1260, ""),
+            (1, "Application Control policy has blocked this file"),
+            (1, "os error 4551"),
+            (1, "ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION"),
+            (1, "ERROR_ACCESS_DISABLED_BY_POLICY"),
+            (1, "failed to spawn Python child process"),
+        )
+        for exit_code, text in cases:
+            with self.subTest(exit_code=exit_code, text=text):
+                self.assertEqual(
+                    "code-integrity-blocked",
+                    self.module.classify_probe_failure(exit_code, text),
+                )
+        self.assertIsNone(self.module.classify_probe_failure(1, "ordinary failure"))
+        self.assertIsNone(self.module.classify_probe_failure(0, ""))
+
+    def test_winerror_and_injected_error_message_classify(self):
+        error = OSError("blocked")
+        error.winerror = 1260
+        self.assertEqual(
+            "code-integrity-blocked",
+            self.module.classify_probe_failure(None, "", error=error),
+        )
+        class Boom(Exception):
+            def __str__(self):
+                return "os error 4551"
+        self.assertEqual(
+            "code-integrity-blocked",
+            self.module.classify_probe_failure(None, "", error=Boom()),
+        )
+
+    def test_windows_app_control_registry_probe_is_safe(self):
+        self.assertFalse(self.module.windows_app_control_enforced(platform_name="linux"))
+        self.assertTrue(
+            self.module.windows_app_control_enforced(
+                platform_name="win32", reg_reader=lambda _path, _value: 1
+            )
+        )
+        self.assertFalse(
+            self.module.windows_app_control_enforced(
+                platform_name="win32", reg_reader=lambda _path, _value: 0
+            )
+        )
+        self.assertTrue(
+            self.module.windows_app_control_enforced(
+                platform_name="windows",
+                reg_reader=lambda _root, _path, _value: "1",
+            )
+        )
+
+        def missing(*_args):
+            raise FileNotFoundError("no key")
+
+        self.assertFalse(
+            self.module.windows_app_control_enforced(
+                platform_name="win32", reg_reader=missing
+            )
+        )
+
+    def test_bootstrap_classification_and_fix_next(self):
+        bootstrap = load_bootstrap()
+        error = app_control_error(load_controller())
+        self.assertEqual(
+            "CE-OS-APP-CONTROL-BLOCKED",
+            bootstrap.classify_install_error(error),
+        )
+        fix = bootstrap.next_fix_hint("CE-OS-APP-CONTROL-BLOCKED", error, "py -3 .chaos-engine/install.py")
+        self.assertIn("signed python.org CPython 3.14", fix)
+        self.assertIn("UV_PYTHON_PREFERENCE=only-system", fix)
+        self.assertNotIn("repair --component", fix)
+
+    def test_agent_prompt_stops_repair_loop_for_app_control(self):
+        bootstrap = load_bootstrap()
+        prompt = bootstrap.heal_handoff_prompt(
+            "py -3 .chaos-engine/install.py doctor --project . --json",
+            "https://github.com/owner/repo/issues/99",
+            app_control_blocked=True,
+        )
+        self.assertIn("Smart App Control", prompt)
+        self.assertIn("signed python.org CPython 3.14", prompt)
+        self.assertIn("UV_PYTHON_PREFERENCE=only-system", prompt)
+        self.assertNotIn("repair --component", prompt)
+        normal = bootstrap.heal_handoff_prompt(
+            "py -3 .chaos-engine/install.py doctor --project . --json",
+            "https://github.com/owner/repo/issues/99",
+        )
+        self.assertIn("--component <name>", normal)
+
+    def test_evidence_reaches_install_trace_doctor_and_failure_report(self):
+        module = load_controller()
+        bootstrap = load_bootstrap()
+        error = app_control_error(module)
+        result = bootstrap.failed_install_result(error)
+        self.assertEqual(result["error"], "CE-OS-APP-CONTROL-BLOCKED")
+        self.assertEqual(["graphify"], result["unhealthy"])
+        self.assertEqual(4551, result["components"]["graphify"]["exitCode"])
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            bootstrap.write_install_trace(project, result, [])
+            trace = json.loads(
+                (project / ".chaos-engine-state" / "install-trace.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                4551, trace["result"]["components"]["graphify"]["exitCode"]
+            )
+            bootstrap.write_failure_artifacts(project, None, error)
+            doctor = json.loads(
+                (project / ".chaos-engine-state" / "doctor-failure.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                "code-integrity-blocked",
+                doctor["components"]["graphify"]["classification"],
+            )
+            with mock.patch.object(bootstrap.sys, "stderr", new_callable=lambda: __import__("io").StringIO()):
+                bootstrap.emit_install_failure(
+                    "CE-OS-APP-CONTROL-BLOCKED", error, "owner/repo", project=project
+                )
+            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("exitCode=4551", report)
+            self.assertIn("App Control block", report)
+
+
+class SignedInterpreterTest(unittest.TestCase):
+    """R4/R5: prefer a signed system interpreter and honour the preference."""
+
+    def setUp(self):
+        self.module = load_controller()
+        self.specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+
+    def _script(self, directory: Path, version: str) -> Path:
+        script = directory / "python-3.14"
+        script.write_text(f"#!/bin/sh\necho {version}\necho \"$0\"\n", encoding="utf-8")
+        script.chmod(0o755)
+        return script
+
+    def test_find_signed_system_python_checks_version_and_signature(self):
+        module = self.module
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            good = self._script(root, "3.14.7")
+            self.assertEqual(
+                str(good),
+                module.find_signed_system_python(
+                    "3.14",
+                    candidates=[str(good)],
+                    signature_checker=lambda _path: {"Status": "Valid"},
+                ),
+            )
+            self.assertIsNone(
+                module.find_signed_system_python(
+                    "3.14",
+                    candidates=[str(good)],
+                    signature_checker=lambda _path: "NotSigned",
+                )
+            )
+            wrong = self._script(root, "3.12.9")
+            self.assertIsNone(
+                module.find_signed_system_python(
+                    "3.14",
+                    candidates=[str(wrong)],
+                    signature_checker=lambda _path: "Valid",
+                )
+            )
+        self.assertIsNone(module.find_signed_system_python("3.14", candidates=[]))
+
+    def test_sac_without_signed_python_fails_fast_with_code(self):
+        module = self.module
+        with mock.patch.object(module, "windows_app_control_enforced", return_value=True), \
+                mock.patch.object(module, "find_signed_system_python", return_value=None):
+            with self.assertRaises(module.DependencyVerificationError) as raised:
+                module._resolve_account_python(self.specification, system="windows")
+        self.assertEqual("CE-OS-APP-CONTROL-BLOCKED", raised.exception.code)
+        self.assertEqual(("python",), raised.exception.unhealthy)
+        self.assertIn("signed python.org CPython", str(raised.exception))
+
+    def test_signed_python_is_used_for_uv_tool_install(self):
+        module = self.module
+        with mock.patch.object(module, "windows_app_control_enforced", return_value=True), \
+                mock.patch.object(
+                    module, "find_signed_system_python", return_value=r"C:\Python314\python.exe"
+                ) as signed:
+            executable, status, preference = module._resolve_account_python(
+                self.specification, system="windows"
+            )
+        signed.assert_called_once_with("3.14")
+        self.assertEqual(r"C:\Python314\python.exe", executable)
+        self.assertEqual("Valid", status)
+        self.assertEqual("system", preference)
+        plan = module.account_tool_plan(
+            Path("."),
+            self.specification,
+            actions={"mempalace": "installed", "graphify": "installed"},
+            executables={"uv": "/tools/uv", "npm": "/tools/npm"},
+            resolved_versions={"python": "3.14.7"},
+            python_executable=executable,
+            python_preference=preference,
+        )
+        for name in ("mempalace", "graphify"):
+            command = plan[name][0]
+            self.assertEqual(executable, command[command.index("--python") + 1])
+            self.assertEqual("system", command[command.index("--python-preference") + 1])
+            self.assertNotIn("--managed-python", command)
+
+    def test_account_receipt_records_python_choice(self):
+        module = self.module
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = module.write_account_receipt(
+                Path(temporary),
+                {"python": healthy("3.14.7")},
+                {"python3": "/opt/python3"},
+                python_executable="/opt/python3",
+                python_signature_status="Valid",
+            )
+        self.assertEqual("/opt/python3", receipt["pythonExecutable"])
+        self.assertEqual("Valid", receipt["pythonSignatureStatus"])
+
+    def test_only_system_preference_resolves_a_system_path(self):
+        module = self.module
+        with mock.patch.dict(os.environ, {"UV_PYTHON_PREFERENCE": "only-system"}), \
+                mock.patch.object(module, "windows_app_control_enforced", return_value=False), \
+                mock.patch.object(module, "_find_system_python_path", return_value="/usr/bin/python3.14"):
+            executable, status, preference = module._resolve_account_python(
+                self.specification, system="linux"
+            )
+        self.assertEqual("/usr/bin/python3.14", executable)
+        self.assertEqual("not-applicable", status)
+        self.assertEqual("system", preference)
+
+    def test_repair_graphify_reuses_the_interpreter_choice(self):
+        module = self.module
+        specification = self.specification
+        probed = [
+            {"healthy": True, "extraImport": False, "detail": "extra-import-failed"},
+            {"healthy": True, "extraImport": True, "detail": "passed"},
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            with mock.patch.object(module, "probe_account_dependency", side_effect=probed), \
+                    mock.patch.object(
+                        module,
+                        "_locate_repair_command",
+                        side_effect=lambda _p, name, _w, _s: {
+                            "graphify": "/tools/graphify",
+                            "uv": "/tools/uv",
+                            "npm": "/tools/npm",
+                        }.get(name),
+                    ), \
+                    mock.patch.object(module, "_graphify_tool_python", return_value=None), \
+                    mock.patch.object(
+                        module,
+                        "_resolve_account_python",
+                        return_value=("/system/python", "Valid", "system"),
+                    ) as resolve, \
+                    mock.patch.object(module, "account_tool_plan", return_value={}) as plan:
+                status = module.repair_graphify_extra_if_present(
+                    project, specification, runner=lambda *_a, **_k: None
+                )
+        self.assertEqual("repaired", status)
+        resolve.assert_called_once_with(specification)
+        self.assertEqual("/system/python", plan.call_args.kwargs["python_executable"])
+        self.assertEqual("system", plan.call_args.kwargs["python_preference"])
+
+
+class OptOutTest(unittest.TestCase):
+    """R6: opt-outs bypass provisioning and verification."""
+
+    def test_disabled_tools_are_not_planned_verified_or_setup(self):
+        module = load_controller()
+        specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        names = ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
+        local = {name: healthy() for name in names}
+        local["graphify"] = {"healthy": False, "status": "broken", "detail": "exit-4551"}
+        local["mempalace"] = {"healthy": False, "status": "broken", "detail": "exit-4551"}
+        commands = {"uv": "/tools/uv", "npm": "/tools/npm", "graphify": "/tools/graphify"}
+        actions = {name: {"action": "reused"} for name in names}
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project with spaces"
+            project.mkdir()
+            with mock.patch.object(
+                module,
+                "discover_account_commands",
+                side_effect=lambda *_a, **_k: (
+                    {name: dict(record) for name, record in local.items()},
+                    dict(commands),
+                ),
+            ), mock.patch.object(module, "resolve_account_actions", return_value=actions), \
+                    mock.patch.object(module, "_resolve_account_python", return_value=(None, None, "")), \
+                    mock.patch.object(module, "account_tool_plan", return_value={}) as plan, \
+                    mock.patch.object(module, "_run_account_mempalace_setup") as setup, \
+                    mock.patch.object(module, "write_account_receipt", return_value={"ok": True}) as receipt:
+                result = module.install_account_dependencies(
+                    project,
+                    specification,
+                    runner=lambda *_a, **_k: None,
+                    allow_root=True,
+                    disabled_components=("graphify", "mempalace"),
+                )
+        self.assertEqual({"ok": True}, result)
+        planned_actions = plan.call_args.kwargs["actions"]
+        self.assertNotIn("graphify", planned_actions)
+        self.assertNotIn("mempalace", planned_actions)
+        setup.assert_not_called()
+        receipt_components = receipt.call_args.args[1]
+        self.assertNotIn("graphify", receipt_components)
+        self.assertNotIn("mempalace", receipt_components)
+
+    def test_account_tool_plan_skips_disabled_tools(self):
+        module = load_controller()
+        specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        plan = module.account_tool_plan(
+            Path("."),
+            specification,
+            actions={
+                "mempalace": "installed",
+                "graphify": "installed",
+                "memory": "installed",
+                "context7": "installed",
+            },
+            executables={"uv": "/tools/uv", "npm": "/tools/npm"},
+            resolved_versions={"python": "3.11.9"},
+            disabled_components=("graphify", "mempalace"),
+        )
+        self.assertEqual([], plan["graphify"])
+        self.assertEqual([], plan["mempalace"])
+        self.assertTrue(plan["memory"])
+        self.assertTrue(plan["context7"])
+
+    def test_disabled_components_skip_missing_verification(self):
+        module = load_controller()
+        specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        names = ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
+        local = {name: healthy() for name in names}
+        local["graphify"] = {"healthy": False, "status": "broken"}
+        commands = {"uv": "/tools/uv", "npm": "/tools/npm"}
+        actions = {name: {"action": "reused"} for name in names}
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            with mock.patch.object(
+                module,
+                "discover_account_commands",
+                side_effect=lambda *_a, **_k: (
+                    {name: dict(record) for name, record in local.items()},
+                    dict(commands),
+                ),
+            ), mock.patch.object(module, "resolve_account_actions", return_value=actions), \
+                    mock.patch.object(module, "_resolve_account_python", return_value=(None, None, "")), \
+                    mock.patch.object(module, "account_tool_plan", return_value={}), \
+                    mock.patch.object(module, "_run_account_mempalace_setup"), \
+                    mock.patch.object(module, "write_account_receipt", return_value={"ok": True}):
+                module.install_account_dependencies(
+                    project,
+                    specification,
+                    runner=lambda *_a, **_k: None,
+                    allow_root=True,
+                    disabled_components=("graphify",),
+                )
+
+
+class CiAndDocsTest(unittest.TestCase):
+    """R7: CI runs the regression and the manual SAC VM check is documented."""
+
+    def test_windows_workflow_runs_the_new_regression(self):
+        workflow = (ROOT / ".github/workflows/install-windows.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("tests/scripts/test_issue_471_windows_sac.py", workflow)
+
+    def test_troubleshooting_documents_manual_sac_vm_check(self):
+        guide = (ROOT / "docs/guides/troubleshooting.md").read_text(encoding="utf-8")
+        self.assertIn("Smart App Control", guide)
+        self.assertIn("windows-latest", guide)
+        self.assertIn("manual", guide.casefold())
+        self.assertIn("CE-OS-APP-CONTROL-BLOCKED", guide)
+
+
+class ProbeTimeoutTest(unittest.TestCase):
+    """R8: bounded configurable timeout with a single retry."""
+
+    def setUp(self):
+        self.module = load_controller()
+        self.specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        self.contract = self.specification["dependencies"]["graphify"]
+
+    def test_timeout_env_and_kwarg_are_bounded(self):
+        seen = []
+
+        def runner(_command, **kwargs):
+            seen.append(kwargs["timeout"])
+            return SimpleNamespace(returncode=0, stdout="graphify 1.0", stderr="")
+
+        with mock.patch.object(
+            self.module, "_probe_graphify_extra_import", return_value=None
+        ):
+            with mock.patch.dict(
+                os.environ, {"CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS": "1.5"}
+            ):
+                self.module.probe_account_dependency(
+                    "graphify", "/opt/graphify", self.contract, runner=runner
+                )
+            self.assertEqual(1.5, seen[-1])
+            for invalid in ("0", "-4", "not-a-number", "nan", "inf"):
+                with self.subTest(invalid=invalid), mock.patch.dict(
+                    os.environ, {"CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS": invalid}
+                ):
+                    self.module.probe_account_dependency(
+                        "graphify", "/opt/graphify", self.contract, runner=runner
+                    )
+                    self.assertEqual(30.0, seen[-1])
+            with mock.patch.dict(
+                os.environ, {"CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS": "99"}
+            ):
+                self.module.probe_account_dependency(
+                    "graphify", "/opt/graphify", self.contract, runner=runner, timeout=2
+                )
+            self.assertEqual(2.0, seen[-1])
+
+    def test_timeout_retries_once_and_records_recovery(self):
+        calls = []
+
+        def runner(*_args, **_kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired(["graphify", "--version"], 30)
+            return SimpleNamespace(returncode=0, stdout="graphify 1.0.0", stderr="")
+
+        with mock.patch.object(
+            self.module, "_probe_graphify_extra_import", return_value=None
+        ):
+            result = self.module.probe_account_dependency(
+                "graphify", "/opt/graphify", self.contract, runner=runner
+            )
+        self.assertEqual(2, len(calls))
+        self.assertTrue(result["healthy"])
+        self.assertTrue(result["retriedOnTimeout"])
+
+    def test_two_timeouts_report_timeout_not_exit_code(self):
+        calls = []
+
+        def runner(*_args, **_kwargs):
+            calls.append(1)
+            raise subprocess.TimeoutExpired(["graphify", "--version"], 30)
+
+        result = self.module.probe_account_dependency(
+            "graphify", "/opt/graphify", self.contract, runner=runner
+        )
+        self.assertEqual(2, len(calls))
+        self.assertFalse(result["healthy"])
+        self.assertEqual("timeout", result["detail"])
+        self.assertIsNone(result["exitCode"])
+        self.assertTrue(result["retriedOnTimeout"])
+
+
+if __name__ == "__main__":
+    unittest.main()

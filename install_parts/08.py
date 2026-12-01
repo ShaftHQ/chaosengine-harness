@@ -463,7 +463,18 @@ def _blocked_diagnostic_code(args, error: BaseException) -> tuple[str, str]:
     message = str(error)
     diagnostic_code = "CE_DIAGNOSTIC_UNAVAILABLE"
     project_arg = getattr(args, "project", None)
-    if "manifest is missing or invalid" in message or (
+    lowered = message.casefold()
+    if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED" or any(
+        marker in lowered
+        for marker in (
+            "application control policy has blocked",
+            "os error 4551",
+            "os error 1260",
+            "failed to spawn python child process",
+        )
+    ):
+        diagnostic_code = "CE-OS-APP-CONTROL-BLOCKED"
+    elif "manifest is missing or invalid" in message or (
         project_arg is not None
         and missing_core_with_installed_hosts(Path(project_arg))
     ):
@@ -573,7 +584,15 @@ def _report_blocked(args, error: BaseException) -> int:
     else:
         print(f"ChaosEngine {args.command}: Blocked", file=sys.stderr)
         print(f"reason: {message}", file=sys.stderr)
-        if diagnostic_code == "CE_CORE_MISSING":
+        if diagnostic_code == "CE-OS-APP-CONTROL-BLOCKED":
+            print(
+                "fix-next: install a signed python.org CPython 3.14 from "
+                "https://www.python.org/downloads/windows/, set "
+                "UV_PYTHON_PREFERENCE=only-system, then rerun the same "
+                "install one-liner. Do not retry the failed repair in a loop.",
+                file=sys.stderr,
+            )
+        elif diagnostic_code == "CE_CORE_MISSING":
             print(
                 "fix-next: "
                 + component_fix_next(
