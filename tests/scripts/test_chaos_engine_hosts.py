@@ -930,8 +930,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
             del executable, project, runner
             calls.append(f"prune:{client}")
 
-        def fake_client_json(executable, arguments, project, runner=None):
-            del executable, project, runner
+        def fake_client_json(executable, arguments, project, runner=None, timeout=None):
+            del executable, project, runner, timeout
             calls.append(" ".join(arguments))
             if arguments[:3] == ["plugin", "marketplace", "list"]:
                 return []
