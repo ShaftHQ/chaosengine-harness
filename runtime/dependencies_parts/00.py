@@ -293,7 +293,9 @@ def find_signed_system_python(
         if not executable:
             continue
         if expected and len(expected) == 2:
-            if not isinstance(version, str) or not version.startswith(series + "."):
+            if not isinstance(version, str) or not (
+                version == series or version.startswith(series + ".")
+            ):
                 continue
         status = (
             _signature_status_text(signature_checker(executable))

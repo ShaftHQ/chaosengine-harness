@@ -63,11 +63,11 @@ class SelfModifyTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "self-modify.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("2505.22954", text)
         self.assertIn("2504.15228", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("self-modify.md", permanent)
+        self.assertIn("harness-learn.md#harness-self-modification-with-an-archive", permanent)
 
     def test_apply_archives_the_previous_body_and_rollback_restores_it(self):
         with tempfile.TemporaryDirectory() as tmp:
