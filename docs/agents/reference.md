@@ -136,9 +136,11 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L1043) |
 | `CHAOS_ENGINE_NO_INPUT` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L3535) |
+| `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable organization lesson… | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L101) |
 | `CHAOS_ENGINE_PREREQ_DISK_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L692) |
 | `CHAOS_ENGINE_PRIMARY` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L4617) |
+| `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | value | `30` | Timeout in seconds for account dependency… | [owner](../../runtime/dependencies_parts/00.py#L76) |
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/grok_lean_config.py#L459) |
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/grok_lean_config.py#L472) |
 | `CHAOS_ENGINE_PYTHON_PROBE_ONLY` | internal | value | `unset` | unknown — see read site | [owner](../../install.sh#L387) |
@@ -159,6 +161,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/stores.py#L238) |
 | `CHAOS_ENGINE_TASKS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L116) |
 | `CHAOS_ENGINE_TEST_REPO_GUARD` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/stores.py#L2118) |
+| `CHAOS_ENGINE_TOKEN` | internal | value | `unset` | Token value scrubbed from probe stderr ta… | [owner](../../runtime/dependencies_parts/00.py#L116) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | value | `balanced` | Selects ultra-lean (alias lean), balanced… | [owner](../../hooks/lifecycle.py#L69) |
 | `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | value | `900` | Seconds allowed for an npm or tool instal… | [owner](../../runtime/dependencies_parts/04.py#L1014) |
 | `CHAOS_ENGINE_TRACE` |  |  | `off` |  |  |
@@ -188,13 +191,13 @@ One fact per row. The owner link is the normative file.
 | `ce_load: required` | brief-marker | code | A local worker brief must carry this line so th… | [owner](../../skills/local-agency/scripts/worker_ce_entry.py#L24) |
 | `delegate` | owner-phrase | code | Selects a writer. The receipt is required befor… | [owner](../../hooks/delegation_gate.py#L1) |
 | `delegate card` | brief-marker | prose | Short card a dispatched worker loads instead of… | [owner](../../references/delegate-card.md#L1) |
-| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../references/orchestrator-follow-through.md#L1) |
+| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../references/execution-workflows.md#L1) |
 | `do not merge` | owner-phrase | code | Counts as out of scope from the owner, not insi… | [owner](../../hooks/guard.py#L209) |
 | `Done` | status-token | prose | Say Done only after the pre-done self-review si… | [owner](../../skills/pre-done-self-review/SKILL.md#L1) |
-| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../references/orchestrator-follow-through.md#L1) |
+| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../references/execution-workflows.md#L1) |
 | `ICM this` | owner-phrase | prose | Routes to the advisory ICM workspace architect. | [owner](../../runtime/harness_index.py#L161) |
 | `Learning Session` | ritual | code | Required after every final delivery. | [owner](../../hooks/guard.py#L187) |
-| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../references/sequential-wip.md#L1) |
+| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../references/execution-workflows.md#L1) |
 | `normal mode` | owner-phrase | code | Turns off both companion cards for this session. | [owner](../../hooks/lifecycle.py#L229) |
 | `ORCHESTRATOR + PARALLEL IMPLEMENTERS` | workflow | prose | Owner opt-in for file-disjoint units in isolate… | [owner](../../references/execution-workflows.md#L1) |
 | `ORCHESTRATOR + SINGLE IMPLEMENTER` | workflow | prose | Default orchestrated mode. The orchestrator doe… | [owner](../../references/execution-workflows.md#L1) |
@@ -214,7 +217,7 @@ One fact per row. The owner link is the normative file.
 | `reviewer` | role | code | Independent read-only adversarial review. Never… | [owner](../../hooks/kernel.py#L26) |
 | `tester` | role | code | Reproduces behavior and records regression evid… | [owner](../../hooks/kernel.py#L27) |
 | `SOLO` | workflow | prose | One tightly coupled change. Record rung=direct. | [owner](../../references/execution-workflows.md#L1) |
-| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../references/delegation-cycle.md#L1) |
+| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../references/execution-workflows.md#L1) |
 | `step back` | principle | prose | After two failed attempts, re-plan. Push back o… | [owner](../../identity.md#principles) |
 | `stop caveman` | owner-phrase | code | Turns off the Caveman card for this session. | [owner](../../hooks/lifecycle.py#L232) |
 | `stop ponytail` | owner-phrase | code | Turns off the Ponytail card for this session. | [owner](../../hooks/lifecycle.py#L234) |

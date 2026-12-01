@@ -49,10 +49,10 @@ KEPT_CI = (
 )
 EXCLUDED_DETAILS = ()
 KEPT_DETAILS = (
-    "references/details/bot-entry-on-demand.md",
-    "references/details/retro-spec-index.md",
-    "references/details/narration-review.md",
-    "references/details/work-github-playbook-promotion.md",
+    "references/installer-program.md",
+    "references/installer-program.md",
+    "references/design-review-video-checklist.md",
+    "references/work-github-playbook.md",
 )
 
 

@@ -5,7 +5,7 @@ description: Use when install, doctor, or repair can run as a script before any 
 # Zero-LLM / script-first catalog
 
 Deterministic ChaosEngine paths that never require an LLM. Prefer these before
-opening a host chat. Companion guidance: [script-first](script-first.md).
+opening a host chat. Companion guidance: [script-first](harness-learn.md#script-first).
 
 `<python>` is `py -3` on Windows and `python3` on Linux/macOS. Rows below spell `python3`; substitute `py -3` on Windows.
 
@@ -38,7 +38,7 @@ opening a host chat. Companion guidance: [script-first](script-first.md).
 | Portable Learning Session | [`learning_session.py`](../runtime/learning_session.py) `finalize` | Issues-first; **no** auto draft PRs |
 | Research preflight marker | `python3 .chaos-engine/hooks/reflection.py research-preflight --session-id <id>` | Unblocks opt-in research-before-mutation gate |
 | Eval / parity fixtures | `python3 scripts/ci/chaos_engine_eval_parity.py` | Cross-host CE policy fixture suite (repo-only) |
-| Harness eval suite | `python3 scripts/ci/chaos_engine_harness_eval_suite.py` (repo-only) · [harness-eval-suite](harness-eval-suite.md) | Capability + regression pass@k gate (issue 6519) |
+| Harness eval suite | `python3 scripts/ci/chaos_engine_harness_eval_suite.py` (repo-only) · [harness-eval-suite](harness-learn.md#harness-eval-suite) | Capability + regression pass@k gate (issue 6519) |
 | Learning metrics | [`learning.py`](../runtime/learning.py) `metrics` + [`learning_counters.py`](../runtime/learning_counters.py) (+ `doctor --json.learningMetrics`) | Queued→submitted rates, SessionStart bytes, denials, digests |
 | CE brief | [`ce_brief.py`](../runtime/ce_brief.py) | Locator-only byte-capped system brief for local-agency design turns |
 | Design-turn gate | citation+schema zero-LLM gate for local design/spec turns | [`../skills/local-agency/scripts/design_turn_gate.py`](../skills/local-agency/scripts/design_turn_gate.py) |
@@ -47,15 +47,15 @@ opening a host chat. Companion guidance: [script-first](script-first.md).
 | Silent verify | [`silent_verify.py`](../runtime/silent_verify.py) / `finalize --silent` | Success silent exit 0; failure one stderr line |
 | Heuristics retrieve | [`retrieve.py`](../runtime/retrieve.py) `heuristics --top 3` | Once-per-task ERL heuristics as a locator |
 | Heuristics CLI | [`heuristics.py`](../runtime/heuristics.py) `locator|retrieve|add` | Privacy-safe heuristic store under `.chaos-engine-state/heuristics/` |
-| Memory provenance | [`memory_provenance.py`](../runtime/memory_provenance.py) `summary\|stamp\|verify` (repo-only) · [memory-provenance](memory-provenance.md) | Origin + trust; quarantine filter for retrieve/promotion (issue 6520) |
-| Evolving playbook | [`heuristics.py`](../runtime/heuristics.py) `feedback\|delta\|retrieve` (repo-only) · [evolving-playbook](evolving-playbook.md) | Helpful/harmful counters + delta text; ranked retrieve (issue 6532) |
-| Insight extract | [`insight_extract.py`](../runtime/insight_extract.py) `experience\|pair\|distill-failure\|operator\|retrieve` (repo-only) · [insight-extract](insight-extract.md) | Success/failure pairs + ExpeL votes + failure distill (issue 6544) |
-| Workflow induction | [`workflow_induce.py`](../runtime/workflow_induce.py) `trajectory\|induce\|retrieve\|materialize\|summary` (repo-only) · [workflow-induction](workflow-induction.md) | Repeated successful windows; materialize behind the eval suite (issue 6518) |
-| External reflection | [`external_reflection.py`](../runtime/external_reflection.py) `record\|retrieve\|summary` (repo-only) · [external-reflection](external-reflection.md) | Tests, CI, or doctor only; self-report refused (issue 6518) |
-| Prompt evolution | [`prompt_evolve.py`](../runtime/prompt_evolve.py) `propose\|score\|accept\|summary` (repo-only) · [prompt-evolution](prompt-evolution.md) | Accept only a suite report that passes this task (issue 6518) |
-| Self-modify | [`self_modify.py`](../runtime/self_modify.py) `propose\|score\|apply\|rollback\|summary` (repo-only) · [self-modify](self-modify.md) | Apply only behind the eval suite; archive the previous body (issue 6518) |
-| Context rot | [`context_rot.py`](../runtime/context_rot.py) `record\|check\|compact` (repo-only) · [context-rot](context-rot.md) | Budget check; compaction keeps marked text and must shrink (issue 6518) |
-| GenAI spans | [`genai_spans.py`](../runtime/genai_spans.py) `emit\|summary` (repo-only) · [genai-spans](genai-spans.md) | Local invoke_agent and execute_tool spans behind the eval suite (issue 6518) |
+| Memory provenance | [`memory_provenance.py`](../runtime/memory_provenance.py) `summary\|stamp\|verify` (repo-only) · [memory-provenance](harness-learn.md#memory-provenance-trust-and-quarantine) | Origin + trust; quarantine filter for retrieve/promotion (issue 6520) |
+| Evolving playbook | [`heuristics.py`](../runtime/heuristics.py) `feedback\|delta\|retrieve` (repo-only) · [evolving-playbook](harness-learn.md#evolving-playbook-helpful-harmful-deltas) | Helpful/harmful counters + delta text; ranked retrieve (issue 6532) |
+| Insight extract | [`insight_extract.py`](../runtime/insight_extract.py) `experience\|pair\|distill-failure\|operator\|retrieve` (repo-only) · [insight-extract](harness-learn.md#insight-extraction-success-failure-pairs) | Success/failure pairs + ExpeL votes + failure distill (issue 6544) |
+| Workflow induction | [`workflow_induce.py`](../runtime/workflow_induce.py) `trajectory\|induce\|retrieve\|materialize\|summary` (repo-only) · [workflow-induction](harness-learn.md#workflow-induction) | Repeated successful windows; materialize behind the eval suite (issue 6518) |
+| External reflection | [`external_reflection.py`](../runtime/external_reflection.py) `record\|retrieve\|summary` (repo-only) · [external-reflection](harness-learn.md#external-signal-reflection) | Tests, CI, or doctor only; self-report refused (issue 6518) |
+| Prompt evolution | [`prompt_evolve.py`](../runtime/prompt_evolve.py) `propose\|score\|accept\|summary` (repo-only) · [prompt-evolution](harness-learn.md#prompt-and-skill-evolution-eval-scored) | Accept only a suite report that passes this task (issue 6518) |
+| Self-modify | [`self_modify.py`](../runtime/self_modify.py) `propose\|score\|apply\|rollback\|summary` (repo-only) · [self-modify](harness-learn.md#harness-self-modification-with-an-archive) | Apply only behind the eval suite; archive the previous body (issue 6518) |
+| Context rot | [`context_rot.py`](../runtime/context_rot.py) `record\|check\|compact` (repo-only) · [context-rot](harness-learn.md#context-rot-budget-and-compaction) | Budget check; compaction keeps marked text and must shrink (issue 6518) |
+| GenAI spans | [`genai_spans.py`](../runtime/genai_spans.py) `emit\|summary` (repo-only) · [genai-spans](harness-learn.md#opentelemetry-genai-agent-spans) | Local invoke_agent and execute_tool spans behind the eval suite (issue 6518) |
 | Significance capture | [`significance.py`](../runtime/significance.py) `mark|list|drain|locator` | Soft fail/deny marks → Learning Session drain; no Task Observer |
 | Skill compress audit | [`skill_compress_audit.py`](../runtime/skill_compress_audit.py) `audit` | Propose-only SKILL.md filler/bloat report; never auto-apply |
 | Javadoc `@param` arity | `scripts/ci/check_javadoc_param_arity.py` (repo-only) | Fail fast when `@param` names do not match method parameters in engine interaction packages |
@@ -67,7 +67,7 @@ opening a host chat. Companion guidance: [script-first](script-first.md).
 
 ## Notes
 
-`--fix-next-only` prints repair lines only. The eval runner exercises fixture tasks under simulated hook runners; failures ratchet into hooks, skills, or the matrix ([eval-parity-fixtures](eval-parity-fixtures.md)).
+`--fix-next-only` prints repair lines only. The eval runner exercises fixture tasks under simulated hook runners; failures ratchet into hooks, skills, or the matrix ([eval-parity-fixtures](harness-learn.md#eval-parity-fixture-suite)).
 
 
 ## CLI-over-MCP iron law

@@ -1,18 +1,15 @@
 # Bot entry
 
-No auto-load: Grok Bot, OpenBot, and a custom GPT. The delegation ladder applies.
+No auto-load: Grok Bot, OpenBot, custom GPT. Delegation ladder applies.
 
-1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `companions/ethics-card.md`, `skills/chaos-engine/SKILL.md`, `companions/caveman-ultra.md`, `companions/ponytail-ultra.md`. Then retrieve ([retrieve-first](retrieve-first.md)).
+1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `companions/ethics-card.md`, `SKILL.md`, `style-card.md`; [retrieve](retrieve-first.md).
 2. `tool.py delete-check <paths>` before delete.
 
-`tool.py pre-done` uses ~90 lines or `size_waiver`. Small vertical slice. An epic or batch waiver can name one grouped pull request.
-
-At most 3 local PDCA loops. `blocking: unverifiable` (`runtime/owner_gate.py`). Never arm `gh pr merge --auto`. Merge with `gh pr merge --merge`. Learning Session after every final delivery. Then `tool.py maintain`. One doing item.
+`tool.py pre-done`: ~90-line vertical slice or `size_waiver` (epic/batch waiver: one grouped PR).
+PDCA cap is 3; `blocking: unverifiable` (`runtime/owner_gate.py`). Never arm `gh pr merge --auto`; merge via `gh pr merge --merge`. Learning Session after every final delivery.
 
 ## Mechanical gates
 
-`tool.py ethics-check`. `tool.py pre-done --gate`. `tool.py dod`. `tool.py resume`. Judgement stays prose. backup dir = push.
+`tool.py ethics-check`, `tool.py pre-done --gate`, `tool.py dod`, `tool.py resume`. Judgement stays prose. backup dir = push.
 
-## Grok Bot
-
-OpenBot skips these Custom rules. Add Custom rules and Ask first for send, pay, and delete. Do not publish the private skill. It points at `skills/chaos-engine/SKILL.md` and `references/bot-entry.md`. Doctor reports instruction-plus-custom-rules. A missing rule is not healthy. A settings screen this session cannot open is `blocking: unverifiable`.
+Custom rules: Ask first for send, pay, delete. Do not publish private skill.

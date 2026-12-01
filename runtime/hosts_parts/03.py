@@ -937,10 +937,11 @@ def codex_content(
     windows_prefix = '"-3", '
     memory_args = '".chaos-engine/tool.py", "memory-mcp"'
     mempalace_args = ", ".join(json.dumps(part) for part in mempalace_mcp_arguments(project))
+    mempalace_enabled = _bundle_component_enabled(project, "mempalace")
     if account_commands is not None:
         memory = account_commands.get("memory-mcp")
         mempalace = account_commands.get("mempalace-mcp")
-        if not memory or not mempalace:
+        if not memory or (mempalace_enabled and not mempalace):
             raise ValueError("account MCP executable receipt is incomplete")
     block = (
         "# CHAOSENGINE:START\n"
@@ -949,23 +950,20 @@ def codex_content(
         f'commandWindows = "{windows_command}"\n'
         f'argsWindows = [{windows_prefix}{memory_args}]\n'
         'cwd = "."\n\n'
-        f'[mcp_servers."chaosengine-mempalace"]\ncommand = "{posix_command}"\n'
-        f"args = [{mempalace_args}]\n"
-        f'commandWindows = "{windows_command}"\n'
-        f'argsWindows = [{windows_prefix}{mempalace_args}]\n'
-        'cwd = "."\n'
-        f"{MEMPALACE_MCP_ENV_TOML}# CHAOSENGINE:END\n"
     )
-    if account_commands is not None:
-        block = block.replace(
-            f'[mcp_servers."chaosengine-mempalace"]\ncommand = "{posix_command}"',
-            '[mcp_servers."chaosengine-mempalace"]\ncommand = "python3"',
-        ).replace(
-            f'commandWindows = "{windows_command}"\n'
-            f'argsWindows = [{windows_prefix}{mempalace_args}]',
-            'commandWindows = "py"\nargsWindows = ["-3", '
-            f'{mempalace_args}]',
+    if mempalace_enabled:
+        codex_posix = "python3" if account_commands is not None else posix_command
+        codex_win = "py" if account_commands is not None else windows_command
+        codex_win_prefix = '"-3", ' if account_commands is not None else windows_prefix
+        block += (
+            f'[mcp_servers."chaosengine-mempalace"]\ncommand = "{codex_posix}"\n'
+            f"args = [{mempalace_args}]\n"
+            f'commandWindows = "{codex_win}"\n'
+            f'argsWindows = [{codex_win_prefix}{mempalace_args}]\n'
+            'cwd = "."\n'
+            f"{MEMPALACE_MCP_ENV_TOML}"
         )
+    block += "# CHAOSENGINE:END\n"
     block = _append_optional_codex_mcp_servers(block)
     if not with_mcp:
         block = "# CHAOSENGINE:START\n# CHAOSENGINE:END\n"

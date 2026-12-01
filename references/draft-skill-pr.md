@@ -6,7 +6,7 @@ description: Use when an opt-in eval-gated draft skill pull request is requested
 
 Module: [`draft_skill_pr.py`](../runtime/draft_skill_pr.py).
 
-Proposed skill patches from [`skill_compress_audit`](skill-compress-audit.md) /
+Proposed skill patches from [`skill_compress_audit`](harness-learn.md#skillopt-style-skillmd-compression-audit) /
 [`meta_optimize`](meta-optimize.md) may become **draft PRs only** when every
 gate below passes. **Default OFF** for all hosts.
 

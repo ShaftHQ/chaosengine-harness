@@ -19,7 +19,7 @@ deeper guidance.
 ## Invariants (all modes)
 
 - Safety, negation, attribution, and hard blocks never shrink with the budget.
-- Prefer [script-first](script-first.md) and [context economy](context-economy.md) before spending the budget.
+- Prefer [script-first](harness-learn.md#script-first) and [context economy](work-github-playbook.md#context-economy) before spending the budget.
 - SessionStart stays inside `SESSION_START_MAX_BYTES` regardless of mode. Companion and mode lines stay locators. The identity Truth and Principles bullets are inlined, and fall back to the path line when the body would not fit.
 - Progressive disclosure: do not dump this whole page into the transcript; follow the active mode row.
 

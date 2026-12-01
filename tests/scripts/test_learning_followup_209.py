@@ -885,7 +885,8 @@ class LegacyMigrationSafety209Test(unittest.TestCase):
 
 class Followup209DocAlignmentTest(unittest.TestCase):
     def test_static_analysis_gate_never_arms_auto_merge(self):
-        text = (ROOT / "references" / "static-analysis-gate.md").read_text(encoding="utf-8")
+        full = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        text = full.split("\n## Static-analysis ACTION_REQUIRED gate\n", 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("--disable-auto", text)
         self.assertNotIn("already armed", text)
         self.assertIn("Never arm auto-merge", text)

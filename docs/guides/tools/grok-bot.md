@@ -10,6 +10,6 @@ Enforcement is instruction-plus-custom-rules. There is no hook runtime, so docto
 
 The skill is private. The installer writes it under the grok-bot user skill root when that file is absent. The owner enables it for this Bot under Connect apps, Private skills. Do not publish it to a team, and do not call Publish. The skill points at `skills/chaos-engine/SKILL.md` and `references/bot-entry.md` and does not repeat the Custom rules.
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../references/profiles/capabilities.md).
+Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
 
 Example, not yet validated by the offline conformance job: from a story repository, follow [the product-owner start](../start-product-owner.md) after reading the bot entry. No Java is required.

@@ -1,10 +1,101 @@
 from __future__ import annotations
+_PROBE_STDERR_LIMIT = 4096
+_APP_CONTROL_MARKERS = (
+    "application control policy has blocked",
+    "os error 4551",
+    "os error 1260",
+    "error_system_integrity_policy_violation",
+    "error_access_disabled_by_policy",
+    "failed to spawn python child process",
+)
+_REG_APP_CONTROL_PATH = r"SYSTEM\CurrentControlSet\Control\CI\Policy"
+_REG_APP_CONTROL_VALUE = "VerifiedAndReputablePolicyState"
+
+def _probe_stderr_tail(*values: object) -> str:
+    text = "\n".join(
+        rendered
+        for value in values
+        if value is not None and (rendered := _probe_text(value))
+    )
+    return _redact_probe_text(text)[-_PROBE_STDERR_LIMIT:].strip()
+
+
+def classify_probe_failure(
+    exit_code: object,
+    stderr: object,
+    *,
+    error: BaseException | None = None,
+    sac_state: object = None,
+) -> str | None:
+    """Classify an OS code-integrity block from ExitCode/stderr evidence."""
+    del sac_state
+    winerror = getattr(error, "winerror", None) if error is not None else None
+    if exit_code in {4551, 1260} or winerror in {4551, 1260}:
+        return "code-integrity-blocked"
+    chunks = [
+        _probe_text(stderr),
+        _probe_text(getattr(error, "stderr", None)) if error is not None else "",
+        _probe_text(getattr(error, "stdout", None)) if error is not None else "",
+        _probe_text(getattr(error, "output", None)) if error is not None else "",
+        _probe_text(error) if error is not None else "",
+    ]
+    blob = "\n".join(chunks).casefold()
+    if any(marker in blob for marker in _APP_CONTROL_MARKERS):
+        return "code-integrity-blocked"
+    return None
+
+
+def windows_app_control_enforced(*, platform_name: str | None = None, reg_reader=None) -> bool:
+    """True when Smart App Control's VerifiedAndReputablePolicyState is 1.
+
+    Safe no-op on non-Windows or when the registry key is absent. ``reg_reader``
+    is injectable for tests and may accept (path, value), (root, path, value),
+    or (path) returning a mapping.
+    """
+    host = platform_name if platform_name is not None else sys.platform
+    if str(host).casefold() not in {"win32", "windows", "nt"}:
+        return False
+    reader = reg_reader
+    if reader is None:
+        try:
+            import winreg
+        except ImportError:
+            return False
+
+        def reader(path, value):
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+                return winreg.QueryValueEx(key, value)[0]
+
+    value = None
+    try:
+        try:
+            value = reader(_REG_APP_CONTROL_PATH, _REG_APP_CONTROL_VALUE)
+        except TypeError:
+            try:
+                value = reader(
+                    "HKLM", _REG_APP_CONTROL_PATH, _REG_APP_CONTROL_VALUE
+                )
+            except TypeError:
+                value = reader(_REG_APP_CONTROL_PATH)
+    except (OSError, ImportError, KeyError, ValueError, AttributeError):
+        return False
+    if isinstance(value, dict):
+        value = value.get(_REG_APP_CONTROL_VALUE)
+    if isinstance(value, (list, tuple)) and value:
+        value = value[0]
+    try:
+        return int(value) == 1
+    except (TypeError, ValueError):
+        return str(value).strip().casefold() in {"1", "true", "enabled", "on"}
+
+
 def probe_account_dependency(
     name: str,
     executable_path: str,
     contract: dict[str, object],
     *,
     runner=subprocess.run,
+    timeout: float | int | None = None,
 ) -> dict[str, object]:
     """Run bounded version and functional probes for one account executable."""
     probe = contract.get("probe")
@@ -20,17 +111,100 @@ def probe_account_dependency(
         and not _SECRET_KEY.search(key)
     }
     environment["PATH"] = _account_search_path()
-    try:
-        result = runner(
+    timeout_seconds = _probe_timeout_seconds(timeout)
+    evidence: dict[str, object] = {
+        "argv": [_redact_probe_text(part) for part in command],
+        "executable": _redact_probe_text(executable_path),
+    }
+
+    def invoke():
+        return runner(
             command,
             capture_output=True,
             text=True,
             check=False,
-            timeout=30,
+            timeout=timeout_seconds,
             env=environment,
         )
+
+    def failure(
+        detail: str,
+        *,
+        exit_code: object,
+        stderr_tail: str,
+        error: BaseException | None = None,
+        retried: bool = False,
+    ) -> dict[str, object]:
+        classification = classify_probe_failure(
+            exit_code, stderr_tail, error=error, sac_state=windows_app_control_enforced()
+        )
+        failed: dict[str, object] = {
+            "healthy": False,
+            "version": None,
+            "detail": detail,
+            "exitCode": exit_code,
+            "stderrTail": stderr_tail,
+            **evidence,
+            "classification": classification,
+        }
+        if retried:
+            failed["retriedOnTimeout"] = True
+        if error is not None:
+            winerror = getattr(error, "winerror", None)
+            errno_value = getattr(error, "errno", None)
+            if winerror is not None:
+                failed["winError"] = winerror
+                failed["winerror"] = winerror
+            if errno_value is not None:
+                failed["errno"] = errno_value
+        if classification == "code-integrity-blocked":
+            failed["code"] = "CE-OS-APP-CONTROL-BLOCKED"
+            failed["fixNext"] = APP_CONTROL_FIX_NEXT
+        return failed
+
+    retried = False
+    try:
+        result = invoke()
+    except subprocess.TimeoutExpired as error:
+        retried = True
+        first_tail = _probe_stderr_tail(
+            getattr(error, "stdout", None), getattr(error, "stderr", None),
+            getattr(error, "output", None),
+        )
+        try:
+            result = invoke()
+        except subprocess.TimeoutExpired as retry_error:
+            tail = first_tail or _probe_stderr_tail(
+                getattr(retry_error, "stdout", None),
+                getattr(retry_error, "stderr", None),
+                getattr(retry_error, "output", None),
+            )
+            return failure(
+                "timeout",
+                exit_code=None,
+                stderr_tail=tail,
+                error=retry_error,
+                retried=True,
+            )
+        except (OSError, subprocess.SubprocessError) as retry_error:
+            return failure(
+                _failure_text(retry_error),
+                exit_code=None,
+                stderr_tail=first_tail,
+                error=retry_error,
+                retried=True,
+            )
     except (OSError, subprocess.SubprocessError) as error:
-        return {"healthy": False, "version": None, "detail": _failure_text(error)}
+        return failure(
+            _failure_text(error),
+            exit_code=None,
+            stderr_tail=_probe_stderr_tail(
+                getattr(error, "stdout", None),
+                getattr(error, "stderr", None),
+                getattr(error, "output", None),
+            ),
+            error=error,
+        )
     output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
     version = _version_from_output(output)
     if name == "java":
@@ -43,7 +217,26 @@ def probe_account_dependency(
     detail = "passed" if result.returncode == 0 else f"exit-{result.returncode}"
     if extra_import is False:
         detail = "extra-import-failed"
-    probed = {"healthy": result.returncode == 0, "version": version, "detail": detail}
+    probed = {
+        "healthy": result.returncode == 0,
+        "version": version,
+        "detail": detail,
+        "exitCode": result.returncode,
+        **evidence,
+        "classification": classify_probe_failure(
+            result.returncode
+            if result.returncode != 0 else None,
+            output if result.returncode != 0 else "",
+            sac_state=windows_app_control_enforced(),
+        ),
+    }
+    if result.returncode != 0:
+        probed["stderrTail"] = _probe_stderr_tail(result.stderr, result.stdout)
+    if retried:
+        probed["retriedOnTimeout"] = True
+    if probed.get("classification") == "code-integrity-blocked":
+        probed["code"] = "CE-OS-APP-CONTROL-BLOCKED"
+        probed["fixNext"] = APP_CONTROL_FIX_NEXT
     if extra_import is not None:
         probed["extraImport"] = extra_import
     return probed
@@ -217,6 +410,23 @@ def repair_graphify_extra_if_present(
     if not isinstance(contract, dict):
         return "absent"
     probed = probe_account_dependency("graphify", executable, contract, runner=runner)
+    if probed.get("classification") == "code-integrity-blocked":
+        raise DependencyVerificationError(
+            "dependency verification failed: graphify: broken "
+            "(App Control block) at " + _redact_probe_text(executable),
+            unhealthy=("graphify",),
+            components={
+                "graphify": {
+                    key: probed.get(key)
+                    for key in (
+                        "status", "detail", "exitCode", "executable",
+                        "classification", "stderrTail", "argv",
+                    )
+                }
+            },
+            code="CE-OS-APP-CONTROL-BLOCKED",
+            fix_next=APP_CONTROL_FIX_NEXT,
+        )
     if probed.get("healthy") is not True:
         return "absent"
     if probed.get("extraImport") is not False:
@@ -231,12 +441,17 @@ def repair_graphify_extra_if_present(
     if not python_version:
         raise RuntimeError("dependency verification failed: graphify")
     npm = _locate_repair_command(project, "npm", which, search_path) or "npm"
+    python_executable, _python_status, python_preference = _resolve_account_python(
+        specification
+    )
     plan = account_tool_plan(
         project,
         specification,
         actions={"graphify": "repaired"},
         executables={"uv": uv, "npm": npm},
         resolved_versions={"python": python_version, "graphify": None},
+        python_executable=python_executable,
+        python_preference=python_preference,
     )
     for command in plan.get("graphify", []):
         if is_uv_tool_install_command(command):
@@ -733,15 +948,22 @@ def write_account_receipt(
     commands: dict[str, str],
     *,
     now: datetime | None = None,
+    python_executable: str | None = None,
+    python_signature_status: str | None = None,
 ) -> dict[str, object]:
     """Publish a secret-free account receipt without claiming global package ownership."""
-    receipt = sanitize_receipt({
+    receipt_document: dict[str, object] = {
         "schemaVersion": ACCOUNT_RECEIPT_SCHEMA,
         "checkedAt": (now or datetime.now(timezone.utc)).isoformat(),
         "scope": "user",
         "components": components,
         "commands": commands,
-    })
+    }
+    if python_executable:
+        receipt_document["pythonExecutable"] = python_executable
+    if python_signature_status:
+        receipt_document["pythonSignatureStatus"] = python_signature_status
+    receipt = sanitize_receipt(receipt_document)
     if not isinstance(receipt, dict):
         raise ValueError("account dependency receipt is invalid")
     receipt["commands"] = {

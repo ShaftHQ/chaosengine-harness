@@ -15,7 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
-PIN = "2.105.0"
+PIN = "2.106.0"
 
 
 def load_controller():
@@ -106,7 +106,7 @@ class GitHubCliAccountInstallTest(unittest.TestCase):
 
     def test_missing_gh_downloads_the_pinned_asset_into_the_account_bin(self):
         module = load_controller()
-        payload = b"#!/bin/sh\necho gh version 2.105.0\n"
+        payload = b"#!/bin/sh\necho gh version 2.106.0\n"
         digest = "ab" * 32
 
         class Body:

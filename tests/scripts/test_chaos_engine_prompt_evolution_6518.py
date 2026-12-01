@@ -63,11 +63,11 @@ class PromptEvolutionTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "prompt-evolution.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("2507.19457", text)
         self.assertIn("reg-prompt-evolution-6518", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("prompt-evolution.md", permanent)
+        self.assertIn("harness-learn.md#prompt-and-skill-evolution-eval-scored", permanent)
 
     def test_accept_requires_a_passing_suite_report(self):
         with tempfile.TemporaryDirectory() as tmp:

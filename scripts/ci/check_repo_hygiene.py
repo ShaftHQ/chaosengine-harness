@@ -23,8 +23,9 @@ LINE_CEILING = 1700
 BUNDLE_CAP = 8500
 FILE_CAP = 1320
 # Explore fixtures for the user-owned overlay raised the census from 1300.
-# Overlay modules and explore task scores passed the previous 507 KiB slack.
-SIZE_CAP = 12 * 1024 * 1024 + 515 * 1024
+# Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
+# passed the previous 515 KiB slack (check_repo_hygiene census: 13415744 B).
+SIZE_CAP = 12 * 1024 * 1024 + 860 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
@@ -83,8 +84,7 @@ ALWAYS_LOADED = (
     "identity.md",
     "companions/ethics-card.md",
     "skills/chaos-engine/SKILL.md",
-    "companions/caveman-ultra.md",
-    "companions/ponytail-ultra.md",
+    "companions/style-card.md",
     "references/bot-entry.md",
     "AGENTS.md",
 )
@@ -108,7 +108,7 @@ INVARIANTS = {
         "forbidden": ("never weaken",),
     },
     "smallest": {
-        "owner": "companions/ponytail-ultra.md",
+        "owner": "companions/style-card.md",
         "required": ("smallest correct change",),
         "forbidden": ("smallest correct change",),
     },
@@ -133,7 +133,7 @@ INVARIANTS = {
         "forbidden": ("irreversible", "externally visible", "owner approval", "owner authority"),
     },
     "register": {
-        "owner": "companions/caveman-ultra.md",
+        "owner": "companions/style-card.md",
         "required": ("bot-to-bot",),
         "forbidden": ("bot-to-bot",),
     },

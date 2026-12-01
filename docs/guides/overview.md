@@ -162,10 +162,10 @@ Ask the agent to use the installed `chaos-engine` skill. The entrypoint will:
 | --- | --- |
 | Canonical router and completion contract | [skills/chaos-engine/SKILL.md](../../skills/chaos-engine/SKILL.md) |
 | Delivery cycle | [references/delivery-cycle.md](../../references/delivery-cycle.md) |
-| Phase gates | [references/delivery-phase-gates.md](../../references/delivery-phase-gates.md) |
+| Phase gates | [references/delivery-phase-gates.md](../../references/work-github-playbook.md#delivery-workflow-phase-gates) |
 | Agent roles | [references/roles.md](../../references/roles.md) |
 | Process owner | [references/process-owner-scrum-master.md](../../references/process-owner-scrum-master.md) |
-| Delegation | [references/delegation.md](../../references/delegation.md) |
+| Delegation | [references/delegation.md](../../references/execution-workflows.md#delegation) |
 | Host parity and measured gaps | [references/host-parity-matrix.md](../../references/host-parity-matrix.md) |
 | Lifecycle hooks | [references/lifecycle-hooks.md](../../references/lifecycle-hooks.md) |
 | Skill and route catalog | [references/catalog.md](../../references/catalog.md) |
@@ -200,7 +200,7 @@ and the history was preserved.
 - Epic: [ShaftHQ/SHAFT_ENGINE#8056](https://github.com/ShaftHQ/SHAFT_ENGINE/issues/8056)
 - Standalone repository spec: [ShaftHQ/SHAFT_ENGINE#8057](https://github.com/ShaftHQ/SHAFT_ENGINE/issues/8057)
 - Roadmap, generated from the epic: [ROADMAP.md](https://github.com/ShaftHQ/chaosengine-harness/blob/main/ROADMAP.md)
-- Role starts: [tester](start-tester.md), [frontend developer](start-frontend-developer.md), [backend developer](start-backend-developer.md), [product owner](start-product-owner.md), [scrum master](start-scrum-master.md). The combined [developer](start-developer.md) page points at the two developer starts.
+- Role starts: [tester](start-tester.md), [developer](start-developer.md), [product owner](start-product-owner.md), [scrum master](start-scrum-master.md).
 - Tool pages: [Grok](tools/grok.md), [Claude Code](tools/claude.md), [Codex](tools/codex.md), [Gemini CLI](tools/gemini.md), [Cursor](tools/cursor.md).
 
 Install pins `ShaftHQ/chaosengine-harness` at a 40-hex commit. The old

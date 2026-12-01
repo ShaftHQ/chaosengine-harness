@@ -38,12 +38,12 @@ class InsightExtractTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "insight-extract.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("ExpeL", text)
         self.assertIn("ReasoningBank", text)
         self.assertIn("importance", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("insight-extract.md", permanent)
+        self.assertIn("harness-learn.md#insight-extraction-success-failure-pairs", permanent)
 
     def test_pair_requires_both_outcomes(self):
         with tempfile.TemporaryDirectory() as tmp:

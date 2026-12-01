@@ -78,6 +78,24 @@ SKILLS = (
      "review, pull rule, Definition of Done, findings fixed or filed.", "delivery"),
     ("architect", "portable", "skills/architect/SKILL.md",
      "Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt.", "delivery"),
+    ("codebase-onboarding", "portable", "skills/codebase-onboarding/SKILL.md",
+     "Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits.",
+     "on-demand"),
+    ("product-discovery", "portable", "skills/product-discovery/SKILL.md",
+     "Use when turning ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes.",
+     "on-demand"),
+    ("engineering-craft", "portable", "skills/engineering-craft/SKILL.md",
+     "Use for language-agnostic construction standards: clarity, explicit invariants, minimal surface.",
+     "on-demand"),
+    ("incident-rca", "portable", "skills/incident-rca/SKILL.md",
+     "Use for scientific debugging: reproduce, isolate, hypothesize, prove root cause, regression-proof.",
+     "on-demand"),
+    ("sre-operations", "portable", "skills/sre-operations/SKILL.md",
+     "Use for production readiness, safe rollouts, observability, and resilience.",
+     "on-demand"),
+    ("data-and-ai-systems", "portable", "skills/data-and-ai-systems/SKILL.md",
+     "Use for data pipelines, contracts, and production AI/LLM/agent systems.",
+     "on-demand"),
     # On demand: one grouped core-card row. Bodies stay unloaded until that route matches.
     ("technical-presentations", "portable", "skills/technical-presentations/SKILL.md",
      "Use when planning, building, or reviewing a technical talk or training deck. On demand only.",
@@ -312,11 +330,25 @@ ROUTER_USE = {
     "Durable jobs": "outlives the session",
     "Docs follow the change": "a reader-facing contract changes",
     "security-audit": "audit a repository we own",
+    "codebase-onboarding": "enter an unfamiliar repository",
+    "product-discovery": "ambiguous ask -> decision-ready spec",
+    "engineering-craft": "boundaries, types, refactoring, perf",
+    "incident-rca": "scientific debugging, bisect, postmortem",
+    "sre-operations": "rollouts, observability, SLO, DR",
+    "data-and-ai-systems": "pipelines, contracts, LLM/agent evals",
 }
 
 
 # On-demand skills that still get one always-loaded route row. Family stays on-demand.
-ROUTED_ON_DEMAND = frozenset({"security-audit"})
+ROUTED_ON_DEMAND = frozenset({
+    "security-audit",
+    "codebase-onboarding",
+    "product-discovery",
+    "engineering-craft",
+    "incident-rca",
+    "sre-operations",
+    "data-and-ai-systems",
+})
 
 
 LOCAL_LLM_SKILLS = frozenset({
@@ -357,6 +389,12 @@ def render_route_table(index: dict) -> str:
             "git-cleanup": "Git cleanup",
             "ci-cd": "CI",
             "security-audit": "Security audit",
+            "codebase-onboarding": "Codebase onboarding",
+            "product-discovery": "Product discovery",
+            "engineering-craft": "Engineering craft",
+            "incident-rca": "Incident RCA",
+            "sre-operations": "SRE operations",
+            "data-and-ai-systems": "Data and AI systems",
         }.get(entry["name"], entry["name"])
         lines.append(f"| {label} | {use} | [{filename}]({href}) |")
     return "\n".join(lines)

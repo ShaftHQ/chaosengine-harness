@@ -288,6 +288,21 @@ def _desync_fix_next(stderr: str | None, stdout: str | None, project: Path | Non
     return first
 
 
+def _bundle_component_enabled(project: Path | None, name: str) -> bool:
+    """True unless .chaos-engine-state/bundle-options.json disables the component."""
+    if project is None:
+        return True
+    path = Path(project) / ".chaos-engine-state" / "bundle-options.json"
+    if not path.is_file():
+        return True
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return True
+    enabled = document.get("enabled") if isinstance(document, dict) else None
+    return not (isinstance(enabled, dict) and enabled.get(name) is False)
+
+
 def mcp_runtime_status(
     project: Path,
     managed_python: Path | None = None,
@@ -297,26 +312,27 @@ def mcp_runtime_status(
     if not mcp_opt_in(project):
         # #6199: CLI-equivalent servers are not published, so nothing to probe.
         return {"status": "healthy", "detail": "mcp-opted-out"}
-    palace = (
-        resolved_central_palace(project)
-        if repository_map_resolver_present(project)
-        else _status_palace(project)
-    )
-    palace_status = None if palace is None else mempalace_directory_status(palace).get("status")
-    if palace_status == "initialization-required" and not repository_map_resolver_present(project):
-        # #6236: a missing store is fixable by `repair --component mempalace`.
-        return {
-            "status": "recovery-required",
-            "detail": "mempalace-state",
-            "code": "CE_MEMPALACE_UNINITIALIZED",
-        }
-    if palace_status != "healthy":
-        return {"status": "recovery-required", "detail": "mempalace-state"}
-    if account_commands is not None and not (project / "mempalace.yaml").is_file():
-        return {"status": "recovery-required", "detail": "account-config"}
-    if account_commands is not None and not {
-        "memory-mcp", "mempalace-mcp"
-    } <= set(account_commands):
+    mempalace_enabled = _bundle_component_enabled(project, "mempalace")
+    if mempalace_enabled:
+        palace = (
+            resolved_central_palace(project)
+            if repository_map_resolver_present(project)
+            else _status_palace(project)
+        )
+        palace_status = None if palace is None else mempalace_directory_status(palace).get("status")
+        if palace_status == "initialization-required" and not repository_map_resolver_present(project):
+            # #6236: a missing store is fixable by `repair --component mempalace`.
+            return {
+                "status": "recovery-required",
+                "detail": "mempalace-state",
+                "code": "CE_MEMPALACE_UNINITIALIZED",
+            }
+        if palace_status != "healthy":
+            return {"status": "recovery-required", "detail": "mempalace-state"}
+        if account_commands is not None and not (project / "mempalace.yaml").is_file():
+            return {"status": "recovery-required", "detail": "account-config"}
+    required_commands = {"memory-mcp", "mempalace-mcp"} if mempalace_enabled else {"memory-mcp"}
+    if account_commands is not None and not required_commands <= set(account_commands):
         return {"status": "recovery-required", "detail": "account-commands"}
     initialize = json.dumps(
         {
@@ -351,13 +367,14 @@ def mcp_runtime_status(
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment.update(MEMPALACE_MCP_ENV)
     python = str(managed_python) if managed_python is not None else sys.executable
-    commands = (
-        [python, str(tool), "memory-mcp"],
-        [python, str(tool), "mempalace-mcp"],
+    probes = (
+        (("memory-mcp", [python, str(tool), "memory-mcp"]), ("mempalace-mcp", [python, str(tool), "mempalace-mcp"]))
+        if mempalace_enabled
+        else (("memory-mcp", [python, str(tool), "memory-mcp"]),)
     )
     memory_origin_main_desync = False
     memory_origin_main_desync_fix_next = DESYNC_FIX_NEXT_FALLBACK
-    for name, command in zip(("memory-mcp", "mempalace-mcp"), commands):
+    for name, command in probes:
         try:
             result = subprocess.run(  # nosec B603 - fixed owned launcher and arguments.
                 command,

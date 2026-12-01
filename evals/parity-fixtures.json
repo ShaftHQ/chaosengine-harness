@@ -62,8 +62,7 @@
         "exit_code": 0,
         "context_max_bytes": 600,
         "context_must_include": [
-          "chaos-engine/companions/caveman-ultra.md",
-          "chaos-engine/companions/ponytail-ultra.md"
+          "chaos-engine/companions/style-card.md"
         ],
         "identical_context_across_hosts": true
       }

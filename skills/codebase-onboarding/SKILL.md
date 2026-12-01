@@ -1,0 +1,28 @@
+---
+name: codebase-onboarding
+description: Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits.
+license: MIT
+permissions:
+  - read
+  - write
+---
+
+# Codebase Onboarding
+
+5-step loop: Topology -> Domain -> Invariants -> Verification -> Risk Map. Load ONE card.
+
+## Cards
+
+| Need | Load |
+| --- | --- |
+| Repo layout, entrypoints, dependencies | [repo-cartography.md](references/repo-cartography.md) |
+| Domain model, data, boundaries | [domain-and-data-model.md](references/domain-and-data-model.md) |
+| Runtime, config, lifecycle | [runtime-and-lifecycle.md](references/runtime-and-lifecycle.md) |
+| Tests, CI, quality gates | [test-and-ci-discovery.md](references/test-and-ci-discovery.md) |
+| Synthesize onboarding map | [product-map-synthesis.md](references/product-map-synthesis.md) |
+
+## Rules
+
+- Read before edit. Never guess framework; check manifests.
+- Record unknowns explicitly; do not fabricate.
+- Output one `onboarding-map.md` with evidence paths.

@@ -1,6 +1,6 @@
 # Research receipt
 
-Phase-gate map: [delivery-phase-gates.md](delivery-phase-gates.md).
+Phase-gate map: [delivery-phase-gates.md](work-github-playbook.md#delivery-workflow-phase-gates).
 Broad research / multi-file explore: [context firewall](context-firewall.md).
 
 Load this before the first implementation mutation, except mechanical one-file

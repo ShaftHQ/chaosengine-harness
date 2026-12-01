@@ -46,7 +46,13 @@ def emit_install_failure(
             extra=upgrade_query_extras(error),
             root=project,
         )
-    prompt = heal_handoff_prompt(fields["doctor_command"], issue_url, artifacts=[])
+    blocked = app_control_blocked(error, code)
+    prompt = heal_handoff_prompt(
+        fields["doctor_command"],
+        issue_url,
+        artifacts=[],
+        app_control_blocked=blocked,
+    )
     if project is not None:
         try:
             report = "Issue: " + issue_url + "\n\n" + issue_form_markdown(fields, root=project)
@@ -61,6 +67,7 @@ def emit_install_failure(
                 fields["doctor_command"],
                 issue_url,
                 artifacts=artifacts,
+                app_control_blocked=blocked,
             )
             _write_named_artifact(project, AGENT_PROMPT_RELATIVE, prompt)
             if core_install_py(project):

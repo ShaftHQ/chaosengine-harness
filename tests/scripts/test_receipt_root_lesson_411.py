@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = (
-    ROOT / "references/delegation.md",
+    ROOT / "references/execution-workflows.md",
     ROOT / "docs/guides/local-agency.md",
     ROOT / "skills/local-agency/SKILL.md",
 )
@@ -63,7 +63,7 @@ class ReceiptRootLesson411Tests(unittest.TestCase):
                 self.assertIn(OMISSION, text)
 
     def test_stripping_root_from_a_published_command_fails(self):
-        text = (ROOT / "references/delegation.md").read_text(encoding="utf-8")
+        text = (ROOT / "references/execution-workflows.md").read_text(encoding="utf-8")
         published = next(line for line in text.splitlines() if "--rung paid" in line)
         self.assertTrue(each_rung_names_root(published))
         stripped = published.replace("--root <worktree> ", "", 1)

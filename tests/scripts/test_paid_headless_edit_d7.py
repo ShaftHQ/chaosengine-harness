@@ -119,5 +119,5 @@ class PaidHeadlessEditD7Test(unittest.TestCase):
             self.assertIn(DENIAL, result or "")
 
     def test_cleanup_at_close_keeps_one_checkout_on_origin_main(self) -> None:
-        text = (ROOT / "references" / "cleanup-at-close.md").read_text(encoding="utf-8")
+        text = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn(SENTENCE, text)

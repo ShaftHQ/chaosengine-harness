@@ -440,7 +440,7 @@ class ChaosEngineHookTest(unittest.TestCase):
 
         for context in (portable_context, source_context):
             self.assertEqual(1, context.count(selector))
-            self.assertIn("companions/caveman-ultra.md", context)
+            self.assertIn("companions/style-card.md", context)
         portable_locators = [
             line for line in portable_context.splitlines() if "Required companion:" in line
         ]

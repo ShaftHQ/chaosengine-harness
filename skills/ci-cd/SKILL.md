@@ -35,6 +35,7 @@ Fix the loop first, then the slowest leg. Commands and diagnostics: [references/
 - Measure before moving a leg. Report p50, p90, max, and the open-to-merge median.
 - Tests, static analysis, coverage, and review may move. They are not removed. A moved layer keeps equal or better coverage.
 - A new gate is done only after one real pass and one real fail.
+- Do not move or loosen a gate until the failed step's log explicitly names that gate; a missing log is never evidence for a different gate.
 - Run the cheap local checks before every push. Contract tests that CI runs with plain `unittest` import only the standard library.
 - One PR at a time. Babysit it to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
 - A required check uses its own concurrency group (`github.run_id`) and `cancel-in-progress: false`.

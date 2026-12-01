@@ -26,8 +26,18 @@ def router_text() -> str:
     """The router card plus the contract it always links, as one corpus."""
     return CANONICAL_SKILL.read_text(encoding="utf-8") + "\n\n" + ROUTER_CONTRACT.read_text(encoding="utf-8")
 
-CLEANUP_SCOPES = CORE / "references/cleanup-scopes.md"
-TASK_ISOLATION = CORE / "references/task-isolation.md"
+CLEANUP_SCOPES = CORE / "references/execution-workflows.md"
+TASK_ISOLATION = CORE / "references/execution-workflows.md"
+
+
+def _cleanup_scopes_section() -> str:
+    text = CLEANUP_SCOPES.read_text(encoding="utf-8")
+    return text.split("## Cleanup scopes", 1)[1].split("\n## Cleanup at item close", 1)[0]
+
+
+def _task_isolation_section() -> str:
+    text = TASK_ISOLATION.read_text(encoding="utf-8")
+    return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 from tests.scripts.ce_host_files import installed_overlay_text  # noqa: E402  (#6197)
@@ -73,14 +83,14 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertIn("license: MIT", guidance)
         self.assertNotIn("load both vendor skills", guidance.casefold())
         self.assertLessEqual(len(guidance.splitlines()), 500)
-        for relative in (
-            "references/context-economy.md",
-            "references/script-first.md",
-            "LICENSE",
-            "THIRD_PARTY_NOTICES.md",
+        for relative, disk_path in (
+            ("work-github-playbook.md#context-economy", "references/work-github-playbook.md"),
+            ("harness-learn.md#script-first", "references/harness-learn.md"),
+            ("LICENSE", "LICENSE"),
+            ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
         ):
             self.assertIn(relative, guidance.replace("\\", "/"))
-            self.assertTrue((CORE / relative).is_file(), relative)
+            self.assertTrue((CORE / disk_path).is_file(), disk_path)
 
     def test_portable_graphify_retrieval_is_read_only_and_ordered(self):
         guidance = (CORE / "references/graphify.md").read_text(encoding="utf-8")
@@ -409,13 +419,13 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
         # Epic #6342: companions apply through the ultra cards on the implement path.
         self.assertIn("vendor bodies load only on explicit invocation", lowered)
-        self.assertIn("companions/caveman-ultra.md", lowered)
-        self.assertIn("companions/ponytail-ultra.md", lowered)
+        self.assertIn("companions/style-card.md", lowered)
         self.assertNotIn("Default intensity remains each companion's own", skill)
         compact_hooks = " ".join(hooks.casefold().split())
         self.assertIn("apply companions through entrypoint load", compact_hooks)
         self.assertNotIn("Keep prose natural", agents)
         self.assertIn("Caveman", skill)
+        self.assertIn("Ponytail", skill)
 
     def test_harness_changes_require_five_host_compatibility(self):
         skill = router_text()
@@ -430,13 +440,13 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         task_isolation_router = canonical.split("## Task isolation", 1)[1].split(
             "## Operating contract", 1
         )[0]
-        cleanup_scopes = CLEANUP_SCOPES.read_text(encoding="utf-8")
-        self.assertIn("](cleanup-scopes.md)", task_isolation_router)  # #6176: section lives in references/router-contract.md
+        cleanup_scopes = _cleanup_scopes_section()
+        self.assertIn("execution-workflows.md#cleanup-scopes)", task_isolation_router)  # #6176: section lives in references/router-contract.md
 
         for heading in (
-            "### Task scope (default)",
-            "### Repository scope (explicit)",
-            "### Machine scope (approval-gated)",
+            "#### Task scope (default)",
+            "#### Repository scope (explicit)",
+            "#### Machine scope (approval-gated)",
         ):
             self.assertIn(heading, cleanup_scopes)
         self.assertIn("Memory", cleanup_scopes)
@@ -458,15 +468,15 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         )
 
         def assert_cleanup_contract(content: str) -> None:
-            task_scope = content.split("### Task scope (default)", 1)[1].split(
-                "### Repository scope (explicit)", 1
+            task_scope = content.split("#### Task scope (default)", 1)[1].split(
+                "#### Repository scope (explicit)", 1
             )[0]
             repository_scope = content.split(
-                "### Repository scope (explicit)", 1
-            )[1].split("### Machine scope (approval-gated)", 1)[0]
+                "#### Repository scope (explicit)", 1
+            )[1].split("#### Machine scope (approval-gated)", 1)[0]
             machine_scope = content.split(
-                "### Machine scope (approval-gated)", 1
-            )[1].split("## Verification helper", 1)[0]
+                "#### Machine scope (approval-gated)", 1
+            )[1].split("### Verification helper", 1)[0]
             normalized_task = " ".join(task_scope.split())
             normalized_repository = " ".join(repository_scope.split())
             self.assertIn("append-only ownership manifest", normalized_task)
@@ -526,7 +536,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             with self.subTest(forbidden=label):
                 self.assertIsNone(pattern.search(task_isolation_router + cleanup_scopes))
 
-        recipe = cleanup_scopes.split("#### Authorized default-branch reset recipe", 1)[1]
+        recipe = cleanup_scopes.split("##### Authorized default-branch reset recipe", 1)[1]
         compact_recipe = " ".join(recipe.split()).casefold()
         self.assertIn("fetch and prune the configured upstream", compact_recipe)
         self.assertIn("one expected", compact_recipe)
@@ -542,8 +552,8 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         task_isolation_router = canonical.split("## Task isolation", 1)[1].split(
             "## Operating contract", 1
         )[0]
-        self.assertIn("](task-isolation.md)", task_isolation_router)  # #6176: section lives in references/router-contract.md
-        task_isolation = TASK_ISOLATION.read_text(encoding="utf-8")
+        self.assertIn("execution-workflows.md#task-isolation)", task_isolation_router)  # #6176: section lives in references/router-contract.md
+        task_isolation = _task_isolation_section()
         normalized = " ".join(task_isolation.split())
 
         required = (
@@ -573,10 +583,10 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
     def test_ordinary_tasks_do_not_maintain_or_wait_for_knowledge_stores(self):
         canonical = router_text()
-        task_isolation = TASK_ISOLATION.read_text(encoding="utf-8")
+        task_isolation = _task_isolation_section()
         retrieval = (CORE / "references/retrieve-first.md").read_text(encoding="utf-8")
         graphify = (CORE / "references/graphify.md").read_text(encoding="utf-8")
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         combined = " ".join((canonical, task_isolation, retrieval, graphify, planning)).lower()
 
         self.assertNotIn(
@@ -603,7 +613,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertIn("maintenance owner", planning.lower())
 
     def test_planning_grounds_issue_state_before_first_commit(self):
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
 
         for phrase in (
             "First grounding table",
@@ -993,15 +1003,15 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
     def test_planning_keeps_asking_follow_ups_then_runs_unattended(self):
         """#5248: ask-once-then-unattended cannot silently return."""
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         receipt = (CORE / "references/research-receipt.md").read_text(encoding="utf-8")
-        consult = (CORE / "references/consult-first.md").read_text(encoding="utf-8")
+        consult = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         skill = router_text()
         forbidden = "Ask once, at the start, then go unattended"
         for text, name in (
-            (planning, "work-github-planning.md"),
+            (planning, "work-github-playbook.md"),
             (receipt, "research-receipt.md"),
-            (consult, "consult-first.md"),
+            (consult, "work-github-playbook.md"),
             (skill, "SKILL.md"),
         ):
             with self.subTest(file=name):
@@ -1030,22 +1040,21 @@ class OrchestratorModeContractTest(unittest.TestCase):
         return re.sub(
             r"\s+",
             " ",
-            (CORE / "references/delegation.md").read_text(encoding="utf-8"),
+            (CORE / "references/execution-workflows.md").read_text(encoding="utf-8"),
         )
 
     def _combined(self) -> str:
         texts = [
             router_text(),
-            (CORE / "references/delegation.md").read_text(encoding="utf-8"),
+            (CORE / "references/execution-workflows.md").read_text(encoding="utf-8"),
             (CORE / "references/roles.md").read_text(encoding="utf-8"),
-            (CORE / "references/orchestrator-bootstrap.md").read_text(encoding="utf-8"),
         ]
         return re.sub(r"\s+", " ", "\n".join(texts))
 
     def test_planning_asks_attendance_mode_default_unattended(self):
         """Attendance mode sits with review/PR planning; default fully unattended."""
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/identity-push-back.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         skill = router_text()
         self.assertIn("Attendance mode", planning)
         self.assertIn("Fully unattended", planning)
@@ -1055,9 +1064,9 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("unattended", skill.lower())
 
     def test_unattended_persistence_survives_compaction_in_overlay(self):
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         playbook = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/identity-push-back.md").read_text(encoding="utf-8")
+        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         process = (CORE / "references/process-owner-scrum-master.md").read_text(
             encoding="utf-8"
         )
@@ -1069,7 +1078,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("Compaction is not stop", process)
 
     def test_worktree_unittest_uses_worktree_pythonpath(self):
-        planning = (CORE / "references/work-github-planning.md").read_text(encoding="utf-8")
+        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("worktree_unittest.py", planning)
         self.assertIn("PYTHONPATH alone is not sufficient", planning)
         self.assertIn("python3 <worktree>/tests/scripts/<file>.py", planning)
@@ -1077,7 +1086,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("PYTHONPATH=<worktree>", planning)
 
     def test_host_model_reviews_even_when_implementation_is_local(self):
-        delegation = (CORE / "references/delegation.md").read_text(encoding="utf-8")
+        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         agency = (
             CORE / "skills/local-agency/references/mechanical-dispatch.md"
         ).read_text(encoding="utf-8")
@@ -1090,7 +1099,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
 
 
     def test_orchestrator_follow_through_is_inspect_and_adapt_not_waiting(self):
-        follow_through = CORE / "references/orchestrator-follow-through.md"
+        follow_through = CORE / "references/execution-workflows.md"
         self.assertTrue(follow_through.is_file())
         policy = re.sub(r"\s+", " ", follow_through.read_text(encoding="utf-8"))
         self.assertIn("5 minutes for short or high-risk work", policy)
@@ -1133,7 +1142,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("ShaftHQ/", playbook)
 
     def test_orchestrator_does_not_implement_when_local_ready(self):
-        delegation = (CORE / "references/delegation.md").read_text(encoding="utf-8")
+        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("When FreeToken is READY", delegation)
         self.assertIn("orchestrator must not implement", delegation)
         self.assertIn("context_length_exceeded", delegation)
@@ -1189,8 +1198,8 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("Reduce parallel work to one implementer", compact_workflows)
 
     def test_portable_delegation_sentences_live_in_their_owning_files(self):
-        delegation = (CORE / "references/delegation.md").read_text(encoding="utf-8")
-        cleanup = (CORE / "references/cleanup-at-close.md").read_text(encoding="utf-8")
+        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        cleanup = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         contract = (CORE / "references/router-contract.md").read_text(encoding="utf-8")
         streams = (CORE / "references/parallel-streams.md").read_text(encoding="utf-8")
         self.assertIn("same entry path as the main agent", delegation)

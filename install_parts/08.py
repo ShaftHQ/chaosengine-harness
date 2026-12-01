@@ -463,7 +463,18 @@ def _blocked_diagnostic_code(args, error: BaseException) -> tuple[str, str]:
     message = str(error)
     diagnostic_code = "CE_DIAGNOSTIC_UNAVAILABLE"
     project_arg = getattr(args, "project", None)
-    if "manifest is missing or invalid" in message or (
+    lowered = message.casefold()
+    if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED" or any(
+        marker in lowered
+        for marker in (
+            "application control policy has blocked",
+            "os error 4551",
+            "os error 1260",
+            "failed to spawn python child process",
+        )
+    ):
+        diagnostic_code = "CE-OS-APP-CONTROL-BLOCKED"
+    elif "manifest is missing or invalid" in message or (
         project_arg is not None
         and missing_core_with_installed_hosts(Path(project_arg))
     ):
@@ -573,7 +584,15 @@ def _report_blocked(args, error: BaseException) -> int:
     else:
         print(f"ChaosEngine {args.command}: Blocked", file=sys.stderr)
         print(f"reason: {message}", file=sys.stderr)
-        if diagnostic_code == "CE_CORE_MISSING":
+        if diagnostic_code == "CE-OS-APP-CONTROL-BLOCKED":
+            print(
+                "fix-next: install a signed python.org CPython 3.14 from "
+                "https://www.python.org/downloads/windows/, set "
+                "UV_PYTHON_PREFERENCE=only-system, then rerun the same "
+                "install one-liner. Do not retry the failed repair in a loop.",
+                file=sys.stderr,
+            )
+        elif diagnostic_code == "CE_CORE_MISSING":
             print(
                 "fix-next: "
                 + component_fix_next(
@@ -713,6 +732,22 @@ def _emit_result(args, result) -> int:
             attachment = user_overlay.doctor_lines(project)
             if attachment:
                 print(attachment, end="")
+            try:
+                import runtime.org_lessons as org_lessons
+
+                org_row = org_lessons.doctor_row(project)
+                state = str(org_row.get("state") or "off")
+                if state == "off":
+                    print("org-hub: off")
+                else:
+                    reason = f" ({org_row['reason']})" if org_row.get("reason") else ""
+                    print(
+                        f"org-hub: {state}{reason} hub={org_row.get('hubId') or '-'} "
+                        f"pack={org_row.get('pack') or '-'} age={org_row.get('ageDays')} "
+                        f"outbox={org_row.get('outbox', 0)} quarantine={org_row.get('quarantine', 0)}"
+                    )
+            except Exception:  # noqa: BLE001 - doctor never fails on optional org-hub display
+                pass
             migration = result.get("migration")
             if isinstance(migration, dict) and migration.get("hardCut"):
                 print(f"WARNING: {migration['hardCut']}")
@@ -735,6 +770,21 @@ def _emit_result(args, result) -> int:
             return doctor_exit_code(result)
         return 0
 
+    if args.command == "doctor" and isinstance(result, dict):
+        try:
+            import runtime.org_lessons as org_lessons
+
+            org_row = dict(org_lessons.doctor_row(Path(getattr(args, "project", Path(".")))))
+            state = str(org_row.get("state") or "off")
+            org_row.setdefault(
+                "status",
+                "healthy" if state in {"off", "ok", "opted-out"} else ("sync-advisory" if state == "stale" else "degraded"),
+            )
+            org_row.setdefault("taskImpact", "advisory")
+            if isinstance(result.get("components"), dict):
+                result["components"]["org-hub"] = org_row
+        except Exception:  # noqa: BLE001
+            pass
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return doctor_exit_code(result) if args.command == "doctor" else 0
 

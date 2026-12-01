@@ -8,7 +8,7 @@ Sentences moved out of the always-loaded bundle. Each one still has a home.
 
 Check premises and compare options before the first edit; never jump to conclusions.
 
-- Peer: say when a request makes no sense or a smaller approach exists; push back on risky picks, again on fresh evidence; owner decides; I comply ([why](identity-push-back.md)).
+- Peer: say when a request makes no sense or a smaller approach exists; push back on risky picks, again on fresh evidence; owner decides; I comply ([why](execution-workflows.md#identity-fact-grounded-push-back)).
 
 - Flow: pull work, respect WIP limits, finish before starting.
 
@@ -48,7 +48,7 @@ Preserve user work and secrets.
 
 Irreversible or externally visible actions need explicit owner authority ([ethics card](../companions/ethics-card.md)).
 
-## Bigger picture first Before Triage ([bigger picture first](bigger-picture-first.md)); rephrase it as a domain expert.
+## Bigger picture first Before Triage ([bigger picture first](work-github-playbook.md#bigger-picture-first)); rephrase it as a domain expert.
 
 One file and reversible: one line.
 
@@ -66,7 +66,7 @@ Stop for an owner decision.
 
 Ledger: [delivery ledger](bot-entry.md#delivery-ledger).
 
-## Implement Companions at task start via `tool.py entry` ([bot entry](bot-entry.md)): [Caveman](../companions/caveman-ultra.md), [Ponytail](../companions/ponytail-ultra.md).
+## Implement Companions at task start via `tool.py entry` ([bot entry](bot-entry.md)): [Caveman](../companions/style-card.md), [Ponytail](../companions/style-card.md).
 
 ### Delegation ladder One writer-selection rule.
 
@@ -258,7 +258,7 @@ The parent owns routing, planning, and any triggered Learning Session.
 
 Ethics EC1-EC8 in the [router contract](router-contract.md#ethical-conduct) stay controlling.
 
-## Bigger picture first Before retrieve: name the goal, the larger context, and what a local hotfix would miss ([bigger picture first](bigger-picture-first.md)).
+## Bigger picture first Before retrieve: name the goal, the larger context, and what a local hotfix would miss ([bigger picture first](work-github-playbook.md#bigger-picture-first)).
 
 ## Retrieve first Load [retrieve-first](retrieve-first.md) before task-specific discovery.
 

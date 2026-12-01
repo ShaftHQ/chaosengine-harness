@@ -449,7 +449,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         specification = {
             "schemaVersion": 2,
             "tools": {
-                "uv": {"package": "uv==0.13.9"},
+                "uv": {"package": "uv==0.13.10"},
                 "mempalace": {"package": "mempalace==3.12.0", "with": ["chromadb==1.5.9"]},
                 "graphify": {"package": "graphifyy==0.9.113", "with": ["tree-sitter-sql==0.3.11"]},
                 "memory": {"package": "@aictx/memory@0.2.1"},
