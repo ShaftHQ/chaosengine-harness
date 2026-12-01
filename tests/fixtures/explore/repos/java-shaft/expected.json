@@ -1,0 +1,4 @@
+[
+  {"name": "testng", "version": "7.10.2", "evidence": "pom.xml"},
+  {"name": "shaft-engine", "version": "9.4.2025", "evidence": "pom.xml"}
+]

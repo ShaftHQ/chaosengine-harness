@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Explore builds a cited knowledge base in the user-owned overlay (`.chaos-engine-user/` or `overlay.path`). Install, upgrade, rollback, uninstall, and repair create a missing skeleton and do not edit an existing overlay file. `tool.py explore` is the command. `overlay.commit` defaults to false, so the overlay is gitignored. `freshness.maxAgeDays` defaults to 30.
 - Installer pins follow the latest stable release: Graphify `graphifyy` 0.9.123, `tree-sitter-sql` 0.3.13, and `anyio` 4.16.0. MemPalace stays 3.12.0 and ChromaDB stays 1.5.9, which are the current stable releases. The project MemPalace config keeps `sqlite_exact` and the embedder the palace was built with. It does not switch a MiniLM palace to EmbeddingGemma 2.
 - Two adversarial reviews are the chain for one subject (`#269`, superseding PR `#270`). The gate refuses a third, commits review-round counts only after all PreToolUse checks pass, supports explicit owner session lift, exempts `opencode run --help`, and aligns mechanical/paid effort and subagent edit receipts.
 - OpenBot host support (`#260`): dedicated `openbot` instruction-only host across parity matrix, conformance, bootstrap, doctor, and bug template; unbound/failed `grok inspect` fails closed without `/hooks-trust`; doctor fails closed on error components; non-git Graphify refresh hides `.graphify-out.replacing` from fingerprinting; `memory` shim published to user `bin` on `PATH`; 0-drawer project MemPalace reported as `empty`.

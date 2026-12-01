@@ -31,16 +31,17 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `stores.refresh_on_session` | opt-out | `true` |  | `CHAOS_ENGINE_STORE_REFRESH` | Refresh a stale store when a session starts. CHAOS_ENGINE_STORE_REFRESH=0 turns it off. | [owner](../../runtime/install_options.py#L682) |
 | `ui.interactive` | opt-in | `false` | --interactive |  | Ask before each install operation. | [owner](../../runtime/install_options.py#L758) |
 | `ui.ascii` | opt-in | `false` | --ascii | `CHAOS_ENGINE_ASCII` | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../runtime/install_options.py#L801) |
-| `plan.sticky_comment` | opt-in | `false` |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../runtime/install_options.py#L816) |
-| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../runtime/install_options.py#L825) |
-| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../runtime/install_options.py#L826) |
-| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../runtime/install_options.py#L827) |
-| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../runtime/install_options.py#L828) |
-| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../runtime/install_options.py#L829) |
-| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../runtime/install_options.py#L830) |
-| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../runtime/install_options.py#L831) |
-| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../runtime/install_options.py#L832) |
-| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../runtime/install_options.py#L833) |
+| `overlay.commit` | opt-in | `false` |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../runtime/install_options.py#L825) |
+| `plan.sticky_comment` | opt-in | `false` |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../runtime/install_options.py#L843) |
+| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../runtime/install_options.py#L852) |
+| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../runtime/install_options.py#L853) |
+| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../runtime/install_options.py#L854) |
+| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../runtime/install_options.py#L855) |
+| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../runtime/install_options.py#L856) |
+| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../runtime/install_options.py#L857) |
+| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../runtime/install_options.py#L858) |
+| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../runtime/install_options.py#L859) |
+| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../runtime/install_options.py#L860) |
 | `CE_ALLOW_BOX_LOCAL_AGENCY` | opt-in | `unset` |  | `CE_ALLOW_BOX_LOCAL_AGENCY` | Set to 1 to allow the local-agency box path. | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | opt-in | `unset` |  | `CE_HOOK_DAEMON` | Set to 1 to answer hook payloads from the session worker. | [owner](../../hooks/hook_daemon.py#L116) |
 | `CHAOS_ENGINE_ALLOW_MISSING_EVAL` | opt-out | `unset` |  | `CHAOS_ENGINE_ALLOW_MISSING_EVAL` | Set to 1 to skip the eval-parity check. | [owner](../../runtime/silent_verify.py#L126) |
@@ -113,17 +114,20 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `ui.verbosity` | choice | `normal` | quiet, normal, verbose | U | -q, --quiet, --verbose |  | quiet, normal, or verbose. | [owner](../../runtime/install_options.py#L771) |
 | `ui.color` | choice | `auto` | auto, always, never | U | --color | CHAOS_ENGINE_COLOR | Colour mode. NO_COLOR and --no-color win over always. Also CHAOS_ENGINE_COLOR. | [owner](../../runtime/install_options.py#L787) |
 | `ui.ascii` | bool | `false` |  | U | --ascii | CHAOS_ENGINE_ASCII | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../runtime/install_options.py#L801) |
-| `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../runtime/install_options.py#L816) |
-| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../runtime/install_options.py#L825) |
-| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../runtime/install_options.py#L826) |
-| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../runtime/install_options.py#L827) |
-| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../runtime/install_options.py#L828) |
-| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../runtime/install_options.py#L829) |
-| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../runtime/install_options.py#L830) |
-| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../runtime/install_options.py#L831) |
-| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../runtime/install_options.py#L832) |
-| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../runtime/install_options.py#L833) |
-| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../runtime/install_options.py#L834) |
+| `overlay.path` | str | `.chaos-engine-user` |  | UP |  |  | User-owned overlay directory. Created only when missing. | [owner](../../runtime/install_options.py#L816) |
+| `overlay.commit` | bool | `false` |  | UP |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../runtime/install_options.py#L825) |
+| `freshness.maxAgeDays` | int | `30` |  | UP |  |  | Days before an explore fact is stale. Default 30. | [owner](../../runtime/install_options.py#L834) |
+| `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../runtime/install_options.py#L843) |
+| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../runtime/install_options.py#L852) |
+| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../runtime/install_options.py#L853) |
+| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../runtime/install_options.py#L854) |
+| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../runtime/install_options.py#L855) |
+| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../runtime/install_options.py#L856) |
+| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../runtime/install_options.py#L857) |
+| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../runtime/install_options.py#L858) |
+| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../runtime/install_options.py#L859) |
+| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../runtime/install_options.py#L860) |
+| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../runtime/install_options.py#L861) |
 
 ## Dynamic add-on flags
 

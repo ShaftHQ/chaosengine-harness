@@ -722,6 +722,7 @@ def install(  # noqa: MC0001 - publication and compensation form one transaction
                 )
                 if upgraded is not None:
                     migrate_legacy_paths(project)
+                    _settle_user_overlay(project)
                     return upgraded
         if backup.exists():
             require_absent(old_backup, "obsolete backup path")
@@ -766,6 +767,7 @@ def install(  # noqa: MC0001 - publication and compensation form one transaction
                 shutil.rmtree(stage)
     sync_repository_overlay_from_source(project, commit)
     migrate_legacy_paths(project)
+    _settle_user_overlay(project)
     return target
 
 
@@ -1088,8 +1090,11 @@ def rollback(  # noqa: MC0001 - cross-resource rollback is one journaled state m
             )
             if previous_account_mode and is_link_or_reparse(account_receipt_path):
                 raise ValueError("account rollback has no exact prior dependency receipt")
-            if not previous_account_mode and hasattr(current_dependencies, "validated_previous") and hasattr(
-                previous_dependencies, "publish_pointer"
+            if (
+                not previous_account_mode
+                and (project / ".chaos-engine-runtime-current.json").is_file()
+                and hasattr(current_dependencies, "validated_previous")
+                and hasattr(previous_dependencies, "publish_pointer")
             ):
                 previous_specification = previous_dependencies.load_specification(
                     desired_root / "dependencies.json"
@@ -1230,7 +1235,10 @@ def rollback(  # noqa: MC0001 - cross-resource rollback is one journaled state m
                         expected_specification_sha256=previous_specification_sha256,
                         expected_core_sha256=previous_core_sha256,
                     )
-                elif not previous_account_mode:
+                elif (
+                    not previous_account_mode
+                    and (project / ".chaos-engine-runtime-current.json").is_file()
+                ):
                     runtime = project / ".chaos-engine-runtime"
                     removed_newer_runtime = False
                     if not hasattr(previous_dependencies, "RUNTIME_CONTRACT_VERSION"):
@@ -1483,6 +1491,19 @@ def _write_pre_install_receipt(
     receipt.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _settle_user_overlay(project: Path) -> None:
+    """Create a missing user overlay skeleton. Never edit an existing overlay file."""
+    import runtime.user_overlay as user_overlay
+
+    user_overlay.settle(project)
+
+
+def _overlay_restore_skip(project: Path, relative: object) -> bool:
+    import runtime.user_overlay as user_overlay
+
+    return user_overlay.is_overlay_relative(project, str(relative))
+
+
 def _restore_pre_install_bytes(project: Path) -> None:
     """Undo only the files this installer created or rewrote, then drop the receipt."""
     receipt = project / PRE_INSTALL_RECEIPT
@@ -1495,12 +1516,16 @@ def _restore_pre_install_bytes(project: Path) -> None:
     changed = payload.get("changed") or {}
     if isinstance(changed, dict):
         for relative, encoded in changed.items():
+            if _overlay_restore_skip(project, relative):
+                continue
             target = project / str(relative)
             if target.is_file() and not target.is_symlink() and isinstance(encoded, str):
                 target.write_bytes(base64.b64decode(encoded))
     created = payload.get("created") or []
     if isinstance(created, list):
         for relative in created:
+            if _overlay_restore_skip(project, relative):
+                continue
             target = project / str(relative)
             with contextlib.suppress(OSError):
                 if target.is_file() or target.is_symlink():

@@ -65,17 +65,20 @@ One fact per row. The owner link is the normative file.
 | `ui.verbosity` | value | `normal` | -q, --quiet, --verbose | [owner](../../runtime/install_options.py#L771) |
 | `ui.color` | value | `auto` | --color | [owner](../../runtime/install_options.py#L787) |
 | `ui.ascii` | opt-in | `false` | --ascii | [owner](../../runtime/install_options.py#L801) |
-| `plan.sticky_comment` | opt-in | `false` |  | [owner](../../runtime/install_options.py#L816) |
-| `dry_run` | opt-in | `false` | -n, --dry-run | [owner](../../runtime/install_options.py#L825) |
-| `yes` | opt-in | `false` | --yes, --no-input | [owner](../../runtime/install_options.py#L826) |
-| `json` | opt-in | `false` | --json | [owner](../../runtime/install_options.py#L827) |
-| `if_changed` | opt-in | `false` | --if-changed | [owner](../../runtime/install_options.py#L828) |
-| `force` | opt-in | `false` | --force | [owner](../../runtime/install_options.py#L829) |
-| `include_local` | opt-in | `false` | --include-local | [owner](../../runtime/install_options.py#L830) |
-| `allow_dirty` | opt-in | `false` | --allow-dirty | [owner](../../runtime/install_options.py#L831) |
-| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree | [owner](../../runtime/install_options.py#L832) |
-| `no_user_hooks` | opt-in | `false` | --no-user-hooks | [owner](../../runtime/install_options.py#L833) |
-| `user_layer.hosts` | value | `[]` | --user-hosts | [owner](../../runtime/install_options.py#L834) |
+| `overlay.path` | value | `.chaos-engine-user` |  | [owner](../../runtime/install_options.py#L816) |
+| `overlay.commit` | opt-in | `false` |  | [owner](../../runtime/install_options.py#L825) |
+| `freshness.maxAgeDays` | value | `30` |  | [owner](../../runtime/install_options.py#L834) |
+| `plan.sticky_comment` | opt-in | `false` |  | [owner](../../runtime/install_options.py#L843) |
+| `dry_run` | opt-in | `false` | -n, --dry-run | [owner](../../runtime/install_options.py#L852) |
+| `yes` | opt-in | `false` | --yes, --no-input | [owner](../../runtime/install_options.py#L853) |
+| `json` | opt-in | `false` | --json | [owner](../../runtime/install_options.py#L854) |
+| `if_changed` | opt-in | `false` | --if-changed | [owner](../../runtime/install_options.py#L855) |
+| `force` | opt-in | `false` | --force | [owner](../../runtime/install_options.py#L856) |
+| `include_local` | opt-in | `false` | --include-local | [owner](../../runtime/install_options.py#L857) |
+| `allow_dirty` | opt-in | `false` | --allow-dirty | [owner](../../runtime/install_options.py#L858) |
+| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree | [owner](../../runtime/install_options.py#L859) |
+| `no_user_hooks` | opt-in | `false` | --no-user-hooks | [owner](../../runtime/install_options.py#L860) |
+| `user_layer.hosts` | value | `[]` | --user-hosts | [owner](../../runtime/install_options.py#L861) |
 
 ## Environment
 

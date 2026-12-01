@@ -1,0 +1,14 @@
+<project>
+  <dependencies>
+    <dependency>
+      <groupId>org.testng</groupId>
+      <artifactId>testng</artifactId>
+      <version>7.10.2</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.shafthq</groupId>
+      <artifactId>shaft-engine</artifactId>
+      <version>9.4.2025</version>
+    </dependency>
+  </dependencies>
+</project>
