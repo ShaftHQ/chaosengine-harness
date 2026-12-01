@@ -71,6 +71,9 @@ class ReleaseLabel436Test(unittest.TestCase):
             (nested / "VERSION").write_text(stale + "\n", encoding="utf-8")
             row = self.install._ce_version_after_upgrade_finding(Path(temporary), overlay)
             self.assertEqual("healthy", row["status"], row)
+            (nested / "VERSION").write_text("1.20261130.3\n", encoding="utf-8")
+            row = self.install._ce_version_after_upgrade_finding(Path(temporary), overlay)
+            self.assertEqual("invalid", row["status"], row)
         self.assertEqual(remote, receipt_version)
         self.assertIn(remote, banner)
 
