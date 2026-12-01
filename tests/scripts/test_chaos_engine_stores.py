@@ -1504,6 +1504,92 @@ class StoreHardeningTest(unittest.TestCase):
         self.assertEqual("", wake.session_start_locator(self.tmp))
         self.assertEqual(0, len(wake.session_start_locator(self.tmp).encode("utf-8")))
 
+    def test_refresh_pulls_origin_main_and_runs_memory_sync_488(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp)
+            origin = sandbox / "origin.git"
+            primary = sandbox / "primary"
+            other = sandbox / "other"
+            subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+            subprocess.run(["git", "clone", str(origin), str(primary)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(primary), "checkout", "-B", "main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.email", "s@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.name", "Stores"], check=True)
+            (primary / "a.py").write_text("print(1)\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(primary), "add", "a.py"], check=True)
+            subprocess.run(["git", "-C", str(primary), "commit", "-m", "c1"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(primary), "push", "-u", "origin", "main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(primary), "remote", "set-head", "origin", "main"], check=True, capture_output=True)
+
+            # Advance origin/main from another clone while primary main is behind.
+            subprocess.run(["git", "clone", str(origin), str(other)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(other), "checkout", "main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(other), "config", "user.email", "o@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(other), "config", "user.name", "Other"], check=True)
+            (other / "b.py").write_text("print(2)\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(other), "add", "b.py"], check=True)
+            subprocess.run(["git", "-C", str(other), "commit", "-m", "c2"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(other), "push", "origin", "main"], check=True, capture_output=True)
+            upstream_sha = subprocess.check_output(
+                ["git", "-C", str(other), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+            (primary / ".memory").mkdir()
+            (primary / ".memory" / "config.json").write_text("{}\n", encoding="utf-8")
+            calls: list[list[str]] = []
+
+            def runner(command, cwd):
+                calls.append(list(command))
+                if "extract" in command:
+                    out = Path(command[command.index("--out") + 1]) / "graphify-out"
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out / "graph.json").write_text("{}\n", encoding="utf-8")
+                    (out / "manifest.json").write_text("{}\n", encoding="utf-8")
+                return 0
+
+            original_which = self.stores.shutil.which
+
+            def which(name, *args, **kwargs):
+                if name in {"graphify", "mempalace", "memory"}:
+                    return f"/tools/{name}"
+                return original_which(name, *args, **kwargs)
+
+            palace = sandbox / "palace"
+            palace.mkdir()
+            conn = sqlite3.connect(palace / "sqlite_exact.sqlite3")
+            conn.execute("create table documents (id integer primary key, body text)")
+            conn.execute("insert into documents (body) values ('x')")
+            conn.commit()
+            conn.close()
+
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": str(palace)}), \
+                 unittest.mock.patch.object(self.stores.shutil, "which", side_effect=which):
+                self.assertEqual(0, self.stores.refresh(primary, if_stale=True, runner=runner))
+
+            local_sha = subprocess.check_output(
+                ["git", "-C", str(primary), "rev-parse", "HEAD"], text=True
+            ).strip()
+            self.assertEqual(upstream_sha, local_sha)
+            self.assertTrue(any("graphify" in cmd[0] for cmd in calls))
+            self.assertTrue(any("mempalace" in cmd[0] for cmd in calls))
+            self.assertTrue(any("memory" in cmd[0] and "sync" in cmd for cmd in calls))
+
+            # Second --if-stale refresh skips all three stores.
+            calls.clear()
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": str(palace)}), \
+                 unittest.mock.patch.object(self.stores.shutil, "which", side_effect=which):
+                self.assertEqual(0, self.stores.refresh(primary, if_stale=True, runner=runner))
+            self.assertEqual([], calls)
+
+            # Dirty primary checkout behind origin/main blocks with fix-next.
+            (other / "c.py").write_text("print(3)\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(other), "add", "c.py"], check=True)
+            subprocess.run(["git", "-C", str(other), "commit", "-m", "c3"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(other), "push", "origin", "main"], check=True, capture_output=True)
+            (primary / "a.py").write_text("dirty\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, r"fix-next:"):
+                self.stores.refresh(primary, if_stale=True, runner=runner)
+
 
 def load_split():
     return load_split_module("corpus_split")

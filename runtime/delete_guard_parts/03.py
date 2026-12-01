@@ -1018,6 +1018,138 @@ def _is_gh_body_command(command: str) -> bool:
     return False
 
 
+def _remote_default_branch_ref(repo: Path) -> str | None:
+    remote = _remote_default_rev(repo)
+    if remote:
+        return remote
+    for candidate in ("refs/remotes/origin/main", "refs/remotes/origin/master"):
+        if _git(repo, "rev-parse", "--verify", "--quiet", candidate).returncode == 0:
+            return candidate
+    return None
+
+
+def _worktree_locked(path: Path) -> bool:
+    git_dir_proc = _git(path, "rev-parse", "--path-format=absolute", "--git-dir")
+    if git_dir_proc.returncode != 0:
+        return False
+    git_dir = Path(git_dir_proc.stdout.strip())
+    return (git_dir / "locked").is_file()
+
+
+def _worktree_remove_reason(wt_path: Path, *, forced: bool) -> str:
+    hit = never_touch(wt_path)
+    if hit:
+        return hit
+    if not wt_path.exists() and not wt_path.is_symlink():
+        return ""
+    if not _is_linked_worktree(wt_path):
+        return "refused `git worktree remove` on primary checkout or non-worktree path"
+    if _worktree_locked(wt_path):
+        return f"refused `git worktree remove`: `{wt_path}` is locked (another session)"
+    status = _git(wt_path, "status", "--porcelain", "--untracked-files=normal")
+    if status.returncode != 0:
+        return f"refused `git worktree remove`: git status failed for `{wt_path}`"
+    dirty = [line for line in status.stdout.splitlines() if line.strip()]
+    if dirty or forced:
+        if dirty:
+            return f"refused `git worktree remove`: `{wt_path}` has {len(dirty)} dirty/untracked file(s)"
+        return f"refused `git worktree remove --force` on `{wt_path}`; omit `--force` after verifying clean and merged"
+    remote_ref = _remote_default_branch_ref(wt_path)
+    if remote_ref is None:
+        return f"refused `git worktree remove`: cannot verify `{wt_path}` is merged (no origin default branch)"
+    if _git(wt_path, "merge-base", "--is-ancestor", "HEAD", remote_ref).returncode != 0:
+        return f"refused `git worktree remove`: `{wt_path}` HEAD is not merged into `{remote_ref}`"
+    return ""
+
+
+def _branch_force_delete_reason(repo: Path, branch: str) -> str:
+    remote_ref = _remote_default_branch_ref(repo)
+    if remote_ref is None:
+        return f"refused `git branch -D {branch}`: cannot verify merge without origin default branch"
+    if _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode != 0:
+        return ""
+    if _git(repo, "merge-base", "--is-ancestor", f"refs/heads/{branch}", remote_ref).returncode != 0:
+        return f"refused `git branch -D {branch}`: unmerged commits (never use -D on unmerged commits)"
+    return ""
+
+
+def _git_session_cleanup_reason(command: str, cwd: Path | None) -> str:
+    base_cwd = (cwd or Path.cwd()).resolve()
+    try:
+        events = _parse_shell(command)
+    except ValueError:
+        return ""
+    cur_cwd = base_cwd
+    cwd_computed = False
+    pending_cd = None
+    for kind, payload in events:
+        if kind == "sep":
+            if pending_cd is not None:
+                cur_cwd, cwd_computed = _commit_cd(pending_cd, str(payload), cur_cwd, cwd_computed)
+                pending_cd = None
+            continue
+        if not isinstance(payload, _SimpleCommand):
+            continue
+        if payload.words and payload.words[0] == "cd" and len(payload.words) >= 2:
+            pending_cd = (payload.words[1], cur_cwd, cwd_computed)
+            continue
+        head, rest = _head(payload.words)
+        if head != "git":
+            continue
+        seg_cwd, seg_computed = _git_effective_cwd(rest, cur_cwd, cwd_computed)
+        rest_masks = _suffix_masks(payload.words, rest, payload.word_masks)
+        clean_args = _drop_git_options(rest, rest_masks)
+        wt_targets, forced = _git_worktree_remove_targets(clean_args)
+        for raw_wt, mask in wt_targets:
+            if seg_computed and _needs_computed_cwd([raw_wt]):
+                return "cannot verify computed git worktree path"
+            for expanded in _expand(raw_wt, seg_cwd, mask):
+                reason = _worktree_remove_reason(expanded, forced=forced)
+                if reason:
+                    return reason
+        for branch in _git_branch_force_delete_targets(clean_args):
+            reason = _branch_force_delete_reason(seg_cwd, branch)
+            if reason:
+                return reason
+    return ""
+
+
+def leftover_session_worktrees(
+    project: Path, session_worktrees: list[str] | tuple[str, ...] | None = None
+) -> list[str]:
+    """Return any session-created temporary worktrees still registered/present (#489)."""
+    if not session_worktrees:
+        return []
+    listed = _git(project, "worktree", "list", "--porcelain")
+    registered: set[Path] = set()
+    if listed.returncode == 0:
+        for line in listed.stdout.splitlines():
+            if line.startswith("worktree "):
+                registered.add(Path(line[len("worktree ") :].strip()).resolve())
+    leftovers: list[str] = []
+    for raw in session_worktrees:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = project / candidate
+        resolved = candidate.resolve()
+        if resolved.exists() or resolved in registered:
+            leftovers.append(str(raw))
+    return leftovers
+
+
+def leftover_merged_branches(
+    project: Path, session_branches: list[str] | tuple[str, ...] | None = None
+) -> list[str]:
+    """Return any session local branches still present after PR merge (#489)."""
+    if not session_branches:
+        return []
+    leftovers: list[str] = []
+    for branch in session_branches:
+        if _git(project, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+            leftovers.append(branch)
+    return leftovers
+
+
 def check(
     command: str | list[Path],
     cwd: Path | None = None,
@@ -1037,6 +1169,9 @@ def check(
     command_token = _COMMAND.set(command)
     span_token = _SPAN.set("")
     try:
+        git_cleanup_reason = _git_session_cleanup_reason(command, cwd or project)
+        if git_cleanup_reason:
+            return f"Delete guard (#489): {git_cleanup_reason}", []
         try:
             targets = command_targets(command, cwd)
         except Unsure as error:

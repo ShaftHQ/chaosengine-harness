@@ -36,7 +36,24 @@ def apply_plugin_client_health(
     absent for a detected Codex/Claude CLI. Both status and doctor must share this
     identity for the required `plugins` component.
     """
-    clients = host_controller.detected_plugin_status(project.resolve())
+    try:
+        clients = host_controller.detected_plugin_status(project.resolve())
+    except ValueError as exc:
+        if "plugin manifest is unavailable" not in str(exc):
+            raise
+        cli = _doctor_python_cli()
+        fix = f"Run `{cli} .chaos-engine/install.py repair --project . --component hosts`, then `{cli} .chaos-engine/install.py doctor --project .`."
+        result["status"] = "recovery-required"
+        components = result.get("components")
+        if isinstance(components, dict):
+            for comp_name in ("plugins", "hosts"):
+                comp = components.get(comp_name)
+                if isinstance(comp, dict):
+                    comp["status"] = "recovery-required"
+                    comp["code"] = "CE_PLUGIN_MANIFEST_MISSING"
+                    comp["detail"] = str(exc)
+                    comp["fixNext"] = fix
+        return
     if attach_clients:
         result["clients"] = clients
     if attach_activation_proof:
@@ -45,20 +62,42 @@ def apply_plugin_client_health(
         )
     if not isinstance(clients, dict) or not clients:
         return
-    if any(
-        isinstance(item, dict) and item.get("status") != "healthy"
-        for item in clients.values()
-    ):
-        result["status"] = "recovery-required"
-        components = result.get("components")
+    non_healthy = [
+        (name, item)
+        for name, item in clients.items()
+        if isinstance(item, dict) and item.get("status") != "healthy"
+    ]
+    if not non_healthy:
+        return
+    unverified_only = all(item.get("status") == "unverified" for _name, item in non_healthy)
+    components = result.get("components")
+    if unverified_only:
+        reasons = "; ".join(
+            str(item.get("reason") or f"{name} unverified")
+            for name, item in non_healthy
+        )
+        hints = "; ".join(
+            str(item.get("hint"))
+            for _name, item in non_healthy
+            if isinstance(item.get("hint"), str) and item.get("hint")
+        )
         if isinstance(components, dict) and isinstance(components.get("plugins"), dict):
-            components["plugins"]["status"] = "recovery-required"
+            components["plugins"]["status"] = "degraded"
+            components["plugins"]["reason"] = reasons
+            if hints:
+                components["plugins"]["hint"] = hints
             if "detail" not in components["plugins"]:
-                components["plugins"]["detail"] = (
-                    "Detected client marketplace/plugin activation is unhealthy. "
-                    f"Run `{_doctor_python_cli()} .chaos-engine/install.py repair --project . "
-                    "--component plugins`, restart the client, then rerun doctor."
-                )
+                components["plugins"]["detail"] = f"{reasons}. {hints}".strip()
+        return
+    result["status"] = "recovery-required"
+    if isinstance(components, dict) and isinstance(components.get("plugins"), dict):
+        components["plugins"]["status"] = "recovery-required"
+        if "detail" not in components["plugins"]:
+            components["plugins"]["detail"] = (
+                "Detected client marketplace/plugin activation is unhealthy. "
+                f"Run `{_doctor_python_cli()} .chaos-engine/install.py repair --project . "
+                "--component plugins`, restart the client, then rerun doctor."
+            )
 
 
 def required_component_statuses(document: dict[str, object]) -> dict[str, str]:

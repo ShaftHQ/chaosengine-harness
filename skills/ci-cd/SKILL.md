@@ -39,6 +39,7 @@ Fix the loop first, then the slowest leg. Commands and diagnostics: [references/
 - Run the cheap local checks before every push. Contract tests that CI runs with plain `unittest` import only the standard library.
 - One PR at a time. Babysit it to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
 - A required check uses its own concurrency group (`github.run_id`) and `cancel-in-progress: false`.
+- A cancelled `installer-contract` Actions job with an empty step list (`steps == []`) is a runner reclaim, not a failed test: rerun that job once without editing the product; treat a first empty-step cancel as pending a rerun and a second empty-step cancel as a runner problem.
 - Pin actions to a full commit SHA. `permissions: contents: read` is the floor.
 - Checked action docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax.md, https://docs.github.com/en/actions/reference/security/secure-use.md, https://docs.github.com/en/actions/tutorials/store-and-share-data.md, https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations.md, and https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/find-and-customize-actions.md.
 

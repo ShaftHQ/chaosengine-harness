@@ -614,6 +614,98 @@ def _refresh_mempalace(
     write_palace_marker(palace, store_revision(cwd))
 
 
+_SUPPORTED_COMPONENTS = frozenset({"graphify", "mempalace", "memory"})
+
+
+def _default_branch_name_for_sync(cwd: Path) -> str:
+    try:
+        symbolic = _git(cwd, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    except RuntimeError:
+        symbolic = ""
+    prefix = "refs/remotes/origin/"
+    if symbolic.startswith(prefix):
+        return symbolic[len(prefix) :]
+    for candidate in DEFAULT_BRANCH_FALLBACKS:
+        try:
+            _git(cwd, "rev-parse", "--verify", "--quiet", f"{prefix}{candidate}")
+            return candidate
+        except RuntimeError:
+            continue
+    return DEFAULT_BRANCH_FALLBACKS[0]
+
+
+def _ensure_default_branch_synced(cwd: Path) -> None:
+    """Fetch origin and fast-forward local default branch before refreshing stores (#488)."""
+    try:
+        remotes = _git(cwd, "remote").splitlines()
+    except RuntimeError:
+        return
+    if "origin" not in {item.strip() for item in remotes if item.strip()}:
+        return
+    primary = resolve_primary_root(cwd)
+    branch = _default_branch_name_for_sync(primary)
+    try:
+        _git(primary, "fetch", "origin", branch)
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"stores refresh could not fetch origin/{branch}: {exc}. "
+            f"fix-next: git fetch origin {branch}\ngit merge --ff-only origin/{branch}"
+        ) from exc
+    try:
+        current_branch = _git(primary, "rev-parse", "--abbrev-ref", "HEAD")
+    except RuntimeError:
+        return
+    if current_branch != branch:
+        return
+    try:
+        behind = _git(primary, "rev-list", "--count", f"HEAD..origin/{branch}")
+    except RuntimeError:
+        return
+    if behind in {"", "0"}:
+        return
+    dirty = _git(primary, "status", "--porcelain", "--untracked-files=no")
+    if dirty:
+        raise RuntimeError(
+            f"local {branch} is behind origin/{branch} by {behind} commit(s) and primary checkout has local changes preventing fast-forward. "
+            f"fix-next: commit or clean local changes in {primary}, then run:\n"
+            f"git fetch origin {branch}\ngit merge --ff-only origin/{branch}"
+        )
+    try:
+        _git(primary, "merge", "--ff-only", f"origin/{branch}")
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"local {branch} could not fast-forward to origin/{branch}: {exc}. "
+            f"fix-next: git fetch origin {branch}\ngit merge --ff-only origin/{branch}"
+        ) from exc
+
+
+def _refresh_memory(
+    cwd: Path,
+    *,
+    primary: Path,
+    common: Path | None,
+    revision: str,
+    invoke: Runner,
+    explicit: bool = False,
+) -> None:
+    """Run ``memory sync`` at the primary checkout and stamp the revision (#488)."""
+    if not (primary / ".memory" / "config.json").is_file():
+        if explicit:
+            raise RuntimeError(".memory/config.json is missing; run `memory init` first")
+        return
+    try:
+        memory = _store_tool("memory")
+    except RuntimeError:
+        if explicit:
+            raise
+        _stderr_note("stores: memory skipped (memory CLI not provisioned)", flush=True)
+        return
+    _stderr_note(f"stores: memory sync at {revision[:12]}", flush=True)
+    _run(invoke, _store_argv(memory, ["sync"]), primary)
+    state_root = common if common is not None else (primary / ".chaos-engine-state")
+    write_memory_marker(state_root, store_revision(cwd) if common is not None else revision)
+
+
 def refresh(
     cwd: Path,
     *,
@@ -621,17 +713,17 @@ def refresh(
     components: frozenset[str] | set[str] | None = None,
     runner: Runner | None = None,
 ) -> int:
-    """Index the default-branch tip into the shared stores.
+    """Pull origin default branch when applicable, then index shared stores (#488).
 
-    Allowed from any worktree. Does not fetch, reset, or clean a checkout.
-    A store already indexed at that tip is left alone. ``if_stale`` (daily
-    timer, ``tool.py maintain``) never forces a second rebuild and treats a
-    refresh already running in another process as done (#6757).
+    Allowed from any worktree. Fast-forwards clean primary default branch to
+    ``origin/<default>`` when an ``origin`` remote exists. A store already
+    indexed at that tip is left alone.
     """
     if not isinstance(if_stale, bool):
         raise RuntimeError("if_stale must be a bool")
-    selected = frozenset(components or {"graphify", "mempalace"})
-    unknown = selected - {"graphify", "mempalace"}
+    explicit_components = components is not None
+    selected = frozenset(components or _SUPPORTED_COMPONENTS)
+    unknown = selected - _SUPPORTED_COMPONENTS
     if unknown:
         raise RuntimeError(f"unsupported store component: {sorted(unknown)[0]}")
     if _git_metadata_husk(Path(cwd)):
@@ -639,14 +731,15 @@ def refresh(
         return 0
     common = resolve_common_dir(cwd)
     if common is None and not is_git_work_tree(cwd):
-        # #7487: non-git projects bind both stores to one content fingerprint.
+        # #7487: non-git projects bind stores to one content fingerprint.
         def _pending(name: str) -> bool:
             return name in selected and not _component_current(cwd, name)
 
-        if not any(_pending(name) for name in ("graphify", "mempalace")):
+        if not any(_pending(name) for name in ("graphify", "mempalace", "memory")):
             return 0
         invoke = runner or subprocess.run
         live = Path(cwd).resolve()
+        rev = project_content_revision(cwd)
         if _pending("graphify"):
             scratch = Path(tempfile.mkdtemp(prefix="chaos-engine-graphify-"))
             try:
@@ -654,7 +747,7 @@ def refresh(
                     cwd,
                     snapshot=live,
                     scratch=scratch,
-                    revision=project_content_revision(cwd),
+                    revision=rev,
                     invoke=invoke,
                 )
             finally:
@@ -664,23 +757,34 @@ def refresh(
                 cwd,
                 snapshot=live,
                 primary=live,
-                revision=project_content_revision(cwd),
+                revision=rev,
                 invoke=invoke,
+            )
+        if _pending("memory") or (explicit_components and "memory" in selected):
+            _refresh_memory(
+                cwd,
+                primary=live,
+                common=None,
+                revision=rev,
+                invoke=invoke,
+                explicit=explicit_components,
             )
         return 0
     if common is None:
         raise RuntimeError("store refresh requires a git repository")
 
+    _ensure_default_branch_synced(cwd)
+
     def current() -> bool:
         return all(_component_current(cwd, name) for name in selected)
 
-    if current():
+    if current() and not (explicit_components and "memory" in selected):
         return 0
     revision = default_branch_commit(cwd)
     invoke = runner or subprocess.run
     try:
         with refresh_lock(common):
-            if current():
+            if current() and not (explicit_components and "memory" in selected):
                 return 0
             primary = resolve_primary_root(cwd)
             snapshot = ensure_store_snapshot(cwd, common, revision)
@@ -703,6 +807,15 @@ def refresh(
                     primary=primary,
                     revision=revision,
                     invoke=invoke,
+                )
+            if "memory" in selected and (not _component_current(cwd, "memory") or explicit_components):
+                _refresh_memory(
+                    cwd,
+                    primary=primary,
+                    common=common,
+                    revision=revision,
+                    invoke=invoke,
+                    explicit=explicit_components,
                 )
     except RefreshBusy:
         if not if_stale:

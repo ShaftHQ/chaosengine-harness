@@ -463,13 +463,27 @@ def hook_runtime_healthy(project: Path, managed_python: Path) -> bool:
     return True
 
 
+def client_probe_timeout() -> int:
+    """Configurable host-CLI probe timeout in seconds (larger default on Windows; #477-C)."""
+    default = 60 if os.name == "nt" else 30
+    raw = os.environ.get("CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT", "").strip()
+    if not raw:
+        return default
+    try:
+        parsed = int(raw)
+        return parsed if parsed > 0 else default
+    except ValueError:
+        return default
+
+
 def client_command(
     executable: str,
     arguments: list[str],
     project: Path,
     runner=subprocess.run,
-    timeout: int = 30,
+    timeout: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    effective_timeout = client_probe_timeout() if timeout is None else timeout
     result = runner(  # nosec B603 - executable is resolved by shutil.which.
         [executable, *arguments],
         cwd=project,
@@ -478,7 +492,7 @@ def client_command(
         encoding="utf-8",
         errors="replace",
         check=False,
-        timeout=timeout,
+        timeout=effective_timeout,
     )
     # Windows can hand back stdout/stderr as None (#6975: json.loads(None)
     # failed "Activate clients"). Normalize so callers see text.
@@ -495,8 +509,9 @@ def client_json(
     arguments: list[str],
     project: Path,
     runner=subprocess.run,
+    timeout: int | None = None,
 ) -> object:
-    result = client_command(executable, arguments, project, runner=runner)
+    result = client_command(executable, arguments, project, runner=runner, timeout=timeout)
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as error:
@@ -860,96 +875,126 @@ def detected_plugin_status(
     project = project.resolve()
     root, marketplace_name, plugin_id, version = activation_contract(project)
     plugins = activation_plugins(project, marketplace_name)
+    timeout = client_probe_timeout()
     status: dict[str, dict[str, object]] = {}
     for client in ("codex", "claude"):
         executable = which(client)
         if executable is None:
             continue
-        # Doctor calls this without activate; prune CE-owned stale marketplaces
-        # first so marketplace list is not Blocked by missing manifests (#7559).
-        remove_stale_marketplace_before_activation(
-            client, executable, project, runner=runner
-        )
-        if client == "codex":
-            marketplace_document = client_json(
-                executable, ["plugin", "marketplace", "list", "--json"], project, runner=runner
+        try:
+            # Doctor calls this without activate; prune CE-owned stale marketplaces
+            # first so marketplace list is not Blocked by missing manifests (#7559).
+            remove_stale_marketplace_before_activation(
+                client, executable, project, runner=runner
             )
-            marketplaces = (
-                marketplace_document.get("marketplaces", [])
-                if isinstance(marketplace_document, dict)
-                else []
-            )
-            plugin_document = client_json(
-                executable,
-                ["plugin", "list", "--marketplace", marketplace_name, "--available", "--json"],
-                project,
-                runner=runner,
-            )
-            records = plugin_document.get("installed", []) if isinstance(plugin_document, dict) else []
-            marketplace_ok = any(
-                isinstance(item, dict)
-                and item.get("name") == marketplace_name
-                and same_path(item.get("root"), root)
-                for item in marketplaces
-            )
-            plugin_states = {}
-            for name, contract in plugins.items():
-                present = any(
-                    isinstance(item, dict)
-                    and item.get("pluginId") == contract["id"]
-                    and item.get("installed") is True
-                    and item.get("enabled") is True
-                    and isinstance(item.get("source"), dict)
-                    and same_path(item["source"].get("path"), root / f"plugins/{name}")
-                    for item in records
+            if client == "codex":
+                marketplace_document = client_json(
+                    executable, ["plugin", "marketplace", "list", "--json"], project, runner=runner, timeout=timeout
                 )
-                healthy = present and any(
-                    isinstance(item, dict)
-                    and item.get("pluginId") == contract["id"]
-                    and item.get("version") == contract["version"]
-                    for item in records
+                marketplaces = (
+                    marketplace_document.get("marketplaces", [])
+                    if isinstance(marketplace_document, dict)
+                    else []
                 )
-                plugin_states[name] = "healthy" if healthy else ("stale" if present else "absent")
-        else:
-            marketplaces = client_json(
-                executable, ["plugin", "marketplace", "list", "--json"], project, runner=runner
-            )
-            plugin_document = client_json(
-                executable, ["plugin", "list", "--available", "--json"], project, runner=runner
-            )
-            records = plugin_document.get("installed", []) if isinstance(plugin_document, dict) else []
-            marketplace_ok = isinstance(marketplaces, list) and any(
-                isinstance(item, dict)
-                and item.get("name") == marketplace_name
-                and same_path(item.get("path"), root)
-                for item in marketplaces
-            )
-            plugin_states = {}
-            for name, contract in plugins.items():
-                present = any(
-                    isinstance(item, dict)
-                    and item.get("id") == contract["id"]
-                    and item.get("enabled") is True
-                    and same_path(item.get("projectPath"), project)
-                    for item in records
+                plugin_document = client_json(
+                    executable,
+                    ["plugin", "list", "--marketplace", marketplace_name, "--available", "--json"],
+                    project,
+                    runner=runner,
+                    timeout=timeout,
                 )
-                healthy = present and any(
+                records = plugin_document.get("installed", []) if isinstance(plugin_document, dict) else []
+                marketplace_ok = any(
                     isinstance(item, dict)
-                    and item.get("id") == contract["id"]
-                    and item.get("version") == contract["version"]
-                    and same_path(item.get("projectPath"), project)
-                    and cached_plugin_matches(item.get("installPath"), root / f"plugins/{name}")
-                    for item in records
+                    and item.get("name") == marketplace_name
+                    and same_path(item.get("root"), root)
+                    for item in marketplaces
                 )
-                plugin_states[name] = "healthy" if healthy else ("stale" if present else "absent")
-        plugin_ok = all(item == "healthy" for item in plugin_states.values())
-        plugin_present = any(item != "absent" for item in plugin_states.values())
-        status[client] = {
-            "status": "healthy" if marketplace_ok and plugin_ok else "absent",
-            "marketplace": "healthy" if marketplace_ok else "absent",
-            "plugin": "healthy" if plugin_ok else ("stale" if plugin_present else "absent"),
-            "plugins": plugin_states,
-        }
+                plugin_states = {}
+                for name, contract in plugins.items():
+                    present = any(
+                        isinstance(item, dict)
+                        and item.get("pluginId") == contract["id"]
+                        and item.get("installed") is True
+                        and item.get("enabled") is True
+                        and isinstance(item.get("source"), dict)
+                        and same_path(item["source"].get("path"), root / f"plugins/{name}")
+                        for item in records
+                    )
+                    healthy = present and any(
+                        isinstance(item, dict)
+                        and item.get("pluginId") == contract["id"]
+                        and item.get("version") == contract["version"]
+                        for item in records
+                    )
+                    plugin_states[name] = "healthy" if healthy else ("stale" if present else "absent")
+            else:
+                marketplaces = client_json(
+                    executable, ["plugin", "marketplace", "list", "--json"], project, runner=runner, timeout=timeout
+                )
+                # Use installed-only `claude plugin list --json` to avoid slow network-wide
+                # marketplace fetches (#477-C).
+                plugin_document = client_json(
+                    executable, ["plugin", "list", "--json"], project, runner=runner, timeout=timeout
+                )
+                if isinstance(plugin_document, list):
+                    records = plugin_document
+                elif isinstance(plugin_document, dict):
+                    records = plugin_document.get("installed", [])
+                else:
+                    records = []
+                marketplace_ok = isinstance(marketplaces, list) and any(
+                    isinstance(item, dict)
+                    and item.get("name") == marketplace_name
+                    and same_path(item.get("path"), root)
+                    for item in marketplaces
+                )
+                plugin_states = {}
+                for name, contract in plugins.items():
+                    present = any(
+                        isinstance(item, dict)
+                        and item.get("id") == contract["id"]
+                        and item.get("enabled") is True
+                        and same_path(item.get("projectPath"), project)
+                        for item in records
+                    )
+                    healthy = present and any(
+                        isinstance(item, dict)
+                        and item.get("id") == contract["id"]
+                        and item.get("version") == contract["version"]
+                        and same_path(item.get("projectPath"), project)
+                        and cached_plugin_matches(item.get("installPath"), root / f"plugins/{name}")
+                        for item in records
+                    )
+                    plugin_states[name] = "healthy" if healthy else ("stale" if present else "absent")
+            plugin_ok = all(item == "healthy" for item in plugin_states.values())
+            plugin_present = any(item != "absent" for item in plugin_states.values())
+            status[client] = {
+                "status": "healthy" if marketplace_ok and plugin_ok else "absent",
+                "marketplace": "healthy" if marketplace_ok else "absent",
+                "plugin": "healthy" if plugin_ok else ("stale" if plugin_present else "absent"),
+                "plugins": plugin_states,
+            }
+        except subprocess.TimeoutExpired as exc:
+            wait_s = getattr(exc, "timeout", timeout) or timeout
+            status[client] = {
+                "status": "unverified",
+                "marketplace": "unverified",
+                "plugin": "unverified",
+                "plugins": {},
+                "reason": f"{client} plugin list timed out after {wait_s}s",
+                "hint": f"Set CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT to a higher value or run `{client} plugin list --json` directly.",
+            }
+        except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as exc:
+            detail = str(exc).strip() or f"{client} plugin probe failed"
+            status[client] = {
+                "status": "unverified",
+                "marketplace": "unverified",
+                "plugin": "unverified",
+                "plugins": {},
+                "reason": detail,
+                "hint": f"Run `{client} plugin list --json` or `install.py repair --project . --component plugins`.",
+            }
     return status
 
 

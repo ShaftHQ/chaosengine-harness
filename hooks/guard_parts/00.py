@@ -1386,6 +1386,29 @@ def pull_request_merge_target(command: str) -> str | object | None:
     return target
 
 
+def _is_empty_step_cancelled_installer_contract(check: Mapping) -> bool:
+    """True when an installer-contract check was cancelled with zero executed steps (#468)."""
+    if not _is_installer_contract_check(check):
+        return False
+    if _check_conclusion(check) != "CANCELLED":
+        return False
+    steps = check.get("steps")
+    if isinstance(steps, list):
+        return len(steps) == 0
+    step_count = check.get("stepCount")
+    if isinstance(step_count, int) and not isinstance(step_count, bool):
+        return step_count == 0
+    return False
+
+
+def _empty_step_cancel_attempt(check: Mapping) -> int:
+    for key in ("emptyStepCancelCount", "runAttempt"):
+        value = check.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+            return value
+    return 1
+
+
 def _check_block_reason(check: object) -> str:
     """Empty when the check finished successfully. A short reason otherwise."""
     if not isinstance(check, Mapping):
@@ -1400,6 +1423,14 @@ def _check_block_reason(check: object) -> str:
         return ""
     if (status and status != "COMPLETED") or state in {"PENDING", "EXPECTED"}:
         return name + " has not finished."
+    if _is_empty_step_cancelled_installer_contract(check):
+        if _empty_step_cancel_attempt(check) <= 1:
+            return (
+                name
+                + " was cancelled with no steps (runner reclaim); pending a rerun "
+                + "(rerun once, do not edit product)."
+            )
+        return name + " had a second empty-step cancel (runner problem, not a failed test)."
     return name + " is not successful."
 
 

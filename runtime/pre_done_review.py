@@ -754,6 +754,17 @@ def mechanical_problems(obs: dict) -> list[str]:
     found.extend(_docs_drift_findings(obs))
     found.extend(_review_model_findings(obs))
     found.extend(_ceremony_findings(obs))
+    if obs.get("pr_merged") and (obs.get("session_worktrees") or obs.get("session_branches")):
+        guard = _runtime_sibling("delete_guard")
+        proj = Path(str(root or "."))
+        left_wt = guard.leftover_session_worktrees(proj, obs.get("session_worktrees"))
+        if left_wt:
+            found.append(f"session close: leftover temporary worktree(s) after merged PR: {', '.join(left_wt)}")
+        left_br = guard.leftover_merged_branches(proj, obs.get("session_branches"))
+        if left_br:
+            found.append(f"session close: leftover merged branch(es) after merged PR: {', '.join(left_br)}")
+    if obs.get("edited_always_loaded_or_refs") and not obs.get("contract_tests_run"):
+        found.append("contract-test grep skipped before always-loaded or reference-file edit (#486)")
     return found
 
 

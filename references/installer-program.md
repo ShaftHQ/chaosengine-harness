@@ -746,3 +746,9 @@ Bots: check these before a push when `overlay_pre_push.py` or a local gate fails
   fail locally; rerun them in a clean `git worktree` before calling them real.
 - `bot-entry.md` is always loaded: new detail goes into an on-demand file like
   this one (`test_always_loaded_budget`).
+- Component opt-out trace (#487): when adding any component opt-out (`--without-*`),
+  trace every downstream receipt consumer (host renderers, `doctor`, `repair`) and
+  every shared setup helper before pushing. Skip the disabled component inside
+  per-component planning rather than bypassing a shared multi-component setup
+  helper, and add regression tests covering opt-out install, host rendering,
+  repair, and sibling smoke checks.

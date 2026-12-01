@@ -1286,14 +1286,14 @@ def tools_command(installed_root: Path, arguments: list[str]) -> int:
 
 
 def stores_command(installed_root: Path, arguments: list[str]) -> int:
-    """Refresh, describe, or schedule the shared MemPalace and Graphify stores."""
+    """Refresh, describe, or schedule the shared MemPalace, Graphify, and Memory stores."""
     stores = _load_stores(installed_root)
     project = installed_root.resolve().parent
     action = arguments[0] if arguments else ""
     if action in HELP_FLAGS or action == "":
         print(
             "usage: tool.py stores refresh [--if-stale]\n"
-            "       Skips a store already indexed at the default-branch tip.\n"
+            "       Pulls origin/<default> when behind, then refreshes graphify, mempalace, and memory.\n"
             "       tool.py stores status\n"
             "       tool.py stores install-schedule\n",
             end="",

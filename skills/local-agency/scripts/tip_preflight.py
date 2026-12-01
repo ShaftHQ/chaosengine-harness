@@ -510,6 +510,55 @@ def census_failures(root: Path, paths: list[str]) -> list[str]:
     return [f"repo census: {item}" for item in module.size_failures(root)]
 
 
+ALWAYS_LOADED_SURFACES = frozenset(
+    {
+        "AGENTS.md",
+        "identity.md",
+        "companions/ethics-card.md",
+        "companions/style-card.md",
+        "skills/chaos-engine/SKILL.md",
+        "references/bot-entry.md",
+    }
+)
+
+
+def contract_test_grep_targets(
+    root: Path,
+    changed_paths: list[str],
+    removed_paths: list[str] | None = None,
+) -> dict[str, list[str]]:
+    """Return matching test files for edited always-loaded paths or removed refs (#486)."""
+    targets: list[str] = []
+    for raw in changed_paths:
+        norm = raw.replace("\\", "/").removeprefix("chaos-engine/")
+        if norm in ALWAYS_LOADED_SURFACES:
+            targets.append(norm)
+    for raw in removed_paths or []:
+        norm = raw.replace("\\", "/").removeprefix("chaos-engine/")
+        if norm.startswith(("references/", "companions/")) or norm in ALWAYS_LOADED_SURFACES:
+            targets.append(norm)
+    if not targets:
+        return {}
+    tests_dir = root / "tests"
+    if not tests_dir.is_dir():
+        return {}
+    test_files = sorted(tests_dir.rglob("test_*.py"))
+    test_texts = {
+        path: path.read_text(encoding="utf-8", errors="replace")
+        for path in test_files
+    }
+    matches: dict[str, list[str]] = {}
+    for target in dict.fromkeys(targets):
+        base = Path(target).name
+        hits = [
+            path.relative_to(root).as_posix()
+            for path, body in test_texts.items()
+            if target in body or (base and base in body)
+        ]
+        matches[target] = hits
+    return matches
+
+
 def preflight_failures(root: Path, paths: list[str], *, inventory_validator=None) -> list[str]:
     """One tip-churn preflight: B607 + Memory hash + self-tests + inventory + map + commands."""
     failures = (

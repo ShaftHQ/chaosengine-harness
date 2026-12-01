@@ -1138,6 +1138,31 @@ def write_palace_marker(palace: Path, revision: str) -> Path:
     return marker
 
 
+def memory_marker_path(common_or_state: Path) -> Path:
+    return common_or_state / "chaos-engine" / "memory-sync-revision.json"
+
+
+def memory_indexed_revision(common_or_state: Path) -> str | None:
+    return _read_indexed_revision(memory_marker_path(common_or_state))
+
+
+def write_memory_marker(common_or_state: Path, revision: str) -> Path:
+    """Bind the shared memory sync state to the revision that was synced (#488)."""
+    marker = memory_marker_path(common_or_state)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    temporary = marker.with_suffix(marker.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(
+            {"schema_version": 1, "indexed_revision": revision},
+            separators=(",", ":"),
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(marker)
+    return marker
+
+
 def _component_current(cwd: Path, component: str) -> bool:
     if component == "graphify":
         fresh, _message = graph_freshness(cwd)
@@ -1149,6 +1174,19 @@ def _component_current(cwd: Path, component: str) -> bool:
         if not palace_drawer_count(palace):
             return False
         recorded = palace_indexed_revision(palace)
+        if recorded is None:
+            return False
+        try:
+            return recorded == store_revision(cwd)
+        except RuntimeError:
+            return False
+    if component == "memory":
+        primary = resolve_primary_root(cwd)
+        if not (primary / ".memory" / "config.json").is_file():
+            return True
+        common = resolve_common_dir(cwd)
+        state_root = common if common is not None else (primary / ".chaos-engine-state")
+        recorded = memory_indexed_revision(state_root)
         if recorded is None:
             return False
         try:
