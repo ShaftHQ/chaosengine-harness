@@ -20,7 +20,7 @@ LEARN = ROOT / "runtime" / "learning_session.py"
 GUARD = ROOT / "hooks/guard.py"
 LIFECYCLE = ROOT / "hooks/lifecycle.py"
 TOOL = ROOT / "tool.py"
-GATES = ROOT / "references/delivery-phase-gates.md"
+GATES = ROOT / "references/work-github-playbook.md"
 RETRIEVE_DOC = ROOT / "references/retrieve-first.md"
 
 

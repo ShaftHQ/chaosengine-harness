@@ -482,7 +482,7 @@ def test_host_table_and_docs_name_the_overlay():
     assert "What is removed vs retained" in install
     skill = (ROOT / "skills" / "explore" / "SKILL.md").read_text(encoding="utf-8")
     assert "tool.py explore" in skill
-    provenance = (ROOT / "references" / "memory-provenance.md").read_text(encoding="utf-8")
+    provenance = (ROOT / "references" / "harness-learn.md").read_text(encoding="utf-8")
     assert "[quarantined]" in provenance
 
 

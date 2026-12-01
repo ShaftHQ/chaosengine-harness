@@ -213,7 +213,7 @@ PR. Non-overlapping paths may merge in parallel once each is green and reviewed.
    conflict or stale head, then return to watch. Never force-push away
    owner-visible history. Any new push restarts the comment gate before
    merging. Static-analysis `ACTION_REQUIRED` (≥medium, any category)
-   is unit red ([gate](test-design.md#static-analysis-action_required-gate),
+   is unit red ([gate](execution-workflows.md#static-analysis-action_required-gate),
    [Complexity](complexity-gate.md)); never merge on it.
 
 Unresolved `reviewThreads` block merge. Fix or answer, reply, and
@@ -861,7 +861,7 @@ with `shell_check: True` or `shell_files` plus `project_root`/`root`.
 ### Related
 
 Mobile / backend retro helpers (freeze, Blocked gate, primary time-cap, tracked NO_PUSH, evidence pin, NamedBlock by gap id): [mobile-retro-harness.md](mobile-retro-harness.md).
-Public-repo client-name scrub: [client-name-scrub.md](test-design.md#client-name-scrub-public-repos).
+Public-repo client-name scrub: [client-name-scrub.md](execution-workflows.md#client-name-scrub-public-repos).
 
 name: fix-bug-class
 description: Use when a reporter names one broken path; fix the owned-path class with transactional preflight and a full version-hop matrix test, not a one-file patch.

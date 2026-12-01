@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDIT = ROOT / "references" / "state-file-audit.md"
+AUDIT = ROOT / "references" / "execution-workflows.md"
 
 
 def load(name: str, path: Path):

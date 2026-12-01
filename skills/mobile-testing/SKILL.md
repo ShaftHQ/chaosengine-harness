@@ -16,7 +16,7 @@ Run `python3 .chaos-engine/scripts/ci/env_doctor.py` before the run. When a requ
 
 Obey these cards. Leave their rules where they are:
 
-- [Mobile client automation](../../references/test-design.md#mobile-client-automation-portable)
+- [Mobile client automation](../../references/execution-workflows.md#mobile-client-automation-portable)
 - [Mobile retro harness](../../references/mobile-retro-harness.md)
 - [Appium driver npm recover](../../references/appium-driver-npm-recover.md)
 

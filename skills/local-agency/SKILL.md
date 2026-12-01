@@ -30,4 +30,4 @@ Free-first writer path under the [delegation ladder](../chaos-engine/SKILL.md#de
 - Rung 1 free fan-out: `delegation_gate.py record --root <worktree> --rung free --free selected --effort high --brief <brief-path>`.
 - Rung 4 paid escalation: `delegation_gate.py record --root <worktree> --rung paid --free too-complex --effort low --tier cheapest`. Omitting `--root` writes the receipt for the process cwd.
 
-On demand: [brief-and-preflight.md](references/brief-and-preflight.md), [freetoken](../local-runtimes/references/freetoken.md), [omniroute](../local-runtimes/references/omniroute.md), [local-coding-delegate](../local-runtimes/references/local-coding-delegate.md), [identity-push-back.md](../../references/roles.md#identity-fact-grounded-push-back).
+On demand: [brief-and-preflight.md](references/brief-and-preflight.md), [freetoken](../local-runtimes/references/freetoken.md), [omniroute](../local-runtimes/references/omniroute.md), [local-coding-delegate](../local-runtimes/references/local-coding-delegate.md), [identity-push-back.md](../../references/execution-workflows.md#identity-fact-grounded-push-back).

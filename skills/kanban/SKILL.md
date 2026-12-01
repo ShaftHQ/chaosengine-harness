@@ -20,7 +20,7 @@ Keep one JSON board in session state (`backlog` -> `ready` -> `doing` -> `review
 | Column | Gate / WIP | Reference |
 | --- | --- | --- |
 | `ready` | Acceptance criteria + proof command required | [board-and-dod.md](references/board-and-dod.md) |
-| `doing` | WIP **1 writer** per stream (fan-out: [execution workflows](../../references/execution-workflows.md)) | [board-and-dod.md](references/board-and-dod.md) |
+| `doing` | WIP **1 writer** per stream (default stays one stream; fan-out: [execution workflows](../../references/execution-workflows.md)) | [board-and-dod.md](references/board-and-dod.md) |
 | `review` | WIP **2**; 1 adversarial review (2 sequential if hard-to-reverse) | [delivery-cycle.md](../../references/delivery-cycle.md) |
 | `done` | Definition of Done + findings fixed or filed | [board-and-dod.md](references/board-and-dod.md) |
 

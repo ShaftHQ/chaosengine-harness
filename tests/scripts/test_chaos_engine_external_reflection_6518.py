@@ -42,11 +42,11 @@ class ExternalReflectionTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "external-reflection.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("2310.01798", text)
         self.assertIn("2303.11366", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("external-reflection.md", permanent)
+        self.assertIn("harness-learn.md#external-signal-reflection", permanent)
 
     def test_cli_keeps_external_signals_and_ranks_failures(self):
         with tempfile.TemporaryDirectory() as tmp:

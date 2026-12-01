@@ -27,11 +27,11 @@ class MemoryProvenanceTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "memory-provenance.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("quarantined", text)
         self.assertIn("AgentPoison", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("memory-provenance.md", permanent)
+        self.assertIn("harness-learn.md#memory-provenance-trust-and-quarantine", permanent)
 
     def test_untrusted_origin_stamps_quarantined(self):
         fields = self.prov.stamp_fields(origin="web")

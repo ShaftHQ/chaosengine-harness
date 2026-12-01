@@ -19,8 +19,8 @@ Load exactly one L2 reference this turn. Do not load a second one.
 Link these. Do not copy them.
 
 - Techniques: [test-design.md](../../references/test-design.md)
-- RED-GREEN-REFACTOR: [tdd.md](../../references/test-design.md#tdd) and [tdd-failure-modes.md](../../references/test-design.md#tdd-failure-modes)
-- Merge policy: [static-analysis-gate.md](../../references/test-design.md#static-analysis-action_required-gate) and [complexity-gate.md](../../references/complexity-gate.md)
+- RED-GREEN-REFACTOR: [tdd.md](../../references/execution-workflows.md#tdd) and [tdd-failure-modes.md](../../references/execution-workflows.md#tdd-failure-modes)
+- Merge policy: [static-analysis-gate.md](../../references/execution-workflows.md#static-analysis-action_required-gate) and [complexity-gate.md](../../references/complexity-gate.md)
 - AI system under test: `profiles/ai-sut/README.md` (source profile, not in the portable payload).
 
 ## Rules

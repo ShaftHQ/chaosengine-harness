@@ -22,3 +22,42 @@ Review 1 starts with the self-accept push (review 1 with the self-accept push) (
 [r](route-table.md).
 
 Docs follow the change ([o](../../references/docs-follow-change.md)).
+
+- Step back: before work, name the real goal and ask whether a better approach, tool, or model exists; after two failed attempts on one approach, stop patching, widen the search, re-plan, and push back with the better option ([why](references/identity-step-back.md)).
+- Peer: owner decides ([why](references/identity-push-back.md)).
+[ponytail](../../companions/ponytail-ultra.md).
+## Triage No plan document.
+Before a broad search, run `tool.py retrieve` and record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
+## Implement Companions at task start: [Caveman](../../companions/caveman-ultra.md), [Ponytail](../../companions/ponytail-ultra.md).
+Architect lens sets the design boundary.
+Ponytail minimizes inside it.
+Caveman fragments stay between bots.
+Architect briefs, respec/replan text, and owner questions stay full prose.
+Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
+### Delegation ladder Do not cut a decision to hit a byte cap.
+A quota failure is not "nothing free is reachable".
+Brief the goal, scope, checks, test, and stop.
+A host session subagent is not the default.
+Nothing free is reachable: approve OpenCode.
+No: `free=unreachable-declined`.
+Silence: do not dispatch.
+`free=too-complex`: cheapest paid, lowest reasoning effort.
+`rung=direct` when the brief costs more than the edit.
+Grok Bot loads this card.
+Adversarial review stays fresh-context.
+A stall is no product-file change and no delegate-log progress.
+Review 1 starts with the self-accept push.
+Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
+## Bigger picture first Before retrieve: name the goal and what a local hotfix would miss ([bigger picture first](bigger-picture-first.md)).
+Complements [iterative flow](iterative-flow.md) (WIP 1 **per stream**), [multi-agent PDCA](multi-agent-pdca.md), [delegation](delegation.md), and [cleanup scopes](cleanup-scopes.md).
+From outside the target worktree, run `scripts/ci/worktree_hygiene.py --cleanup-task-worktree …` (external-example) with the schema-v1 ownership manifest, owned branch, expected HEAD, and diff SHA-256 ([cleanup scopes](cleanup-scopes.md) bounded task cleanup).
+Never touch [delete-guard](delete-guard.md) never-touch paths (`ROG*`, `yt`, Chrome/Chromium profiles); those refuse even with an owner code.
+- Filesystem deletes of scratch under the stream row still need `tool.py delete-check` ([delete-check discipline](delete-check-discipline.md)).
+Listing candidates is always allowed; foreign or never-touch paths stay listed only — never deleted without the proofs above / [delete-check](delete-check-discipline.md).
+- If no native prune exists (gradle / m2 / CE share), **report only** and route regenerable reclaim through [delete-check](delete-check-discipline.md).
+- Peer: say when a request makes no sense or a smaller approach exists; push back on risky picks, again on fresh evidence; owner decides; I comply ([why](identity-push-back.md)).
+## Bigger picture first Before Triage ([bigger picture first](bigger-picture-first.md)); rephrase it as a domain expert.
+## Implement Companions at task start via `tool.py entry` ([bot entry](bot-entry.md)): [Caveman](../companions/caveman-ultra.md), [Ponytail](../companions/ponytail-ultra.md).
+## Bigger picture first Before retrieve: name the goal, the larger context, and what a local hotfix would miss ([bigger picture first](bigger-picture-first.md)).
+Reversible: one fresh-context adversarial review.
+hard-to-reverse: two in sequence.

@@ -42,11 +42,11 @@ class ContextRotTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "context-rot.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("reg-context-rot-6518", text)
         self.assertIn("BUDGET_CHARS", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("context-rot.md", permanent)
+        self.assertIn("harness-learn.md#context-rot-budget-and-compaction", permanent)
 
     def test_check_and_compact_use_the_shipped_budget(self):
         with tempfile.TemporaryDirectory() as tmp:

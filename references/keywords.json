@@ -131,7 +131,7 @@
       "enforced_by": "prose",
       "code_refs": [],
       "prose_refs": [
-        "references/orchestrator-follow-through.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "deliver",
@@ -528,7 +528,7 @@
         "runtime/radio_silence.py:7"
       ],
       "prose_refs": [
-        "references/radio-silence.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "radio silence",
@@ -569,7 +569,7 @@
         "hooks/guard.py:661"
       ],
       "prose_refs": [
-        "references/pr-scope-check.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "chaos-engine:agentic",
@@ -603,7 +603,7 @@
       "enforced_by": "prose",
       "code_refs": [],
       "prose_refs": [
-        "references/sequential-wip.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "NEEDS-HUMAN",
@@ -620,7 +620,7 @@
       "enforced_by": "prose",
       "code_refs": [],
       "prose_refs": [
-        "references/orchestrator-follow-through.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "HALT",
@@ -744,7 +744,7 @@
       "enforced_by": "prose",
       "code_refs": [],
       "prose_refs": [
-        "references/delegation-cycle.md#L1"
+        "references/execution-workflows.md#L1"
       ],
       "opposite": "",
       "example": "explicit status request",

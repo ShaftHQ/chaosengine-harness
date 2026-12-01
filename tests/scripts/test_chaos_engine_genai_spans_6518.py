@@ -42,11 +42,11 @@ class GenAISpansTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "genai-spans.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("gen-ai-agent-spans", text)
         self.assertIn("reg-genai-spans-6518", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("genai-spans.md", permanent)
+        self.assertIn("harness-learn.md#opentelemetry-genai-agent-spans", permanent)
 
     def test_emit_links_a_tool_span_to_the_agent_span(self):
         with tempfile.TemporaryDirectory() as tmp:

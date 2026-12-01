@@ -542,7 +542,7 @@ class UnixHookLauncherArgTests(unittest.TestCase):
 class DeliveryGuidanceTests(unittest.TestCase):
     def test_delivery_and_retrospective_text(self):
         cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        reflection = (ROOT / "references" / "reflection-checkpoints.md").read_text(encoding="utf-8")
+        reflection = (ROOT / "references" / "harness-learn.md").read_text(encoding="utf-8")
         lifecycle = (ROOT / "references" / "lifecycle-hooks.md").read_text(encoding="utf-8")
         skill = (ROOT / "skills" / "self-improve" / "SKILL.md").read_text(encoding="utf-8")
         retrospective = (

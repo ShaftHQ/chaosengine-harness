@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "references/zero-llm-catalog.md"
-SILENT_DOC = ROOT / "references/silent-verify.md"
+SILENT_DOC = ROOT / "references/execution-workflows.md"
 
 
 def load(path: Path, name: str):

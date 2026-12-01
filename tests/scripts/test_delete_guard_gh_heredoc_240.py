@@ -355,7 +355,8 @@ class DeleteGuardGhHeredoc240Test(unittest.TestCase):
 
 class DelegationCanaryStallXdistDoc240Test(unittest.TestCase):
     def test_delegation_documents_canary_stall_threshold_and_xdist_probe_vendor_neutrally(self) -> None:
-        text = (ROOT / "references" / "delegation.md").read_text(encoding="utf-8")
+        full = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        text = full.split("\n## Delegation\n", 1)[1].split("\n## ", 1)[0]
         lowered = text.casefold()
         # FR-1: fast pre-dispatch canary + short idle-output stall threshold + failover
         self.assertIn("canary", lowered)
@@ -382,7 +383,7 @@ class DelegationCanaryStallXdistDoc240Test(unittest.TestCase):
         ):
             self.assertIsNone(
                 re.search(forbidden, lowered),
-                f"references/delegation.md must stay vendor-neutral; matched {forbidden}",
+                f"references/execution-workflows.md must stay vendor-neutral; matched {forbidden}",
             )
 
 

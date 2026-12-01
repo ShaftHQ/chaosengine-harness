@@ -23,7 +23,7 @@ STEP_BACK = (
     "- Step back: before work, name the real goal and ask whether a better approach, "
     "tool, or model exists; after two failed attempts on one approach, stop patching, "
     "widen the search, re-plan, and push back with the better option "
-    "([why](references/identity-step-back.md))."
+    "([why](references/execution-workflows.md#identity-step-back-before-patching))."
 )
 
 
@@ -202,6 +202,6 @@ def test_identity_keeps_the_truth_block_and_adds_step_back():
     step = text.index("Step back:")
     peer = text.index("- Peer:")
     assert lean < step < peer
-    assert (ROOT / "references" / "identity-step-back.md").is_file()
+    assert "## Identity: step back before patching" in (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
     harness_map = (ROOT / "references" / "harness-map.md").read_text(encoding="utf-8")
-    assert "`references/identity-step-back.md`" in harness_map
+    assert "`references/execution-workflows.md`" in harness_map

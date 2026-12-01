@@ -326,7 +326,7 @@ def test_outcome_class_is_closed_and_other_needs_a_note(tmp_path: Path) -> None:
 
 
 def test_class_table_maps_each_class_to_a_brief_fix() -> None:
-    text = (ROOT / "references" / "delegation.md").read_text(encoding="utf-8")
+    text = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
     for name in (
         "skipped-step",
         "misread-step",

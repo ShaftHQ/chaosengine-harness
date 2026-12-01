@@ -34,12 +34,12 @@ class EvolvingPlaybookTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "evolving-playbook.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("helpful", text)
         self.assertIn("harmful", text)
         self.assertIn("delta", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("evolving-playbook.md", permanent)
+        self.assertIn("harness-learn.md#evolving-playbook-helpful-harmful-deltas", permanent)
 
     def test_new_items_start_at_zero_counters(self):
         with tempfile.TemporaryDirectory() as tmp:
