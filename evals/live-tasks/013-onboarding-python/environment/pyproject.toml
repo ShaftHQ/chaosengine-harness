@@ -1,0 +1,9 @@
+# canary: c0ffee00-0013-4000-8000-000000000013
+
+[project]
+name = "python-service"
+version = "0.1.0"
+dependencies = ["fastapi", "uvicorn"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
