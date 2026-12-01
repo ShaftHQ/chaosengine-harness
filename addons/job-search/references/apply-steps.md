@@ -1,6 +1,6 @@
 # Job apply steps
 
-The 13-step procedure for [Apply](../SKILL.md#apply). Send authority stays in [outbound-send.md](../../../references/outbound-send.md).
+The 13-step procedure for [Apply](../SKILL.md#apply). Send authority stays in [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
 
 Before drafting, run:
 
@@ -86,7 +86,7 @@ Detail cards: [research](research.md),
 - A recorded standing order changes which drafts are produced, inside the scope that order names. The scope text stays in the private store. A draft-scope order is not a send permission.
 - Distinct contacts or channels are separate drafts.
 - The remote ask goes in the subject and in the body.
-- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../references/outbound-send.md).
+- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
 - Public-by-link happens through the browser share dialog and is confirmed this turn. The agent does not publish.
 - After two identical ATS verification errors, stop and draft the next channel. Do not submit it.
 - The ledger is a cache. Read the tracker back after every write. The sheet location stays in the private store.

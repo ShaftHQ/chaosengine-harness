@@ -94,7 +94,7 @@ With a READY local runtime on loopback:
 
 ## OpenCode free-model dispatch workflow (Rung 1)
 
-See [delegation](../../references/delegation.md) and [local-agency SKILL.md](../../skills/local-agency/SKILL.md) for the canonical workflow; never restate the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder):
+See [delegation](../../references/execution-workflows.md#delegation) and [local-agency SKILL.md](../../skills/local-agency/SKILL.md) for the canonical workflow; never restate the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder):
 
 1. **Probe free models:** run `opencode models` to list reachable `$0` endpoints (for example `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `opencode/mimo-v2.6-flash-free`, `opencode/nemotron-3.5-super-vl-free`) or resolve local Ollama via `dispatch.py resolve`.
 2. **Stage the brief inside the worktree:** write each worker's brief inside its isolated git worktree (e.g., `.ce-brief.md`, untracked and never staged/committed) so OpenCode's `external_directory` permission guard does not auto-reject reading it.

@@ -57,4 +57,4 @@ Score each deliverable against these anchors; quote the evidence (frame, check o
 
 ## References
 
-Spoken-introduction acceptance: [narration-review.md](../../../../references/details/narration-review.md).
+Spoken-introduction acceptance: [narration-review.md](../../../../references/design-review-video-checklist.md#narration-review).

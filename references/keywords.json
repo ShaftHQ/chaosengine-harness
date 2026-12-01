@@ -14,7 +14,7 @@
         "hooks/lifecycle.py:232"
       ],
       "prose_refs": [
-        "companions/caveman-ultra.md#L1"
+        "companions/style-card.md#L1"
       ],
       "opposite": "",
       "example": "stop caveman",
@@ -33,7 +33,7 @@
         "hooks/lifecycle.py:234"
       ],
       "prose_refs": [
-        "companions/ponytail-ultra.md#L1"
+        "companions/style-card.md#L1"
       ],
       "opposite": "",
       "example": "stop ponytail",
@@ -52,7 +52,7 @@
         "hooks/lifecycle.py:229"
       ],
       "prose_refs": [
-        "companions/caveman-ultra.md#L4"
+        "companions/style-card.md#L4"
       ],
       "opposite": "",
       "example": "normal mode",
@@ -71,7 +71,7 @@
         "tool.py:646"
       ],
       "prose_refs": [
-        "companions/caveman-ultra.md#L4"
+        "companions/style-card.md#L4"
       ],
       "opposite": "",
       "example": "tool.py entry stop caveman",

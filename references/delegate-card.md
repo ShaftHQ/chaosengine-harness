@@ -8,7 +8,7 @@ Work inside the bounded specification. Preserve user work, public API, secrets, 
 
 ## Bigger picture first
 
-Before retrieve: name the goal and what a local hotfix would miss ([bigger picture first](bigger-picture-first.md)). One-file reversible: retrieve-first, then read/fix/prove. No multi-page spec.
+Before retrieve: name the goal and what a local hotfix would miss ([bigger picture first](work-github-playbook.md#bigger-picture-first)). One-file reversible: retrieve-first, then read/fix/prove. No multi-page spec.
 
 ## Iron laws
 

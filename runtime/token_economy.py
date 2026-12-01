@@ -14,8 +14,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 _RUNTIME = Path(__file__).resolve().parent
 CORE_CARDS = {
-    "caveman": "companions/caveman-ultra.md",
-    "ponytail": "companions/ponytail-ultra.md",
+    "caveman": "companions/style-card.md",
+    "ponytail": "companions/style-card.md",
     "ethics": "companions/ethics-card.md",
 }
 PERSONA_MAX_BYTES = 2048
@@ -24,7 +24,7 @@ MISSING = "missing-fresh-install"
 ETHICS_TEXT_SHA256 = {
     "companions/ethics-card.md": "a84dc2ac02ad3a377b20fdca2cbb1943a24bbdacc58985d6c8036c25aa6ba397",
     "references/ethical-conduct.md": "948cb242c73af42075251b3b4c0bdde84ada67328e690fe37dbdc5ce0730ff6d",
-    "identity.md": "2f1cfbf1b8bfba4f84c87e933bfb8352e17a021a34b9475c2ac032e425465394",
+    "identity.md": "6ac49f447446051fda67cd626020381f61bb34e9a7980cedc643f50ec0dfdb8d",
 }
 
 

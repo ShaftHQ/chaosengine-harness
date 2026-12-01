@@ -209,8 +209,8 @@ def _workspace_locator(path: Path) -> str:
 SESSION_START_LEAN_MAX_BYTES = 600
 TOOL_OUTPUT_LOCATOR = "tool-output: ready; python3 .chaos-engine/tool.py output-search QUERY"
 COMPANION_CARDS = {
-    "caveman": "companions/caveman-ultra.md",
-    "ponytail": "companions/ponytail-ultra.md",
+    "caveman": "companions/style-card.md",
+    "ponytail": "companions/style-card.md",
 }
 
 
@@ -514,12 +514,16 @@ def session_start_context(token: str | None, activation: str, session_id: str = 
     if token:
         parts.append(f"Token (never track it): {token}")
     stopped = read_stopped_companions(session_id)
-    cards = [
-        _locate((card, f".chaos-engine/{card}", f"chaos-engine/{card}"))
-        or f".chaos-engine/{card}"
-        for name, card in COMPANION_CARDS.items()
-        if name not in stopped
-    ]
+    cards: list[str] = []
+    for name, card in COMPANION_CARDS.items():
+        if name in stopped:
+            continue
+        locator = (
+            _locate((card, f".chaos-engine/{card}", f"chaos-engine/{card}"))
+            or f".chaos-engine/{card}"
+        )
+        if locator not in cards:
+            cards.append(locator)
     parts.append(
         "Companions (caveman=ultra; ponytail=ultra; off only: stop caveman, stop ponytail, "
         "normal mode): " + ", ".join(f"`{card}`" for card in cards)

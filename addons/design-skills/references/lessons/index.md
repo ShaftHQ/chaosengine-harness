@@ -700,7 +700,7 @@ and [L03](#talk-edit-and-layers).
 
 A pipeline just wrote an mp4, wav, contact sheet, ASS/SRT burn, or other
 generated artifact under a volatile path. Extends
-[checkpoint-resume](../../../../references/checkpoint-resume.md) and
+[checkpoint-resume](../../../../references/execution-workflows.md#checkpoint-and-resume-after-interruption) and
 [L46](#render-freshness-sha256).
 
 ## Rules

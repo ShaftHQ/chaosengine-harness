@@ -2,8 +2,8 @@
 
 On-demand protocol when an orchestrator runs more than one implementer or
 reviewer at once on a shared box. Complements [iterative flow](iterative-flow.md)
-(WIP 1 **per stream**), [multi-agent PDCA](multi-agent-pdca.md),
-[delegation](delegation.md), and [cleanup scopes](cleanup-scopes.md).
+(WIP 1 **per stream**), [multi-agent PDCA](design-review-video-checklist.md#multi-agent-pdca-loop),
+[delegation](execution-workflows.md#delegation), and [cleanup scopes](execution-workflows.md#cleanup-scopes).
 
 ## When to fan out
 
@@ -96,7 +96,7 @@ substitute on hosts without hooks. Skipping cleanup is a DoD miss.
 2. From outside the target worktree, run
    `scripts/ci/worktree_hygiene.py --cleanup-task-worktree …` (external-example) with the schema-v1
    ownership manifest, owned branch, expected HEAD, and diff SHA-256
-   ([cleanup scopes](cleanup-scopes.md) bounded task cleanup).
+   ([cleanup scopes](execution-workflows.md#cleanup-scopes) bounded task cleanup).
 3. Then `--cleanup-task-local-branch` (merged-only `git branch -d`) once no
    worktree still holds that branch.
 4. Then `--cleanup-task-remote-head` if `origin/<branch>` still exists (repo did
@@ -104,7 +104,7 @@ substitute on hosts without hooks. Skipping cleanup is a DoD miss.
 5. Then `--prune-after-task-cleanup` (`git worktree prune` + `git fetch --prune`).
 
 Never remove another stream's worktree, branch, or scratch. Never touch
-[delete-guard](delete-guard.md) never-touch paths (`ROG*`, `yt`, Chrome/Chromium
+[delete-guard](execution-workflows.md#delete-guard) never-touch paths (`ROG*`, `yt`, Chrome/Chromium
 profiles); those refuse even with an owner code. Hygiene refuses `never-touch-path` without weakening the guard, and fails **closed** (`never-touch-check-unavailable`) if delete-guard cannot be imported — cleanup does not proceed open.
 
 ### Delete-guard interaction
@@ -114,7 +114,7 @@ profiles); those refuse even with an owner code. Hygiene refuses `never-touch-pa
   ownership manifest + clean/ancestor proofs above — **do not** weaken
   delete-guard to special-case them.
 - Filesystem deletes of scratch under the stream row still need
-  `tool.py delete-check` ([delete-check discipline](delete-check-discipline.md)).
+  `tool.py delete-check` ([delete-check discipline](execution-workflows.md#delete-check-discipline-d5)).
   Clean + pushed targets may pass; dirty / unpushed / outside allow-list still
   need the owner's one-time code. Never route around a refusal.
 
@@ -177,7 +177,7 @@ Shared box, before creating a worktree or clone. **Executable** check:
    `scratch_pending_cleanup`, then run [post-merge own cleanup](#post-merge-own-cleanup)
    for that stream's recorded artifacts. Listing candidates is always allowed;
    foreign or never-touch paths stay listed only — never deleted without the
-   proofs above / [delete-check](delete-check-discipline.md).
+   proofs above / [delete-check](execution-workflows.md#delete-check-discipline-d5).
 
 ## Cache caps
 
@@ -187,7 +187,7 @@ npm, uv, gradle, m2, ChaosEngine cache/share). When a cache is over cap:
 - If a **tool-native** prune exists (`pip cache purge`, `uv cache prune`,
   `yarn cache clean`, `npm cache clean --force`), run `prune_cache(name)`.
 - If no native prune exists (gradle / m2 / CE share), **report only** and route
-  regenerable reclaim through [delete-check](delete-check-discipline.md). The portable delete is `tool.py delete-check`. Never
+  regenerable reclaim through [delete-check](execution-workflows.md#delete-check-discipline-d5). The portable delete is `tool.py delete-check`. Never
   invent `rm -rf` (POSIX) or `Remove-Item -Recurse -Force` (Windows) inside the guard.
 - Never-touch paths refuse prune even when over cap.
 

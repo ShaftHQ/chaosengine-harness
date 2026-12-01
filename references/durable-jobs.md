@@ -29,7 +29,7 @@ session or watchdog reads the lease instead of guessing.
   an unbounded `until <check>; do sleep 5; done`. Use
   `tool.py job wait <name> --timeout <S>` or a bounded iteration and deadline
   counter. Windows emulator and Appium sessions use
-  [windows-mobile-start.md](windows-mobile-start.md).
+  [windows-mobile-start.md](test-design.md#windows-mobile-start).
 
 - Agent work itself (not a command) checkpoints to the task ledger
   ([`task_ledger.py`](../runtime/task_ledger.py)) and stops at 35 minutes:
