@@ -199,21 +199,34 @@ def _consumer_covers(rel: str) -> bool:
     return name.startswith(".chaos-engine-")
 
 
+def _host_owns_gitignore(project: Path) -> bool:
+    """The host receipt seals this marker. A later edit is adapter drift."""
+    path = Path(project) / ".gitignore"
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return "# CHAOSENGINE-RUNTIME:START" in text
+
+
 def apply_ignore(project: Path, *, commit: bool | None = None) -> None:
-    """Add the overlay ignore only when ``overlay.commit`` is false."""
+    """Add the overlay ignore only when ``overlay.commit`` is false.
+
+    A host-owned ``.gitignore`` stays byte-identical. The exclude file carries
+    the line instead.
+    """
     project = Path(project)
     rel = overlay_rel(project)
     enabled = overlay_commit(project) if commit is None else commit
-    if enabled or (_consumer(project) and _consumer_covers(rel)):
-        _write_block(project / ".gitignore", rel, present=False)
-        exclude = _exclude_path(project)
-        if exclude is not None:
-            _write_block(exclude, rel, present=False)
-        return
     exclude = _exclude_path(project)
+    owns = _host_owns_gitignore(project)
+    present = not (enabled or (_consumer(project) and _consumer_covers(rel)))
+    if not owns:
+        _write_block(project / ".gitignore", rel, present=present)
     if exclude is not None:
-        _write_block(exclude, rel, present=True)
-    _write_block(project / ".gitignore", rel, present=True)
+        _write_block(exclude, rel, present=present)
 
 
 def ignore_present(project: Path) -> bool:
