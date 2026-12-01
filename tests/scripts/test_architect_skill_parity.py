@@ -15,7 +15,18 @@ import harness_reachability as reach  # noqa: E402
 SKILL = "skills/architect/SKILL.md"
 CARDS = [
     f"skills/architect/references/{name}.md"
-    for name in ("analyze", "design", "operate", "change", "sources")
+    for name in (
+        "01-problem-framing-and-ddd",
+        "02-architecture-styles",
+        "03-distributed-systems",
+        "04-data-and-storage",
+        "05-api-and-contracts",
+        "06-frontend-and-client",
+        "07-quality-attributes",
+        "08-security-by-design",
+        "09-legacy-evolution",
+        "10-adr-and-design-review",
+    )
 ]
 # Host pages in this tree are the published guides. Antigravity has no tool
 # page; docs/guides/overview.md is the page that maps that id onto AGENTS.md.
