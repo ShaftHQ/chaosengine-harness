@@ -1223,8 +1223,22 @@ def _repair_dependency_component(
         specification = controller.load_specification(target / "dependencies.json")
         account_receipt = project / ".chaos-engine-dependencies.json"
         if account_receipt.is_file() and hasattr(controller, "install_account_dependencies"):
+            repair_kwargs: dict[str, object] = {"runner": runner}
+            bundle = read_bundle_options(project)
+            disabled = tuple(
+                part for part in ("graphify", "mempalace") if not bundle.get(part, True)
+            )
             try:
-                controller.install_account_dependencies(project, specification, runner=runner)
+                if (
+                    disabled
+                    and "disabled_components"
+                    in inspect.signature(controller.install_account_dependencies).parameters
+                ):
+                    repair_kwargs["disabled_components"] = disabled
+            except (TypeError, ValueError):
+                pass
+            try:
+                controller.install_account_dependencies(project, specification, **repair_kwargs)
             except BaseException as error:
                 if not _is_app_control_block(error):
                     raise

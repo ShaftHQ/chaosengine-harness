@@ -229,6 +229,7 @@ def sync(project: Path, *, timeout: int = GIT_TIMEOUT, fault_injection: FaultInj
         pack_version = str(hub_pack.get("packVersion") or "") or "1"
         harness_min = str(hub_pack.get("harnessMinVersion") or "") or "0.0.0"
         retired = sorted(str(x) for x in (hub_pack.get("retired") or []) if isinstance(x, str))
+        has_pack_manifest = hub_pack_raw is not None and isinstance(hub_pack.get("active"), list)
         active_sha: dict[str, str] = {}
         for item in hub_pack.get("active") or []:
             if isinstance(item, dict) and item.get("path") and item.get("sha256"):
@@ -236,6 +237,7 @@ def sync(project: Path, *, timeout: int = GIT_TIMEOUT, fault_injection: FaultInj
         from runtime.org_lessons_parts.gates import core_gate_violations
 
         # which lessons are active: verify schema, PACK.json digest, and core-gate safety
+        retired_ids = set(retired)
         lessons: list[tuple[str, dict, str]] = []
         for rel in sorted(p for p in readable if _is_lesson_file(p)):
             raw = hub_git.read_ref(cache, ref, rel)
@@ -249,6 +251,13 @@ def sync(project: Path, *, timeout: int = GIT_TIMEOUT, fault_injection: FaultInj
                     result["skippedFiles"] = len(skipped)
                     continue
             fields, body, _fm = split_frontmatter(raw)
+            if has_pack_manifest and not expected_digest:
+                lid = str(fields.get("id") or "")
+                lstatus = str(fields.get("status") or "")
+                if lstatus != "retired" and lid not in retired_ids:
+                    skipped.append(rel)
+                    result["skippedFiles"] = len(skipped)
+                    continue
             if validate_lesson_dict(fields, body) or core_gate_violations(fields, body):
                 skipped.append(rel)
                 result["skippedFiles"] = len(skipped)
@@ -256,7 +265,6 @@ def sync(project: Path, *, timeout: int = GIT_TIMEOUT, fault_injection: FaultInj
             lessons.append((rel, fields, body))
         # determine active vs retired
         active_lessons: list[tuple[str, dict, str, str]] = []
-        retired_ids = set(retired)
         for rel, fields, body in lessons:
             lesson_id = str(fields.get("id"))
             status = str(fields.get("status"))

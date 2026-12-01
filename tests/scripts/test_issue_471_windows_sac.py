@@ -756,6 +756,80 @@ class ProbeTimeoutTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "account MCP executable receipt is incomplete"):
                 hosts.json_content(None, account_commands={}, with_mcp=False, project=project)
 
+    def test_r7_hosts_and_repair_omit_disabled_mempalace_and_failing_py_launcher(self):
+        deps = load_controller()
+        # Finding 4: failing launcher argv `[py.exe, "-3.14"]` must never match "3.14"
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            fake_py = project / "py.exe"
+            fake_py.write_text("", encoding="utf-8")
+            self.assertIsNone(
+                deps.find_signed_system_python(
+                    "3.14",
+                    candidates=[[str(fake_py), "-3.14"]],
+                    signature_checker=lambda _p: {"Status": "Valid"},
+                )
+            )
+            # Finding 3: owned_servers(with_mcp=True) and codex_content(with_mcp=True) omit mempalace when disabled
+            hosts = _load(ROOT / "runtime/hosts.py", "hosts_471_r7_omit")
+            state = project / ".chaos-engine-state"
+            state.mkdir(parents=True)
+            (state / "bundle-options.json").write_text(
+                json.dumps({"enabled": {"mempalace": False}}), encoding="utf-8"
+            )
+            commands = {"memory-mcp": "/opt/bin/memory-mcp"}
+            servers = hosts.owned_servers(account_commands=commands, with_mcp=True, project=project)
+            self.assertIn("chaosengine-memory", servers)
+            self.assertNotIn("chaosengine-mempalace", servers)
+            codex = hosts.codex_content(None, account_commands=commands, with_mcp=True, project=project).decode("utf-8")
+            self.assertIn("chaosengine-memory", codex)
+            self.assertNotIn("chaosengine-mempalace", codex)
+            # Finding 3: _repair_dependency_component forwards disabled_components from bundle-options.json
+            inst = _load(ROOT / "install.py", "install_471_r7_repair")
+            target = project / ".chaos-engine"
+            target.mkdir()
+            (target / "dependencies.json").write_text("{}", encoding="utf-8")
+            (project / ".chaos-engine-dependencies.json").write_text("{}", encoding="utf-8")
+            captured = {}
+            def fake_install_account(proj, spec, *, runner=None, disabled_components=()):
+                captured["disabled"] = disabled_components
+            fake_ctrl = SimpleNamespace(
+                load_specification=lambda _p: {},
+                install_account_dependencies=fake_install_account,
+                dependencies_doctor_status=lambda _p, _s: {"status": "healthy"},
+            )
+            with mock.patch.object(inst, "load_dependency_controller", return_value=fake_ctrl), \
+                    mock.patch.object(inst, "load_specification", create=True, return_value={}):
+                res = inst._repair_dependency_component(
+                    project, "memory", target, hosts, lambda *_a, **_k: None, "deadbeef", None, None
+                )
+            self.assertEqual("repaired", res["status"])
+            self.assertEqual(("mempalace",), captured.get("disabled"))
+
+    def test_r1_evidence_and_graphify_extra_redact_home_paths(self):
+        deps = load_controller()
+        raw_exec = r"C:\Users\alice\AppData\Roaming\uv\tools\graphifyy\Scripts\graphify.exe"
+        ev = deps._dependency_component_evidence({"status": "broken", "executable": raw_exec, "argv": [raw_exec, "--version"]})
+        self.assertNotIn("alice", ev["executable"])
+        self.assertNotIn("alice", ev["argv"][0])
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            blocked_probe = {
+                "healthy": False,
+                "status": "broken",
+                "detail": "exit-4551",
+                "exitCode": 4551,
+                "executable": deps._redact_probe_text(raw_exec),
+                "classification": "code-integrity-blocked",
+                "stderrTail": "",
+                "argv": [deps._redact_probe_text(raw_exec), "--version"],
+            }
+            with mock.patch.object(deps, "_locate_repair_command", return_value=raw_exec), \
+                    mock.patch.object(deps, "probe_account_dependency", return_value=blocked_probe):
+                with self.assertRaises(deps.DependencyVerificationError) as ctx:
+                    deps.repair_graphify_extra_if_present(project, self.specification)
+            self.assertNotIn("alice", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

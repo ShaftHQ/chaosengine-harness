@@ -1,9 +1,7 @@
 ---
 name: chaos-engine
 description: >-
-  Canonical provider-neutral skill router and working contract. Use at the
-  start of every task, on every host, in every main thread and delegate,
-  before discovery, planning, edits, or answering.
+  Canonical provider-neutral skill router and working contract. Use at task start.
 license: MIT
 ---
 
@@ -25,16 +23,16 @@ Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reas
 
 ## Implement
 
-[Caveman/Ponytail](../../companions/style-card.md) at start. Off: `stop caveman`, `stop ponytail`, `normal mode`.
-Architect sets the boundary; Ponytail minimizes inside it. Caveman fragments stay between bots; briefs, specs, and owner questions stay full prose. Authority: ethics/safety > fact-grounded push-back > owner on reversible trade-offs.
+[Caveman/Ponytail](../../companions/style-card.md) at task start. Off: `stop caveman`, `stop ponytail`, `normal mode`.
+Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman fragments stay between bots. Architect briefs, respec/replan text, and owner questions stay full prose. Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
 
 ### Delegation ladder
 
-1. Free writer, highest available reasoning effort. 2. Brief goal, scope, checks, test. 3. Hardware-fit + explicit owner approval before OpenCode install: `free=unreachable-declined` if no; silence: no dispatch. 4. `free=too-complex`: cheapest paid, low effort. 5. `rung=direct` when brief > edit. Grok Bot loads this card; review stays fresh-context. Stall: no product-file change or delegate-log progress. `--always-approve` starts headless writers.
+1. Free writer, highest available effort. 2. Brief goal, scope, checks, test. 3. Hardware-fit + owner approval before OpenCode install: `free=unreachable-declined` if no; silence: no dispatch. 4. `free=too-complex`: cheapest paid, low effort. 5. `rung=direct` when brief > edit. Grok Bot loads this; review stays fresh-context. Stall: no product-file/delegate-log progress. `--always-approve` starts headless writers.
 
 ## Check and deliver
 
-PDCA cap is 3, not a quota. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Reversible: one fresh-context adversarial review; hard-to-reverse: two in sequence. Do not start both reviewers in one step. The gate refuses another. A second failed review ends the chain. A pending check is not success. Babysit until merged or `blocking: unverifiable`. Learning Session after every final delivery. Run gate commands or `--explain` instead of reading `.chaos-engine/hooks/*.py` or `runtime/*.py`.
+PDCA cap is 3, not a quota. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Reversible: one fresh-context adversarial review; hard-to-reverse: two in sequence. Do not start both reviewers in one step. The gate refuses another. A second failed review ends the chain. A pending check is not success. Babysit until merged or `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
 
 ## Route
 
