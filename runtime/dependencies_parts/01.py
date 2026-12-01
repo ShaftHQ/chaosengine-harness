@@ -413,7 +413,7 @@ def repair_graphify_extra_if_present(
     if probed.get("classification") == "code-integrity-blocked":
         raise DependencyVerificationError(
             "dependency verification failed: graphify: broken "
-            "(App Control block) at " + executable,
+            "(App Control block) at " + _redact_probe_text(executable),
             unhealthy=("graphify",),
             components={
                 "graphify": {

@@ -1054,7 +1054,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
     def test_planning_asks_attendance_mode_default_unattended(self):
         """Attendance mode sits with review/PR planning; default fully unattended."""
         planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/roles.md").read_text(encoding="utf-8")
+        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         skill = router_text()
         self.assertIn("Attendance mode", planning)
         self.assertIn("Fully unattended", planning)
@@ -1066,7 +1066,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
     def test_unattended_persistence_survives_compaction_in_overlay(self):
         planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         playbook = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/roles.md").read_text(encoding="utf-8")
+        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
         process = (CORE / "references/process-owner-scrum-master.md").read_text(
             encoding="utf-8"
         )

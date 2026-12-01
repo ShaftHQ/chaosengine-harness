@@ -1082,14 +1082,22 @@ def _dependency_component_evidence(record: object) -> dict[str, object]:
     status = item.get("status")
     if not isinstance(status, str) or not status:
         status = "healthy" if item.get("healthy") is True else "broken"
+    executable = item.get("executable")
+    redacted_exec = _redact_probe_text(executable) if isinstance(executable, str) else executable
+    raw_argv = item.get("argv")
+    redacted_argv = (
+        [_redact_probe_text(part) if isinstance(part, str) else part for part in raw_argv]
+        if isinstance(raw_argv, (list, tuple))
+        else raw_argv
+    )
     return {
         "status": status,
         "detail": item.get("detail"),
         "exitCode": item.get("exitCode"),
-        "executable": item.get("executable"),
+        "executable": redacted_exec,
         "classification": item.get("classification"),
         "stderrTail": item.get("stderrTail"),
-        "argv": item.get("argv"),
+        "argv": redacted_argv,
     }
 
 

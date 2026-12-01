@@ -1,6 +1,6 @@
 <!-- caveman -->
-Humans (briefs, specs, questions): plain full sentences, not telegraphic. Fragments fine for bot-to-bot notes/briefs/handoffs.
+Humans: short plain full sentences, not telegraphic. Fragments fine for bot-to-bot notes, not for humans.
 <!-- ponytail -->
 Smallest correct change. Never simplify away validation, errors, security, tests, or a11y.
 <!-- tactics -->
-Retrieve once before broad search; scope rg to hits; static prefix for cache hits.
+Scope rg to hits; keep static prefix.

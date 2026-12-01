@@ -144,7 +144,7 @@ def _dedup(
             return "near-dup", candidate
     # exact id in pack but candidate not loaded
     if lesson_id_value in pack_ids:
-        return "exact-id", {"id": lesson_id_value}
+        return "exact-id", {**lesson, "id": lesson_id_value}
     return "new", None
 
 
@@ -203,7 +203,7 @@ def propose(
         return {"ok": False, "state": "error", "reason": "schema", "errors": errors}
 
     # REQ-8 core-gate check
-    gate_hits = core_gate_violations(lesson)
+    gate_hits = core_gate_violations(lesson, body)
     if gate_hits:
         return {"ok": False, "state": "error", "reason": "core-gate", "errors": gate_hits}
 
@@ -254,14 +254,15 @@ def propose(
     hub_git.run_git(work, "checkout", "-B", branch, base, check=False)
 
     if kind in ("exact-id", "near-dup") and existing:
-        updated, _ = _confirmation_diff(existing, body, project)
-        # rewrite existing lesson file in the checked-out branch
         target_rel = f"lessons/{branch_id}.md"
-        # find existing body in checked out file
         existing_path = work / target_rel
         existing_body = ""
+        base_existing = dict(existing)
         if existing_path.is_file():
-            _f, existing_body, _fm = split_frontmatter(existing_path.read_text(encoding="utf-8"))
+            existing_fields, existing_body, _fm = split_frontmatter(existing_path.read_text(encoding="utf-8"))
+            if existing_fields:
+                base_existing = existing_fields
+        updated, _ = _confirmation_diff(base_existing, body, project)
         updated_text = emit_lesson(updated, existing_body)
         existing_path.parent.mkdir(parents=True, exist_ok=True)
         existing_path.write_text(updated_text, encoding="utf-8")
@@ -277,7 +278,9 @@ def propose(
     staged = hub_git.run_git(work, "diff", "--cached", "--name-only", check=False).stdout.decode("utf-8", errors="replace").split()
     egress = egress_violations(lesson, staged)
     if egress:
-        hub_git.run_git(work, "reset", check=False)
+        hub_git.run_git(work, "checkout", "--detach", base, check=False)
+        hub_git.run_git(work, "clean", "-fd", check=False)
+        hub_git.run_git(work, "branch", "-D", branch, check=False)
         return {"ok": False, "state": "error", "reason": "egress", "errors": egress}
     env_commit = dict(**__import__("os").environ)
     env_commit.setdefault("GIT_AUTHOR_NAME", "chaos-engine")
@@ -317,6 +320,7 @@ def flush_outbox(project: Path, *, cfg: HubConfig | None = None, timeout: int = 
     outbox = outbox_dir(project)
     flushed: list[str] = []
     failed: list[str] = []
+    hard_failed: list[str] = []
     if not outbox.is_dir():
         return {"ok": True, "state": "flushed", "flushed": [], "failed": []}
     for md in sorted(outbox.glob("*.md")):
@@ -330,4 +334,5 @@ def flush_outbox(project: Path, *, cfg: HubConfig | None = None, timeout: int = 
             meta.unlink(missing_ok=True)
         else:
             failed.append(md.name)
-    return {"ok": True, "state": "flushed", "flushed": flushed, "failed": failed}
+            hard_failed.append(md.name)
+    return {"ok": len(hard_failed) == 0, "state": "flushed", "flushed": flushed, "failed": failed}

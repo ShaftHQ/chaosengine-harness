@@ -181,12 +181,10 @@ def _probe_python_candidate(argv: list[str]) -> tuple[str | None, str | None]:
             timeout=15,
         )
     except (OSError, subprocess.SubprocessError):
-        inferred = _python_version_from_name(" ".join(argv))
-        return (launcher if Path(launcher).is_file() else None, inferred)
+        return (None, None)
     lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
     if getattr(result, "returncode", 1) != 0:
-        inferred = _python_version_from_name(" ".join(argv))
-        return (launcher if Path(launcher).is_file() else None, inferred)
+        return (None, None)
     version = lines[0] if lines else _python_version_from_name(" ".join(argv))
     executable = lines[1] if len(lines) > 1 else launcher
     if not Path(executable).is_file():

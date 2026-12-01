@@ -833,6 +833,8 @@ def owned_servers(
         if with_mcp
         else {}
     )
+    if with_mcp and not _bundle_component_enabled(project, "mempalace"):
+        servers.pop("chaosengine-mempalace", None)
     _add_maven_server(
         servers, maven_runtime, maven_docker, managed_python, platform_name
     )
