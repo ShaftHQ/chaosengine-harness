@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock as mock
@@ -329,37 +330,39 @@ class SignedInterpreterTest(unittest.TestCase):
         self.module = load_controller()
         self.specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
 
-    def _script(self, directory: Path, version: str) -> Path:
-        script = directory / "python-3.14"
-        script.write_text(f"#!/bin/sh\necho {version}\necho \"$0\"\n", encoding="utf-8")
-        script.chmod(0o755)
-        return script
+    def _script(self, directory: Path, version: str) -> tuple[Path, list[str]]:
+        helper = directory / f"python_{version.replace('.', '_')}.py"
+        helper.write_text(
+            f"print({version!r})\nprint({str(helper)!r})\n",
+            encoding="utf-8",
+        )
+        return helper, [sys.executable, str(helper)]
 
     def test_find_signed_system_python_checks_version_and_signature(self):
         module = self.module
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            good = self._script(root, "3.14.7")
+            good, good_argv = self._script(root, "3.14.7")
             self.assertEqual(
                 str(good),
                 module.find_signed_system_python(
                     "3.14",
-                    candidates=[str(good)],
+                    candidates=[good_argv],
                     signature_checker=lambda _path: {"Status": "Valid"},
                 ),
             )
             self.assertIsNone(
                 module.find_signed_system_python(
                     "3.14",
-                    candidates=[str(good)],
+                    candidates=[good_argv],
                     signature_checker=lambda _path: "NotSigned",
                 )
             )
-            wrong = self._script(root, "3.12.9")
+            _wrong, wrong_argv = self._script(root, "3.12.9")
             self.assertIsNone(
                 module.find_signed_system_python(
                     "3.14",
-                    candidates=[str(wrong)],
+                    candidates=[wrong_argv],
                     signature_checker=lambda _path: "Valid",
                 )
             )
@@ -501,10 +504,63 @@ class OptOutTest(unittest.TestCase):
         planned_actions = plan.call_args.kwargs["actions"]
         self.assertNotIn("graphify", planned_actions)
         self.assertNotIn("mempalace", planned_actions)
-        setup.assert_not_called()
+        setup.assert_called_once()
+        setup_commands = setup.call_args.args[1]
+        self.assertNotIn("mempalace", setup_commands)
+        self.assertNotIn("graphify", setup_commands)
         receipt_components = receipt.call_args.args[1]
         self.assertNotIn("graphify", receipt_components)
         self.assertNotIn("mempalace", receipt_components)
+
+    def test_mempalace_only_disabled_still_runs_graphify_setup(self):
+        module = load_controller()
+        specification = json.loads(SPECIFICATION.read_text(encoding="utf-8"))
+        names = ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
+        local = {name: healthy() for name in names}
+        commands = {
+            "uv": "/tools/uv",
+            "npm": "/tools/npm",
+            "mempalace": "/tools/mempalace",
+            "mempalace-mcp": "/tools/mempalace-mcp",
+            "graphify": "/tools/graphify",
+            "memory": "/tools/memory",
+            "memory-mcp": "/tools/memory-mcp",
+        }
+        actions = {name: {"action": "reused"} for name in names}
+        seen_plans = []
+
+        def fake_plan(project, cmds):
+            seen_plans.append(dict(cmds))
+            return [["/tools/graphify", "extract", ".", "--code-only"]] if "graphify" in cmds else []
+
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            with mock.patch.object(
+                module,
+                "discover_account_commands",
+                side_effect=lambda *_a, **_k: (
+                    {name: dict(record) for name, record in local.items()},
+                    dict(commands),
+                ),
+            ), mock.patch.object(module, "resolve_account_actions", return_value=actions), \
+                    mock.patch.object(module, "_resolve_account_python", return_value=(None, None, "")), \
+                    mock.patch.object(module, "account_tool_plan", return_value={}), \
+                    mock.patch.object(module, "project_setup_plan", side_effect=fake_plan), \
+                    mock.patch.object(module, "_run_project_setup_command") as run_cmd, \
+                    mock.patch.object(module, "write_account_receipt", return_value={"ok": True}):
+                module.install_account_dependencies(
+                    project,
+                    specification,
+                    runner=lambda *_a, **_k: None,
+                    allow_root=True,
+                    disabled_components=("mempalace",),
+                )
+        self.assertEqual(1, len(seen_plans))
+        self.assertNotIn("mempalace", seen_plans[0])
+        self.assertIn("graphify", seen_plans[0])
+        self.assertIn("memory", seen_plans[0])
+        run_cmd.assert_called_once()
+        self.assertEqual(["/tools/graphify", "extract", ".", "--code-only"], run_cmd.call_args.args[0])
 
     def test_account_tool_plan_skips_disabled_tools(self):
         module = load_controller()

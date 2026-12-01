@@ -1304,15 +1304,14 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
         or runner is subprocess.run
         or getattr(runner, "inner", None) is subprocess.run
     )
-    if "mempalace" not in disabled:
-        _run_account_mempalace_setup(
-            project,
-            commands,
-            runner=runner,
-            local=local,
-            background_mine=background_mine,
-            mine_spawner=mine_spawner,
-        )
+    _run_account_mempalace_setup(
+        project,
+        commands,
+        runner=runner,
+        local=local,
+        background_mine=background_mine,
+        mine_spawner=mine_spawner,
+    )
 
     final_components = select_account_receipt_components(project, actions, local)
     return write_account_receipt(
