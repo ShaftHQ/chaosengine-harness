@@ -30,51 +30,43 @@ class ReleaseLabel436Test(unittest.TestCase):
         cls.bootstrap = _load("ce_release_436_bootstrap", ROOT / "bootstrap.py")
         cls.payload = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
-    def test_four_labels_match_payload_version_when_head_derive_differs(self) -> None:
+    def test_labels_follow_the_derived_version_not_a_stale_payload_pin(self) -> None:
+        """#475 supersedes #436: one derived release string; a stale VERSION never wins."""
+        if (ROOT / ".git" / "shallow").is_file():
+            self.skipTest("shallow checkout has no first-parent history")
         derived = self.install.derive_commit_version(ROOT)
-        self.assertTrue(self.install.valid_commit_version(self.payload))
-        self.assertEqual(self.payload, self.install.resolved_source_version(ROOT))
-        self.assertEqual(self.payload, self.install.source_intended_version(ROOT))
-        self.assertEqual(self.payload, self.install.overlay_release_version(ROOT))
-        self.assertEqual(self.payload, self.bootstrap.startup_commit_version())
-        self.assertEqual(self.payload, self.bootstrap.product_version())
-        report = self.install.format_health_report(
-            {"kind": "doctor", "status": "healthy", "commit": "ab" * 20}
-        )
-        self.assertIn(f"release: {self.payload}", report)
-        if derived == self.payload:
-            return
-        with mock.patch.dict(os.environ, {"CHAOS_ENGINE_DERIVED_VERSION": derived}):
-            self.assertEqual(self.payload, self.install.source_version(ROOT))
-            self.assertEqual(self.payload, self.install.resolved_source_version(ROOT))
-            self.assertEqual(self.payload, self.bootstrap.product_version())
-            banner = "\n".join(
-                self.bootstrap.brand_lines(width=80, color=False, unicode=False)
+        with mock.patch.dict(os.environ, {"CHAOS_ENGINE_DERIVED_VERSION": ""}):
+            for label in (
+                self.install.resolved_source_version(ROOT),
+                self.install.source_intended_version(ROOT),
+                self.install.overlay_release_version(ROOT),
+                self.bootstrap.startup_commit_version(),
+                self.bootstrap.product_version(),
+            ):
+                self.assertEqual(derived, label)
+            report = self.install.format_health_report(
+                {"kind": "doctor", "status": "healthy", "commit": "ab" * 20}
             )
-            self.assertIn(self.payload, banner)
-            self.assertNotIn(derived, banner)
-            with tempfile.TemporaryDirectory() as temporary:
-                project = Path(temporary)
-                overlay = project / ".chaos-engine"
-                overlay.mkdir()
-                (overlay / "VERSION").write_text(self.payload + "\n", encoding="utf-8")
-                (overlay / "manifest.json").write_text(
-                    json.dumps({"source": {"version": derived, "commit": "cd" * 20}}),
-                    encoding="utf-8",
-                )
-                self.assertEqual(self.payload, self.install.overlay_release_version(overlay))
-                receipt_version = self.bootstrap.product_version(overlay)
-                receipt = self.bootstrap.install_receipt_document(
-                    commit="ab" * 20,
-                    doctor_status="healthy",
-                    healthy=1,
-                    total=1,
-                    clients={},
-                    trace="trace.json",
-                    version=receipt_version,
-                )
-            self.assertEqual(self.payload, receipt_version)
-            self.assertEqual(self.payload, receipt["version"])
+            self.assertIn(f"release: {derived}", report)
+        stale = "1.20261129.26"
+        remote = "1.20261201.1"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+            os.environ, {"CHAOS_ENGINE_DERIVED_VERSION": remote}
+        ):
+            overlay = Path(temporary) / ".chaos-engine"
+            overlay.mkdir()
+            (overlay / "VERSION").write_text(stale + "\n", encoding="utf-8")
+            self.assertEqual(remote, self.install.resolved_source_version(overlay))
+            (overlay / "manifest.json").write_text(
+                json.dumps({"source": {"version": remote, "commit": "cd" * 20}}),
+                encoding="utf-8",
+            )
+            receipt_version = self.bootstrap.product_version(overlay)
+            banner = "\n".join(self.bootstrap.brand_lines(width=80, color=False, unicode=False))
+            os.environ["CHAOS_ENGINE_DERIVED_VERSION"] = ""
+            self.assertEqual(remote, self.install.overlay_release_version(overlay))
+        self.assertEqual(remote, receipt_version)
+        self.assertIn(remote, banner)
 
     def test_stale_untracked_pin_still_derives(self) -> None:
         """A VERSION that history did not write still loses to derive(HEAD)."""
