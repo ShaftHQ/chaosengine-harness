@@ -408,9 +408,15 @@ def doctor_lines(project: Path) -> str:
 
 
 def settle(project: Path) -> None:
-    """Create a missing skeleton and the ignore line. Do not edit an existing overlay file."""
+    """Fill a skeleton only when the overlay directory already exists.
+
+    A project that has no overlay stays unchanged. explore creates the
+    directory when the user builds a knowledge base.
+    """
     project = Path(project)
-    ensure_skeleton(project_overlay(project))
+    overlay = project_overlay(project)
+    if overlay.is_dir() and not overlay.is_symlink():
+        ensure_skeleton(overlay)
     if os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip() or os.environ.get("CHAOS_ENGINE_CONFIG_HOME", "").strip():
         ensure_skeleton(user_scope_overlay())
     apply_ignore(project)

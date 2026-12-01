@@ -492,7 +492,8 @@ def test_tool_py_explore_and_retrieve_scope(tmp_path, monkeypatch):
     project = tmp_path / "proj"
     project.mkdir()
     code = tool_mod._dispatch_core(ROOT, "explore", ["lint", "--project", str(project)])
-    assert code == 1
+    assert code == 0
+    assert (project / ".chaos-engine-user" / "README.md").is_file()
     monkeypatch.setattr(tool_mod, "runtime_module", lambda root, name: ROOT / "runtime" / name)
     # retrieve --scope overlay on an empty project is empty-scope
     from runtime.retrieve import main as retrieve_main
