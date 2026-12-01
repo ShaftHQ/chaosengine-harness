@@ -1265,8 +1265,8 @@ def _source_pin_version(project: Path) -> Path | None:
 def source_intended_version(project: Path) -> str:
     """L92 intended version.
 
-    A commit-date VERSION that matches the commit that wrote it is the pin.
-    Derivation supersedes only a stale pin. Legacy quarter/calver pins stay static.
+    The source's derived version (override, then a full-history ``derive(HEAD)``)
+    wins over its commit-date VERSION (#475). Legacy quarter/calver pins stay static.
     """
     pin = _source_pin_version(project)
     if pin is None:
