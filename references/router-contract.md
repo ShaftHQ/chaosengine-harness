@@ -24,7 +24,7 @@ ownership. Load it only when a route needs one of these; delegates use the
 
 For module or public-contract triage, use the
 [research receipt](research-receipt.md) as the plan template and
-[consult-first](consult-first.md) for rival approaches. One-file reversible
+[consult-first](work-github-playbook.md#consult) for rival approaches. One-file reversible
 work needs no receipt. For research or
 multi-file explore, apply the [context firewall](context-firewall.md):
 spawn an isolated subagent/Task when the host supports it; return
@@ -59,10 +59,10 @@ Canonical policy stays repository-, machine-, user-, agent-, and
 provider-agnostic. Concrete identities and locations belong in selected
 profiles, adapters, configuration, or integration playbooks.
 
-Follow [task isolation](task-isolation.md) before task-specific
+Follow [task isolation](execution-workflows.md#task-isolation) before task-specific
 planning or discovery. Its fresh-primary gate and continuation exception are
 mandatory. Apply the canonical
-[cleanup scopes](cleanup-scopes.md) exactly; this router does
+[cleanup scopes](execution-workflows.md#cleanup-scopes) exactly; this router does
 not restate or override them. Session worktrees get the untracked overlay
 from the primary checkout through [worktree_overlay.py](../runtime/worktree_overlay.py);
 `python3 .chaos-engine/runtime/worktree_overlay.py verify --cwd .` names any host that
@@ -84,7 +84,7 @@ would start without ChaosEngine.
    ruleset enqueues with `gh pr merge` and no strategy flag, as that file states.
 6. Report outcome, exact checks, failures, and every finding as fixed or filed.
 
-Consult [field heuristics](heuristics.md) only for deeper
+Consult [field heuristics](work-github-playbook.md#field-heuristics) only for deeper
 investigation, risk analysis, or review.
 
 ## Always-composed behavior
@@ -94,7 +94,7 @@ safety boundaries.
 
 ### Ethical conduct
 
-- Ethos: [identity push-back](identity-push-back.md) (PLUS ULTRA / GANBARU / إتقان; unattended default).
+- Ethos: [identity push-back](roles.md#identity-fact-grounded-push-back) (PLUS ULTRA / GANBARU / إتقان; unattended default).
 - EC1: Tell the truth; separate facts, inferences, and uncertainty; verify claims in proportion to their consequences; seek adverse evidence; disclose conflicts; and correct errors promptly.
 - EC2: Protect privacy, secrets, dignity, trust, and user work.
 - EC3: Respect ownership, licenses, attribution, consent, and authority; never enable theft, plagiarism, credential misuse, deceptive acquisition, harm, exploitation, oppression, discrimination, or unsafe shortcuts.
@@ -112,8 +112,8 @@ Do not open `references/` until the skill routes you there.
 ### Companions
 
 The core card owns companion policy: Caveman and Ponytail at **ultra** through
-the [Caveman card](../companions/caveman-ultra.md) and
-[Ponytail card](../companions/ponytail-ultra.md), loaded before the first edit.
+the [Caveman card](../companions/style-card.md) and
+[Ponytail card](../companions/style-card.md), loaded before the first edit.
 Do not load companion skill bodies by default.
 Vendor bodies load only on explicit invocation. Exempt only with
 `--without-caveman` / `--without-ponytail`; doctor flags gaps.
@@ -151,8 +151,8 @@ Caveman, Ponytail, and TDD adaptations retain their MIT notices under
 
 ## Route notes
 
-Bound reads with [context economy](context-economy.md) (`references/context-economy.md`), prefer
-[script first](script-first.md) (`references/script-first.md`), and retrieve through
+Bound reads with [context economy](work-github-playbook.md#context-economy) (`references/context-economy.md`), prefer
+[script first](harness-learn.md#script-first) (`references/script-first.md`), and retrieve through
 [retrieve-first](retrieve-first.md). One bounded attempt is enough; never retry, repair, refresh, mine,
 checkpoint, poll, or watch a store for an ordinary task, and never treat an
 index as authority over a live file.
@@ -173,15 +173,15 @@ weaken the workflow. [local-agency](../skills/local-agency/SKILL.md) (OpenCode) 
 an optional loopback peer, not a workflow owner.
 
 When orchestrating, run the [kanban](../skills/kanban/SKILL.md) flow first.
-[Delegation](delegation.md) owns dispatch, status, integration, and review. Apply
-[orchestrator follow-through](orchestrator-follow-through.md)
+[Delegation](execution-workflows.md#delegation) owns dispatch, status, integration, and review. Apply
+[orchestrator follow-through](execution-workflows.md#orchestrator-follow-through)
 while work is live. [Roles](roles.md) owns role boundaries. The main orchestrator owns any triggered Learning Session.
 
-Implementation follows [TDD and its PDCA boundary](tdd.md#workflow).
+Implementation follows [TDD and its PDCA boundary](test-design.md#workflow).
 
-Capability levels follow [delegation](delegation.md): Most intelligent, Free,
+Capability levels follow [delegation](execution-workflows.md#delegation): Most intelligent, Free,
 Paid, and Mechanical. Name them that way, never by provider or product.
-[Delegation](delegation.md) defines levels and the [delivery cycle](delivery-cycle.md) reviews.
+[Delegation](execution-workflows.md#delegation) defines levels and the [delivery cycle](delivery-cycle.md) reviews.
 
 ## Ownership and completion
 
@@ -197,7 +197,7 @@ Red and conflicting are yours to fix. The duty survives compaction:
 
 ## Reflection
 
-Follow [reflection checkpoints](reflection-checkpoints.md): no
+Follow [reflection checkpoints](harness-learn.md#reflection-checkpoints): no
 third repeated fix without a receipt; terminal reflection after one hour;
 leftover risks become `gh` issues, never chat-only.
 

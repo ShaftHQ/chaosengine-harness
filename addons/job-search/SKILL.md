@@ -6,7 +6,7 @@ license: MIT
 
 # Job search
 
-One skill for finding roles, choosing a channel, and drafting one application. Send and share authority is [outbound-send.md](../../references/outbound-send.md).
+One skill for finding roles, choosing a channel, and drafting one application. Send and share authority is [outbound-send.md](../../references/work-github-playbook.md#outbound-send).
 
 **Applicant profile (private):** identity, education, experience counts, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority targets, excluded regions, currency preferences, and tracker paths live in a **private per-user store**. Never copy them into this skill tree or its references.
 
@@ -60,7 +60,7 @@ Load this section when the deliverable is **find job openings** (guest jobs API,
    extract in batches. See [browser](references/browser.md).
 5. **Share-profile apply dialog = write step.** Do not confirm it. Follow
    [approval-gate](references/approval-gate.md) and
-   [outbound-send.md](../../references/outbound-send.md). Read the external URL
+   [outbound-send.md](../../references/work-github-playbook.md#outbound-send). Read the external URL
    without applying when the user has not approved the share.
 6. **Tracker hygiene.** One row per opening: stable ID | status
    (Found / Applied / Not applied / ...) | source permalink | contact | apply

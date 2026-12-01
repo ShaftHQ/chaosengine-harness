@@ -29,7 +29,7 @@ points here; do not require plugin activation to heal.
 6. Installer rewrite contract:
    [`installer-program.md`](installer-program.md) (deterministic merge,
    success-with-agent-prompt, agentic one-liner) and
-   [`installer-program-executable-spec.md`](installer-program-executable-spec.md)
+   [`installer-program-executable-spec.md`](installer-program.md#installer-program-executable-specification)
 
 GitHub API rate limit (`CE-GITHUB-RATE-LIMIT`): the quota is spent. The bootstrap
 already uses `GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`; otherwise run
