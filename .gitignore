@@ -12,3 +12,5 @@ build/
 experiments/installer-url-cap/RESULTS.md
 experiments/retrieve-router/REPORT.md
 experiments/retrieve-router/last-score.json
+.ce-brief-*.md
+

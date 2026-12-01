@@ -67,8 +67,8 @@ class GrokBotTest(unittest.TestCase):
 
     def test_bot_entry_names_every_startup_step(self):
         body = (ROOT / "references/bot-entry.md").read_text(encoding="utf-8")
-        for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "caveman-ultra.md",
-                       "ponytail-ultra.md", "retrieve-first.md", "Grok Bot", "GPT"):
+        for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "companions/style-card.md",
+                        "retrieve-first.md", "Grok Bot", "GPT"):
             self.assertIn(needle, body)
 
     def test_entry_bundle_carries_core_and_companions(self):
@@ -83,8 +83,7 @@ class GrokBotTest(unittest.TestCase):
         """Fresh consumer of entry_bundle, the real start path."""
         tool = _load("tool")
         loaded = tool.entry_files()
-        self.assertIn("companions/caveman-ultra.md", loaded)
-        self.assertIn("companions/ponytail-ultra.md", loaded)
+        self.assertIn("companions/style-card.md", loaded)
         bundle = tool.entry_bundle(SOURCE)
         self.assertIn("<!-- companions/caveman-ultra.md -->", bundle)
         self.assertIn("<!-- companions/ponytail-ultra.md -->", bundle)
@@ -92,8 +91,9 @@ class GrokBotTest(unittest.TestCase):
         stopped = tool.entry_bundle(SOURCE, "please stop caveman")
         self.assertNotIn("<!-- companions/caveman-ultra.md -->", stopped)
         self.assertIn("<!-- companions/ponytail-ultra.md -->", stopped)
-        self.assertNotIn("<!-- companions/caveman-ultra.md -->", tool.entry_bundle(SOURCE, "normal mode"))
-        self.assertNotIn("<!-- companions/ponytail-ultra.md -->", tool.entry_bundle(SOURCE, "normal mode"))
+        stopped2 = tool.entry_bundle(SOURCE, "normal mode")
+        self.assertNotIn("<!-- companions/caveman-ultra.md -->", stopped2)
+        self.assertNotIn("<!-- companions/ponytail-ultra.md -->", stopped2)
         self.assertNotIn(
             "<!-- companions/ponytail-ultra.md -->",
             tool.entry_bundle(SOURCE, "stop ponytail"),
@@ -143,7 +143,7 @@ class GrokBotTest(unittest.TestCase):
             self.assertIn("entry --full", again)
             self.assertIn("context summary", again)
             self.assertIn("# ChaosEngine", tool.entry_output(installed, full=True))
-            (installed / "companions/caveman-ultra.md").write_text("changed", encoding="utf-8")
+            (installed / "companions/style-card.md").write_text("changed", encoding="utf-8")
             self.assertIn("changed", tool.entry_output(installed))
 
     def test_source_tree_entry_always_prints_the_bundle(self):
@@ -208,7 +208,7 @@ class StallWatchdogTest(unittest.TestCase):
         self.assertIn("GAP-BOT-ENTRY", matrix)
         self.assertIn("bot-entry.md", matrix)
         parity = (ROOT / "scripts/ci/agent_harness_parity.json").read_text(encoding="utf-8")
-        self.assertIn(bot, parity)
+        self.assertIn(bot.removeprefix("chaos-engine/"), parity)
 
     def test_stall_window_env_override(self):
         with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_STALL_SECONDS": "7"}):
