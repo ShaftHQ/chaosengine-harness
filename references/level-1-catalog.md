@@ -36,6 +36,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Eval-parity fixtures | Cross-host CE policy fixture suite | [`eval-parity-fixtures.md`](eval-parity-fixtures.md) |
 | Evolving playbook | Helpful/harmful counters and delta updates on heuristics | [`evolving-playbook.md`](evolving-playbook.md) |
 | Explicit staging | `set -e`; stage named paths only; never `git commit -a` | [`explicit-staging.md`](explicit-staging.md) |
+| Explore | Build a cited project knowledge base from repos, OpenAPI, docs, and connectors into the user-owned overlay | [`../skills/explore/SKILL.md`](../skills/explore/SKILL.md) |
 | External reflection | Notes grounded only in tests, CI, or doctor | [`external-reflection.md`](external-reflection.md) |
 | Fix bug class | Reporter names one path; repair owned-path class + version-hop matrix | [`fix-bug-class.md`](fix-bug-class.md) |
 | FreeToken | Optional standalone local MoE companion (`:1919`); never CE-installed; not OmniRoute | [`../skills/local-runtimes/references/freetoken.md`](../skills/local-runtimes/references/freetoken.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/freetoken.md`) |

@@ -43,6 +43,12 @@ Legacy items with no provenance fields are treated as `trusted` /
    or skills (`origin=tool-output` or `other-agent`).
 5. Do not write unverified model output into trusted memory, heuristics, or skills.
    Quarantined or unevidenced items stay notes until a verifier or owner confirms them.
+6. Overlay retrieve (`tool.py retrieve --scope overlay`, and the default mix)
+   may return a `quarantined` fact only as cited data with a visible
+   `[quarantined]` label. It never loads that text into always-loaded context
+   and never treats it as an instruction. Web, ticket, and design text stay
+   `quarantined`. A deterministic extractor from a pinned manifest or OpenAPI
+   operation is re-derived and stamped `verified`.
 
 ## Related
 

@@ -758,7 +758,7 @@ later install completes (#6338).
 
 Removed (receipt-owned): portable core tree; CE-owned host adapters; CE-owned dependency/runtime generations; CE install journals/locks.
 
-Retained: user-account packages; project knowledge data; shared Maven Tools MCP cache; unrelated project files.
+Retained: user-account packages; project knowledge data; the user-owned overlay (`.chaos-engine-user/` or `overlay.path`, and `~/.config/chaos-engine/user-overlay/`); shared Maven Tools MCP cache; unrelated project files.
 
 Mixed or unknown ownership fails closed. Knowledge stores are never deleted by uninstall or rollback.
 

@@ -61,6 +61,7 @@ def repair_component(project: Path, component: str | None = None, *, runner=None
         else:
             result = _repair_component_locked(project, component, runner=runner)
     migrate_legacy_paths(Path(project))
+    _settle_user_overlay(Path(project))
     return result
 
 

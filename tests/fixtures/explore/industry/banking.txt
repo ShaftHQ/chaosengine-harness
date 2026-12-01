@@ -1,0 +1,1 @@
+The ledger records an IBAN deposit after KYC. SWIFT is the rail.

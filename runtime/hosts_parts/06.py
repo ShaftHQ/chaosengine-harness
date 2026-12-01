@@ -297,6 +297,10 @@ def remove_retired_receipt_files(
 ) -> None:
     """Unlink a retired path only when the file still matches the previous receipt."""
     for relative in retired_receipt_paths(previous_after):
+        import runtime.user_overlay as user_overlay
+
+        if user_overlay.is_overlay_relative(project, relative):
+            continue
         path = project / relative
         if path.is_dir():
             continue

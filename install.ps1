@@ -43,6 +43,8 @@ param(
     [switch]$SkipPackPostInstall,
     [string]$Version,
     [string]$ShaftSkillsVersion,
+    [string]$Lifecycle = "",
+    [string]$Component = "",
     # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
     # None is installed by default; bootstrap.py validates names against the manifests.
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches
@@ -832,6 +834,28 @@ $done = $false
 $bootstrapExit = 0
 try {
     $python = Get-ChaosEnginePython
+    $lifecycleWords = @("verify", "uninstall", "restore-edits", "rollback", "repair", "doctor")
+    if ([string]::IsNullOrWhiteSpace($Lifecycle) -and $AddOnSwitches -and ($lifecycleWords -contains $AddOnSwitches[0])) {
+        $Lifecycle = $AddOnSwitches[0]
+        for ($i = 1; $i -lt $AddOnSwitches.Count; $i++) {
+            if ($AddOnSwitches[$i] -eq "--component" -and ($i + 1) -lt $AddOnSwitches.Count) {
+                $Component = $AddOnSwitches[$i + 1]
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Lifecycle)) {
+        if ($null -eq $python) {
+            throw "Python 3.11+ is required for $Lifecycle. fix-next: install Python 3.11 or rerun the one-liner once so it can provision Python."
+        }
+        $installer = Join-Path $project ".chaos-engine\install.py"
+        $lifeArgs = @($Lifecycle, "--project", $project)
+        if (-not [string]::IsNullOrWhiteSpace($Component)) {
+            $lifeArgs += @("--component", $Component)
+        }
+        $invoke = @($python) + @($installer) + $lifeArgs
+        & $invoke[0] @($invoke[1..($invoke.Length - 1)])
+        exit $LASTEXITCODE
+    }
     if ($env:CHAOS_ENGINE_PYTHON_PROBE_ONLY -eq "1") {
         if ($null -eq $python) {
             Write-Output ""

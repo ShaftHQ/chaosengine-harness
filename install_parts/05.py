@@ -822,6 +822,10 @@ def _uninstall_with_dependencies(  # noqa: MC0001 - coordinated host, runtime, a
         except (ImportError, OSError):
             receipt_shim = None
         try:
+            import runtime.user_overlay as user_overlay
+        except (ImportError, OSError):
+            user_overlay = None
+        try:
             consumer = _consumer_mode_module()
         except (ImportError, OSError):
             consumer = None
@@ -953,6 +957,8 @@ def _uninstall_with_dependencies(  # noqa: MC0001 - coordinated host, runtime, a
         if consumer is not None:
             # #6237: remove only our marked info/exclude block.
             consumer.remove_exclude(project)
+        if user_overlay is not None:
+            user_overlay.remove_pointer(project)
 
 
 def finalize_dependency_tombstone(removing: Path) -> None:
