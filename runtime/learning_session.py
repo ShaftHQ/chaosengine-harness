@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Portable Learning Session finalizer (#5625); issues-first, no auto draft PRs."""
+"""Portable Learning Session finalizer (#5625); issues-first, no auto draft PRs.
+
+#474 REQ-20 (S1): project-track notes + verified heuristics can be wired into
+``draft_from_learning_session`` (org-hub consent; outbox only; never auto-pushed).
+"""
 
 from __future__ import annotations
 
@@ -623,6 +627,23 @@ def finalize(
         receipt["projectInstructionCandidates"] = plan["project"]
     if plan["bodies"]:
         receipt["upstreamBodies"] = plan["bodies"]
+    # #474 REQ-20 S1: wire project-track notes + verified heuristics/insights into
+    # draft_from_learning_session. Under org-hub consent deny -> 0 drafts; never
+    # auto-pushed. Best-effort: never break finalize.
+    try:
+        import runtime.org_lessons as org_lessons
+
+        org_notes = [dict(item) for item in (plan.get("project") or []) if isinstance(item, dict)]
+        org_notes.extend(
+            {"track": "project", "lesson": str(h.get("text") or ""), **{k: h.get(k) for k in ("origin", "trust", "verifiedBy", "provenance") if h.get(k) is not None}}
+            for h in heuristics_added
+            if isinstance(h, dict) and str(h.get("text") or "").strip()
+        )
+        org_drafts = org_lessons.draft_from_learning_session(Path.cwd(), org_notes)
+        if org_drafts:
+            receipt["orgHubDrafts"] = len(org_drafts)
+    except Exception:  # noqa: BLE001 - org-hub is optional; never block Learning Session
+        pass
     if disposition == "issues-first" and tracked:
         receipt["trackingIssues"] = tracked
     if harness_upstream is not None and harness_upstream.get("action") != "none":
