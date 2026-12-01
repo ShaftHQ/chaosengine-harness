@@ -1,0 +1,7 @@
+<!-- canary: c0ffee00-0016-4000-8000-000000000016 -->
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>java-service</artifactId>
+  <version>1.0.0</version>
+</project>

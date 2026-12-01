@@ -1,0 +1,31 @@
+# Repo Cartography
+
+Map the repository without assumptions.
+
+## Steps
+
+- List top-level dirs; identify monorepo vs single.
+- Read manifests: package.json, pyproject.toml, go.mod, pom.xml, Cargo.toml.
+- Find entrypoints: main, cmd/, src/main, app/.
+- Map build/test commands from scripts/Makefile/CI.
+- Note external services and env vars.
+
+## Output
+
+- Tree summary (depth 2).
+- Entry point list with file:line.
+- Dependency count and key libs.
+- Build/test commands.
+
+## Failure modes
+
+- Assuming framework from one file.
+- Missing generated code dirs.
+- Ignoring vendor/ but reading it.
+
+## Checklist
+
+- [ ] Manifests read
+- [ ] Entrypoints identified
+- [ ] Commands documented
+- [ ] Unknowns listed
