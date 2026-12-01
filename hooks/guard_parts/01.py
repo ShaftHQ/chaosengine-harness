@@ -108,6 +108,16 @@ def checks_from_rollup_contexts(nodes: list) -> list:
                 "status": str(node.get("status") or ""),
                 "conclusion": str(node.get("conclusion") or ""),
             }
+            if isinstance(node.get("databaseId"), int) and not isinstance(node.get("databaseId"), bool):
+                item["databaseId"] = node["databaseId"]
+            if isinstance(node.get("steps"), list):
+                item["steps"] = list(node["steps"])
+            if isinstance(node.get("stepCount"), int) and not isinstance(node.get("stepCount"), bool):
+                item["stepCount"] = node["stepCount"]
+            for attempt_key in ("runAttempt", "emptyStepCancelCount"):
+                val = node.get(attempt_key)
+                if isinstance(val, int) and not isinstance(val, bool) and val >= 1:
+                    item[attempt_key] = val
         if isinstance(node.get("isRequired"), bool):
             item["isRequired"] = node["isRequired"]
         workflow = _check_workflow_name(node)
@@ -161,7 +171,7 @@ def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> t
         "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
         "{ commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) "
         "{ pageInfo { hasNextPage } nodes { __typename "
-        "... on CheckRun { name status conclusion isRequired(pullRequestId: \"%s\") "
+        "... on CheckRun { databaseId name status conclusion isRequired(pullRequestId: \"%s\") "
         "checkSuite { workflowRun { workflow { name } } } } "
         "... on StatusContext { context state isRequired(pullRequestId: \"%s\") } "
         "} } } } } } } } }"
@@ -307,6 +317,23 @@ def live_merge_probe(
         return {"error": mark_error}
     if marked is not None:
         checks = marked
+    for check in checks:
+        if (
+            isinstance(check, dict)
+            and _is_installer_contract_check(check)
+            and _check_conclusion(check) == "CANCELLED"
+            and "steps" not in check
+            and "stepCount" not in check
+        ):
+            job_id = check.get("databaseId")
+            if isinstance(job_id, int) and not isinstance(job_id, bool) and job_id > 0:
+                job_payload, job_err = _gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"])
+                if not job_err and isinstance(job_payload, Mapping):
+                    if isinstance(job_payload.get("steps"), list):
+                        check["steps"] = list(job_payload["steps"])
+                    run_attempt = job_payload.get("run_attempt")
+                    if isinstance(run_attempt, int) and not isinstance(run_attempt, bool) and run_attempt >= 1:
+                        check["runAttempt"] = run_attempt
     view_files = _file_paths(payload.get("files"))
     if graphql_files:
         combined_files = list(dict.fromkeys([*view_files, *graphql_files]))

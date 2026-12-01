@@ -31,6 +31,8 @@ Merge:
 - If the pull-request diff touches `install.py`, `bootstrap.py`, `runtime/dependencies.py`, `install.sh`, or `install.ps1`, a failed, cancelled, or pending `installer-contract` check blocks squash-merge even when another required check is green. When the pull-request file list is truncated or incomplete, the gate fails closed on red `installer-contract` checks.
 - An unmarked skip blocks.
 - An empty check list is not success.
+- A cancelled `installer-contract` Actions job with an empty step list is a runner reclaim: treat the first empty-step cancel as pending a rerun, rerun that job once without editing the product, and treat a second empty-step cancel as a runner problem (#468).
+- Before the first push that edits any always-loaded instruction surface or deletes/renames a tracked reference or companion file, search `tests/` for every test referencing the edited path or removed basename and run those tests locally (#486).
 - When the only remaining gate is an owner-only artifact this session cannot create, record `blocking: unverifiable` once and end the goal (`runtime/owner_gate.py`).
 - Do not move or loosen a gate until the failed step's log explicitly names that gate; a missing log is never evidence for a different gate.
 
@@ -88,4 +90,7 @@ An unsafe example puts one of those words immediately before the number, includi
 
 ## Session close
 
-After the delivery commit is on `origin/main`, clean the local checkout, pull `origin/main`, then run `python3 .chaos-engine/tool.py stores refresh --if-stale`. The Graphify stamp is that `origin/main` commit. The next session in this directory starts fresh while `origin/main` is still that commit.
+After the delivery commit is on `origin/main`:
+
+1. **Remove session-created temporary worktrees and merged local branches automatically:** verify `git branch --merged origin/main`, then run `git worktree remove <path>` and `git branch -d <branch>` for every temporary worktree and local branch created for that delivery. This post-merge cleanup is mandatory and pre-authorized without pausing for delete confirmation. Strict boundaries: never delete worktrees or branches created by other sessions, never use `git branch -D` on unmerged commits, and never touch dirty user files in the primary checkout.
+2. **Pull `origin/main` before refreshing stores:** clean the local checkout and fast-forward local `main` to `origin/main` (or surface the blocking local-change `fix-next` if fast-forward cannot run), then run `python3 .chaos-engine/tool.py stores refresh --if-stale` so all three stores (`graphify`, `mempalace`, and `memory` via `memory sync`) are refreshed at the merged default-branch tip. The Graphify stamp is that `origin/main` commit. The next session in this directory starts fresh while `origin/main` is still that commit.

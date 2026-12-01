@@ -833,6 +833,48 @@ def _git_clean_targets(
     return words[1:] or [(".", None)]
 
 
+def _git_worktree_remove_targets(
+    arguments: list[tuple[str, str | None]],
+) -> tuple[list[tuple[str, str | None]], bool]:
+    """Return ``(worktree_paths, forced)`` for ``git worktree remove`` (#489)."""
+    words = [pair for pair in arguments if not pair[0].startswith("-")]
+    if len(words) < 2 or words[0][0] != "worktree" or words[1][0] != "remove":
+        return [], False
+    forced = any(
+        item == "--force" or (item.startswith("-") and not item.startswith("--") and "f" in item)
+        for item, _mask in arguments
+    )
+    flat = [item for item, _mask in arguments]
+    if "--" in flat:
+        tail = arguments[flat.index("--") + 1 :]
+        return tail, forced
+    return words[2:], forced
+
+
+def _git_branch_force_delete_targets(
+    arguments: list[tuple[str, str | None]],
+) -> list[str]:
+    """Return branch names targeted by ``git branch -D`` / ``--delete --force`` (#489)."""
+    words = [pair[0] for pair in arguments if not pair[0].startswith("-")]
+    if not words or words[0] != "branch":
+        return []
+    flags = [item for item, _mask in arguments if item.startswith("-")]
+    has_big_d = any(
+        not flag.startswith("--") and "D" in flag[1:]
+        for flag in flags
+    )
+    has_delete_and_force = (
+        ("--delete" in flags or any(not flag.startswith("--") and "d" in flag[1:] for flag in flags))
+        and ("--force" in flags or any(not flag.startswith("--") and "f" in flag[1:] for flag in flags))
+    )
+    if not (has_big_d or has_delete_and_force):
+        return []
+    if "--" in [item for item, _mask in arguments]:
+        flat = [item for item, _mask in arguments]
+        return [item for item, _mask in arguments[flat.index("--") + 1 :]]
+    return words[1:]
+
+
 def _is_python(head: str) -> bool:
     return head == "py" or head.startswith("python")
 

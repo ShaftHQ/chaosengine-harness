@@ -1057,16 +1057,26 @@ def _summary_next_lines(
     *,
     color: bool,
     intensity: bool,
+    detected: list[tuple[str, str, bool]] | None = None,
 ) -> list[str]:
     names = sorted(str(name) for name in clients) if isinstance(clients, dict) else []
-    if names:
-        opened = "Open " + ", ".join(names) + " in this project and invoke /chaos-engine"
-    else:
-        opened = "Open a host in this project and invoke /chaos-engine"
+    detected_list = detect_install_hosts() if detected is None else detected
+    any_detected = any(found for _host, _label, found in detected_list)
     doctor = installer_cli_prefix(project)
     if doctor is None:
         doctor = "py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py"
-    second = f"Run {doctor} doctor --project . anytime"
+    if names:
+        opened = "Open " + ", ".join(names) + " in this project and invoke /chaos-engine"
+        second = f"Run {doctor} doctor --project . anytime"
+    elif any_detected:
+        opened = "Open a host in this project and invoke /chaos-engine"
+        second = f"Run {doctor} doctor --project . anytime"
+    else:
+        opened = (
+            "No supported AI agent was detected. Install or open a supported host "
+            "(Claude Code, Codex, Cursor, Grok, Gemini CLI, OpenCode, or Antigravity) in this project"
+        )
+        second = f"Run {doctor} doctor --project . to verify and register hosts once installed"
     heading = "  " + _report_style("Next", "dim", enabled=color, intensity=intensity)
     return [heading, f"    1. {opened}", f"    2. {second}"]
 
@@ -1136,11 +1146,27 @@ def format_install_report(
     lines.append(
         _align_report(
             "Hosts",
-            separator.join(phrases) if phrases else "none active",
+            separator.join(phrases)
+            if phrases
+            else (
+                "none detected (no supported AI agent on PATH; harness files installed)"
+                if not any(found for _h, _l, found in detected)
+                else "none active"
+            ),
             color=color,
             intensity=intensity,
         )
     )
+    if not phrases and not any(found for _h, _l, found in detected):
+        lines.extend(
+            _summary_next_lines(
+                project,
+                client_map if isinstance(clients, dict) else {},
+                color=color,
+                intensity=intensity,
+                detected=detected,
+            )
+        )
     guide = installer_user_guide_url(repository)
     for action in actions:
         lines.append(_align_report("Action", action, color=color, intensity=intensity))
