@@ -1,4 +1,10 @@
-"""User-owned overlay. Lifecycle may create a missing skeleton and never edits one."""
+"""User-owned overlay. Lifecycle may create a missing skeleton and never edits one.
+
+#465 REQ-1 carve-out (#474 REQ-11): lifecycle (install / upgrade / rollback /
+uninstall / reinstall / syncOnUpgrade) may run ``lessons sync``, which writes
+ONLY ``org-lessons/`` inside this overlay. ``org-hub.json`` and all other
+user-owned files stay byte-identical; zero receipt hits name the overlay root.
+"""
 
 from __future__ import annotations
 

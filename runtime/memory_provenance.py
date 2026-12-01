@@ -37,7 +37,10 @@ UNTRUSTED_ORIGINS = frozenset(
         "unknown",
     }
 )
-ORIGINS = TRUSTED_ORIGINS | UNTRUSTED_ORIGINS
+# #474 Organization Lessons Hub: synced lessons carry origin "org-hub". NOT a
+# trusted origin; never auto-promotable until a local promote (REQ-12/REQ-14).
+ORG_HUB_ORIGIN = "org-hub"
+ORIGINS = TRUSTED_ORIGINS | UNTRUSTED_ORIGINS | {ORG_HUB_ORIGIN}
 TRUST_LEVELS = frozenset({"trusted", "verified", "quarantined"})
 ORIGIN_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
@@ -136,12 +139,19 @@ def read_provenance(item: dict[str, Any] | None) -> dict[str, Any]:
     origin = item.get("origin")
     trust = item.get("trust")
     if origin is None and trust is None:
-        # Grandfather pre-#6520 stores so retrieval keeps working.
-        source = item.get("source")
-        inferred = normalize_origin(source) if source else "legacy"
-        if inferred not in ORIGINS:
-            inferred = "legacy" if source else "legacy"
-        return stamp_fields(origin=inferred if inferred in TRUSTED_ORIGINS else "legacy", trust="trusted")
+        # #474: nested provenance block (org-lesson schema) is authoritative.
+        nested = item.get("provenance")
+        if isinstance(nested, dict) and (nested.get("origin") is not None or nested.get("trust") is not None):
+            origin = nested.get("origin")
+            trust = nested.get("trust")
+            item = {**item, **{k: nested.get(k) for k in ("verifiedBy", "verifiedAt") if nested.get(k) is not None}}
+        else:
+            # Grandfather pre-#6520 stores so retrieval keeps working.
+            source = item.get("source")
+            inferred = normalize_origin(source) if source else "legacy"
+            if inferred not in ORIGINS:
+                inferred = "legacy" if source else "legacy"
+            return stamp_fields(origin=inferred if inferred in TRUSTED_ORIGINS else "legacy", trust="trusted")
     origin_name = normalize_origin(origin or "unknown")
     level = str(trust or default_trust(origin_name)).strip().casefold()
     if level not in TRUST_LEVELS:
@@ -161,14 +171,43 @@ def is_retrievable(item: dict[str, Any] | None) -> bool:
 
 
 def is_promotable(item: dict[str, Any] | None) -> bool:
-    """Skill / playbook promotion requires verified, or trusted from a trusted origin."""
+    """Skill / playbook promotion requires verified, or trusted from a trusted origin.
+
+    #474 REQ-12/REQ-14: origin ``org-hub`` items are NOT promotable until a
+    local promote (``promote_local``) marks them ``promotedLocally``; org-hub
+    is never in ``TRUSTED_ORIGINS``.
+    """
     prov = read_provenance(item)
     trust = prov.get("trust")
+    origin = prov.get("origin")
+    if origin == ORG_HUB_ORIGIN:
+        locally = isinstance(item, dict) and (
+            item.get("promotedLocally") is True
+            or (isinstance(item.get("provenance"), dict) and item["provenance"].get("promotedLocally") is True)
+            or prov.get("promotedLocally") is True
+        )
+        return bool(locally)
     if trust == "verified":
         return True
-    if trust == "trusted" and prov.get("origin") in TRUSTED_ORIGINS:
+    if trust == "trusted" and origin in TRUSTED_ORIGINS:
         return True
     return False
+
+
+def promote_local(item: dict[str, Any], *, by: str = "owner", at: int | None = None) -> dict[str, Any]:
+    """Local promote for org-hub items: mark ``promotedLocally`` (REQ-12/REQ-14)."""
+    if not isinstance(item, dict):
+        raise ValueError("item must be a dict")
+    prov = read_provenance(item)
+    updated = dict(item)
+    merged = {k: prov.get(k) for k in PROVENANCE_KEYS if prov.get(k) is not None}
+    merged["promotedLocally"] = True
+    if isinstance(updated.get("provenance"), dict):
+        updated["provenance"] = {**updated["provenance"], "promotedLocally": True}
+    updated["promotedLocally"] = True
+    updated.update(stamp_fields(origin=str(prov.get("origin") or "unknown"), trust="verified", verified_by=by, verified_at=at))
+    updated["promotedLocally"] = True
+    return updated
 
 
 def filter_retrievable(items: list[Any], *, limit: int | None = None) -> list[dict[str, Any]]:

@@ -135,6 +135,69 @@ def _check_sha(root: Path, checksum_file: Path) -> None:
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
+def test_org_hub_config_and_lessons_survive_lifecycle(tmp_path: Path):
+    """#474 REQ-11 (#465 carve-out): org-hub.json byte-identical; org-lessons/ preserved."""
+    import runtime.user_overlay as user_overlay
+
+    source = _stage_source(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    env = _env(tmp_path / "cache", source)
+    overlay = project / ".chaos-engine-user"
+    overlay.mkdir()
+    org_hub = overlay / "org-hub.json"
+    org_hub_bytes = (
+        b'{\n  "schema": 1,\n  "hubId": "myorg",\n  "url": "https://github.com/myorg/lessons-hub.git",\n'
+        b'  "branch": "main",\n  "packRef": "latest-tag",\n  "contribute": true,\n  "consume": true,\n'
+        b'  "requireSigned": false,\n  "allowEnforce": false,\n  "syncOnUpgrade": true,\n  "allowedHosts": []\n}\n'
+    )
+    org_hub.write_bytes(org_hub_bytes)
+    # prefilled synced org-lessons pack
+    lessons = overlay / "org-lessons" / "myorg" / "lessons"
+    lessons.mkdir(parents=True)
+    lesson = lessons / "ol-0123abcd.md"
+    lesson.write_text(
+        "---\nschema: 1\nid: \"ol-0123abcd\"\n---\nSynced org lesson body.\n",
+        encoding="utf-8",
+    )
+    pack = overlay / "org-lessons" / "myorg" / "PACK.json"
+    pack.write_text('{"schema": 1, "packVersion": "1", "harnessMinVersion": "0.0.0", "active": [], "retired": []}\n', encoding="utf-8")
+    baseline = _manifest(overlay)
+    org_lessons_baseline = _manifest(overlay / "org-lessons")
+
+    def assert_org_intact(stage: str) -> None:
+        assert org_hub.is_file() and org_hub.read_bytes() == org_hub_bytes, stage
+        assert lesson.is_file(), stage
+        assert _manifest(overlay / "org-lessons") == org_lessons_baseline, stage
+        assert user_overlay.receipt_overlay_hits(project) == [], stage
+        for path in project.rglob("*receipt*.json"):
+            if path.is_file():
+                assert ".chaos-engine-user" not in path.read_text(encoding="utf-8"), (stage, path)
+
+    installed = _script(project, ["--hosts", "grok"], env)
+    assert installed.returncode == 0, installed.stderr[-2000:]
+    assert_org_intact("install")
+
+    (source / "VERSION").write_text((source / "VERSION").read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    _commit(source, "newer")
+    upgraded = _script(project, ["--hosts", "grok"], env)
+    assert upgraded.returncode == 0, upgraded.stderr[-2000:]
+    assert_org_intact("upgrade")
+
+    rolled = _script(project, ["rollback"], env)
+    assert rolled.returncode == 0, rolled.stderr[-2000:]
+    assert_org_intact("rollback")
+
+    removed = _script(project, ["uninstall"], env)
+    assert removed.returncode == 0, removed.stderr[-2000:]
+    assert_org_intact("uninstall")
+
+    reinstalled = _script(project, ["--hosts", "grok"], env)
+    assert reinstalled.returncode == 0, reinstalled.stderr[-2000:]
+    assert_org_intact("reinstall")
+    assert user_overlay.receipt_overlay_hits(project) == []
+
+
 def test_user_overlay_survives_lifecycle(tmp_path: Path):
     source = _stage_source(tmp_path)
     project = tmp_path / "project"
