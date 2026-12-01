@@ -1150,6 +1150,30 @@ def _repair_policy_overlay(project: Path, runner) -> dict[str, object]:
             "action": "reinstalled-from-local-source", "healed": mismatches}
 
 
+def _is_app_control_block(error: BaseException) -> bool:
+    """True when Windows Smart App Control / WDAC blocked the tool probe."""
+    if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED":
+        return True
+    components = getattr(error, "components", None)
+    if isinstance(components, dict) and any(
+        isinstance(item, dict) and item.get("classification") == "code-integrity-blocked"
+        for item in components.values()
+    ):
+        return True
+    detail = str(error).casefold()
+    return any(
+        marker in detail
+        for marker in (
+            "application control policy has blocked",
+            "os error 4551",
+            "os error 1260",
+            "error_system_integrity_policy_violation",
+            "error_access_disabled_by_policy",
+            "failed to spawn python child process",
+        )
+    )
+
+
 def _repair_dependency_component(
     project: Path,
     name: str,
@@ -1199,7 +1223,25 @@ def _repair_dependency_component(
         specification = controller.load_specification(target / "dependencies.json")
         account_receipt = project / ".chaos-engine-dependencies.json"
         if account_receipt.is_file() and hasattr(controller, "install_account_dependencies"):
-            controller.install_account_dependencies(project, specification, runner=runner)
+            try:
+                controller.install_account_dependencies(project, specification, runner=runner)
+            except BaseException as error:
+                if not _is_app_control_block(error):
+                    raise
+                fix_next = getattr(
+                    controller,
+                    "APP_CONTROL_FIX_NEXT",
+                    "install signed python.org CPython 3.14 and set "
+                    "UV_PYTHON_PREFERENCE=only-system, then rerun the install one-liner",
+                )
+                return {
+                    "status": "blocked",
+                    "component": name,
+                    "code": "CE-OS-APP-CONTROL-BLOCKED",
+                    "blockedBy": "code-integrity",
+                    "fixNext": fix_next,
+                    "stopped": True,
+                }
             payload: dict[str, object] = {
                 "status": "repaired",
                 "component": name,

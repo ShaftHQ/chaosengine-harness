@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Collection
 from contextlib import ExitStack, contextmanager, nullcontext
 import ctypes.wintypes
 import errno
@@ -61,6 +62,214 @@ UV_TOOL_INSTALL_RETRY_SLEEP_S = 0.5
 
 def python_cli() -> str:
     return "py -3" if os.name == "nt" else "python3"
+
+
+APP_CONTROL_FIX_NEXT = (
+    "Windows Smart App Control / WDAC blocked an unsigned Python child process. "
+    "Install a signed python.org CPython 3.14 from "
+    "https://www.python.org/downloads/windows/, set "
+    "UV_PYTHON_PREFERENCE=only-system, then rerun the ChaosEngine install "
+    "one-liner. Do not retry the failed repair in a loop."
+)
+
+
+_PROBE_TIMEOUT_ENV = "CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS"
+_DEFAULT_PROBE_TIMEOUT_SECONDS = 30.0
+_PROBE_SECRET_ASSIGNMENT = re.compile(
+    r"(?i)\b(token|secret|password|passwd|api[_-]?key|authorization)\b"
+    r"(\s*[=:]\s*)([^\s'\";]+)"
+)
+
+
+def _probe_timeout_seconds(value: object = None) -> float:
+    """Bounded positive probe timeout. Invalid input falls back to 30 seconds."""
+    raw = os.environ.get(_PROBE_TIMEOUT_ENV) if value is None else value
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return _DEFAULT_PROBE_TIMEOUT_SECONDS
+    try:
+        seconds = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return _DEFAULT_PROBE_TIMEOUT_SECONDS
+    if not math.isfinite(seconds) or seconds <= 0:
+        return _DEFAULT_PROBE_TIMEOUT_SECONDS
+    return seconds
+
+
+def _probe_text(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+def _redact_probe_text(text: object) -> str:
+    """Strip the account home and credential-shaped assignments from probe text."""
+    rendered = _probe_text(text)
+    home = Path.home()
+    homes = {str(home), str(home.resolve())}
+    for account_home in homes:
+        if not account_home:
+            continue
+        rendered = rendered.replace(account_home, "<home>")
+        rendered = rendered.replace(account_home.replace("\\", "/"), "<home>")
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "CHAOS_ENGINE_TOKEN", "UV_INDEX_PASSWORD"):
+        secret = os.environ.get(key)
+        if secret and len(secret) >= 4:
+            rendered = rendered.replace(secret, "<redacted>")
+    rendered = _PROBE_SECRET_ASSIGNMENT.sub(r"\1\2<redacted>", rendered)
+    return rendered
+
+
+def _python_candidate_argv(candidate: object) -> list[str] | None:
+    """Normalize a str path, adv argv tuple, or shlex string into argv."""
+    if isinstance(candidate, (list, tuple)):
+        values = [str(part) for part in candidate]
+    elif isinstance(candidate, str):
+        values = shlex.split(candidate)
+    else:
+        return None
+    return values or None
+
+
+def _probe_python_candidate(argv: list[str]) -> tuple[str | None, str | None]:
+    """Return (executable, version) for one interpreter argv, best effort."""
+    launcher = argv[0]
+    try:
+        result = subprocess.run(
+            [
+                *argv,
+                "-c",
+                "import sys; print(sys.version.split()[0]); print(sys.executable)",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        inferred = _python_version_from_name(" ".join(argv))
+        return (launcher if Path(launcher).is_file() else None, inferred)
+    lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
+    if getattr(result, "returncode", 1) != 0:
+        inferred = _python_version_from_name(" ".join(argv))
+        return (launcher if Path(launcher).is_file() else None, inferred)
+    version = lines[0] if lines else _python_version_from_name(" ".join(argv))
+    executable = lines[1] if len(lines) > 1 else launcher
+    if not Path(executable).is_file():
+        executable = launcher
+    return (executable if Path(executable).is_file() else None, version)
+
+
+def _python_version_from_name(text: str) -> str | None:
+    """Infer a CPython major.minor from a candidate path such as Python314."""
+    match = re.search(r"(?<!\d)(\d)\.(\d{1,2})(?!\d)", text)
+    if match:
+        return f"{match.group(1)}.{match.group(2)}"
+    match = re.search(r"(?i)python(\d)(\d{1,2})(?!\d)", text)
+    if match:
+        return f"{match.group(1)}.{match.group(2)}"
+    return None
+
+
+def _signature_status_text(value: object) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("Status", value.get("status"))
+    if isinstance(value, bool):
+        return "Valid" if value else "Invalid"
+    if value is None:
+        return None
+    return str(value).strip()
+
+
+def _authenticode_signature_status(executable: str) -> str | None:
+    """Authenticode status from PowerShell. Missing tooling is not a failure."""
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    if not powershell:
+        return None
+    script = (
+        "(Get-AuthenticodeSignature -LiteralPath '"
+        + executable.replace("'", "''")
+        + "').Status"
+    )
+    try:
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    return (result.stdout or "").strip() or None
+
+
+def _signed_python_candidates(pin_series: str) -> list[object]:
+    candidates: list[object] = []
+    launcher = shutil.which("py") or shutil.which("py.exe")
+    if launcher:
+        candidates.append([launcher, f"-{pin_series}"])
+    for name in ("python.exe", "python"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    series_number = pin_series.replace(".", "")
+    local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
+    roots = []
+    if local_appdata:
+        roots.append(Path(local_appdata) / "Programs" / "Python")
+    roots.extend((Path("C:/Program Files"), Path("C:/Program Files (x86)")))
+    for root in roots:
+        candidates.append(root / f"Python{series_number}" / "python.exe")
+    candidates.append(Path(f"C:/Python{series_number}/python.exe"))
+    return candidates
+
+
+def find_signed_system_python(
+    pin_series: str = "3.14",
+    *,
+    candidates: object = None,
+    signature_checker=None,
+) -> str | None:
+    """Return a signed Windows CPython path that satisfies ``pin_series``.
+
+    Candidates may be paths, argv lists, or shlex strings. On non-Windows hosts
+    the default candidate list is empty; callers may still inject candidates and
+    a checker for deterministic tests.
+    """
+    series = str(pin_series or "3.14").strip()
+    if candidates is None:
+        if os.name != "nt":
+            return None
+        candidates = _signed_python_candidates(series)
+    if isinstance(candidates, (str, Path)):
+        candidates = [candidates]
+    try:
+        iterable = list(candidates)  # type: ignore[arg-type]
+    except TypeError:
+        return None
+    expected = series.split(".", 1)
+    for candidate in iterable:
+        argv = _python_candidate_argv(candidate)
+        if argv is None:
+            continue
+        executable, version = _probe_python_candidate(argv)
+        if not executable:
+            continue
+        if expected and len(expected) == 2:
+            if not isinstance(version, str) or not version.startswith(series + "."):
+                continue
+        status = (
+            _signature_status_text(signature_checker(executable))
+            if callable(signature_checker)
+            else _authenticode_signature_status(executable)
+        )
+        if status is not None and status.casefold() == "valid":
+            return executable
+    return None
 
 
 def uv_tools_dir_for(system: str, env: dict[str, str], home: Path) -> Path:
@@ -924,10 +1133,23 @@ def account_tool_plan(
     executables: dict[str, str],
     resolved_versions: dict[str, str | None] | None = None,
     platform_pair: tuple[str, str] | None = None,
+    python_executable: str | None = None,
+    python_preference: str | None = None,
+    disabled_components: Collection[str] = (),
 ) -> dict[str, list[list[str]]]:
     """Render user-scope tool commands; project initialization is a separate phase."""
     del project
     validate_runtime_specification(specification)
+    disabled = {
+        str(name).strip().casefold()
+        for name in disabled_components
+        if str(name).strip()
+    }
+    actions = {
+        name: action
+        for name, action in actions.items()
+        if name.casefold() not in disabled
+    }
     host_platform = (
         platform_pair
         if platform_pair is not None
@@ -964,7 +1186,12 @@ def account_tool_plan(
                 pinned = python_version.strip()
                 if name == "mempalace":
                     pinned = _mempalace_interpreter_pin(pinned, host_platform)
-                python_pin = ["--python", pinned]
+                if python_executable:
+                    python_pin = ["--python", python_executable]
+                else:
+                    python_pin = ["--python", pinned]
+                if python_preference:
+                    python_pin.extend(["--python-preference", python_preference])
             return [[
                 uv, "tool", "install", *force, *python_pin, *options,
                 resolved_package(name, package, "=="),
