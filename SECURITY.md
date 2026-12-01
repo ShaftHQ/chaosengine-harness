@@ -10,7 +10,7 @@ Do not open a public issue, pull request, or discussion for a vulnerability. Cod
 
 ## Supported versions
 
-The supported version is the latest `main`. Its version string is the contents of [`VERSION`](VERSION). Older builds are not supported.
+The supported version is the latest `main`. Its version is derived from the installed commit; [`VERSION`](VERSION) is the offline fallback. Older builds are not supported.
 
 ## Scope
 

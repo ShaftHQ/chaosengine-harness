@@ -43,9 +43,9 @@ def _ce_version_after_upgrade_finding(
         and derived_version_override() is None
         and _local_git_version(intended_pin.parent) is None
         and _version_file_text(overlay) == right
+        and _manifest_source_commit(overlay) is not None
     ):
-        # #475: no history to derive the source after install; the overlay
-        # bytes carry the same pin, and the label was derived at install time.
+        # #475: same pin in overlay bytes; label derived at install time.
         return {
             "status": "healthy",
             "detail": f"installed VERSION {left} derived at install; payload pin {right} matches source",
@@ -63,6 +63,16 @@ def _ce_version_after_upgrade_finding(
         "taskImpact": "required",
         "fixNext": f"{_doctor_python_cli()} .chaos-engine/install.py repair --project .",
     }
+
+
+def _manifest_source_commit(overlay: Path) -> str | None:
+    """40-hex ``manifest.source.commit`` written by an install, else None."""
+    try:
+        source = json.loads((Path(overlay) / MANIFEST_NAME).read_text(encoding="utf-8")).get("source")
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        return None
+    commit = source.get("commit") if isinstance(source, dict) else None
+    return commit if isinstance(commit, str) and COMMIT_PATTERN.fullmatch(commit) else None
 
 
 def _mempalace_empty_finding(
@@ -788,21 +798,6 @@ def _local_git_version(root: Path) -> str | None:
     return commit_version_or_none(Path(root))
 
 
-def _usable_payload_pin(root: Path) -> str:
-    """VERSION as a fallback label, or empty when history can name HEAD (#475).
-
-    A committed VERSION cannot hold its own merge commit's index, so it is
-    never preferred over a derivation. A full-history git root derives HEAD.
-    Elsewhere the pin is only the offline fallback after the derived override.
-    """
-    static = _version_file_text(root)
-    if not valid_commit_version(static):
-        return ""
-    if _local_git_version(root) is not None:
-        return ""
-    return static
-
-
 def source_version(source_root: Path | None = None) -> str:
     """Legacy pin, else the derived override, else derive(HEAD), else the file (#475)."""
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
@@ -835,7 +830,7 @@ def resolved_source_version(source: Path) -> str:
     derived = _local_git_version(root)
     if derived:
         return derived
-    return _usable_payload_pin(root) or commit_version_or_none(root) or ""
+    return static or commit_version_or_none(root) or ""
 
 
 def _read_installed_version(overlay: Path) -> str:
