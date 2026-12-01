@@ -984,6 +984,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--private", action="store_true")
     args = parser.parse_args(argv)
     project = Path(args.project)
+    user_overlay.ensure_skeleton(user_overlay.project_overlay(project))
     if args.command == "add":
         items = [{"url": item, "private": args.private} for item in args.rest]
         print(json.dumps(add_sources(project, items), sort_keys=True))
