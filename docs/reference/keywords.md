@@ -18,13 +18,13 @@ Code means a hook or parser matches the phrase. Prose means only the linked inst
 | `--allow-cloud` | Allows the OmniRoute cloud transport when the owner says so. | prose | --allow-cloud | [owner](../../references/execution-workflows.md#L1) |
 | `babysit and merge it when green` | Selects the watch, fix, and confirm pull-request workflow. | prose | babysit and merge it when green | [owner](../../references/work-github-playbook.md#L1) |
 | `delegate` | Selects a writer. The receipt is required before the writer call. See the router. | code | delegate | [owner](../../hooks/delegation_gate.py#L1) |
-| `deliver`, `babysit`, `keep the work going` | Keep going until the in-scope work is merged or a named HALT. | prose | deliver | [owner](../../references/orchestrator-follow-through.md#L1) |
+| `deliver`, `babysit`, `keep the work going` | Keep going until the in-scope work is merged or a named HALT. | prose | deliver | [owner](../../references/execution-workflows.md#L1) |
 | `do not merge` | Counts as out of scope from the owner, not inside a delegated brief. | code | do not merge | [owner](../../hooks/guard.py#L209) |
 | `ICM this` | Routes to the advisory ICM workspace architect. | prose | ICM this | [owner](../../runtime/harness_index.py#L161) |
 | `normal mode` | Turns off both companion cards for this session. | code | normal mode | [owner](../../hooks/lifecycle.py#L229) |
 | `out of scope`, `do not watch`, `do not babysit`, `don't watch` | Marks a named pull request out of scope for babysit. | code | out of scope | [owner](../../hooks/guard.py#L207) |
 | `proceed unattended`, `follow up every` | Enables adaptive follow-up by the process owner. | prose | proceed unattended | [owner](../../references/process-owner-scrum-master.md#L1) |
-| `explicit status request` | Forces a fresh poll of every registered agent. | prose | explicit status request | [owner](../../references/delegation-cycle.md#L1) |
+| `explicit status request` | Forces a fresh poll of every registered agent. | prose | explicit status request | [owner](../../references/execution-workflows.md#L1) |
 | `stop caveman` | Turns off the Caveman card for this session. | code | stop caveman | [owner](../../hooks/lifecycle.py#L232) |
 | `stop ponytail` | Turns off the Ponytail card for this session. | code | stop ponytail | [owner](../../hooks/lifecycle.py#L234) |
 | `supersede` | Open one replacing pull request per the kanban rule. | prose | supersede | [owner](../../skills/kanban/SKILL.md#L1) |
@@ -70,8 +70,8 @@ Code means a hook or parser matches the phrase. Prose means only the linked inst
 | --- | --- | --- | --- | --- |
 | `blocking: unverifiable` | The only allowed stop while a required check is still pending. | prose | blocking: unverifiable | [owner](../../skills/chaos-engine/SKILL.md#check-and-deliver) |
 | `Done` | Say Done only after the pre-done self-review sign-off. | prose | Done | [owner](../../skills/pre-done-self-review/SKILL.md#L1) |
-| `HALT` | Named stop that ends deliver or babysit. | prose | HALT | [owner](../../references/orchestrator-follow-through.md#L1) |
-| `NEEDS-HUMAN` | Human-only blocker routed to the orchestrator contact. | prose | NEEDS-HUMAN | [owner](../../references/sequential-wip.md#L1) |
+| `HALT` | Named stop that ends deliver or babysit. | prose | HALT | [owner](../../references/execution-workflows.md#L1) |
+| `NEEDS-HUMAN` | Human-only blocker routed to the orchestrator contact. | prose | NEEDS-HUMAN | [owner](../../references/execution-workflows.md#L1) |
 
 ## Principles and rituals
 

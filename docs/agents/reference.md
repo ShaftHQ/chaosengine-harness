@@ -188,13 +188,13 @@ One fact per row. The owner link is the normative file.
 | `ce_load: required` | brief-marker | code | A local worker brief must carry this line so th… | [owner](../../skills/local-agency/scripts/worker_ce_entry.py#L24) |
 | `delegate` | owner-phrase | code | Selects a writer. The receipt is required befor… | [owner](../../hooks/delegation_gate.py#L1) |
 | `delegate card` | brief-marker | prose | Short card a dispatched worker loads instead of… | [owner](../../references/delegate-card.md#L1) |
-| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../references/orchestrator-follow-through.md#L1) |
+| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../references/execution-workflows.md#L1) |
 | `do not merge` | owner-phrase | code | Counts as out of scope from the owner, not insi… | [owner](../../hooks/guard.py#L209) |
 | `Done` | status-token | prose | Say Done only after the pre-done self-review si… | [owner](../../skills/pre-done-self-review/SKILL.md#L1) |
-| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../references/orchestrator-follow-through.md#L1) |
+| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../references/execution-workflows.md#L1) |
 | `ICM this` | owner-phrase | prose | Routes to the advisory ICM workspace architect. | [owner](../../runtime/harness_index.py#L161) |
 | `Learning Session` | ritual | code | Required after every final delivery. | [owner](../../hooks/guard.py#L187) |
-| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../references/sequential-wip.md#L1) |
+| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../references/execution-workflows.md#L1) |
 | `normal mode` | owner-phrase | code | Turns off both companion cards for this session. | [owner](../../hooks/lifecycle.py#L229) |
 | `ORCHESTRATOR + PARALLEL IMPLEMENTERS` | workflow | prose | Owner opt-in for file-disjoint units in isolate… | [owner](../../references/execution-workflows.md#L1) |
 | `ORCHESTRATOR + SINGLE IMPLEMENTER` | workflow | prose | Default orchestrated mode. The orchestrator doe… | [owner](../../references/execution-workflows.md#L1) |
@@ -214,7 +214,7 @@ One fact per row. The owner link is the normative file.
 | `reviewer` | role | code | Independent read-only adversarial review. Never… | [owner](../../hooks/kernel.py#L26) |
 | `tester` | role | code | Reproduces behavior and records regression evid… | [owner](../../hooks/kernel.py#L27) |
 | `SOLO` | workflow | prose | One tightly coupled change. Record rung=direct. | [owner](../../references/execution-workflows.md#L1) |
-| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../references/delegation-cycle.md#L1) |
+| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../references/execution-workflows.md#L1) |
 | `step back` | principle | prose | After two failed attempts, re-plan. Push back o… | [owner](../../identity.md#principles) |
 | `stop caveman` | owner-phrase | code | Turns off the Caveman card for this session. | [owner](../../hooks/lifecycle.py#L232) |
 | `stop ponytail` | owner-phrase | code | Turns off the Ponytail card for this session. | [owner](../../hooks/lifecycle.py#L234) |

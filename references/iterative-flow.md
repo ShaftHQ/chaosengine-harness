@@ -1,7 +1,7 @@
 # Iterative flow: one item at a time
 
 Always-on rule for every task, not only design. It sets the cadence around
-the [multi-agent PDCA loop](multi-agent-pdca.md), which defines each round.
+the [multi-agent PDCA loop](design-review-video-checklist.md#multi-agent-pdca-loop), which defines each round.
 
 ## Rule
 
@@ -14,7 +14,7 @@ the [multi-agent PDCA loop](multi-agent-pdca.md), which defines each round.
 4. One owner per item: the owner implements it and self-reviews against the
    Definition of Done (DoD), written before work starts. That self-review is
    Check. It is not one of the close reviews.
-5. Repeat the [PDCA loop](multi-agent-pdca.md#loop) for the owner self-check.
+5. Repeat the [PDCA loop](design-review-video-checklist.md#loop) for the owner self-check.
    At most 3 iterations; the cap is not a quota. Stop at most 3 PDCA iterations before the close reviews.
 6. Start Adversarial review 1 with the push of the self-accepted head
    ([delivery cycle](delivery-cycle.md)). Do not start both reviewers in one step. Develop, test, and accept

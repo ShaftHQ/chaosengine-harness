@@ -47,6 +47,6 @@ process-card needles in the memory-abstraction suite.
 
 ## Follow-up
 
-[bot entry](bot-entry.md), [harness maintenance](harness-maintenance.md),
+[bot entry](bot-entry.md), [harness maintenance](installer-program.md#harness-maintenance),
 `chaos-engine/skills/local-agency/scripts/worker_ce_entry.py`,
 `scripts/ci/ce_version.py`.

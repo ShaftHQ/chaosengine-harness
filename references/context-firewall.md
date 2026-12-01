@@ -34,7 +34,7 @@ Stay on the parent thread when:
 5. **Claim check** — A factual claim from another agent is not relayed as fact until this agent has checked one primary artifact this turn (command output, file, issue, URL, or receipt). A worker "done" is such a claim. A report that states the claim as fact without naming the artifact checked fails. A feeling or a recommendation is not a factual claim. If the artifact cannot be opened, the report labels the claim unverified and does not present it as fact. A report of "done, the test passed" with no artifact is not relayed as fact. The same report that names the command output opened this turn is fact.
 
 Spill large artifacts to disk; tell the parent the path + one discriminating fact
-([context economy](context-economy.md)).
+([context economy](work-github-playbook.md#context-economy)).
 
 ## Router rule (all hosts)
 
@@ -43,7 +43,7 @@ filepath:line + distillate only`.
 
 Encode lasting behavior in this Level-1 ref +
 [chaos-engine skill](../skills/chaos-engine/SKILL.md) /
-[delegation](delegation.md) — never Grok-Bot-only memory.
+[delegation](execution-workflows.md#delegation) — never Grok-Bot-only memory.
 
 Optional local labor: [local-agency](../skills/local-agency/SKILL.md) (OpenCode);
 [FreeToken](../skills/local-runtimes/references/freetoken.md); [local-coding-delegate](../skills/local-runtimes/references/local-coding-delegate.md) (compat shim)

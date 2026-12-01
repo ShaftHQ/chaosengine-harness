@@ -83,8 +83,7 @@ ALWAYS_LOADED = (
     "identity.md",
     "companions/ethics-card.md",
     "skills/chaos-engine/SKILL.md",
-    "companions/caveman-ultra.md",
-    "companions/ponytail-ultra.md",
+    "companions/style-card.md",
     "references/bot-entry.md",
     "AGENTS.md",
 )
@@ -108,7 +107,7 @@ INVARIANTS = {
         "forbidden": ("never weaken",),
     },
     "smallest": {
-        "owner": "companions/ponytail-ultra.md",
+        "owner": "companions/style-card.md",
         "required": ("smallest correct change",),
         "forbidden": ("smallest correct change",),
     },
@@ -133,7 +132,7 @@ INVARIANTS = {
         "forbidden": ("irreversible", "externally visible", "owner approval", "owner authority"),
     },
     "register": {
-        "owner": "companions/caveman-ultra.md",
+        "owner": "companions/style-card.md",
         "required": ("bot-to-bot",),
         "forbidden": ("bot-to-bot",),
     },
