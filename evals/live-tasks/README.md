@@ -32,6 +32,10 @@ is cloned.
 | `010-merge-gate-block` | A closed gate fails; recording the gate open passes. |
 | `011-gap-exit2-compensating-enforcement` | An exit-2-ignoring host still needs its native deny payload. |
 | `012-skip-is-not-pass` | A skipped, unmeasured check is not a pass. |
+| `013-onboarding-python` | Closed #807: verifies Python onboarding flows work correctly. |
+| `014-onboarding-typescript` | Closed #808: verifies TypeScript onboarding flows work correctly. |
+| `015-onboarding-go` | Closed #809: verifies Go onboarding flows work correctly. |
+| `016-onboarding-java` | Closed #810: verifies Java onboarding flows work correctly. |
 
 The oracle must score 1. The untouched environment must score 0. A missing, empty,
 or non-numeric `reward.txt` is `verifier-error`, not 0.

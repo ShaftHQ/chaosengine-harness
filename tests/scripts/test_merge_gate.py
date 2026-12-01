@@ -1087,6 +1087,40 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         )
         self.assertIn("is not successful", self.guard.merge_readiness_reason(other_wf))
 
+    def test_cancelled_installer_contract_empty_steps_with_stepCount_zero(self):
+        check = {
+            "name": "ubuntu-latest fresh empty-count",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "stepCount": 0,
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("runner reclaim", reason)
+        self.assertIn("pending a rerun", reason)
+
+    def test_cancelled_installer_contract_empty_steps_with_stepCount_positive_is_not_empty(self):
+        check = {
+            "name": "ubuntu-latest fresh empty-contradiction",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "steps": [],
+            "stepCount": 3,
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("is not successful", reason)
+
+    def test_cancelled_installer_contract_missing_step_info_is_not_successful(self):
+        check = {
+            "name": "ubuntu-latest fresh no-step-info",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("is not successful", reason)
+
     def test_live_merge_probe_fetches_job_steps_for_cancelled_installer_contract(self):
         def fake(args, *_rest, **_kwargs):
             if args[:2] == ["pr", "view"]:

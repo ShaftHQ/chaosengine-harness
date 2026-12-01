@@ -1393,9 +1393,15 @@ def _is_empty_step_cancelled_installer_contract(check: Mapping) -> bool:
     if _check_conclusion(check) != "CANCELLED":
         return False
     steps = check.get("steps")
-    if isinstance(steps, list):
-        return len(steps) == 0
     step_count = check.get("stepCount")
+    has_steps_key = "steps" in check
+    has_step_count_key = "stepCount" in check
+    if isinstance(steps, list):
+        if has_step_count_key and isinstance(step_count, int) and not isinstance(step_count, bool) and step_count > 0:
+            return False
+        return len(steps) == 0
+    if has_steps_key:
+        return False
     if isinstance(step_count, int) and not isinstance(step_count, bool):
         return step_count == 0
     return False
