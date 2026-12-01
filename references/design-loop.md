@@ -49,5 +49,5 @@ A round carries one of four labels: **rejected** when a mechanical fail comes wi
 ## ICM Architect (advisory)
 
 For workspace / process structure ("ICM this", folder-as-architecture), load
-[icm-architect.md](icm-architect.md) (vendor skill; `--without-icm-architect` to disable).
+[icm-architect.md](design-review-video-checklist.md#icm-architect) (vendor skill; `--without-icm-architect` to disable).
 

@@ -47,7 +47,7 @@ A step with `verify` cannot become `done` without `--evidence KIND:REF` or `--no
 
 ## Host UI
 
-`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. A sticky pull-request or issue comment is posted only when the owner sets `plan.sticky_comment = true` in `.chaos-engine.toml`. The default is off. One comment marked `<!-- ce-plan:TASK -->` is edited in place, at most once a minute. See [outbound send](outbound-send.md).
+`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. A sticky pull-request or issue comment is posted only when the owner sets `plan.sticky_comment = true` in `.chaos-engine.toml`. The default is off. One comment marked `<!-- ce-plan:TASK -->` is edited in place, at most once a minute. See [outbound send](work-github-playbook.md#outbound-send).
 
 ## Router pointer
 

@@ -67,15 +67,16 @@ class CompanionPolicyTests(unittest.TestCase):
         contract = (ROOT / "references/router-contract.md").read_text(
             encoding="utf-8"
         )
-        self.assertIn("companions/caveman-ultra.md", contract)
-        self.assertIn("companions/ponytail-ultra.md", contract)
+        self.assertIn("companions/style-card.md", contract)
+        self.assertIn("Caveman", contract)
+        self.assertIn("Ponytail", contract)
         self.assertIn("loaded before the first edit", contract)
         self.assertIn("--without-caveman", contract)
         skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("router-contract.md", skill)
-        self.assertIn("companions/ponytail-ultra.md", skill)
+        self.assertIn("companions/style-card.md", skill)
 
     def test_implementer_role_mentions_companions(self):
         hosts = load(ROOT / "runtime" / "hosts.py", "hosts_impl_5803")

@@ -1,79 +1,23 @@
 # Self-improve session procedure
 
-Procedural steps for the [self-improve skill](../SKILL.md). Activation, taxonomy, the product track, and adopt/reject research stay in their own cards.
+Procedural steps for [self-improve](../SKILL.md) (Task Observer methodology, Eoghan Henn / rebelytics, **CC BY 4.0** — [LICENSE](../LICENSE), [UPSTREAM.md](../UPSTREAM.md)). Activation, taxonomy, product track, and adopt/reject research live in their sibling cards.
 
-# self-improve — ChaosEngine learning & adapting
+## When & consent
 
-Lean CE-native skill informed by Task Observer methodology
-(Eoghan Henn / rebelytics, **CC BY 4.0** — see [LICENSE](../LICENSE) and
-[UPSTREAM.md](../UPSTREAM.md)).
+- **Primary:** root-owned Learning Session after every final delivery (owner approval, publish done, final PR merged), automatic: diff lessons against skills, one spec issue, ONE PR (`skip-release-notes`, MERGE method; `gh pr merge` with no strategy flag if `merge_queue`, else `gh pr merge --merge` after required checks and resolved threads; never `gh pr merge --auto`).
+- **Secondary:** explicit operator ask. **Not:** casual turns, or the Learning Session PR's own merge. Already-shipped lessons finalize with nothing durable. If `assess` refuses `novel_success` under the one-incident rule, still finalize durable lesson tickets without inventing a second incident.
+- **Adopter & upstream:** project lessons update that adopter's pack/profile/rules. Harness lessons are redacted and filed on configured upstream (`scripts/ci/chaos-engine-upstream.txt` external-example or `CHAOS_ENGINE_UPSTREAM_REPO`) with the user's `gh` account only after machine consent (`learning_session.py consent allow` / `deny`; unknown asks once and pauses).
 
-## When
+## How (wraps `learning.py`)
 
-- **Primary:** root-owned Learning Session after every final delivery (owner approval, publish done, final PR merged), automatic: lessons diff against the skills, one spec issue, ONE PR (`skip-release-notes`, MERGE method) babysat to merged. Never run `gh pr merge --auto`. If the base ruleset has `merge_queue`, enqueue with `gh pr merge` and no strategy flag; otherwise run `gh pr merge --merge` only after required checks are green and review threads are resolved.
-- **Secondary:** explicit operator request mid-session.
-- **Not:** every casual turn, and never the Learning Session PR's own merge.
-- A lesson already shipped in the delivery pull request is not a new issue. Finalize with nothing durable.
+1. Classify finding (`harness` -> GitHub issue only, never local queue or chat; `product` -> `learning.py --track product` with `category`, `title`, `lesson`, `proposedChange`, `benefit`, `estimatedTokens`).
+2. Never auto-install skill patches or write unverified model output into trusted memory/heuristics/skills.
+3. "Nothing durable" is valid only when no actionable retrospective line remains (file actionable lines remotely first).
+4. A lessons PR (title starting `Lesson`/`Lessons`) requires `## Outcome changed` stating time, defect, or failure avoided (PR body gate enforces); candidates below that bar append one line to `.chaos-engine-state/lesson-notes.log` (`record_lesson_note`). Zero-trigger retirement: [rule-retirement](../../../references/rule-retirement.md).
+5. Attach the full safe-to-share markdown lessons file in-tree or in the PR body ([reflection-checkpoints](../../../references/harness-learn.md#reflection-checkpoints)).
+6. Refine this protocol from traces when sessions are skipped, local writers self-review, or queue-only lessons fail to file.
 
-If `assess` refuses `novel_success` under the one-incident rule, still
-finalize: file or update the durable lesson tickets, then complete finalize
-without inventing a second incident for the same success signal.
-
-## Adopter instructions and upstream tickets
-
-A project lesson updates that adopter's specialized instructions (pack,
-profile, or project rules) for token use, accuracy, or performance in the
-learning change. A harness lesson is redacted and filed on the configured
-upstream (`scripts/ci/chaos-engine-upstream.txt` external-example or
-`CHAOS_ENGINE_UPSTREAM_REPO`) with the user's `gh` account only after machine
-consent. `python3 .chaos-engine/runtime/learning_session.py consent allow` records
-the standing approval. `consent deny` stops it. Unknown consent asks once,
-records pending, and does not file again until the user answers.
-
-## Dual track
-
-1. **Harness** — skills, hooks, MemPalace, Graphify, installer/doctor. GitHub
-   issue only. Never a local queue and never chat.
-2. **Product** — enhancements for the product under development (queued issues).
-
-Details: [references/observation-taxonomy.md](observation-taxonomy.md).
-Product track: [references/product-track.md](product-track.md)
-(product issues/evals + ChaosGauge link; CLI/doctor/silent-verify over essay tickets).
-Activation: [references/activation.md](activation.md).
-Adopt/reject research: [references/research-adopt-reject.md](research-adopt-reject.md).
-Roadmap: [../../references/self-improve-master-plan.md](../../../references/self-improve-master-plan.md).
-Research/explore isolation (harness): [../../references/context-firewall.md](../../../references/context-firewall.md).
-
-## How (wraps learning.py)
-
-1. Classify each finding (harness vs product; category allow-list).
-2. Write minimal fields only: `category`, `title`, `lesson`, `proposedChange`,
-   `benefit`, `estimatedTokens`.
-3. File a harness lesson as a GitHub issue. Queue only a product lesson
-   through `learning.py --track product`.
-4. Never auto-install skill patches; stage proposals for human/CI review.
-5. "Nothing durable" is a valid outcome only when no actionable retrospective line remains. File that line remotely first. The chat note is not the record.
-6. A lessons pull request lands only when it states the concrete outcome the
-   lesson would have changed: time, a defect, or a failure avoided. The body
-   has a `## Outcome changed` section with that statement. A title starting
-   with `Lesson` or `Lessons` is a lessons PR. The PR body gate rejects one
-   that lacks the section. A candidate that fails the bar is one append-only
-   line in `.chaos-engine-state/lesson-notes.log` (`record_lesson_note`), not
-   a pull request. Zero-trigger rule retirement is
-   [rule-retirement](../../../references/rule-retirement.md).
-6b. When the lessons PR (or any ChaosEngine improvement PR born from a
-   reflection) lands, attach the **full detailed markdown lessons file**
-   (safe-to-share) in-tree or in the PR body — not a compressed summary. See
-   [reflection-checkpoints](../../../references/reflection-checkpoints.md).
-7. Refine this protocol when traces show skipped Learning Sessions, local
-   writers reviewing their own diffs, or queue-only lessons that never became
-   issues. Self-development has no cap.
-8. Do not write unverified model output into trusted memory, heuristics, or skills.
-   A lesson that cannot name an outcome does not become a skill.
-
-Example:
-
-A harness example is a GitHub issue, not a queue file. A product example:
+Product queue example:
 
 ```bash
 python3 .chaos-engine/runtime/learning.py queue \
@@ -95,24 +39,9 @@ python3 .chaos-engine/runtime/meta_optimize.py review
 python3 .chaos-engine/runtime/draft_skill_pr.py status
 ```
 
-SessionStart injects compact locators plus the identity body, and falls back to the path line when the file is missing or the body would exceed the byte budget; prefer CLI over MCP for the same job.
-Mid-session: mark **significant** friction only via `significance.py` (soft
-fail/deny hooks already write tiny state notes) — never Task Observer.
-Skill bodies: `skill_compress_audit.py` proposes compress diffs only; never auto-apply.
-Periodic: `meta_optimize.py review` (offline cadence — not continuous).
-Draft skill PRs: `draft_skill_pr.py` opt-in only (default OFF; never auto-merge).
-That covers the automated drafter only; the Learning Session's own lessons PR
-runs the normal PR gates. Never run `gh pr merge --auto`. If the base ruleset has `merge_queue`, enqueue with `gh pr merge` and no strategy flag; otherwise run `gh pr merge --merge` only after required checks are green and review threads are resolved.
-See [meta-optimize](../../../references/meta-optimize.md) and
-[draft-skill-pr](../../../references/draft-skill-pr.md).
+SessionStart injects compact locators + identity body (fallback to path line under byte budget); prefer CLI over MCP. Mid-session: mark significant friction via `significance.py` only (never Task Observer). `skill_compress_audit.py` proposes diffs only; `meta_optimize.py review` is offline cadence; `draft_skill_pr.py` is opt-in only (default OFF, never auto-merge; see [meta-optimize](../../../references/meta-optimize.md), [draft-skill-pr](../../../references/draft-skill-pr.md)).
 
-## Local smoke
-
-```bash
-# From a temp project with ChaosEngine installed, or the source tree:
-python3 -c "from pathlib import Path; assert Path('chaos-engine/skills/self-improve/SKILL.md').is_file()"
-# Confirm learning.py queue --track harness exits non-zero and writes no queue.json.
-```
+Local smoke: assert `chaos-engine/skills/self-improve/SKILL.md` exists and `learning.py queue --track harness` exits non-zero without creating `queue.json`.
 
 
 ## Retrospective

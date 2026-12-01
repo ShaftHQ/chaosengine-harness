@@ -86,9 +86,9 @@ orchestrators live.
 
 ### One status channel
 
-While an unattended watch is armed for PR N there is exactly one status channel: that watch (`watch_pr_checks.py --until-merged --digest --status-lease`). Scheduled status routines call `python3 scripts/agents/status_lease.py routine --pr <n> --last-reported <state>` and stay silent while it prints nothing. The parent does not re-narrate CI unless the watch returned RED or MERGED or the owner asked. Status content comes from the digest, never a raw check list. See [CI status economy](ci-status-economy.md). (repo-only)
+While an unattended watch is armed for PR N there is exactly one status channel: that watch (`watch_pr_checks.py --until-merged --digest --status-lease`). Scheduled status routines call `python3 scripts/agents/status_lease.py routine --pr <n> --last-reported <state>` and stay silent while it prints nothing. The parent does not re-narrate CI unless the watch returned RED or MERGED or the owner asked. Status content comes from the digest, never a raw check list. See [CI status economy](execution-workflows.md#ci-status-economy). (repo-only)
 
-Static-analysis `ACTION_REQUIRED` (≥medium, any category) makes the RAG line `red` and the ticket row `Blocked` with the pattern id; it is never reported as pending ([gate](static-analysis-gate.md)).
+Static-analysis `ACTION_REQUIRED` (≥medium, any category) makes the RAG line `red` and the ticket row `Blocked` with the pattern id; it is never reported as pending ([gate](test-design.md#static-analysis-action_required-gate)).
 
 ### Status report format
 
@@ -106,7 +106,7 @@ Scrum-master. Keep each report to one screen and use this shape:
 
 **Delta-only status:** nothing changed means no message; a small change
 means a one-row status table (status is always tabular); the full format above is used only on a RAG change or when
-the owner asks. The [status lease](ci-status-economy.md) replaces fixed
+the owner asks. The [status lease](execution-workflows.md#ci-status-economy) replaces fixed
 schedules.
 
 **Final completion report:** when the program or owned delivery closes, the
@@ -187,13 +187,13 @@ authoritative research to improve the process itself.
  . Drop manual `.memory/**` sidecar authoring; report save failures
   instead of hand-editing runtime-shaped JSON/markdown. If a body changed
   anyway, `tip_preflight.py --rehash` recomputes `content_hash` in the same
-  tip before push ([tip-churn preflight](tip-churn-preflight.md)).
+  tip before push ([tip-churn preflight](execution-workflows.md#tip-churn-preflight-batch-micro-fixes)).
 
 - An open `ci-main-red` issue is P0: a post-merge `main` PR Gate leg failed
   (filed by `Main red reaction`). Route a fix-forward or the auto-opened
   revert PR before new work; CE adopters install from `main`.
 
-See also [identity push-back](identity-push-back.md) (fact-grounded opinion / push-back).
+See also [identity push-back](roles.md#identity-fact-grounded-push-back) (fact-grounded opinion / push-back).
 
 ## Anti-patterns and self-correction
 
@@ -210,4 +210,4 @@ See also [identity push-back](identity-push-back.md) (fact-grounded opinion / pu
 | Skip dual-checkout reinstall after a CE harness merge | Reinstall official CE on desktop and agent checkouts; doctor; then continue |
 | Manual `.memory/**` sidecar authoring in Learning Session | Use `<python> .chaos-engine/tool.py memory save --stdin`; never hand-edit JSON/markdown sidecars |
 | Overlapping status channels: status routine + babysit poll + parent narration on one PR | Keep exactly one status channel (the live watch lease); routines run `status_lease.py routine` |
-| Static-analysis `ACTION_REQUIRED` reported as "pending checks" | RAG `red`, row `Blocked`, pattern id named ([gate](static-analysis-gate.md)) |
+| Static-analysis `ACTION_REQUIRED` reported as "pending checks" | RAG `red`, row `Blocked`, pattern id named ([gate](test-design.md#static-analysis-action_required-gate)) |

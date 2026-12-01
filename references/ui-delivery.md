@@ -84,4 +84,4 @@ and the matrix screenshots.
   example GitHub Pages), name the workflow and the command to run after merge
   (`gh workflow run <file> --ref <default>`).
 - In a consumer repository, deliver from a separate worktree
-  ([task isolation](task-isolation.md)) so overlay files never reach the diff.
+  ([task isolation](execution-workflows.md#task-isolation)) so overlay files never reach the diff.

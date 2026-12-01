@@ -178,8 +178,7 @@ def _clean_invariants(root: Path) -> None:
     (skill / "SKILL.md").write_text("irreversible\ntool.py retrieve\n", encoding="utf-8")
     companions = root / "companions"
     companions.mkdir(exist_ok=True)
-    (companions / "ponytail-ultra.md").write_text("smallest correct change\n", encoding="utf-8")
-    (companions / "caveman-ultra.md").write_text("bot-to-bot\n", encoding="utf-8")
+    (companions / "style-card.md").write_text("smallest correct change\nbot-to-bot\n", encoding="utf-8")
     (companions / "ethics-card.md").write_text("No unrun checks.\n", encoding="utf-8")
     refs = root / "references"
     refs.mkdir(exist_ok=True)

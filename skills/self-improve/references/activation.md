@@ -40,7 +40,7 @@ Activate the full protocol:
 5. Persist durable Memory knowledge with `<python> .chaos-engine/tool.py memory save --stdin` (portable wrapper for `memory`) only — never
    hand-edit `.memory/**` sidecars. If a body changed outside
    `tool.py memory save`, run `python3 .chaos-engine/skills/local-agency/scripts/tip_preflight.py --rehash <sidecar>`
-   before push ([tip-churn preflight](../../../references/tip-churn-preflight.md)).
+   before push ([tip-churn preflight](../../../references/execution-workflows.md#tip-churn-preflight-batch-micro-fixes)).
 6. Do **not** automatically change skill or hook files. Propose a harness change as a GitHub issue.
 7. Do not report harness lesson text. Product counts may be `product queued N`
    or `nothing durable`.
