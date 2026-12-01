@@ -455,6 +455,61 @@ def inventory_python(path: str, *, harness: bool) -> bool:
     return not _skipped_packaged_python(normalized)
 
 
+def skill_catalog_failures(root: Path, paths: list[str]) -> list[str]:
+    """Fail when a changed on-demand skill is absent from the level-1 catalog.
+
+    Core and delivery skills are linked elsewhere. Only ``family: on-demand``
+    rows in ``harness-index.json`` must appear as ``../skills/<name>/SKILL.md``.
+    """
+    catalog = root / "references" / "level-1-catalog.md"
+    index_path = root / "harness-index.json"
+    if not catalog.is_file() or not index_path.is_file():
+        return []
+    try:
+        text = catalog.read_text(encoding="utf-8")
+        entries = json.loads(index_path.read_text(encoding="utf-8")).get("entries")
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ["level-1 catalog or harness index is unreadable"]
+    if not isinstance(entries, list):
+        return []
+    on_demand = {
+        str(entry.get("path"))
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("family") == "on-demand"
+    }
+    failures: list[str] = []
+    for path in paths:
+        normalized = path.replace("\\", "/")
+        match = re.fullmatch(r"(?:chaos-engine/)?(skills/[^/]+/SKILL\.md)", normalized)
+        if match is None or match.group(1) not in on_demand:
+            continue
+        if f"../{match.group(1)}" not in text:
+            failures.append(f"on-demand skill missing from level-1-catalog.md: {match.group(1)}")
+    return failures
+
+
+def census_failures(root: Path, paths: list[str]) -> list[str]:
+    """Fail when a skill or runtime edit would break the file or byte census."""
+    interesting = False
+    for path in paths:
+        normalized = path.replace("\\", "/")
+        if re.fullmatch(r"(?:chaos-engine/)?skills/[^/]+/SKILL\.md", normalized):
+            interesting = True
+        elif re.fullmatch(r"(?:chaos-engine/|\.chaos-engine/)?runtime/[^/]+\.py", normalized):
+            interesting = True
+    if not interesting:
+        return []
+    script = root / "scripts" / "ci" / "check_repo_hygiene.py"
+    if not script.is_file():
+        return []
+    spec = importlib.util.spec_from_file_location("ce_tip_repo_hygiene", script)
+    if spec is None or spec.loader is None:
+        return []
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return [f"repo census: {item}" for item in module.size_failures(root)]
+
+
 def preflight_failures(root: Path, paths: list[str], *, inventory_validator=None) -> list[str]:
     """One tip-churn preflight: B607 + Memory hash + self-tests + inventory + map + commands."""
     failures = (
@@ -463,6 +518,8 @@ def preflight_failures(root: Path, paths: list[str], *, inventory_validator=None
         + content_scan_self_test_failures(root)
         + worker_ce_entry_self_test_failures(root)
         + harness_map_failures(root, paths)
+        + skill_catalog_failures(root, paths)
+        + census_failures(root, paths)
         + command_failures(root, paths)
     )
     if any(inventory_python(path, harness=harness_source(root)) for path in paths):
