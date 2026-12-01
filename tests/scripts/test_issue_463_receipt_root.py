@@ -133,7 +133,7 @@ class ReceiptRootIssue463Tests(unittest.TestCase):
             self.assertIsNone(edit(worktree, worktree / "hooks" / "delegation_gate.py"))
 
     def test_delegation_doc_names_the_edited_file_receipt(self) -> None:
-        text = (ROOT / "references" / "delegation.md").read_text(encoding="utf-8")
+        text = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn(DOC, text)
 
 

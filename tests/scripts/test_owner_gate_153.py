@@ -108,7 +108,7 @@ class OwnerGateTest(unittest.TestCase):
     def test_delivery_references_point_at_the_gate(self):
         for relative in (
             "references/delivery-cycle.md",
-            "references/delivery-phase-gates.md",
+            "references/work-github-playbook.md",
             "references/bot-entry.md",
         ):
             text = (ROOT / relative).read_text(encoding="utf-8")

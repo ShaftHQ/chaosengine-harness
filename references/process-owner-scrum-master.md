@@ -88,7 +88,7 @@ orchestrators live.
 
 While an unattended watch is armed for PR N there is exactly one status channel: that watch (`watch_pr_checks.py --until-merged --digest --status-lease`). Scheduled status routines call `python3 scripts/agents/status_lease.py routine --pr <n> --last-reported <state>` and stay silent while it prints nothing. The parent does not re-narrate CI unless the watch returned RED or MERGED or the owner asked. Status content comes from the digest, never a raw check list. See [CI status economy](execution-workflows.md#ci-status-economy). (repo-only)
 
-Static-analysis `ACTION_REQUIRED` (≥medium, any category) makes the RAG line `red` and the ticket row `Blocked` with the pattern id; it is never reported as pending ([gate](test-design.md#static-analysis-action_required-gate)).
+Static-analysis `ACTION_REQUIRED` (≥medium, any category) makes the RAG line `red` and the ticket row `Blocked` with the pattern id; it is never reported as pending ([gate](execution-workflows.md#static-analysis-action_required-gate)).
 
 ### Status report format
 
@@ -193,7 +193,7 @@ authoritative research to improve the process itself.
   (filed by `Main red reaction`). Route a fix-forward or the auto-opened
   revert PR before new work; CE adopters install from `main`.
 
-See also [identity push-back](roles.md#identity-fact-grounded-push-back) (fact-grounded opinion / push-back).
+See also [identity push-back](execution-workflows.md#identity-fact-grounded-push-back) (fact-grounded opinion / push-back).
 
 ## Anti-patterns and self-correction
 
@@ -210,4 +210,4 @@ See also [identity push-back](roles.md#identity-fact-grounded-push-back) (fact-g
 | Skip dual-checkout reinstall after a CE harness merge | Reinstall official CE on desktop and agent checkouts; doctor; then continue |
 | Manual `.memory/**` sidecar authoring in Learning Session | Use `<python> .chaos-engine/tool.py memory save --stdin`; never hand-edit JSON/markdown sidecars |
 | Overlapping status channels: status routine + babysit poll + parent narration on one PR | Keep exactly one status channel (the live watch lease); routines run `status_lease.py routine` |
-| Static-analysis `ACTION_REQUIRED` reported as "pending checks" | RAG `red`, row `Blocked`, pattern id named ([gate](test-design.md#static-analysis-action_required-gate)) |
+| Static-analysis `ACTION_REQUIRED` reported as "pending checks" | RAG `red`, row `Blocked`, pattern id named ([gate](execution-workflows.md#static-analysis-action_required-gate)) |

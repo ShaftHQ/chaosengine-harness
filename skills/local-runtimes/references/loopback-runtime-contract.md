@@ -54,7 +54,7 @@ mechanical dispatch knobs are proven.
 
 ## Related
 
-- Identity push-back: [identity-push-back.md](../../../references/roles.md#identity-fact-grounded-push-back)
+- Identity push-back: [identity-push-back.md](../../../references/execution-workflows.md#identity-fact-grounded-push-back)
 - OmniRoute (cloud-quota peer, not a dependency): [omniroute](omniroute.md)
 - Loopback peers (Ollama / LM Studio / llamacpp): [local-openai-compat](local-openai-compat.md)
 - Local OpenCode agency: [local-agency](../../local-agency/SKILL.md)

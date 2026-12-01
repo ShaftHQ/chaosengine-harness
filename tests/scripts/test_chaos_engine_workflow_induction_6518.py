@@ -42,11 +42,11 @@ class WorkflowInductionTest(unittest.TestCase):
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"
-        text = (refs / "workflow-induction.md").read_text(encoding="utf-8")
+        text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("2409.07429", text)
         self.assertIn("reg-workflow-induction-6518", text)
         permanent = (refs / "permanent-rules.md").read_text(encoding="utf-8")
-        self.assertIn("workflow-induction.md", permanent)
+        self.assertIn("harness-learn.md#workflow-induction", permanent)
 
     def test_cli_induces_repeated_success_and_ignores_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -962,7 +962,7 @@ class SkillContractTest(unittest.TestCase):
 
     def test_architect_points_at_bigger_picture_before_a_nontrivial_change(self):
         text = ARCHITECT.read_text(encoding="utf-8")
-        self.assertIn("bigger-picture-first.md", text)
+        self.assertIn("bigger-picture-first", text)
         self.assertNotIn("PreToolUse", text)
 
     def test_research_receipt_requires_the_official_manual_url(self):

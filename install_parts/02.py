@@ -1492,10 +1492,16 @@ def _write_pre_install_receipt(
 
 
 def _settle_user_overlay(project: Path) -> None:
-    """Create a missing user overlay skeleton. Never edit an existing overlay file."""
+    """Create a missing user overlay skeleton and run best-effort org-hub sync."""
     import runtime.user_overlay as user_overlay
 
     user_overlay.settle(project)
+    try:
+        import runtime.org_lessons as org_lessons
+
+        org_lessons.sync_on_upgrade(project)
+    except Exception:  # noqa: BLE001 - best-effort sync never blocks install/upgrade
+        pass
 
 
 def _overlay_restore_skip(project: Path, relative: object) -> bool:

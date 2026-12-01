@@ -732,6 +732,22 @@ def _emit_result(args, result) -> int:
             attachment = user_overlay.doctor_lines(project)
             if attachment:
                 print(attachment, end="")
+            try:
+                import runtime.org_lessons as org_lessons
+
+                org_row = org_lessons.doctor_row(project)
+                state = str(org_row.get("state") or "off")
+                if state == "off":
+                    print("org-hub: off")
+                else:
+                    reason = f" ({org_row['reason']})" if org_row.get("reason") else ""
+                    print(
+                        f"org-hub: {state}{reason} hub={org_row.get('hubId') or '-'} "
+                        f"pack={org_row.get('pack') or '-'} age={org_row.get('ageDays')} "
+                        f"outbox={org_row.get('outbox', 0)} quarantine={org_row.get('quarantine', 0)}"
+                    )
+            except Exception:  # noqa: BLE001 - doctor never fails on optional org-hub display
+                pass
             migration = result.get("migration")
             if isinstance(migration, dict) and migration.get("hardCut"):
                 print(f"WARNING: {migration['hardCut']}")
@@ -754,6 +770,21 @@ def _emit_result(args, result) -> int:
             return doctor_exit_code(result)
         return 0
 
+    if args.command == "doctor" and isinstance(result, dict):
+        try:
+            import runtime.org_lessons as org_lessons
+
+            org_row = dict(org_lessons.doctor_row(Path(getattr(args, "project", Path(".")))))
+            state = str(org_row.get("state") or "off")
+            org_row.setdefault(
+                "status",
+                "healthy" if state in {"off", "ok", "opted-out"} else ("warn" if state == "stale" else "recovery-required"),
+            )
+            org_row.setdefault("taskImpact", "advisory")
+            if isinstance(result.get("components"), dict):
+                result["components"]["org-hub"] = org_row
+        except Exception:  # noqa: BLE001
+            pass
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return doctor_exit_code(result) if args.command == "doctor" else 0
 

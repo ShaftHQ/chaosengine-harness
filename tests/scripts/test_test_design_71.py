@@ -32,14 +32,10 @@ def test_test_design_card_names_each_technique():
     for name in TECHNIQUES:
         assert name in text
     assert len(text.splitlines()) < 80
-    for relative in (
-        "references/test-docs/test-plan.md",
-        "references/test-docs/completion-report.md",
-        "references/test-docs/incident-report.md",
-    ):
-        body = (ROOT / relative).read_text(encoding="utf-8")
-        assert body.strip()
-    plan = (ROOT / "references" / "test-docs" / "test-plan.md").read_text(encoding="utf-8")
+    ew = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+    for heading in ("## Test plan", "## Completion report", "## Incident report"):
+        assert heading in ew
+    plan = ew.split("\n## Test plan\n", 1)[1].split("\n## ", 1)[0]
     assert "Likelihood" in plan
     assert "Impact" in plan
     assert "25010" in plan

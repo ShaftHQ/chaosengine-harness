@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GUARD_PATH = ROOT / "runtime" / "secret_guard.py"
 BOUNDARY_PATH = ROOT / "rules" / "operation_boundary.py"
-BIGGER_PICTURE_PATH = ROOT / "references" / "bigger-picture-first.md"
-CONSULT_FIRST_PATH = ROOT / "references" / "consult-first.md"
+BIGGER_PICTURE_PATH = ROOT / "references" / "work-github-playbook.md"
+CONSULT_FIRST_PATH = ROOT / "references" / "work-github-playbook.md"
 
 APP_ID = "bs://cloudapp998877665544"  # nosec B105 - synthetic test fixture
 ACCESS_KEY = "Synthetic" "AccessKey2119988"  # nosec B105 - synthetic test fixture

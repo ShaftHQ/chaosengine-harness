@@ -221,7 +221,7 @@ class MergeGateTests(unittest.TestCase):
     def test_standard_text_keeps_sequential_reviews_and_forbids_early_merge(self):
         cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
         skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        planning = (ROOT / "references" / "work-github-planning.md").read_text(encoding="utf-8")
+        planning = (ROOT / "references" / "work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("Do not run the two reviews in parallel", cycle)
         self.assertIn("Adversarial review 1", cycle)
         self.assertIn("adversarial review 2", cycle)

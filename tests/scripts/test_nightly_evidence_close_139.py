@@ -129,7 +129,7 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         text = re.sub(
             r"\s+",
             " ",
-            (ROOT / "references/details/work-github-playbook-promotion.md").read_text(encoding="utf-8"),
+            (ROOT / "references/installer-program.md").read_text(encoding="utf-8"),
         )
         self.assertIn("jobs=all", text)
         self.assertIn("Related to #N", text)

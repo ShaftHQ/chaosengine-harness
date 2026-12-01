@@ -193,7 +193,7 @@ class SkillIndexParityTest(unittest.TestCase):
         self.assertGreaterEqual(len(validator.skill_dirs(ROOT)), 12)
 
     def test_untangle_lesson_rejects_test_deletion(self):
-        text = (SOURCE / "references/untangle-lesson.md").read_text(encoding="utf-8")
+        text = (SOURCE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         for phrase in (
             "Do not remove tests",
             "Hidden links",

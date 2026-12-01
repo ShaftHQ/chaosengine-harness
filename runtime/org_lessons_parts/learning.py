@@ -20,12 +20,9 @@ EVIDENCE_SUMMARY = "Verified heuristic from a local Learning Session retro; prop
 def _consent_path(consent_path: Path | None) -> Path:
     if consent_path is not None:
         return Path(consent_path)
-    try:
-        from runtime import user_paths
+    from runtime import user_paths
 
-        return user_paths.config_dir() / "org-hub-consent.json"
-    except Exception:  # noqa: BLE001
-        return Path.home() / ".config" / "chaos-engine" / "org-hub-consent.json"
+    return user_paths.config_dir() / "org-hub-consent.json"
 
 
 def read_consent(consent_path: Path | None = None) -> str:

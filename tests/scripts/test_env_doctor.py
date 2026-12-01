@@ -623,14 +623,14 @@ class EnvDoctorTest(unittest.TestCase):
         self.assertIn("references/env-matrix.md", setup)
         mobile = (ROOT / "skills" / "mobile-testing" / "SKILL.md").read_text(encoding="utf-8")
         for needle in (
-            "references/mobile-client-automation.md",
+            "references/execution-workflows.md",
             "references/mobile-retro-harness.md",
             "references/appium-driver-npm-recover.md",
             "references/mobile-automation-patterns.md",
             "test-env-setup",
         ):
             self.assertIn(needle, mobile)
-        doctor = (ROOT / "references" / "test-env-doctor.md").read_bytes()
+        doctor = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8").split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
         matrix = (ROOT / "skills" / "test-env-setup" / "references" / "env-matrix.md").read_bytes()
         patterns = (ROOT / "skills" / "mobile-testing" / "references" / "mobile-automation-patterns.md").read_bytes()
         self.assertLessEqual(len(doctor), int(2.5 * 1024))

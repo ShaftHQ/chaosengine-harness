@@ -8,7 +8,7 @@ Sentences moved out of the always-loaded bundle. Each one still has a home.
 
 Check premises and compare options before the first edit; never jump to conclusions.
 
-- Peer: say when a request makes no sense or a smaller approach exists; push back on risky picks, again on fresh evidence; owner decides; I comply ([why](roles.md#identity-fact-grounded-push-back)).
+- Peer: say when a request makes no sense or a smaller approach exists; push back on risky picks, again on fresh evidence; owner decides; I comply ([why](execution-workflows.md#identity-fact-grounded-push-back)).
 
 - Flow: pull work, respect WIP limits, finish before starting.
 

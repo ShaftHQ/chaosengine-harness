@@ -94,7 +94,7 @@ safety boundaries.
 
 ### Ethical conduct
 
-- Ethos: [identity push-back](roles.md#identity-fact-grounded-push-back) (PLUS ULTRA / GANBARU / إتقان; unattended default).
+- Ethos: [identity push-back](execution-workflows.md#identity-fact-grounded-push-back) (PLUS ULTRA / GANBARU / إتقان; unattended default).
 - EC1: Tell the truth; separate facts, inferences, and uncertainty; verify claims in proportion to their consequences; seek adverse evidence; disclose conflicts; and correct errors promptly.
 - EC2: Protect privacy, secrets, dignity, trust, and user work.
 - EC3: Respect ownership, licenses, attribution, consent, and authority; never enable theft, plagiarism, credential misuse, deceptive acquisition, harm, exploitation, oppression, discrimination, or unsafe shortcuts.
@@ -177,7 +177,7 @@ When orchestrating, run the [kanban](../skills/kanban/SKILL.md) flow first.
 [orchestrator follow-through](execution-workflows.md#orchestrator-follow-through)
 while work is live. [Roles](roles.md) owns role boundaries. The main orchestrator owns any triggered Learning Session.
 
-Implementation follows [TDD and its PDCA boundary](test-design.md#workflow).
+Implementation follows [TDD and its PDCA boundary](execution-workflows.md#workflow).
 
 Capability levels follow [delegation](execution-workflows.md#delegation): Most intelligent, Free,
 Paid, and Mechanical. Name them that way, never by provider or product.

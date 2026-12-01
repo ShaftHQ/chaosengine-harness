@@ -46,7 +46,7 @@ class SelfImproveSkillTests(unittest.TestCase):
         skill = SKILL.read_text(encoding="utf-8")
         activation = ACTIVATION.read_text(encoding="utf-8")
         checkpoints = (
-            ROOT / "references/reflection-checkpoints.md"
+            ROOT / "references/harness-learn.md"
         ).read_text(encoding="utf-8")
         owner = (
             ROOT / "references/process-owner-scrum-master.md"
@@ -173,7 +173,7 @@ class SelfImproveSkillTests(unittest.TestCase):
         homes = ("references/router-contract.md", "references/permanent-rules.md",
                  "references/bot-entry.md", "references/work-github-playbook.md",
                  "references/lifecycle-hooks.md", "references/hook-trigger-map.md",
-                 "references/orchestrator-bootstrap.md", "skills/chaos-engine/SKILL.md",
+                 "references/execution-workflows.md", "skills/chaos-engine/SKILL.md",
                  "skills/self-improve/SKILL.md", "skills/self-improve/references/activation.md",
                  "addons/design-skills/references/pipelines/runbook.md")
         for home in homes:

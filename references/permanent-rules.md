@@ -15,7 +15,7 @@ Assistant memory keeps only this pointer: "Follow the ChaosEngine core card
 | Retrieve before read, once per task area; harness files are exempt | [retrieve-first](retrieve-first.md) |
 | Step back before retrieve or a patch: goal, context, and what a local hotfix would miss | [bigger picture first](work-github-playbook.md#bigger-picture-first) |
 | Prefer `gh` for GitHub; CLI over MCP; no GitHub MCP in defaults | [prefer-cli-over-mcp](prefer-cli-over-mcp.md) |
-| Static-analysis `ACTION_REQUIRED` is a hard blocker, never "pending" | [static-analysis gate](test-design.md#static-analysis-action_required-gate) |
+| Static-analysis `ACTION_REQUIRED` is a hard blocker, never "pending" | [static-analysis gate](execution-workflows.md#static-analysis-action_required-gate) |
 | One watch per PR, bounded polls, digest only, silence when unchanged | [CI status economy](execution-workflows.md#ci-status-economy) |
 | Wait for CI by event wake, never an LLM poll: end the turn while checks run; the only exception to single thread is a zero-token waiter | [CI status economy](execution-workflows.md#wait-by-event-wake-never-by-llm-poll) |
 | Learned memory carries origin + trust; untrusted stays quarantined until verified | [memory provenance](harness-learn.md#memory-provenance-trust-and-quarantine) |
@@ -39,7 +39,7 @@ Assistant memory keeps only this pointer: "Follow the ChaosEngine core card
 | Default delivery is a small vertical slice (~90 changed lines or a named size_waiver). One grouped pull request is allowed when an epic or batch waiver names it | [kanban](../skills/kanban/SKILL.md) |
 | After each delivery run `tool.py maintain` (fast-forward keeping edits, reinstall, doctor, refresh, reload) | [kanban](../skills/kanban/SKILL.md) |
 | Status reports are tables | [kanban](../skills/kanban/SKILL.md) |
-| Each pull request carries exactly one release-note label and uses the merge rule above; static analysis blocks | [static-analysis gate](test-design.md#static-analysis-action_required-gate) |
+| Each pull request carries exactly one release-note label and uses the merge rule above; static analysis blocks | [static-analysis gate](execution-workflows.md#static-analysis-action_required-gate) |
 | Work in the agent's own sandbox when cost is equal; the owner workstation only runs the final install and doctor | [task isolation](execution-workflows.md#task-isolation) |
 | Short messages; no duplicate verification; one cheap call per status check | [CI status economy](execution-workflows.md#ci-status-economy) |
 | Retrieve and load companion cards at task start; store runs stop only on a stall, never a fixed timeout | [retrieve-first](retrieve-first.md) |

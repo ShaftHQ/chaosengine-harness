@@ -173,7 +173,7 @@ class StopBackgroundJobTest(unittest.TestCase):
 
 class WindowsMobileDocTest(unittest.TestCase):
     def test_windows_mobile_start_doc(self):
-        path = ROOT / "references" / "windows-mobile-start.md"
+        path = ROOT / "references" / "execution-workflows.md"
         self.assertTrue(path.is_file())
         text = path.read_text(encoding="utf-8")
         self.assertIn("description:", text)
