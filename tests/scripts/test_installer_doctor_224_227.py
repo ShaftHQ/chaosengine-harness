@@ -85,7 +85,7 @@ class ReleaseCommitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.install = load("ce_doctor_224_install", ROOT / "install.py")
         cls.bootstrap = load("ce_doctor_224_bootstrap", ROOT / "bootstrap.py")
-        cls.version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        cls.version = (cls.bootstrap._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
 
     def test_health_report_prints_release_after_full_commit(self):
         rendered = self.install.format_health_report(

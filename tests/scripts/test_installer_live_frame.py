@@ -95,8 +95,14 @@ def _screen(stream: io.StringIO, columns: int) -> str:
     return screen.text()
 
 
+def _frame_version() -> str:
+    """Version the frame shows under its git-less test PATH (#475: no derive without git)."""
+    with unittest.mock.patch.dict(os.environ, {"PATH": "/tmp/ce-frame-empty"}, clear=True):
+        return BOOTSTRAP.product_version()
+
+
 def _header_lines(screen: str) -> list[str]:
-    version = BOOTSTRAP.product_version()
+    version = _frame_version()
     needle = f"ChaosEngine {version}"
     return [line for line in screen.splitlines() if needle in line]
 
@@ -288,7 +294,7 @@ def test_log_pipe_dumb_and_json_have_no_cursor_moves(kind: str) -> None:
     text = stream.getvalue()
     assert "\x1b[" not in text
     assert text.count("DONE  Resolve source") == 1
-    header = f"ChaosEngine {BOOTSTRAP.product_version()}"
+    header = f"ChaosEngine {_frame_version()}"
     assert text.count(header) <= 1
 
 
@@ -319,7 +325,7 @@ def test_non_tty_stray_stderr_does_not_reprint_the_header(capsys: pytest.Capture
         reporter.close()
     text = stream.getvalue()
     captured = capsys.readouterr().err
-    header = f"ChaosEngine {BOOTSTRAP.product_version()}"
+    header = f"ChaosEngine {_frame_version()}"
     assert text.count(header) == 1
     assert text.count("DONE  Provision dependencies") == 1
     assert "\x1b[?25" not in text
@@ -358,7 +364,7 @@ def test_windows_vt_on_and_vt_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
     disabled, _screen_off = drive(False)
     assert "\x1b" not in disabled
-    header = f"ChaosEngine {BOOTSTRAP.product_version()}"
+    header = f"ChaosEngine {_frame_version()}"
     assert disabled.count(header) == 1
     assert disabled.count("DONE  Resolve source") == 1
 

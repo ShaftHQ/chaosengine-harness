@@ -131,7 +131,7 @@ class InstallerUxTests(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, dumb_env, clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=dumb, clock=lambda: 1.0, environ=dumb_env)
             reporter.announce(Path("/project"), "ShaftHQ/SHAFT_ENGINE", "main")
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         self.assertEqual(
             f"[ChaosEngine {version}] ShaftHQ/SHAFT_ENGINE@main\n",
             dumb.getvalue(),
@@ -250,7 +250,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith("[ChaosEngine"))
         self.assertLessEqual(len(lines[0]), 27)
         self.assertNotIn("C|*|E", lines[0])
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         full = f"[ChaosEngine {version}]"
         self.assertEqual(full, lines[0])
         self.assertEqual(len(full), len(lines[0]))
@@ -339,7 +339,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_wide_header_omits_chaos_engine_wordmark(self):
         """The version sits on row 0. The frame does not print CHAOS ENGINE."""
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         scans = [glyphs.rstrip() for glyphs, _mask in BOOTSTRAP.BRAND_WORDMARK_WIDE]
         self.assertTrue(scans and all(scans))
         self.assertTrue(BOOTSTRAP.BRAND_WORDMARK_WIDE[0][0].startswith("▛"))
@@ -373,10 +373,11 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("[ChaosEngine", ascii_wide[0])
         self.assertNotIn("CHAOS ENGINE", ascii_wide[0])
 
-    def test_lone_bootstrap_copy_keeps_the_embedded_version(self):
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    def test_embedded_version_mirrors_version_and_checkout_derives_head(self):
+        pin = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         source = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
-        self.assertIn(f'_EMBEDDED_VERSION = "{version}"', source)
+        self.assertIn(f'_EMBEDDED_VERSION = "{pin}"', source)
+        version = BOOTSTRAP._local_git_version(ROOT) or pin  # #475: HEAD beats the pin
         self.assertEqual(version, BOOTSTRAP.product_version())
         with unittest.mock.patch.object(BOOTSTRAP.Path, "read_text", side_effect=OSError):
             self.assertEqual(version, BOOTSTRAP.product_version())
@@ -2523,7 +2524,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         environment = self._clean_env(NO_COLOR="1", COLUMNS="120", TERM="xterm")
         project = Path("/tmp/ce135-final")
         project.mkdir(parents=True, exist_ok=True)
-        version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         with unittest.mock.patch.dict(os.environ, environment, clear=True), \
                 unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None), \
                 unittest.mock.patch.object(
