@@ -153,10 +153,10 @@ def test_lint_fails_closed_and_openapi_yields_one_entry_per_operation(tmp_path):
     assert len(written) == len(explore.openapi_operations(document))
     assert explore.verify_endpoints(project, document) == "verified"
     assert explore.lint(project) == []
-    broken = written[0]
-    broken.write_text("---\ntrust: verified\n---\nno locator\n", encoding="utf-8")
+    for path in written:
+        path.write_text("---\ntrust: verified\n---\nno locator\n", encoding="utf-8")
     assert explore.verify_endpoints(project, document) == "quarantined"
-    assert "trust: quarantined" in broken.read_text(encoding="utf-8")
+    assert all("trust: quarantined" in path.read_text(encoding="utf-8") for path in written)
     assert explore.lint(project)
 
 
@@ -177,6 +177,26 @@ def test_missing_receipt_file_is_not_a_content_edit(tmp_path):
     assert user_overlay.core_edited(project) == ["skills/a.md"]
     target.unlink()
     assert user_overlay.core_edited(project) == []
+
+
+def test_doctor_warns_only_when_drift_is_content_edits(tmp_path):
+    install = _install_module()
+    project = tmp_path / "proj"
+    core = project / ".chaos-engine" / "skills"
+    core.mkdir(parents=True)
+    first = core / "a.md"
+    second = core / "b.md"
+    first.write_bytes(b"same\n")
+    second.write_bytes(b"same\n")
+    digest = hashlib.sha256(b"same\n").hexdigest()
+    (project / ".chaos-engine" / "manifest.json").write_text(
+        json.dumps({"files": {"skills/a.md": digest, "skills/b.md": digest}}),
+        encoding="utf-8",
+    )
+    first.write_bytes(b"edited\n")
+    assert install.content_edit_only(project) is True
+    second.unlink()
+    assert install.content_edit_only(project) is False
 
 
 def test_injection_is_quarantined_and_entry_omits_it(tmp_path):
@@ -336,6 +356,42 @@ def test_crawl_sends_no_post_and_no_robots_disallowed_fetch(tmp_path):
     assert any(row["method"] == "SKIP" and "/private" in row["url"] for row in report["log"])
 
 
+def test_crawl_does_not_follow_a_redirect_off_origin(tmp_path):
+    seen = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            seen.append(self.path.split("?", 1)[0])
+            if self.path.startswith("/robots.txt"):
+                payload = b"User-agent: *\nDisallow:\n"
+                self.send_response(200)
+            elif self.path.startswith("/start"):
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:9/secret")
+                self.end_headers()
+                return
+            else:
+                self.send_response(404)
+                payload = b""
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, fmt, *args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        explore.crawl(f"http://127.0.0.1:{port}/start", tmp_path / "proj")
+    finally:
+        server.shutdown()
+    assert "/secret" not in seen
+    assert seen.count("/start") == 1
+
+
 def test_connector_round_trip_and_non_english_summary():
     calls = []
 
@@ -376,6 +432,11 @@ def test_eval_report_and_promotion_gate(tmp_path, monkeypatch):
     assert json.loads(path.read_text(encoding="utf-8"))["promote"] is True
     assert recorded["promote"] is True
     assert recorded["worse"] == []
+    worse = json.loads(json.dumps(tasks))
+    worse[0]["with"]["tokens"] = 1000
+    refused = explore.evaluate(worse)
+    assert refused["promote"] is False
+    assert "tokens" in refused["worse"]
 
 
 def test_resume_does_not_refetch_a_completed_source(tmp_path, monkeypatch):
