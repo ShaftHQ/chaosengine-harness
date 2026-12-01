@@ -4,8 +4,8 @@ def _ce_version_after_upgrade_finding(
 ) -> dict[str, object] | None:
     """L92: installed .chaos-engine/VERSION must match the intended source version.
 
-    A stale commit-date VERSION (it does not match the commit that wrote it)
-    is not the intended version. A pin that matches that commit is.
+    The intended version is the derived version of the source (#475); a
+    commit-date VERSION is only its fallback when nothing derives.
     ``target`` is the installed overlay. Comparing it to itself always matched.
     The manifest ``source.commit`` stays a 40-hex pin; this finding does not
     rewrite it. A pack VERSION may differ when the core pin matches.
@@ -35,6 +35,20 @@ def _ce_version_after_upgrade_finding(
         return {
             "status": "healthy",
             "detail": detail,
+            "installedVersion": left,
+            "intendedVersion": right,
+        }
+    if (
+        valid_commit_version(left)
+        and derived_version_override() is None
+        and _local_git_version(intended_pin.parent) is None
+        and _version_file_text(overlay) == right
+    ):
+        # #475: no history to derive the source after install; the overlay
+        # bytes carry the same pin, and the label was derived at install time.
+        return {
+            "status": "healthy",
+            "detail": f"installed VERSION {left} derived at install; payload pin {right} matches source",
             "installedVersion": left,
             "intendedVersion": right,
         }
@@ -750,7 +764,7 @@ def _directory_is_git_root(root: Path) -> bool:
 
 
 def _repo_is_shallow(root: Path) -> bool:
-    """True when this checkout cannot see the commit that wrote VERSION."""
+    """True for a shallow clone, whose first-parent history cannot index HEAD."""
     git_path = Path(root) / ".git"
     try:
         if git_path.is_dir():

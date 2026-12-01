@@ -65,6 +65,12 @@ class ReleaseLabel436Test(unittest.TestCase):
             banner = "\n".join(self.bootstrap.brand_lines(width=80, color=False, unicode=False))
             os.environ["CHAOS_ENGINE_DERIVED_VERSION"] = ""
             self.assertEqual(remote, self.install.overlay_release_version(overlay))
+            self.assertEqual(remote, self.bootstrap.product_version(overlay))
+            nested = Path(temporary) / "chaos-engine"
+            nested.mkdir()
+            (nested / "VERSION").write_text(stale + "\n", encoding="utf-8")
+            row = self.install._ce_version_after_upgrade_finding(Path(temporary), overlay)
+            self.assertEqual("healthy", row["status"], row)
         self.assertEqual(remote, receipt_version)
         self.assertIn(remote, banner)
 

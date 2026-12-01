@@ -373,7 +373,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("[ChaosEngine", ascii_wide[0])
         self.assertNotIn("CHAOS ENGINE", ascii_wide[0])
 
-    def test_lone_bootstrap_copy_keeps_the_embedded_version(self):
+    def test_embedded_version_mirrors_version_and_checkout_derives_head(self):
         pin = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         source = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
         self.assertIn(f'_EMBEDDED_VERSION = "{pin}"', source)

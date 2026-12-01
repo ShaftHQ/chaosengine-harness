@@ -1787,7 +1787,7 @@ def _directory_is_git_root(root: Path) -> bool:
 
 
 def _repo_is_shallow(root: Path) -> bool:
-    """True when this checkout cannot see the commit that wrote VERSION."""
+    """True for a shallow clone, whose first-parent history cannot index HEAD."""
     git_path = Path(root) / ".git"
     try:
         if git_path.is_dir():
@@ -1811,20 +1811,15 @@ def _local_git_version(root: Path) -> str | None:
     return commit_version_or_none(Path(root))
 
 
-def _usable_payload_pin(root: Path) -> str:
-    """VERSION as a fallback label, or empty when history can name HEAD (#475).
-
-    A committed VERSION cannot hold its own merge commit's index, so it is
-    never preferred over a derivation. A full-history git root derives HEAD.
-    Elsewhere (a downloaded payload, a lone bootstrap, a shallow clone) the
-    pin is only the offline fallback; callers try the derived override first.
-    """
-    static = _version_file_text(root)
-    if not valid_commit_version(static):
+def _manifest_stamp(root: Path) -> str:
+    """Install-time ``manifest.json`` ``source.version`` of an overlay, else empty (#475)."""
+    try:
+        document = json.loads((Path(root) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
         return ""
-    if _local_git_version(root) is not None:
-        return ""
-    return static
+    source = document.get("source") if isinstance(document, dict) else None
+    version = source.get("version") if isinstance(source, dict) else None
+    return version.strip() if valid_commit_version(version) else ""
 
 
 def startup_commit_version() -> str | None:
@@ -1970,7 +1965,8 @@ def product_version(source_root: Path | None = None) -> str:
     2. The version derived for the commit being installed wins: the
        propagated override (GitHub metadata or the startup derivation), then
        ``derive(HEAD)`` when ``root`` is a full-history git root.
-    3. Only then the payload VERSION, then the embedded copy, as an offline
+    3. An installed overlay's manifest stamp (derived at install time).
+    4. Only then the payload VERSION, then the embedded copy, as an offline
        fallback. A stale pin never beats a derivation.
     """
     root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
@@ -1983,7 +1979,7 @@ def product_version(source_root: Path | None = None) -> str:
     local = _local_git_version(root)
     if local:
         return local
-    return static or _EMBEDDED_VERSION
+    return _manifest_stamp(root) or static or _EMBEDDED_VERSION
 
 
 def brand_lockup() -> str:
