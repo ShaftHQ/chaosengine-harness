@@ -706,13 +706,23 @@ def retrieve_overlay(project: Path, query: str, *, limit: int = 3, index_stale: 
     if knowledge.is_dir():
         for path in sorted(knowledge.rglob("*.md")):
             documents[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
-    if not documents:
+    # #474 REQ-14: user overlay tiers (instructions/, knowledge/, skills/)
+    for tier in ("instructions", "skills"):
+        base = root / tier
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.md")):
+            documents.setdefault(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+    org_items = _org_lesson_items(project)
+    if not documents and not org_items:
         return {"hits": [], "miss": "empty-scope"}
     if index_stale or user_overlay.index_state(project) == "stale":
         ranked = rank_documents(query, documents, limit=limit)
-        if not ranked:
+        if not ranked and not org_items:
             return {"hits": [], "miss": "stale-index"}
-    ranked = rank_documents(query, documents, limit=limit)
+        if not ranked and not _rank_org(query, org_items, limit=limit):
+            return {"hits": [], "miss": "stale-index"}
+    ranked = rank_documents(query, documents, limit=max(limit, len(documents)))
     hits = []
     for path in ranked:
         text = documents[path]
@@ -720,9 +730,64 @@ def retrieve_overlay(project: Path, query: str, *, limit: int = 3, index_stale: 
         excerpt = text
         if trust == "quarantined":
             excerpt = "[quarantined] " + text.split("---", 2)[-1].strip()[:240]
-        hits.append({"path": path, "trust": trust, "excerpt": excerpt})
-    miss = "" if hits else "miss"
-    return {"hits": hits, "miss": miss}
+        hits.append({"path": path, "trust": trust, "excerpt": excerpt, "origin": "user"})
+    # #474 REQ-19 precedence:
+    # 1. enforcement:org org lessons ONLY when org-hub.json allowEnforce: true (outrank user overlay)
+    # 2. user overlay items (instructions/, knowledge/, skills/)
+    # 3. advisory org lessons (and enforcement:org when allowEnforce: false)
+    org_ranked = _rank_org(query, org_items, limit=max(limit, len(org_items)))
+    org_hits = [_org_hit(item) for item in org_ranked]
+    enforce_first = _allow_enforce(project)
+    enforce = [h for h in org_hits if h.get("enforcement") == "org"] if enforce_first else []
+    rest_org = [h for h in org_hits if h not in enforce]
+    ordered = [*enforce, *hits, *rest_org] if enforce_first else [*hits, *org_hits]
+    ordered = ordered[:limit] if limit else ordered
+    miss = "" if ordered else "miss"
+    return {"hits": ordered, "miss": miss}
+
+
+def _org_lesson_items(project: Path) -> list[dict]:
+    try:
+        from runtime.org_lessons_parts.retrieval import load_org_lessons
+
+        return load_org_lessons(Path(project))
+    except Exception:  # noqa: BLE001 - retrieval must never fail on hub problems
+        return []
+
+
+def _allow_enforce(project: Path) -> bool:
+    try:
+        from runtime.org_lessons_parts.retrieval import allow_enforce
+
+        return allow_enforce(Path(project))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _rank_org(query: str, items: list[dict], *, limit: int = 3) -> list[dict]:
+    if not items:
+        return []
+    documents = {str(item["id"]): str(item.get("text") or "") for item in items}
+    ranked = rank_documents(query, documents, limit=limit)
+    by_id = {str(item["id"]): item for item in items}
+    return [by_id[key] for key in ranked]
+
+
+def _org_hit(item: dict) -> dict:
+    return {
+        "path": item.get("path"),
+        "trust": "verified",
+        "excerpt": str(item.get("rule") or item.get("text") or "")[:240],
+        "origin": "org-hub",
+        "packVersion": item.get("packVersion") or "",
+        "id": item.get("id"),
+        "enforcement": item.get("enforcement") or "advisory",
+        "conflict": bool(item.get("conflict")),
+        "conflictsWith": item.get("conflictsWith") or [],
+        "deprecated": bool(item.get("deprecated")),
+        "supersedes": item.get("supersedes") or [],
+        "hub": item.get("hub"),
+    }
 
 
 def local_graphify_adapter(documents: dict[str, str], query: str) -> list[str]:

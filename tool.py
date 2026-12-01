@@ -911,7 +911,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore"}))
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons"}))
     return (
         "usage: tool.py <tool|retrieve> [args...]\n"
         "       tool.py --help\n"
@@ -1556,6 +1556,13 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             return 1
         module = runpy.run_path(str(path), run_name="_chaos_engine_explore")
         return int(module["main"](arguments))
+    if tool == "lessons":
+        path = runtime_module(installed_root, "org_lessons.py")
+        if not path.is_file():
+            print("org_lessons.py missing from installed core", file=sys.stderr)
+            return 1
+        module = runpy.run_path(str(path), run_name="_chaos_engine_org_lessons")
+        return int(module["main"](arguments, project=shared_project_root(installed_root.resolve().parent)))
     if tool == "retrieve":
         path = runtime_module(installed_root, "retrieve.py")
         if not path.is_file():

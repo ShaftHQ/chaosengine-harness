@@ -112,7 +112,7 @@ def test_c6_never_arm_auto_merge():
 
 
 def test_c7_caveman_fragments_are_bot_to_bot_only():
-    text = _read("companions/caveman-ultra.md")
+    text = _read("companions/style-card.md")
     assert "short plain full sentences" in text
     assert "not telegraphic" in text
     fragment_lines = [line for line in text.splitlines() if "Fragments fine" in line]

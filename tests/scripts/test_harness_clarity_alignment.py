@@ -24,7 +24,7 @@ def _rows(text: str) -> list[list[str]]:
 def test_f10_duplicate_in_tree_copy_bullet_stays_only_in_identity():
     bullet = "An in-tree copy is not a resolved upstream adapter."
     assert bullet in _read("identity.md")
-    for relative in ("companions/caveman-ultra.md", "companions/ponytail-ultra.md"):
+    for relative in ("companions/style-card.md", "companions/ethics-card.md"):
         assert bullet not in _read(relative)
 
 
@@ -36,7 +36,7 @@ def test_f3_retrieve_record_names_used_or_skipped_and_keeps_the_reason_token():
 
 def test_f4_pdca_cap_is_three_not_a_quota():
     skill = _read("skills/chaos-engine/SKILL.md")
-    assert "PDCA cap is 3, not a quota. Review 1 starts with the self-accept push" in skill
+    assert "PDCA cap is 3, not a quota. Do review 1 with the self-accept push" in skill
     assert "delivery-cycle.md" in skill
     assert "At most 3 local PDCA loops, then review 1 with the self-accept push" not in skill
     assert "review 1 with the self-accept push" in skill

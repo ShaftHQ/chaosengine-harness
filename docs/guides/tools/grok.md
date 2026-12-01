@@ -10,7 +10,7 @@ A non-git directory has no project hook root. The user hook is `~/.grok/hooks/ch
 
 A trusted project (`grok inspect --json` reports `projectTrusted: true`) whose loaded hooks call `launch.py` for every required event is activated. `/hooks-trust` is the next step only for a bound project whose inspect says `projectTrusted` is false. Inspect failure is `CE_GROK_INSPECT_FAILED`. Unbound `projectRoot` is `CE_GROK_PROJECT_UNBOUND`. Those two do not mention `/hooks-trust`. A trusted project with a missing event names that event. Doctor stays healthy for this host-gated trust check (GAP-HOOK-TRUST).
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../references/profiles/capabilities.md).
+Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
 
 Example, checked by the offline conformance job: install into a repository of stories, then follow [the scrum-master start](../start-scrum-master.md). No Java is required.
 

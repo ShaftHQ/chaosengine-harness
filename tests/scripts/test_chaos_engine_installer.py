@@ -2813,7 +2813,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 self.assertTrue(vendor.is_file(), relative)
                 self.assertNotIn(relative, installed_context)
                 self.assertNotIn(vendor.read_text(encoding="utf-8"), installed_context)
-            for relative in ("companions/caveman-ultra.md", "companions/ponytail-ultra.md"):
+            for relative in ("companions/style-card.md",):
                 self.assertTrue((install_root / relative).is_file(), relative)
                 self.assertIn(relative, installed_context)
             self.assertIn("caveman=ultra; ponytail=ultra", installed_context)

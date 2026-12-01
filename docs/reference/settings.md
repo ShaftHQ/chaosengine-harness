@@ -48,6 +48,7 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `CHAOS_ENGINE_DRAFT_SKILL_PRS` | opt-in | `unset` |  | `CHAOS_ENGINE_DRAFT_SKILL_PRS` | Set to 1, with the CLI opt-in, to allow a draft skill pull request. | [owner](../../runtime/draft_skill_pr.py#L28) |
 | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | opt-in | `0` |  | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | When 1, true, yes, or on, a stateful write is denied until the current plan revision is approved with a one-use owner code. Default stays off. | [owner](../../runtime/plan_gate.py#L21) |
 | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | opt-in | `unset` |  | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | Set to a truthy value to require a research receipt before mutation. | [owner](../../hooks/guard.py#L3873) |
+| `CHAOS_ENGINE_ORG_HUB` | opt-out | `unset` |  | `CHAOS_ENGINE_ORG_HUB` | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | opt-in | `unset` |  | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | Owner lift of the two-review cap. | [owner](../../hooks/delegation_gate.py#L23) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | opt-in | `unset` |  | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | Set to 1 to capture significance. | [owner](../../runtime/significance.py#L241) |
 | `CHAOS_ENGINE_WITHOUT` | opt-out | `unset` |  | `CHAOS_ENGINE_WITHOUT` | Comma-separated component names to turn off. | [owner](../../runtime/install_config.py#L348) |
@@ -166,7 +167,9 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_HYPERLINKS` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L845) |
 | `CHAOS_ENGINE_JSON` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L790) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
+| `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/task_ledger.py#L101) |
+| `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | str | `30` | positive seconds | value | Timeout in seconds for account dependency probes before one retry. | [owner](../../runtime/dependencies_parts/00.py#L76) |
 | `CHAOS_ENGINE_QUIET` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L172) |
 | `CHAOS_ENGINE_RELEASE_FEED` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/lifecycle.py#L434) |
 | `CHAOS_ENGINE_RELEASE_VERSION` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/lifecycle.py#L435) |
@@ -234,6 +237,7 @@ The harness sets these itself. They are not owner switches.
 | `CHAOS_ENGINE_SESSION_WORKTREE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/session_logs.py#L19) |
 | `CHAOS_ENGINE_STATE_DIR` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/user_paths.py#L69) |
 | `CHAOS_ENGINE_TEST_REPO_GUARD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/stores.py#L2118) |
+| `CHAOS_ENGINE_TOKEN` | Token value scrubbed from probe stderr tails before writing failure reports. | Set by the harness, not an owner switch. | [owner](../../runtime/dependencies_parts/00.py#L116) |
 | `CHAOS_ENGINE_USER_HOME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/user_paths.py#L29) |
 | `CHAOS_ENGINE_USER_PATHS` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../packs/java/installer.py#L453) |
 | `CHAOS_ENGINE_USER_PAYLOAD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../hooks/launch.py#L527) |

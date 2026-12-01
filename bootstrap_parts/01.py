@@ -57,6 +57,7 @@ def heal_handoff_prompt(
     issue_url: str,
     *,
     artifacts: list[str] | None = None,
+    app_control_blocked: bool = False,
 ) -> str:
     cli = "py -3" if os.name == "nt" else "python3"
     issue_ref = heal_issue_reference(issue_url)
@@ -64,6 +65,18 @@ def heal_handoff_prompt(
     shim = (
         "That source is the publishing repository, not a consumer chaos-engine/ forwarding shim."
     )
+    if app_control_blocked:
+        return (
+            "Continue ChaosEngine install in this folder. Load ChaosEngine. "
+            f"Read {read_clause}. Windows Smart App Control / WDAC blocked an "
+            "unsigned Python child process, so stop the repair loop. Install a "
+            "signed python.org CPython 3.14 from "
+            "https://www.python.org/downloads/windows/, set "
+            "UV_PYTHON_PREFERENCE=only-system, then rerun the same install "
+            "one-liner. Do not retry the failed repair in a loop. "
+            + _file_fixed_issue_clause(issue_url)
+            + f"The report link is {issue_ref}. {shim}"
+        )
     if doctor_command == "not available":
         restore = (
             "Restore the portable core with the documented ChaosEngine install one-liner"

@@ -841,13 +841,52 @@ def installer_cli_prefix(project: Path | None = None) -> str | None:
     return _installer_cli_text()
 
 
-def failed_install_result(error: BaseException) -> dict[str, str]:
+def failed_install_result(error: BaseException) -> dict[str, object]:
     """Failure payload. ``cause`` is the child reason, not only the error code."""
-    return {
+    result: dict[str, object] = {
         "status": "failed",
         "error": classify_install_error(error),
         "cause": one_line_cause(error),
     }
+    components = getattr(error, "components", None)
+    if isinstance(components, dict) and components:
+        result["components"] = {
+            str(name): dict(item)
+            for name, item in components.items()
+            if isinstance(item, dict)
+        }
+    unhealthy = getattr(error, "unhealthy", None)
+    if isinstance(unhealthy, (list, tuple)):
+        result["unhealthy"] = [str(item) for item in unhealthy]
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code:
+        result["code"] = code
+    return result
+
+
+def app_control_blocked(error: BaseException, code: str | None = None) -> bool:
+    """True when the failure is an OS code-integrity block, not a tool bug."""
+    if code == "CE-OS-APP-CONTROL-BLOCKED":
+        return True
+    if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED":
+        return True
+    components = getattr(error, "components", None)
+    if isinstance(components, dict):
+        for item in components.values():
+            if isinstance(item, dict) and item.get("classification") == "code-integrity-blocked":
+                return True
+    detail = str(error).casefold()
+    return any(
+        marker in detail
+        for marker in (
+            "application control policy has blocked",
+            "os error 4551",
+            "os error 1260",
+            "error_system_integrity_policy_violation",
+            "error_access_disabled_by_policy",
+            "failed to spawn python child process",
+        )
+    )
 
 
 def _plugin_list_timeout(error: BaseException) -> bool:
@@ -865,6 +904,8 @@ def classify_install_error(error: BaseException) -> str:
     # path swallows it; this keeps a bubbled timeout out of CE-INSTALL-FAILED.
     if _plugin_list_timeout(error):
         return "CE-INSTALL-PLUGIN-LIST-RUNNING"
+    if app_control_blocked(error):
+        return "CE-OS-APP-CONTROL-BLOCKED"
     detail = str(error)
     if "Claude marketplace collision" in detail or "Claude plugin collision" in detail:
         return "CE-CLAUDE-MARKETPLACE-CONFLICT"
@@ -928,7 +969,18 @@ def installer_issue_fields(
                     continue
                 mark = item.get("code") or item.get("detail") or item.get("status")
                 if isinstance(mark, str):
-                    labels.append(f"{name}:{mark}")
+                    label = f"{name}:{mark}"
+                    evidence = [
+                        f"{key}={item[key]}"
+                        for key in (
+                            "detail", "exitCode", "classification",
+                            "executable", "argv", "stderrTail",
+                        )
+                        if item.get(key) not in (None, "")
+                    ]
+                    if evidence:
+                        label += " [" + " ".join(evidence) + "]"
+                    labels.append(label)
         if labels:
             doctor_details = _bounded_evidence(",".join(labels), 8000)
     hosts_receipt = "unknown"
@@ -1117,6 +1169,14 @@ def next_fix_hint(code: str, error: BaseException, prefix: str | None) -> str:
     """Return exactly one actionable fix-next for every failure (#6325)."""
     cause = one_line_cause(error).casefold()
     rerun = "then rerun the same install one-liner."
+    if app_control_blocked(error, code):
+        return (
+            "Windows Smart App Control / WDAC blocked an unsigned Python child "
+            "process. Install a signed python.org CPython 3.14 from "
+            "https://www.python.org/downloads/windows/, set "
+            "UV_PYTHON_PREFERENCE=only-system, then rerun the same install "
+            "one-liner. Do not retry the failed repair in a loop."
+        )
     if (
         _certificate_verify_failed(error)
         or "certificate_verify_failed" in cause

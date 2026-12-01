@@ -159,9 +159,10 @@ class SdlcFlowsTest(unittest.TestCase):
         self.assertEqual(unknown["mode"], "triage-defaults")
 
     def test_shipped_profile_numbers_are_cited_or_unknown(self):
-        text = (ROOT / "references" / "profiles" / "capabilities.md").read_text(
+        full = (ROOT / "references" / "installer-program.md").read_text(
             encoding="utf-8"
         )
+        text = full.split("\n## Capability profiles\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual([], capability_profile.unsourced_numbers(text))
         for host in (
             "claude",

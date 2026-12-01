@@ -428,29 +428,60 @@ def runtime_environment() -> dict[str, str]:
 
 
 def doctor_failure_payload(error: BaseException) -> dict[str, object]:
-    """Keep status/code/detail/fix-next only; never persist paths or secrets."""
+    """Keep status/code/detail/fix-next and probe evidence without secrets."""
     doctor = getattr(error, "doctor", None)
-    if not isinstance(doctor, dict):
-        return {}
     components: dict[str, object] = {}
-    raw = doctor.get("components")
+    raw = doctor.get("components") if isinstance(doctor, dict) else None
     if isinstance(raw, dict):
         for name, item in raw.items():
             if not isinstance(name, str) or not isinstance(item, dict):
                 continue
             trimmed = {
                 key: item[key]
-                for key in ("status", "taskImpact", "detail", "code", "fixNext")
-                if isinstance(item.get(key), str)
+                for key in (
+                    "status", "taskImpact", "detail", "code", "fixNext",
+                    "exitCode", "executable", "classification", "stderrTail",
+                    "argv", "winError", "winerror", "errno",
+                )
+                if isinstance(item.get(key), (str, int, float, bool, list, dict))
             }
             if trimmed:
                 components[name] = trimmed
-    commit = doctor.get("commit")
-    return {
-        "status": doctor.get("status") if isinstance(doctor.get("status"), str) else "unknown",
+    error_components = getattr(error, "components", None)
+    if not components and isinstance(error_components, dict):
+        for name, item in error_components.items():
+            if not isinstance(name, str) or not isinstance(item, dict):
+                continue
+            trimmed = {
+                key: item[key]
+                for key in (
+                    "status", "taskImpact", "detail", "code", "fixNext",
+                    "exitCode", "executable", "classification", "stderrTail",
+                    "argv", "winError", "winerror", "errno",
+                )
+                if isinstance(item.get(key), (str, int, float, bool, list, dict))
+            }
+            if trimmed:
+                components[name] = trimmed
+    if not isinstance(doctor, dict) and not components:
+        return {}
+    commit = doctor.get("commit") if isinstance(doctor, dict) else None
+    payload: dict[str, object] = {
+        "status": (
+            doctor.get("status")
+            if isinstance(doctor, dict) and isinstance(doctor.get("status"), str)
+            else "failed"
+        ),
         "commit": commit if isinstance(commit, str) else None,
         "components": components,
     }
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code:
+        payload["code"] = code
+    unhealthy = getattr(error, "unhealthy", None)
+    if isinstance(unhealthy, (list, tuple)):
+        payload["unhealthy"] = [str(item) for item in unhealthy]
+    return payload
 
 
 FAILURE_REPORT_RELATIVE = ".chaos-engine-state/failure-report.txt"
@@ -1456,6 +1487,7 @@ def heal_handoff_prompt(
     issue_url: str,
     *,
     artifacts: list[str] | None = None,
+    app_control_blocked: bool = False,
 ) -> str:
     cli = "py -3" if os.name == "nt" else "python3"
     issue_ref = heal_issue_reference(issue_url)
@@ -1463,6 +1495,18 @@ def heal_handoff_prompt(
     shim = (
         "That source is the publishing repository, not a consumer chaos-engine/ forwarding shim."
     )
+    if app_control_blocked:
+        return (
+            "Continue ChaosEngine install in this folder. Load ChaosEngine. "
+            f"Read {read_clause}. Windows Smart App Control / WDAC blocked an "
+            "unsigned Python child process, so stop the repair loop. Install a "
+            "signed python.org CPython 3.14 from "
+            "https://www.python.org/downloads/windows/, set "
+            "UV_PYTHON_PREFERENCE=only-system, then rerun the same install "
+            "one-liner. Do not retry the failed repair in a loop. "
+            + _file_fixed_issue_clause(issue_url)
+            + f"The report link is {issue_ref}. {shim}"
+        )
     if doctor_command == "not available":
         restore = (
             "Restore the portable core with the documented ChaosEngine install one-liner"
@@ -7523,13 +7567,52 @@ def installer_cli_prefix(project: Path | None = None) -> str | None:
     return _installer_cli_text()
 
 
-def failed_install_result(error: BaseException) -> dict[str, str]:
+def failed_install_result(error: BaseException) -> dict[str, object]:
     """Failure payload. ``cause`` is the child reason, not only the error code."""
-    return {
+    result: dict[str, object] = {
         "status": "failed",
         "error": classify_install_error(error),
         "cause": one_line_cause(error),
     }
+    components = getattr(error, "components", None)
+    if isinstance(components, dict) and components:
+        result["components"] = {
+            str(name): dict(item)
+            for name, item in components.items()
+            if isinstance(item, dict)
+        }
+    unhealthy = getattr(error, "unhealthy", None)
+    if isinstance(unhealthy, (list, tuple)):
+        result["unhealthy"] = [str(item) for item in unhealthy]
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code:
+        result["code"] = code
+    return result
+
+
+def app_control_blocked(error: BaseException, code: str | None = None) -> bool:
+    """True when the failure is an OS code-integrity block, not a tool bug."""
+    if code == "CE-OS-APP-CONTROL-BLOCKED":
+        return True
+    if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED":
+        return True
+    components = getattr(error, "components", None)
+    if isinstance(components, dict):
+        for item in components.values():
+            if isinstance(item, dict) and item.get("classification") == "code-integrity-blocked":
+                return True
+    detail = str(error).casefold()
+    return any(
+        marker in detail
+        for marker in (
+            "application control policy has blocked",
+            "os error 4551",
+            "os error 1260",
+            "error_system_integrity_policy_violation",
+            "error_access_disabled_by_policy",
+            "failed to spawn python child process",
+        )
+    )
 
 
 def _plugin_list_timeout(error: BaseException) -> bool:
@@ -7547,6 +7630,8 @@ def classify_install_error(error: BaseException) -> str:
     # path swallows it; this keeps a bubbled timeout out of CE-INSTALL-FAILED.
     if _plugin_list_timeout(error):
         return "CE-INSTALL-PLUGIN-LIST-RUNNING"
+    if app_control_blocked(error):
+        return "CE-OS-APP-CONTROL-BLOCKED"
     detail = str(error)
     if "Claude marketplace collision" in detail or "Claude plugin collision" in detail:
         return "CE-CLAUDE-MARKETPLACE-CONFLICT"
@@ -7610,7 +7695,18 @@ def installer_issue_fields(
                     continue
                 mark = item.get("code") or item.get("detail") or item.get("status")
                 if isinstance(mark, str):
-                    labels.append(f"{name}:{mark}")
+                    label = f"{name}:{mark}"
+                    evidence = [
+                        f"{key}={item[key]}"
+                        for key in (
+                            "detail", "exitCode", "classification",
+                            "executable", "argv", "stderrTail",
+                        )
+                        if item.get(key) not in (None, "")
+                    ]
+                    if evidence:
+                        label += " [" + " ".join(evidence) + "]"
+                    labels.append(label)
         if labels:
             doctor_details = _bounded_evidence(",".join(labels), 8000)
     hosts_receipt = "unknown"
@@ -7799,6 +7895,14 @@ def next_fix_hint(code: str, error: BaseException, prefix: str | None) -> str:
     """Return exactly one actionable fix-next for every failure (#6325)."""
     cause = one_line_cause(error).casefold()
     rerun = "then rerun the same install one-liner."
+    if app_control_blocked(error, code):
+        return (
+            "Windows Smart App Control / WDAC blocked an unsigned Python child "
+            "process. Install a signed python.org CPython 3.14 from "
+            "https://www.python.org/downloads/windows/, set "
+            "UV_PYTHON_PREFERENCE=only-system, then rerun the same install "
+            "one-liner. Do not retry the failed repair in a loop."
+        )
     if (
         _certificate_verify_failed(error)
         or "certificate_verify_failed" in cause
@@ -8095,7 +8199,13 @@ def emit_install_failure(
             extra=upgrade_query_extras(error),
             root=project,
         )
-    prompt = heal_handoff_prompt(fields["doctor_command"], issue_url, artifacts=[])
+    blocked = app_control_blocked(error, code)
+    prompt = heal_handoff_prompt(
+        fields["doctor_command"],
+        issue_url,
+        artifacts=[],
+        app_control_blocked=blocked,
+    )
     if project is not None:
         try:
             report = "Issue: " + issue_url + "\n\n" + issue_form_markdown(fields, root=project)
@@ -8110,6 +8220,7 @@ def emit_install_failure(
                 fields["doctor_command"],
                 issue_url,
                 artifacts=artifacts,
+                app_control_blocked=blocked,
             )
             _write_named_artifact(project, AGENT_PROMPT_RELATIVE, prompt)
             if core_install_py(project):

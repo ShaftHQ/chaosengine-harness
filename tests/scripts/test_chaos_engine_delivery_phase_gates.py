@@ -13,7 +13,7 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = ROOT / "references/delivery-phase-gates.md"
+DOC = ROOT / "references/work-github-playbook.md"
 
 
 def load_module(name: str, relative: str):

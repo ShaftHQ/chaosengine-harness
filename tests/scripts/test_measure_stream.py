@@ -72,6 +72,10 @@ class LiveTaskTests(unittest.TestCase):
                 "010-merge-gate-block",
                 "011-gap-exit2-compensating-enforcement",
                 "012-skip-is-not-pass",
+                "013-onboarding-python",
+                "014-onboarding-typescript",
+                "015-onboarding-go",
+                "016-onboarding-java",
             ],
             names,
         )
@@ -497,7 +501,7 @@ class UpliftAndLspTests(unittest.TestCase):
         self.assertIn("null", protocol)
 
     def test_lsp_lite_stays_off(self):
-        proof = (ROOT / "references" / "lsp-lite-host-proof.md").read_text(encoding="utf-8")
+        proof = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("no host proved", proof.casefold())
         guard = _module_text(ROOT / "hooks" / "guard.py")
         self.assertNotIn("lsp-lite", guard)

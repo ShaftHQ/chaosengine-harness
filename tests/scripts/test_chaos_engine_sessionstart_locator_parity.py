@@ -71,12 +71,12 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         self.assertLessEqual(len(encoded) // 4, 512)
         self.assertNotIn(self.caveman, context)
         self.assertNotIn(self.ponytail, context)
-        for name in ("caveman", "ponytail"):
+        for name in ("style-card",):
             # Monorepo checkouts prefix the harness directory. A standalone
             # checkout locates the same card from the repository root.
             self.assertTrue(
-                f"chaos-engine/companions/{name}-ultra.md" in context
-                or f"`companions/{name}-ultra.md`" in context,
+                f"chaos-engine/companions/{name}.md" in context
+                or f"`companions/{name}.md`" in context,
                 context,
             )
         self.assertIn("caveman=ultra; ponytail=ultra", context)
@@ -91,14 +91,14 @@ class SessionStartLocatorParityTests(unittest.TestCase):
                     "token-fixture", "activation", session_id="stop-session"
                 )
                 self.assertNotIn("caveman-ultra.md", context)
-                self.assertIn("ponytail-ultra.md", context)
+                self.assertIn("style-card.md", context)
                 self.assertNotIn(self.caveman, context)
                 self.lifecycle.record_companion_opt_out("stop-session", "normal mode")
                 both = self.lifecycle.session_start_context(
                     "token-fixture", "activation", session_id="stop-session"
                 )
                 self.assertNotIn("caveman-ultra.md", both)
-                self.assertNotIn("ponytail-ultra.md", both)
+                self.assertNotIn("style-card.md", both)
             finally:
                 os.chdir(previous)
 

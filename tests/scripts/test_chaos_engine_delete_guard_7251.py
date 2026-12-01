@@ -159,7 +159,7 @@ class DeleteGuardTest(unittest.TestCase):
             self.assertTrue(GUARD.allow_listed(path, self.repo), pattern)
         allow.write_text("**/Other.java\n", encoding="utf-8")
         self.assertFalse(GUARD.allow_listed(path, self.repo))
-        docs = (CORE / "references" / "delete-guard.md").read_text(encoding="utf-8")
+        docs = (CORE / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("forward slashes on every OS", docs)
         self.assertIn("`**/filename` is the portable form", docs)
 
@@ -782,7 +782,7 @@ class RawFilesystemDeleteGuardTest(unittest.TestCase):
         row = install.backups_watch_advisory(CORE)
         self.assertEqual("pass", row[0])
         self.assertIn("backups-watch", row[1])
-        docs = (CORE / "references" / "delete-guard.md").read_text(encoding="utf-8")
+        docs = (CORE / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("Backup dir = push to remote before parking", docs)
         self.assertIn("backups-watch", docs)
         entry = (CORE / "references" / "bot-entry.md").read_text(encoding="utf-8")

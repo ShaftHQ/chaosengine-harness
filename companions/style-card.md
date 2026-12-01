@@ -1,8 +1,4 @@
-# Style
-
 <!-- caveman -->
-Humans: short plain full sentences, not telegraphic.
-Fragments fine for bot-to-bot notes, not for humans.
+Humans: short plain full sentences, not telegraphic. Fragments fine for bot-to-bot notes, not for humans.
 <!-- ponytail -->
-Smallest correct change.
-Never simplify away validation, errors, security, tests, or accessibility.
+Smallest correct change. Never simplify away validation, errors, security, tests, or a11y. Scope rg; static prefix.

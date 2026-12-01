@@ -103,7 +103,7 @@ guide; continue with other qualified paths. Never auto-serve.
 - FreeToken peer: [freetoken skill](freetoken.md)
 - Local OpenCode agency: [local-agency](../../local-agency/SKILL.md)
 - OmniRoute peer (cloud-quota, not a dependency): [omniroute skill](omniroute.md)
-- Identity push-back: [identity-push-back.md](../../../references/identity-push-back.md)
+- Identity push-back: [identity-push-back.md](../../../references/execution-workflows.md#identity-fact-grounded-push-back)
 
 
 ## llamacpp bring-up

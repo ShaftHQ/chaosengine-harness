@@ -32,6 +32,7 @@ Merge:
 - An unmarked skip blocks.
 - An empty check list is not success.
 - When the only remaining gate is an owner-only artifact this session cannot create, record `blocking: unverifiable` once and end the goal (`runtime/owner_gate.py`).
+- Do not move or loosen a gate until the failed step's log explicitly names that gate; a missing log is never evidence for a different gate.
 
 A commit that acts on review N is the input to review N+1 only while that subject has a review left. It does not restart finished reviews in parallel. The second review is the last. Do not review an unchanged head a third time, and do not open a third review to hunt the next example of a class the edit should already close.
 

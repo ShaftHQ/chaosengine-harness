@@ -589,7 +589,7 @@ They move here under
 
 ## Read next
 
-- [Delivery phase gates](../../references/delivery-phase-gates.md) — hooks vs skills map + research-before-mutation.
+- [Delivery phase gates](../../references/work-github-playbook.md#delivery-workflow-phase-gates) — hooks vs skills map + research-before-mutation.
 - [Codacy Complexity gate](../../references/complexity-gate.md) — classifier helpers; Complexity ACTION_REQUIRED == unit red.
 - [Durable jobs](../../references/durable-jobs.md) — `tool.py job start|status|resume|stop|checkpoint`; long work outlives the session, one worker per job.
 
@@ -602,8 +602,8 @@ They move here under
 
 
 - [Host Parity Matrix v0](../../references/host-parity-matrix.md) — five-host outcome matrix and measured gaps.
-- [Eval / parity fixtures](../../references/eval-parity-fixtures.md) — cross-host CE policy fixture suite + failure ratchet.
-- [Harness eval suite](../../references/harness-eval-suite.md) — capability + regression pass@k gate for harness PRs.
+- [Eval / parity fixtures](../../references/harness-learn.md#eval-parity-fixture-suite) — cross-host CE policy fixture suite + failure ratchet.
+- [Harness eval suite](../../references/harness-learn.md#harness-eval-suite) — capability + regression pass@k gate for harness PRs.
 
 - CE lessons 2026-11-02 (retired duplicate spec) — orchestrator/media/harness gates issue 7692–issue 7721. The surviving rules live under `rules/`.
 

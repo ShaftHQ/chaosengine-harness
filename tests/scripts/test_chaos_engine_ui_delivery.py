@@ -21,8 +21,8 @@ ROUTER = SOURCE / "skills/chaos-engine/route-table.md"
 LEVEL1 = SOURCE / "references/level-1-catalog.md"
 INDEX = SOURCE / "harness-index.json"
 PORTABLE_ROUTING = SOURCE / "profiles/portable/references/routing.md"
-TASK_ISOLATION = SOURCE / "references/task-isolation.md"
-DELEGATION = SOURCE / "references/delegation.md"
+TASK_ISOLATION = SOURCE / "references/execution-workflows.md"
+DELEGATION = SOURCE / "references/execution-workflows.md"
 HEAL = SOURCE / "references/heal-route.md"
 UI_MAX_BYTES = 4096
 VIEWPORTS = ("390x844", "768x1024", "1440x900", "2560x1440", "3840x2160")
@@ -140,7 +140,7 @@ class UiDeliveryLessonTests(unittest.TestCase):
 
     def test_consumer_repository_delivery_uses_a_separate_worktree(self):
         report = section(self.raw, "PR body and report")
-        self.assertIn("(task-isolation.md)", report)
+        self.assertIn("(execution-workflows.md#task-isolation)", report)
         isolation = compact(TASK_ISOLATION)
         self.assertIn("consumer repository", isolation)
         self.assertIn("uses a separate worktree by default", isolation)

@@ -16,6 +16,6 @@ When `--with-mcp` is active, MemPalace prefers `--mcp light` (`palace_query`, `p
 
 The host receipt covers `.agents/hooks.json` with a digest and a backup blob. Doctor reports tampering. `python3 .chaos-engine/tool.py retrieve` is the trusted retrieve path. An untrusted script that launches a dynamic subprocess stays denied, and that denial does not set `retrieved: true`.
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../references/profiles/capabilities.md).
+Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
 
 Example, not yet validated by the offline conformance job: install into a repository, then follow [the developer start](../start-developer.md).

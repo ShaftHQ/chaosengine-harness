@@ -562,7 +562,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
         self.assertEqual(1, skill.count("### Delegation ladder"))
         self.assertIn("highest available reasoning effort", skill)
         for relative in (
-            "references/delegation.md",
+            "references/execution-workflows.md",
             "references/roles.md",
             "skills/local-agency/SKILL.md",
             "skills/local-runtimes/SKILL.md",
@@ -649,7 +649,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
         skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (ROOT / "references" / "delegation.md").read_text(encoding="utf-8")
+        delegation = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)
@@ -796,7 +796,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
         skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (ROOT / "references" / "delegation.md").read_text(encoding="utf-8")
+        delegation = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)

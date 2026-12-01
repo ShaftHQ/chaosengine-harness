@@ -47,8 +47,9 @@ class LeanBootstrapTest(unittest.TestCase):
 
     def test_router_core_card_is_trimmed_without_a_fixed_byte_cap(self):
         text = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("hit a byte cap", text)
         self.assertEqual(1, text.count("### Delegation ladder"))
+        budget = json.loads((SOURCE / "always-loaded-budget.json").read_text(encoding="utf-8"))
+        self.assertIn("keep every decision", budget["note"])
 
     def test_mandated_chain_budget_holds_on_every_host(self):
         guidance = load_module("ce_c_guidance", ROOT / "scripts/ci/validate_agent_guidance.py")
@@ -324,7 +325,7 @@ class OverlayCleanupTest(unittest.TestCase):
     ALWAYS_LOADED = ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md")
 
     def test_identity_line_matches_6171(self):
-        identity = (SOURCE / "references/delegation.md").read_text(encoding="utf-8")
+        identity = (SOURCE / "references/execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("delegation ladder", identity)
         self.assertNotIn("local runtimes are optional for narrow mechanical or offline jobs", identity)
 
@@ -351,7 +352,7 @@ class OverlayCleanupTest(unittest.TestCase):
         self.assertIn("Assistant memory keeps only this pointer", text)
         self.assertIn("no-proxy", text)
         self.assertIn("not done until pushed", text)
-        gates = (SOURCE / "references/delivery-phase-gates.md").read_text(encoding="utf-8")
+        gates = (SOURCE / "references/work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("## Delivery is merge", gates)
         self.assertIn("A green local test is not", gates)
 

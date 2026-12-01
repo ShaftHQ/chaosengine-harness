@@ -14,10 +14,12 @@ from pathlib import Path
 
 DIRECTIVE = (
     "Architect intake: Rephrase → Respec → Replan → Confirm. "
+    "Load codebase-onboarding, architect, and product-discovery before edits. "
     "This session is intake-required until an approved ce-plan/v1 plan."
 )
 DENY = (
     "Architect intake: Rephrase → Respec → Replan → Confirm. "
+    "Load codebase-onboarding, architect, and product-discovery before edits. "
     "Write is denied until a ce-plan/v1 plan for this session has approval.state approved."
 )
 BIG_OR_VAGUE = 5
@@ -157,6 +159,19 @@ def intake_required(prompt: str) -> bool:
     if any(token in text.casefold() for token in _BYPASS):
         return False
     return score(text) >= BIG_OR_VAGUE
+
+
+def classify_tier(prompt: str) -> str:
+    """Classify a prompt as TRIVIAL, SCOPED, or BIG_OR_VAGUE."""
+    text = str(prompt or "")
+    folded = text.casefold()
+    if any(token in folded for token in _BYPASS) or _SPEC_REF.search(text):
+        return "TRIVIAL"
+    if intake_required(text):
+        return "BIG_OR_VAGUE"
+    if tier1(text):
+        return "SCOPED"
+    return "TRIVIAL"
 
 
 def tier1(prompt: str) -> bool:

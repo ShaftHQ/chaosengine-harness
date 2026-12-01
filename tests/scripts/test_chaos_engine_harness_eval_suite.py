@@ -27,7 +27,7 @@ from scripts.ci.chaos_engine_harness_eval_suite import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = ROOT / "references/harness-eval-suite.md"
+DOC = ROOT / "references/harness-learn.md"
 MANIFEST = ROOT / "evals/harness-suite/manifest.json"
 CATALOG = ROOT / "references/zero-llm-catalog.md"
 

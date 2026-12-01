@@ -30,6 +30,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "26"
+      - name: Issue 471 Smart App Control regression
+        shell: pwsh
+        run: python -m pytest -q -p no:cacheprovider tests/scripts/test_issue_471_windows_sac.py
+        env:
+          CHAOS_ENGINE_SKIP_TOOLS: "1"
       - name: Hook parity OpenCode trace Cursor and exit-2 fixtures
         shell: pwsh
         run: python -m pytest -v -p no:cacheprovider tests/scripts/test_hook_parity.py tests/scripts/test_chaos_engine_exit2_fidelity.py tests/scripts/test_chaos_engine_kernel.py

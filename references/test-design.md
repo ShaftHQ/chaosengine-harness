@@ -66,4 +66,4 @@ Completion reports keep a requirement, check, and result row.
 
 ## Records
 
-[test-plan.md](test-docs/test-plan.md), [completion-report.md](test-docs/completion-report.md), [incident-report.md](test-docs/incident-report.md).
+[test-plan.md](execution-workflows.md#test-plan), [completion-report.md](execution-workflows.md#completion-report), [incident-report.md](execution-workflows.md#incident-report).
