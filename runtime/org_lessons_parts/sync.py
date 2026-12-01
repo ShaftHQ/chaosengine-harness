@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import time
@@ -228,15 +229,27 @@ def sync(project: Path, *, timeout: int = GIT_TIMEOUT, fault_injection: FaultInj
         pack_version = str(hub_pack.get("packVersion") or "") or "1"
         harness_min = str(hub_pack.get("harnessMinVersion") or "") or "0.0.0"
         retired = sorted(str(x) for x in (hub_pack.get("retired") or []) if isinstance(x, str))
-        active_ids = {str(item.get("id")) for item in (hub_pack.get("active") or []) if isinstance(item, dict) and item.get("id")}
-        # which lessons are active: prefer PACK.json active list; fall back to file status
+        active_sha: dict[str, str] = {}
+        for item in hub_pack.get("active") or []:
+            if isinstance(item, dict) and item.get("path") and item.get("sha256"):
+                active_sha[str(item["path"])] = str(item["sha256"]).lower()
+        from runtime.org_lessons_parts.gates import core_gate_violations
+
+        # which lessons are active: verify schema, PACK.json digest, and core-gate safety
         lessons: list[tuple[str, dict, str]] = []
         for rel in sorted(p for p in readable if _is_lesson_file(p)):
             raw = hub_git.read_ref(cache, ref, rel)
             if raw is None:
                 continue
+            expected_digest = active_sha.get(rel)
+            if expected_digest:
+                actual_digest = hashlib.sha256(raw.encode("utf-8")).hexdigest().lower()
+                if actual_digest != expected_digest:
+                    skipped.append(rel)
+                    result["skippedFiles"] = len(skipped)
+                    continue
             fields, body, _fm = split_frontmatter(raw)
-            if validate_lesson_dict(fields, body):
+            if validate_lesson_dict(fields, body) or core_gate_violations(fields, body):
                 skipped.append(rel)
                 result["skippedFiles"] = len(skipped)
                 continue

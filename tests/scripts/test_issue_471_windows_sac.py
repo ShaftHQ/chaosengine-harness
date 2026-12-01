@@ -652,5 +652,54 @@ class ProbeTimeoutTest(unittest.TestCase):
         self.assertTrue(result["retriedOnTimeout"])
 
 
+    def test_r4_signed_python_accepts_path_objects_and_windows_backslashes(self):
+        deps = load_controller()
+        path_obj = Path("C:/Program Files/Python314/python.exe")
+        self.assertEqual([str(path_obj)], deps._python_candidate_argv(path_obj))
+        win_str = r"C:\Program Files\Python314\python.exe"
+        self.assertEqual([win_str], deps._python_candidate_argv(win_str))
+
+    def test_r1_probe_redacts_home_paths_and_tokens_in_evidence(self):
+        deps = load_controller()
+        fake_tok = "ghp_" + "A" * 36
+        fake_jwt = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "sig12345"
+        raw = f"C:\\Users\\alice\\AppData\\Roaming\\uv\\tools\\graphifyy\\Scripts\\graphify.exe token={fake_tok} {fake_jwt} https://bob:pass123@example.internal/repo"
+        redacted = deps._redact_probe_text(raw)
+        self.assertNotIn("alice", redacted)
+        self.assertNotIn(fake_tok, redacted)
+        self.assertNotIn(fake_jwt, redacted)
+        self.assertNotIn("pass123", redacted)
+        self.assertIn("<home>", redacted)
+        self.assertIn("<redacted>", redacted)
+
+    def test_r7_hosts_allow_missing_mempalace_mcp_only_when_mempalace_disabled(self):
+        hosts = _load(ROOT / "runtime/hosts.py", "hosts_471_r7")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            commands = {"memory-mcp": "/opt/bin/memory-mcp"}
+            # Default (mempalace enabled): missing mempalace-mcp still fails closed.
+            with self.assertRaisesRegex(ValueError, "account MCP executable receipt is incomplete"):
+                hosts.json_content(None, account_commands=commands, with_mcp=False, project=project)
+            with self.assertRaisesRegex(ValueError, "account MCP executable receipt is incomplete"):
+                hosts.codex_content(None, account_commands=commands, with_mcp=False, project=project)
+            # Opted out via bundle-options.json: missing mempalace-mcp succeeds.
+            state = project / ".chaos-engine-state"
+            state.mkdir(parents=True)
+            (state / "bundle-options.json").write_text(
+                json.dumps({"enabled": {"mempalace": False}}), encoding="utf-8"
+            )
+            self.assertIsInstance(
+                hosts.json_content(None, account_commands=commands, with_mcp=False, project=project),
+                bytes,
+            )
+            self.assertIsInstance(
+                hosts.codex_content(None, account_commands=commands, with_mcp=False, project=project),
+                bytes,
+            )
+            # Missing memory-mcp STILL fails closed even with mempalace disabled.
+            with self.assertRaisesRegex(ValueError, "account MCP executable receipt is incomplete"):
+                hosts.json_content(None, account_commands={}, with_mcp=False, project=project)
+
+
 if __name__ == "__main__":
     unittest.main()

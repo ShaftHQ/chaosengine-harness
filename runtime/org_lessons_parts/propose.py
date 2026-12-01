@@ -228,13 +228,13 @@ def propose(
     # hub cache + dedup
     try:
         cache = hub_git.ensure_cache(project, cfg, timeout=timeout)
-    except hub_git.Offline:
-        # offline -> outbox
-        target = _outbox_write(project, lesson_id_value, canonical_text, status="needs-auth")
-        return {"ok": True, "state": "outbox", "reason": "offline", "path": str(target), "id": lesson_id_value}
     except hub_git.NeedsAuth:
         target = _outbox_write(project, lesson_id_value, canonical_text, status="needs-auth")
         return {"ok": True, "state": "outbox", "reason": "needs-auth", "path": str(target), "id": lesson_id_value}
+    except hub_git.Offline:
+        # offline -> outbox
+        target = _outbox_write(project, lesson_id_value, canonical_text, status="offline")
+        return {"ok": True, "state": "outbox", "reason": "offline", "path": str(target), "id": lesson_id_value}
     except hub_git.RemoteMismatch as error:
         return {"ok": False, "state": "error", "reason": "remote", "error": str(error)}
 
@@ -290,9 +290,13 @@ def propose(
     try:
         hub_git.push(work, branch, timeout=timeout)
     except hub_git.NeedsAuth:
+        hub_git.run_git(work, "checkout", "--detach", base, check=False)
+        hub_git.run_git(work, "branch", "-D", branch, check=False)
         target = _outbox_write(project, lesson_id_value, canonical_text, status="needs-auth")
         return {"ok": True, "state": "outbox", "reason": "needs-auth", "path": str(target), "id": lesson_id_value}
     except hub_git.Offline:
+        hub_git.run_git(work, "checkout", "--detach", base, check=False)
+        hub_git.run_git(work, "branch", "-D", branch, check=False)
         target = _outbox_write(project, lesson_id_value, canonical_text, status="offline")
         return {"ok": True, "state": "outbox", "reason": "offline", "path": str(target), "id": lesson_id_value}
 

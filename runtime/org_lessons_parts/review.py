@@ -49,7 +49,7 @@ def validate_hub(hub_dir: Path, *, fix_conflicts: bool = False) -> dict:
     entries: list[tuple[str, dict[str, Any]]] = []
     files = sorted(lessons_dir.glob("*.md")) if lessons_dir.is_dir() else []
     if not files:
-        errors.append(f"schema: {lessons_dir}: no lessons found")
+        errors.append("schema: lessons/: no lessons found")
     for path in files:
         rel = path.relative_to(hub_dir).as_posix() if path.is_relative_to(hub_dir) else path.name
         try:
@@ -65,8 +65,8 @@ def validate_hub(hub_dir: Path, *, fix_conflicts: bool = False) -> dict:
         hits = scan_lesson(fields, body, text, project=hub_dir, allowed_hosts=[])
         for line in format_findings(hits):
             errors.append(f"{rel}: {line}")
-        # REQ-15 core-gate-disabling
-        for v in core_gate_violations(fields):
+        # REQ-15 core-gate-disabling (inspect both frontmatter and body)
+        for v in core_gate_violations(fields, body):
             errors.append(f"{rel}: {v}")
         # filename matches id
         stem = path.stem
@@ -168,8 +168,8 @@ def review_proposal(hub_dir: Path, lesson_path: Path | str) -> dict:
     hits = scan_lesson(fields, body, text, project=hub_dir, allowed_hosts=[])
     redaction_lines = format_findings(hits)
     reasons.extend(f"redaction: {line}" for line in redaction_lines)
-    # core-gate
-    reasons.extend(core_gate_violations(fields))
+    # core-gate (frontmatter + body)
+    reasons.extend(core_gate_violations(fields, body))
     # contradiction + dedup against existing hub lessons
     existing: list[tuple[str, dict[str, Any]]] = []
     lessons_dir = hub_dir / "lessons"

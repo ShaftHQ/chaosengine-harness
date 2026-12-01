@@ -277,9 +277,6 @@ def push(cache: Path, branch: str, *, timeout: int = GIT_TIMEOUT) -> None:
 
 
 def branch_exists(cache: Path, branch: str) -> bool:
-    local = run_git(cache, "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
-    if local.returncode == 0:
-        return True
     remote = run_git(cache, "rev-parse", "--verify", f"refs/remotes/origin/{branch}", check=False)
     return remote.returncode == 0
 

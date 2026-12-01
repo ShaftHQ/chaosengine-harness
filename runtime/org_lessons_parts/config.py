@@ -86,10 +86,10 @@ def _validate_document(document: dict, *, source: Path) -> HubConfig:
     for key in document:
         key_name = str(key)
         lowered = key_name.lower()
-        if key_name not in CONFIG_FIELDS:
-            raise ConfigError(f"unknown field: {key_name}")
         if lowered in {name.lower() for name in FORBIDDEN_CONFIG_FIELDS} or "token" in lowered or "auth" in lowered or "secret" in lowered or "password" in lowered:
             raise ConfigError(f"forbidden field: {key_name}; no auth/token field allowed")
+        if key_name not in CONFIG_FIELDS:
+            raise ConfigError(f"unknown field: {key_name}")
     for required in CONFIG_REQUIRED:
         if required not in document:
             raise ConfigError(f"missing required field: {required}")

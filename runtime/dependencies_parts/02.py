@@ -1111,7 +1111,7 @@ def _dependency_failure_message(
             rendered = f"{name}: {status}"
         executable = item.get("executable")
         if isinstance(executable, str) and executable:
-            rendered += f" at {executable}"
+            rendered += f" at {_redact_probe_text(executable)}"
         parts.append(rendered)
     return "dependency verification failed: " + ", ".join(parts)
 

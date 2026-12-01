@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None, *, project: Path | str | None = None) ->
     review_p.add_argument("--hub", required=True)
     review_p.add_argument("--file", required=True)
 
-    args, _unknown = parser.parse_known_args(argv)
+    args = parser.parse_args(argv)
     if args.project:
         project_path = Path(args.project)
 

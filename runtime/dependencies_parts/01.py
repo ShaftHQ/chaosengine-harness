@@ -113,8 +113,8 @@ def probe_account_dependency(
     environment["PATH"] = _account_search_path()
     timeout_seconds = _probe_timeout_seconds(timeout)
     evidence: dict[str, object] = {
-        "argv": [str(part) for part in command],
-        "executable": executable_path,
+        "argv": [_redact_probe_text(part) for part in command],
+        "executable": _redact_probe_text(executable_path),
     }
 
     def invoke():

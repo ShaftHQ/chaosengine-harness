@@ -778,7 +778,7 @@ def _emit_result(args, result) -> int:
             state = str(org_row.get("state") or "off")
             org_row.setdefault(
                 "status",
-                "healthy" if state in {"off", "ok", "opted-out"} else ("warn" if state == "stale" else "recovery-required"),
+                "healthy" if state in {"off", "ok", "opted-out"} else ("sync-advisory" if state == "stale" else "degraded"),
             )
             org_row.setdefault("taskImpact", "advisory")
             if isinstance(result.get("components"), dict):

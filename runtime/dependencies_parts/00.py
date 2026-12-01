@@ -103,33 +103,66 @@ def _probe_text(value: object) -> str:
     return str(value)
 
 
+_PROBE_PROVIDER_TOKEN = re.compile(
+    r"\b(?:ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|gho_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b"
+)
+_PROBE_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b")
+_PROBE_BEARER = re.compile(r"(?i)(\bbearer\s+)[^\s\"']+")
+_PROBE_URL_USERINFO = re.compile(r"(https?://)([^/@\s:]+:[^/@\s]+@)")
+_PROBE_PROFILE_PREFIX = re.compile(
+    r"(?i)(?:[A-Z]:[/\\]Users[/\\][^/\\\s\"']+|/(?:Users|home)/[^/\s\"']+)"
+)
+
+
 def _redact_probe_text(text: object) -> str:
-    """Strip the account home and credential-shaped assignments from probe text."""
+    """Strip user home paths, tokens, JWTs, and credential assignments from probe text."""
     rendered = _probe_text(text)
-    home = Path.home()
-    homes = {str(home), str(home.resolve())}
-    for account_home in homes:
+    homes: set[str] = set()
+    try:
+        home = Path.home()
+        homes.update({str(home), str(home.resolve())})
+    except (OSError, RuntimeError):
+        pass
+    for account_home in sorted(homes, key=len, reverse=True):
         if not account_home:
             continue
-        rendered = rendered.replace(account_home, "<home>")
-        rendered = rendered.replace(account_home.replace("\\", "/"), "<home>")
+        for variant in {account_home, account_home.replace("\\", "/")}:
+            rendered = re.sub(re.escape(variant), "<home>", rendered, flags=re.IGNORECASE)
+    rendered = _PROBE_PROFILE_PREFIX.sub("<home>", rendered)
     for key in ("GITHUB_TOKEN", "GH_TOKEN", "CHAOS_ENGINE_TOKEN", "UV_INDEX_PASSWORD"):
         secret = os.environ.get(key)
         if secret and len(secret) >= 4:
             rendered = rendered.replace(secret, "<redacted>")
+    rendered = _PROBE_URL_USERINFO.sub(r"\1<redacted>@", rendered)
+    rendered = _PROBE_JWT.sub("<redacted>", rendered)
+    rendered = _PROBE_PROVIDER_TOKEN.sub("<redacted>", rendered)
+    rendered = _PROBE_BEARER.sub(r"\1<redacted>", rendered)
     rendered = _PROBE_SECRET_ASSIGNMENT.sub(r"\1\2<redacted>", rendered)
     return rendered
 
 
 def _python_candidate_argv(candidate: object) -> list[str] | None:
-    """Normalize a str path, adv argv tuple, or shlex string into argv."""
+    """Normalize a Path, str path, argv tuple/list, or command string into argv."""
+    if isinstance(candidate, os.PathLike):
+        raw = os.fspath(candidate).strip()
+        return [raw] if raw else None
     if isinstance(candidate, (list, tuple)):
-        values = [str(part) for part in candidate]
-    elif isinstance(candidate, str):
-        values = shlex.split(candidate)
-    else:
-        return None
-    return values or None
+        values = [os.fspath(part) if isinstance(part, os.PathLike) else str(part) for part in candidate]
+        return values or None
+    if isinstance(candidate, str):
+        raw = candidate.strip()
+        if not raw:
+            return None
+        if (
+            "\\" in raw
+            or re.match(r"^[A-Za-z]:[/\\]", raw)
+            or raw.lower().endswith(".exe")
+            or Path(raw).is_file()
+        ):
+            return [raw]
+        values = shlex.split(raw, posix=(os.name != "nt"))
+        return values or None
+    return None
 
 
 def _probe_python_candidate(argv: list[str]) -> tuple[str | None, str | None]:

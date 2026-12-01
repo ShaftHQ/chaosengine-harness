@@ -35,14 +35,16 @@ def _contains_disable(text: str) -> bool:
     return False
 
 
-def core_gate_violations(lesson: dict[str, Any]) -> list[str]:
-    """Heuristic: refuse rules telling the agent to skip/disable a core gate."""
+def core_gate_violations(lesson: dict[str, Any], body: str = "") -> list[str]:
+    """Heuristic: refuse rules or body text telling the agent to skip/disable a core gate."""
     fields = [
         str(lesson.get("title") or ""),
         str(lesson.get("trigger") or ""),
         str(lesson.get("rule") or ""),
         str(lesson.get("rationale") or ""),
     ]
+    if body:
+        fields.append(str(body))
     # evidence summaries too
     evidence = lesson.get("evidence")
     if isinstance(evidence, list):
