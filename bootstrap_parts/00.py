@@ -427,29 +427,60 @@ def runtime_environment() -> dict[str, str]:
 
 
 def doctor_failure_payload(error: BaseException) -> dict[str, object]:
-    """Keep status/code/detail/fix-next only; never persist paths or secrets."""
+    """Keep status/code/detail/fix-next and probe evidence without secrets."""
     doctor = getattr(error, "doctor", None)
-    if not isinstance(doctor, dict):
-        return {}
     components: dict[str, object] = {}
-    raw = doctor.get("components")
+    raw = doctor.get("components") if isinstance(doctor, dict) else None
     if isinstance(raw, dict):
         for name, item in raw.items():
             if not isinstance(name, str) or not isinstance(item, dict):
                 continue
             trimmed = {
                 key: item[key]
-                for key in ("status", "taskImpact", "detail", "code", "fixNext")
-                if isinstance(item.get(key), str)
+                for key in (
+                    "status", "taskImpact", "detail", "code", "fixNext",
+                    "exitCode", "executable", "classification", "stderrTail",
+                    "argv", "winError", "winerror", "errno",
+                )
+                if isinstance(item.get(key), (str, int, float, bool, list, dict))
             }
             if trimmed:
                 components[name] = trimmed
-    commit = doctor.get("commit")
-    return {
-        "status": doctor.get("status") if isinstance(doctor.get("status"), str) else "unknown",
+    error_components = getattr(error, "components", None)
+    if not components and isinstance(error_components, dict):
+        for name, item in error_components.items():
+            if not isinstance(name, str) or not isinstance(item, dict):
+                continue
+            trimmed = {
+                key: item[key]
+                for key in (
+                    "status", "taskImpact", "detail", "code", "fixNext",
+                    "exitCode", "executable", "classification", "stderrTail",
+                    "argv", "winError", "winerror", "errno",
+                )
+                if isinstance(item.get(key), (str, int, float, bool, list, dict))
+            }
+            if trimmed:
+                components[name] = trimmed
+    if not isinstance(doctor, dict) and not components:
+        return {}
+    commit = doctor.get("commit") if isinstance(doctor, dict) else None
+    payload: dict[str, object] = {
+        "status": (
+            doctor.get("status")
+            if isinstance(doctor, dict) and isinstance(doctor.get("status"), str)
+            else "failed"
+        ),
         "commit": commit if isinstance(commit, str) else None,
         "components": components,
     }
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code:
+        payload["code"] = code
+    unhealthy = getattr(error, "unhealthy", None)
+    if isinstance(unhealthy, (list, tuple)):
+        payload["unhealthy"] = [str(item) for item in unhealthy]
+    return payload
 
 
 FAILURE_REPORT_RELATIVE = ".chaos-engine-state/failure-report.txt"

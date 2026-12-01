@@ -1,4 +1,27 @@
 from __future__ import annotations
+
+
+class DependencyVerificationError(RuntimeError):
+    """A failed account dependency verification that names every component."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        unhealthy: object = (),
+        components: dict[str, dict[str, object]] | None = None,
+        code: str | None = None,
+        fix_next: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.unhealthy = tuple(unhealthy)  # type: ignore[arg-type]
+        self.components = dict(components or {})
+        self.code = code
+        if fix_next:
+            self.fixNext = fix_next
+            self.fix_next = fix_next
+
+
 def _index_document(state: str, command: list[str], **extra: object) -> dict[str, object]:
     document: dict[str, object] = {
         "schemaVersion": 1,
@@ -963,6 +986,136 @@ def _ensure_account_prerequisites(
     return local, commands
 
 
+def _account_python_preference() -> str:
+    """UV_PYTHON_PREFERENCE when it requests a system interpreter."""
+    preference = os.environ.get("UV_PYTHON_PREFERENCE", "").strip().casefold()
+    return preference if preference in {"system", "only-system"} else ""
+
+
+def _find_system_python_path() -> str | None:
+    """First usable system interpreter path, independent of the uv tool root."""
+    for candidate in (
+        shutil.which("python3"),
+        shutil.which("python"),
+        sys.executable,
+    ):
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        try:
+            path = Path(candidate).resolve()
+        except OSError:
+            continue
+        if path.is_file():
+            return str(path)
+    return None
+
+
+def _resolve_account_python(
+    specification: dict[str, object], *, system: str | None = None
+) -> tuple[str | None, str | None, str]:
+    """R4/R5 interpreter choice for uv tool install on Windows and opt-ins."""
+    selected = (system or "").strip().casefold()
+    if not selected:
+        selected = (
+            "windows" if os.name == "nt"
+            else "macos" if sys.platform == "darwin"
+            else "linux"
+        )
+    is_windows = selected in {"windows", "nt", "win32"}
+    preference = _account_python_preference()
+    sac_state = windows_app_control_enforced(
+        platform_name="win32" if is_windows else sys.platform
+    )
+    if not preference and not (is_windows and sac_state):
+        return None, None, ""
+    pin = _pinned_runtime_version(specification, "python") or "3.14"
+    series = "3.14" if is_windows else (".".join(pin.split(".")[:2]) or "3.14")
+    if is_windows:
+        signed = find_signed_system_python(series)
+        if signed:
+            return signed, "Valid", "system"
+        if sac_state:
+            evidence = {
+                "status": "missing",
+                "detail": "no signed system CPython satisfying the pin",
+                "exitCode": None,
+                "executable": None,
+                "classification": "code-integrity-blocked",
+                "stderrTail": APP_CONTROL_FIX_NEXT,
+                "argv": [],
+            }
+            raise DependencyVerificationError(
+                "dependency verification failed: python: missing "
+                "(no signed system CPython " + series + " found). "
+                + APP_CONTROL_FIX_NEXT,
+                unhealthy=("python",),
+                components={"python": evidence},
+                code="CE-OS-APP-CONTROL-BLOCKED",
+                fix_next=APP_CONTROL_FIX_NEXT,
+            )
+    fallback = _find_system_python_path()
+    if fallback:
+        return fallback, ("not-applicable" if not is_windows else "unverified"), "system"
+    if preference == "only-system":
+        raise DependencyVerificationError(
+            "dependency verification failed: python: missing "
+            "(UV_PYTHON_PREFERENCE=only-system but no system CPython was found). "
+            "Install Python or change UV_PYTHON_PREFERENCE.",
+            unhealthy=("python",),
+            components={
+                "python": {
+                    "status": "missing",
+                    "detail": "no system CPython",
+                    "exitCode": None,
+                    "executable": None,
+                    "classification": None,
+                    "stderrTail": "",
+                    "argv": [],
+                }
+            },
+        )
+    return None, None, "system"
+
+
+def _dependency_component_evidence(record: object) -> dict[str, object]:
+    item = record if isinstance(record, dict) else {}
+    status = item.get("status")
+    if not isinstance(status, str) or not status:
+        status = "healthy" if item.get("healthy") is True else "broken"
+    return {
+        "status": status,
+        "detail": item.get("detail"),
+        "exitCode": item.get("exitCode"),
+        "executable": item.get("executable"),
+        "classification": item.get("classification"),
+        "stderrTail": item.get("stderrTail"),
+        "argv": item.get("argv"),
+    }
+
+
+def _dependency_failure_message(
+    unhealthy: list[str], components: dict[str, dict[str, object]]
+) -> str:
+    """Keep the historical prefix and name every failing component."""
+    parts: list[str] = []
+    for name in unhealthy:
+        item = components.get(name, {})
+        status = str(item.get("status") or "broken")
+        detail = item.get("detail")
+        descriptor = str(detail or status)
+        if item.get("classification") == "code-integrity-blocked":
+            descriptor += ", App Control block"
+        if descriptor and descriptor != status:
+            rendered = f"{name}: {status} ({descriptor})"
+        else:
+            rendered = f"{name}: {status}"
+        executable = item.get("executable")
+        if isinstance(executable, str) and executable:
+            rendered += f" at {executable}"
+        parts.append(rendered)
+    return "dependency verification failed: " + ", ".join(parts)
+
+
 def install_account_dependencies(  # noqa: MC0001 - preflight then ordered account mutation.
     project: Path,
     specification: dict[str, object],
@@ -976,6 +1129,7 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     now: datetime | None = None,
     mine_spawner=None,
     background_mine_allowed: bool = True,
+    disabled_components: Collection[str] = (),
 ) -> dict[str, object]:
     """Install/upgrade required tools for the invoking account, then initialize cwd."""
     project = project.resolve()
@@ -996,10 +1150,17 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     local, commands = discover_account_commands(
         specification, preferred_commands=prior_commands, which=which, runner=runner
     )
+    disabled = {
+        str(name).strip().casefold()
+        for name in disabled_components
+        if str(name).strip()
+    }
     actions = resolve_account_actions(
         specification, local, opener=opener
     )
     apply_graphify_extra_repair(actions)
+    for name in disabled:
+        actions.pop(name, None)
     blocked = describe_blocked_dependencies(actions)
     if blocked:
         raise RuntimeError("dependency setup blocked: " + blocked)
@@ -1018,12 +1179,13 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     )
 
     tool_actions = {
-        name: str(actions[name]["action"])
+        name: str(actions.get(name, {}).get("action"))
         for name in ("mempalace", "graphify", "memory", "context7")
+        if name in actions
     }
     resolved_versions = {
-        name: actions[name].get("resolvedVersion")
-        if isinstance(actions[name].get("resolvedVersion"), str) else None
+        name: actions.get(name, {}).get("resolvedVersion")
+        if isinstance(actions.get(name, {}).get("resolvedVersion"), str) else None
         for name in (*tool_actions, "python")
     }
     if tool_actions.get("graphify") == "repaired" and not resolved_versions.get("python"):
@@ -1041,15 +1203,21 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     if "uv" not in commands or "npm" not in commands:
         raise RuntimeError("dependency prerequisite siblings are incomplete")
     if any(value in {"installed", "upgraded", "repaired"} for value in (
-        tool_actions["memory"], tool_actions["context7"]
+        tool_actions.get("memory"), tool_actions.get("context7")
     )):
         require_user_writable_npm_prefix(commands["npm"], project, runner=runner)
+    python_executable, python_signature_status, python_preference = _resolve_account_python(
+        specification, system=system
+    )
     for name, planned in account_tool_plan(
         project,
         specification,
         actions=tool_actions,
         executables={"uv": commands["uv"], "npm": commands["npm"]},
         resolved_versions=resolved_versions,
+        python_executable=python_executable,
+        python_preference=python_preference,
+        disabled_components=disabled,
     ).items():
         for command in planned:
             if is_uv_tool_install_command(command):
@@ -1083,10 +1251,20 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     local, commands = discover_account_commands(
         specification, preferred_commands=commands, which=which, runner=runner
     )
+    contracts = specification.get("dependencies")
+    for name in disabled:
+        contracts_map = contracts if isinstance(contracts, dict) else {}
+        contract = contracts_map.get(name)
+        executables = contract.get("executables") if isinstance(contract, dict) else None
+        if isinstance(executables, list):
+            for executable_name in executables:
+                if isinstance(executable_name, str):
+                    commands.pop(executable_name, None)
+        local.pop(name, None)
     unhealthy = [
         name
         for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
-        if local.get(name, {}).get("healthy") is not True
+        if name not in disabled and local.get(name, {}).get("healthy") is not True
     ]
     if local.get("graphify", {}).get("extraImport") is False and "graphify" not in unhealthy:
         unhealthy.append("graphify")
@@ -1099,7 +1277,25 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     ):
         unhealthy.append("gh")
     if unhealthy:
-        raise RuntimeError("dependency verification failed: " + ", ".join(unhealthy))
+        components = {
+            name: _dependency_component_evidence(local.get(name, {}))
+            for name in unhealthy
+        }
+        code = (
+            "CE-OS-APP-CONTROL-BLOCKED"
+            if any(
+                item.get("classification") == "code-integrity-blocked"
+                for item in components.values()
+            )
+            else None
+        )
+        raise DependencyVerificationError(
+            _dependency_failure_message(unhealthy, components),
+            unhealthy=unhealthy,
+            components=components,
+            code=code,
+            fix_next=APP_CONTROL_FIX_NEXT if code else None,
+        )
     # An injected runner without mine_spawner keeps the mine synchronous.
     # install.py wraps subprocess.run for tracing (``.inner``); unwrap before deciding.
     # Upgrades snapshot MemPalace state for rollback, so the mine must finish first.
@@ -1108,14 +1304,15 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
         or runner is subprocess.run
         or getattr(runner, "inner", None) is subprocess.run
     )
-    _run_account_mempalace_setup(
-        project,
-        commands,
-        runner=runner,
-        local=local,
-        background_mine=background_mine,
-        mine_spawner=mine_spawner,
-    )
+    if "mempalace" not in disabled:
+        _run_account_mempalace_setup(
+            project,
+            commands,
+            runner=runner,
+            local=local,
+            background_mine=background_mine,
+            mine_spawner=mine_spawner,
+        )
 
     final_components = select_account_receipt_components(project, actions, local)
     return write_account_receipt(
@@ -1123,6 +1320,8 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
         final_components,
         account_receipt_commands(final_components, commands),
         now=now,
+        python_executable=python_executable,
+        python_signature_status=python_signature_status,
     )
 
 
