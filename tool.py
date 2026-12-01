@@ -911,7 +911,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version"}))
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore"}))
     return (
         "usage: tool.py <tool|retrieve> [args...]\n"
         "       tool.py --help\n"
@@ -1493,19 +1493,26 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             pass
         full, project, request, tier, phrase, role = _entry_cli(arguments)
         project_path = Path(project) if project else None
-        print(
-            entry_output(
-                installed_root,
-                full=full,
-                opt_out=phrase,
-                request=request,
-                project=project_path,
-                tier=tier,
-                record=project_path is not None,
-                role=role,
-            ),
-            end="",
+        text = entry_output(
+            installed_root,
+            full=full,
+            opt_out=phrase,
+            request=request,
+            project=project_path,
+            tier=tier,
+            record=project_path is not None,
+            role=role,
         )
+        try:
+            import runtime.user_overlay as user_overlay
+
+            overlay_project = project_path or (
+                installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
+            )
+            text += user_overlay.entry_lines(overlay_project)
+        except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+            pass
+        print(text, end="")
         return 0
     if tool == "env-memory":
         return env_memory_command(installed_root, arguments)
@@ -1542,6 +1549,13 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return int(module["main"](arguments))
     if tool == "stores":
         return stores_command(installed_root, arguments)
+    if tool == "explore":
+        path = runtime_module(installed_root, "explore.py")
+        if not path.is_file():
+            print("explore.py missing from installed core", file=sys.stderr)
+            return 1
+        module = runpy.run_path(str(path), run_name="_chaos_engine_explore")
+        return int(module["main"](arguments))
     if tool == "retrieve":
         path = runtime_module(installed_root, "retrieve.py")
         if not path.is_file():
