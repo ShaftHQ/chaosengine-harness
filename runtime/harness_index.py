@@ -70,6 +70,9 @@ SKILLS = (
      "Use when asked to scan, analyze, or learn from an external repository, "
      "skill set, or agent harness.",
      "on-demand"),
+    ("explore", "portable", "skills/explore/SKILL.md",
+     "Use when building or refreshing a cited project knowledge base from repos, OpenAPI, docs, and connectors. Run tool.py explore. Output stays in the user-owned overlay.",
+     "on-demand"),
     ("kanban", "portable", "skills/kanban/SKILL.md",
      "Use when work has several deliverables, tickets, or delegates: board, WIP 1 writer + 2 "
      "review, pull rule, Definition of Done, findings fixed or filed.", "delivery"),
@@ -191,6 +194,14 @@ ROUTES = (
 )
 ROUTE_START = "<!-- HARNESS-ROUTES:START -->"
 ROUTE_END = "<!-- HARNESS-ROUTES:END -->"
+_USER_OVERLAY_SECTION = (
+    "## USER-OVERLAY\n\n"
+    "<!-- USER-OVERLAY:START -->\n"
+    "Promoted overlay skills are listed by path in `.chaos-engine-state/user-overlay-pointer.md`. "
+    "The pointer is CE-owned. Deleting it does not change the user overlay. "
+    "Uninstall removes the pointer. Host fallback: [explore-hosts.md](../../docs/guides/explore-hosts.md).\n"
+    "<!-- USER-OVERLAY:END -->\n"
+)
 
 
 def _hosts(native: dict[str, str], default: str = "catalog") -> dict[str, str]:
@@ -439,6 +450,7 @@ def generated(root: Path) -> dict[Path, str]:
         "The always-loaded skill links this file.\n\n"
         + render_route_table(index)
         + "\n"
+        + _USER_OVERLAY_SECTION
     )
     if source.name == "chaos-engine":
         targets.update(_repo_targets(root, index))

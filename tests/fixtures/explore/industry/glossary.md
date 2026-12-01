@@ -1,0 +1,6 @@
+- subscriber: a person who holds a SIM. source: https://example.com/telecom/subscriber
+- tariff: the price plan for roaming. source: https://example.com/telecom/tariff
+- iban: the account identifier on the ledger. source: https://example.com/banking/iban
+- kyc: identity check before a deposit. source: https://example.com/banking/kyc
+- premium: the price a policyholder pays. source: https://example.com/insurance/premium
+- claim: a request after underwriting. source: https://example.com/insurance/claim

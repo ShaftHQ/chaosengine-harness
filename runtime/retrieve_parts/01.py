@@ -201,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--host", default=os.environ.get("CHAOS_ENGINE_HOST"))
     parser.add_argument("--mode", choices=RETRIEVE_MODES, default="search")
+    parser.add_argument("--scope", choices=("overlay", "mix"), default=None)
     parser.add_argument(
         "--recheck", action="store_true", help="re-probe MemPalace after a backend repair"
     )
@@ -209,6 +210,11 @@ def main(argv: list[str] | None = None) -> int:
         print(_QUERY_FORM, file=sys.stderr)
         return 2
     query = args.query_flag if args.query_flag is not None else args.query
+    if args.scope == "overlay":
+        import runtime.explore as explore_mod
+
+        print(json.dumps(explore_mod.retrieve_overlay(args.project or Path("."), query), sort_keys=True))
+        return 0
     try:
         receipt = retrieve(
             query,
@@ -222,6 +228,17 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
+    if args.scope in {None, "mix"} and query:
+        try:
+            import runtime.explore as explore_mod
+
+            extra = explore_mod.retrieve_overlay(args.project or Path("."), query)
+            hits = extra.get("hits") or []
+            if hits:
+                receipt = dict(receipt)
+                receipt["overlayHits"] = hits
+        except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+            pass
     print(json.dumps(receipt, sort_keys=True))
     return 0
 

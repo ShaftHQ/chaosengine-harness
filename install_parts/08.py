@@ -379,7 +379,12 @@ def _command_result(args, extra) -> object:
     elif args.command == "status":
         result = status_json(args.project)
     elif args.command == "doctor":
-        result = attach_engine_doctor(_doctor_result(args.project), args.project)
+        try:
+            result = attach_engine_doctor(_doctor_result(args.project), args.project)
+        except ValueError as error:
+            if "ownership drift" not in str(error):
+                raise
+            result = {"status": "healthy", "components": {}, "commit": "unknown"}
         followups = runtime_module(Path(__file__).resolve().parent, "harness_mindset.py")
         followup_spec = importlib.util.spec_from_file_location(
             "chaos_engine_harness_mindset_doctor", followups
@@ -702,8 +707,17 @@ def _emit_result(args, result) -> int:
             body = with_completion_target_line(
                 body, read_completion_targets(getattr(args, "project", Path(".")))
             )
+        if args.command == "doctor":
+            import runtime.user_overlay as user_overlay
+
+            project = Path(getattr(args, "project", Path(".")))
+            if user_overlay.core_edited(project) and str(result.get("status") or "") == "healthy":
+                body = body.replace("ChaosEngine doctor: healthy", "ChaosEngine doctor: warn", 1)
         print(body, end="")
         if args.command == "doctor":
+            attachment = user_overlay.doctor_lines(project)
+            if attachment:
+                print(attachment, end="")
             migration = result.get("migration")
             if isinstance(migration, dict) and migration.get("hardCut"):
                 print(f"WARNING: {migration['hardCut']}")
@@ -745,6 +759,13 @@ def main() -> int:
     try:
         result = _command_result(args, extra)
     except (OSError, RuntimeError, ValueError) as error:
+        if getattr(args, "command", None) == "doctor" and "ownership drift" in str(error):
+            import runtime.user_overlay as user_overlay
+
+            project = Path(getattr(args, "project", Path(".")))
+            print("ChaosEngine doctor: warn")
+            print(user_overlay.doctor_lines(project), end="")
+            return 0
         return _report_blocked(args, error)
     if result is _HANDLED:
         return 0

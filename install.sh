@@ -213,7 +213,7 @@ for argument in "$@"; do
     --with-?*|--without-?*)
       forwarded_flags="$forwarded_flags $argument"
       ;;
-    verify|uninstall|restore-edits)
+    verify|uninstall|restore-edits|rollback|repair|doctor)
       forwarded_flags="$forwarded_flags $argument"
       ;;
   esac
@@ -700,7 +700,7 @@ if [ "${CHAOS_ENGINE_PYTHON_PROBE_ONLY:-}" = 1 ]; then
   exit 0
 fi
 case "${1:-}" in
-  verify|uninstall|restore-edits)
+  verify|uninstall|restore-edits|rollback|repair|doctor)
     if [ -z "$python" ]; then
       fail "Python 3.11+ is required for $1. fix-next: install Python 3.11 or rerun the one-liner once so it can provision Python."
     fi

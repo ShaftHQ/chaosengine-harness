@@ -1,0 +1,5 @@
+[
+  {"id": "coding", "kind": "coding"},
+  {"id": "test-design", "kind": "test-design"},
+  {"id": "domain-question", "kind": "domain-question"}
+]

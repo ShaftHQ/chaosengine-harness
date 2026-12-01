@@ -179,6 +179,7 @@ Ask the agent to use the installed `chaos-engine` skill. The entrypoint will:
 | Learning Session | [skills/self-improve/SKILL.md](../../skills/self-improve/SKILL.md) |
 | Research and adoption record | [RESEARCH.md](../research.md) |
 | Architecture notes (origin-only) | [guides/architecture.md](architecture.md) |
+| Explore knowledge overlay | [guides/explore.md](explore.md) |
 | Optional local companions (origin-only) | [OmniRoute](../../skills/local-runtimes/references/omniroute.md), [FreeToken](../../skills/local-runtimes/references/freetoken.md), [Colibri](../../skills/local-runtimes/references/colibri.md), [local agency](local-agency.md), [OpenAI-compat runtimes](../../skills/local-runtimes/references/local-openai-compat.md) |
 
 ChaosEngine probes those local companions when the operator has already
