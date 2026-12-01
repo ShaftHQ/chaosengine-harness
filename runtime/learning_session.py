@@ -635,7 +635,7 @@ def finalize(
 
         org_notes = [dict(item) for item in (plan.get("project") or []) if isinstance(item, dict)]
         org_notes.extend(
-            {"track": "project", "lesson": str(h.get("text") or ""), **{k: h.get(k) for k in ("origin", "trust", "verifiedBy", "provenance") if h.get(k) is not None}}
+            {"track": "heuristic", "lesson": str(h.get("text") or ""), **{k: h.get(k) for k in ("origin", "trust", "verifiedBy", "provenance") if h.get(k) is not None}}
             for h in heuristics_added
             if isinstance(h, dict) and str(h.get("text") or "").strip()
         )

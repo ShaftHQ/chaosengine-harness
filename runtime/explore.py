@@ -720,7 +720,7 @@ def retrieve_overlay(project: Path, query: str, *, limit: int = 3, index_stale: 
         ranked = rank_documents(query, documents, limit=limit)
         if not ranked and not org_items:
             return {"hits": [], "miss": "stale-index"}
-        if not ranked and not _rank_org(query, org_items, limit):
+        if not ranked and not _rank_org(query, org_items, limit=limit):
             return {"hits": [], "miss": "stale-index"}
     ranked = rank_documents(query, documents, limit=max(limit, len(documents)))
     hits = []

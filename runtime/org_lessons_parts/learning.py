@@ -158,6 +158,10 @@ def draft_from_learning_session(
     candidates: list[str] = []
     for item in notes or []:
         if isinstance(item, dict):
+            trust = str(item.get("trust") or "").lower()
+            prov = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
+            if trust == "quarantined" or str(prov.get("trust") or "").lower() == "quarantined":
+                continue
             track = str(item.get("track") or "project").lower()
             # REQ-20: project-track notes (_upstream_plan `project` items) + verified heuristics/insights
             if track not in {"project", "", "verified", "heuristic", "insight"}:

@@ -938,9 +938,10 @@ def codex_content(
     memory_args = '".chaos-engine/tool.py", "memory-mcp"'
     mempalace_args = ", ".join(json.dumps(part) for part in mempalace_mcp_arguments(project))
     if account_commands is not None:
+        mempalace_enabled = _bundle_component_enabled(project, "mempalace")
         memory = account_commands.get("memory-mcp")
         mempalace = account_commands.get("mempalace-mcp")
-        if not memory or not mempalace:
+        if not memory or (mempalace_enabled and not mempalace):
             raise ValueError("account MCP executable receipt is incomplete")
     block = (
         "# CHAOSENGINE:START\n"

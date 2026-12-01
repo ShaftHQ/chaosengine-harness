@@ -1000,19 +1000,21 @@ def _optional_servers(
         },
     }
     if account_commands is not None:
+        mempalace_enabled = _bundle_component_enabled(project, "mempalace")
         memory = account_commands.get("memory-mcp")
         mempalace = account_commands.get("mempalace-mcp")
-        if not memory or not mempalace:
+        if not memory or (mempalace_enabled and not mempalace):
             raise ValueError("account MCP executable receipt is incomplete")
         servers["chaosengine-memory"] = portable_python_server(
             [".chaos-engine/tool.py", "memory-mcp"],
             platform_name=platform_name,
         )
-        servers["chaosengine-mempalace"] = portable_python_server(
-            mempalace_mcp_arguments(project),
-            extra={"env": dict(MEMPALACE_MCP_ENV)},
-            platform_name=platform_name,
-        )
+        if mempalace_enabled:
+            servers["chaosengine-mempalace"] = portable_python_server(
+                mempalace_mcp_arguments(project),
+                extra={"env": dict(MEMPALACE_MCP_ENV)},
+                platform_name=platform_name,
+            )
     return servers
 
 
