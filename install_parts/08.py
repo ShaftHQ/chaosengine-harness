@@ -379,12 +379,7 @@ def _command_result(args, extra) -> object:
     elif args.command == "status":
         result = status_json(args.project)
     elif args.command == "doctor":
-        try:
-            result = attach_engine_doctor(_doctor_result(args.project), args.project)
-        except ValueError as error:
-            if "ownership drift" not in str(error):
-                raise
-            result = {"status": "healthy", "components": {}, "commit": "unknown"}
+        result = attach_engine_doctor(_doctor_result(args.project), args.project)
         followups = runtime_module(Path(__file__).resolve().parent, "harness_mindset.py")
         followup_spec = importlib.util.spec_from_file_location(
             "chaos_engine_harness_mindset_doctor", followups
@@ -763,9 +758,12 @@ def main() -> int:
             import runtime.user_overlay as user_overlay
 
             project = Path(getattr(args, "project", Path(".")))
-            print("ChaosEngine doctor: warn")
-            print(user_overlay.doctor_lines(project), end="")
-            return 0
+            # A hash mismatch of a file that is still on disk is warn.
+            # A missing or extra receipt file stays a real doctor failure.
+            if user_overlay.core_edited(project):
+                print("ChaosEngine doctor: warn")
+                print(user_overlay.doctor_lines(project), end="")
+                return 0
         return _report_blocked(args, error)
     if result is _HANDLED:
         return 0

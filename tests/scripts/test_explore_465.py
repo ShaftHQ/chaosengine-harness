@@ -155,7 +155,28 @@ def test_lint_fails_closed_and_openapi_yields_one_entry_per_operation(tmp_path):
     assert explore.lint(project) == []
     broken = written[0]
     broken.write_text("---\ntrust: verified\n---\nno locator\n", encoding="utf-8")
+    assert explore.verify_endpoints(project, document) == "quarantined"
+    assert "trust: quarantined" in broken.read_text(encoding="utf-8")
     assert explore.lint(project)
+
+
+def test_missing_receipt_file_is_not_a_content_edit(tmp_path):
+    project = tmp_path / "proj"
+    core = project / ".chaos-engine"
+    (core / "skills").mkdir(parents=True)
+    target = core / "skills" / "a.md"
+    digest = hashlib.sha256(b"kept\n").hexdigest()
+    (core / "manifest.json").write_text(
+        json.dumps({"files": {"skills/a.md": digest}}),
+        encoding="utf-8",
+    )
+    assert user_overlay.core_edited(project) == []
+    target.write_bytes(b"kept\n")
+    assert user_overlay.core_edited(project) == []
+    target.write_bytes(b"edited\n")
+    assert user_overlay.core_edited(project) == ["skills/a.md"]
+    target.unlink()
+    assert user_overlay.core_edited(project) == []
 
 
 def test_injection_is_quarantined_and_entry_omits_it(tmp_path):
