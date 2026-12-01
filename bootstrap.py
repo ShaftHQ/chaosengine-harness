@@ -3445,16 +3445,26 @@ def _summary_next_lines(
     *,
     color: bool,
     intensity: bool,
+    detected: list[tuple[str, str, bool]] | None = None,
 ) -> list[str]:
     names = sorted(str(name) for name in clients) if isinstance(clients, dict) else []
-    if names:
-        opened = "Open " + ", ".join(names) + " in this project and invoke /chaos-engine"
-    else:
-        opened = "Open a host in this project and invoke /chaos-engine"
+    detected_list = detect_install_hosts() if detected is None else detected
+    any_detected = any(found for _host, _label, found in detected_list)
     doctor = installer_cli_prefix(project)
     if doctor is None:
         doctor = "py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py"
-    second = f"Run {doctor} doctor --project . anytime"
+    if names:
+        opened = "Open " + ", ".join(names) + " in this project and invoke /chaos-engine"
+        second = f"Run {doctor} doctor --project . anytime"
+    elif any_detected:
+        opened = "Open a host in this project and invoke /chaos-engine"
+        second = f"Run {doctor} doctor --project . anytime"
+    else:
+        opened = (
+            "No supported AI agent was detected. Install or open a supported host "
+            "(Claude Code, Codex, Cursor, Grok, Gemini CLI, OpenCode, or Antigravity) in this project"
+        )
+        second = f"Run {doctor} doctor --project . to verify and register hosts once installed"
     heading = "  " + _report_style("Next", "dim", enabled=color, intensity=intensity)
     return [heading, f"    1. {opened}", f"    2. {second}"]
 
@@ -3524,11 +3534,27 @@ def format_install_report(
     lines.append(
         _align_report(
             "Hosts",
-            separator.join(phrases) if phrases else "none active",
+            separator.join(phrases)
+            if phrases
+            else (
+                "none detected (no supported AI agent on PATH; harness files installed)"
+                if not any(found for _h, _l, found in detected)
+                else "none active"
+            ),
             color=color,
             intensity=intensity,
         )
     )
+    if not phrases and not any(found for _h, _l, found in detected):
+        lines.extend(
+            _summary_next_lines(
+                project,
+                client_map if isinstance(clients, dict) else {},
+                color=color,
+                intensity=intensity,
+                detected=detected,
+            )
+        )
     guide = installer_user_guide_url(repository)
     for action in actions:
         lines.append(_align_report("Action", action, color=color, intensity=intensity))
@@ -6668,6 +6694,37 @@ def _failure_before_install_core(reporter: InstallReporter) -> bool:
     return True
 
 
+def _is_network_download_error(error: BaseException) -> bool:
+    """True only for genuine HTTP/network download failures (#477-B)."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if upstream_http_status(current) is not None:
+            return True
+        if isinstance(current, (urllib.error.URLError, TimeoutError, ConnectionError)):
+            return True
+        lowered = str(current).casefold()
+        if type(current) is OSError or any(
+            marker in lowered
+            for marker in (
+                "unable to download",
+                "unable to resolve",
+                "offline",
+                "timed out",
+                "name or service not known",
+                "connection refused",
+                "connection reset",
+                "tls",
+                "ssl",
+            )
+        ):
+            if not isinstance(current, (PermissionError, FileNotFoundError, IsADirectoryError, UnicodeError)):
+                return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def _defer_installed_upgrade(
     prior_install: bool, reporter: InstallReporter, error: BaseException
 ) -> bool:
@@ -6724,47 +6781,109 @@ def existing_core_doctor(project: Path) -> dict[str, object]:
     return report
 
 
+_DEFERRED_HEALTHY_STATUSES = frozenset({"healthy", "compatible-legacy", "sync-advisory"})
+
+
+def _unhealthy_deferred_components(
+    components: dict[str, object], cli_prefix: str
+) -> list[tuple[str, str, str]]:
+    """Return [(name, status, fix_next)] for unhealthy components only (#477-B)."""
+    rows: list[tuple[str, str, str]] = []
+    for name in sorted(str(k) for k in components):
+        item = components[name]
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or "unknown")
+        impact = str(item.get("taskImpact") or "required")
+        if status in _DEFERRED_HEALTHY_STATUSES:
+            continue
+        if status == "absent" and (impact == "optional" or item.get("intentionalSkip") is True):
+            continue
+        fix = item.get("fixNext")
+        fix_text = (
+            str(fix).strip()
+            if isinstance(fix, str) and fix.strip()
+            else f"Run `{cli_prefix} repair --project . --component {name}`, then `{cli_prefix} doctor --project .`."
+        )
+        rows.append((name, status, fix_text))
+    return rows
+
+
 def emit_upgrade_deferred(
-    reporter: InstallReporter, report: dict[str, object], error: BaseException
+    reporter: InstallReporter,
+    report: dict[str, object],
+    error: BaseException,
+    *,
+    project: Path | None = None,
 ) -> None:
     commit = report.get("commit") if isinstance(report.get("commit"), str) else None
     status = report.get("status") if isinstance(report.get("status"), str) else "unknown"
     components = report.get("components") if isinstance(report.get("components"), dict) else {}
-    names = ", ".join(sorted(str(name) for name in components)) or "none"
+    is_network = _is_network_download_error(error)
     http_status = upstream_http_status(error)
-    reason = f"GitHub returned HTTP {http_status}" if http_status is not None else "the upgrade could not be downloaded"
+    cause = redact(one_line_cause(error), root=project)
+    header = "CE-UPGRADE-DEFERRED" if is_network else "CE-UPGRADE-FAILED"
+    if is_network:
+        reason = (
+            f"GitHub returned HTTP {http_status} ({cause})"
+            if http_status is not None
+            else f"the upgrade could not be downloaded: {cause}"
+        )
+        action_suffix = " Rerun the installer later."
+    else:
+        reason = f"the upgrade failed before install: {cause}"
+        action_suffix = ""
     subject = f"ChaosEngine {commit}" if commit else "ChaosEngine"
     if status == "healthy" and commit:
         state = f"Your installed {subject} is unchanged and working."
     else:
         state = f"Your installed {subject} is unchanged."
-    reporter.stream.write(
-        "\n".join(
-            (
-                "CE-UPGRADE-DEFERRED",
-                state,
-                f"{reason}. Rerun the installer later.",
-                f"Doctor status {status}; commit {commit or 'unknown'}; components {names}.",
-                "",
-            )
+    cli_prefix = (
+        installer_cli_prefix(project)
+        if project is not None
+        else None
+    ) or ("py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py")
+    lines = [
+        header,
+        state,
+        f"{reason}.{action_suffix}" if not reason.endswith(".") else f"{reason}{action_suffix}",
+    ]
+    if status != "healthy":
+        unhealthy = _unhealthy_deferred_components(components, cli_prefix)
+        unhealthy_names = ", ".join(name for name, _st, _fx in unhealthy) or "unknown"
+        lines.append(
+            f"Doctor status {status}; commit {commit or 'unknown'}; unhealthy components: {unhealthy_names}."
         )
-    )
+        for name, comp_status, fix_text in unhealthy:
+            lines.append(f"  - {name} ({comp_status}): fix-next: {fix_text}")
+        first_target = unhealthy[0][0] if unhealthy else "hosts"
+        lines.append("Next:")
+        lines.append(f"  1. {cli_prefix} repair --project . --component {first_target}")
+        lines.append(f"  2. {cli_prefix} doctor --project .")
+    else:
+        names = ", ".join(sorted(str(name) for name in components)) or "none"
+        lines.append(f"Doctor status {status}; commit {commit or 'unknown'}; components {names}.")
+    lines.append("")
+    reporter.stream.write("\n".join(lines))
     reporter.stream.flush()
-    reporter.trace("upgrade deferred CE-UPGRADE-DEFERRED")
+    reporter.summary_printed = True
+    reporter.trace(f"upgrade deferred {header}: {cause}")
 
 
 def installed_upgrade_deferred(
     project: Path, reporter: InstallReporter, error: BaseException
 ) -> dict[str, object]:
     report = existing_core_doctor(project)
-    emit_upgrade_deferred(reporter, report, error)
+    is_network = _is_network_download_error(error)
+    emit_upgrade_deferred(reporter, report, error, project=project)
     commit = report.get("commit") if isinstance(report.get("commit"), str) else None
+    components = report.get("components") if isinstance(report.get("components"), dict) else {}
     return {
-        "status": "upgrade-skipped",
-        "error": "CE-UPGRADE-DEFERRED",
-        "cause": one_line_cause(error),
+        "status": "upgrade-skipped" if is_network else "upgrade-failed",
+        "error": "CE-UPGRADE-DEFERRED" if is_network else "CE-UPGRADE-FAILED",
+        "cause": redact(one_line_cause(error), root=project),
         "commit": commit,
-        "components": report.get("components") if isinstance(report.get("components"), dict) else {},
+        "components": components,
         "doctor": report,
         "root": ".chaos-engine",
     }
@@ -8671,6 +8790,7 @@ def main() -> int:
             record_install_source(Path(args.project).resolve(), args.repository, args.branch)
         if isinstance(result, dict) and result.get("status") not in {
             "upgrade-skipped",
+            "upgrade-failed",
             "dry-run",
             "manifest-missing",
         }:
@@ -8720,9 +8840,36 @@ def main() -> int:
     if want_json:
         print(json.dumps(result, sort_keys=True))
     elif not quiet_mode and not getattr(reporter, "summary_printed", False):
+        detected_hosts = detect_install_hosts()
+        any_agent = any(found for _host, _label, found in detected_hosts) or bool(
+            isinstance(result, dict) and result.get("clients")
+        )
+        doctor_cli = "py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py"
         print("Next:", file=sys.stderr)
-        print("  1. open a host and invoke `/chaos-engine`", file=sys.stderr)
-        print("  2. doctor anytime", file=sys.stderr)
+        if any_agent:
+            print("  1. open a host and invoke `/chaos-engine`", file=sys.stderr)
+            print("  2. doctor anytime", file=sys.stderr)
+        else:
+            print(
+                "  1. No supported AI agent was detected. Install or open a supported host "
+                "(Claude Code, Codex, Cursor, Grok, Gemini CLI, OpenCode, or Antigravity) in this project.",
+                file=sys.stderr,
+            )
+            print(
+                f"  2. Run `{doctor_cli} doctor --project .` to verify and register hosts once installed.",
+                file=sys.stderr,
+            )
+    if isinstance(result, dict):
+        status_val = result.get("status")
+        doctor_status = (
+            result.get("doctor", {}).get("status")
+            if isinstance(result.get("doctor"), dict)
+            else None
+        )
+        if status_val == "upgrade-failed":
+            return 1
+        if status_val == "upgrade-skipped" and doctor_status not in {None, "healthy"}:
+            return 1
     return 1 if post_install_code else 0
 
 

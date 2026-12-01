@@ -2,7 +2,7 @@
 
 No auto-load: Grok Bot, OpenBot, custom GPT. Delegation ladder applies.
 
-1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `companions/ethics-card.md`, `SKILL.md`, `style-card.md`; [retrieve](retrieve-first.md).
+1. `<python> .chaos-engine/tool.py entry` loads `identity.md`, `companions/ethics-card.md`, `skills/chaos-engine/SKILL.md`, `companions/style-card.md`; [retrieve](retrieve-first.md).
 2. `tool.py delete-check <paths>` before delete.
 
 `tool.py pre-done`: ~90-line vertical slice or `size_waiver` (epic/batch waiver: one grouped PR).

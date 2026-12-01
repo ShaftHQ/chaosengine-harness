@@ -518,6 +518,7 @@ def main() -> int:
             record_install_source(Path(args.project).resolve(), args.repository, args.branch)
         if isinstance(result, dict) and result.get("status") not in {
             "upgrade-skipped",
+            "upgrade-failed",
             "dry-run",
             "manifest-missing",
         }:
@@ -567,9 +568,36 @@ def main() -> int:
     if want_json:
         print(json.dumps(result, sort_keys=True))
     elif not quiet_mode and not getattr(reporter, "summary_printed", False):
+        detected_hosts = detect_install_hosts()
+        any_agent = any(found for _host, _label, found in detected_hosts) or bool(
+            isinstance(result, dict) and result.get("clients")
+        )
+        doctor_cli = "py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py"
         print("Next:", file=sys.stderr)
-        print("  1. open a host and invoke `/chaos-engine`", file=sys.stderr)
-        print("  2. doctor anytime", file=sys.stderr)
+        if any_agent:
+            print("  1. open a host and invoke `/chaos-engine`", file=sys.stderr)
+            print("  2. doctor anytime", file=sys.stderr)
+        else:
+            print(
+                "  1. No supported AI agent was detected. Install or open a supported host "
+                "(Claude Code, Codex, Cursor, Grok, Gemini CLI, OpenCode, or Antigravity) in this project.",
+                file=sys.stderr,
+            )
+            print(
+                f"  2. Run `{doctor_cli} doctor --project .` to verify and register hosts once installed.",
+                file=sys.stderr,
+            )
+    if isinstance(result, dict):
+        status_val = result.get("status")
+        doctor_status = (
+            result.get("doctor", {}).get("status")
+            if isinstance(result.get("doctor"), dict)
+            else None
+        )
+        if status_val == "upgrade-failed":
+            return 1
+        if status_val == "upgrade-skipped" and doctor_status not in {None, "healthy"}:
+            return 1
     return 1 if post_install_code else 0
 
 

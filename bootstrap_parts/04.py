@@ -1333,6 +1333,37 @@ def _failure_before_install_core(reporter: InstallReporter) -> bool:
     return True
 
 
+def _is_network_download_error(error: BaseException) -> bool:
+    """True only for genuine HTTP/network download failures (#477-B)."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if upstream_http_status(current) is not None:
+            return True
+        if isinstance(current, (urllib.error.URLError, TimeoutError, ConnectionError)):
+            return True
+        lowered = str(current).casefold()
+        if type(current) is OSError or any(
+            marker in lowered
+            for marker in (
+                "unable to download",
+                "unable to resolve",
+                "offline",
+                "timed out",
+                "name or service not known",
+                "connection refused",
+                "connection reset",
+                "tls",
+                "ssl",
+            )
+        ):
+            if not isinstance(current, (PermissionError, FileNotFoundError, IsADirectoryError, UnicodeError)):
+                return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def _defer_installed_upgrade(
     prior_install: bool, reporter: InstallReporter, error: BaseException
 ) -> bool:

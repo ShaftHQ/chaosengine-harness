@@ -1,44 +1,106 @@
+_DEFERRED_HEALTHY_STATUSES = frozenset({"healthy", "compatible-legacy", "sync-advisory"})
+
+
+def _unhealthy_deferred_components(
+    components: dict[str, object], cli_prefix: str
+) -> list[tuple[str, str, str]]:
+    """Return [(name, status, fix_next)] for unhealthy components only (#477-B)."""
+    rows: list[tuple[str, str, str]] = []
+    for name in sorted(str(k) for k in components):
+        item = components[name]
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or "unknown")
+        impact = str(item.get("taskImpact") or "required")
+        if status in _DEFERRED_HEALTHY_STATUSES:
+            continue
+        if status == "absent" and (impact == "optional" or item.get("intentionalSkip") is True):
+            continue
+        fix = item.get("fixNext")
+        fix_text = (
+            str(fix).strip()
+            if isinstance(fix, str) and fix.strip()
+            else f"Run `{cli_prefix} repair --project . --component {name}`, then `{cli_prefix} doctor --project .`."
+        )
+        rows.append((name, status, fix_text))
+    return rows
+
+
 def emit_upgrade_deferred(
-    reporter: InstallReporter, report: dict[str, object], error: BaseException
+    reporter: InstallReporter,
+    report: dict[str, object],
+    error: BaseException,
+    *,
+    project: Path | None = None,
 ) -> None:
     commit = report.get("commit") if isinstance(report.get("commit"), str) else None
     status = report.get("status") if isinstance(report.get("status"), str) else "unknown"
     components = report.get("components") if isinstance(report.get("components"), dict) else {}
-    names = ", ".join(sorted(str(name) for name in components)) or "none"
+    is_network = _is_network_download_error(error)
     http_status = upstream_http_status(error)
-    reason = f"GitHub returned HTTP {http_status}" if http_status is not None else "the upgrade could not be downloaded"
+    cause = redact(one_line_cause(error), root=project)
+    header = "CE-UPGRADE-DEFERRED" if is_network else "CE-UPGRADE-FAILED"
+    if is_network:
+        reason = (
+            f"GitHub returned HTTP {http_status} ({cause})"
+            if http_status is not None
+            else f"the upgrade could not be downloaded: {cause}"
+        )
+        action_suffix = " Rerun the installer later."
+    else:
+        reason = f"the upgrade failed before install: {cause}"
+        action_suffix = ""
     subject = f"ChaosEngine {commit}" if commit else "ChaosEngine"
     if status == "healthy" and commit:
         state = f"Your installed {subject} is unchanged and working."
     else:
         state = f"Your installed {subject} is unchanged."
-    reporter.stream.write(
-        "\n".join(
-            (
-                "CE-UPGRADE-DEFERRED",
-                state,
-                f"{reason}. Rerun the installer later.",
-                f"Doctor status {status}; commit {commit or 'unknown'}; components {names}.",
-                "",
-            )
+    cli_prefix = (
+        installer_cli_prefix(project)
+        if project is not None
+        else None
+    ) or ("py -3 .chaos-engine/install.py" if os.name == "nt" else "python3 .chaos-engine/install.py")
+    lines = [
+        header,
+        state,
+        f"{reason}.{action_suffix}" if not reason.endswith(".") else f"{reason}{action_suffix}",
+    ]
+    if status != "healthy":
+        unhealthy = _unhealthy_deferred_components(components, cli_prefix)
+        unhealthy_names = ", ".join(name for name, _st, _fx in unhealthy) or "unknown"
+        lines.append(
+            f"Doctor status {status}; commit {commit or 'unknown'}; unhealthy components: {unhealthy_names}."
         )
-    )
+        for name, comp_status, fix_text in unhealthy:
+            lines.append(f"  - {name} ({comp_status}): fix-next: {fix_text}")
+        first_target = unhealthy[0][0] if unhealthy else "hosts"
+        lines.append("Next:")
+        lines.append(f"  1. {cli_prefix} repair --project . --component {first_target}")
+        lines.append(f"  2. {cli_prefix} doctor --project .")
+    else:
+        names = ", ".join(sorted(str(name) for name in components)) or "none"
+        lines.append(f"Doctor status {status}; commit {commit or 'unknown'}; components {names}.")
+    lines.append("")
+    reporter.stream.write("\n".join(lines))
     reporter.stream.flush()
-    reporter.trace("upgrade deferred CE-UPGRADE-DEFERRED")
+    reporter.summary_printed = True
+    reporter.trace(f"upgrade deferred {header}: {cause}")
 
 
 def installed_upgrade_deferred(
     project: Path, reporter: InstallReporter, error: BaseException
 ) -> dict[str, object]:
     report = existing_core_doctor(project)
-    emit_upgrade_deferred(reporter, report, error)
+    is_network = _is_network_download_error(error)
+    emit_upgrade_deferred(reporter, report, error, project=project)
     commit = report.get("commit") if isinstance(report.get("commit"), str) else None
+    components = report.get("components") if isinstance(report.get("components"), dict) else {}
     return {
-        "status": "upgrade-skipped",
-        "error": "CE-UPGRADE-DEFERRED",
-        "cause": one_line_cause(error),
+        "status": "upgrade-skipped" if is_network else "upgrade-failed",
+        "error": "CE-UPGRADE-DEFERRED" if is_network else "CE-UPGRADE-FAILED",
+        "cause": redact(one_line_cause(error), root=project),
         "commit": commit,
-        "components": report.get("components") if isinstance(report.get("components"), dict) else {},
+        "components": components,
         "doctor": report,
         "root": ".chaos-engine",
     }

@@ -159,6 +159,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_ALLOW_MISSING_EVAL` | user | str | `unset` |  | opt-out | Set to 1 to skip the eval-parity check. | [owner](../../runtime/silent_verify.py#L126) |
 | `CHAOS_ENGINE_APPLY_UPDATE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/lifecycle.py#L471) |
 | `CHAOS_ENGINE_CLIENT_NAME_DENYLIST` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L1058) |
+| `CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT` | user | str | `30` | positive seconds | value | Timeout in seconds for host CLI probe before failure (larger default on Windows; #477-C). | [owner](../../runtime/hosts_parts/01.py#L469) |
 | `CHAOS_ENGINE_DEBUG` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L7669) |
 | `CHAOS_ENGINE_DRAFT_SKILL_PRS` | user | str | `unset` |  | opt-in | Set to 1, with the CLI opt-in, to allow a draft skill pull request. | [owner](../../runtime/draft_skill_pr.py#L28) |
 | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | user | str | `0` | 0, 1, true, yes, on | opt-in | When 1, true, yes, or on, a stateful write is denied until the current plan revision is approved with a one-use owner code. Default stays off. | [owner](../../runtime/plan_gate.py#L21) |

@@ -27,7 +27,16 @@ note_stage0() {
 
 fail() {
   note_stage0
-  echo "$1" >&2
+  msg="$1"
+  case "$msg" in
+    CE-INSTALL-FAILED*) ;;
+    *) msg="CE-INSTALL-FAILED: $msg" ;;
+  esac
+  case "$msg" in
+    *fix-next:*) ;;
+    *) msg="$msg fix-next: check Python 3.11+, curl/wget connectivity, and directory permissions, then retry with a saved install.sh --verbose." ;;
+  esac
+  echo "$msg" >&2
   exit 1
 }
 
@@ -811,9 +820,13 @@ fi
 script_path=$(printf '%s' "$0" | sed 's#\\#/#g')
 case "$script_path" in
   */install.sh|install.sh)
-    script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
-    if [ -f "$script_dir/bootstrap.py" ] && is_chaos_engine_source_tree "$script_dir"; then
-      cp "$script_dir/bootstrap.py" "$bootstrap"
+    if [ -f "$script_path" ]; then
+      script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
+      if [ -f "$script_dir/bootstrap.py" ] && is_chaos_engine_source_tree "$script_dir"; then
+        cp "$script_dir/bootstrap.py" "$bootstrap"
+      else
+        fetch "$bootstrap" "$(fixture_url "$bootstrap_url")"
+      fi
     else
       fetch "$bootstrap" "$(fixture_url "$bootstrap_url")"
     fi

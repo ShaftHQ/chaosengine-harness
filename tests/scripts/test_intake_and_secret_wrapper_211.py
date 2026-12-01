@@ -648,7 +648,7 @@ class IntakeFeasibilityGateDocsTest(unittest.TestCase):
         text = CONSULT_FIRST_PATH.read_text(encoding="utf-8")
         lowered = text.casefold()
         self.assertIn("intake feasibility", lowered)
-        self.assertIn("bigger-picture-first.md", text)
+        self.assertIn("work-github-playbook.md#bigger-picture-first", text)
         self.assertIn("read-only consultant", lowered)
 
 
