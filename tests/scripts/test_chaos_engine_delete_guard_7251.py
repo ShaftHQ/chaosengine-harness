@@ -850,6 +850,85 @@ class SymlinkFollowDeleteGuardTest(unittest.TestCase):
         self.assertIn("cannot resolve", self.reason(f"rsync -a --delete {self.empty}/ {broken}/"))
 
 
+class SessionCloseWorktreeCleanupTests(unittest.TestCase):
+    """#489: verified-merged temporary worktrees & branches remove cleanly; unmerged/dirty refuse."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.origin = self.base / "origin.git"
+        self.repo = self.base / "repo"
+        subprocess.run(["git", "init", "--bare", str(self.origin)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(self.origin), str(self.repo)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo), "checkout", "-B", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.email", "t@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "config", "user.name", "Test"], check=True)
+        (self.repo / "a.txt").write_text("base\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repo), "add", "a.txt"], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-m", "base"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo), "push", "-u", "origin", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo), "remote", "set-head", "origin", "main"], check=True, capture_output=True)
+
+    def test_merged_clean_worktree_remove_allowed_and_unmerged_or_dirty_refused(self):
+        merged_wt = self.base / "wt-merged"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "-b", "feat-merged", str(merged_wt), "origin/main"],
+            check=True,
+            capture_output=True,
+        )
+        # Clean and merged into origin/main -> allowed without owner code.
+        self.assertEqual("", GUARD.block_reason(f"git worktree remove {merged_wt}", self.repo, self.repo))
+        self.assertEqual("", GUARD.block_reason("git branch -d feat-merged", self.repo, self.repo))
+
+        # Dirty worktree -> refused.
+        (merged_wt / "dirty.txt").write_text("wip\n", encoding="utf-8")
+        self.assertIn("dirty", GUARD.block_reason(f"git worktree remove {merged_wt}", self.repo, self.repo))
+        self.assertIn("dirty", GUARD.block_reason(f"git worktree remove --force {merged_wt}", self.repo, self.repo))
+
+        # Unmerged worktree & git branch -D on unmerged -> refused.
+        unmerged_wt = self.base / "wt-unmerged"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "-b", "feat-unmerged", str(unmerged_wt), "origin/main"],
+            check=True,
+            capture_output=True,
+        )
+        (unmerged_wt / "u.txt").write_text("u\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(unmerged_wt), "add", "u.txt"], check=True)
+        subprocess.run(["git", "-C", str(unmerged_wt), "commit", "-m", "unmerged"], check=True, capture_output=True)
+        self.assertIn("not merged", GUARD.block_reason(f"git worktree remove {unmerged_wt}", self.repo, self.repo))
+        self.assertIn("unmerged", GUARD.block_reason("git branch -D feat-unmerged", self.repo, self.repo))
+
+        # Primary checkout cannot be removed via worktree remove.
+        self.assertIn("primary checkout", GUARD.block_reason(f"git worktree remove {self.repo}", self.repo, self.repo))
+
+    def test_pre_done_flags_leftover_session_worktrees_after_merged_pr(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ce_pre_done_489", ROOT / "runtime" / "pre_done_review.py")
+        pre_done = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pre_done)
+        wt = self.base / "wt-leftover"
+        subprocess.run(
+            ["git", "-C", str(self.repo), "worktree", "add", "-b", "feat-leftover", str(wt), "origin/main"],
+            check=True,
+            capture_output=True,
+        )
+        obs = {
+            "proofs": [{"id": "unit", "ran": True}],
+            "pr_merged": True,
+            "project_root": str(self.repo),
+            "session_worktrees": [str(wt)],
+            "session_branches": ["feat-leftover"],
+        }
+        findings = pre_done.mechanical_problems(obs)
+        self.assertTrue(any("leftover temporary worktree" in item for item in findings))
+        self.assertTrue(any("leftover merged branch" in item for item in findings))
+
+        subprocess.run(["git", "-C", str(self.repo), "worktree", "remove", str(wt)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.repo), "branch", "-d", "feat-leftover"], check=True, capture_output=True)
+        self.assertEqual([], pre_done.mechanical_problems(obs))
+
 
 if __name__ == "__main__":
     unittest.main()

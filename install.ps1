@@ -1,4 +1,4 @@
-# Install or upgrade ChaosEngine into the current directory.
+﻿# Install or upgrade ChaosEngine into the current directory.
 # Run this from the target project folder:
 #   irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
 [CmdletBinding()]
@@ -173,20 +173,24 @@ function Test-ChaosEngineStorePython([string]$Path) {
             if ([string]::IsNullOrWhiteSpace([string]$target)) { continue }
             $text = [string]$target
             if (-not [System.IO.Path]::IsPathRooted($text)) {
-                $text = Join-Path (Split-Path -Parent $Path) $text
+                $parent = Split-Path -Parent $Path
+                if (-not [string]::IsNullOrWhiteSpace($parent)) {
+                    $text = Join-Path $parent $text
+                }
             }
             $candidates.Add($text) | Out-Null
         }
     }
     $root = [string]$PSScriptRoot
-    $helper = Join-Path $root "runtime/installer_ux/corners.py"
+    $helper = if (-not [string]::IsNullOrWhiteSpace($root)) { Join-Path $root "runtime/installer_ux/corners.py" } else { "" }
     $checker = "/usr/bin/python3"
+    $isWindowsHost = ($env:OS -eq "Windows_NT") -or ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows))
     foreach ($candidate in $candidates) {
         $name = $candidate.Replace("\", "/").ToLowerInvariant()
-        if ($name.EndsWith("/windowsapps/python3.exe") -or $name.EndsWith("windowsapps/python3.exe")) {
+        if ($name -match '(^|/)windowsapps/python(3(\.\d+)?)?\.exe$') {
             return $true
         }
-        if ((Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $checker)) {
+        if ((-not $isWindowsHost) -and (-not [string]::IsNullOrWhiteSpace($helper)) -and (Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $checker)) {
             & $checker -c @'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -975,7 +979,18 @@ try {
 }
 catch {
     Write-ChaosEngineStage0Note
-    throw
+    $rawCause = if ($null -ne $_.Exception -and -not [string]::IsNullOrWhiteSpace($_.Exception.Message)) {
+        $_.Exception.Message
+    } else {
+        [string]$_
+    }
+    $oneLine = ($rawCause -replace "[\r\n]+", " ").Trim()
+    $lineOut = if ($oneLine.StartsWith("CE-INSTALL-FAILED")) { $oneLine } else { "CE-INSTALL-FAILED: $oneLine" }
+    if ($lineOut -notmatch "(?i)fix-next:") {
+        $lineOut = "$lineOut fix-next: verify Python 3.11+ (py -3 --version) and network/proxy settings, or run a saved copy of install.ps1 with -Verbose."
+    }
+    [Console]::Error.WriteLine($lineOut)
+    exit 1
 }
 finally {
     if ($snapReady -and -not $done) {

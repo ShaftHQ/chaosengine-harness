@@ -462,6 +462,16 @@ def _command_result(args, extra) -> object:
 def _blocked_diagnostic_code(args, error: BaseException) -> tuple[str, str]:
     message = str(error)
     diagnostic_code = "CE_DIAGNOSTIC_UNAVAILABLE"
+    if isinstance(error, subprocess.TimeoutExpired):
+        diagnostic_code = "CE_DOCTOR_PROBE_TIMEOUT"
+        if not message:
+            message = f"doctor probe timed out after {getattr(error, 'timeout', '?')}s"
+    elif isinstance(error, subprocess.SubprocessError):
+        diagnostic_code = "CE_DOCTOR_SUBPROCESS_ERROR"
+    elif not isinstance(error, (OSError, RuntimeError, ValueError)):
+        diagnostic_code = "CE_DOCTOR_INTERNAL_ERROR"
+        if not message:
+            message = type(error).__name__
     project_arg = getattr(args, "project", None)
     lowered = message.casefold()
     if getattr(error, "code", None) == "CE-OS-APP-CONTROL-BLOCKED" or any(
@@ -602,6 +612,7 @@ def _report_blocked(args, error: BaseException) -> int:
                         "code": "CE_CORE_MISSING",
                         "taskImpact": "required",
                     },
+                    project=getattr(args, "project", None),
                 ),
                 file=sys.stderr,
             )
@@ -615,6 +626,7 @@ def _report_blocked(args, error: BaseException) -> int:
                         "code": "CE_WIPED_RUNTIME",
                         "taskImpact": "required",
                     },
+                    project=getattr(args, "project", None),
                 ),
                 file=sys.stderr,
             )
@@ -628,6 +640,7 @@ def _report_blocked(args, error: BaseException) -> int:
                         "code": "CE_HOST_ADAPTER_DRIFT",
                         "taskImpact": "required",
                     },
+                    project=getattr(args, "project", None),
                 ),
                 file=sys.stderr,
             )
@@ -641,6 +654,7 @@ def _report_blocked(args, error: BaseException) -> int:
                         "code": "CE_HOSTS_RECEIPT_MISSING",
                         "taskImpact": "required",
                     },
+                    project=getattr(args, "project", None),
                 ),
                 file=sys.stderr,
             )
@@ -826,7 +840,7 @@ def main() -> int:
     install_snapshot_trap()
     try:
         result = _command_result(args, extra)
-    except (OSError, RuntimeError, ValueError) as error:
+    except Exception as error:  # noqa: BLE001 - doctor/lifecycle never raises raw tracebacks (#477 C-1)
         if getattr(args, "command", None) == "doctor" and "ownership drift" in str(error):
             import runtime.user_overlay as user_overlay
 

@@ -699,7 +699,18 @@ def _looks_like_fix_next(detail: object) -> bool:
     ) and len(detail) <= 320
 
 
-def component_fix_next(name: str, item: dict[str, object]) -> str | None:
+def _has_installed_core(project: Path | None) -> bool:
+    if project is None:
+        return False
+    return (Path(project) / ".chaos-engine" / "install.py").is_file()
+
+
+def component_fix_next(
+    name: str,
+    item: dict[str, object],
+    *,
+    project: Path | None = None,
+) -> str | None:
     """Return one actionable fix-next string for an unhealthy component, else None."""
     status = str(item.get("status") or "")
     impact = str(item.get("taskImpact") or "required")
@@ -720,10 +731,10 @@ def component_fix_next(name: str, item: dict[str, object]) -> str | None:
         return str(reason).strip()
     code = item.get("code")
     cli = _doctor_python_cli()
-    reinstall = (
-        f"Re-run the ChaosEngine install one-liner from INSTALL.md "
-        f"(or `{cli} .chaos-engine/bootstrap.py` from a source checkout), then "
-        f"`{cli} .chaos-engine/install.py doctor --project .`."
+    core_present = _has_installed_core(project)
+    repair_suffix = (
+        f"Run `{cli} .chaos-engine/install.py repair --project . --component {name}`, "
+        f"then `{cli} .chaos-engine/install.py doctor --project .`."
     )
     if code == MANAGED_PYTHON_MISSING_CODE or detail == MANAGED_PYTHON_MISSING_DETAIL:
         return managed_python_missing_fix_next()
@@ -740,33 +751,42 @@ def component_fix_next(name: str, item: dict[str, object]) -> str | None:
             f"`{cli} .chaos-engine/install.py doctor --project .`."
         )
     if code == "CE_CORE_MISSING" or name == "core":
+        if core_present:
+            return (
+                f"Run `{cli} .chaos-engine/install.py repair --project . --component core`, "
+                f"then `{cli} .chaos-engine/install.py doctor --project .`."
+            )
         return (
             "Rerun the ChaosEngine install one-liner to restore `.chaos-engine/` "
             "under the existing project (orphaned host receipts are quarantined "
-            "automatically). Or uninstall, then install fresh. " + reinstall
+            f"automatically), then `{cli} .chaos-engine/install.py doctor --project .`."
         )
     if code in {"CE_WIPED_RUNTIME", "CE_DEPENDENCY_RECEIPT_MISSING"}:
+        if core_present:
+            return (
+                f"Run `{cli} .chaos-engine/install.py repair --project . --component core` and "
+                f"`{cli} .chaos-engine/install.py repair --project . --component hosts` to "
+                "quarantine stale host receipt/anchors, restore `.chaos-engine-dependencies.json`, "
+                f"and rebind hosts from the current core, then `{cli} .chaos-engine/install.py doctor --project .`."
+            )
         return (
             "Rerun the ChaosEngine install one-liner to quarantine stale host "
             "receipt/anchors, restore `.chaos-engine-dependencies.json`, and "
-            "rebind hosts from the current core (no manual receipt surgery). "
-            + reinstall
+            "rebind hosts from the current core (no manual receipt surgery), then "
+            f"`{cli} .chaos-engine/install.py doctor --project .`."
         )
     if code == "CE_HOST_ADAPTER_DRIFT":
         return (
-            "Rerun the ChaosEngine install one-liner or "
-            f"`{cli} .chaos-engine/install.py repair --project . --component hosts` "
+            f"Run `{cli} .chaos-engine/install.py repair --project . --component hosts` "
             "to quarantine the drifted host receipt/anchors and rebind from the "
-            "current core (foreign user MCP config is preserved). "
-            + reinstall
+            "current core (foreign user MCP config is preserved), then "
+            f"`{cli} .chaos-engine/install.py doctor --project .`."
         )
     if code == "CE_HOSTS_RECEIPT_MISSING":
         return (
-            "Rerun the ChaosEngine install one-liner or "
-            f"`{cli} .chaos-engine/install.py repair --project . --component hosts` "
+            f"Run `{cli} .chaos-engine/install.py repair --project . --component hosts` "
             "to bind hosts under the kept `.chaos-engine/` core (no manual "
-            "receipt surgery). "
-            + reinstall
+            f"receipt surgery), then `{cli} .chaos-engine/install.py doctor --project .`."
         )
     if name == "mempalace" and status == "migration-required":
         return (
@@ -790,8 +810,7 @@ def component_fix_next(name: str, item: dict[str, object]) -> str | None:
         return (
             f"Repair the `{name}` dependency/runtime via official install "
             f"(`{cli} .chaos-engine/install.py repair --project . --component {name}`), "
-            f"then rerun `{cli} .chaos-engine/install.py doctor --project .`. "
-            + reinstall
+            f"then rerun `{cli} .chaos-engine/install.py doctor --project .`."
         )
     if str(name).startswith("companion-") and status in {"absent", "recovery-required", "broken"}:
         official = item.get("officialCommand")
@@ -830,13 +849,13 @@ def component_fix_next(name: str, item: dict[str, object]) -> str | None:
                 "Required mcps stay installable; memory/memory-mcp writes still hard-fail."
             )
         return (
-            "Repair MCP launchers (`.mcp.json` / Codex config) via reinstall, "
-            f"then rerun `{cli} .chaos-engine/install.py doctor --project .`."
+            f"Run `{cli} .chaos-engine/install.py repair --project . --component mcps` "
+            f"to repair MCP launchers (`.mcp.json` / Codex config), then rerun `{cli} .chaos-engine/install.py doctor --project .`."
         )
     if name in {"retrieval-config", "projection-policy", "playbooks"}:
         return (
-            f"Restore missing `{name}` files via reinstall, then rerun "
-            f"`{cli} .chaos-engine/install.py doctor --project .`."
+            f"Run `{cli} .chaos-engine/install.py repair --project . --component {name}` "
+            f"to restore missing `{name}` files, then rerun `{cli} .chaos-engine/install.py doctor --project .`."
         )
     if name == "maven-tools-mcp":
         return (
@@ -855,8 +874,7 @@ def component_fix_next(name: str, item: dict[str, object]) -> str | None:
             "bootstrap when you are ready to leave the legacy payload."
         )
     return (
-        f"Inspect `{name}` (`status={status}`), repair or reinstall, then rerun "
-        f"`{cli} .chaos-engine/install.py doctor --project .`."
+        f"Inspect `{name}` (`status={status}`). {repair_suffix}"
     )
 
 

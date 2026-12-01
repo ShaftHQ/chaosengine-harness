@@ -665,7 +665,7 @@ publish, delete, purchase.
 Follow in order. These are pointers, not copied procedures.
 
 1. Authority. Continue when a standing send permission names this channel, or the owner approved this exact send in chat. Otherwise draft only and stop.
-2. Think first. [bot-entry.md](bot-entry.md) section 2a and [bigger-picture-first.md](work-github-playbook.md#bigger-picture-first).
+2. Think first. [bot-entry.md](bot-entry.md) section 2a and [bigger-picture-first](work-github-playbook.md#bigger-picture-first).
 3. Fit, or whether this should go out at all. Wait on flagged cases.
 4. Official recipient and official route only.
 5. Fact-gate every claim. Never invent. No secrets, client names, prices, or other people's personal data. If an agent drafted the text, say so in the message. List the claims that were checked and do not send the unchecked ones.

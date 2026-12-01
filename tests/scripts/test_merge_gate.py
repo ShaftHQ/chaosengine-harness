@@ -1020,6 +1020,177 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         self.assertIn("installer-contract", reason)
         self.assertIn("ubuntu-latest upgrade empty", reason)
 
+    def test_cancelled_installer_contract_empty_steps_is_pending_rerun_first_then_runner_problem(self):
+        first = ready(
+            files=[{"path": "install.py"}],
+            filesComplete=True,
+            checks=[
+                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
+                {
+                    "name": "ubuntu-latest fresh empty",
+                    "workflowName": "installer-contract",
+                    "status": "COMPLETED",
+                    "conclusion": "CANCELLED",
+                    "isRequired": False,
+                    "steps": [],
+                    "runAttempt": 1,
+                },
+            ],
+        )
+        reason_first = self.guard.merge_readiness_reason(first)
+        self.assertIn("runner reclaim", reason_first)
+        self.assertIn("pending a rerun", reason_first)
+        self.assertNotIn("is not successful", reason_first)
+
+        second = ready(
+            files=[{"path": "install.py"}],
+            filesComplete=True,
+            checks=[
+                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
+                {
+                    "name": "ubuntu-latest fresh empty",
+                    "workflowName": "installer-contract",
+                    "status": "COMPLETED",
+                    "conclusion": "CANCELLED",
+                    "isRequired": False,
+                    "steps": [],
+                    "runAttempt": 2,
+                },
+            ],
+        )
+        reason_second = self.guard.merge_readiness_reason(second)
+        self.assertIn("runner problem", reason_second)
+        self.assertIn("second empty-step cancel", reason_second)
+
+    def test_cancelled_installer_contract_with_steps_or_other_workflow_stays_not_successful(self):
+        with_steps = ready(
+            files=[{"path": "install.py"}],
+            filesComplete=True,
+            checks=[
+                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
+                {
+                    "name": "ubuntu-latest fresh empty",
+                    "workflowName": "installer-contract",
+                    "status": "COMPLETED",
+                    "conclusion": "CANCELLED",
+                    "isRequired": False,
+                    "steps": [{"name": "Checkout", "conclusion": "cancelled"}],
+                },
+            ],
+        )
+        self.assertIn("is not successful", self.guard.merge_readiness_reason(with_steps))
+
+        other_wf = ready(
+            checks=[
+                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "CANCELLED", "steps": []},
+            ],
+        )
+        self.assertIn("is not successful", self.guard.merge_readiness_reason(other_wf))
+
+    def test_cancelled_installer_contract_empty_steps_with_stepCount_zero(self):
+        check = {
+            "name": "ubuntu-latest fresh empty-count",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "stepCount": 0,
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("runner reclaim", reason)
+        self.assertIn("pending a rerun", reason)
+
+    def test_cancelled_installer_contract_empty_steps_with_stepCount_positive_is_not_empty(self):
+        check = {
+            "name": "ubuntu-latest fresh empty-contradiction",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+            "steps": [],
+            "stepCount": 3,
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("is not successful", reason)
+
+    def test_cancelled_installer_contract_missing_step_info_is_not_successful(self):
+        check = {
+            "name": "ubuntu-latest fresh no-step-info",
+            "workflowName": "installer-contract",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED",
+        }
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("is not successful", reason)
+
+    def test_live_merge_probe_fetches_job_steps_for_cancelled_installer_contract(self):
+        def fake(args, *_rest, **_kwargs):
+            if args[:2] == ["pr", "view"]:
+                return {
+                    "id": "PR_1",
+                    "url": "https://github.com/ShaftHQ/chaosengine-harness/pull/205",
+                    "mergeStateStatus": "CLEAN",
+                    "baseRefName": "main",
+                    "reviewDecision": "",
+                    "files": [{"path": "install.py"}],
+                    "statusCheckRollup": [],
+                }, ""
+            if args[:2] == ["api", "repos/ShaftHQ/chaosengine-harness/actions/jobs/9901"]:
+                return {"id": 9901, "steps": [], "run_attempt": 1}, ""
+            query = args[-1]
+            if "reviewThreads" in query:
+                return {
+                    "data": {
+                        "repository": {
+                            "pullRequest": {
+                                "files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]},
+                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+                            }
+                        }
+                    }
+                }, ""
+            return {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "commits": {
+                                "nodes": [{
+                                    "commit": {
+                                        "statusCheckRollup": {
+                                            "contexts": {
+                                                "pageInfo": {"hasNextPage": False},
+                                                "nodes": [
+                                                    {
+                                                        "__typename": "CheckRun",
+                                                        "databaseId": 1001,
+                                                        "name": "Offline structure and syntax checks",
+                                                        "status": "COMPLETED",
+                                                        "conclusion": "SUCCESS",
+                                                        "isRequired": True,
+                                                    },
+                                                    {
+                                                        "__typename": "CheckRun",
+                                                        "databaseId": 9901,
+                                                        "name": "ubuntu-latest fresh empty",
+                                                        "status": "COMPLETED",
+                                                        "conclusion": "CANCELLED",
+                                                        "isRequired": False,
+                                                    },
+                                                ],
+                                            }
+                                        }
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }
+            }, ""
+
+        self.guard._gh_json = fake
+        snapshot = self.guard.live_merge_probe("205")
+        reason = self.guard.merge_readiness_reason(snapshot)
+        self.assertIn("runner reclaim", reason)
+        self.assertIn("pending a rerun", reason)
+
 
 if __name__ == "__main__":
     unittest.main()

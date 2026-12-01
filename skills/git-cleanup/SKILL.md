@@ -28,6 +28,10 @@ Name the configured default branch from the remote HEAD or the selected profile.
 4. Remove extra linked worktrees only after that classification, and only when they are clean, unlocked, and not concurrently owned. Then remove a recreated local branch only when `git branch -r --contains` shows that exact tip on an origin ref. Also remove extra local branches that are fully merged into the remote tip, or whose unique commits were explicitly authorized for discard.
 5. Check out the configured default branch and fast-forward it. Write the verification transcript in the same process, after that fast-forward. Do not check out another branch afterward.
 
+## Post-merge session close
+
+When a session ends with a merged PR, removing temporary worktrees and local branches created for that delivery (`git worktree remove <path>` and `git branch -d <branch>` after verifying `git branch --merged origin/<default>`) is mandatory and pre-authorized without pausing for delete confirmation. Strict boundaries: never delete worktrees or branches created by other sessions, never use `git branch -D` on unmerged commits, and never touch dirty user files in the primary checkout.
+
 ## Done
 
 One checkout, only the configured default branch, `HEAD` equals that remote tip, and `git status` is clean.
