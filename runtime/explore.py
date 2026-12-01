@@ -434,6 +434,13 @@ def openapi_operations(document: dict) -> list[dict]:
     return operations
 
 
+def _endpoint_prose(operation: dict) -> str:
+    return (
+        f"{operation['method'].upper()} {operation['path']} "
+        f"operationId {operation['operationId']} summary {operation.get('summary', '')}"
+    )
+
+
 def write_endpoints(project: Path, document: dict, *, source_id: str, pinned: str) -> list[Path]:
     root = user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints"
     root.mkdir(parents=True, exist_ok=True)
@@ -451,7 +458,7 @@ def write_endpoints(project: Path, document: dict, *, source_id: str, pinned: st
                 "visibility": "internal",
                 "source_hash": source_hash,
             },
-            f"{operation['method'].upper()} {operation['path']} operationId {operation['operationId']} summary {operation.get('summary', '')}",
+            _endpoint_prose(operation),
         )
         path = root / name
         path.write_text(body, encoding="utf-8")
@@ -461,16 +468,23 @@ def write_endpoints(project: Path, document: dict, *, source_id: str, pinned: st
 
 
 def verify_endpoints(project: Path, document: dict) -> str:
-    """Re-derive endpoint bytes excluding retrieved_at. Return verified when they match."""
+    """Re-derive endpoint prose from the OpenAPI document. Verified only on a match."""
     root = user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints"
-    fresh = {}
-    for operation in openapi_operations(document):
-        name = re.sub(r"[^A-Za-z0-9._-]+", "-", operation["operationId"]).strip("-") + ".md"
-        text = (root / name).read_text(encoding="utf-8") if (root / name).is_file() else ""
-        fresh[name] = re.sub(r"(?m)^retrieved_at:.*$", "retrieved_at:", text)
-    expected_count = len(openapi_operations(document))
-    if len(fresh) != expected_count or any(not value for value in fresh.values()):
+    operations = openapi_operations(document)
+    if not operations:
         return "quarantined"
+    for operation in operations:
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", operation["operationId"]).strip("-") + ".md"
+        path = root / name
+        if not path.is_file() or path.is_symlink():
+            return "quarantined"
+        text = path.read_text(encoding="utf-8")
+        prose = text.split("---", 2)[-1].strip()
+        if prose != _endpoint_prose(operation).strip():
+            stamped = re.sub(r"(?m)^trust:\s*\S+", "trust: quarantined", text, count=1)
+            if stamped != text:
+                path.write_text(stamped, encoding="utf-8")
+            return "quarantined"
     return "verified"
 
 
@@ -568,7 +582,7 @@ def sync_openapi(project: Path, document: dict, *, source_id: str = "openapi") -
                 "visibility": "internal",
                 "source_hash": source_hash,
             },
-            f"{operation['method'].upper()} {operation['path']} operationId {operation['operationId']} summary {operation.get('summary', '')}",
+            _endpoint_prose(operation),
         )
         count = _write_if_changed(root / name, text)
         written += count
