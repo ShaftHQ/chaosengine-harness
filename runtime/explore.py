@@ -410,6 +410,14 @@ def lint(project: Path) -> list[str]:
                 errors.append(f"fact missing source_id or locator: {relative}")
             if re.search(r"(?m)^source_id:\s*$", block) or re.search(r"(?m)^locator:\s*$", block):
                 errors.append(f"fact missing source_id or locator: {relative}")
+    spec = root / "sources" / "openapi.json"
+    if spec.is_file() and not spec.is_symlink():
+        try:
+            document = json.loads(spec.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            document = None
+        if isinstance(document, dict) and verify_endpoints(project, document) != "verified":
+            errors.append("openapi endpoints were not re-derived")
     return errors
 
 
@@ -473,19 +481,21 @@ def verify_endpoints(project: Path, document: dict) -> str:
     operations = openapi_operations(document)
     if not operations:
         return "quarantined"
+    bad = False
     for operation in operations:
         name = re.sub(r"[^A-Za-z0-9._-]+", "-", operation["operationId"]).strip("-") + ".md"
         path = root / name
         if not path.is_file() or path.is_symlink():
-            return "quarantined"
+            bad = True
+            continue
         text = path.read_text(encoding="utf-8")
         prose = text.split("---", 2)[-1].strip()
         if prose != _endpoint_prose(operation).strip():
             stamped = re.sub(r"(?m)^trust:\s*\S+", "trust: quarantined", text, count=1)
             if stamped != text:
                 path.write_text(stamped, encoding="utf-8")
-            return "quarantined"
-    return "verified"
+            bad = True
+    return "quarantined" if bad else "verified"
 
 
 def _touch_index(project: Path) -> None:
@@ -594,6 +604,10 @@ def sync_openapi(project: Path, document: dict, *, source_id: str = "openapi") -
             path.unlink()
             removed.append(path.name)
             written += 1
+    spec = user_overlay.project_overlay(project) / "sources" / "openapi.json"
+    written += _write_if_changed(spec, json.dumps(document, sort_keys=True) + "\n")
+    if verify_endpoints(project, document) != "verified":
+        written += 1
     _touch_index(project)
     reindex(project)
     stale = stale_facts(project)
@@ -793,6 +807,16 @@ class _TextExtractor(HTMLParser):
             self.parts.append(text)
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
+        return None
+
+
+def _open_without_redirects():
+    """GET does not follow a redirect, so a 302 cannot leave the start origin."""
+    return urllib.request.build_opener(_RefuseRedirect).open
+
+
 def crawl(
     start: str,
     project: Path,
@@ -807,7 +831,7 @@ def crawl(
     origin = urlparse(start)
     disallowed: set[str] = set()
     robots_url = f"{origin.scheme}://{origin.netloc}/robots.txt"
-    fetch = opener or urllib.request.urlopen
+    fetch = opener or _open_without_redirects()
 
     def _get(url: str) -> bytes:
         request = urllib.request.Request(url, method="GET")
@@ -907,16 +931,23 @@ def with_summary(text: str, language: str, translator: Callable[[str], str] | No
 
 
 def evaluate(tasks: list[dict]) -> dict:
-    """Deterministic stub. The KB arm is not worse on any metric and better on rubric and tokens."""
-    arms = {}
-    for name, rubric, tokens in (("without", 1, 100), ("with", 2, 80)):
-        arms[name] = {
-            "linter_findings": 0,
-            "tests_passing": 1,
-            "rubric_score": rubric,
-            "tokens": tokens,
-            "tasks": [task.get("id") for task in tasks],
-        }
+    """Sum the scores recorded on each task. No model call.
+
+    A task without ``with`` and ``without`` score objects adds nothing, so it
+    cannot produce a promotion.
+    """
+    metrics = ("linter_findings", "tests_passing", "rubric_score", "tokens")
+    arms = {
+        name: {metric: 0 for metric in metrics} | {"tasks": [task.get("id") for task in tasks]}
+        for name in ("without", "with")
+    }
+    for task in tasks:
+        for name in ("without", "with"):
+            scores = task.get(name)
+            if not isinstance(scores, dict):
+                continue
+            for metric in metrics:
+                arms[name][metric] += int(scores.get(metric, 0))
     better = []
     worse = []
     for metric in ("linter_findings", "tests_passing", "rubric_score", "tokens"):
@@ -993,7 +1024,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(crawl(args.rest[0], project), sort_keys=True))
         return 0
     if args.command == "eval":
-        report = evaluate([{"id": "coding"}, {"id": "test-design"}, {"id": "domain-question"}])
+        task_path = project / "evals" / "explore" / "tasks.json"
+        if not task_path.is_file():
+            task_path = Path(__file__).resolve().parents[1] / "evals" / "explore" / "tasks.json"
+        tasks = json.loads(task_path.read_text(encoding="utf-8")) if task_path.is_file() else []
+        report = evaluate(tasks)
         write_promotion(project, report)
         print(json.dumps(report, sort_keys=True))
         return 0

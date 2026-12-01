@@ -740,6 +740,29 @@ def _emit_result(args, result) -> int:
 
 
 
+def content_edit_only(project: Path) -> bool:
+    """True when receipt drift is only changed bytes of files that still exist."""
+    target = Path(project) / ".chaos-engine"
+    manifest_path = target / "manifest.json"
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files = document.get("files") if isinstance(document, dict) else None
+        payload = installed_payload(target)
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return False
+    if not isinstance(files, dict) or not isinstance(payload, dict):
+        return False
+    expected = {
+        path: digest
+        for path, digest in files.items()
+        if isinstance(path, str) and isinstance(digest, str)
+    }
+    edited = [path for path, digest in expected.items() if path in payload and payload[path] != digest]
+    missing = [path for path in expected if path not in payload]
+    extra = [path for path in payload if path not in expected]
+    return bool(edited) and not missing and not extra
+
+
 def main() -> int:
     if sys.version_info < MINIMUM_PYTHON:
         # #7766: locate a provisioned 3.11+ before any lifecycle prompt.
@@ -758,9 +781,10 @@ def main() -> int:
             import runtime.user_overlay as user_overlay
 
             project = Path(getattr(args, "project", Path(".")))
-            # A hash mismatch of a file that is still on disk is warn.
-            # A missing or extra receipt file stays a real doctor failure.
-            if user_overlay.core_edited(project):
+            # Warn only when every drifted receipt path is a hash mismatch of a
+            # file that is still on disk. A missing or extra file stays blocked,
+            # including when another file is also edited.
+            if content_edit_only(project):
                 print("ChaosEngine doctor: warn")
                 print(user_overlay.doctor_lines(project), end="")
                 return 0
