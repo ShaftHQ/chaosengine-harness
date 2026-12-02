@@ -422,10 +422,43 @@ def _brief_text(receipt: dict) -> str:
         return ""
 
 
+def _brief_named(receipt: dict, command_text: str) -> bool:
+    brief_path = str(receipt.get("brief") or "").strip()
+    if not brief_path:
+        return False
+    normalized_cmd = command_text.replace("\\", "/")
+    brief_posix = brief_path.replace("\\", "/")
+    if brief_posix in normalized_cmd:
+        return True
+    try:
+        brief_resolved = Path(brief_path).expanduser().resolve()
+    except OSError:
+        brief_resolved = None
+    root_str = str(receipt.get("root") or "").strip()
+    root_resolved = Path(root_str).expanduser().resolve() if root_str else None
+    for token in normalized_cmd.split():
+        cand = token.strip("\"'`,;()[]")
+        if "=" in cand:
+            cand = cand.split("=", 1)[1].strip("\"'`,;()[]")
+        if not cand:
+            continue
+        if "/" not in cand and not cand.endswith(".md"):
+            continue
+        p = Path(cand).expanduser()
+        if p.is_absolute():
+            resolved = p.resolve()
+        elif root_resolved is not None:
+            resolved = (root_resolved / cand).resolve()
+        else:
+            resolved = None
+        if resolved is not None and brief_resolved is not None and resolved == brief_resolved:
+            return True
+    return False
+
+
 def _free_problem(receipt: dict, command_text: str) -> str | None:
-    brief_path = str(receipt.get("brief") or "")
     brief = _brief_text(receipt)
-    if not brief_path or brief_path not in command_text or not brief_ok(brief):
+    if not _brief_named(receipt, command_text) or not brief_ok(brief):
         return "delegation ladder: the free writer command must name the brief file."
     mechanical = bool(receipt.get("mechanical"))
     if mechanical and "mechanical" not in brief.casefold():
