@@ -275,7 +275,21 @@ def _entry_unfinished_fast(project: Path) -> str:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        for line in text.splitlines():
+        lines = text.splitlines()
+        last_nonempty = None
+        for _line in reversed(lines):
+            stripped = _line.strip()
+            if stripped:
+                last_nonempty = stripped
+                break
+        if last_nonempty:
+            try:
+                last_row = json.loads(last_nonempty)
+                if isinstance(last_row, dict) and last_row.get("step") == "done":
+                    continue
+            except json.JSONDecodeError:
+                pass
+        for line in lines:
             try:
                 parsed.append(json.loads(line))
             except json.JSONDecodeError:
@@ -1578,12 +1592,13 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             record=project_path is not None,
             role=role,
         )
+        overlay_project = project_path or (
+            installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
+        )
         try:
+            if not ((overlay_project / ".chaos-engine-user").is_dir() or (overlay_project / ".chaos-engine-state" / "user-overlay.json").is_file()):
+                raise ImportError("no user overlay present")
             import runtime.user_overlay as user_overlay
-
-            overlay_project = project_path or (
-                installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
-            )
             text += user_overlay.entry_lines(overlay_project)
         except (OSError, RuntimeError, ValueError, TypeError, ImportError):
             pass

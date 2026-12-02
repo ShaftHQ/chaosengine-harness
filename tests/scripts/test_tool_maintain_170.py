@@ -81,6 +81,33 @@ class EntryRefreshTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual([ROOT], seen)
 
+    def test_default_branch_commit_fast_path_skips_git_for_symref_and_packed_refs(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "stores_00", Path(__file__).resolve().parents[2] / "runtime" / "stores_parts" / "00.py"
+        )
+        stores_00 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stores_00)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = tmp / ".git"
+            git.mkdir()
+            refs_remotes_origin = git / "refs" / "remotes" / "origin"
+            refs_remotes_origin.mkdir(parents=True)
+            (git / "refs" / "remotes" / "origin" / "HEAD").write_text("ref: refs/remotes/origin/main\n")
+            # No loose origin/main file — must come from packed-refs
+            (git / "packed-refs").write_text(
+                "# pack-refs version: 2\n"
+                f"{'b' * 40} refs/remotes/origin/main\n"
+            )
+
+            expected_sha = "b" * 40
+            with mock.patch.object(stores_00, "_git", side_effect=AssertionError("_git must not run")):
+                result = stores_00.default_branch_commit(tmp)
+            self.assertEqual(expected_sha, result)
+
 
 class ToolSearchTest(unittest.TestCase):
     def test_search_respects_limit(self):
