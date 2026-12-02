@@ -9,7 +9,7 @@ import re
 # A short option cluster that contains f counts only on that statement (#7901).
 # The cluster may end at a substitution closer or a redirect, not only at whitespace.
 _FORCE = re.compile(
-    r"(--force\b|--force-with-lease\b"
+    r"(--force\b|--force-with-lease\b|--force-if-includes\b"
     r"|(?:^|\s|\\_)-[A-Za-z]*f[A-Za-z]*(?=[\s)|`<>]|$|\\_)"
     r"|\s\+\S+)"
 )
@@ -24,7 +24,7 @@ _DELETE_CHECK_INVOCATION = re.compile(
     r"(?:[^\s=]+/)*tool\.py\s+delete-check(?:\s|$)"
 )
 _PUSH = re.compile(r"\bgit\s+push\b")
-_FORCE_WORD = re.compile(r"--force(?:-with-lease)?\b")
+_FORCE_WORD = re.compile(r"--force(?:-with-lease|-if-includes)?\b")
 _ASSIGN = re.compile(
     r"^(?:(?:builtin|command)(?:\s+(?:--|\-\S+))*\s+)*(?:set\s+--(?=\s|$)|"
     r"(?:(?:declare|export|local|readonly|typeset)(?:\s+(?:--|\-[A-Za-z]+))*\s+)?"

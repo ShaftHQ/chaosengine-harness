@@ -160,6 +160,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_APPLY_UPDATE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/lifecycle.py#L471) |
 | `CHAOS_ENGINE_CLIENT_NAME_DENYLIST` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L1058) |
 | `CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT` | user | str | `30` | positive seconds | value | Timeout in seconds for host CLI probe before failure (larger default on Windows; #477-C). | [owner](../../runtime/hosts_parts/01.py#L469) |
+| `CHAOS_ENGINE_CONTEXT_WINDOW` | user | int | `unset` | positive integer tokens | value | Explicit context-window size in tokens used before host config or loopback /props detection (#495 REQ-1). | [owner](../../runtime/context_budget.py#L42) |
 | `CHAOS_ENGINE_DEBUG` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L7669) |
 | `CHAOS_ENGINE_DRAFT_SKILL_PRS` | user | str | `unset` |  | opt-in | Set to 1, with the CLI opt-in, to allow a draft skill pull request. | [owner](../../runtime/draft_skill_pr.py#L28) |
 | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | user | str | `0` | 0, 1, true, yes, on | opt-in | When 1, true, yes, or on, a stateful write is denied until the current plan revision is approved with a one-use owner code. Default stays off. | [owner](../../runtime/plan_gate.py#L21) |
@@ -167,6 +168,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_FILE_ISSUE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L1174) |
 | `CHAOS_ENGINE_HYPERLINKS` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L845) |
 | `CHAOS_ENGINE_JSON` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L790) |
+| `CHAOS_ENGINE_LOOPBACK_URL` | user | url | `unset` | http://127.0.0.1:<port> or http://localhost:<port> | value | Optional loopback base URL for read-only /props n_ctx detection and KV probe (#495 REQ-1/REQ-6). | [owner](../../runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/task_ledger.py#L101) |
@@ -176,6 +178,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_RELEASE_VERSION` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/lifecycle.py#L435) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | user | str | `unset` |  | opt-in | Owner lift of the two-review cap. | [owner](../../hooks/delegation_gate.py#L23) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | user | str | `unset` |  | opt-in | Set to 1 to capture significance. | [owner](../../runtime/significance.py#L241) |
+| `CHAOS_ENGINE_SMALL_WINDOW_THRESHOLD` | user | int | `256000` | positive integer tokens | value | Threshold below which small-window context-budget mode turns on automatically (#495 REQ-1). | [owner](../../runtime/context_budget.py#L34) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | choice | `balanced` | ultra-lean, lean, balanced, deep | value | Selects ultra-lean (alias lean), balanced (default), or deep. | [owner](../../hooks/lifecycle.py#L69) |
 | `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | int | `900` | positive seconds | value | Seconds allowed for an npm or tool install. Default is 900. A positive integer overrides it. | [owner](../../runtime/dependencies_parts/04.py#L1014) |
 | `CHAOS_ENGINE_UPSTREAM_REPO` | user | str | `unset` |  | value | unknown — see read site | [owner](../../hooks/session_scratch.py#L254) |
@@ -215,6 +218,7 @@ The harness sets these itself. They are not owner switches.
 
 | Name | Effect | Why internal | Source |
 | --- | --- | --- | --- |
+| `CE_OPENCODE_IDLE_COOLDOWN_MS` | Base cooldown in milliseconds between OpenCode idle continuation prompts (#495 REQ-5). | Set by the harness, not an owner switch. | [owner](../../runtime/hook_surfaces.py#L417) |
 | `CHAOS_AGENT_ID` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/backups_watch.py#L33) |
 | `CHAOS_ENGINE_ARGV_ONLY` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L8060) |
 | `CHAOS_ENGINE_BOOT_TIME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/task_ledger.py#L109) |
@@ -226,8 +230,10 @@ The harness sets these itself. They are not owner switches.
 | `CHAOS_ENGINE_HOOK_EVENT` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../hooks/launch.py#L66) |
 | `CHAOS_ENGINE_HOOK_PAYLOAD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../hooks/launch.py#L23) |
 | `CHAOS_ENGINE_HOOK_SOURCE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/hosts.py#L5526) |
+| `CHAOS_ENGINE_HOST_CONFIG` | Optional explicit host config path for read-only context-window detection (#495 REQ-1). | Set by the harness, not an owner switch. | [owner](../../runtime/context_budget.py#L61) |
 | `CHAOS_ENGINE_JOB` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/jobs.py#L44) |
 | `CHAOS_ENGINE_JOB_RUN` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/jobs.py#L43) |
+| `CHAOS_ENGINE_LOOP_PROMPT` | Re-trigger prompt exported by `tool.py loop` to headless outer-loop workers (#495 REQ-5). | Set by the harness, not an owner switch. | [owner](../../experiments/small-window-ab/run_experiment.py#L436) |
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/grok_lean_config.py#L459) |
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../runtime/grok_lean_config.py#L472) |
 | `CHAOS_ENGINE_PYTHON_PROBE_ONLY` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../install.sh#L387) |

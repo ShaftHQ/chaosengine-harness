@@ -43,6 +43,7 @@ Stdlib only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -120,6 +121,84 @@ def tasks_root() -> Path:
     return Path(base) / "chaos-engine" / "tasks"
 
 
+def _continuation_gate():
+    """Load hooks/continuation_gate.py cleanly from source or installed layout."""
+    import importlib.util
+
+    name = "chaos_engine_continuation_gate"
+    module = sys.modules.get(name)
+    if module is not None:
+        return module
+    path = Path(__file__).resolve().parents[1] / "hooks" / "continuation_gate.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _resolve_workdir(name: str, given: str = "") -> Path:
+    if given:
+        return Path(os.path.abspath(os.path.expanduser(given)))
+    recorded = last_field(entries(name), "workdir")
+    if recorded:
+        return Path(recorded)
+    return Path.cwd()
+
+
+def _sync_scratchpad(name: str) -> None:
+    """Atomically write TASK.scratch.md (<=60 lines) beside TASK.jsonl (#495 REQ-4)."""
+    cg = _continuation_gate()
+    if cg is None:
+        return
+    rows = entries(name)
+    item_rows = items(name)
+    goal = ""
+    current_item = ""
+    files_touched: list[str] = []
+    last_tail: list[str] = []
+    decisions: list[str] = []
+    for row in rows:
+        if row.get("triage"):
+            decisions.append(f"triage={row['triage']}")
+        if row.get("owner_note"):
+            decisions.append(f"{row.get('item', 'task')}: {row['owner_note']}")
+        if row.get("step") and row.get("next"):
+            decisions.append(f"{row['step']}: {row['next']}")
+    for item_id, irow in item_rows.items():
+        if not current_item and _status_head(irow) in {"in-progress", "doing", "todo"}:
+            current_item = f"{item_id}: {irow.get('goal') or irow.get('note') or ''}".strip(": ")
+            goal = goal or str(irow.get("goal") or irow.get("note") or "")
+        for p in irow.get("files_touched") or irow.get("files") or []:
+            if p not in files_touched:
+                files_touched.append(p)
+        lc = irow.get("last_check")
+        if isinstance(lc, dict) and lc.get("tail"):
+            last_tail = list(lc["tail"])[-5:]
+    next_action = str(last_field(rows, "next") or MISSING_NEXT)
+    if not goal:
+        goal = str(last_field(rows, "step") or name)
+    if not current_item:
+        current_item = str(last_field(rows, "step") or "none")
+    try:
+        cg.write_scratchpad_atomic(
+            tasks_root(),
+            name,
+            goal=goal,
+            current_item=current_item,
+            decisions=decisions,
+            files_touched=files_touched,
+            last_check_tail=last_tail,
+            next_action=next_action,
+        )
+    except OSError:
+        pass
+
+
 def ledger(name: str) -> Path:
     if not NAME_RE.match(name):
         raise ValueError(f"invalid task name: {name!r}")
@@ -141,42 +220,147 @@ def entries(name: str) -> list[dict]:
 
 def record(name: str, step: str, *, branch: str = "", pr: str = "", next_action: str = "",
            start: bool = False, now: float | None = None, spec: str = "", kind: str = "",
-           workdir: str = "", head: str = "", prereqs: list[str] | None = None) -> dict:
-    row = {"t": round(now if now is not None else time.time()), "step": step}
+           workdir: str = "", head: str = "", prereqs: list[str] | None = None,
+           triage: str = "", full_check: dict | None = None, session_id: str = "") -> dict:
+    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    row: dict = {"t": round(now if now is not None else time.time()), "step": step}
     for key, value in (("branch", branch), ("pr", pr), ("next", next_action), ("spec", spec), ("kind", kind),
-                       ("workdir", workdir), ("head", head)):
+                       ("workdir", workdir), ("head", head), ("triage", triage), ("session_id", sid)):
         if value:
             row[key] = value
     if prereqs:
         row["prereq"] = list(prereqs)
+    if full_check:
+        row["full_check"] = dict(full_check)
     if start:
         row["start"] = True
     path = ledger(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    _sync_scratchpad(name)
     return row
 
 
-ITEM_STATUSES = ("todo", "in-progress", "pr", "merged", "blocked", "skipped")
+ITEM_STATUSES = ("todo", "in-progress", "pr", "merged", "blocked", "skipped", "done", "dropped")
 
 
-def record_item(name: str, item: str, *, group: str = "", status: str = "todo", note: str = "",
-                now: float | None = None) -> dict:
+def record_item(
+    name: str,
+    item: str,
+    *,
+    group: str = "",
+    status: str = "todo",
+    note: str = "",
+    now: float | None = None,
+    files: list[str] | None = None,
+    goal: str = "",
+    check: str = "",
+    touched: list[str] | None = None,
+    owner_note: str = "",
+    split_from: str = "",
+    check_result: dict | None = None,
+    workdir: str = "",
+    session_id: str = "",
+) -> dict:
     head = status.split(" ", 1)[0].split(":", 1)[0].casefold()
     if head not in ITEM_STATUSES:
         raise ValueError(f"status must start with one of: {', '.join(ITEM_STATUSES)}")
     if head == "blocked" and not note and ":" not in status:
         raise ValueError("blocked needs a reason: --status 'blocked: why' or --note")
-    row = {"t": round(now if now is not None else time.time()), "item": item, "status": status}
+    existing = items(name)
+    prev = existing.get(item, {})
+    cg = _continuation_gate()
+    wd = _resolve_workdir(name, workdir)
+    # Forward-only / split-only guard: rewording, changing scope/check, or dropping needs --owner-note.
+    if prev:
+        if head in {"dropped", "skipped"} and not owner_note.strip():
+            raise ValueError(f"{name}: dropping/skipping existing item {item} requires --owner-note")
+        if goal and prev.get("goal") and goal.strip() != str(prev["goal"]).strip() and not owner_note.strip():
+            raise ValueError(f"{name}: rewording item {item} goal requires --owner-note")
+        if files is not None and prev.get("files") and list(files) != list(prev["files"]) and not owner_note.strip():
+            raise ValueError(f"{name}: changing item {item} files requires --owner-note")
+        if check and prev.get("check") and check.strip() != str(prev["check"]).strip() and not owner_note.strip():
+            raise ValueError(f"{name}: changing item {item} check requires --owner-note")
+    effective_files = list(files) if files is not None else list(prev.get("files") or [])
+    if cg is not None and cg.small_window_enabled(wd) and len(effective_files) > 3:
+        raise ValueError(f"{name}: item {item} exceeds <=3 file limit in small-window mode")
+    split_depth = int(prev.get("split_depth") or 0)
+    if split_from:
+        parent = existing.get(split_from, {})
+        parent_depth = int(parent.get("split_depth") or 0)
+        if cg is not None and parent_depth >= cg.MAX_SPLIT_DEPTH:
+            status = "blocked: needs-orchestrator"
+            head = "blocked"
+            note = note or f"split depth cap reached on {split_from}"
+        split_depth = parent_depth + 1
+    failed_checks = int(prev.get("failed_checks") or 0)
+    same_fail_hash_count = int(prev.get("same_fail_hash_count") or 0)
+    last_fail_hash = str(prev.get("last_fail_hash") or "")
+    effective_check = check_result if check_result is not None else prev.get("last_check")
+    if check_result is not None:
+        if int(check_result.get("returncode", 1)) == 0:
+            failed_checks = 0
+            same_fail_hash_count = 0
+            last_fail_hash = ""
+        else:
+            failed_checks += 1
+            fhash = str(check_result.get("fail_hash") or "")
+            if fhash and fhash == last_fail_hash:
+                same_fail_hash_count += 1
+            else:
+                same_fail_hash_count = 1
+                last_fail_hash = fhash
+    if head == "done":
+        if not isinstance(effective_check, dict) or int(effective_check.get("returncode", 1)) != 0:
+            raise ValueError(f"{name}: item {item} cannot be marked done without a passing Check")
+        if cg is not None:
+            current_fp = cg.working_tree_fingerprint(wd, effective_files)
+            if effective_check.get("fingerprint") != current_fp:
+                raise ValueError(
+                    f"{name}: item {item} Check fingerprint is stale for current working tree; re-run Check"
+                )
+    effective_touched = list(touched) if touched is not None else list(prev.get("files_touched") or [])
+    scope_violations: list[str] = []
+    if cg is not None and effective_touched and effective_files:
+        scope_violations = cg.check_scope_violations(effective_touched, effective_files)
+    row: dict = {"t": round(now if now is not None else time.time()), "item": item, "status": status}
+    if workdir:
+        row["workdir"] = str(wd)
     if group:
         row["group"] = group
     if note:
         row["note"] = note
+    if files is not None:
+        row["files"] = list(files)
+    if goal:
+        row["goal"] = goal
+    if check:
+        row["check"] = check
+    if touched is not None:
+        row["files_touched"] = list(touched)
+    if owner_note:
+        row["owner_note"] = owner_note
+    if split_from:
+        row["parent_item"] = split_from
+    if split_depth:
+        row["split_depth"] = split_depth
+    if check_result is not None:
+        row["last_check"] = dict(check_result)
+    if failed_checks or check_result is not None:
+        row["failed_checks"] = failed_checks
+        row["same_fail_hash_count"] = same_fail_hash_count
+        row["last_fail_hash"] = last_fail_hash
+    if scope_violations or touched is not None:
+        row["scope_violations"] = scope_violations
+    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    if sid:
+        row["session_id"] = sid
     path = ledger(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+    _sync_scratchpad(name)
     return row
 
 
@@ -571,16 +755,52 @@ def _skipped_prereqs(rows: list[dict]) -> set[str]:
     return found
 
 
+def _pdca_item_diagnostics(name: str) -> list[str]:
+    """Emit split / scope / last-Check lines for PDCA items (#495 REQ-2/REQ-3)."""
+    cg = _continuation_gate()
+    diagnostics: list[str] = []
+    for item_id, row in items(name).items():
+        if row.get("scope_violations"):
+            extras = ", ".join(str(p) for p in row["scope_violations"])
+            diagnostics.append(f"blocked: scope on {item_id} ({extras})")
+        failed = int(row.get("failed_checks") or 0)
+        if failed >= 2 and _status_head(row) not in {"done", "dropped", "merged", "skipped"}:
+            depth = int(row.get("split_depth") or 0)
+            same_hash = int(row.get("same_fail_hash_count") or 0)
+            if cg is not None:
+                diagnostics.append(
+                    cg.next_action_after_failures(
+                        item_id,
+                        failed_checks=failed,
+                        split_depth=depth,
+                        same_fail_hash_count=same_hash,
+                    )
+                )
+            else:
+                diagnostics.append(f"split {item_id}")
+        lc = row.get("last_check")
+        if isinstance(lc, dict) and lc.get("command"):
+            rc = lc.get("returncode")
+            tail = " | ".join(str(x) for x in (lc.get("tail") or [])[-2:])
+            diagnostics.append(f"check {item_id}: rc={rc}" + (f" ({tail})" if tail else ""))
+    return diagnostics
+
+
 def brief(name: str) -> str | None:
     rows = resume_rows(name)
     receipt = _handoff_brief(name)
     if not rows:
         return receipt or None
     table = items_table(name)
+    pdca_diag = _pdca_item_diagnostics(name)
     skipped_prereqs = _skipped_prereqs(rows)
     rows = [row for row in rows if "step" in row]
     if not rows:
-        return (table + "\n" + receipt) if table and receipt else (table or receipt or None)
+        lines = [part for part in (table, *pdca_diag, receipt) if part]
+        if not lines:
+            return None
+        joined = "\n".join(lines).splitlines()
+        return "\n".join(joined[:25])
     merged: dict = {}
     for row in rows:
         merged.update({k: v for k, v in row.items() if k not in {"start"}})
@@ -592,7 +812,10 @@ def brief(name: str) -> str | None:
     if merged["step"] == DONE:
         text += "\nstatus: done; nothing to resume"
         text += "\n" + table if table else ""
-        return text + ("\n" + receipt if receipt else "")
+        if pdca_diag:
+            text += "\n" + "\n".join(pdca_diag)
+        out = text + ("\n" + receipt if receipt else "")
+        return "\n".join(out.splitlines()[:25])
     # #8065: why the last session ended, and the environment to re-check first.
     cause = stop_cause(entries(name))
     if cause:
@@ -607,7 +830,13 @@ def brief(name: str) -> str | None:
     # #7293: exactly one exact next step, first, so a resumed session never rereads history.
     resume_at = merged.get("next") or MISSING_NEXT
     body = f"Resume at: {resume_at}\n{text}" + ("\n" + table if table else "")
-    return body + ("\n" + receipt if receipt else "")
+    if pdca_diag:
+        body += "\n" + "\n".join(pdca_diag)
+    out = body + ("\n" + receipt if receipt else "")
+    lines = out.splitlines()
+    if len(lines) > 25:
+        lines = lines[:25]
+    return "\n".join(lines)
 
 
 # --- #8065 crash-safe helpers -------------------------------------------------
@@ -857,14 +1086,39 @@ def find_spec(name: str, given: str = "") -> Path | None:
     return None
 
 
+def has_items_for_workdir(project: str | os.PathLike) -> bool:
+    """True when any open ledger for *project* already has decomposed items (#495 REQ-2)."""
+    proj = os.path.realpath(str(project))
+    root = tasks_root()
+    if not root.is_dir():
+        return False
+    for path in sorted(root.glob("*.jsonl")):
+        rows = entries(path.stem)
+        stepped = [r for r in rows if "step" in r]
+        if stepped and stepped[-1].get("step") == DONE:
+            continue
+        wd = last_field(rows, "workdir") or ""
+        if not wd:
+            continue
+        wd_real = os.path.realpath(str(wd))
+        if (_under(wd_real, proj) or _under(proj, wd_real)) and items(path.stem):
+            return True
+    return False
+
+
 def open_tasks() -> list[str]:
     root = tasks_root()
     if not root.is_dir():
         return []
     names = []
     for path in sorted(root.glob("*.jsonl")):
-        rows = [row for row in entries(path.stem) if "step" in row]
-        if rows and rows[-1].get("step") != DONE:
+        all_rows = entries(path.stem)
+        if not all_rows:
+            continue
+        rows = [row for row in all_rows if "step" in row]
+        if rows and rows[-1].get("step") == DONE:
+            continue
+        if rows or items(path.stem):
             names.append(path.stem)
     return names
 
@@ -890,6 +1144,49 @@ def classify_surefire(log: str, exit_code: int, *, lost_device: bool = False) ->
     if lost_device or exit_code != 0 or failures > 0 or errors > 0 or ids < skipped:
         return f"FAILED {counts}"
     return f"CLASSIFIED {counts}"
+
+
+def _all_item_files(name: str) -> list[str]:
+    seen: list[str] = []
+    for row in items(name).values():
+        for path in (*list(row.get("files") or []), *list(row.get("files_touched") or [])):
+            if path not in seen:
+                seen.append(path)
+    return seen
+
+
+def _has_dirty_diff(workdir: Path) -> bool:
+    if not workdir.is_dir():
+        return False
+    try:
+        res = subprocess.run(  # nosec B603 B607 - fixed git argv
+            ["git", "-C", str(workdir), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def check_ledger_command(name: str, workdir: str = "") -> int:
+    """Hookless decompose-first & item status check (`tool.py check TASK`; #495 REQ-2 AC2)."""
+    wd = _resolve_workdir(name, workdir)
+    item_rows = items(name)
+    if _has_dirty_diff(wd) and not item_rows:
+        print(
+            f"{name}: work root {wd} has a diff with no items; "
+            f'run `tool.py checkpoint {name} --item I1 --files <paths> --goal "..." --check "..."`',
+            file=sys.stderr,
+        )
+        return 2
+    if not ledger(name).is_file() and not item_rows:
+        print(f"{name}: no ledger", file=sys.stderr)
+        return 6
+    print(brief(name) or f"{name}: ok")
+    return 0
 
 
 def checkpoint_step(ns: argparse.Namespace) -> int:
@@ -919,11 +1216,48 @@ def checkpoint_step(ns: argparse.Namespace) -> int:
         if reason:
             print(f"{ns.task}: WARNING: {reason}. Move work to a durable root.", file=sys.stderr)
         workdir = os.path.abspath(os.path.expanduser(workdir))
-    if ns.start:
-        reason, _ = volatile_reason(tasks_root())
-        if reason:
-            print(f"{ns.task}: WARNING: the task ledger {reason}; set CHAOS_ENGINE_TASKS_DIR "
-                  "or XDG_STATE_HOME to a durable path.", file=sys.stderr)
+    cg = _continuation_gate()
+    wd_path = _resolve_workdir(ns.task, workdir)
+    # REQ-2 AC3: in REQ-1 small-window mode, a non-done step without --next is refused (not merely warned).
+    if ns.step != DONE and not (ns.next_action or "").strip():
+        if cg is not None and cg.small_window_enabled(wd_path):
+            print(f'{ns.task}: small-window mode requires --next "<exact next step>"', file=sys.stderr)
+            return 2
+    full_check_result: dict | None = None
+    # REQ-3 AC3: when items exist, task completion requires every item done/dropped and full-scope Check at final fingerprint.
+    if ns.step == DONE:
+        item_rows = items(ns.task)
+        if item_rows:
+            open_ids = [
+                iid for iid, row in item_rows.items()
+                if _status_head(row) not in {"done", "dropped", "merged", "skipped"}
+            ]
+            if open_ids:
+                print(
+                    f"{ns.task}: cannot finish while items remain open: {', '.join(open_ids)}",
+                    file=sys.stderr,
+                )
+                return 2
+            all_files = _all_item_files(ns.task)
+            check_cmd = getattr(ns, "check_cmd", "") or ""
+            if getattr(ns, "run_check", False) and check_cmd and cg is not None:
+                full_check_result = cg.run_check_command(wd_path, check_cmd, all_files)
+            else:
+                full_check_result = last_field(entries(ns.task), "full_check")
+            if not isinstance(full_check_result, dict) or int(full_check_result.get("returncode", 1)) != 0:
+                print(
+                    f"{ns.task}: full-scope Check must pass before marking task done (--check CMD --run-check)",
+                    file=sys.stderr,
+                )
+                return 2
+            if cg is not None:
+                fp_now = cg.working_tree_fingerprint(wd_path, all_files)
+                if full_check_result.get("fingerprint") != fp_now:
+                    print(
+                        f"{ns.task}: full-scope Check fingerprint is stale for current working tree",
+                        file=sys.stderr,
+                    )
+                    return 2
     head = getattr(ns, "head", "") or git_head(workdir or last_field(entries(ns.task), "workdir") or "")
     record(
         ns.task,
@@ -937,6 +1271,9 @@ def checkpoint_step(ns: argparse.Namespace) -> int:
         workdir=workdir,
         head=head if ns.step != DONE else "",
         prereqs=getattr(ns, "prereq", None) or None,
+        triage=getattr(ns, "triage", "") or "",
+        full_check=full_check_result,
+        session_id=getattr(ns, "session_id", "") or "",
     )
     _save_handoff(ns.task)
     if ns.step != DONE and not ns.next_action:
@@ -1083,7 +1420,40 @@ def session_gate(name: str, minutes: float, now: float | None = None) -> int:
 def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     try:
+        if command == "check":
+            cp = argparse.ArgumentParser(prog="tool.py check")
+            cp.add_argument("task")
+            cp.add_argument("--workdir", default="")
+            cns = cp.parse_args(args)
+            return check_ledger_command(cns.task, cns.workdir)
         if command == "resume":
+            # --help on resume: print usage, exit 0.
+            if "-h" in args or "--help" in args:
+                print(
+                    "usage: tool.py resume [TASK]\n"
+                    '       tool.py retrieve --store graphify|mempalace "<query>"'
+                )
+                return 0
+            # Reject flags, --conversation, and UUIDs with a clear hint.
+            _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+            for token in args:
+                if token.startswith("-") or _UUID_RE.match(token):
+                    hint = (
+                        "resume is not a conversation store; use:\n"
+                        "  tool.py resume [TASK]\n"
+                        '  tool.py retrieve --store graphify|mempalace "<query>"'
+                    )
+                    for stream in (sys.stdout, sys.stderr):
+                        print(hint, file=stream)
+                    return 2
+            # Reject extra positional arguments.
+            if len(args) > 1:
+                print(
+                    "usage: tool.py resume [TASK]\n"
+                    "resume accepts at most one positional TASK argument",
+                    file=sys.stderr,
+                )
+                return 2
             if not args:
                 names = open_tasks()
                 print("\n".join(brief(n) or n for n in names) if names else "no open tasks")
@@ -1094,7 +1464,40 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
                 return 6
             print(text)
             return 0
-        parser = argparse.ArgumentParser(prog="tool.py checkpoint")
+        # Check for --conversation before argparse to give a clear hint.
+        if any(
+            tok == "--conversation" or tok.startswith("--conversation=") or tok == "-conversation"
+            for tok in args
+        ):
+            hint = (
+                "checkpoint is not a conversation store; use:\n"
+                "  tool.py checkpoint <TASK> [--verify]\n"
+                '  tool.py retrieve --store graphify|mempalace "<query>"'
+            )
+            for stream in (sys.stdout, sys.stderr):
+                print(hint, file=stream)
+            return 2
+        # Custom parser that gives a clear TASK-required hint instead of raw argparse usage.
+        class _CheckpointParser(argparse.ArgumentParser):
+            def error(self, message):  # noqa: D102
+                self.print_usage(sys.stderr)
+                if "required" in message and "task" in message:
+                    hint = (
+                        "checkpoint: TASK is required; try\n"
+                        "  tool.py checkpoint <TASK> --verify\n"
+                        '  tool.py checkpoint <TASK> <STEP> --next "..."'
+                    )
+                else:
+                    hint = (
+                        f"checkpoint: {message}; legal forms:\n"
+                        "  tool.py checkpoint <TASK> --verify\n"
+                        '  tool.py checkpoint <TASK> <STEP> --next "..."'
+                    )
+                for stream in (sys.stdout, sys.stderr):
+                    print(hint, file=stream)
+                raise SystemExit(2)
+
+        parser = _CheckpointParser(prog="tool.py checkpoint")
         parser.add_argument("task")
         parser.add_argument("step", nargs="?")
         parser.add_argument("--branch", default="")
@@ -1120,6 +1523,22 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
                             help="re-checked on resume: swap, disk:GiB, mem:GiB (repeatable)")
         parser.add_argument("--verify", action="store_true",
                             help="exit 7 when the work root's pushed HEAD has no checkpoint (#8065 R2)")
+        parser.add_argument("--files", action="append", default=[],
+                            help="comma-separated or repeated item file paths (#495 REQ-2)")
+        parser.add_argument("--goal", default="", help="one-line item goal (#495 REQ-2)")
+        parser.add_argument("--check", dest="check_cmd", default="", help="Check command for item/task (#495 REQ-2/3)")
+        parser.add_argument("--run-check", action="store_true",
+                            help="execute Check command via harness and record fingerprint/tail (#495 REQ-3)")
+        parser.add_argument("--check-rc", type=int, default=None, help="explicit check return code (for fixtures)")
+        parser.add_argument("--check-tail", default="", help="explicit check tail lines (for fixtures)")
+        parser.add_argument("--touched", action="append", default=[],
+                            help="files touched during item step for scope check (#495 REQ-3)")
+        parser.add_argument("--owner-note", default="",
+                            help="required when rewording/dropping an existing item (#495 REQ-2)")
+        parser.add_argument("--split", dest="split_from", default="",
+                            help="parent item id when splitting after failed Checks (#495 REQ-2)")
+        parser.add_argument("--triage", default="", help="triage mode e.g. multi-file (#495 REQ-2)")
+        parser.add_argument("--session-id", default="", help="optional session scope for continuation (#495 REQ-5)")
         ns = parser.parse_args(args)
         if ns.verify:
             finding = unchecked_push(ns.task, ns.workdir)
@@ -1129,7 +1548,47 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
             print(f"{ns.task}: pushed HEAD has a checkpoint")
             return 0
         if ns.item:
-            record_item(ns.task, ns.item, group=ns.group, status=ns.status, note=ns.note)
+            parsed_files = [p.strip() for raw_f in ns.files for p in raw_f.split(",") if p.strip()]
+            parsed_touched = [p.strip() for raw_t in ns.touched for p in raw_t.split(",") if p.strip()]
+            prev_item = items(ns.task).get(ns.item, {})
+            eff_files = parsed_files or list(prev_item.get("files") or [])
+            eff_cmd = ns.check_cmd or str(prev_item.get("check") or "")
+            wd = _resolve_workdir(ns.task, ns.workdir)
+            cg = _continuation_gate()
+            check_res: dict | None = None
+            if ns.run_check:
+                if not eff_cmd:
+                    raise ValueError(f"{ns.task}: --run-check requires --check CMD on {ns.item}")
+                if cg is None:
+                    raise ValueError("continuation_gate unavailable")
+                check_res = cg.run_check_command(wd, eff_cmd, eff_files)
+            elif ns.check_rc is not None:
+                fp = cg.working_tree_fingerprint(wd, eff_files) if cg is not None else ""
+                tail = [ln for ln in ns.check_tail.splitlines() if ln.strip()][-5:]
+                fhash = hashlib.sha256("\n".join(tail).encode("utf-8")).hexdigest()[:12] if ns.check_rc != 0 else ""
+                check_res = {
+                    "command": eff_cmd,
+                    "returncode": ns.check_rc,
+                    "tail": tail,
+                    "fingerprint": fp,
+                    "fail_hash": fhash,
+                }
+            record_item(
+                ns.task,
+                ns.item,
+                group=ns.group,
+                status=ns.status,
+                note=ns.note,
+                files=parsed_files if parsed_files else None,
+                goal=ns.goal,
+                check=ns.check_cmd,
+                touched=parsed_touched if parsed_touched else None,
+                owner_note=ns.owner_note,
+                split_from=ns.split_from,
+                check_result=check_res,
+                workdir=ns.workdir,
+                session_id=ns.session_id,
+            )
             print(items_table(ns.task))
             return 0
         if ns.budget is not None:

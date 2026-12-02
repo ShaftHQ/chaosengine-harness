@@ -410,6 +410,30 @@ def _architect_project(event: dict) -> Path:
     return Path(str(event.get("cwd") or Path.cwd()))
 
 
+def _opencode_entry_order_reminder(project: Path) -> str:
+    """Return a reminder when ``.chaos-engine/tool.py entry --full`` hasn't run yet (#492)."""
+    if not (project / ".chaos-engine" / "tool.py").is_file():
+        return ""
+    import time as _time
+
+    msg = (
+        "Order: run python3 .chaos-engine/tool.py entry --full before "
+        "tool.py retrieve / resume / checkpoint (40-min load stamp)."
+    )
+    stamp_path = project / ".chaos-engine" / "runtime" / "entry-stamp"
+    try:
+        parts = stamp_path.read_text(encoding="utf-8").strip().split(" ", 2)
+        if len(parts) < 2:
+            return msg
+        stamp_time = float(parts[1])
+    except (OSError, ValueError):
+        return msg
+    age = _time.time() - stamp_time
+    if age < 0 or age > 2400:
+        return msg
+    return ""
+
+
 def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
     if event_name != "UserPromptSubmit":
         return None
@@ -434,21 +458,24 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
     activate_owner_finish_goal_from_prompt(event)
     # #7443: owner "out of scope" + PR URL → allowlist for --until-merged refuse.
     record_out_of_scope_from_prompt(event)
+    opencode_reminder = (
+        _opencode_entry_order_reminder(_architect_project(event)) if host == "opencode" else ""
+    )
     # Grok discards UserPromptSubmit context. Gemini and Copilot have no
     # subagent-start event; Claude and Codex use this only when SubagentStart
     # did not already inject for this agent scope.
     if host == "grok" or not session_id or _entry_injected(session_id):
-        if intake and host != "grok":
-            print(json.dumps({"additionalContext": intake}))
+        combined = "\n".join(part for part in (intake, opencode_reminder) if part)
+        if combined and host != "grok":
+            print(json.dumps({"additionalContext": combined}))
             return 0
         return None
     _mark_entry_injected(session_id)
     context = _lifecycle.session_start_context(
         reflection.record_session_start(session_id), ACTIVATION, session_id=session_id
     )
-    if intake:
-        context = intake + "\n" + context
-    print(json.dumps({"additionalContext": context}))
+    parts = [part for part in (intake, context, opencode_reminder) if part]
+    print(json.dumps({"additionalContext": "\n".join(parts)}))
     return 0
 
 
@@ -675,9 +702,43 @@ def _live_job_note(event: dict, event_name: str) -> str:
     return "\n".join(lines)
 
 
+def _continuation_stop_result(event: dict, session_id: str) -> dict | None:
+    """REQ-5 Stop-hook continuation adapter via hooks/continuation_gate.py."""
+    if _stop_turn_closed(event):
+        return None
+    cg_mod = _load_sibling("continuation_gate")
+    if cg_mod is None:
+        return None
+    ledger_mod = _task_ledger_module()
+    if ledger_mod is None:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    with contextlib.suppress(Exception):
+        return cg_mod.evaluate_task_stop(
+            ledger_mod,
+            cwd,
+            session_id=session_id,
+            user_aborted=bool(event.get("user_aborted")),
+            compaction_pending=bool(event.get("compaction_pending")),
+            require_session_match=True,
+        )
+    return None
+
+
 def _stop_block(event: dict, event_name: str, tool_name: str, session_id: str) -> int | None:
     if event_name not in {"Stop", "SubagentStop"}:
         return None
+    if event_name == "Stop":
+        cont = _continuation_stop_result(event, session_id)
+        if isinstance(cont, dict):
+            if cont.get("continue_loop"):
+                return _deny(event, event_name, tool_name, str(cont.get("prompt") or ""))
+            creason = str(cont.get("reason") or "")
+            if creason in {"user_aborted", "compaction_pending"}:
+                return None
+            if creason in {"blocked: stalled", "blocked: repeated_failure", "max_iterations_reached"}:
+                print(json.dumps({"decision": "allow", "reason": creason}))
+                return 0
     reason = _stop_block_reason(event, session_id)
     if _owner_gate_ends_open_pr(event, session_id):
         if reason and not reason.startswith("Delivery is not complete while the pull request is open."):
@@ -817,8 +878,22 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
             print(json.dumps({"additionalContext": prompt}))
             return 0
         if event_name in _COMPACT_EVENTS:
+            cwd_path = Path(str(event.get("cwd") or Path.cwd()))
+            ledger_mod = _task_ledger_module()
+            brief_text = ""
+            if ledger_mod is not None and hasattr(ledger_mod, "unfinished") and hasattr(ledger_mod, "brief"):
+                with contextlib.suppress(Exception):
+                    active = ledger_mod.unfinished(cwd_path)
+                    if active:
+                        brief_text = str(ledger_mod.brief(str(active[0]["task"])) or "").strip()
             locator = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id)
-            print(json.dumps({"additionalContext": locator}))
+            if brief_text:
+                combined = f"{locator}\n\n{brief_text}"
+                if len(combined.encode("utf-8")) > _lifecycle.SESSION_START_MAX_BYTES:
+                    combined = brief_text[: _lifecycle.SESSION_START_MAX_BYTES]
+                print(json.dumps({"additionalContext": combined, "compactionResult": brief_text}))
+            else:
+                print(json.dumps({"additionalContext": locator}))
             return 0
     if event_name != "SessionStart":
         return None
@@ -881,6 +956,42 @@ def _emit_notes(
         print(json.dumps({"additionalContext": "\n".join(notes)}))
 
 
+def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_input: object) -> str:
+    """REQ-2 AC1: block Edit/Write before any item exists in REQ-1 mode or multi-file triage."""
+    if event_name != "PreToolUse":
+        return ""
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind not in {"write", "edit", "multiedit", "applypatch", "writefile", "editfile", "createfile", "replace"}:
+        return ""
+    payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input) if isinstance(tool_input, dict) else {})
+    target = str(payload.path or "").replace("\\", "/")
+    if ".chaos-engine-state/" in target or ".chaos-engine/" in target:
+        return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    cg_mod = _load_sibling("continuation_gate")
+    small_mode = bool(cg_mod is not None and cg_mod.small_window_enabled(cwd))
+    ledger_mod = _task_ledger_module()
+    if ledger_mod is None or not hasattr(ledger_mod, "unfinished"):
+        return ""
+    if hasattr(ledger_mod, "has_items_for_workdir") and ledger_mod.has_items_for_workdir(cwd):
+        return ""
+    active = ledger_mod.unfinished(cwd)
+    if active:
+        task_name = str(active[0]["task"])
+        rows = ledger_mod.entries(task_name)
+        is_multi = str(ledger_mod.last_field(rows, "triage") or "").casefold() == "multi-file"
+        if (small_mode or is_multi) and not ledger_mod.items(task_name):
+            return (
+                f'Decompose first: run `tool.py checkpoint {task_name} --item I1 --files <paths> --goal "<goal>" --check "<cmd>"` before editing.'
+            )
+        return ""
+    if small_mode:
+        return (
+            'Decompose first: run `tool.py checkpoint task --item I1 --files <paths> --goal "<goal>" --check "<cmd>"` before editing.'
+        )
+    return ""
+
+
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
     if event_name == "PreToolUse" and isinstance(event, dict):
@@ -905,6 +1016,9 @@ def _run_event(event: dict, _host: str) -> int:
     quality = _test_quality_block(event, event_name, tool_name, tool_input, _host)
     if quality is not None:
         return quality
+    decompose_reason = _decompose_first_block(event, event_name, tool_name, tool_input)
+    if decompose_reason:
+        return _deny(event, event_name, tool_name, decompose_reason)
     delegation_reason = _delegation_block(event, event_name, tool_name, tool_input, commands)
     if delegation_reason:
         return _deny(event, event_name, tool_name, delegation_reason)

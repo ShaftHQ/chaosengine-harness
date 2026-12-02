@@ -13,3 +13,9 @@ OpenCode reads `AGENTS.md`. That file stays the instruction file. Completing thi
 Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
 
 Example, not yet validated by the offline conformance job: install into a docs-only repository, then follow [the tester start](../start-tester.md). No Java is required. ChaosEngine does not install the OpenCode product.
+
+## Session start and load-stamp order
+
+1. Order: `python3 .chaos-engine/install.py doctor --project .` (or `repair` if needed), then `python3 .chaos-engine/tool.py entry --full`, then `retrieve` / `resume` / `checkpoint`.
+2. The 40-minute `entry-stamp` (`LOAD_STAMP_MAX_AGE`) gates `resume` and `checkpoint`; if missing or stale, `tool.py` refuses with `"run entry --full"`. Note that `session.created` does not inject text today (one of the four V1 names omitted from OpenCode registration).
+3. Optional user-side note for 60K local windows: increasing `compaction.reserved` above the 10,000 default starts auto-compaction earlier. ChaosEngine never writes this value.
