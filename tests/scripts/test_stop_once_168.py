@@ -36,9 +36,27 @@ def _env(temporary: str) -> dict[str, str]:
         "TMPDIR": temporary,
         "TEMP": temporary,
         "TMP": temporary,
+        "CHAOS_ENGINE_TASKS_DIR": str(Path(temporary) / "tasks"),
+        "HOME": temporary,
+        "XDG_STATE_HOME": str(Path(temporary) / "xdg-state"),
+        **{k: v for k, v in os.environ.items() if k not in ("CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE", "HOME", "XDG_STATE_HOME", "CHAOS_ENGINE_TASKS_DIR")},
         "CHAOS_ENGINE_STORE_REFRESH": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+
+
+def _env_isolation_keys(temporary: str) -> dict[str, str]:
+    e = _env(temporary)
+    return {k: e[k] for k in ("CHAOS_ENGINE_TASKS_DIR", "HOME", "XDG_STATE_HOME")}
+
+
+class _EnvIsolationTest(unittest.TestCase):
+    def test_env_isolates_tasks_dir_home_and_xdg_state_home(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            keys = _env_isolation_keys(temporary)
+            self.assertEqual(keys["CHAOS_ENGINE_TASKS_DIR"], str(Path(temporary) / "tasks"))
+            self.assertEqual(keys["HOME"], temporary)
+            self.assertEqual(keys["XDG_STATE_HOME"], str(Path(temporary) / "xdg-state"))
 
 
 def _run(event: dict, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -56,7 +74,7 @@ class StopOnceTest(unittest.TestCase):
     def test_terminal_reflection_is_demanded_once(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = _env(temporary)
-            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")}
+            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP", "CHAOS_ENGINE_TASKS_DIR", "HOME", "XDG_STATE_HOME")}
             os.environ.update(environment)
             try:
                 reflection = _load("ce_reflection_once", REFLECTION)
@@ -99,7 +117,7 @@ class StopOnceTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as temporary:
             environment = _env(temporary)
-            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")}
+            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP", "CHAOS_ENGINE_TASKS_DIR", "HOME", "XDG_STATE_HOME")}
             os.environ.update(environment)
             try:
                 reflection = _load("ce_reflection_short", REFLECTION)
@@ -202,7 +220,7 @@ class StopOnceTest(unittest.TestCase):
     def test_retrieve_demand_follows_the_project_when_session_ids_collide(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = _env(temporary)
-            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")}
+            previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP", "CHAOS_ENGINE_TASKS_DIR", "HOME", "XDG_STATE_HOME")}
             os.environ.update(environment)
             try:
                 reflection = _load("ce_reflection_shared_session", REFLECTION)

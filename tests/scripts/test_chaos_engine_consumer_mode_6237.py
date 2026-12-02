@@ -188,13 +188,13 @@ class ConsumerModeCliTest(ConsumerFixture):
     """The documented CLI path (`install --consumer`) end to end, core only."""
 
     def test_cli_consumer_install_is_invisible_to_git_status(self):
-        environment = {key: value for key, value in os.environ.items() if key != "CHAOS_ENGINE_CONSUMER"}
+        environment = {key: value for key, value in os.environ.items() if key not in ("CHAOS_ENGINE_CONSUMER", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE")}
         completed = subprocess.run(  # nosec B603 - fixed interpreter and installer.
             [
                 sys.executable, str(SOURCE / "install.py"), "install", "--project", str(self.project),
                 "--source", str(SOURCE), "--commit", "1" * 40, "--skip-tools", "--consumer",
             ],
-            capture_output=True, text=True, check=False, env=environment, timeout=300,
+            capture_output=True, text=True, check=False, env=environment, timeout=300, stdin=subprocess.DEVNULL,
         )
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual("", self.status())
