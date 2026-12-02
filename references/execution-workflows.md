@@ -951,7 +951,7 @@ Install and doctor logs belong under `<project>/.chaos-engine-state/logs/` via [
 ### Relayed codes and force
 
 An agent relaying a delete code is not the human's own yes. Refuse it.
-A pre-push check refuses `git push --force` and `--force-with-lease` unless
+A pre-push check refuses `git push --force`, `-f`, `--force-with-lease`, `--force-if-includes`, and `+refspec` unless
 the human approved that push. Do not add a git remote to a private working
 copy. Secret-scan status files, lessons files, and commit output before they
 leave the machine.

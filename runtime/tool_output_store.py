@@ -290,6 +290,30 @@ def replacement_preview(
         return text
 
 
+def compact_head_preview(
+    text: str,
+    *,
+    name: str = "tool-output.txt",
+    max_head_lines: int = 10,
+    budget: str = "ultra-lean",
+    project: Path | None = None,
+) -> str:
+    """Store over-cap output and return path/id + <=10-line head (#495 REQ-4)."""
+    limit = BUDGETS.get(budget, BUDGETS["ultra-lean"])
+    lines = text.splitlines()
+    if len(text.encode("utf-8")) <= limit and len(lines) <= max_head_lines:
+        return text
+    try:
+        row_id, stored = store_text(text, name=name, project=project)
+        if stored != text:
+            return stored
+        head = "\n".join(lines[:max_head_lines])
+        store_db = db_path(project or Path.cwd())
+        return f"{head}\n[tool-output id={row_id} db={store_db} retrieve: tool.py output-resume {row_id}]"
+    except (sqlite3.Error, OSError):
+        return "\n".join(lines[:max_head_lines])
+
+
 def _project(flags: dict[str, str]) -> Path:
     raw = flags.get("project")
     return Path(raw).resolve() if raw else Path.cwd().resolve()
