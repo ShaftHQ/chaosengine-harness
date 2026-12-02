@@ -949,7 +949,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons"}))
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues"}))
     return (
         "usage: tool.py <tool|retrieve> [args...]\n"
         "       tool.py --help\n"
@@ -964,6 +964,9 @@ def tool_help_text() -> str:
         "\n"
         "ethics-check (no assessment submit and no live answer-feed without this receipt):\n"
         "  tool.py ethics-check [receipt.json]  (exit 0 allow or alternative; exit 2 person-only submit, decline, or live_feed)\n"
+        "\n"
+        "issues (upstream ChaosEngine harness bug-report URL and safe gh command):\n"
+        "  tool.py issues\n"
         "\n"
         "maintain (after each delivery: fast-forward, reinstall, doctor, refresh, reload):\n"
         "  tool.py maintain\n"
@@ -1508,7 +1511,39 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
     return int(module["main"](arguments))
 
 
+def upstream_issues_text(installed_root: Path) -> str:
+    """Return the issue URL and safe gh commands for filing a harness bug."""
+    _ir = runtime_module(installed_root, "issue_repository.py")
+    if _ir.is_file():
+        repo = runpy.run_path(str(_ir))["HARNESS_REPO"]
+    else:
+        repo = "ShaftHQ/chaosengine-harness"
+    url = f"https://github.com/{repo}/issues"
+    return (
+        f"Issue tracker: {url}\n"
+        "\n"
+        "Safe POSIX command (runs outside consumer hook root):\n"
+        '(cd "${TMPDIR:-/tmp}" && gh issue create --repo '
+        f'{repo}'
+        ' --title \'<short cause>\' --body-file /tmp/ce-issue.md)\n'
+        "\n"
+        "Safe Windows PowerShell command (runs outside consumer hook root):\n"
+        f'Push-Location $env:TEMP; try {{ gh issue create --repo {repo} '
+        "--title \'<short cause>\' --body-file \"$env:TEMP\\ce-issue.md\" }} finally {{ Pop-Location }}"
+    ) + "\n"
+
+
 def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int | None:
+    if tool in {"issues", "upstream-issues"}:
+        usage = "usage: tool.py issues\n"
+        if arguments and arguments[0] in {"--help", "-h"}:
+            print(usage, end="")
+            return 0
+        if arguments:
+            print(usage, file=sys.stderr)
+            return 2
+        print(upstream_issues_text(installed_root), end="")
+        return 0
     if tool == "memory":
         handled = _memory_save_main(arguments)
         if handled is not None:

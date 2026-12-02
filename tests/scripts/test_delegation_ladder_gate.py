@@ -436,6 +436,27 @@ class DelegationReceiptTest(unittest.TestCase):
                 GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
             )
 
+    def test_outside_repo_edit_needs_no_direct_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            scratch = Path("/tmp/ce-scratch-496")
+            scratch.mkdir(exist_ok=True)
+            reason = GATE.writer_block("Write", {"file_path": str(scratch / "note.md"), "content": "hi"}, (), root, now=1_000.0)
+            self.assertIsNone(reason)
+            inside_reason = GATE.writer_block("Write", {"path": "app.py"}, (), root, now=1_000.0)
+            self.assertIn("rung=direct", inside_reason or "")
+
+    def test_paid_receipt_accepts_owner_approved_free_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            brief_path = self._brief(root)
+            result = GATE.main(["record", "--root", str(root), "--rung", "paid", "--free", "owner-approved", "--effort", "low", "--brief", brief_path, "--why", "owner approved paid reviewer"])
+            self.assertEqual(result, 0)
+
     def test_orchestrator_may_write_a_brief_without_rung_direct(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

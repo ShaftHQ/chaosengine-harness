@@ -376,6 +376,14 @@ class DeleteGuardIssue208Test(unittest.TestCase):
                 self.assertNotIn(".  matched `", reason)
         self.assertEqual("", self.reason('"$MVN_BIN" test'))
 
+    def test_windows_readonly_var_head_and_powershell_comparison_allowed_496(self) -> None:
+        """Windows readonly var paths and PS property comparisons are allowed (issue #496)."""
+        self.assertEqual("", self.reason('AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt2.exe"\n$AAPT dump badging app.apk | head -5'))
+        self.assertEqual("", self.reason('$c = (Get-Process java).Count; if ($c.Length -gt 200) { Write-Output $c }'))
+        reason = self.reason("$CMD -rf target")
+        self.assertIn("computed command head", reason)
+        self.assertIn("$CMD", reason)
+
     def test_split_assignment_computed_heads_are_refused(self) -> None:
         """A command head assembled through shell state is never a safe exemption."""
         for command in (
