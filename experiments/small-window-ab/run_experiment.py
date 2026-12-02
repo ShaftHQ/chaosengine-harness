@@ -279,7 +279,9 @@ def execute_tool_call(
         if compact_output and output_store is not None:
             lines = combined.splitlines()
             if len(lines) > 12:
-                summary = output_store.compact_head_preview(combined, max_lines=10)
+                summary = output_store.compact_head_preview(
+                    combined, name="unittest.log", max_head_lines=10, project=workdir
+                )
                 return f"tests_passed={passed}/{total}\n{summary}", False, written
         return f"tests_passed={passed}/{total}\n" + combined[-3000:], False, written
 
