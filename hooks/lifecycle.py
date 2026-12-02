@@ -63,16 +63,42 @@ TOKEN_BUDGET_MODES = {
 }
 
 
-def resolve_token_budget_mode(environ: Mapping[str, str] | None = None) -> str:
-    """Return the owner-selected token budget mode (default balanced)."""
+def _context_budget_info(
+    environ: Mapping[str, str] | None = None,
+    project: Path | None = None,
+) -> dict[str, object]:
+    path = _overlay_module("context_budget.py")
+    if not path.is_file():
+        return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
+    import importlib.util as _ilu
+
+    spec = _ilu.spec_from_file_location("ce_context_budget_lc", path)
+    if spec is None or spec.loader is None:
+        return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
+    module = _ilu.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        return module.detect_context_budget(project, environ=environ)
+    except Exception:  # nosec B110 - lifecycle must stay resilient
+        return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
+
+
+def resolve_token_budget_mode(
+    environ: Mapping[str, str] | None = None,
+    project: Path | None = None,
+) -> str:
+    """Return the owner-selected token budget mode (or ultra-lean in small-window mode)."""
     env = environ if environ is not None else os.environ
-    raw = str(env.get("CHAOS_ENGINE_TOKEN_BUDGET") or TOKEN_BUDGET_DEFAULT).strip().casefold()
-    # Accept common aliases
+    explicit = str(env.get("CHAOS_ENGINE_TOKEN_BUDGET") or "").strip().casefold()
     aliases = {"lean": "ultra-lean", "ultra_lean": "ultra-lean", "default": "balanced"}
-    raw = aliases.get(raw, raw)
-    if raw not in TOKEN_BUDGET_MODES:
+    if explicit:
+        explicit = aliases.get(explicit, explicit)
+        if explicit in TOKEN_BUDGET_MODES:
+            return explicit
         return TOKEN_BUDGET_DEFAULT
-    return raw
+    if _context_budget_info(env, project).get("enabled"):
+        return "ultra-lean"
+    return TOKEN_BUDGET_DEFAULT
 
 
 def token_budget_guidance(mode: str | None = None) -> str:
@@ -553,6 +579,17 @@ def session_start_context(token: str | None, activation: str, session_id: str = 
         ".chaos-engine/references/token-budget-modes.md",
         "chaos-engine/references/token-budget-modes.md",
     )) or ".chaos-engine/references/token-budget-modes.md"
+    budget_info = _context_budget_info()
+    if budget_info.get("enabled"):
+        micro_locator = (
+            _locate((
+                "companions/micro-worker.md",
+                ".chaos-engine/companions/micro-worker.md",
+                "chaos-engine/companions/micro-worker.md",
+            ))
+            or ".chaos-engine/companions/micro-worker.md"
+        )
+        parts.append(f"Loop card: `{micro_locator}`")
     intake = (
         "Intake: prompt vague; rephrase as a domain expert; "
         "route by complexity (spec first if large)."
@@ -563,6 +600,8 @@ def session_start_context(token: str | None, activation: str, session_id: str = 
         f"Token budget: {resolve_token_budget_mode()}",
         f"Details: `{budget_doc}`",
     ]
+    if budget_info.get("line"):
+        tail.append(str(budget_info["line"]))
     base = "\n".join(parts)
     hint_probe = _env_memory_hints(max_bytes=480)
     parts.append(

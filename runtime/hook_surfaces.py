@@ -315,6 +315,8 @@ function payloadFor(eventName, event) {
     tool_use_id: source.callID || source.tool_use_id || source.id || '',
   };
   if (promptText) payload.prompt = promptText;
+  if (source.user_aborted) payload.user_aborted = true;
+  if (source.compaction_pending) payload.compaction_pending = true;
   if (eventName === 'PostToolUse' || eventName === 'PostToolUseFailure') {
     let carried = null;
     if (source.result && typeof source.result === 'object') carried = source.result;
@@ -373,18 +375,147 @@ async function onPrompt(directory, event) {
   event.prompt.text = current ? current + '\\n' + extra : extra;
 }
 
+async function onCompaction(directory, event, tracker) {
+  const sid = String((event && (event.sessionID || event.sessionId || event.session_id)) || '');
+  if (tracker && sid) tracker.compacting.add(sid);
+  let result = null;
+  try {
+    result = await runGuard(directory, payloadFor('PreCompact', event));
+  } catch (error) {
+    return;
+  } finally {
+    if (tracker && sid) tracker.compacting.delete(sid);
+  }
+  const replacement = result && (
+    typeof result.compactionResult === 'string'
+      ? result.compactionResult
+      : (typeof result.additionalContext === 'string' ? result.additionalContext : '')
+  );
+  if (replacement && event && typeof event === 'object') {
+    event.result = replacement;
+  }
+}
+
+async function shellGuard(directory, event) {
+  const source = event || {};
+  const cmd = source.command || (source.input && source.input.command) || (source.args && source.args.command) || '';
+  if (cmd) {
+    await guard(directory, {
+      ...source,
+      tool: source.tool || source.name || 'bash',
+      input: source.input || source.args || { command: cmd },
+    });
+    return;
+  }
+  await observe(directory, "create.before", event);
+}
+
+const DEFAULT_IDLE_COOLDOWN_MS = 5000;
+const IDLE_EVENT_NAME = 'session' + '.idle';
+
+function idleCooldownMs() {
+  const raw = process.env.CE_OPENCODE_IDLE_COOLDOWN_MS;
+  if (raw == null || raw === '') return DEFAULT_IDLE_COOLDOWN_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_IDLE_COOLDOWN_MS;
+}
+
+function createIdleTracker() {
+  return {
+    lastPromptAt: new Map(),
+    consecutiveIdle: new Map(),
+    aborted: new Set(),
+    compacting: new Set(),
+    inFlight: new Set(),
+  };
+}
+
+async function onSessionEvent(directory, ctx, incoming, tracker) {
+  const source = (incoming && incoming.event && typeof incoming.event === 'object')
+    ? incoming.event
+    : (incoming || {});
+  const evType = String(source.type || '');
+  const props = (source.properties && typeof source.properties === 'object')
+    ? source.properties
+    : source;
+  const sid = String(props.sessionID || props.sessionId || props.session_id || source.sessionID || '');
+  if (!sid) return;
+  if (evType === 'session.compacting' || props.compacting === true) {
+    tracker.compacting.add(sid);
+    return;
+  }
+  if (evType === 'session.compacted') {
+    tracker.compacting.delete(sid);
+    return;
+  }
+  const errName = props.error && typeof props.error === 'object' ? String(props.error.name || '') : '';
+  if (
+    evType === 'session.aborted' ||
+    evType === 'user.aborted' ||
+    evType === 'message.aborted' ||
+    (evType === 'session.error' && errName === 'MessageAbortedError') ||
+    props.aborted === true ||
+    props.reason === 'user_aborted'
+  ) {
+    tracker.aborted.add(sid);
+    return;
+  }
+  const isIdle = evType === IDLE_EVENT_NAME || (
+    evType === 'session.status' && props.status && props.status.type === 'idle'
+  );
+  if (!isIdle) return;
+  if (tracker.aborted.has(sid) || tracker.compacting.has(sid)) return;
+  const agentName = String(props.agent || source.agent || '').toLowerCase();
+  if (agentName === 'compaction' || agentName === 'title') return;
+  if (tracker.inFlight.has(sid)) return;
+  const streak = tracker.consecutiveIdle.get(sid) || 0;
+  const baseMs = idleCooldownMs();
+  const waitMs = baseMs * Math.pow(2, Math.min(streak, 2));
+  const prevAt = tracker.lastPromptAt.get(sid);
+  if (typeof prevAt === 'number' && (Date.now() - prevAt) < waitMs) return;
+
+  tracker.inFlight.add(sid);
+  try {
+    const dir = String(props.directory || directory);
+    const result = await runGuard(dir, payloadFor('Stop', {
+      sessionID: sid,
+      user_aborted: tracker.aborted.has(sid),
+      compaction_pending: tracker.compacting.has(sid),
+    }));
+    if (denied(result) && result.reason && ctx && ctx.session && typeof ctx.session.prompt === 'function') {
+      tracker.lastPromptAt.set(sid, Date.now());
+      tracker.consecutiveIdle.set(sid, streak + 1);
+      await ctx.session.prompt({ sessionID: sid, text: String(result.reason) });
+    }
+  } catch (error) {
+    // Never throw from background idle subscriber.
+  } finally {
+    tracker.inFlight.delete(sid);
+  }
+}
+
 export default Plugin.define({
   id: 'chaos-engine',
   async setup(ctx) {
     const directory = (ctx && ctx.location && ctx.location.directory) || process.cwd();
+    const tracker = createIdleTracker();
     await ctx.tool.hook("execute.before", (event) => guard(directory, event));
     await ctx.tool.hook("execute.after", (event) => observe(directory, afterEvent(event), event));
-    await ctx.session.hook("prompt", (event) => onPrompt(directory, event));
+    await ctx.session.hook("prompt", (event) => {
+      const sid = String((event && (event.sessionID || event.sessionId || event.session_id)) || '');
+      if (sid) tracker.consecutiveIdle.set(sid, 0);
+      return onPrompt(directory, event);
+    });
+    await ctx.session.hook("compaction", (event) => onCompaction(directory, event, tracker));
     for (const name of SESSION_OBSERVE) {
+      if (name === "compaction") continue;
       await ctx.session.hook(name, (event) => observe(directory, name, event));
     }
     await ctx.permission.hook("evaluate", (event) => observe(directory, "evaluate", event));
-    await ctx.shell.hook("create.before", (event) => observe(directory, "create.before", event));
+    await ctx.shell.hook("create.before", (event) => shellGuard(directory, event));
+    if (ctx && ctx.event && typeof ctx.event.subscribe === 'function') {
+      await ctx.event.subscribe((ev) => onSessionEvent(directory, ctx, ev, tracker));
+    }
   },
 });
 """

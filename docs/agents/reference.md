@@ -91,6 +91,7 @@ One fact per row. The owner link is the normative file.
 | `CE_HOOK_TRACE` | user | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L396) |
 | `CE_NEUTRAL_TERMS_FILE` | maint | value | `unset` | unknown — see read site | [owner](../../addons/job-search/scripts/check_abstraction.py#L24) |
 | `CE_OPENCODE_GUARD_TIMEOUT_MS` | user | value | `unset` | unknown — see read site | [owner](../../runtime/hook_surfaces.py#L210) |
+| `CE_OPENCODE_IDLE_COOLDOWN_MS` | internal | value | `5000` | Base cooldown in milliseconds between Ope… | [owner](../../runtime/hook_surfaces.py#L417) |
 | `CE_OPENCODE_PYTHON` | user | value | `unset` | unknown — see read site | [owner](../../runtime/hook_surfaces.py#L216) |
 | `CE_OWNER_EMAIL` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L188) |
 | `CE_OWNER_IDENTITY` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L184) |
@@ -112,6 +113,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT` | user | value | `30` | Timeout in seconds for host CLI probe bef… | [owner](../../runtime/hosts_parts/01.py#L469) |
 | `CHAOS_ENGINE_CONFIG_HOME` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/install_config.py#L95) |
 | `CHAOS_ENGINE_CONSENT_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/learning_session.py#L237) |
+| `CHAOS_ENGINE_CONTEXT_WINDOW` | user | value | `unset` | Explicit context-window size in tokens us… | [owner](../../runtime/context_budget.py#L42) |
 | `CHAOS_ENGINE_COPY_PROMPT` | internal | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L7520) |
 | `CHAOS_ENGINE_DEBUG` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L7669) |
 | `CHAOS_ENGINE_DERIVED_VERSION` | internal | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L1672) |
@@ -128,6 +130,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_HOOK_EVENT` | internal | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L66) |
 | `CHAOS_ENGINE_HOOK_PAYLOAD` | internal | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L23) |
 | `CHAOS_ENGINE_HOOK_SOURCE` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L5526) |
+| `CHAOS_ENGINE_HOST_CONFIG` | internal | value | `unset` | Optional explicit host config path for re… | [owner](../../runtime/context_budget.py#L61) |
 | `CHAOS_ENGINE_HYPERLINKS` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L845) |
 | `CHAOS_ENGINE_INSTALL_URL` | maint | value | `unset` | unknown — see read site | [owner](../../install.sh#L105) |
 | `CHAOS_ENGINE_JOB` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/jobs.py#L44) |
@@ -135,6 +138,8 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_JOB_RUN` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/jobs.py#L43) |
 | `CHAOS_ENGINE_JSON` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L790) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
+| `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base URL for read-only… | [owner](../../runtime/context_budget.py#L92) |
+| `CHAOS_ENGINE_LOOP_PROMPT` | internal | value | `unset` | Re-trigger prompt exported by `tool.py lo… | [owner](../../experiments/small-window-ab/run_experiment.py#L436) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L1043) |
 | `CHAOS_ENGINE_NO_INPUT` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable organization lesson… | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
@@ -157,6 +162,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN` | maint | value | `unset` | unknown — see read site | [owner](../../packs/shaft/sync.py#L55) |
 | `CHAOS_ENGINE_SHIM_INTERPRETER` | maint | value | `unset` | unknown — see read site | [owner](../../install.ps1#L508) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | user | opt-in | `unset` | Set to 1 to capture significance. | [owner](../../runtime/significance.py#L241) |
+| `CHAOS_ENGINE_SMALL_WINDOW_THRESHOLD` | user | value | `256000` | Threshold below which small-window contex… | [owner](../../runtime/context_budget.py#L34) |
 | `CHAOS_ENGINE_SPEC_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L847) |
 | `CHAOS_ENGINE_STATE_DIR` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/user_paths.py#L69) |
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/stores.py#L238) |

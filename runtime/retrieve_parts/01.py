@@ -1,4 +1,12 @@
 from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
 def retrieve(
     query: str,
     *,
@@ -188,7 +196,32 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(receipt, sort_keys=True))
         return 0
     raw = _promote_leading_store(raw)
-    parser = argparse.ArgumentParser(description=__doc__)
+    # Custom parser that rejects --conversation and unknown flags with clear hints.
+    class _RetrieveParser(argparse.ArgumentParser):
+        def error(self, message):  # noqa: D102
+            has_conv = any(
+                tok == "--conversation" or tok.startswith("--conversation=") or tok == "-conversation"
+                for tok in raw
+            )
+            if has_conv:
+                hint = (
+                    "retrieve is not a conversation store; use:\n"
+                    '  tool.py retrieve --store graphify|mempalace "<query>"\n'
+                    "  tool.py resume [TASK]"
+                )
+                for stream in (sys.stdout, sys.stderr):
+                    print(hint, file=stream)
+                raise SystemExit(2)
+            self.print_usage(sys.stderr)
+            legal = (
+                'legal forms: tool.py retrieve --store graphify|mempalace "<query>"\n'
+                "             tool.py resume [TASK]"
+            )
+            for stream in (sys.stdout, sys.stderr):
+                print(legal, file=stream)
+            raise SystemExit(2)
+
+    parser = _RetrieveParser(description=__doc__)
     parser.add_argument("query", nargs="?", default="")
     parser.add_argument(
         "--query",
@@ -205,7 +238,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--recheck", action="store_true", help="re-probe MemPalace after a backend repair"
     )
-    args = parser.parse_args(raw)
+    try:
+        args = parser.parse_args(raw)
+    except SystemExit as exc:
+        raise SystemExit(exc.code) from None
     if args.query_flag is not None and args.query and args.query != args.query_flag:
         print(_QUERY_FORM, file=sys.stderr)
         return 2

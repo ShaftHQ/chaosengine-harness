@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Shared continuation decision function & scratchpad helpers (REQ-2..REQ-5).
+
+Operates on ChaosEngine's existing single task ledger (`runtime/task_ledger.py`,
+outside worktrees in `$CHAOS_ENGINE_TASKS_DIR` or `~/.local/state/chaos-engine/tasks`).
+Never creates a parallel plan store. Stdlib only.
+
+Used by all three continuation adapters:
+1. Stop-hook hosts (Claude Code, Codex, Grok, Gemini; GAP-EXIT2 per parity matrix)
+2. OpenCode V2 plugin (`ctx.event.subscribe` idle -> `ctx.session.prompt`)
+3. Hookless outer runner (`tool.py loop TASK -- <cmd>` / `dispatch.py --loop`)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess  # nosec B404 - fixed git argv and explicit check commands.
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+OPEN_STATUSES = frozenset({"todo", "pending", "in-progress", "in_progress"})
+TERMINAL_STATUSES = frozenset({"done", "dropped", "merged", "blocked"})
+
+DEFAULT_MAX_ITERATIONS = 25
+MAX_STALL_ITERATIONS = 2
+MAX_REPEAT_FAIL_HASH = 3
+MAX_SPLIT_DEPTH = 1
+SCRATCHPAD_MAX_LINES = 60
+
+
+def working_tree_fingerprint(workdir: Path, item_files: Sequence[str]) -> str:
+    """Return a deterministic fingerprint of (HEAD, item_files content/diff).
+
+    Keying Check freshness on this fingerprint instead of HEAD alone ensures any
+    uncommitted edit to an item's files immediately invalidates an earlier Check.
+    """
+    h = hashlib.sha256()
+    head = ""
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(workdir), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if r.returncode == 0:
+            head = r.stdout.strip()
+    except OSError:
+        head = ""
+    h.update(f"HEAD={head}\n".encode("utf-8"))
+
+    for rel in sorted({p.replace("\\", "/").lstrip("./") for p in item_files if p.strip()}):
+        fp = (workdir / rel).resolve()
+        h.update(f"FILE={rel}\n".encode("utf-8"))
+        if fp.is_file():
+            h.update(fp.read_bytes())
+        else:
+            h.update(b"<MISSING>")
+        h.update(b"\n")
+    return h.hexdigest()[:16]
+
+
+def check_scope_violations(files_touched: Sequence[str], item_files: Sequence[str]) -> list[str]:
+    """Return touched paths outside an item's declared file list."""
+    allowed = {p.replace("\\", "/").lstrip("./") for p in item_files}
+    return [f for f in files_touched if f.replace("\\", "/").lstrip("./") not in allowed]
+
+
+def next_action_after_failures(
+    item_id: str,
+    *,
+    failed_checks: int,
+    split_depth: int = 0,
+    same_fail_hash_count: int = 0,
+) -> str:
+    """Apply ADaPT as-needed decomposition with a hard split-depth cap (REQ-2 AC5)."""
+    if same_fail_hash_count >= MAX_REPEAT_FAIL_HASH:
+        if split_depth < MAX_SPLIT_DEPTH:
+            return f"split {item_id}"
+        return f"blocked: repeated check failure on {item_id}"
+    if failed_checks >= 2:
+        if split_depth < MAX_SPLIT_DEPTH:
+            return f"split {item_id}"
+        return f"blocked: needs-orchestrator ({item_id} failed after split)"
+    return f"retry {item_id}"
+
+
+def evaluate_continuation(
+    *,
+    ledger_active: bool,
+    session_matches: bool = True,
+    open_items: Sequence[Mapping[str, Any]] = (),
+    iterations_used: int = 0,
+    max_iterations: int = DEFAULT_MAX_ITERATIONS,
+    stalled_iterations: int = 0,
+    same_fail_hash_count: int = 0,
+    user_aborted: bool = False,
+    compaction_pending: bool = False,
+    resume_text: str = "",
+) -> dict[str, Any]:
+    """Single provider-neutral continuation decision function (REQ-5).
+
+    Returns:
+      - ``continue_loop``: bool
+      - ``exit_code``: ``2`` when blocking a Stop hook to continue, ``0`` to allow stop
+      - ``reason``: machine-readable code
+      - ``prompt``: exact re-trigger text (`resume TASK` + fixed instruction)
+    """
+    if not ledger_active:
+        return {"continue_loop": False, "exit_code": 0, "reason": "no_active_ledger", "prompt": ""}
+    if not session_matches:
+        return {"continue_loop": False, "exit_code": 0, "reason": "foreign_session_ledger", "prompt": ""}
+    if user_aborted:
+        return {"continue_loop": False, "exit_code": 0, "reason": "user_aborted", "prompt": ""}
+    if compaction_pending:
+        return {"continue_loop": False, "exit_code": 0, "reason": "compaction_pending", "prompt": ""}
+    if not open_items:
+        return {"continue_loop": False, "exit_code": 0, "reason": "all_items_closed", "prompt": ""}
+    if iterations_used >= max_iterations:
+        return {"continue_loop": False, "exit_code": 0, "reason": "max_iterations_reached", "prompt": ""}
+    if stalled_iterations >= MAX_STALL_ITERATIONS:
+        return {"continue_loop": False, "exit_code": 0, "reason": "blocked: stalled", "prompt": ""}
+    if same_fail_hash_count >= MAX_REPEAT_FAIL_HASH:
+        return {"continue_loop": False, "exit_code": 0, "reason": "blocked: repeated_failure", "prompt": ""}
+
+    body = resume_text.strip()
+    suffix = "Do the `Resume at:` action, then checkpoint."
+    prompt = f"{body}\n\n{suffix}" if body else suffix
+    return {
+        "continue_loop": True,
+        "exit_code": 2,
+        "reason": "open_items_remain",
+        "prompt": prompt,
+        "open_count": len(open_items),
+    }
+
+
+def write_scratchpad_atomic(
+    tasks_dir: Path,
+    task_name: str,
+    *,
+    goal: str,
+    current_item: str,
+    decisions: Sequence[str] = (),
+    open_questions: Sequence[str] = (),
+    files_touched: Sequence[str] = (),
+    last_check_tail: Sequence[str] = (),
+    next_action: str = "",
+) -> tuple[Path, Path]:
+    """Atomically write TASK.scratch.md (<=60 lines) with overflow to TASK.decisions.md (REQ-4)."""
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    scratch_path = tasks_dir / f"{task_name}.scratch.md"
+    decisions_path = tasks_dir / f"{task_name}.decisions.md"
+
+    lines: list[str] = [
+        f"# Scratchpad: {task_name}",
+        f"Goal: {goal.strip()}",
+        f"Current item: {current_item.strip()}",
+        f"Next action: {next_action.strip()}",
+        "",
+        "## Files touched",
+    ]
+    lines.extend(f"- {f}" for f in files_touched[:12])
+    lines.append("")
+    lines.append("## Last Check tail")
+    lines.extend(f"  {ln}" for ln in list(last_check_tail)[-5:])
+    if open_questions:
+        lines.append("")
+        lines.append("## Open questions")
+        lines.extend(f"- {q}" for q in open_questions[:5])
+
+    decision_lines = [f"- {d}" for d in decisions]
+    if decision_lines:
+        lines.append("")
+        lines.append("## Decisions")
+
+    budget_for_decisions = max(0, SCRATCHPAD_MAX_LINES - len(lines))
+    kept_decisions = decision_lines[-budget_for_decisions:] if budget_for_decisions else []
+    overflow_decisions = decision_lines[: len(decision_lines) - len(kept_decisions)]
+    lines.extend(kept_decisions)
+    lines = lines[:SCRATCHPAD_MAX_LINES]
+
+    if overflow_decisions:
+        existing = decisions_path.read_text(encoding="utf-8") if decisions_path.is_file() else f"# Decisions: {task_name}\n"
+        new_overflow = [d for d in overflow_decisions if d not in existing]
+        if new_overflow:
+            tmp_dec = decisions_path.with_suffix(f".md.tmp.{os.getpid()}")
+            tmp_dec.write_text(existing.rstrip("\n") + "\n" + "\n".join(new_overflow) + "\n", encoding="utf-8")
+            os.replace(tmp_dec, decisions_path)
+
+    tmp_scr = scratch_path.with_suffix(f".md.tmp.{os.getpid()}")
+    tmp_scr.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    os.replace(tmp_scr, scratch_path)
+    return scratch_path, decisions_path
+
+
+def small_window_enabled(workdir: Path | None = None) -> bool:
+    """True when REQ-1 context-budget small-window mode is active."""
+    tree = Path(__file__).resolve().parents[1]
+    candidate = tree / "runtime" / "context_budget.py"
+    if not candidate.is_file():
+        return False
+    spec = importlib.util.spec_from_file_location("_ce_cg_context_budget", candidate)
+    if spec is None or spec.loader is None:
+        return False
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+        return bool(mod.detect_context_budget(workdir).get("enabled"))
+    except Exception:  # nosec B110 - resilient probe fallback
+        return False
+
+
+def run_check_command(
+    workdir: Path,
+    command: str,
+    item_files: Sequence[str],
+    *,
+    timeout: int = 120,
+) -> dict[str, Any]:
+    """Run a harness-owned Check command in ``workdir`` and bind working-tree fingerprint."""
+    completed = subprocess.run(  # nosec B602 - runs explicit harness-configured Check command.
+        command,
+        shell=True,
+        cwd=str(workdir),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    combined = "\n".join(
+        part for part in (completed.stdout or "", completed.stderr or "") if part.strip()
+    )
+    lines = [line for line in combined.splitlines() if line.strip()]
+    tail = lines[-5:]
+    fp = working_tree_fingerprint(workdir, item_files)
+    fail_hash = ""
+    if completed.returncode != 0:
+        fail_hash = hashlib.sha256("\n".join(tail).encode("utf-8")).hexdigest()[:12]
+    return {
+        "command": command,
+        "returncode": int(completed.returncode),
+        "tail": tail,
+        "fingerprint": fp,
+        "fail_hash": fail_hash,
+    }
+
+
+CONTINUATION_HALT_REASONS = frozenset({
+    "blocked: stalled",
+    "blocked: repeated_failure",
+    "max_iterations_reached",
+})
+
+
+def progress_fingerprint(workdir: Path, row_count: int) -> str:
+    """Return a deterministic progress token from ledger row count + git diff stat + HEAD."""
+    h = hashlib.sha256()
+    h.update(f"ROWS={row_count}\n".encode("utf-8"))
+    for args in (
+        ["git", "-C", str(workdir), "rev-parse", "HEAD"],
+        ["git", "-C", str(workdir), "diff", "--stat"],
+        ["git", "-C", str(workdir), "status", "--porcelain"],
+    ):
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=5, check=False)
+            out = r.stdout if r.returncode == 0 else ""
+        except OSError:
+            out = ""
+        h.update(out.encode("utf-8", errors="replace"))
+        h.update(b"\x00")
+    return h.hexdigest()[:16]
+
+
+def cont_state_path(tasks_dir: Path, task_name: str) -> Path:
+    """Path to the atomic per-task continuation counter file beside TASK.jsonl."""
+    return tasks_dir / f"{task_name}.cont.json"
+
+
+def load_cont_state(tasks_dir: Path, task_name: str) -> dict[str, Any]:
+    path = cont_state_path(tasks_dir, task_name)
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            return parsed
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    return {}
+
+
+def save_cont_state(tasks_dir: Path, task_name: str, state: Mapping[str, Any]) -> Path:
+    tasks_dir.mkdir(parents=True, exist_ok=True)
+    path = cont_state_path(tasks_dir, task_name)
+    tmp = path.with_suffix(f".json.tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(dict(state), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def set_cont_flags(
+    tasks_dir: Path,
+    task_name: str,
+    *,
+    user_aborted: bool | None = None,
+    compaction_pending: bool | None = None,
+    reset: bool = False,
+) -> dict[str, Any]:
+    state = {} if reset else load_cont_state(tasks_dir, task_name)
+    if user_aborted is not None:
+        state["user_aborted"] = bool(user_aborted)
+    if compaction_pending is not None:
+        state["compaction_pending"] = bool(compaction_pending)
+    save_cont_state(tasks_dir, task_name, state)
+    return state
+
+
+def consecutive_fail_hash_count(rows: Sequence[Mapping[str, Any]], state_count: int = 0) -> int:
+    """Count trailing consecutive identical non-empty check fail hashes across ledger rows."""
+    latest = ""
+    run = 0
+    for row in reversed(rows):
+        check_res = row.get("last_check") if isinstance(row.get("last_check"), Mapping) else row.get("check_result")
+        if not isinstance(check_res, Mapping):
+            continue
+        fhash = str(check_res.get("fail_hash") or "").strip()
+        if not fhash:
+            break
+        if not latest:
+            latest = fhash
+            run = 1
+        elif fhash == latest:
+            run += 1
+        else:
+            break
+    return max(run, int(state_count))
+
+
+def evaluate_task_stop(
+    ledger_mod: Any,
+    cwd: Path,
+    *,
+    session_id: str = "",
+    task_name: str = "",
+    user_aborted: bool = False,
+    compaction_pending: bool = False,
+    max_iterations: int = DEFAULT_MAX_ITERATIONS,
+    record_progress: bool = True,
+    require_session_match: bool = False,
+) -> dict[str, Any]:
+    """Resolve active item-bearing ledger for ``cwd`` and run ``evaluate_continuation``."""
+    if ledger_mod is None or not hasattr(ledger_mod, "unfinished"):
+        return evaluate_continuation(ledger_active=False)
+
+    chosen = task_name.strip()
+    if chosen:
+        if not ledger_mod.ledger(chosen).is_file():
+            return evaluate_continuation(ledger_active=False)
+        rows = ledger_mod.entries(chosen)
+        stepped = [r for r in rows if "step" in r]
+        if stepped and stepped[-1].get("step") == "done":
+            return evaluate_continuation(ledger_active=False)
+    else:
+        for row in ledger_mod.unfinished(cwd):
+            cand = str(row.get("task") or "")
+            if cand and ledger_mod.items(cand):
+                chosen = cand
+                break
+        if not chosen:
+            return evaluate_continuation(ledger_active=False)
+        rows = ledger_mod.entries(chosen)
+
+    all_items = ledger_mod.items(chosen)
+    if not all_items:
+        return evaluate_continuation(ledger_active=False)
+
+    tasks_dir = ledger_mod.tasks_root()
+    state = load_cont_state(tasks_dir, chosen)
+    recorded_sid = str(
+        ledger_mod.last_field(rows, "session_id") or state.get("session_id") or ""
+    ).strip()
+    if session_id and (
+        (recorded_sid and recorded_sid != session_id)
+        or (require_session_match and not recorded_sid)
+    ):
+        return {**evaluate_continuation(ledger_active=True, session_matches=False), "task": chosen}
+
+    open_items = [
+        item for item in all_items.values()
+        if str(item.get("status") or "").casefold() in OPEN_STATUSES
+    ]
+    eff_aborted = bool(user_aborted or state.get("user_aborted"))
+    eff_compacting = bool(compaction_pending or state.get("compaction_pending"))
+    iterations_used = int(state.get("iterations_used", 0))
+    stalled_iterations = int(state.get("stalled_iterations", 0))
+    same_fail = consecutive_fail_hash_count(rows, int(state.get("same_fail_hash_count", 0)))
+    workdir = Path(str(ledger_mod.last_field(rows, "workdir") or cwd))
+
+    if record_progress and open_items and not eff_aborted and not eff_compacting:
+        sig = progress_fingerprint(workdir, len(rows))
+        last_sig = state.get("last_sig")
+        if last_sig is None or sig != last_sig:
+            stalled_iterations = 0
+        else:
+            stalled_iterations += 1
+        state["last_sig"] = sig
+
+    resume_text = str(ledger_mod.brief(chosen) or "")
+    decision = evaluate_continuation(
+        ledger_active=True,
+        session_matches=True,
+        open_items=open_items,
+        iterations_used=iterations_used,
+        max_iterations=max_iterations,
+        stalled_iterations=stalled_iterations,
+        same_fail_hash_count=same_fail,
+        user_aborted=eff_aborted,
+        compaction_pending=eff_compacting,
+        resume_text=resume_text,
+    )
+    if record_progress:
+        if not state.get("session_id") and (recorded_sid or session_id):
+            state["session_id"] = recorded_sid or session_id
+        if decision["continue_loop"]:
+            iterations_used += 1
+        state["iterations_used"] = iterations_used
+        state["stalled_iterations"] = stalled_iterations
+        state["last_reason"] = decision["reason"]
+        save_cont_state(tasks_dir, chosen, state)
+    return {
+        **decision,
+        "task": chosen,
+        "iterations_used": iterations_used,
+        "stalled_iterations": stalled_iterations,
+    }
