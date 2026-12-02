@@ -130,6 +130,7 @@ def _run_command(argv: list[str], *, root: Path, timeout: int) -> tuple[bool, st
             text=True,
             timeout=timeout,
             check=False,
+            stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
         return False, f"timeout after {timeout}s"
