@@ -350,6 +350,23 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
         )
         self.assertNotIn("Evil/Repo", completed.stdout)
 
+    def test_powershell_iex_python_probe_past_psscriptroot(self):
+        pwsh = shutil.which("pwsh") or shutil.which("powershell")
+        if pwsh is None:
+            self.skipTest("pwsh is not on PATH")
+        with tempfile.TemporaryDirectory() as td:
+            script_path = str(POWERSHELL).replace("'", "''")
+            completed = subprocess.run(
+                [pwsh, "-NoProfile", "-Command", f"$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY='1'; Get-Content -Raw -LiteralPath '{script_path}' | iex"],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=td,
+            )
+            self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
+            self.assertNotIn("Join-Path", completed.stdout + completed.stderr)
+            self.assertIn("python", completed.stdout)
+
     def test_powershell_header_helper_reads_http_response_headers(self):
         pwsh = shutil.which("pwsh") or shutil.which("powershell")
         if pwsh is None:
