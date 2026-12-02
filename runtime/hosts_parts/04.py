@@ -191,6 +191,7 @@ def _powershell_interpreter_probe(host: str, event: str | None, block: str, *, w
         arr = f"'{HOOK_LAUNCH_PY}','{host}','{event}'"
     parent = ""
     if walk:
+        fail_stmt = "$k" if walk else f"Write-Output '{block}'"
         parent = (
             "$d=$PWD.Path;"
             "while($d -and -not (Test-Path -lit (Join-Path $d $a[0]))){"
@@ -204,12 +205,9 @@ def _powershell_interpreter_probe(host: str, event: str | None, block: str, *, w
             "$s=Join-Path $p \"$n/$b\";if(Test-Path -lit $s){u @($s,'adopt');break x}}};"
             "$d=git rev-parse --show-toplevel 2>$null;"
             "if(-not (Test-Path -lit (Join-Path $d $a[0]))){$d=''}};"
-            "if(-not $d){Write-Output '" + block + "';exit 2}};"
+            f"if(-not $d){{{fail_stmt};exit 2}}}};"
             "$a[0]=(Join-Path $d $a[0]);"
         )
-    # -lit is -LiteralPath. The short prefix keeps this walker inside the char cap.
-    # u is the same python3 / py -3 / python probe as the launch tail. walk=False
-    # (the unix polyglot) stays on the inline foreach so that command does not grow.
     launch = (
         "foreach($n in 'python3','py','python'){$c=Get-Command $n -ea 0;if($c){"
         "if($n -eq 'py'){& $c -3 @a}else{& $c @a};exit $LASTEXITCODE}}"
@@ -218,12 +216,14 @@ def _powershell_interpreter_probe(host: str, event: str | None, block: str, *, w
         return f"$a={arr};{parent}{launch};Write-Output '{block}';exit 2"
     picker = (
         "function u($p){foreach($i in 'python3','py','python'){$c=Get-Command $i -ea 0;"
-        "if($c){if($i -eq 'py'){& $c -3 @p}else{& $c @p};$script:r=1;return}}};"
+        "if($c){if($i -eq 'py'){if($z){$z|& $c -3 @p}else{& $c -3 @p}}"
+        "else{if($z){$z|& $c @p}else{& $c @p}};$r.v=1;return}}};"
     )
     return (
-        f"$a={arr};{picker}{parent}"
-        "$r=0;u $a;if($r){exit $LASTEXITCODE}"
-        f";Write-Output '{block}';exit 2"
+        "&{"
+        f"$z=@($input);$k='{block}';$a={arr};{picker}{parent}"
+        "$r=@{};u $a;if($r.v){exit $LASTEXITCODE}"
+        ";$k;exit 2}"
     )
 
 
@@ -287,7 +287,7 @@ def _unix_powershell_polyglot(target: str, block: str, probe: str, *, consumer_s
     )
 
 
-def powershell_hook_parse_error(command: str) -> str | None:
+def powershell_hook_parse_error(command: str, *, cursor_pipeline: bool = False) -> str | None:
     """Return why a hook command would fail under Copilot CLI's PowerShell, or None.
 
     Copilot CLI runs cross-tool `.claude/settings.json` hook commands through
@@ -298,6 +298,8 @@ def powershell_hook_parse_error(command: str) -> str | None:
     """
     if not isinstance(command, str) or not command.strip():
         return "empty hook command"
+    if cursor_pipeline and command.lstrip().startswith("$"):
+        return "Cursor PowerShell pipeline ParserError: command starts with '$...' inside '$input | <command>'; run repair --component hosts"
     targets = powershell_out_file_targets(command)
     if targets:
         return f"PowerShell Out-File target {targets[0]}"
@@ -314,6 +316,9 @@ def powershell_hook_parse_error(command: str) -> str | None:
         or command.startswith("$a=")
         or command.startswith("$c=Get-Command ")
     ):
+        return None
+    # #511: cursor pipeline wrapper `&{ $z=@($input); ... }` is safe — `$z` captures stdin
+    if command.lstrip().startswith("&{") and "$a=" in command and HOOK_LAUNCH_PY in command:
         return None
     if command.startswith("py -3 ") or command.startswith("$a=") or command.startswith("$c=Get-Command "):
         return None
@@ -404,6 +409,29 @@ def installed_hook_drift(project: Path) -> list[dict[str, str]]:
                         ),
                     }
                 )
+            # #511: legacy `$a=...` assignment command triggers ParserError in Cursor pipeline
+            hooks = cursor_document.get("hooks") if isinstance(cursor_document.get("hooks"), dict) else None
+            if isinstance(hooks, dict):
+                for hook_entry in hooks.values():
+                    entries = hook_entry if isinstance(hook_entry, list) else [hook_entry]
+                    for entry in entries:
+                        cmd_val = entry.get("command", "") if isinstance(entry, dict) else ""
+                        if isinstance(cmd_val, str) and (
+                            powershell_hook_parse_error(cmd_val, cursor_pipeline=True) is not None
+                            or recorded == "windows"
+                            or current == "windows"
+                        ):
+                            findings.append(
+                                {
+                                    "kind": "cursor-powershell-parse",
+                                    "path": ".cursor/hooks.json",
+                                    "triage": "open",
+                                    "reason": (
+                                        "legacy `$a=...` command triggers Cursor pipeline ParserError; "
+                                        "run repair --component hosts"
+                                    ),
+                                }
+                            )
     antigravity_hooks = project / ".agents" / "hooks.json"
     if antigravity_hooks.is_file():
         try:
