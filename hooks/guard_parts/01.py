@@ -492,18 +492,208 @@ def learning_session_finalize_command(command: str) -> bool:
     )
 
 
-def read_only_diagnostic_command(command: str) -> bool:
-    parsed = shell_tokens(command)
-    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+GIT_READ_ONLY_SUBCOMMANDS = frozenset({
+    "status", "diff", "show", "log", "rev-parse", "cat-file",
+    "merge-base", "fetch", "ls-files", "ls-tree", "for-each-ref",
+    "describe", "rev-list", "show-ref", "name-rev",
+})
+
+GIT_READONLY_BRANCH_FLAGS = frozenset({
+    "--show-current", "-a", "--all", "-r", "--remotes", "--list",
+    "--contains", "--merged", "--no-merged", "-v", "-vv",
+})
+
+GIT_GLOBAL_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix"})
+
+
+def _has_output_redirection(command: str) -> bool:
+    """True if an unquoted ``>`` or ``>>`` appears in the command."""
+    quote = ""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            index += 1
+            if char == quote and command[index - 1] != "\\":
+                quote = ""
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            index += 1
+            continue
+        if command.startswith(">>", index):
+            return True
+        if command[index] == ">" and (index + 1 >= len(command) or command[index + 1] != ">"):
+            return True
+        index += 1
+    return False
+
+
+def _has_sub_outside_single_quotes(command: str) -> bool:
+    """True if ``$(...)`` or backtick appears outside single-quoted spans.
+    Double-quoted command substitutions are NOT skipped because bash expands them,
+    so ``_is_gh_remote_post`` rejects ``gh ... --body "$(rm -rf ...)"``."""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if char == "'":
+            # skip everything inside single quotes
+            end = command.find("'", index + 1)
+            index = end if end != -1 else len(command)
+            continue
+        if command.startswith("$(", index):
+            return True
+        if char == "`":
+            return True
+        index += 1
+    return False
+
+
+def _skip_git_global_options(arguments: list[str]) -> list[str]:
+    """Skip global git options and return [subcommand, ...]."""
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--":
+            index += 1
+            break
+        if not arg.startswith("-"):
+            return arguments[index:]
+        if arg in GIT_GLOBAL_OPTIONS_WITH_VALUE:
+            index += 2
+            continue
+        index += 1
+    return []
+
+
+def _is_read_only_git_statement(statement: str) -> bool:
+    """Check if a single statement is a read-only git/rg/grep command."""
+    parsed = shell_tokens(statement)
+    if not parsed:
         return False
     head, arguments = command_head(parsed)
     if head in {"rg", "grep", "get-content"}:
         return True
     if head != "git" or not arguments:
         return False
-    if arguments[0] in {"status", "diff", "show", "log", "rev-parse"}:
+    remaining = _skip_git_global_options(arguments)
+    if not remaining:
+        return False
+    subcommand = remaining[0]
+    if subcommand in GIT_READ_ONLY_SUBCOMMANDS:
         return True
-    return arguments == ["branch", "--show-current"]
+    if subcommand == "branch":
+        for arg in remaining[1:]:
+            if arg in {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "--force", "-f"}:
+                return False
+            if arg.startswith("-") and not arg.startswith("--") and any(c in "dDmMcCf" for c in arg[1:]):
+                return False
+            if not arg.startswith("-"):
+                return False
+        return True
+    return False
+
+
+def read_only_diagnostic_command(command: str) -> bool:
+    statements = _shell_statements(command)
+    if not statements:
+        return False
+    for statement in statements:
+        statement = statement.strip()
+        if not statement:
+            continue
+        if _has_output_redirection(statement):
+            return False
+        if _has_sub_outside_single_quotes(statement):
+            return False
+        tokens = shell_tokens(statement)
+        if not tokens:
+            return False
+        head, arguments = command_head(tokens)
+        if head == "cd":
+            continue
+        if not _is_read_only_git_statement(statement):
+            return False
+    return True
+
+
+_GH_REMOTE_POST_PAIRS = frozenset({
+    ("issue", "create"), ("issue", "comment"), ("issue", "edit"),
+    ("pr", "create"), ("pr", "comment"), ("pr", "edit"),
+})
+_GH_SKIP_FLAGS = frozenset({
+    "--repo", "-R", "--hostname", "-H",
+    "--title", "-t", "--body", "-b", "--body-file", "-F", "--label", "-l",
+})
+
+
+def _is_gh_remote_post(command: str) -> bool:
+    parsed = shell_tokens(command)
+    if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+        return False
+    if _has_sub_outside_single_quotes(command):
+        return False
+    head, arguments = command_head(parsed)
+    if head != "gh":
+        return False
+    positionals: list[str] = []
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg in _GH_SKIP_FLAGS and index + 1 < len(arguments) and not arguments[index + 1].startswith("-"):
+            index += 2
+            continue
+        if not arg.startswith("-"):
+            positionals.append(arg)
+        index += 1
+    return (positionals[0], positionals[1]) in _GH_REMOTE_POST_PAIRS if len(positionals) >= 2 else False
+
+
+def _script_subcommand(arguments: list[str], script: str) -> str:
+    try:
+        idx = arguments.index(script)
+    except ValueError:
+        return ""
+    for arg in arguments[idx + 1:]:
+        if not arg.startswith("-"):
+            return arg
+    return ""
+
+
+def _extract_shell_subcommand_body(text: str, subcmd: str) -> str | None:
+    pattern = rf"(?:function\s+)?{re.escape(subcmd)}\s*(?:\(\))?\s*\{{"
+    m = re.search(pattern, text, re.MULTILINE)
+    if m is not None:
+        start = m.end() - 1
+        depth = 0
+        body_start = -1
+        for i in range(start, len(text)):
+            if text[i] == "{":
+                depth += 1
+                if body_start < 0:
+                    body_start = i + 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[body_start:i]
+    case_pattern = rf"^\s*{re.escape(subcmd)}\s*\)"
+    m = re.search(case_pattern, text, re.MULTILINE)
+    if m is not None:
+        body = text[m.end():]
+        semi = body.find(";;")
+        if semi >= 0:
+            return body[:semi].strip()
+        return body.strip()
+    _read_only = {"show", "list", "status", "view", "get", "check", "diff", "log", "info", "help", "version"}
+    if subcmd.casefold() in _read_only:
+        cleaned = re.sub(
+            r"(?:function\s+)?\w+\s*(?:\(\))?\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}",
+            "",
+            text,
+            flags=re.MULTILINE,
+        )
+        return cleaned if cleaned.strip() else ""
+    return None
 
 
 def checkpoint_reason(checkpoint: dict, session_id: str = "<session-id>") -> str:
@@ -1370,6 +1560,8 @@ def _heredoc_segments(command: str) -> list[tuple[str, str]]:
 
 
 def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
+    if _is_gh_remote_post(command):
+        return []
     bodies: list[tuple[str, str, str]] = []
     heredocs = _heredoc_segments(command)
     for lang, body in heredocs:
@@ -1425,6 +1617,11 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
         return bodies
     text = _read_script(script, cwd) if script else None
     if text is not None:
+        subcmd = _script_subcommand(arguments, script) if script else ""
+        if subcmd:
+            scoped = _extract_shell_subcommand_body(text, subcmd)
+            if scoped is not None:
+                return [*bodies, (lang, scoped, "shell")] if scoped.strip() else bodies
         bodies.append((lang, text, "shell"))
     return bodies
 

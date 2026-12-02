@@ -186,9 +186,17 @@ def findings(
 
 def staged() -> Iterator[tuple[str, bytes]]:
     """Blobs added or changed in the index."""
+    already = _remote_blob_shas()
     names = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").split(b"\0")
     for name in filter(None, names):
         path = name.decode()
+        if already:
+            try:
+                sha = git("rev-parse", f":{path}").decode().strip()
+                if sha and sha in already:
+                    continue
+            except subprocess.CalledProcessError:
+                pass
         yield path, git("show", ":" + path)
 
 
@@ -202,7 +210,7 @@ def pushed_revisions(refs: str) -> list[str]:
         _, local_sha, remote_ref, remote_sha = parts
         if ZERO_SHA.match(local_sha):
             continue
-        if remote_ref in PROTECTED_REFS:
+        if remote_ref in PROTECTED_REFS and not _protected_ref_allowed(remote_ref, line):
             raise PermissionError("secret_guard: no direct push to " + remote_ref)
         args.append(local_sha)
         if not ZERO_SHA.match(remote_sha):
@@ -230,7 +238,7 @@ def _push_pairs(refs: str) -> list[tuple[str, str]]:
         _local_ref, local_sha, remote_ref, remote_sha = parts
         if ZERO_SHA.match(local_sha):
             continue
-        if remote_ref in PROTECTED_REFS:
+        if remote_ref in PROTECTED_REFS and not _protected_ref_allowed(remote_ref, line):
             raise PermissionError("secret_guard: no direct push to " + remote_ref)
         pairs.append((local_sha, remote_sha))
     return pairs
@@ -834,6 +842,42 @@ def _approval_matches_refs(approved_line: str, refs: str) -> bool:
     return False
 
 
+def _has_git_force_approval(root: Path, refs: str = "") -> bool:
+    """Read-only check that returns True iff a valid non-expired force-push approval exists."""
+    now = time.time()
+    for candidate in _approval_roots(root):
+        bridge = candidate / ".chaos-engine-state" / "force-push-git-approved.txt"
+        if bridge.is_file():
+            try:
+                lines = bridge.read_text(encoding="utf-8").splitlines()
+                ts = float(lines[0].strip()) if lines else 0.0
+                approved_cmd = lines[1].strip() if len(lines) > 1 else ""
+                if 0 <= now - ts <= 120 and _approval_matches_refs(approved_cmd, refs):
+                    return True
+            except (OSError, ValueError):
+                pass
+        direct = candidate / ".chaos-engine-state" / "force-push-approval.txt"
+        if direct.is_file():
+            try:
+                lines = [ln.strip() for ln in direct.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            except OSError:
+                lines = []
+            for entry in lines:
+                if _approval_matches_refs(entry, refs):
+                    return True
+    return False
+
+
+def _protected_ref_allowed(remote_ref: str, line: str) -> bool:
+    """Return True when remote_ref is not protected or owner has approved this push."""
+    if remote_ref not in PROTECTED_REFS:
+        return True
+    try:
+        return _has_git_force_approval(_resolve_root(), line)
+    except (subprocess.CalledProcessError, OSError):
+        return False
+
+
 def _consume_git_force_approval(root: Path, refs: str = "") -> bool:
     """Consume a scoped one-shot PreToolUse bridge token or force-push approval."""
     now = time.time()
@@ -868,7 +912,16 @@ def _consume_git_force_approval(root: Path, refs: str = "") -> bool:
 def _force_push_refused(root: Path, refs: str) -> str:
     """Block non-fast-forward or explicit force updates without one-shot approval (#493)."""
     forced = False
-    for local_sha, remote_sha in _push_pairs(refs):
+    has_protected = False
+    for line in refs.splitlines():
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        _, local_sha, remote_ref, remote_sha = parts
+        if ZERO_SHA.match(local_sha):
+            continue
+        if remote_ref in PROTECTED_REFS:
+            has_protected = True
         if ZERO_SHA.match(remote_sha):
             continue
         if not _known(remote_sha) or not _is_ancestor(remote_sha, local_sha):
@@ -879,6 +932,9 @@ def _force_push_refused(root: Path, refs: str) -> str:
     if not forced:
         return ""
     if _consume_git_force_approval(root, refs):
+        return ""
+    if has_protected and _has_git_force_approval(root, refs):
+        _consume_git_force_approval(root, refs)
         return ""
     return (
         "secret_guard BLOCKED force-push (force-push-without-approval): "

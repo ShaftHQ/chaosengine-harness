@@ -412,6 +412,10 @@ def test_command(command: str) -> bool:
 
 
 def mutation_command(command: str) -> bool:
+    if read_only_diagnostic_command(command):
+        return False
+    if _is_gh_remote_post(command):
+        return False
     lowered = command.casefold()
     return bool(
         re.search(r"\b(?:set-content|add-content|remove-item|new-item|out-file|touch|rm|mv|cp)\b", lowered)

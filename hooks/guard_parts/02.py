@@ -14,6 +14,8 @@ def _tool_result_failed(event_name: str, result: object) -> bool:
 
 
 def _command_is_destructive(command: str) -> bool:
+    if _is_gh_remote_post(command):
+        return False
     if command == _UNINSPECTED_PROCESS:
         return True
     folded = command.casefold()
@@ -1090,7 +1092,8 @@ def _command_guard_state(
         identity_block = commit_identity_pre_commit_reason(cwd, commands)
         if identity_block:
             return receipt_command, mutation, identity_block
-    if _preventive_event(event_name) and checkpoint and not receipt_command and (mutation or unchanged_test):
+    all_read_only = tool_name not in {"Write", "Edit", "apply_patch"} and bool(commands) and all(read_only_diagnostic_command(c) for c in commands)
+    if _preventive_event(event_name) and checkpoint and not receipt_command and not all_read_only and (mutation or unchanged_test):
         return receipt_command, mutation, checkpoint_reason(checkpoint, session_id)
     uninspectable = _uninspectable_functions_call(
         tool_name, tool_input, functions_source, functions_direct, original

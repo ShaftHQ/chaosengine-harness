@@ -424,7 +424,22 @@ def _simple_head_name(head: str) -> str | None:
 
 def _literal_executable(value: str, mask: str) -> bool:
     """Whether an assignment value is a proven literal executable path."""
-    if not value or "$" in value or "`" in value or "1" in mask:
+    if not value:
+        return False
+    if "/" in value or "\\" in value:
+        base = value.replace("\\", "/").rsplit("/", 1)[-1]
+        if (
+            base
+            and "$" not in base
+            and "`" not in base
+            and not DELETE_WORD.search(base)
+            and not _DELETE_STEM.search(base)
+            and base not in _INDIRECT_LAUNCHERS
+        ):
+            return True
+    if "1" in mask:
+        return False
+    if "$" in value or "`" in value:
         return False
     if DELETE_WORD.search(value) or _DELETE_STEM.search(Path(value).name):
         return False
@@ -482,6 +497,15 @@ def _refuse_computed_head(head: str, words: list[str]) -> None:
     identifier = _simple_head_name(head)
     has_delete_flag = any(_DELETE_STYLE_FLAG.fullmatch(word) for word in words[1:])
     if (
+        re.fullmatch(r"\$(?:_|\w+)(?:\.[A-Za-z_]\w*)+", head)
+        and len(words) >= 2
+        and words[1].lower()
+        in {"-gt", "-ge", "-lt", "-le", "-eq", "-ne", "-match", "-like", "-notmatch", "-notlike", "-in", "-notin", "-contains", "-notcontains"}
+        and not _command_has_delete_hint(command)
+        and not has_delete_flag
+    ):
+        return
+    if (
         identifier is not None
         and not _command_has_delete_hint(command)
         and not _DELETE_STEM.search(identifier)
@@ -490,7 +514,7 @@ def _refuse_computed_head(head: str, words: list[str]) -> None:
     ):
         return
     _note_span(words)
-    raise Unsure("computed command head")
+    raise Unsure(f"computed command head ({head})")
 
 
 def _matched_clause(command: str) -> str:

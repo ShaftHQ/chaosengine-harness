@@ -134,6 +134,76 @@ class HeadPushWorktreeTest(unittest.TestCase):
         noted = f"cd {work} # staying on the worktree\ngit push origin HEAD:{BRANCH}"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, noted))
 
+    def test_detached_worktree_symbolic_head_feature_push(self):
+        detached_wt = Path(self.temporary.name) / "detached_wt"
+        git(self.hook, "worktree", "add", "-q", "--detach", str(detached_wt), "HEAD")
+        # Make a new commit on the detached worktree
+        (detached_wt / "DETACHED").write_text("detached\n", encoding="utf-8")
+        git(detached_wt, "add", "DETACHED")
+        git(detached_wt, "commit", "-q", "-m", "detached commit")
+
+        detached_q = shlex.quote(str(detached_wt))
+
+        # Pushing HEAD to a new feature ref from detached HEAD is allowed (new branch)
+        self.assertIsNone(
+            self.boundary.head_destination_block(
+                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-detached"
+            )
+        )
+
+        # Pushing to main/master from detached HEAD is always denied
+        self.assertEqual(
+            "head-destination-mismatch",
+            self.boundary.head_destination_block(
+                self.hook, f"git -C {detached_q} push origin HEAD:main"
+            ),
+        )
+        self.assertEqual(
+            "head-destination-mismatch",
+            self.boundary.head_destination_block(
+                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/main"
+            ),
+        )
+
+        # Get the detached worktree's commit SHA to create branches relative to it
+        result = subprocess.run(  # nosec B603 B607 - fixed git argv on a temp fixture.
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester",
+             "rev-parse", "HEAD"],
+            cwd=detached_wt, check=True, capture_output=True, text=True,
+        )
+        detached_sha = result.stdout.strip()
+
+        # Create feat-ahead ahead of detached_wt — pushing HEAD:feat-ahead from detached
+        # is NOT a fast-forward, so it should be denied
+        os.chdir(self.hook)
+        (self.hook / "AHEAD").write_text("ahead\n", encoding="utf-8")
+        git(self.hook, "add", "AHEAD")
+        git(self.hook, "commit", "-q", "-m", "ahead commit")
+        ahead_sha = subprocess.run(  # nosec B603 B607 - fixed git argv on a temp fixture.
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester",
+             "rev-parse", "HEAD"],
+            cwd=self.hook, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        git(self.hook, "branch", "feat-ahead", ahead_sha)
+
+        self.assertEqual(
+            "head-destination-mismatch",
+            self.boundary.head_destination_block(
+                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-ahead"
+            ),
+        )
+
+        # Create feat-behind at an ancestor of detached_wt — pushing HEAD:feat-behind
+        # IS a fast-forward (target is ancestor of HEAD), so it should be allowed
+        git(self.hook, "branch", "feat-behind", f"{detached_sha}~1")
+        os.chdir(self.hook)
+
+        self.assertIsNone(
+            self.boundary.head_destination_block(
+                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-behind"
+            ),
+        )
+
 
 class OutputSecretProjectRootTest(unittest.TestCase):
     def test_literal_secret_is_read_from_the_consumer_project(self):
