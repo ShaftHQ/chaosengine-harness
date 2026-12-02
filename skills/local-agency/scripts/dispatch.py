@@ -206,12 +206,12 @@ def _load_module(name: str, path: Path) -> ModuleType:
 
 def freetoken_probe() -> ModuleType:
     """Import the FreeToken probe helper."""
-    return _load_module("freetoken_probe", SKILLS_ROOT / "freetoken/scripts/probe.py")
+    return _load_module("freetoken_probe", SKILLS_ROOT / "local-runtimes/scripts/freetoken/probe.py")
 
 
 def colibri_probe() -> ModuleType:
     """Import the Colibri probe helper."""
-    return _load_module("colibri_probe", SKILLS_ROOT / "colibri/scripts/probe.py")
+    return _load_module("colibri_probe", SKILLS_ROOT / "local-runtimes/scripts/colibri/probe.py")
 
 
 def rog_freetoken_gate() -> ModuleType:
@@ -223,7 +223,7 @@ def local_openai_probe() -> ModuleType:
     """Import the local OpenAI-compat probe helper."""
     return _load_module(
         "local_openai_compat_probe",
-        SKILLS_ROOT / "local-openai-compat/scripts/probe.py",
+        SKILLS_ROOT / "local-runtimes/scripts/local-openai-compat/probe.py",
     )
 
 
@@ -473,7 +473,6 @@ def opencode_argv(
     if variant:
         argv.extend(["--variant", variant])
     if auto:
-        argv.append("--always-approve")
         argv.append("--auto")
     argv.extend(["--model", str(chosen["opencode_model"])])
     if workdir:
