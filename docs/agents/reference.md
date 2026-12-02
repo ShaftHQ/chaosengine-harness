@@ -138,6 +138,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_JOB_RUN` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/jobs.py#L43) |
 | `CHAOS_ENGINE_JSON` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L790) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
+| `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervised local runtime… | [owner](../../skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base URL for read-only… | [owner](../../runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_LOOP_PROMPT` | internal | value | `unset` | Re-trigger prompt exported by `tool.py lo… | [owner](../../experiments/small-window-ab/run_experiment.py#L436) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L1043) |

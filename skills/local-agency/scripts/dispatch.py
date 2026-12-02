@@ -12,6 +12,7 @@ import argparse
 import importlib.util
 import json
 import shutil
+import subprocess  # nosec B404 - local probe only, never executes untrusted input
 import sys
 import tempfile
 from pathlib import Path
@@ -416,11 +417,34 @@ def resolve_local(
     return payload
 
 
-def opencode_config(chosen: dict[str, object]) -> dict[str, object]:
+def _compute_ctx_limit(chosen: dict[str, object], context_limit: int | None) -> int:
+    """Compute a conservative context limit strictly < served_context (N)."""
+    if context_limit is not None:
+        return int(context_limit)
+    n = chosen.get("served_context")
+    if isinstance(n, (int, float)) and n > 0:
+        n = int(n)
+        if n <= 4096:
+            return min(int(n * 0.9), n - 512)
+        if n > 8192:
+            return min(60000, int(n * 0.92), n - 4096)
+        # 4096 < N <= 8192: use max(2048, min(N*0.9, N-4096))
+        return max(2048, min(int(n * 0.9), n - 4096))
+    return 60000
+
+
+def opencode_config(
+    chosen: dict[str, object],
+    *,
+    context_limit: int | None = None,
+    output_limit: int | None = None,
+) -> dict[str, object]:
     """Build an ephemeral OpenCode config fragment (npm openai-compatible schema)."""
     provider_id = str(chosen["provider_id"])
     model = str(chosen["model"])
     base = str(chosen["openai_base_url"])
+    ctx_limit = _compute_ctx_limit(chosen, context_limit)
+    out_limit = int(output_limit) if output_limit else 8192
     return {
         "$schema": "https://opencode.ai/config.json",
         # Restrict this process to the local provider. OpenCode merges configs;
@@ -435,7 +459,11 @@ def opencode_config(chosen: dict[str, object]) -> dict[str, object]:
                     "apiKey": "local",
                 },
                 "models": {
-                    model: {"name": model},
+                    model: {
+                        "name": model,
+                        "tool_call": True,
+                        "limit": {"context": ctx_limit, "output": out_limit},
+                    },
                 },
             }
         },
@@ -475,6 +503,77 @@ def opencode_argv(
     if auto:
         argv.append("--auto")
     argv.extend(["--model", str(chosen["opencode_model"])])
+    if workdir:
+        argv.extend(["--dir", workdir])
+    argv.append(prompt)
+    return argv
+
+
+def detect_writers(cloud_model: str | None = None) -> dict[str, object]:
+    """Detect available writers (REQ-1).
+
+    Checks agency_present(), probes local runtimes via resolve_local(), and if
+    cloud_model is supplied checks ``opencode models`` output. Never fails when
+    OpenCode/runtime/credentials are absent.
+    """
+    result: dict[str, object] = {
+        "agency_on_path": False,
+        "local_writers": {},
+        "cloud_available": False,
+        "state": "ABSENT",
+    }
+    on_path = agency_present()
+    result["agency_on_path"] = on_path
+
+    if on_path:
+        local_payload = resolve_local()
+        local_state = local_payload.get("state", "ABSENT")
+        result["local_writers"] = {
+            "state": local_state,
+            "chosen_runtime": local_payload.get("chosen", {}).get("runtime") if local_payload.get("chosen") else None,
+        }
+        if local_state == "READY":
+            result["state"] = "READY"
+
+    if cloud_model:
+        try:
+            proc = subprocess.run(  # nosec B603 - model_spec validated before use
+                ["opencode", "models"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if proc.returncode == 0:
+                result["cloud_available"] = True
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            pass
+
+    return result
+
+
+def cloud_opencode_argv(
+    model_spec: str,
+    *,
+    prompt: str,
+    workdir: str | None = None,
+    auto: bool = False,
+    pure: bool = True,
+    variant: str | None = "high",
+) -> list[str]:
+    """Build cloud ``opencode run`` argv with ``-m provider/model`` (REQ-3).
+
+    Rejects blank or ``/``-less model_spec with ValueError.
+    """
+    if not model_spec or "/" not in model_spec:
+        raise ValueError(f"cloud model_spec must contain '/': {model_spec!r}")
+    argv: list[str] = ["opencode", "run"]
+    if pure:
+        argv.append("--pure")
+    if variant:
+        argv.extend(["--variant", variant])
+    if auto:
+        argv.append("--auto")
+    argv.extend(["-m", model_spec])
     if workdir:
         argv.extend(["--dir", workdir])
     argv.append(prompt)
