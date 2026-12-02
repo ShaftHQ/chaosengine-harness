@@ -791,8 +791,51 @@ def _approval_roots(root: Path) -> list[Path]:
     return roots
 
 
-def _consume_git_force_approval(root: Path) -> bool:
-    """Consume a one-shot PreToolUse bridge token or direct force-push approval."""
+def _pushed_ref_names(refs: str) -> set[str]:
+    names: set[str] = set()
+    for line in refs.splitlines():
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        local_ref, _local_sha, remote_ref, _remote_sha = parts
+        for ref in (local_ref, remote_ref):
+            if ref and ref != "(delete)":
+                names.add(ref)
+                for prefix in ("refs/heads/", "refs/tags/", "refs/remotes/"):
+                    if ref.startswith(prefix):
+                        names.add(ref[len(prefix) :])
+    return names
+
+
+def _approval_matches_refs(approved_line: str, refs: str) -> bool:
+    """True when *approved_line* targets a pushed ref (or specifies no ref target)."""
+    tokens = approved_line.split()
+    if "push" not in tokens:
+        return True
+    push_args = [tok for tok in tokens[tokens.index("push") + 1 :] if not tok.startswith("-")]
+    if len(push_args) <= 1:
+        return True
+    pushed = _pushed_ref_names(refs)
+    if not pushed:
+        return True
+    ref_tokens = push_args[1:]
+    for tok in ref_tokens:
+        for side in tok.lstrip("+").split(":"):
+            short = side.removeprefix("refs/heads/").removeprefix("refs/tags/")
+            if short in pushed or side in pushed:
+                return True
+            if short == "HEAD":
+                try:
+                    head_ref = git("symbolic-ref", "--short", "HEAD").decode().strip()
+                    if head_ref in pushed:
+                        return True
+                except subprocess.CalledProcessError:
+                    pass
+    return False
+
+
+def _consume_git_force_approval(root: Path, refs: str = "") -> bool:
+    """Consume a scoped one-shot PreToolUse bridge token or force-push approval."""
     now = time.time()
     for candidate in _approval_roots(root):
         bridge = candidate / ".chaos-engine-state" / "force-push-git-approved.txt"
@@ -800,8 +843,11 @@ def _consume_git_force_approval(root: Path) -> bool:
             try:
                 lines = bridge.read_text(encoding="utf-8").splitlines()
                 ts = float(lines[0].strip()) if lines else 0.0
-                bridge.unlink(missing_ok=True)
-                if 0 <= now - ts <= 120:
+                approved_cmd = lines[1].strip() if len(lines) > 1 else ""
+                if not (0 <= now - ts <= 120):
+                    bridge.unlink(missing_ok=True)
+                elif _approval_matches_refs(approved_cmd, refs):
+                    bridge.unlink(missing_ok=True)
                     return True
             except (OSError, ValueError):
                 bridge.unlink(missing_ok=True)
@@ -811,10 +857,11 @@ def _consume_git_force_approval(root: Path) -> bool:
                 lines = [ln.strip() for ln in direct.read_text(encoding="utf-8").splitlines() if ln.strip()]
             except OSError:
                 lines = []
-            if lines:
-                lines.pop(0)
-                direct.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-                return True
+            for idx, entry in enumerate(lines):
+                if _approval_matches_refs(entry, refs):
+                    lines.pop(idx)
+                    direct.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+                    return True
     return False
 
 
@@ -831,7 +878,7 @@ def _force_push_refused(root: Path, refs: str) -> str:
         forced = True
     if not forced:
         return ""
-    if _consume_git_force_approval(root):
+    if _consume_git_force_approval(root, refs):
         return ""
     return (
         "secret_guard BLOCKED force-push (force-push-without-approval): "

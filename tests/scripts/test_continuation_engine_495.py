@@ -431,6 +431,51 @@ class ContinuationEngine495Test(unittest.TestCase):
             self.assertNotEqual(0, fp_nested.returncode)
             self.assertIn("operation_boundary", fp_nested.stdout + fp_nested.stderr)
 
+    def test_req5_progress_detects_equal_line_edit_and_split_resets_fail_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = self._init_repo(root)
+            (repo / "a.py").write_text("x = 10\n", encoding="utf-8")
+            sig1 = CG.progress_fingerprint(repo, 1)
+            (repo / "a.py").write_text("x = 20\n", encoding="utf-8")
+            sig2 = CG.progress_fingerprint(repo, 1)
+            self.assertNotEqual(sig1, sig2)
+
+            env = self._env(root)
+            self.assertEqual(
+                0,
+                self._run_tool(
+                    "checkpoint", "t-sp", "--item", "I1", "--files", "a.py",
+                    "--goal", "parent", "--check", "false", "--workdir", str(repo),
+                    cwd=repo, env=env,
+                ).returncode,
+            )
+            for _ in range(3):
+                self._run_tool(
+                    "checkpoint", "t-sp", "--item", "I1", "--check-rc", "1",
+                    "--check-tail", "same err", "--workdir", str(repo), cwd=repo, env=env,
+                )
+            # Mark I1 blocked and split to fresh child I1.1 -> continuation must resume on I1.1.
+            self._run_tool(
+                "checkpoint", "t-sp", "--item", "I1", "--status", "blocked: split", "--workdir", str(repo),
+                cwd=repo, env=env,
+            )
+            self._run_tool(
+                "checkpoint", "t-sp", "--item", "I1.1", "--split", "I1", "--files", "a.py",
+                "--goal", "child", "--check", "python3 -c 'pass'", "--workdir", str(repo),
+                cwd=repo, env=env,
+            )
+            prev = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+            os.environ["CHAOS_ENGINE_TASKS_DIR"] = env["CHAOS_ENGINE_TASKS_DIR"]
+            try:
+                dec = CG.evaluate_task_stop(LEDGER, repo, task_name="t-sp", record_progress=False)
+                self.assertTrue(dec["continue_loop"], dec)
+            finally:
+                if prev is None:
+                    os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+                else:
+                    os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev
+
 
 if __name__ == "__main__":
     unittest.main()
