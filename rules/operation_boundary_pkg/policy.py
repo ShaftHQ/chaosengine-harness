@@ -6,6 +6,7 @@ import importlib.util
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,8 @@ def force_push_block(root: Path, command: str) -> str | None:
         recorded.remove(text)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f"{line}\n" for line in recorded), encoding="utf-8")
+        git_approved = path.parent / "force-push-git-approved.txt"
+        git_approved.write_text(f"{int(time.time())}\n{text}\n", encoding="utf-8")
         return None
     return "force-push-without-approval"
 

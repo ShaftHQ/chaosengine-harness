@@ -21,12 +21,13 @@ from pathlib import Path
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-FILE_CAP = 1325
+FILE_CAP = 1385
+# Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
 # passed the previous 515 KiB slack (check_repo_hygiene census: 13415744 B).
 # Mega branch #490 adds installer/doctor hardening, stores, delivery-cycle docs.
-SIZE_CAP = 12 * 1024 * 1024 + 860 * 1024 + 100 * 1024
+SIZE_CAP = 14 * 1024 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {

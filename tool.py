@@ -158,8 +158,34 @@ def delegate_entry(installed_root: Path) -> str:
     return "\n\n".join(part for part in (truth, ethics, card) if part) + "\n"
 
 
+def _context_budget_module(installed_root: Path):
+    """Load read-only context-budget module (#495 REQ-1)."""
+    for candidate in (
+        runtime_module(installed_root, "context_budget.py"),
+        runtime_module(Path(__file__).resolve().parent, "context_budget.py"),
+    ):
+        if candidate.is_file():
+            spec = importlib.util.spec_from_file_location("_ce_tool_context_budget", candidate)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                try:
+                    spec.loader.exec_module(mod)
+                    return mod
+                except Exception:  # nosec B110 - entry must not fail on probe error
+                    break
+    return None
+
+
 def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
     """#6377: one startup bundle for bots that auto-load nothing (Grok Bot, GPTs)."""
+    mod = _context_budget_module(installed_root)
+    project = installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
+    budget_info = mod.detect_context_budget(project) if mod is not None else {
+        "enabled": False,
+        "line": "context-budget: off (unknown window; set CHAOS_ENGINE_CONTEXT_WINDOW)",
+    }
+    if budget_info.get("enabled") and mod is not None:
+        return mod.small_entry_bundle(installed_root, budget_info, entry_retrieve())
     parts = []
     companions = False
     for relative in entry_files(opt_out):
@@ -173,6 +199,11 @@ def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
         path = installed_root / relative
         if path.is_file():
             parts.append(f"<!-- {relative} -->\n{path.read_text(encoding='utf-8').strip()}\n")
+    footer_lines = (
+        mod.entry_budget_footer(budget_info)
+        if mod is not None
+        else [str(budget_info.get("line") or "context-budget: off")]
+    )
     economy = runtime_module(installed_root, "token_economy.py")
     if economy.is_file():
         import importlib.util
@@ -184,7 +215,9 @@ def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
             for persona in module.persona_files(installed_root):
                 parts.append(f"<!-- persona -->\n{persona.read_text(encoding='utf-8').strip()}\n")
             parts.append(module.receipt(installed_root, stopped=stopped_companions(opt_out)))
+            parts.extend(footer_lines)
             return "\n".join(parts)
+    parts.extend(footer_lines)
     parts.append(entry_retrieve())
     return "\n".join(parts)
 
@@ -447,9 +480,9 @@ def entry_output(
         if decision.get("tier") == "small":
             return ceremony.small_entry_text()
     return (
-        entry_unfinished(installed_root)
+        _entry_output(installed_root, full, opt_out)
         + entry_env_memory(installed_root)
-        + _entry_output(installed_root, full, opt_out)
+        + entry_unfinished(installed_root)
     )
 
 
@@ -1440,6 +1473,8 @@ SCRIPT_TOOLS = {
     "job": "jobs.py",
     "checkpoint": "task_ledger.py",
     "resume": "task_ledger.py",
+    "check": "task_ledger.py",
+    "loop": "loop_runner.py",
     "delete-check": "delete_guard.py",
     "backups-watch": "backups_watch.py",
     "pre-done": "pre_done_review.py",
@@ -1468,7 +1503,7 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
     module = runpy.run_path(str(module_path), run_name=f"_chaos_engine_{tool}")
     if tool == "usage":
         return int(module["main"](["usage", *arguments]))
-    if tool in {"checkpoint", "resume", "output-search", "output-resume", "output-stats", "output-purge"}:
+    if tool in {"checkpoint", "resume", "check", "output-search", "output-resume", "output-stats", "output-purge"}:
         return int(module["main"](arguments, tool))
     return int(module["main"](arguments))
 

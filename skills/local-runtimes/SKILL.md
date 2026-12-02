@@ -37,3 +37,4 @@ Rules:
   [catalog](../../references/catalog.md).
 
 Writer selection: the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder).
+KV sizing, SSD checkpointing, and read-only `/props` probe: [kv-cache-and-ssd.md](references/kv-cache-and-ssd.md).

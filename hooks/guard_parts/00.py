@@ -21,6 +21,7 @@ import subprocess  # nosec B404 - fixed git argv for toplevel.
 import shlex
 import sys
 import tempfile
+import time
 import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path

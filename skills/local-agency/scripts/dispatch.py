@@ -677,6 +677,48 @@ def cmd_chat(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_loop(args: argparse.Namespace, trailing_cmd: list[str]) -> int:
+    """Run bounded continuation loop over headless OpenCode or explicit command (#495 REQ-5)."""
+    task_name = str(getattr(args, "loop", "") or getattr(args, "task", "") or "").strip()
+    if not task_name:
+        print("dispatch.py --loop requires a task name", file=sys.stderr)
+        return 2
+    loop_runner = _load_module("ce_loop_runner", SKILLS_ROOT.parent / "runtime" / "loop_runner.py")
+    cmd = list(trailing_cmd)
+    if not cmd:
+        payload = resolve_local(prefer=args.prefer, model=args.model, allow_cloud=args.allow_cloud)
+        chosen = _chosen_or_fail(payload)
+        if chosen is None:
+            return 1
+        try:
+            path = write_ephemeral_config(chosen, Path(getattr(args, "dir", None)) if getattr(args, "dir", None) else None)
+        except ValueError as error:
+            print(json.dumps({"state": "UNHEALTHY", "advice": str(error), "durable_config_rewrite": True}, sort_keys=True))
+            return 2
+        content = json.dumps(opencode_config(chosen), separators=(",", ":"), sort_keys=True)
+        os.environ["OPENCODE_CONFIG"] = str(path)
+        os.environ["OPENCODE_CONFIG_CONTENT"] = content
+        cmd = opencode_argv(
+            chosen,
+            prompt="{prompt}",
+            workdir=getattr(args, "workdir", None),
+            auto=bool(getattr(args, "auto", False)),
+            pure=not bool(getattr(args, "no_pure", False)),
+            variant=getattr(args, "variant", "high") or "high",
+        )
+    return int(
+        loop_runner.run_loop(
+            task_name,
+            cmd,
+            max_iterations=int(getattr(args, "max_iterations", 25)),
+            idle_timeout=float(getattr(args, "idle_timeout", 300.0)),
+            session_id=str(getattr(args, "session_id", "") or ""),
+            workdir=str(getattr(args, "workdir", "") or ""),
+            check_cmd=str(getattr(args, "check_cmd", "") or ""),
+        )
+    )
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # allow_abbrev=False: otherwise --mode abbreviates to --model (#6073).
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -698,6 +740,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="acknowledge explicit cloud OmniRoute permission; still does not dispatch it",
     )
+    parser.add_argument("--loop", default=None, help="run bounded REQ-5 continuation loop for TASK")
+    parser.add_argument("--max-iterations", type=int, default=25, help="max iterations for --loop")
+    parser.add_argument("--idle-timeout", type=float, default=300.0, help="per-iteration timeout for --loop")
+    parser.add_argument("--workdir", default=None, help="workdir for --loop")
+    parser.add_argument("--session-id", default="", help="session id for --loop")
+    parser.add_argument("--check", dest="check_cmd", default="", help="harness check command for --loop")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("resolve", help="JSON readiness + chosen local runtime (default)")
     config_p = sub.add_parser("config", help="write ephemeral OpenCode config; print env")
@@ -734,7 +782,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    trailing: list[str] = []
+    if "--" in raw:
+        sep = raw.index("--")
+        raw, trailing = raw[:sep], raw[sep + 1 :]
+    args = parse_args(raw)
+    if getattr(args, "loop", None):
+        return cmd_loop(args, trailing)
     command = args.command or "resolve"
     if command == "resolve":
         return cmd_resolve(args)

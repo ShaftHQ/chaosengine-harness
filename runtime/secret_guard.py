@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - runs git or explicit wrapper command with no shell
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Iterable, Iterator, Sequence
@@ -734,6 +735,157 @@ def _resolve_root() -> Path:
         return Path.cwd()
 
 
+def _is_ancestor(old_sha: str, new_sha: str) -> bool:
+    """True when ``old_sha`` is an ancestor of ``new_sha`` (fast-forward)."""
+    completed = subprocess.run(  # nosec B603 - fixed git argv, no shell
+        [_git_executable(), "merge-base", "--is-ancestor", old_sha, new_sha],
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def _ancestor_git_push_forces() -> bool:
+    """Best-effort check of ancestor ``git push`` cmdline on Linux for explicit force flags."""
+    pid = os.getppid()
+    for _ in range(4):
+        if pid <= 1:
+            break
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            break
+        tokens = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+        if tokens and Path(tokens[0]).name == "git" and "push" in tokens[1:]:
+            push_args = tokens[tokens.index("push") + 1 :]
+            for arg in push_args:
+                if arg in {"--force", "--force-with-lease", "--force-if-includes"} or arg.startswith(
+                    ("--force-with-lease=", "--force-if-includes=")
+                ):
+                    return True
+                if re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", arg):
+                    return True
+                if arg.startswith("+") and len(arg) > 1:
+                    return True
+            return False
+        try:
+            stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            rparen = stat_text.rfind(")")
+            pid = int(stat_text[rparen + 2 :].split()[1]) if rparen != -1 else 0
+        except (OSError, ValueError, IndexError):
+            break
+    return False
+
+
+def _approval_roots(root: Path) -> list[Path]:
+    roots = [root]
+    try:
+        common = Path(git("rev-parse", "--git-common-dir").decode().strip())
+        if not common.is_absolute():
+            common = (root / common).resolve()
+        parent = common.parent
+        if parent not in roots:
+            roots.append(parent)
+    except (subprocess.CalledProcessError, OSError):
+        pass
+    return roots
+
+
+def _pushed_ref_names(refs: str) -> set[str]:
+    names: set[str] = set()
+    for line in refs.splitlines():
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        local_ref, _local_sha, remote_ref, _remote_sha = parts
+        for ref in (local_ref, remote_ref):
+            if ref and ref != "(delete)":
+                names.add(ref)
+                for prefix in ("refs/heads/", "refs/tags/", "refs/remotes/"):
+                    if ref.startswith(prefix):
+                        names.add(ref[len(prefix) :])
+    return names
+
+
+def _approval_matches_refs(approved_line: str, refs: str) -> bool:
+    """True when *approved_line* targets a pushed ref (or specifies no ref target)."""
+    tokens = approved_line.split()
+    if "push" not in tokens:
+        return True
+    push_args = [tok for tok in tokens[tokens.index("push") + 1 :] if not tok.startswith("-")]
+    if len(push_args) <= 1:
+        return True
+    pushed = _pushed_ref_names(refs)
+    if not pushed:
+        return True
+    ref_tokens = push_args[1:]
+    for tok in ref_tokens:
+        for side in tok.lstrip("+").split(":"):
+            short = side.removeprefix("refs/heads/").removeprefix("refs/tags/")
+            if short in pushed or side in pushed:
+                return True
+            if short == "HEAD":
+                try:
+                    head_ref = git("symbolic-ref", "--short", "HEAD").decode().strip()
+                    if head_ref in pushed:
+                        return True
+                except subprocess.CalledProcessError:
+                    pass
+    return False
+
+
+def _consume_git_force_approval(root: Path, refs: str = "") -> bool:
+    """Consume a scoped one-shot PreToolUse bridge token or force-push approval."""
+    now = time.time()
+    for candidate in _approval_roots(root):
+        bridge = candidate / ".chaos-engine-state" / "force-push-git-approved.txt"
+        if bridge.is_file():
+            try:
+                lines = bridge.read_text(encoding="utf-8").splitlines()
+                ts = float(lines[0].strip()) if lines else 0.0
+                approved_cmd = lines[1].strip() if len(lines) > 1 else ""
+                if not (0 <= now - ts <= 120):
+                    bridge.unlink(missing_ok=True)
+                elif _approval_matches_refs(approved_cmd, refs):
+                    bridge.unlink(missing_ok=True)
+                    return True
+            except (OSError, ValueError):
+                bridge.unlink(missing_ok=True)
+        direct = candidate / ".chaos-engine-state" / "force-push-approval.txt"
+        if direct.is_file():
+            try:
+                lines = [ln.strip() for ln in direct.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            except OSError:
+                lines = []
+            for idx, entry in enumerate(lines):
+                if _approval_matches_refs(entry, refs):
+                    lines.pop(idx)
+                    direct.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+                    return True
+    return False
+
+
+def _force_push_refused(root: Path, refs: str) -> str:
+    """Block non-fast-forward or explicit force updates without one-shot approval (#493)."""
+    forced = False
+    for local_sha, remote_sha in _push_pairs(refs):
+        if ZERO_SHA.match(remote_sha):
+            continue
+        if not _known(remote_sha) or not _is_ancestor(remote_sha, local_sha):
+            forced = True
+            break
+    if not forced and _ancestor_git_push_forces():
+        forced = True
+    if not forced:
+        return ""
+    if _consume_git_force_approval(root, refs):
+        return ""
+    return (
+        "secret_guard BLOCKED force-push (force-push-without-approval): "
+        "run `tool.py force-push-approve -- <command>` with explicit owner approval."
+    )
+
+
 def main(argv: list[str], stdin: str = "") -> int:
     """Run the guard; return the process exit code."""
     if argv[:1] == ["--pre-rebase"]:
@@ -793,6 +945,11 @@ def main(argv: list[str], stdin: str = "") -> int:
         print("Fix the files, or a false positive in the guard or .secret-guard-allow. Never use --no-verify.",
               file=sys.stderr)
         return 1
+    if argv[:1] == ["--push"]:
+        force_reason = _force_push_refused(root, stdin)
+        if force_reason:
+            print(force_reason, file=sys.stderr)
+            return 1
     return 0
 
 
