@@ -1,4 +1,7 @@
 from __future__ import annotations
+
+import re
+
 def merge_readiness_reason(snapshot: Mapping) -> str:
     """Empty when merge is allowed. A denial when checks or review threads are not ready.
 
@@ -326,6 +329,9 @@ def live_merge_probe(
             and "stepCount" not in check
         ):
             job_id = check.get("databaseId")
+            if not (isinstance(job_id, int) and not isinstance(job_id, bool) and job_id > 0):
+                m = re.search(r"/job/(\d+)\b", str(check.get("detailsUrl") or ""))
+                job_id = int(m.group(1)) if m else 0
             if isinstance(job_id, int) and not isinstance(job_id, bool) and job_id > 0:
                 job_payload, job_err = _gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"])
                 if not job_err and isinstance(job_payload, Mapping):
