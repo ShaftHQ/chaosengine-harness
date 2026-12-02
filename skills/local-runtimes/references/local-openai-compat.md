@@ -34,6 +34,8 @@ slot when the models path is loopback `/v1/models`.
 Operator install stays on vendor docs. See the
 local OpenAI-compat guide (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`).
 
+Full bring-up reference (budget, benchmark, service recipes, park-not-delete): [local-runtime-bringup](local-runtime-bringup.md).
+
 ## Agent machine vs user machine
 
 These runtimes almost always live on the **user's GPU machine**. An agent box

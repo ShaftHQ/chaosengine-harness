@@ -963,7 +963,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues"}))
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime"}))
     return (
         "usage: tool.py <tool|retrieve> [args...]\n"
         "       tool.py --help\n"
@@ -1042,6 +1042,10 @@ def tool_help_text() -> str:
         "  tool.py output-resume ID [--project PATH]\n"
         "  tool.py output-stats [--project PATH]\n"
         "  tool.py output-purge [--project PATH]\n"
+        "\n"
+        "local-runtime (verify smoke test and budget analysis for local OpenAI-compat runtimes):\n"
+        "  tool.py local-runtime verify [--base-url URL] [--model NAME] [--receipt PATH]\n"
+        "  tool.py local-runtime budget [--context N] [--headroom PCT] [--hardware-json PATH]\n"
     )
 
 
@@ -1661,6 +1665,30 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         # Re-exec as retrieve CLI (argv[0] style via runpy is awkward; call main).
         spec_mod = runpy.run_path(str(path), run_name="_chaos_engine_retrieve")
         return int(spec_mod["main"](arguments))
+    if tool == "local-runtime":
+        scripts_root = Path(__file__).resolve().parent / "skills" / "local-runtimes" / "scripts" / "local-openai-compat"
+        subcmd = arguments[0] if arguments else ""
+        usage = "usage: tool.py local-runtime verify [--base-url URL] [--model NAME]\n" \
+                "       tool.py local-runtime budget [--context N] [--headroom PCT]\n"
+        if subcmd in {"", "--help", "-h"}:
+            print(usage, end="")
+            return 0 if subcmd in {"--help", "-h"} else 2
+        if subcmd == "verify":
+            verify_path = scripts_root / "verify.py"
+            if not verify_path.is_file():
+                print("verify.py missing from local-openai-compat scripts", file=sys.stderr)
+                return 1
+            module = runpy.run_path(str(verify_path), run_name="_chaos_engine_local_runtime_verify")
+            return int(module["main"](arguments[1:]))
+        if subcmd == "budget":
+            budget_path = scripts_root / "budget.py"
+            if not budget_path.is_file():
+                print("budget.py missing from local-openai-compat scripts", file=sys.stderr)
+                return 1
+            module = runpy.run_path(str(budget_path), run_name="_chaos_engine_local_runtime_budget")
+            return int(module["main"](arguments[1:]))
+        print(f"unknown local-runtime subcommand: {subcmd}", file=sys.stderr)
+        return 2
     return None
 
 

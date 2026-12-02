@@ -38,3 +38,4 @@ Rules:
 
 Writer selection: the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder).
 KV sizing, SSD checkpointing, and read-only `/props` probe: [kv-cache-and-ssd.md](references/kv-cache-and-ssd.md).
+Local runtime bring-up (install, budget, benchmark, service recipes): [local-runtime-bringup](references/local-runtime-bringup.md).
