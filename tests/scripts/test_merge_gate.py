@@ -1191,6 +1191,104 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         self.assertIn("runner reclaim", reason)
         self.assertIn("pending a rerun", reason)
 
+    def test_cancelled_installer_contract_with_unstarted_steps_counts_as_empty_reclaim(self):
+        check = {"name": "ubuntu-latest fresh empty", "status": "COMPLETED", "conclusion": "CANCELLED", "steps": [{"name": "Set up job", "started_at": None, "completed_at": None}]}
+        reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
+        self.assertIn("runner reclaim", reason)
+
+    def test_live_merge_probe_falls_back_to_details_url_job_id(self):
+        original_marked = self.guard._marked_required_checks
+        def fake(args, *_rest, **_kwargs):
+            if args[:2] == ["pr", "view"]:
+                return {
+                    "id": "PR_1",
+                    "url": "https://github.com/ShaftHQ/chaosengine-harness/pull/205",
+                    "mergeStateStatus": "CLEAN",
+                    "baseRefName": "main",
+                    "reviewDecision": "",
+                    "files": [{"path": "install.py"}],
+                    "statusCheckRollup": [],
+                }, ""
+            if args[:2] == ["api", "repos/ShaftHQ/chaosengine-harness/actions/jobs/98765"]:
+                return {"id": 98765, "steps": [], "run_attempt": 1}, ""
+            query = args[-1]
+            if "reviewThreads" in query:
+                return {
+                    "data": {
+                        "repository": {
+                            "pullRequest": {
+                                "files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]},
+                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+                            }
+                        }
+                    }
+                }, ""
+            return {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "commits": {
+                                "nodes": [{
+                                    "commit": {
+                                        "statusCheckRollup": {
+                                            "contexts": {
+                                                "pageInfo": {"hasNextPage": False},
+                                                "nodes": [
+                                                    {
+                                                        "__typename": "CheckRun",
+                                                        "databaseId": 1001,
+                                                        "name": "Offline structure and syntax checks",
+                                                        "status": "COMPLETED",
+                                                        "conclusion": "SUCCESS",
+                                                        "isRequired": True,
+                                                    },
+                                                    {
+                                                        "__typename": "CheckRun",
+                                                        "name": "ubuntu-latest fresh empty",
+                                                        "status": "COMPLETED",
+                                                        "conclusion": "CANCELLED",
+                                                        "detailsUrl": "https://github.com/ShaftHQ/chaosengine-harness/actions/runs/1/job/98765",
+                                                        "isRequired": False,
+                                                    },
+                                                ],
+                                            }
+                                        }
+                                    }
+                                }]
+                            }
+                        }
+                    }
+                }
+            }, ""
+
+        self.guard._gh_json = fake
+        self.guard._marked_required_checks = lambda *a, **k: (
+            [
+                {
+                    "name": "Offline structure and syntax checks",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "databaseId": 1001,
+                    "isRequired": True,
+                },
+                {
+                    "name": "ubuntu-latest fresh empty",
+                    "status": "COMPLETED",
+                    "conclusion": "CANCELLED",
+                    "detailsUrl": "https://github.com/ShaftHQ/chaosengine-harness/actions/runs/1/job/98765",
+                    "isRequired": False,
+                },
+            ],
+            "",
+        )
+        try:
+            snapshot = self.guard.live_merge_probe("205")
+            reason = self.guard.merge_readiness_reason(snapshot)
+            self.assertIn("runner reclaim", reason)
+            self.assertIn("pending a rerun", reason)
+        finally:
+            self.guard._marked_required_checks = original_marked
+
 
 if __name__ == "__main__":
     unittest.main()
