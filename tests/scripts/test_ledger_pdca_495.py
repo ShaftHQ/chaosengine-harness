@@ -266,6 +266,34 @@ class LedgerPDCA495Test(unittest.TestCase):
             )
             self.assertEqual(0, ok_full.returncode, ok_full.stderr)
 
+    def test_req3_self_reported_check_rc_0_blocked_and_status_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = self._init_repo(root)
+            env = self._env(root, CHAOS_ENGINE_CONTEXT_WINDOW="60000")
+            self.assertEqual(
+                0,
+                self._run_tool(
+                    "checkpoint", "t-sr", "--item", "I1", "--files", "a.py",
+                    "--goal", "sr", "--check", "python3 -c 'pass'",
+                    "--status", "in-progress",
+                    cwd=repo, env=env,
+                ).returncode,
+            )
+            # Updating item without --status must preserve `in-progress`.
+            upd = self._run_tool(
+                "checkpoint", "t-sr", "--item", "I1", "--note", "touched", cwd=repo, env=env,
+            )
+            self.assertEqual(0, upd.returncode, upd.stderr)
+            self.assertIn("in-progress", upd.stdout)
+            # Self-reported --check-rc 0 cannot mark done without --run-check.
+            spoof = self._run_tool(
+                "checkpoint", "t-sr", "--item", "I1", "--check-rc", "0", "--status", "done",
+                cwd=repo, env=env,
+            )
+            self.assertNotEqual(0, spoof.returncode)
+            self.assertIn("--run-check", spoof.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

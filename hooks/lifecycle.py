@@ -524,7 +524,12 @@ def _core_commit_drift_line() -> str:
     return f"coreCommit drift: manifest {pinned} receipt {recorded}"
 
 
-def session_start_context(token: str | None, activation: str, session_id: str = "") -> str:
+def session_start_context(
+    token: str | None,
+    activation: str,
+    session_id: str = "",
+    project: Path | None = None,
+) -> str:
     """Return SessionStart context within SESSION_START_MAX_BYTES.
 
     Companions and skills stay locators. Identity is the Truth and Principles
@@ -579,7 +584,8 @@ def session_start_context(token: str | None, activation: str, session_id: str = 
         ".chaos-engine/references/token-budget-modes.md",
         "chaos-engine/references/token-budget-modes.md",
     )) or ".chaos-engine/references/token-budget-modes.md"
-    budget_info = _context_budget_info()
+    eff_project = project if project is not None else Path.cwd()
+    budget_info = _context_budget_info(project=eff_project)
     if budget_info.get("enabled"):
         micro_locator = (
             _locate((
@@ -597,7 +603,7 @@ def session_start_context(token: str | None, activation: str, session_id: str = 
     tail = [
         intake,
         f"Ethics: `{ethics}`",
-        f"Token budget: {resolve_token_budget_mode()}",
+        f"Token budget: {resolve_token_budget_mode(project=eff_project)}",
         f"Details: `{budget_doc}`",
     ]
     if budget_info.get("line"):

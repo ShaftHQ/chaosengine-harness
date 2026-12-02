@@ -182,7 +182,7 @@ class ForcePushGitHook493Test(unittest.TestCase):
                 "  permission: { async hook() {} },\n"
                 "  shell: { async hook(n, fn) { hooks[n] = fn; } },\n"
                 "});\n"
-                'await hooks["create.before"]({ command: "git push --force origin feat" });\n',
+                "await hooks['create.before']({ command: 'git push --force origin feat', input: {} });\n",
                 encoding="utf-8",
             )
             res = subprocess.run(
@@ -196,6 +196,24 @@ class ForcePushGitHook493Test(unittest.TestCase):
             )
             self.assertNotEqual(0, res.returncode)
             self.assertIn("force-push-without-approval", res.stderr)
+
+    def test_scoped_approval_not_consumed_by_other_branch(self) -> None:
+        repo, _, _ = self._setup_repo_with_remote()
+        _git(repo, "checkout", "-b", "other")
+        (repo / "a.txt").write_text("other v1\n", encoding="utf-8")
+        self.assertEqual(0, _git(repo, "commit", "-am", "other 1").returncode)
+        self.assertEqual(0, _git(repo, "push", "-u", "origin", "other").returncode)
+        (repo / "a.txt").write_text("other amended\n", encoding="utf-8")
+        self.assertEqual(0, _git(repo, "commit", "--amend", "-am", "other amended").returncode)
+        approval = repo / ".chaos-engine-state" / "force-push-approval.txt"
+        approval.parent.mkdir(parents=True, exist_ok=True)
+        approval.write_text("git push --force-with-lease origin feature\n", encoding="utf-8")
+        # Force push on `other` must NOT consume approval for `feature`.
+        denied_other = _git(repo, "push", "--force-with-lease", "origin", "other")
+        self.assertNotEqual(0, denied_other.returncode)
+        self.assertIn("force-push-without-approval", denied_other.stderr)
+        self.assertIn("feature", approval.read_text(encoding="utf-8"))
+
 
 
 if __name__ == "__main__":

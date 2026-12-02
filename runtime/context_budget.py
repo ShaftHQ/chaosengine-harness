@@ -92,16 +92,27 @@ def _host_config_candidates(project: Path | None, environ: Mapping[str, str]) ->
         for name in ("opencode.json", "opencode.jsonc", ".opencode/opencode.json"):
             candidates.append(project / name)
     if _is_opencode_host(environ):
+        inline_cfg = str(environ.get("OPENCODE_CONFIG_CONTENT") or "").strip()
+        explicit_cfg = str(environ.get("OPENCODE_CONFIG") or "").strip()
+        if explicit_cfg:
+            candidates.append(Path(explicit_cfg).expanduser())
         home = str(environ.get("HOME") or environ.get("USERPROFILE") or "").strip()
         base_home = Path(home).expanduser() if home else Path(os.path.expanduser("~"))
         xdg = str(environ.get("XDG_CONFIG_HOME") or "").strip()
         cfg_root = Path(xdg).expanduser() if xdg else (base_home / ".config")
         for name in ("opencode.json", "opencode.jsonc"):
             candidates.append(cfg_root / "opencode" / name)
+        _ = inline_cfg
     return candidates
 
 
 def _detect_from_host_config(project: Path | None, environ: Mapping[str, str]) -> int | None:
+    if _is_opencode_host(environ):
+        inline_cfg = str(environ.get("OPENCODE_CONFIG_CONTENT") or "").strip()
+        if inline_cfg:
+            tokens = _extract_limit_tokens(_parse_json_lenient(inline_cfg))
+            if tokens is not None:
+                return tokens
     for path in _host_config_candidates(project, environ):
         if not path.is_file():
             continue

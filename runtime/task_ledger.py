@@ -314,6 +314,8 @@ def record_item(
     if head == "done":
         if not isinstance(effective_check, dict) or int(effective_check.get("returncode", 1)) != 0:
             raise ValueError(f"{name}: item {item} cannot be marked done without a passing Check")
+        if effective_check.get("self_reported"):
+            raise ValueError(f"{name}: item {item} cannot be marked done via --check-rc; pass --run-check")
         if cg is not None:
             current_fp = cg.working_tree_fingerprint(wd, effective_files)
             if effective_check.get("fingerprint") != current_fp:
@@ -325,7 +327,7 @@ def record_item(
     if cg is not None and effective_touched and effective_files:
         scope_violations = cg.check_scope_violations(effective_touched, effective_files)
     row: dict = {"t": round(now if now is not None else time.time()), "item": item, "status": status}
-    if workdir:
+    if wd:
         row["workdir"] = str(wd)
     if group:
         row["group"] = group
@@ -1514,7 +1516,7 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
         parser.add_argument("--kind", default="", help="task kind (L80: test-run → 90 min budget)")
         parser.add_argument("--item", help="delivery-ledger item (issue/PR/task id)")
         parser.add_argument("--group", default="", help="target PR group for --item")
-        parser.add_argument("--status", default="todo", help="todo|in-progress|pr #N|merged|blocked: why")
+        parser.add_argument("--status", default="", help="todo|in-progress|pr #N|merged|blocked: why")
         parser.add_argument("--note", default="")
         parser.add_argument("--workdir", default="", help="durable work root (#8065; /tmp and /dev/shm refused)")
         parser.add_argument("--allow-volatile", action="store_true", help="accept a volatile --workdir")
@@ -1572,12 +1574,14 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
                     "tail": tail,
                     "fingerprint": fp,
                     "fail_hash": fhash,
+                    "self_reported": True,
                 }
+            eff_status = ns.status or str(prev_item.get("status") or "todo")
             record_item(
                 ns.task,
                 ns.item,
                 group=ns.group,
-                status=ns.status,
+                status=eff_status,
                 note=ns.note,
                 files=parsed_files if parsed_files else None,
                 goal=ns.goal,

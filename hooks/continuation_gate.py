@@ -258,12 +258,12 @@ CONTINUATION_HALT_REASONS = frozenset({
 
 
 def progress_fingerprint(workdir: Path, row_count: int) -> str:
-    """Return a deterministic progress token from ledger row count + git diff stat + HEAD."""
+    """Return a deterministic progress token from ledger rows + git content diff + HEAD."""
     h = hashlib.sha256()
     h.update(f"ROWS={row_count}\n".encode("utf-8"))
     for args in (
         ["git", "-C", str(workdir), "rev-parse", "HEAD"],
-        ["git", "-C", str(workdir), "diff", "--stat"],
+        ["git", "-C", str(workdir), "diff", "HEAD"],
         ["git", "-C", str(workdir), "status", "--porcelain"],
     ):
         try:
@@ -396,7 +396,8 @@ def evaluate_task_stop(
     eff_compacting = bool(compaction_pending or state.get("compaction_pending"))
     iterations_used = int(state.get("iterations_used", 0))
     stalled_iterations = int(state.get("stalled_iterations", 0))
-    same_fail = consecutive_fail_hash_count(rows, int(state.get("same_fail_hash_count", 0)))
+    open_fail_max = max((int(item.get("same_fail_hash_count") or 0) for item in open_items), default=0)
+    same_fail = max(open_fail_max, int(state.get("same_fail_hash_count", 0))) if open_items else 0
     workdir = Path(str(ledger_mod.last_field(rows, "workdir") or cwd))
 
     if record_progress and open_items and not eff_aborted and not eff_compacting:

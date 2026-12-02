@@ -412,7 +412,12 @@ def _architect_project(event: dict) -> Path:
 
 def _opencode_entry_order_reminder(project: Path) -> str:
     """Return a reminder when ``.chaos-engine/tool.py entry --full`` hasn't run yet (#492)."""
-    if not (project / ".chaos-engine" / "tool.py").is_file():
+    ce_root: Path | None = None
+    for cand in (project, *project.parents):
+        if (cand / ".chaos-engine" / "tool.py").is_file():
+            ce_root = cand / ".chaos-engine"
+            break
+    if ce_root is None:
         return ""
     import time as _time
 
@@ -420,7 +425,7 @@ def _opencode_entry_order_reminder(project: Path) -> str:
         "Order: run python3 .chaos-engine/tool.py entry --full before "
         "tool.py retrieve / resume / checkpoint (40-min load stamp)."
     )
-    stamp_path = project / ".chaos-engine" / "runtime" / "entry-stamp"
+    stamp_path = ce_root / "runtime" / "entry-stamp"
     try:
         parts = stamp_path.read_text(encoding="utf-8").strip().split(" ", 2)
         if len(parts) < 2:
@@ -735,7 +740,7 @@ def _stop_block(event: dict, event_name: str, tool_name: str, session_id: str) -
                 return _deny(event, event_name, tool_name, str(cont.get("prompt") or ""))
             creason = str(cont.get("reason") or "")
             if creason in {"user_aborted", "compaction_pending"}:
-                return None
+                return 0
             if creason in {"blocked: stalled", "blocked: repeated_failure", "max_iterations_reached"}:
                 print(json.dumps({"decision": "allow", "reason": creason}))
                 return 0
@@ -886,21 +891,26 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
                     active = ledger_mod.unfinished(cwd_path)
                     if active:
                         brief_text = str(ledger_mod.brief(str(active[0]["task"])) or "").strip()
-            locator = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id)
+            locator = _lifecycle.session_start_context(
+                token, ACTIVATION, session_id=session_id, project=cwd_path
+            )
             if brief_text:
                 combined = f"{locator}\n\n{brief_text}"
                 if len(combined.encode("utf-8")) > _lifecycle.SESSION_START_MAX_BYTES:
-                    combined = brief_text[: _lifecycle.SESSION_START_MAX_BYTES]
+                    combined = brief_text.encode("utf-8")[: _lifecycle.SESSION_START_MAX_BYTES].decode(
+                        "utf-8", errors="ignore"
+                    )
                 print(json.dumps({"additionalContext": combined, "compactionResult": brief_text}))
             else:
                 print(json.dumps({"additionalContext": locator}))
             return 0
     if event_name != "SessionStart":
         return None
+    cwd_path = Path(str(event.get("cwd") or Path.cwd()))
     with contextlib.suppress(OSError, ValueError):
-        _publish_grok_load(Path(str(event.get("cwd") or Path.cwd())))
-    _schedule_store_refresh(Path(str(event.get("cwd") or Path.cwd())))
-    context = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id)
+        _publish_grok_load(cwd_path)
+    _schedule_store_refresh(cwd_path)
+    context = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id, project=cwd_path)
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"

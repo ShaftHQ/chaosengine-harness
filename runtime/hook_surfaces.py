@@ -300,13 +300,17 @@ function runGuard(directory, payload) {
   });
 }
 
+function nonEmptyObj(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0 ? value : null;
+}
+
 function payloadFor(eventName, event) {
   const source = event || {};
   const promptValue = source.prompt;
   const promptText = promptValue && typeof promptValue === 'object'
     ? String(promptValue.text || '')
     : (typeof promptValue === 'string' ? promptValue : '');
-  const toolInput = source.input || source.args || source.tool_input || {};
+  const toolInput = nonEmptyObj(source.input) || nonEmptyObj(source.args) || nonEmptyObj(source.tool_input) || {};
   const payload = {
     hook_event_name: eventName,
     tool_name: source.tool || source.name || '',
@@ -398,12 +402,14 @@ async function onCompaction(directory, event, tracker) {
 
 async function shellGuard(directory, event) {
   const source = event || {};
-  const cmd = source.command || (source.input && source.input.command) || (source.args && source.args.command) || '';
+  const inp = nonEmptyObj(source.input);
+  const args = nonEmptyObj(source.args);
+  const cmd = source.command || source.cmd || (inp && (inp.command || inp.cmd)) || (args && (args.command || args.cmd)) || '';
   if (cmd) {
     await guard(directory, {
       ...source,
       tool: source.tool || source.name || 'bash',
-      input: source.input || source.args || { command: cmd },
+      input: inp || args || { command: cmd },
     });
     return;
   }
@@ -503,7 +509,10 @@ export default Plugin.define({
     await ctx.tool.hook("execute.after", (event) => observe(directory, afterEvent(event), event));
     await ctx.session.hook("prompt", (event) => {
       const sid = String((event && (event.sessionID || event.sessionId || event.session_id)) || '');
-      if (sid) tracker.consecutiveIdle.set(sid, 0);
+      if (sid) {
+        tracker.consecutiveIdle.set(sid, 0);
+        tracker.aborted.delete(sid);
+      }
       return onPrompt(directory, event);
     });
     await ctx.session.hook("compaction", (event) => onCompaction(directory, event, tracker));
