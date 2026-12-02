@@ -130,7 +130,7 @@ def require_rog_bound(
 def _probe_freetoken_state() -> str:
     """Load FreeToken probe and return ABSENT/UNHEALTHY/READY."""
     script_dir = Path(__file__).resolve().parent
-    probe_path = script_dir.parents[1] / "freetoken/scripts/probe.py"
+    probe_path = script_dir.parents[1] / "local-runtimes/scripts/freetoken/probe.py"
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("freetoken_probe_gate", probe_path)

@@ -127,6 +127,47 @@ class DelegationReceiptTest(unittest.TestCase):
                 )
             )
 
+    def test_free_opencode_accepts_repo_relative_brief_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            brief_dir = root / ".chaos-engine-state" / "session-scratch"
+            brief_dir.mkdir(parents=True)
+            brief_path = brief_dir / "brief-1.md"
+            brief_path.write_text(BRIEF, encoding="utf-8")
+            result = GATE.main([
+                "record", "--root", str(root), "--rung", "free",
+                "--free", "selected", "--effort", "high",
+                "--brief", str(brief_path), "--why", "test",
+            ])
+            self.assertEqual(result, 0)
+            rel = ".chaos-engine-state/session-scratch/brief-1.md"
+            for cmd in (
+                f"opencode run --variant high --model example {rel}",
+                f'opencode run --variant high --model example "Read {rel} and apply fix"',
+                f'opencode run --variant high --model example "{rel}"',
+                f"opencode run --variant high --model example ./{rel}",
+                f"opencode run --variant high --model example {(root / rel).resolve().as_posix()}",
+            ):
+                self.assertIsNone(
+                    GATE.writer_block(
+                        "run_terminal_command",
+                        {},
+                        (cmd,),
+                        root,
+                        now=1_200.0,
+                    )
+                )
+            denial = GATE.writer_block(
+                "run_terminal_command",
+                {},
+                ("opencode run --variant high --model example .chaos-engine-state/session-scratch/other-brief.md",),
+                root,
+                now=1_300.0,
+            )
+            self.assertIsNotNone(denial)
+
     def test_unlabeled_host_spawns_need_a_paid_receipt(self) -> None:
         prompts = (
             ("Task", {"subagent_type": "general-purpose", "prompt": "Fix hooks/guard.py and add the regression test."}),

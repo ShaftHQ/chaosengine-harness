@@ -25,3 +25,13 @@ target worktree has ChaosEngine project pointers:
 
 `--pure` only disables external plugins; it does **not** load ChaosEngine and does **not**
 replace those pointers. Missing pointers → `state=UNHEALTHY` with `ce_pointers.missing`.
+
+## Single-slot & <= 65K context guardrails
+
+When `GET /props` or `/slots` reports `total_slots == 1` or `n_ctx <= 65536`, enforce
+single-slot discipline:
+
+- Pass pre-sliced diff chunks or `rg` + bounded line ranges instead of whole files > 500 lines.
+- Explicitly forbid OpenCode internal `Explore` / sub-agent fan-out.
+- Pipe verbose test stdout through `| tail -n 40`.
+- Forbid interactive confirmation pauses (`"Shall I continue?"`).
