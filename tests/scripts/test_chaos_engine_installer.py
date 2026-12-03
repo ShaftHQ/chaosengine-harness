@@ -2727,9 +2727,11 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual(
                 {
                     "hooks/kernel.py",
+                    "hooks/_part_loader.py",
                     "hooks/launch.js",
                     "hooks/lifecycle.py",
                     "hooks/matchers.json",
+                    "runtime/harness_index.py",
                 },
                 runtime_files,
             )

@@ -79,8 +79,59 @@ def _override(names: tuple[str, ...]) -> Path | None:
     return None
 
 
+def _fast_git_common_dir(cwd: Path) -> Path | None:
+    """Pure-Python fast path for resolving the git common directory.
+
+    Returns None when GIT_DIR or GIT_WORK_TREE is set (fall back to _git),
+    or when no .git file/directory is found.
+    """
+    if "GIT_DIR" in os.environ or "GIT_WORK_TREE" in os.environ:
+        return None
+    root = cwd.resolve()
+    candidates: list[Path] = [root, *root.parents]
+    for candidate in candidates:
+        dotgit = candidate / ".git"
+        if dotgit.is_dir():
+            # A palace directory under .git has no HEAD or refs. Stop here.
+            marker = (dotgit / "HEAD").is_file() or (dotgit / "packed-refs").is_file() or (dotgit / "refs").is_dir()
+            if marker:
+                return dotgit.resolve()
+            return None
+        if dotgit.is_file():
+            try:
+                first_line = dotgit.read_text().strip()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not first_line.startswith("gitdir: "):
+                continue
+            target = first_line[len("gitdir: "):]
+            if Path(target).is_absolute():
+                gdir = Path(target).resolve()
+            else:
+                gdir = (candidate / target).resolve()
+            commfile = gdir / "commondir"
+            if commfile.is_file():
+                try:
+                    ct = commfile.read_text().strip()
+                except (OSError, UnicodeDecodeError):
+                    if (gdir / "HEAD").is_file():
+                        return gdir
+                    continue
+                if not Path(ct).is_absolute():
+                    ct = (gdir / ct).resolve()
+                else:
+                    ct = Path(ct).resolve()
+                return ct
+            elif (gdir / "HEAD").is_file():
+                return gdir
+    return None
+
+
 def resolve_common_dir(cwd: Path) -> Path | None:
     """Return the shared git directory, or None when cwd is not a repository."""
+    fast = _fast_git_common_dir(cwd)
+    if fast is not None:
+        return fast
     try:
         raw = _git(cwd, "rev-parse", "--git-common-dir")
     except RuntimeError:
@@ -458,8 +509,87 @@ def inject_graphify_arguments(arguments: list[str], graph_json: Path) -> list[st
 DEFAULT_BRANCH_FALLBACKS = ("main", "master")
 
 
+def _read_ref(common: Path, ref: str) -> str | None:
+    """Resolve a ref path to a 40-char SHA, following symref hops up to 4."""
+    current_ref = ref
+    for _hop in range(4):
+        refpath = common / current_ref
+        if refpath.is_file():
+            try:
+                content = refpath.read_text().strip()
+            except (OSError, UnicodeDecodeError):
+                content = ""
+            if content.startswith("ref: "):
+                current_ref = content[len("ref: "):].strip()
+                continue
+            if len(content) == 40 and all(c in "0123456789abcdef" for c in content):
+                return content
+        # Fallback to packed-refs when the loose ref is not found or is a symref.
+        packed = common / "packed-refs"
+        if packed.is_file():
+            try:
+                lines = packed.read_text().splitlines()
+            except (OSError, UnicodeDecodeError):
+                lines = []
+            for line in lines:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or stripped.startswith("^"):
+                    continue
+                parts = stripped.split()
+                if len(parts) >= 2 and parts[1] == current_ref:
+                    sha = parts[0]
+                    if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha):
+                        return sha
+        return None
+    return None
+
+
 def default_branch_commit(cwd: Path) -> str:
     """Return the local default-branch tip. Does not fetch."""
+    # Fast path: read git metadata files directly when no env overrides.
+    if "GIT_DIR" not in os.environ and "GIT_WORK_TREE" not in os.environ:
+        common = _fast_git_common_dir(cwd)
+        if common is not None:
+            seen: set[str] = set()
+            # Check refs/remotes/origin/HEAD (symbolic or direct SHA).
+            head_ref = common / "refs" / "remotes" / "origin" / "HEAD"
+            if head_ref.is_file():
+                try:
+                    head_content = head_ref.read_text().strip()
+                except (OSError, UnicodeDecodeError):
+                    head_content = ""
+                if head_content.startswith("ref: "):
+                    symref = head_content[len("ref: "):].strip()
+                    sha = _read_ref(common, symref)
+                    if sha:
+                        seen.add(symref)
+                        seen.add("refs/remotes/origin/HEAD")
+                        return sha
+                else:
+                    sha = head_content.strip()
+                    if len(sha) == 40 and all(c in "0123456789abcdef" for c in sha):
+                        seen.add("refs/remotes/origin/HEAD")
+                        return sha
+            # Check origin/main and origin/master.
+            for fb in DEFAULT_BRANCH_FALLBACKS:
+                ref = f"refs/remotes/origin/{fb}"
+                if ref not in seen:
+                    sha = _read_ref(common, ref)
+                    if sha:
+                        seen.add(ref)
+                        return sha
+            # Check config file for [remote "..."] to confirm remotes exist.
+            config_path = common / "config"
+            if config_path.is_file():
+                try:
+                    cfg_text = config_path.read_text()
+                except (OSError, UnicodeDecodeError):
+                    cfg_text = ""
+                if "[remote " in cfg_text:
+                    # Remotes exist but no ref resolved; fall through to _git.
+                    pass
+            # No remote refs found — fall back to _git (handles local-only repos).
+    # Fallback: use the original _git-based implementation.
     candidates: list[str] = []
     try:
         symbolic = _git(cwd, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
@@ -589,6 +719,8 @@ NON_GIT_GRAPHIFY_DETAIL = (
 
 def is_git_work_tree(cwd: Path) -> bool:
     """False only when git positively says cwd is outside any work tree."""
+    if _fast_git_common_dir(cwd) is not None:
+        return True
     try:
         _git(cwd, "rev-parse", "--git-dir")
     except RuntimeError:

@@ -275,7 +275,21 @@ def _entry_unfinished_fast(project: Path) -> str:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        for line in text.splitlines():
+        lines = text.splitlines()
+        last_nonempty = None
+        for _line in reversed(lines):
+            stripped = _line.strip()
+            if stripped:
+                last_nonempty = stripped
+                break
+        if last_nonempty:
+            try:
+                last_row = json.loads(last_nonempty)
+                if isinstance(last_row, dict) and last_row.get("step") == "done":
+                    continue
+            except json.JSONDecodeError:
+                pass
+        for line in lines:
             try:
                 parsed.append(json.loads(line))
             except json.JSONDecodeError:
@@ -949,83 +963,26 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons"}))
-    return (
-        "usage: tool.py <tool|retrieve> [args...]\n"
-        "       tool.py --help\n"
-        "\n"
-        f"tools: {names}\n"
-        "\n"
-        "entry (bots without hooks: print core card, companions, retrieve step):\n"
-        "  tool.py entry [--full] [stop phrase]  (one line while unchanged; --full reprints)\n"
-        "\n"
-        "env-memory (surface MEMORY.md entries matching current OS, shell, and tools; #205):\n"
-        "  tool.py env-memory [--tools a,b] [--memory-dir DIR]  (exit 0; empty when no match)\n"
-        "\n"
-        "ethics-check (no assessment submit and no live answer-feed without this receipt):\n"
-        "  tool.py ethics-check [receipt.json]  (exit 0 allow or alternative; exit 2 person-only submit, decline, or live_feed)\n"
-        "\n"
-        "maintain (after each delivery: fast-forward, reinstall, doctor, refresh, reload):\n"
-        "  tool.py maintain\n"
-        "\n"
-        "upgrade (installed overlay in place via bootstrap.py):\n"
-        "  tool.py upgrade [--branch BRANCH] [--repository OWNER/REPO] [--yes] [--allow-dirty]\n"
-        "\n"
-        "siblings (nightly trackers that share a signature, before triage):\n"
-        "  tool.py siblings nightly-failure:<workflow>\n"
-        "\n"
-        "retrieve (MemPalace or Graphify checks justify later file reads):\n"
-        "  tool.py retrieve [--store {memory,mempalace,graphify}] [--mode impact] [--project PATH] [--dry-run] QUERY\n"
-        "  tool.py mempalace search QUERY\n"
-        "  tool.py graphify query QUERY\n"
-        "  tool.py stores refresh [--if-stale]\n"
-        "  tool.py stores install-schedule\n"
-        "  tool.py stores status\n"
-        "\n"
-        "job (long work that outlives the session; one worker per job; references/durable-jobs.md):\n"
-        "  tool.py job start NAME [--heartbeat S] [--stale S] [--idle-timeout S] [--watch-log P]... [--part-dir D]... -- CMD...\n"
-        "  tool.py job status NAME [--json]  (exit 0 live/done, 3 stale/stalled, 4 failed, 5 stopped, 6 absent)\n"
-        "  tool.py job wait NAME [--timeout S] [--tail N]  (block until not live; 7 = still live)\n"
-        "  tool.py job resume NAME  (watchdog: no-op while live or done)\n"
-        "  tool.py job stop NAME\n"
-        "  tool.py job checkpoint NAME STEP [--check]\n"
-        "\n"
-        "checkpoint/resume (agent work across session caps; references/durable-jobs.md):\n"
-        "  tool.py checkpoint TASK STEP [--branch B] [--pr N] [--next TEXT] [--start]  (exit 3 = past 35 min, stop)\n"
-        "  tool.py checkpoint TASK STEP --start --workdir PATH [--prereq swap|disk:GiB|mem:GiB]  (exit 5 = volatile root)\n"
-        "  tool.py checkpoint TASK --verify  (exit 7 = pushed HEAD has no checkpoint)\n"
-        "  tool.py checkpoint TASK --budget [35]  (exit 3 = wrap up now)\n"
-        "  tool.py resume [TASK]  (brief from the handoff receipt: SHA, open step, verification; exit 6 = no ledger)\n"
-        "\n"
-        "plan (visual steps, no network; references/visual-plans.md):\n"
-        "  tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT]\n"
-        "  tool.py plan show TASK [--format term|md|mermaid|html|json] [--out PATH] [--pr-section]\n"
-        "  tool.py plan step TASK STEP --status STATUS [--evidence KIND:REF]... [--note TEXT]\n"
-        "  tool.py plan edit TASK (--add TITLE [--after ID] | --remove ID | --move ID --after ID | --retitle ID TEXT)\n"
-        "  tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT] | --request-code\n"
-        "  tool.py plan stop TASK\n"
-        "  tool.py plan gate TASK  (exit 0 approved, 4 awaiting, 5 stopped, 6 no plan)\n"
-        "  tool.py plan watch TASK\n"
-        "  tool.py plan walkthrough TASK [--out PATH]\n"
-        "\n"
-        "pre-done (report parity, and the mechanical done gate):\n"
-        "  tool.py pre-done REPORT.md [--json]  (exit 1 = findings, 2 = usage)\n"
-        "  tool.py pre-done --gate OBS.json  (exit 1 = a mechanical rule was skipped, 2 = usage)\n"
-        "\n"
-        "supply-chain (outside-skill pin and provenance; #8060):\n"
-        "  tool.py supply-chain pin PATH HASH  (exit 1 = bytes do not match the pin)\n"
-        "  tool.py supply-chain provenance --name NAME --origin ORIGIN --trust TRUST  (exit 1 = provenance required)\n"
-        "\n"
-        "ce-version (read and check the harness VERSION file):\n"
-        "  tool.py ce-version check  (exit 1 = missing, invalid, or future-dated)\n"
-        "  tool.py ce-version read|broadcast [--path VERSION]\n"
-        "\n"
-        "output store (manual search of saved tool output; it does not replace host output):\n"
-        "  tool.py output-search QUERY [--project PATH]\n"
-        "  tool.py output-resume ID [--project PATH]\n"
-        "  tool.py output-stats [--project PATH]\n"
-        "  tool.py output-purge [--project PATH]\n"
-    )
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
+    render_fn = _load_help_renderer()
+    return render_fn(names)
+
+
+def _load_help_renderer():
+    """Exec harness_index help. run_path on a zip member re-enters __main__."""
+    import zipfile
+
+    here = Path(__file__).resolve()
+    member = "runtime/harness_index.py"
+    candidate = here.parent / member
+    if candidate.is_file():
+        source = candidate.read_bytes()
+    else:
+        with zipfile.ZipFile(here.parent) as package:
+            source = package.read(member)
+    namespace = {"__name__": "_chaos_engine_render_help", "__file__": member}
+    exec(compile(source, member, "exec"), namespace)  # nosec B102 - owned help module
+    return namespace["render_tool_help_text"]
 
 
 def _record_store_output(installed_root: Path, store: str, text: str) -> None:
@@ -1488,6 +1445,8 @@ SCRIPT_TOOLS = {
     "ethics-check": "rules/ethics_check.py",
     "supply-chain": "supply_chain.py",
     "ce-version": "scripts/ci/ce_version.py",
+    "routing": "model_routing.py",
+    "prompt": "model_routing.py",
 }
 
 
@@ -1505,10 +1464,46 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
         return int(module["main"](["usage", *arguments]))
     if tool in {"checkpoint", "resume", "check", "output-search", "output-resume", "output-stats", "output-purge"}:
         return int(module["main"](arguments, tool))
+    if tool == "routing":
+        return int(module["main_routing"](arguments, installed_root))
+    if tool == "prompt":
+        return int(module["main_prompt"](arguments, installed_root))
     return int(module["main"](arguments))
 
 
+def upstream_issues_text(installed_root: Path) -> str:
+    """Return the issue URL and safe gh commands for filing a harness bug."""
+    _ir = runtime_module(installed_root, "issue_repository.py")
+    if _ir.is_file():
+        repo = runpy.run_path(str(_ir))["HARNESS_REPO"]
+    else:
+        repo = "ShaftHQ/chaosengine-harness"
+    url = f"https://github.com/{repo}/issues"
+    return (
+        f"Issue tracker: {url}\n"
+        "\n"
+        "Safe POSIX command (runs outside consumer hook root):\n"
+        '(cd "${TMPDIR:-/tmp}" && gh issue create --repo '
+        f'{repo}'
+        ' --title \'<short cause>\' --body-file /tmp/ce-issue.md)\n'
+        "\n"
+        "Safe Windows PowerShell command (runs outside consumer hook root):\n"
+        f'Push-Location $env:TEMP; try {{ gh issue create --repo {repo} '
+        "--title \'<short cause>\' --body-file \"$env:TEMP\\ce-issue.md\" }} finally {{ Pop-Location }}"
+    ) + "\n"
+
+
 def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int | None:
+    if tool in {"issues", "upstream-issues"}:
+        usage = "usage: tool.py issues\n"
+        if arguments and arguments[0] in {"--help", "-h"}:
+            print(usage, end="")
+            return 0
+        if arguments:
+            print(usage, file=sys.stderr)
+            return 2
+        print(upstream_issues_text(installed_root), end="")
+        return 0
     if tool == "memory":
         handled = _memory_save_main(arguments)
         if handled is not None:
@@ -1543,12 +1538,13 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             record=project_path is not None,
             role=role,
         )
+        overlay_project = project_path or (
+            installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
+        )
         try:
+            if not ((overlay_project / ".chaos-engine-user").is_dir() or (overlay_project / ".chaos-engine-state" / "user-overlay.json").is_file()):
+                raise ImportError("no user overlay present")
             import runtime.user_overlay as user_overlay
-
-            overlay_project = project_path or (
-                installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
-            )
             text += user_overlay.entry_lines(overlay_project)
         except (OSError, RuntimeError, ValueError, TypeError, ImportError):
             pass
@@ -1611,6 +1607,11 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         # Re-exec as retrieve CLI (argv[0] style via runpy is awkward; call main).
         spec_mod = runpy.run_path(str(path), run_name="_chaos_engine_retrieve")
         return int(spec_mod["main"](arguments))
+    if tool == "local-runtime":
+        runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
+        import runpy as _runpy_lr
+        fn = _runpy_lr.run_path(str(runtime_module_path), run_name="_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
+        return fn(arguments)
     return None
 
 

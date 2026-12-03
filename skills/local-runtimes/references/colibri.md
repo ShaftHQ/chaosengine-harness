@@ -24,3 +24,7 @@ the [loopback runtime contract](loopback-runtime-contract.md).
 Large agent system prompts on a CPU/disk path can mean long silent prefills:
 treat READY Colibri as a **mechanical** runner only after a tiny `curl` smoke
 test. Extra rail: never start `coli serve` / `coli web` or run cluster helpers.
+
+| Decision | Outcome |
+| --- | --- |
+| SSD-streaming forks evaluated for consumer-RAM machines | Not viable — streaming from SSD on single-channel or limited-RAM systems causes OOM during prefill; Colibri's in-memory staging is the safer default. |

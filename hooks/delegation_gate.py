@@ -43,7 +43,7 @@ TTL_SECONDS = 2 * 60 * 60
 BRIEF_MARKERS = ("goal", "file scope", "preserve", "acceptance", "test command", "stop")
 RUNGS = ("free", "ask", "paid", "direct")
 EFFORTS = ("low", "medium", "high", "max")
-FREE_STATES = ("selected", "unreachable-declined", "too-complex", "not-applicable")
+FREE_STATES = ("selected", "unreachable-declined", "too-complex", "owner-approved", "not-applicable")
 TIERS = ("cheapest", "standard", "premium")
 
 _WRITER_TOOL = re.compile(
@@ -172,7 +172,7 @@ def validate(payload: dict) -> str | None:
     if effort not in EFFORTS:
         return "effort must be low, medium, high, or max"
     if free not in FREE_STATES:
-        return "free must be selected, unreachable-declined, too-complex, or not-applicable"
+        return "free must be selected, unreachable-declined, too-complex, owner-approved, or not-applicable"
     if not why:
         return "why is required"
     if rung == "free":
@@ -186,8 +186,8 @@ def validate(payload: dict) -> str | None:
         if not payload.get("brief_ok"):
             return "the brief is missing goal, file scope, preserve, acceptance, test command, or stop"
     if rung == "paid":
-        if free not in {"unreachable-declined", "too-complex"}:
-            return "paid fallback records free=unreachable-declined or free=too-complex"
+        if free not in {"unreachable-declined", "too-complex", "owner-approved"}:
+            return "paid fallback records free=unreachable-declined, free=too-complex, or owner-approved"
         if effort == "max":
             return "paid effort stops at high"
         if effort != "low" and not payload.get("escalated"):
@@ -605,6 +605,21 @@ def _direct_edit_denial(receipt: dict | None) -> str | None:
     return None
 
 
+def _path_in_repo(anchored: Path, session_root: Path) -> bool:
+    """Return True if *anchored* lives inside the session repo."""
+    if anchored == session_root or session_root in anchored.parents:
+        return True
+    for cand in (anchored, *anchored.parents):
+        if (cand / ".git").exists() or (cand / ".chaos-engine").is_dir():
+            return True
+        try:
+            if (cand / "skills" / "chaos-engine" / "SKILL.md").is_file():
+                return True
+        except (ValueError, OSError):
+            pass
+    return False
+
+
 def _direct_edit_block(
     tool_input: object,
     cwd: Path,
@@ -621,7 +636,10 @@ def _direct_edit_block(
     if not targets:
         return _direct_edit_denial(session_receipt)
     for raw in targets:
-        edit_root = project_root(_anchored_edit_path(raw, cwd))
+        anchored = _anchored_edit_path(raw, cwd)
+        if not _path_in_repo(anchored, session_root):
+            continue
+        edit_root = project_root(anchored)
         file_receipt = (
             session_receipt if edit_root == session_root else load_receipt(edit_root, now)
         )
@@ -769,17 +787,32 @@ def check_review_chain(tool_input: object, cwd: Path, now: float | None = None) 
     return None
 
 
-def record_review_round(tool_input: object, cwd: Path) -> str | None:
+def record_review_round(tool_input: object, cwd: Path, *, tool_call_id: str = "") -> str | None:
     """Increment ``review-rounds.json`` for the review subject after all PreToolUse gates pass."""
     root = project_root(cwd)
     subject = review_subject(tool_input, cwd)
+    call_id = str(tool_call_id or "").strip()
+    log_path = root / REVIEW_ROUNDS_LOG
+    if call_id and log_path.is_file():
+        for _line in log_path.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if not _line:
+                continue
+            try:
+                row = json.loads(_line)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if str(row.get("subject") or "") == subject and str(row.get("tool_call_id") or "") == call_id:
+                return None
     subjects = _review_subjects(root)
     if isinstance(subjects, str):
         return subjects
     path = root / REVIEW_ROUNDS_NAME
-    log_path = root / REVIEW_ROUNDS_LOG
     subjects[subject] = subjects.get(subject, 0) + 1
-    line = json.dumps({"subject": subject}, separators=(",", ":")) + "\n"
+    row: dict = {"subject": subject}
+    if call_id:
+        row["tool_call_id"] = call_id
+    line = json.dumps(row, separators=(",", ":")) + "\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a", encoding="utf-8") as handle:

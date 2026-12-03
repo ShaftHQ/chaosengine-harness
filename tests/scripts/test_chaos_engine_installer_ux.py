@@ -845,15 +845,19 @@ class InstallerUxTests(unittest.TestCase):
         signature = inspect.signature(BOOTSTRAP.install_latest)
         self.assertFalse(signature.parameters["interactive"].default)
 
+    @staticmethod
+    def _clean_cli_env():
+        return {k: v for k, v in os.environ.items() if k not in {"CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CI", "NO_COLOR", "CHAOS_ENGINE_COLOR", "CHAOS_ENGINE_BRAND_SHOWN"}}
+
     def test_cli_keeps_json_on_stdout_and_ux_on_stderr(self):
         result = {"status": "installed", "root": "/project", "commit": "a" * 40}
         stdout = io.StringIO()
         stderr = io.StringIO()
-        with unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), unittest.mock.patch.object(
-            BOOTSTRAP.sys, "stdout", stdout
-        ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
-            BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", ".", "--repository", "owner/repo"]
-        ):
+        with unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), \
+             unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), \
+             unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
+             unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", ".", "--repository", "owner/repo"]), \
+             unittest.mock.patch.dict(os.environ, self._clean_cli_env(), clear=True):
             self.assertEqual(0, BOOTSTRAP.main())
         self.assertEqual(result, json.loads(stdout.getvalue()))
         self.assertNotIn("transparent automation", stderr.getvalue())
@@ -870,11 +874,11 @@ class InstallerUxTests(unittest.TestCase):
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            with unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "stdout", stdout
-            ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]
-            ):
+            with unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]), \
+                 unittest.mock.patch.dict(os.environ, self._clean_cli_env(), clear=True):
                 self.assertEqual(0, BOOTSTRAP.main())
             trace = json.loads((project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8"))
         self.assertEqual(result, trace["result"])
@@ -885,16 +889,46 @@ class InstallerUxTests(unittest.TestCase):
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            with unittest.mock.patch.object(
-                BOOTSTRAP, "install_latest", side_effect=RuntimeError("install failed")
-            ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]
-            ):
+            with unittest.mock.patch.object(BOOTSTRAP, "install_latest", side_effect=RuntimeError("install failed")), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]), \
+                 unittest.mock.patch.dict(os.environ, self._clean_cli_env(), clear=True):
                 self.assertEqual(1, BOOTSTRAP.main())
             trace = json.loads(
                 (project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8")
             )
         self.assertEqual("failed", trace["result"]["status"])
+
+    def test_cli_tty_ignores_inherited_chaos_engine_json_env(self):
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        result = {"status": "installed", "root": "/project", "commit": "a" * 40, "doctor": {"healthy": True}}
+        stdout = Tty()
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_JSON": "1"}), \
+                 unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]):
+                self.assertEqual(0, BOOTSTRAP.main())
+            first_stdout = stdout.getvalue()
+        self.assertIn('"doctor"', first_stdout)
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            stdout_clean = Tty()
+            stderr_clean = io.StringIO()
+            clean = {k: v for k, v in os.environ.items() if k not in {"CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CI", "NO_COLOR", "CHAOS_ENGINE_COLOR", "CHAOS_ENGINE_BRAND_SHOWN"}}
+            with unittest.mock.patch.dict(os.environ, clean, clear=True), \
+                 unittest.mock.patch.object(BOOTSTRAP, "install_latest", return_value=result), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout_clean), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr_clean), \
+                 unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]):
+                self.assertEqual(0, BOOTSTRAP.main())
+        self.assertNotIn('"doctor"', stdout_clean.getvalue())
 
     def test_detect_install_hosts_marks_path_clis(self):
         mapping = {"claude": "/bin/claude", "codex": "/bin/codex"}

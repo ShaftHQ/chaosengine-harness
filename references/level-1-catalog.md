@@ -61,10 +61,12 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Memory provenance | Origin + trust on learned items; quarantine untrusted until verified | [`memory-provenance.md`](harness-learn.md#memory-provenance-trust-and-quarantine) |
 | Meta-optimize | Periodic offline review of shared logs; not continuous | [`meta-optimize.md`](meta-optimize.md) |
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |
+| Model routing | Configure user-owned tier routing profiles, cache-stable prefixes, and quota-aware fallback | [`model-routing.md`](model-routing.md) |
 | No proxy | A task would install or wrap a traffic proxy; never install one | [`no-proxy.md`](no-proxy.md) |
 | OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/local-runtimes/references/omniroute.md`](../skills/local-runtimes/references/omniroute.md) |
 | Org lessons hub | Propose redacted lessons to an org-owned Git hub and sync reviewed packs into the overlay | [`../docs/guides/org-lessons-hub.md`](../docs/guides/org-lessons-hub.md) |
 | Outbound send | Draft only unless a recorded standing send permission names the channel and the shared gate passes | [`outbound-send.md`](work-github-playbook.md#outbound-send) |
+| Owned-channel communications | Writing or triaging posts, replies, or inbox threads on owned channels | repo-only `../addons/owned-channel-comms/SKILL.md` |
 | Pre-done self-review | Before Done, sign-off, or handoff: rules reconciled, gaps cite rule + alternative, views match the table | [`../skills/pre-done-self-review/SKILL.md`](../skills/pre-done-self-review/SKILL.md) |
 | Prefer CLI over MCP | CLI when both exist; `gh` when configured; no default GitHub MCP | [`prefer-cli-over-mcp.md`](prefer-cli-over-mcp.md) |
 | Product discovery | Turn ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes | [`../skills/product-discovery/SKILL.md`](../skills/product-discovery/SKILL.md) |

@@ -73,7 +73,7 @@ def _collapsed_force(command: str) -> bool:
     return any(_FORCE.search(part) for part in segments)
 
 
-def force_push_block(root: Path, command: str) -> str | None:
+def force_push_block(root: Path, command: str, *, attempt_token: str = "") -> str | None:
     text = _normalized(command)
     pieces = _command_pieces(command or "")
     segments = [
@@ -105,8 +105,22 @@ def force_push_block(root: Path, command: str) -> str | None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f"{line}\n" for line in recorded), encoding="utf-8")
         git_approved = path.parent / "force-push-git-approved.txt"
-        git_approved.write_text(f"{int(time.time())}\n{text}\n", encoding="utf-8")
+        git_approved.write_text(f"{int(time.time())}\n{text}\n{attempt_token}\n", encoding="utf-8")
         return None
+    git_approved_path = path.parent / "force-push-git-approved.txt"
+    if git_approved_path.is_file():
+        try:
+            lines = git_approved_path.read_text(encoding="utf-8").splitlines()
+            ts = float(lines[0].strip())
+            approved_cmd = lines[1].strip() if len(lines) > 1 else ""
+            bridge_token = lines[2].strip() if len(lines) > 2 else ""
+        except (OSError, json.JSONDecodeError, IndexError, ValueError):
+            ts = -999.0
+            approved_cmd = ""
+            bridge_token = ""
+        if 0 <= time.time() - ts <= 120 and approved_cmd == text:
+            if not attempt_token or not bridge_token or attempt_token == bridge_token:
+                return None
     return "force-push-without-approval"
 
 
@@ -159,6 +173,46 @@ def _checked_out_branch(root: Path) -> str | None:
     if not name or name == "HEAD":
         return None
     return name
+
+
+def _head_commit_sha(root: Path) -> str | None:
+    """SHA of the current HEAD commit."""
+    result = _git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
+    if result is None or result.returncode != 0:
+        return None
+    sha = (result.stdout or "").strip()
+    return sha if sha else None
+
+
+def _ref_commit_sha(root: Path, ref: str) -> str | None:
+    """SHA of a given ref."""
+    result = _git(root, ["rev-parse", "--verify", "--quiet", ref])
+    if result is None or result.returncode != 0:
+        return None
+    sha = (result.stdout or "").strip()
+    return sha if sha else None
+
+
+def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
+    """True when *ancestor* is an ancestor of *descendant*."""
+    result = _git(root, ["merge-base", "--is-ancestor", ancestor, descendant])
+    return bool(result is not None and result.returncode == 0)
+
+
+def _detached_feature_fast_forward(base: Path, name: str) -> bool:
+    """Whether a detached-HEAD push to *name* is a fast-forward or new branch."""
+    if not name or name in {"main", "master"}:
+        return False
+    head_sha = _head_commit_sha(base)
+    if head_sha is None:
+        return False
+    target_sha = (
+        _ref_commit_sha(base, f"refs/remotes/origin/{name}")
+        or _ref_commit_sha(base, f"refs/heads/{name}")
+    )
+    if target_sha is None:
+        return True
+    return _is_ancestor(base, target_sha, head_sha)
 
 
 def _absolute_git_path(cwd: Path, text: str) -> Path | None:
@@ -342,11 +396,14 @@ def head_destination_block(root: Path, command: str) -> str | None:
         for destination in destinations:
             # ``git push origin HEAD`` names the checked-out branch. A colon
             # destination is a different ref, and an unknown checkout cannot
-            # prove that ref is the one checked out.
+            # prove that ref is the one checked out. Detached HEAD pushes to
+            # feature branches are allowed when fast-forward.
             if destination is None:
                 continue
             name = destination.removeprefix("refs/heads/")
-            if branch is None or name != branch:
+            if branch is not None and name != branch:
+                return "head-destination-mismatch"
+            if branch is None and not _detached_feature_fast_forward(base, name):
                 return "head-destination-mismatch"
     return None
 
@@ -417,6 +474,30 @@ def relayed_delete_block(command: str) -> str | None:
         if _DELETE.search(stripped) and _DELETE_CODE.search(stripped):
             return "relayed-delete-code"
     return None
+
+
+_CREDENTIAL_HELPER_CMD = re.compile(
+    r"\bgit\b[^\n;|&]*\bcredential\s+fill\b"
+    r"|'git'\s*,\s*'credential'\s*,\s*'fill'"
+    r'|"git"\s*,\s*"credential"\s*,\s*"fill"',
+    re.I,
+)
+_PRINTS_OR_LOGS = re.compile(
+    r"\b(?:print|echo|printf|console\.log|logging\.\w+|sys\.std(?:out|err)\.write)\b[^\n;]*(?:password|token|cred|secret|pass\b)"
+    r"|\b(?:print|echo|printf|console\.log|logging\.\w+|sys\.std(?:out|err)\.write)\b"
+    r"|--password[=\s]",
+    re.I,
+)
+
+
+def _is_credential_helper_command(command: str) -> bool:
+    """True when *command* invokes ``git credential fill``."""
+    return bool(_CREDENTIAL_HELPER_CMD.search(command or ""))
+
+
+def _prints_or_logs_secret(command: str) -> bool:
+    """True when *command* prints / logs / echoes a credential or passes it on argv."""
+    return bool(_PRINTS_OR_LOGS.search(command or ""))
 
 
 def secret_failures(text: str, *, kind: str = "output") -> list[str]:
@@ -741,11 +822,11 @@ def _pdca_stage_hits(root: Path, stages: dict[str, Any]) -> list[str]:
     return hits
 
 
-def command_blocks(root: Path, command: str) -> list[str]:
+def command_blocks(root: Path, command: str, *, attempt_token: str = "") -> list[str]:
     """Guards that read the command about to run and the files already on disk."""
     hits: list[str] = []
     for item in (
-        force_push_block(root, command),
+        force_push_block(root, command, attempt_token=attempt_token),
         head_destination_block(root, command),
         private_remote_block(root, command),
         relayed_delete_block(command),
@@ -753,6 +834,8 @@ def command_blocks(root: Path, command: str) -> list[str]:
         if item:
             hits.append(item)
     hits.extend(secret_failures(command, kind="command"))
+    if _is_credential_helper_command(command) and not _prints_or_logs_secret(command):
+        hits = [h for h in hits if h != "password-in-command"]
     return hits
 
 

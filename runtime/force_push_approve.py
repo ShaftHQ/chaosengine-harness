@@ -27,7 +27,12 @@ def main(arguments: list[str]) -> int:
         return 2
     dest = Path(top.stdout.strip()) / ".chaos-engine-state" / "force-push-approval.txt"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(approved + "\n", encoding="utf-8")
+    existing: list[str] = []
+    if dest.is_file():
+        existing = [ln.strip() for ln in dest.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if approved and approved not in existing:
+        existing.append(approved)
+    dest.write_text("".join(f"{line}\n" for line in existing), encoding="utf-8")
     print("force-push-approve: recorded one use")
     return 0
 

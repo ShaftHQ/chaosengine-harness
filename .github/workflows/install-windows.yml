@@ -35,6 +35,21 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider tests/scripts/test_issue_471_windows_sac.py
         env:
           CHAOS_ENGINE_SKIP_TOOLS: "1"
+      - name: Piped iex Python probe on pwsh and PowerShell 5.1
+        shell: pwsh
+        run: |
+          $env:CHAOS_ENGINE_PYTHON_PROBE_ONLY = '1'
+          python -m pip install pytest pyyaml > $null
+          pwsh -NoProfile -Command '$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY=''1''; Get-Content -Raw install.ps1 | iex'; if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Get-Command powershell.exe -ErrorAction SilentlyContinue) {
+            $env:CHAOS_ENGINE_PYTHON_PROBE_ONLY = '1'
+            powershell.exe -NoProfile -Command '$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY=''1''; Get-Content -Raw install.ps1 | iex'; if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Wrapper and doctor tests
+        shell: pwsh
+        run: python -m pytest -q -p no:cacheprovider tests/scripts/test_issue_477_481_windows_and_doctor.py && python -m pytest -q -p no:cacheprovider tests/scripts/test_chaos_engine_install_wrappers.py -k "test_powershell_iex_python_probe_past_psscriptroot or test_powershell_irm_pipeline_uses_url_not_leftover_env"
+        env:
+          CHAOS_ENGINE_SKIP_TOOLS: "1"
       - name: Hook parity OpenCode trace Cursor and exit-2 fixtures
         shell: pwsh
         run: python -m pytest -v -p no:cacheprovider tests/scripts/test_hook_parity.py tests/scripts/test_chaos_engine_exit2_fidelity.py tests/scripts/test_chaos_engine_kernel.py
