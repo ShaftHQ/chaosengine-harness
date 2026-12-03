@@ -258,11 +258,7 @@ def load_routing_profile(project: Path | None = None) -> dict[str, Any] | None:
         import runtime.user_overlay as user_overlay_mod
         user_overlay_path = user_overlay_mod.user_scope_overlay()
     except (OSError, ImportError):
-        env_home = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
-        if env_home:
-            user_overlay_path = Path(env_home) / ".config" / "chaos-engine" / "user-overlay"
-        else:
-            user_overlay_path = Path.home() / ".config" / "chaos-engine" / "user-overlay"
+        user_overlay_path = None
 
     user_file = user_overlay_path / "model-routing.json" if user_overlay_path else None
     user_data = _load_json(user_file)

@@ -1,7 +1,7 @@
 {
   "version": 2,
   "frozen": "2026-11-22",
-  "frozen_questions_sha256": "d64cb764b0e5b9a764c38b358fdc9de9063fbf4c0394adcd51b5cbe21c880b86",
+  "frozen_questions_sha256": "d61529183381dc493a62d2043d241331584ea79613cdd4fb906eeb60c395697b",
   "note": "Frozen before the measured run. Each gold path:line was checked in this tree. implicit is corpus_split rare-token overlap via question_rare_tokens. Questions with no rare tokens are the K2 implicit-clue slice.",
   "questions": [
     {

@@ -128,9 +128,14 @@ class TestReflectionGateReadonly504(unittest.TestCase):
     def test_guard_state_mutation_returns_reflection_required(self) -> None:
         self._trigger_third_fix()
         event = {"cwd": self.td.name}
-        receipt, mutation, reason = self.guard._command_guard_state(
-            event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid
-        )
+        # CI sets a global ChaosEngine git identity. That gate fires before
+        # reflection and hides the reason this test asserts.
+        with unittest.mock.patch.object(
+            self.guard, "commit_identity_pre_commit_reason", return_value=""
+        ):
+            receipt, mutation, reason = self.guard._command_guard_state(
+                event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid
+            )
         self.assertIn("Reflection required", reason)
 
     # ── _record_failed_result ────────────────────────────────────────

@@ -92,7 +92,11 @@ def _fast_git_common_dir(cwd: Path) -> Path | None:
     for candidate in candidates:
         dotgit = candidate / ".git"
         if dotgit.is_dir():
-            return dotgit.resolve()
+            # A palace directory created under .git has no HEAD. Stop here so
+            # it is not treated as a repository and is not climbed past.
+            if (dotgit / "HEAD").is_file():
+                return dotgit.resolve()
+            return None
         if dotgit.is_file():
             try:
                 first_line = dotgit.read_text().strip()
