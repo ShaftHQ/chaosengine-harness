@@ -985,6 +985,7 @@ def format_health_report(
             lines.append(note.strip())
         lines.extend(_engine_doctor_lines(document))
         lines.extend(_local_runtime_doctor_lines(document))
+        lines.extend(_routing_doctor_lines(document))
         return "\n".join(_dedupe_severity_rows(lines)) + "\n"
     counts: dict[str, int] = {"error": 0, "warning": 0, "info": 0}
     for _name, _item, severity in failures:
@@ -1018,6 +1019,7 @@ def format_health_report(
         lines.append(note.strip())
     lines.extend(_engine_doctor_lines(document))
     lines.extend(_local_runtime_doctor_lines(document))
+    lines.extend(_routing_doctor_lines(document))
     return "\n".join(_dedupe_severity_rows(lines)) + "\n"
 
 
@@ -1040,6 +1042,13 @@ def _engine_doctor_lines(document: dict[str, object]) -> list[str]:
     if isinstance(fix, str) and fix.strip():
         lines.append(fix.strip())
     return lines
+
+
+def _routing_doctor_lines(document: dict[str, object]) -> list[str]:
+    if not isinstance(document.get("routing"), dict):
+        return []
+    r = document["routing"]
+    return [f"routing: {r.get('summary') or r.get('status')}"]
 
 
 def attach_engine_doctor(result: dict, project: Path) -> dict:
@@ -1076,6 +1085,42 @@ def attach_local_runtime_doctor(result: dict, project: Path) -> dict:
             row = _budget_mod.service_health_status(project)
             if isinstance(row, dict) and row.get("status") == "UNHEALTHY":
                 return {**result, "localRuntime": row}
+    except Exception:
+        pass
+    return result
+
+
+def attach_routing_doctor(result: dict, project: Path) -> dict:
+    """Attach routing doctor summary from model-routing profile validation."""
+    if not isinstance(result, dict):
+        return result
+    try:
+        import runtime.model_routing as model_routing
+        summary = model_routing.doctor_routing_summary(Path(project))
+        status = summary.get("status", "unknown")
+        if status == "off":
+            routing_row = {"summary": "off (no profile)", "status": "off"}
+        else:
+            profile_path = summary.get("profile_path", "")
+            validation = summary.get("validation", "")
+            aliases_info = []
+            for alias, data in summary.get("aliases", {}).items():
+                du = data.get("data_use", "")
+                if du:
+                    aliases_info.append(f"{alias} data_use={du}")
+            tier_support = summary.get("tier_support", [])
+            exhausted = summary.get("exhausted_aliases", [])
+            parts = [f"valid ({profile_path})"]
+            if validation:
+                parts.append(f"validation={validation}")
+            if aliases_info:
+                parts.append(", ".join(aliases_info))
+            if tier_support:
+                parts.append(f"tiers={','.join(tier_support)}")
+            if exhausted:
+                parts.append(f"exhausted={','.join(exhausted)}")
+            routing_row = {"summary": " ".join(parts), "status": status}
+        return {**result, "routing": routing_row}
     except Exception:
         pass
     return result

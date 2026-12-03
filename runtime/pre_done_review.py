@@ -813,7 +813,29 @@ def _review_model_findings(obs: dict) -> list[str]:
     report = str(obs.get("report") or "")
     found: list[str] = []
     for record in records:
-        found.extend(review_model_problems(report, record if isinstance(record, dict) else {}))
+        if not isinstance(record, dict):
+            record = {}
+        found.extend(review_model_problems(report, record))
+        writer_cost_class = record.get("writer_cost_class")
+        reviewer_cost_class = record.get("reviewer_cost_class")
+        if writer_cost_class is None and reviewer_cost_class is None:
+            routing = obs.get("routing")
+            if isinstance(routing, dict):
+                writer_cost_class = routing.get("writer_cost_class")
+                reviewer_cost_class = routing.get("reviewer_cost_class")
+        if writer_cost_class is not None or reviewer_cost_class is not None:
+            try:
+                import review_packet
+                problems = review_packet.strong_tier_review_problems(
+                    writer_cost_class=writer_cost_class,
+                    reviewer_cost_class=reviewer_cost_class,
+                    writer_alias=record.get("writer_alias", ""),
+                    reviewer_alias=record.get("reviewer_alias", ""),
+                    owner_opt_in_ref=record.get("owner_opt_in_ref", ""),
+                )
+                found.extend(problems)
+            except ImportError:
+                pass
     return found
 
 

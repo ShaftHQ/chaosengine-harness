@@ -209,6 +209,8 @@ ROUTES = (
      "Use when work runs longer than a few minutes and must survive the agent session being killed, with no duplicate workers."),
     ("Docs follow the change", "references/docs-follow-change.md",
      "Use when a change alters a command, flag, default, or other reader-facing contract, including work already done in the session."),
+    ("Model routing", "references/model-routing.md",
+     "Use when configuring user-owned tier routing profiles, cache-stable prefixes, or quota-aware fallback."),
 )
 ROUTE_START = "<!-- HARNESS-ROUTES:START -->"
 ROUTE_END = "<!-- HARNESS-ROUTES:END -->"
@@ -329,6 +331,7 @@ ROUTER_USE = {
     "Complexity gate": "complexity gate",
     "Durable jobs": "outlives the session",
     "Docs follow the change": "a reader-facing contract changes",
+    "Model routing": "configure user-owned tier routing and quotas",
     "security-audit": "audit a repository we own",
     "codebase-onboarding": "enter an unfamiliar repository",
     "product-discovery": "ambiguous ask -> decision-ready spec",

@@ -963,7 +963,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime"}))
+    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
     return (
         "usage: tool.py <tool|retrieve> [args...]\n"
         "       tool.py --help\n"
@@ -1509,6 +1509,8 @@ SCRIPT_TOOLS = {
     "ethics-check": "rules/ethics_check.py",
     "supply-chain": "supply_chain.py",
     "ce-version": "scripts/ci/ce_version.py",
+    "routing": "model_routing.py",
+    "prompt": "model_routing.py",
 }
 
 
@@ -1526,6 +1528,10 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
         return int(module["main"](["usage", *arguments]))
     if tool in {"checkpoint", "resume", "check", "output-search", "output-resume", "output-stats", "output-purge"}:
         return int(module["main"](arguments, tool))
+    if tool == "routing":
+        return int(module["main_routing"](arguments, installed_root))
+    if tool == "prompt":
+        return int(module["main_prompt"](arguments, installed_root))
     return int(module["main"](arguments))
 
 
