@@ -81,7 +81,7 @@ Zero-retry errors immediately advance to the next candidate in the segment. The 
 
 ## Doctor usage report
 
-Run `python3 runtime/session_token_usage.py report` (or `tool.py usage report`) to see a per-tier breakdown of token usage, cached-token share, fallbacks, retries, and estimated cost. The report accumulates records from task-routing-usage ledger files in the state directory. When no record has numeric `cached_input_tokens`, the report renders `Total cached tokens: unknown` and `Cached share: unknown`.
+Run `python3 runtime/session_token_usage.py report` (repo-only; or `tool.py usage report`) to see a per-tier breakdown of token usage, cached-token share, fallbacks, retries, and estimated cost. The report accumulates records from task-routing-usage ledger files in the state directory. When no record has numeric `cached_input_tokens`, the report renders `Total cached tokens: unknown` and `Cached share: unknown`.
 
 ## Strong-tier review gate
 

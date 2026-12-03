@@ -964,10 +964,25 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
     names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
-    runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
-    import runpy
-    render_fn = runpy.run_path(str(runtime_module_path), run_name="_chaos_engine_render_help")["render_tool_help_text"]
+    render_fn = _load_help_renderer()
     return render_fn(names)
+
+
+def _load_help_renderer():
+    """Exec harness_index help. run_path on a zip member re-enters __main__."""
+    import zipfile
+
+    here = Path(__file__).resolve()
+    member = "runtime/harness_index.py"
+    candidate = here.parent / member
+    if candidate.is_file():
+        source = candidate.read_bytes()
+    else:
+        with zipfile.ZipFile(here.parent) as package:
+            source = package.read(member)
+    namespace = {"__name__": "_chaos_engine_render_help", "__file__": member}
+    exec(compile(source, member, "exec"), namespace)  # nosec B102 - owned help module
+    return namespace["render_tool_help_text"]
 
 
 def _record_store_output(installed_root: Path, store: str, text: str) -> None:
