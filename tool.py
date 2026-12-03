@@ -18,7 +18,6 @@ else:
     import hashlib
     import json
     import re
-    import runpy
     import shutil
     import subprocess  # nosec B404 - executes only fixed owned tool names.
 
@@ -29,6 +28,34 @@ def runtime_module(root: Path, name: str) -> Path:
     if nested.is_file():
         return nested
     return root / name
+
+
+def _runpy(path: Path, run_name: str) -> dict:
+    """Load *path* source and exec it under *run_name*. Zip-safe."""
+    import zipfile
+
+    source = None
+    member_path = str(path)
+    try:
+        source = path.read_bytes()
+    except OSError:
+        for parent in path.parents:
+            if parent.is_file():
+                try:
+                    with zipfile.ZipFile(parent) as zf:
+                        relative = str(path.relative_to(parent))
+                        source = zf.read(relative)
+                        member_path = relative
+                        break
+                except (KeyError, ValueError, zipfile.BadZipFile):
+                    continue
+    if source is None:
+        raise FileNotFoundError(f"script not found: {path}")
+
+    code = compile(source, member_path, "exec")
+    namespace: dict = {"__name__": run_name, "__file__": member_path}
+    exec(code, namespace)
+    return namespace
 
 
 TOOLS = {"uv", "mempalace", "mempalace-mcp", "graphify", "memory", "memory-mcp"}
@@ -331,12 +358,6 @@ def entry_unfinished(installed_root: Path) -> str:
     """#8065 R3: unfinished task checkpoints for this project, newest first ('' when none)."""
     project = installed_root.parent if installed_root.name == ".chaos-engine" else Path.cwd()
     return _entry_unfinished_fast(project)
-    project = installed_root.parent if installed_root.name == ".chaos-engine" else Path.cwd()
-    try:
-        module = runpy.run_path(str(candidate))
-        return module["unfinished_listing"](project)
-    except Exception:  # nosec B110 - entry must not crash
-        return ""
 
 
 def _load_wake_pack(installed_root: Path):
@@ -879,7 +900,7 @@ def maintain(installed_root: Path, *, runner=None) -> int:
         return 1
     mindset_path = runtime_module(installed_root, "harness_mindset.py")
     if mindset_path.is_file():
-        mindset = runpy.run_path(str(mindset_path))
+        mindset = _runpy(mindset_path, "_chaos_engine_harness_mindset")
         project_for_prune = project
         pruned = mindset["prune_orphaned_host_entries"](project_for_prune)
         print(f"maintain: pruned {len(pruned['removed'])} orphaned host entries")
@@ -969,7 +990,7 @@ def tool_help_text() -> str:
 
 
 def _load_help_renderer():
-    """Exec harness_index help. run_path on a zip member re-enters __main__."""
+    """Exec harness_index help without re-entering __main__."""
     import zipfile
 
     here = Path(__file__).resolve()
@@ -989,16 +1010,10 @@ def _record_store_output(installed_root: Path, store: str, text: str) -> None:
     path = installed_root / "hooks" / "retrieve_justification.py"
     if not path.is_file() or not text.strip():
         return
-    spec = importlib.util.spec_from_file_location("chaos_engine_retrieve_justification", path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.record_citations(
-        shared_project_root(installed_root.resolve().parent),
-        store,
-        text,
-    )
+    module = _runpy(path, "chaos_engine_retrieve_justification")
+    fn = module.get("record_citations")
+    if callable(fn):
+        fn(shared_project_root(installed_root.resolve().parent), store, text)
 
 
 def _git_executable() -> str:
@@ -1159,20 +1174,18 @@ def load_host_controller(installed_root: Path):
     path = runtime_module(installed_root, "hosts.py")
     if not path.is_file():
         raise ValueError("ChaosEngine host controller could not be loaded")
-    return runpy.run_path(str(path), run_name="_chaos_engine_runtime_hosts")
+    return _runpy(path, "_chaos_engine_runtime_hosts")
 
 
 def _load_stores(installed_root: Path):
     """Load the colocated store resolver, including a source tree beside tool.py."""
-    import runpy as runpy_mod
-
     candidates = (
         runtime_module(installed_root, "stores.py"),
         runtime_module(Path(__file__).resolve().parent, "stores.py"),
     )
     for path in candidates:
         if path.is_file():
-            return runpy_mod.run_path(str(path), run_name="_chaos_engine_stores")
+            return _runpy(path, "_chaos_engine_stores")
     raise ValueError("ChaosEngine store resolver could not be loaded")
 
 
@@ -1232,7 +1245,7 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
         policy = project / "runtime" / "mcp_policy.py"
     if policy.is_file():
         try:
-            namespace = runpy.run_path(str(policy), run_name="_chaos_engine_tool_search")
+            namespace = _runpy(policy, "_chaos_engine_tool_search")
         except (OSError, RuntimeError, ValueError):
             namespace = {}
         table = namespace.get("EXPECTED_MCP_TOOL_NAMES") or {}
@@ -1342,9 +1355,7 @@ def guard_mempalace_mcp(installed_root: Path, arguments: list[str]) -> None:
     mempalace_mcp_arguments(installed_root, arguments)
 
 
-def resolve_command(
-    installed_root: Path, tool: str, arguments: list[str] | None = None
-) -> list[str]:
+def resolve_command(installed_root: Path, tool: str, arguments: list[str] | None = None) -> list[str]:
     if tool not in TOOLS:
         raise ValueError(f"unsupported ChaosEngine tool: {tool}")
     installed_project = installed_root.resolve().parent
@@ -1355,13 +1366,10 @@ def resolve_command(
         cli = python_cli()
         raise ValueError(
             "ChaosEngine dependency controller could not be loaded "
-            f"(wiped or incomplete `.chaos-engine` runtime). fix-next: run the "
-            f"ChaosEngine install one-liner from INSTALL.md, then "
-            f"`{cli} .chaos-engine/install.py doctor --project .`"
+            f"(wiped or incomplete `.chaos-engine` runtime). fix-next: run the ChaosEngine install one-liner from INSTALL.md, then `{cli} .chaos-engine/install.py doctor --project .`"
         )
-    controller = runpy.run_path(str(path), run_name="_chaos_engine_runtime_dependencies")
+    controller = _runpy(path, "_chaos_engine_runtime_dependencies")
     return controller["active_dispatch"](project, tool, arguments or [])
-
 
 
 def resolve_maven_tools_command(installed_root: Path) -> list[str]:
@@ -1377,11 +1385,10 @@ def resolve_maven_tools_command(installed_root: Path) -> list[str]:
             "`--with-maven-tools` or use docker mode"
         )
     java, jar = runtime
-    # Same no-context7 profile as the publication probe, not docker.
     return [str(java), "-jar", str(jar), "--spring.profiles.active=no-context7"]
 
 
-# In-process stdlib scripts: dod, usage, #6525 durable jobs, #6854 task ledger, #7325 pre-done.
+# In-process stdlib scripts.
 PRODUCTION_RUNTIME = (
     "conformance.py",
     "context_rot.py",
@@ -1459,7 +1466,7 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
         return 2
     relative = SCRIPT_TOOLS[tool]
     module_path = installed_root / relative if "/" in relative else runtime_module(installed_root, relative)
-    module = runpy.run_path(str(module_path), run_name=f"_chaos_engine_{tool}")
+    module = _runpy(module_path, f"_chaos_engine_{tool}")
     if tool == "usage":
         return int(module["main"](["usage", *arguments]))
     if tool in {"checkpoint", "resume", "check", "output-search", "output-resume", "output-stats", "output-purge"}:
@@ -1475,7 +1482,7 @@ def upstream_issues_text(installed_root: Path) -> str:
     """Return the issue URL and safe gh commands for filing a harness bug."""
     _ir = runtime_module(installed_root, "issue_repository.py")
     if _ir.is_file():
-        repo = runpy.run_path(str(_ir))["HARNESS_REPO"]
+        repo = _runpy(_ir, "_chaos_engine_issue_repo")["HARNESS_REPO"]
     else:
         repo = "ShaftHQ/chaosengine-harness"
     url = f"https://github.com/{repo}/issues"
@@ -1510,16 +1517,12 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             return handled
     if tool == "entry":
         if arguments[:1] == ["--bot-paste"]:
-            import runpy as _runpy
-
-            module = _runpy.run_path(str(runtime_module(installed_root, "bot_paste.py")))
+            module = _runpy(runtime_module(installed_root, "bot_paste.py"), "_chaos_engine_bot_paste")
             return int(module["main"](arguments[1:]))
         try:
             stores = _load_stores(installed_root)
             spawn = stores.get("maybe_spawn_refresh")
             if callable(spawn):
-                # An installed copy lives in <project>/.chaos-engine or chaos-engine.
-                # A source checkout's tool.py is the project root itself.
                 project = installed_root.resolve()
                 if project.name in {".chaos-engine", "chaos-engine"}:
                     project = project.parent
@@ -1569,7 +1572,7 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         if not arguments:
             print("usage: tool.py siblings nightly-failure:<workflow>", file=sys.stderr)
             return 2
-        mindset = runpy.run_path(str(runtime_module(installed_root, "harness_mindset.py")))
+        mindset = _runpy(runtime_module(installed_root, "harness_mindset.py"), "_chaos_engine_harness_mindset")
         signature = arguments[0]
         print(mindset["sibling_tracker_query"](signature))
         rows = mindset["sibling_trackers"](signature)
@@ -1581,7 +1584,7 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
     if tool in SCRIPT_TOOLS:
         return script_tool(installed_root, tool, arguments)
     if tool == "verify-turn":
-        module = runpy.run_path(str(runtime_module(installed_root, "verify_turn.py")))
+        module = _runpy(runtime_module(installed_root, "verify_turn.py"), "_chaos_engine_verify_turn")
         return int(module["main"](arguments))
     if tool == "stores":
         return stores_command(installed_root, arguments)
@@ -1590,27 +1593,25 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         if not path.is_file():
             print("explore.py missing from installed core", file=sys.stderr)
             return 1
-        module = runpy.run_path(str(path), run_name="_chaos_engine_explore")
+        module = _runpy(path, "_chaos_engine_explore")
         return int(module["main"](arguments))
     if tool == "lessons":
         path = runtime_module(installed_root, "org_lessons.py")
         if not path.is_file():
             print("org_lessons.py missing from installed core", file=sys.stderr)
             return 1
-        module = runpy.run_path(str(path), run_name="_chaos_engine_org_lessons")
+        module = _runpy(path, "_chaos_engine_org_lessons")
         return int(module["main"](arguments, project=shared_project_root(installed_root.resolve().parent)))
     if tool == "retrieve":
         path = runtime_module(installed_root, "retrieve.py")
         if not path.is_file():
             print("retrieve.py missing from installed core", file=sys.stderr)
             return 1
-        # Re-exec as retrieve CLI (argv[0] style via runpy is awkward; call main).
-        spec_mod = runpy.run_path(str(path), run_name="_chaos_engine_retrieve")
+        spec_mod = _runpy(path, "_chaos_engine_retrieve")
         return int(spec_mod["main"](arguments))
     if tool == "local-runtime":
         runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
-        import runpy as _runpy_lr
-        fn = _runpy_lr.run_path(str(runtime_module_path), run_name="_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
+        fn = _runpy(runtime_module_path, "_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
         return fn(arguments)
     return None
 
