@@ -399,6 +399,7 @@ def _command_result(args, extra) -> object:
 
         result["instructions_merge"] = instruction_mode.doctor_row(Path(args.project))
         result = attach_local_runtime_doctor(result, Path(args.project))
+        result = attach_routing_doctor(result, Path(args.project))
     elif args.command == "explain":
         result = explain_json(
             args.project,
