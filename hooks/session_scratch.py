@@ -38,6 +38,25 @@ _KIND_LINE = re.compile(
     r"(?i)^(thinking|repetition|issue|enhancement|highlight|prevention)\s*:\s*(.+)$"
 )
 _TRACKED_URL = re.compile(r"tracked:\s*(https://github\.com/\S+)", re.IGNORECASE)
+_AWAITING_APPROVAL = re.compile(r"-?\s*awaiting approval:\s*\S+", re.IGNORECASE)
+
+
+def note_has_valid_close(message: str) -> bool:
+    """Return True when the note has a valid close for Stop hook acceptance.
+
+    A close is valid when the note carries a cited GitHub issue URL, an
+    ``- awaiting approval: ...`` bullet, or the ``nothing actionable``
+    attestation.  Empty or missing notes return False.
+    """
+    if not message or not message.strip():
+        return False
+    if _ISSUE_URL.search(message):
+        return True
+    if _AWAITING_APPROVAL.search(message):
+        return True
+    if "nothing actionable" in message.casefold():
+        return True
+    return False
 
 
 def folder_key(session_id: str) -> str:
