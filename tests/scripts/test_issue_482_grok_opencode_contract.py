@@ -670,5 +670,149 @@ class TestDispatchBackwardsCompat(unittest.TestCase):
         self.assertEqual(ctx, 60000)
 
 
+
+# ---------------------------------------------------------------------------
+# Issue 517 / 524 – pre-dispatch brief check for small-context writers
+# ---------------------------------------------------------------------------
+
+class TestBriefCheck(unittest.TestCase):
+    """Four tests: missing scope, frozen fixture, oversized read, census-cap edit."""
+
+    def _load_dispatch(self):
+        return importlib.util.spec_from_file_location(
+            "ce_dispatch_524", _DISPATCH_PATH
+        ) and importlib.util.module_from_spec(importlib.util.spec_from_file_location("ce_dispatch_524", _DISPATCH_PATH)) or _load_dispatch()
+
+    def test_missing_scope_rejected(self):
+        """A small-context brief lacking patch scope and frozen_files is rejected."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# do the task\nwrite the code",
+            context_budget=60000,
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("lacks explicit patch scope", result["reason"])
+
+    def test_frozen_fixture_rejected(self):
+        """A brief that would overwrite questions.json is rejected."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# update questions\nwrite questions.json with new data",
+            context_budget=60000,
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("frozen fixture", result["reason"])
+
+    def test_oversized_read_rejected(self):
+        """A brief that would read a file larger than the context budget is rejected."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# analyze code\nread massive_module.py L1-L5000",
+            context_budget=60000,
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("larger than the stated context budget", result["reason"])
+
+    def test_census_cap_edit_rejected(self):
+        """A brief that would modify FILE_CAP or LINE_CEILING is rejected."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# update hygiene\nedit FILE_CAP to 2000",
+            context_budget=60000,
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("protected constant", result["reason"])
+
+    def test_search_only_with_scope_passes(self):
+        """A brief that only searches or checks out a scoped file passes."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# inspect code\nsymbol foo_bar\nread utils.py L10-L50",
+            context_budget=60000,
+        )
+        self.assertTrue(result["ok"])
+
+    def test_large_context_writer_passes(self):
+        """A larger writer (context > 65536) is not blocked by this check."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="# big task\ndo everything",
+            context_budget=131072,
+        )
+        self.assertTrue(result["ok"])
+
+    def test_brief_file_path_resolved_and_validates_on_content(self):
+        """A prompt naming an existing brief file has validate_brief_check run on that file's text."""
+        dispatch = _load_dispatch()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# goal\nsymbol foo_bar\nread utils.py L10-L50\n")
+            brief_path = f.name
+        try:
+            result = dispatch.validate_brief_check(
+                brief_text=f"Read and follow the brief file {brief_path}. Implement only that step.",
+                context_budget=60000,
+            )
+            self.assertTrue(result["ok"])
+        finally:
+            os.unlink(brief_path)
+
+    def test_brief_file_not_found_uses_prompt(self):
+        """When the named brief file does not exist, validation runs on the prompt text."""
+        dispatch = _load_dispatch()
+        result = dispatch.validate_brief_check(
+            brief_text="Read and follow the brief file /tmp/nonexistent-brief-abc.md. Do it.",
+            context_budget=60000,
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("lacks explicit patch scope", result["reason"])
+
+    def test_negated_protected_line_not_violation(self):
+        """A line saying 'do not change FILE_CAP' is NOT a violation."""
+        dispatch = _load_dispatch()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# goal\nsymbol foo_bar\ndo not change FILE_CAP\ndo not edit questions.json\n")
+            brief_path = f.name
+        try:
+            result = dispatch.validate_brief_check(
+                brief_text=f"Read the brief file {brief_path}.",
+                context_budget=60000,
+            )
+            self.assertTrue(result["ok"])
+        finally:
+            os.unlink(brief_path)
+
+    def test_positive_protected_line_still_fails(self):
+        """A line that says to edit FILE_CAP still fails."""
+        dispatch = _load_dispatch()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# goal\nsymbol foo_bar\nchange FILE_CAP to 2000\n")
+            brief_path = f.name
+        try:
+            result = dispatch.validate_brief_check(
+                brief_text=f"Read the brief file {brief_path}.",
+                context_budget=60000,
+            )
+            self.assertFalse(result["ok"])
+            self.assertIn("protected constant", result["reason"])
+        finally:
+            os.unlink(brief_path)
+
+    def test_positive_questions_edit_still_fails(self):
+        """A line that says to edit questions.json still fails."""
+        dispatch = _load_dispatch()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
+            f.write("# goal\nsymbol foo_bar\nedit questions.json with new data\n")
+            brief_path = f.name
+        try:
+            result = dispatch.validate_brief_check(
+                brief_text=f"Read the brief file {brief_path}.",
+                context_budget=60000,
+            )
+            self.assertFalse(result["ok"])
+            self.assertIn("frozen fixture", result["reason"])
+        finally:
+            os.unlink(brief_path)
+
+
 if __name__ == "__main__":
     unittest.main()

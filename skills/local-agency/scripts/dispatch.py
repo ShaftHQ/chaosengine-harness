@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import shutil
 import subprocess  # nosec B404 - local probe only, never executes untrusted input
 import sys
@@ -129,6 +130,210 @@ def is_durable_opencode_dir(directory: Path) -> bool:
     rendered = str(resolved).replace("\\", "/").lower()
     return any(marker in rendered for marker in DURABLE_OPENCODE_MARKERS)
 
+
+
+# ---------------------------------------------------------------------------
+# Issue 517 / 524 – pre-dispatch brief check for small-context writers
+# ---------------------------------------------------------------------------
+
+FROZEN_FIXTURES = {"questions.json"}
+
+FILE_CAP = 1400
+LINE_CEILING = 1700
+
+
+def _parse_brief_scope(brief_text: str) -> dict[str, object] | None:
+    """Return {\"symbols\": [...], \"lines\": [(start, end)]} or None if absent."""
+    symbols: list[str] = []
+    lines: list[tuple[int, int]] = []
+    for raw_line in brief_text.splitlines():
+        stripped = raw_line.strip()
+        # Skip comment-only and bullet lines
+        if stripped.startswith("#") or stripped.startswith("-"):
+            continue
+        # symbol scope: preceded by a scope marker word like `symbol`, `@name`, etc.
+        sym_match = re.search(r"(?:^|\s)(?:symbol\s+|@)(\w[\w.]*)", stripped)
+        if sym_match:
+            symbols.append(sym_match.group(1))
+        # line-range scope: `file.py:Ls-Le` pattern (colon before L)
+        lr_match = re.search(r"(\S+):L(\d+)(?:-L(\d+))?", stripped)
+        if lr_match:
+            fpath = lr_match.group(1)
+            s = int(lr_match.group(2))
+            e = int(lr_match.group(3)) if lr_match.group(3) else s
+            lines.append((s, e))
+        # bare line-range on a read/read-like line: `read X.py L1-L500`
+        if re.search(r"(?:read|cat|load|open)\b", stripped, re.IGNORECASE):
+            bare_lr = re.search(r"L(\d+)(?:-L(\d+))?", stripped)
+            if bare_lr:
+                s = int(bare_lr.group(1))
+                e = int(bare_lr.group(2)) if bare_lr.group(2) else s
+                lines.append((s, e))
+    if symbols or lines:
+        return {"symbols": symbols, "lines": lines}
+    return None
+
+
+def _parse_brief_frozen_files(brief_text: str) -> list[str] | None:
+    """Return a ``frozen_files`` list from the brief text, or None."""
+    for raw_line in brief_text.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("frozen_files"):
+            # Expect something like `frozen_files: [a.json, b.json]`
+            bracket_content = stripped.split(":", 1)[-1].strip()
+            inner = bracket_content.strip("[]").strip()
+            if not inner:
+                return []
+            return [item.strip().strip("'\"") for item in inner.split(",")]
+    return None
+
+
+def _brief_would_overwrite_frozen(brief_text: str) -> str | None:
+    """Return the frozen fixture path if the brief references it, else None.
+
+    Lines that negate the action (e.g. ``do not edit questions.json``) are skipped.
+    """
+    for raw_line in brief_text.splitlines():
+        stripped = raw_line.strip()
+        # Skip negated lines – "do not edit questions.json" is safe
+        if _NEGATION_RE.search(stripped):
+            continue
+        for fixture in FROZEN_FIXTURES:
+            if re.search(rf"(?:^|\s){re.escape(fixture)}\b", stripped):
+                # Check if the line is a write/modify/edit operation, not just mention
+                lower = stripped.lower()
+                if any(kw in lower for kw in ("write", "edit", "modify", "change", "overwrite", "replace", "new ", "set ")):
+                    return fixture
+    return None
+
+
+def _brief_would_read_oversized(brief_text: str, context_budget: int) -> str | None:
+    """Return a file path the brief asks to read that exceeds context_budget, else None."""
+    for raw_line in brief_text.splitlines():
+        stripped = raw_line.strip()
+        # Look for patterns like `read file.py`, `cat file.py`, or whole-file reads
+        read_match = re.search(r"(?:read|cat|load|open)\s+(\S+)", stripped, re.IGNORECASE)
+        if read_match:
+            fpath = read_match.group(1)
+            # Skip binary / non-text patterns
+            if fpath.startswith(".") or fpath.endswith(".json") or fpath.endswith(".md"):
+                continue  # skip frozen and known small files for this check
+            # Estimate file size by line count * ~50 chars per line as proxy
+            # Prefer the L-start-L-end pattern (e.g. L1-L5000) over bare L1
+            end_match = re.search(r"L(\d+)-L(\d+)", stripped)
+            if end_match:
+                end_line = int(end_match.group(2))
+            else:
+                line_match = re.search(r"L(\d+)", stripped)
+                end_line = int(line_match.group(1)) if line_match else 0
+            if end_line > context_budget // 50:
+                return fpath
+    return None
+
+
+_NEGATION_RE = re.compile(
+    r"\b(do\s+not|don't|never|no\s+(to\s+)?(change|edit|modify|overwrite|replace))\b",
+    re.IGNORECASE,
+)
+
+
+def _brief_modifies_protected(brief_text: str) -> str | None:
+    """Return FILE_CAP or LINE_CEILING if the brief would modify them, else None.
+
+    Lines that negate the action (e.g. ``do not change FILE_CAP``) are skipped.
+    """
+    for raw_line in brief_text.splitlines():
+        stripped = raw_line.strip()
+        lower = stripped.lower()
+        # Skip negated lines – "do not change FILE_CAP" is safe
+        if _NEGATION_RE.search(stripped):
+            continue
+        if any(kw in lower for kw in ("write", "edit", "modify", "change", "overwrite", "replace")):
+            if "file_cap" in lower or "line_ceiling" in lower:
+                return "FILE_CAP" if "file_cap" in lower else "LINE_CEILING"
+    return None
+
+
+_BRIEF_FILE_RE = re.compile(
+    r"(?:brief\s+file|brief-file|brief_path)\s+"
+    r"(?:is|at|:|=|\")?\s*"
+    r"(/[^\s\"',;)<>]+)",
+)
+
+
+def _resolve_brief_file(brief_text: str, project: Path | None = None) -> str | None:
+    """If *brief_text* names a brief-file path on disk, return its contents; else ``None``."""
+    m = _BRIEF_FILE_RE.search(brief_text)
+    if not m:
+        return None
+    # Strip trailing punctuation that the regex greedily captures (e.g. ``.`` after a sentence)
+    raw_path = m.group(1).rstrip(r".,;:!\)>]")
+    fpath = Path(raw_path)
+    if fpath.is_file():
+        return fpath.read_text(encoding="utf-8")
+    # Also try relative to project root
+    if project and (project / fpath).is_file():
+        return (project / fpath).read_text(encoding="utf-8")
+    return None
+
+
+def validate_brief_check(
+    brief_text: str,
+    context_budget: int,
+    *,
+    project: Path | None = None,
+) -> dict[str, object]:
+    """Pre-dispatch brief validation for small-context writers (≤ 65536 tokens).
+
+    If *brief_text* names an existing brief-file path on disk, the validator reads
+    that file and checks **its** content instead of the prompt string.
+
+    Returns ``{"ok": True}`` when the brief is acceptable.
+    Returns ``{"ok": False, "reason": <string>}`` when the brief should be rejected.
+    Larger writers (context > 65536) always pass with ``{"ok": True}``.
+    """
+    if context_budget > 65536:
+        return {"ok": True}
+
+    # Resolve a named brief file – validate on its content, not the prompt.
+    effective_text = _resolve_brief_file(brief_text, project) or brief_text
+
+    # Hard rejections – apply regardless of scope presence
+    frozen_hit = _brief_would_overwrite_frozen(effective_text)
+    if frozen_hit:
+        return {
+            "ok": False,
+            "reason": f"brief would overwrite frozen fixture: {frozen_hit}",
+        }
+
+    oversized = _brief_would_read_oversized(effective_text, context_budget)
+    if oversized:
+        return {
+            "ok": False,
+            "reason": f"brief would read a file larger than the stated context budget ({oversized})",
+        }
+
+    protected = _brief_modifies_protected(effective_text)
+    if protected:
+        return {
+            "ok": False,
+            "reason": f"brief would modify protected constant: {protected}",
+        }
+
+    # Check for explicit patch scope or frozen_files
+    scope = _parse_brief_scope(effective_text)
+    frozen = _parse_brief_frozen_files(effective_text)
+
+    has_scope = bool(scope and (scope.get("symbols") or scope.get("lines")))
+    has_frozen = frozen is not None
+
+    if not has_scope and not has_frozen:
+        return {
+            "ok": False,
+            "reason": "brief lacks explicit patch scope (symbol or line range) and frozen_files list",
+        }
+
+    return {"ok": True}
 
 
 REQUIRED_CE_POINTERS = (
@@ -655,6 +860,22 @@ def cmd_argv(args: argparse.Namespace) -> int:
     if blocked:
         print(json.dumps({"state": "UNHEALTHY", "advice": blocked, "durable_config_rewrite": False}, sort_keys=True))
         return 2
+    # Issue 517 / 524 – pre-dispatch brief check for small-context writers
+    prompt_text = str(getattr(args, "prompt", "") or "")
+    if prompt_text:
+        chosen_for_ctx = None
+        payload = resolve_local(prefer=args.prefer, model=args.model, allow_cloud=args.allow_cloud)
+        if payload.get("state") == "READY" and isinstance(payload.get("chosen"), dict):
+            chosen_for_ctx = payload["chosen"]
+        ctx_budget = 65536
+        if chosen_for_ctx:
+            served = chosen_for_ctx.get("served_context")
+            if isinstance(served, (int, float)) and served > 0:
+                ctx_budget = int(served)
+        brief_check = validate_brief_check(prompt_text, ctx_budget, project=_project_root_from_args(args))
+        if not brief_check.get("ok"):
+            print(json.dumps({"state": "UNHEALTHY", "advice": brief_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
+            return 2
     pointers = require_ce_pointers(_project_root_from_args(args))
     if not pointers.get("ok"):
         print(json.dumps({"state": "UNHEALTHY", "ce_pointers": pointers, "durable_config_rewrite": False}, sort_keys=True))
