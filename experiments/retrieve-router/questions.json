@@ -238,7 +238,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 449
+          "line": 496
         }
       ]
     },
@@ -266,7 +266,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 810
+          "line": 938
         }
       ]
     },
@@ -350,7 +350,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 451
+          "line": 498
         }
       ]
     },
