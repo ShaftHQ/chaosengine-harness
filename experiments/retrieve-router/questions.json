@@ -1,7 +1,7 @@
 {
   "version": 2,
   "frozen": "2026-11-22",
-  "frozen_questions_sha256": "d61529183381dc493a62d2043d241331584ea79613cdd4fb906eeb60c395697b",
+  "frozen_questions_sha256": "316bc84c6afadbbf5acc8fb028f74f124299223e2de5d8d0f4610bb58b2b1fb6",
   "note": "Frozen before the measured run. Each gold path:line was checked in this tree. implicit is corpus_split rare-token overlap via question_rare_tokens. Questions with no rare tokens are the K2 implicit-clue slice.",
   "questions": [
     {
@@ -238,7 +238,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 496
+          "line": 500
         }
       ]
     },
@@ -266,7 +266,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 938
+          "line": 942
         }
       ]
     },
@@ -350,7 +350,7 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 498
+          "line": 502
         }
       ]
     },
