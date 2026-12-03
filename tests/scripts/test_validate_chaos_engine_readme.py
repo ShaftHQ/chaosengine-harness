@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -198,6 +199,15 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _copy_repo(root)
+            subprocess.run(["git", "-C", str(root), "init"], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(root), "config", "user.email", "test@test.com"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "add", "."],
+                check=True, capture_output=True,
+            )
             research = root / "docs/research/acceptance-repro/extra.py"
             research.parent.mkdir(parents=True)
             research.write_text("import graphlib\n", encoding="utf-8")
@@ -212,6 +222,10 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
 
             outside = root / "docs/packaged_outside_research.py"
             outside.write_text("import graphlib\n", encoding="utf-8")
+            subprocess.run(
+                ["git", "-C", str(root), "add", str(outside)],
+                check=True, capture_output=True,
+            )
             outside_errors = validate(root)
             self.assertTrue(
                 any("python-libraries" in error for error in outside_errors),
@@ -225,12 +239,86 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
             ):
                 planted = root / relative
                 planted.write_text("import graphlib\n", encoding="utf-8")
+                subprocess.run(
+                    ["git", "-C", str(root), "add", str(planted)],
+                    check=True, capture_output=True,
+                )
                 planted_errors = validate(root)
                 self.assertTrue(
                     any("python-libraries" in error for error in planted_errors),
                     (relative, planted_errors),
                 )
                 planted.unlink()
+
+
+class UntrackedPythonInventoryTest(unittest.TestCase):
+    def test_default_census_omits_untracked_includes_flag(self):
+        """One committed file plus one untracked extra.py.
+
+        Default _python_libraries omits that untracked module; the flag includes it.
+        Ignored files stay out in both modes.
+        """
+        # Use a temp dir OUTSIDE the working tree so git init doesn't nest inside parent repo
+        temporary = tempfile.mkdtemp(dir=Path(tempfile.gettempdir()))
+        try:
+            root = Path(temporary)
+            _copy_repo(root)
+
+            # Create a fresh isolated git repo so _git_tracked_py works correctly
+            subprocess.run(["git", "-C", str(root), "init"], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(root), "config", "user.email", "test@test.com"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "add", "."],
+                check=True, capture_output=True,
+            )
+
+            # Create an untracked Python file in runtime/
+            extra = root / "runtime/untracked_module.py"
+            extra.write_text("import collections\n", encoding="utf-8")
+
+            # Default: untracked module should NOT appear in the files row
+            sections_default = inventory_sections(root)
+            self.assertNotIn("runtime/untracked_module.py", sections_default["python-libraries"])
+
+            # With include_untracked=True: untracked module SHOULD appear in the files row
+            sections_untracked = inventory_sections(root, include_untracked=True)
+            self.assertIn("runtime/untracked_module.py", sections_untracked["python-libraries"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_ignored_files_stay_out_of_python_libraries(self):
+        """Files matching .gitignore stay out in both default and --include-untracked modes."""
+        temporary = tempfile.mkdtemp(dir=Path(tempfile.gettempdir()))
+        try:
+            root = Path(temporary)
+            _copy_repo(root)
+
+            # Create a fresh isolated git repo so _git_tracked_py works correctly
+            subprocess.run(["git", "-C", str(root), "init"], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(root), "config", "user.email", "test@test.com"],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "add", "."],
+                check=True, capture_output=True,
+            )
+
+            # Add a .gitignore that ignores a specific file
+            (root / ".gitignore").write_text("ignored_module.py\n", encoding="utf-8")
+            ignored = root / "runtime/ignored_module.py"
+            ignored.write_text("import itertools\n", encoding="utf-8")
+
+            sections_default = inventory_sections(root)
+            self.assertNotIn("runtime/ignored_module.py", sections_default["python-libraries"])
+
+            sections_untracked = inventory_sections(root, include_untracked=True)
+            self.assertNotIn("runtime/ignored_module.py", sections_untracked["python-libraries"])
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
 
 if __name__ == "__main__":
