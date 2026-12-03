@@ -1,4 +1,88 @@
 from __future__ import annotations
+
+
+def _language_commands(lang: str, body: str) -> tuple[tuple[str, ...], str]:
+    if lang in _PY_LANGS:
+        return _python_process_commands(body)
+    if lang in _JS_LANGS:
+        return _js_process_commands(body)
+    return (body,) if body.strip() else (), ""
+
+
+def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], str]:
+    if depth >= _INDIRECTION_LIMIT or not command.strip():
+        return [], ""
+    found: list[str] = []
+    hidden = ""
+    for lang, body, kind in _code_bodies(command, cwd):
+        if kind == "shell":
+            found.append(body)
+            inner, nested_hidden = _nested_commands(body, cwd, depth + 1)
+            found.extend(inner)
+            hidden = hidden or nested_hidden
+            continue
+        extracted, nested_hidden = _language_commands(lang, body)
+        hidden = hidden or nested_hidden
+        for item in extracted:
+            found.append(item)
+            inner, item_hidden = _nested_commands(item, cwd, depth + 1)
+            found.extend(inner)
+            hidden = hidden or item_hidden
+    return found, hidden
+
+
+def _inspected_commands(commands: tuple[str, ...], cwd: Path) -> tuple[str, ...]:
+    """Commands plus static inner commands. Nothing here is executed."""
+    inspected, _found = _inspect_command_text(commands, cwd)
+    return inspected
+
+
+def _inspect_command_text(commands: tuple[str, ...], cwd: Path) -> tuple[tuple[str, ...], str]:
+    extra: list[str] = []
+    hidden = ""
+    for command in commands:
+        if command == _UNINSPECTED_PROCESS:
+            continue
+        inner, command_hidden = _nested_commands(command, cwd, 0)
+        extra.extend(inner)
+        hidden = hidden or command_hidden
+    if hidden:
+        extra.append(_UNINSPECTED_PROCESS)
+    return tuple(dict.fromkeys((*commands, *extra))), hidden
+
+
+def functions_exec_source(tool_input: object) -> str:
+    if isinstance(tool_input, str):
+        return tool_input
+    if isinstance(tool_input, dict):
+        for key in ("input", "source", "code"):
+            source = tool_input.get(key)
+            if isinstance(source, str):
+                return source
+    return ""
+
+
+def functions_exec_direct_command(tool_input: object) -> str:
+    if isinstance(tool_input, dict):
+        command = tool_input.get("cmd") or tool_input.get("command")
+        if isinstance(command, str):
+            return command
+    return ""
+
+
+def _event_commands(tool_name: str, tool_input: object) -> tuple[str, ...]:
+    functions_source = functions_exec_source(tool_input)
+    functions_direct = functions_exec_direct_command(tool_input)
+    if tool_name == "functions.exec" and functions_direct:
+        return (functions_direct,)
+    if tool_name == "functions.exec" and functions_source:
+        return wrapped_exec_commands(functions_source)
+    if not isinstance(tool_input, dict):
+        return ()
+    command = str(tool_input.get("command") or tool_input.get("cmd") or "")
+    return (command,) if command else ()
+
+
 def _tool_result_failed(event_name: str, result: object) -> bool:
     if event_name == "PostToolUseFailure":
         return True
