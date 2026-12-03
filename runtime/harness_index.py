@@ -108,6 +108,10 @@ SKILLS = (
     ("job-search", "portable", "addons/job-search/SKILL.md",
      "Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application.",
      "on-demand"),
+    # On demand: owned-channel comms — voice profiles, post preflight, inbox triage.
+    ("owned-channel-comms", "portable", "addons/owned-channel-comms/SKILL.md",
+     "Use when writing or triaging posts, replies, or inbox threads on owned channels.",
+     "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
      "Use when editing source-of-truth docs or status tables: three sources, "

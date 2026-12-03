@@ -198,7 +198,7 @@ When deprecating a local runtime or model variant:
 
 1. Move the weights or binary to a park directory (e.g., `.chaos-engine-state/parked/`).
 2. Create a park receipt summarising why it was parked and when it may be re-evaluated.
-3. Never delete weights or binaries without explicit owner approval — see [delete-guard](../../../references/delete-guard.md) for the broader deletion policy. Use `build_park_receipt` to create the archival record.
+3. Never delete weights or binaries without explicit owner approval — see [delete-guard](../../../references/execution-workflows.md#delete-guard) for the broader deletion policy. Use `build_park_receipt` to create the archival record.
 
 ---
 
