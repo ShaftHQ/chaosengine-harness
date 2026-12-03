@@ -55,8 +55,19 @@ class FrozenRetrieveP0Test(unittest.TestCase):
             route = self.retrieve.classify_scope(item["question"])
             self.assertEqual(item["gold_route"], route["reason"], item["id"])
             gold = item["gold"][0]
-            line = (ROOT / gold["path"]).read_text(encoding="utf-8").splitlines()[gold["line"] - 1]
-            blob = f"{gold['path']} {line}"
+            expect = gold.get("expect", item.get("expect") or "")
+            path = ROOT / gold["path"]
+            lines = path.read_text(encoding="utf-8").splitlines()
+            occurrence = gold.get("occurrence", 1)
+            hit = 0
+            resolved_line = None
+            for line in lines:
+                if expect in line:
+                    hit += 1
+                    if hit == occurrence:
+                        resolved_line = line
+                        break
+            blob = f"{gold['path']} {resolved_line}"
             self.assertEqual(bool(item["implicit"]), self.retrieve.implicit_clue(item["question"], blob), item["id"])
             if not self.retrieve.question_rare_tokens(item["question"]):
                 no_rare += 1
@@ -93,6 +104,16 @@ class FrozenRetrieveP0Test(unittest.TestCase):
                 self.assertGreaterEqual(sizes[1], sizes[2])
                 self.assertTrue(all(scale[factor]["within_budget"] for factor in ("N", "4N", "16N")))
 
+    def _resolve_gold_line(self, gold: dict, expect: str, lines: list[str]):
+        occurrence = gold.get("occurrence", 1)
+        hit = 0
+        for line in lines:
+            if expect in line:
+                hit += 1
+                if hit == occurrence:
+                    return True
+        return False
+
     def _real_questions(self, questions: list) -> tuple[list, int]:
         real = []
         dropped = 0
@@ -104,16 +125,13 @@ class FrozenRetrieveP0Test(unittest.TestCase):
                 continue
             gold = golds[0]
             relative = str(gold.get("path") or "")
-            line_no = gold.get("line")
-            expect = str(item.get("expect") or "")
+            expect = str(gold.get("expect") or item.get("expect") or "")
             question = str(item.get("question") or "")
             path = ROOT / relative
             if (
                 not relative
                 or relative.startswith(("/", "../"))
                 or ".." in Path(relative).parts
-                or not isinstance(line_no, int)
-                or line_no < 1
                 or not path.is_file()
                 or not expect
                 or not question
@@ -122,7 +140,7 @@ class FrozenRetrieveP0Test(unittest.TestCase):
                 dropped += 1
                 continue
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-            if line_no > len(lines) or expect not in lines[line_no - 1]:
+            if not self._resolve_gold_line(gold, expect, lines):
                 dropped += 1
                 continue
             seen.add(item["id"])

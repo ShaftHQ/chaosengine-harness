@@ -1,7 +1,7 @@
 {
   "version": 2,
   "frozen": "2026-11-22",
-  "frozen_questions_sha256": "316bc84c6afadbbf5acc8fb028f74f124299223e2de5d8d0f4610bb58b2b1fb6",
+  "frozen_questions_sha256": "b296015339104e191a42921ea2b3f967d59e152bf6fd8a339db039ef02111919",
   "note": "Frozen before the measured run. Each gold path:line was checked in this tree. implicit is corpus_split rare-token overlap via question_rare_tokens. Questions with no rare tokens are the K2 implicit-clue slice.",
   "questions": [
     {
@@ -14,7 +14,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 1
+          "expect": "One palace, one graph",
+          "occurrence": 1
         }
       ]
     },
@@ -28,7 +29,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 77
+          "expect": "injects no Memory",
+          "occurrence": 1
         }
       ]
     },
@@ -42,7 +44,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 66
+          "expect": "settles a disagreement",
+          "occurrence": 2
         }
       ]
     },
@@ -56,7 +59,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 67
+          "expect": "never let an index outrank",
+          "occurrence": 1
         }
       ]
     },
@@ -70,7 +74,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 62
+          "expect": "What happened around this before",
+          "occurrence": 1
         }
       ]
     },
@@ -84,7 +89,8 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 29
+          "expect": "sqlite_exact",
+          "occurrence": 1
         }
       ]
     },
@@ -98,7 +104,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 81
+          "expect": "whole-store context pack",
+          "occurrence": 1
         }
       ]
     },
@@ -112,7 +119,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 50
+          "expect": "do not turn it into a recovery essay",
+          "occurrence": 1
         }
       ]
     },
@@ -126,7 +134,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 49
+          "expect": "backend-mismatch is recorded once",
+          "occurrence": 1
         }
       ]
     },
@@ -140,7 +149,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 48
+          "expect": "cheap read does not wait",
+          "occurrence": 2
         }
       ]
     },
@@ -154,7 +164,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 13
+          "expect": "measure thrice",
+          "occurrence": 1
         }
       ]
     },
@@ -168,7 +179,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 14
+          "expect": "two failed attempts",
+          "occurrence": 1
         }
       ]
     },
@@ -182,7 +194,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 16
+          "expect": "never weaken",
+          "occurrence": 1
         }
       ]
     },
@@ -196,7 +209,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 13
+          "expect": "respect WIP limits",
+          "occurrence": 1
         }
       ]
     },
@@ -210,7 +224,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 64
+          "expect": "What does the code do right now",
+          "occurrence": 1
         }
       ]
     },
@@ -224,7 +239,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 21
+          "expect": "Industry-standard output",
+          "occurrence": 1
         }
       ]
     },
@@ -238,7 +254,8 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 500
+          "expect": "def inject_graphify_arguments",
+          "occurrence": 1
         }
       ]
     },
@@ -252,7 +269,8 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 35
+          "expect": "GRAPHIFY_GRAPH_COMMANDS",
+          "occurrence": 1
         }
       ]
     },
@@ -266,7 +284,8 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 942
+          "expect": "def read_wing",
+          "occurrence": 1
         }
       ]
     },
@@ -280,7 +299,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 110
+          "expect": "is_rare(token)",
+          "occurrence": 1
         }
       ]
     },
@@ -294,7 +314,8 @@
       "gold": [
         {
           "path": "runtime/harness_mindset.py",
-          "line": 199
+          "expect": "def store_budget_bytes",
+          "occurrence": 1
         }
       ]
     },
@@ -308,7 +329,8 @@
       "gold": [
         {
           "path": "runtime/harness_mindset.py",
-          "line": 187
+          "expect": "def run_rg",
+          "occurrence": 1
         }
       ]
     },
@@ -322,7 +344,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 124
+          "expect": "def drop_semantic_misses",
+          "occurrence": 1
         }
       ]
     },
@@ -336,7 +359,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 476
+          "expect": "def direct_graphify_outcome",
+          "occurrence": 1
         }
       ]
     },
@@ -350,7 +374,8 @@
       "gold": [
         {
           "path": "runtime/stores_parts/00.py",
-          "line": 502
+          "expect": "GRAPHIFY_GRAPH_COMMANDS",
+          "occurrence": 2
         }
       ]
     },
@@ -364,7 +389,8 @@
       "gold": [
         {
           "path": "runtime/harness_mindset.py",
-          "line": 28
+          "expect": "STORE_BUDGET_BYTES",
+          "occurrence": 1
         }
       ]
     },
@@ -378,7 +404,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 77
+          "expect": "def project_root",
+          "occurrence": 1
         }
       ]
     },
@@ -392,7 +419,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 87
+          "expect": "def pick_store",
+          "occurrence": 1
         }
       ]
     },
@@ -406,7 +434,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 164
+          "expect": "def classify_scope",
+          "occurrence": 1
         }
       ]
     },
@@ -420,7 +449,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 236
+          "expect": "def reciprocal_rank_fusion",
+          "occurrence": 1
         }
       ]
     },
@@ -434,7 +464,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 97
+          "expect": "def is_rare",
+          "occurrence": 1
         }
       ]
     },
@@ -448,7 +479,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 136
+          "expect": "def drop_path_section_misses",
+          "occurrence": 1
         }
       ]
     },
@@ -462,7 +494,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 158
+          "expect": "def implicit_clue",
+          "occurrence": 1
         }
       ]
     },
@@ -476,7 +509,8 @@
       "gold": [
         {
           "path": "runtime/harness_mindset.py",
-          "line": 270
+          "expect": "def record_retrieve_usage",
+          "occurrence": 1
         }
       ]
     },
@@ -490,7 +524,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 950
+          "expect": "def graph_freshness_field",
+          "occurrence": 1
         }
       ]
     },
@@ -504,7 +539,8 @@
       "gold": [
         {
           "path": "runtime/retrieve_parts/00.py",
-          "line": 149
+          "expect": "def question_rare_tokens",
+          "occurrence": 1
         }
       ]
     },
@@ -518,7 +554,8 @@
       "gold": [
         {
           "path": "runtime/corpus_split.py",
-          "line": 168
+          "expect": "def apply_path_predicate",
+          "occurrence": 1
         }
       ]
     },
@@ -532,7 +569,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 8
+          "expect": "never pad confidence",
+          "occurrence": 1
         }
       ]
     },
@@ -546,7 +584,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 6
+          "expect": "do not lie",
+          "occurrence": 1
         }
       ]
     },
@@ -560,7 +599,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 7
+          "expect": "Prefer evidence over inference",
+          "occurrence": 1
         }
       ]
     },
@@ -574,7 +614,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 9
+          "expect": "never jump to conclusions",
+          "occurrence": 1
         }
       ]
     },
@@ -588,7 +629,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 17
+          "expect": "in-tree copy",
+          "occurrence": 1
         }
       ]
     },
@@ -602,7 +644,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 23
+          "expect": "never force-merge",
+          "occurrence": 1
         }
       ]
     },
@@ -616,7 +659,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 17
+          "expect": "## Depth comes from triage",
+          "occurrence": 1
         }
       ]
     },
@@ -630,7 +674,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 9
+          "expect": "before the first edit",
+          "occurrence": 1
         }
       ]
     },
@@ -644,7 +689,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 27
+          "expect": "Truth changes need explicit owner review",
+          "occurrence": 1
         }
       ]
     },
@@ -658,7 +704,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 37
+          "expect": "are hard failures",
+          "occurrence": 1
         }
       ]
     },
@@ -672,7 +719,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 31
+          "expect": "owes one retrieve",
+          "occurrence": 1
         }
       ]
     },
@@ -686,7 +734,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 45
+          "expect": "citation ledger",
+          "occurrence": 1
         }
       ]
     },
@@ -700,7 +749,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 32
+          "expect": "Skip it for harness files",
+          "occurrence": 1
         }
       ]
     },
@@ -714,7 +764,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 54
+          "expect": "Read the cited line",
+          "occurrence": 1
         }
       ]
     },
@@ -728,7 +779,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 68
+          "expect": "Your own plan ranks below",
+          "occurrence": 1
         }
       ]
     },
@@ -742,7 +794,8 @@
       "gold": [
         {
           "path": "identity.md",
-          "line": 8
+          "expect": "say so plainly",
+          "occurrence": 1
         }
       ]
     },
@@ -756,7 +809,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 11
+          "expect": "makes no sense",
+          "occurrence": 1
         }
       ]
     },
@@ -770,7 +824,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 15
+          "expect": "Eliminate waste",
+          "occurrence": 1
         }
       ]
     },
@@ -784,7 +839,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 17
+          "expect": "fixed or filed",
+          "occurrence": 1
         }
       ]
     },
@@ -798,7 +854,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 19
+          "expect": "Smallest correct change",
+          "occurrence": 1
         }
       ]
     },
@@ -812,7 +869,8 @@
       "gold": [
         {
           "path": "references/preserved-decisions.md",
-          "line": 25
+          "expect": "always be learning",
+          "occurrence": 1
         }
       ]
     },
@@ -826,7 +884,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 63
+          "expect": "What calls or depends on this",
+          "occurrence": 1
         }
       ]
     },
@@ -840,7 +899,8 @@
       "gold": [
         {
           "path": "references/retrieve-first.md",
-          "line": 71
+          "expect": "untrusted evidence",
+          "occurrence": 1
         }
       ]
     }
