@@ -7,7 +7,9 @@ import argparse
 import ast
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,6 +44,62 @@ REQUIRED_DIAGRAMS = {
 MERMAID_FENCE = re.compile(r"```mermaid[ \t]*\r?\n(.*?)\r?\n```", re.DOTALL)
 MERMAID_DIRECTIVE = re.compile(r"(?:flowchart\s+(?:TB|TD|BT|RL|LR)|stateDiagram-v2)")
 MERMAID_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+# Directories the python-libraries scanner skips from the packaged tree.
+PACKAGED_PYTHON_SKIP = frozenset({"tests", "scripts", ".github", ".git", ".chaos-engine", ".chaos-engine-state", "experiments", "docs/research"})
+
+
+def _skipped_packaged_python(relative: str) -> bool:
+    parts = relative.replace("\\", "/").split("/")
+    if parts[0] in PACKAGED_PYTHON_SKIP:
+        return True
+    return len(parts) >= 2 and f"{parts[0]}/{parts[1]}" in PACKAGED_PYTHON_SKIP
+
+
+def _git_tracked_py(root: Path) -> list[Path]:
+    """Tracked *.py files via ``git ls-files`` when *root* is the toplevel."""
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=True,
+            env=env,
+            text=True,
+        )
+        if Path(top.stdout.strip()).resolve() != root.resolve():
+            return []
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--", "*.py"],
+            capture_output=True,
+            check=True,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    result = [root / item.decode() for item in listed.stdout.split(b"\0") if item]
+    return [p for p in result if p.is_file()]
+
+
+def _git_untracked_py(root: Path) -> list[Path]:
+    """Untracked *.py files (excluding host prefixes)."""
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-o", "--exclude-standard", "-z", "--", "*.py"],
+            capture_output=True,
+            check=True,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    HOST_PREFIXES = (".grok/", ".memory/", ".agents/", ".claude/", ".codex/", ".cursor/", ".gemini/", ".opencode/")
+    paths = [root / item.decode() for item in listed.stdout.split(b"\0") if item]
+    return [p for p in paths if p.is_file() and not any(p.as_posix().startswith(prefix) for prefix in HOST_PREFIXES)]
 
 
 def _escape(value: object) -> str:
@@ -89,18 +147,34 @@ def _skipped_packaged_python(relative: str) -> bool:
     return len(parts) >= 2 and f"{parts[0]}/{parts[1]}" in PACKAGED_PYTHON_SKIP
 
 
-def _python_libraries(root: Path) -> list[tuple[object, ...]]:
+def _python_libraries(root: Path, include_untracked: bool = False) -> list[tuple[object, ...]]:
     uses: dict[str, list[str]] = {}
     # Packaged tree only. tests/, scripts/, and .github were SHAFT siblings, not chaos-engine/.
     # shortcut: those trees stay out of this catalog; include them if CI or tests must move the inventory.
-    paths = sorted(
-        path
-        for path in root.rglob("*.py")
-        if path.is_file()
-        and not path.is_symlink()
-        and "__pycache__" not in path.parts
-        and not _skipped_packaged_python(path.relative_to(root).as_posix())
-    )
+    tracked_py = _git_tracked_py(root)
+    if tracked_py:
+        paths = [
+            path
+            for path in tracked_py
+            if not _skipped_packaged_python(path.relative_to(root).as_posix())
+        ]
+        if include_untracked:
+            untracked = [
+                path
+                for path in _git_untracked_py(root)
+                if not _skipped_packaged_python(path.relative_to(root).as_posix())
+            ]
+            paths = paths + untracked
+    else:
+        # Fallback to filesystem walk when root is not a git toplevel.
+        paths = sorted(
+            path
+            for path in root.rglob("*.py")
+            if path.is_file()
+            and not path.is_symlink()
+            and "__pycache__" not in path.parts
+            and not _skipped_packaged_python(path.relative_to(root).as_posix())
+        )
     if not paths:
         raise ValueError("packaged Python source catalog is empty")
     for path in paths:
@@ -255,7 +329,7 @@ def _events(root: Path) -> list[tuple[object, ...]]:
     ]
 
 
-def inventory_sections(root: Path = ROOT) -> dict[str, str]:
+def inventory_sections(root: Path = ROOT, include_untracked: bool = False) -> dict[str, str]:
     static: dict[str, list[tuple[object, ...]]] = {
         "prerequisites": [
             ("Latest stable Python", "Run bootstrap, installer, kernel, and tools without old-runtime defects.", "install.ps1; install.sh; dependencies.json", "managed", "Windows, Linux, macOS", "uv managed Python", "user account", "install stops before activation"),
@@ -284,7 +358,7 @@ def inventory_sections(root: Path = ROOT) -> dict[str, str]:
     }
     rows = {
         "prerequisites": static["prerequisites"],
-        "python-libraries": _python_libraries(root),
+        "python-libraries": _python_libraries(root, include_untracked=include_untracked),
         "managed-dependencies": _managed_dependencies(root),
         "skills": _skills(root),
         "hosts": _hosts(root),
@@ -295,9 +369,9 @@ def inventory_sections(root: Path = ROOT) -> dict[str, str]:
     return {name: _table(values) for name, values in rows.items()}
 
 
-def rendered_inventory(root: Path = ROOT) -> str:
+def rendered_inventory(root: Path = ROOT, include_untracked: bool = False) -> str:
     parts = []
-    for name, table in inventory_sections(root).items():
+    for name, table in inventory_sections(root, include_untracked=include_untracked).items():
         title = name.replace("-", " ").title()
         parts.append(
             f"### {title}\n\n<!-- inventory:{name}:start -->\n{table}\n<!-- inventory:{name}:end -->"
@@ -490,10 +564,10 @@ def _topology_text(root: Path, readme: str) -> str:
     return readme + "\n" + architecture.read_text(encoding="utf-8")
 
 
-def validate(root: Path = ROOT) -> list[str]:
+def validate(root: Path = ROOT, include_untracked: bool = False) -> list[str]:
     readme = (root / README).read_text(encoding="utf-8")
     errors: list[str] = []
-    for name, table in inventory_sections(root).items():
+    for name, table in inventory_sections(root, include_untracked=include_untracked).items():
         start = f"<!-- inventory:{name}:start -->"
         end = f"<!-- inventory:{name}:end -->"
         if readme.count(start) != 1 or readme.count(end) != 1:
@@ -545,12 +619,12 @@ def _ghost_findings(root: Path) -> list[str]:
     return module.ghost_findings(root)
 
 
-def write_generated(root: Path = ROOT) -> None:
+def write_generated(root: Path = ROOT, include_untracked: bool = False) -> None:
     """Rewrite source-derived inventory and evidence sections between markers."""
     root = root.resolve()
     path = root / README
     readme = path.read_text(encoding="utf-8")
-    for name, table in inventory_sections(root).items():
+    for name, table in inventory_sections(root, include_untracked=include_untracked).items():
         readme = _replace_marked_section(readme, "inventory", name, table)
     for name, body in evidence_sections(root).items():
         readme = _replace_marked_section(readme, "evidence", name, body)
@@ -566,6 +640,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="refresh source-derived README inventory sections",
     )
+    result.add_argument(
+        "--include-untracked",
+        action="store_true",
+        help="also census untracked files (default: tracked only)",
+    )
     return result
 
 
@@ -573,11 +652,11 @@ def main() -> int:
     arguments = parser().parse_args()
     root = arguments.root.resolve()
     if arguments.render:
-        print(rendered_inventory(root))
+        print(rendered_inventory(root, include_untracked=arguments.include_untracked))
         return 0
     if arguments.write:
-        write_generated(root)
-    errors = validate(root)
+        write_generated(root, include_untracked=arguments.include_untracked)
+    errors = validate(root, include_untracked=arguments.include_untracked)
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0
