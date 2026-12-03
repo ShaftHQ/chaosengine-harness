@@ -29,6 +29,7 @@ from tests.scripts.ce_installed_fixture import (
     parity_hosts,
     source_for_installed,
 )
+from tests.scripts.test_issue_484_owned_channel_comms import assert_owned_channel_catalog_predicate
 
 LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 COMMAND = re.compile(
@@ -221,6 +222,16 @@ class GuardReachabilityTest(unittest.TestCase):
 
     def test_installed_overlay_has_no_broken_relative_links(self):
         self.assertEqual([], broken_installed_links())
+
+    def test_owned_channel_catalog_is_code_span_not_link(self):
+        """The owned-channel-comms path must be a backtick code span, not a markdown link.
+
+        This ensures the reachability LINK regex does not pick it up as a
+        broken link target, and AC-5 still requires that path substring.
+        """
+        l1_path = SOURCE / "references" / "level-1-catalog.md"
+        l1_text = l1_path.read_text(encoding="utf-8")
+        assert_owned_channel_catalog_predicate(l1_text)
 
 
 class StarterLinkTest(unittest.TestCase):
