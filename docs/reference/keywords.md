@@ -109,5 +109,6 @@ Loaded from `runtime/harness_index.py`. This table does not copy the router rule
 | Complexity gate | Use when a hot-spot dispatch change must treat a static-analysis Complexity ACTION_REQUIRED as a unit failure. | [owner](../../references/complexity-gate.md#L1) |
 | Durable jobs | Use when work runs longer than a few minutes and must survive the agent session being killed, with no duplicate workers. | [owner](../../references/durable-jobs.md#L1) |
 | Docs follow the change | Use when a change alters a command, flag, default, or other reader-facing contract, including work already done in the session. | [owner](../../references/docs-follow-change.md#L1) |
+| Model routing | Use when configuring user-owned tier routing profiles, cache-stable prefixes, or quota-aware fallback. | [owner](../../references/model-routing.md#L1) |
 
 Role ids: orchestrator, implementer, reviewer, tester, mechanical-helper.
