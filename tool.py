@@ -964,89 +964,10 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
     names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
-    return (
-        "usage: tool.py <tool|retrieve> [args...]\n"
-        "       tool.py --help\n"
-        "\n"
-        f"tools: {names}\n"
-        "\n"
-        "entry (bots without hooks: print core card, companions, retrieve step):\n"
-        "  tool.py entry [--full] [stop phrase]  (one line while unchanged; --full reprints)\n"
-        "\n"
-        "env-memory (surface MEMORY.md entries matching current OS, shell, and tools; #205):\n"
-        "  tool.py env-memory [--tools a,b] [--memory-dir DIR]  (exit 0; empty when no match)\n"
-        "\n"
-        "ethics-check (no assessment submit and no live answer-feed without this receipt):\n"
-        "  tool.py ethics-check [receipt.json]  (exit 0 allow or alternative; exit 2 person-only submit, decline, or live_feed)\n"
-        "\n"
-        "issues (upstream ChaosEngine harness bug-report URL and safe gh command):\n"
-        "  tool.py issues\n"
-        "\n"
-        "maintain (after each delivery: fast-forward, reinstall, doctor, refresh, reload):\n"
-        "  tool.py maintain\n"
-        "\n"
-        "upgrade (installed overlay in place via bootstrap.py):\n"
-        "  tool.py upgrade [--branch BRANCH] [--repository OWNER/REPO] [--yes] [--allow-dirty]\n"
-        "\n"
-        "siblings (nightly trackers that share a signature, before triage):\n"
-        "  tool.py siblings nightly-failure:<workflow>\n"
-        "\n"
-        "retrieve (MemPalace or Graphify checks justify later file reads):\n"
-        "  tool.py retrieve [--store {memory,mempalace,graphify}] [--mode impact] [--project PATH] [--dry-run] QUERY\n"
-        "  tool.py mempalace search QUERY\n"
-        "  tool.py graphify query QUERY\n"
-        "  tool.py stores refresh [--if-stale]\n"
-        "  tool.py stores install-schedule\n"
-        "  tool.py stores status\n"
-        "\n"
-        "job (long work that outlives the session; one worker per job; references/durable-jobs.md):\n"
-        "  tool.py job start NAME [--heartbeat S] [--stale S] [--idle-timeout S] [--watch-log P]... [--part-dir D]... -- CMD...\n"
-        "  tool.py job status NAME [--json]  (exit 0 live/done, 3 stale/stalled, 4 failed, 5 stopped, 6 absent)\n"
-        "  tool.py job wait NAME [--timeout S] [--tail N]  (block until not live; 7 = still live)\n"
-        "  tool.py job resume NAME  (watchdog: no-op while live or done)\n"
-        "  tool.py job stop NAME\n"
-        "  tool.py job checkpoint NAME STEP [--check]\n"
-        "\n"
-        "checkpoint/resume (agent work across session caps; references/durable-jobs.md):\n"
-        "  tool.py checkpoint TASK STEP [--branch B] [--pr N] [--next TEXT] [--start]  (exit 3 = past 35 min, stop)\n"
-        "  tool.py checkpoint TASK STEP --start --workdir PATH [--prereq swap|disk:GiB|mem:GiB]  (exit 5 = volatile root)\n"
-        "  tool.py checkpoint TASK --verify  (exit 7 = pushed HEAD has no checkpoint)\n"
-        "  tool.py checkpoint TASK --budget [35]  (exit 3 = wrap up now)\n"
-        "  tool.py resume [TASK]  (brief from the handoff receipt: SHA, open step, verification; exit 6 = no ledger)\n"
-        "\n"
-        "plan (visual steps, no network; references/visual-plans.md):\n"
-        "  tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT]\n"
-        "  tool.py plan show TASK [--format term|md|mermaid|html|json] [--out PATH] [--pr-section]\n"
-        "  tool.py plan step TASK STEP --status STATUS [--evidence KIND:REF]... [--note TEXT]\n"
-        "  tool.py plan edit TASK (--add TITLE [--after ID] | --remove ID | --move ID --after ID | --retitle ID TEXT)\n"
-        "  tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT] | --request-code\n"
-        "  tool.py plan stop TASK\n"
-        "  tool.py plan gate TASK  (exit 0 approved, 4 awaiting, 5 stopped, 6 no plan)\n"
-        "  tool.py plan watch TASK\n"
-        "  tool.py plan walkthrough TASK [--out PATH]\n"
-        "\n"
-        "pre-done (report parity, and the mechanical done gate):\n"
-        "  tool.py pre-done REPORT.md [--json]  (exit 1 = findings, 2 = usage)\n"
-        "  tool.py pre-done --gate OBS.json  (exit 1 = a mechanical rule was skipped, 2 = usage)\n"
-        "\n"
-        "supply-chain (outside-skill pin and provenance; #8060):\n"
-        "  tool.py supply-chain pin PATH HASH  (exit 1 = bytes do not match the pin)\n"
-        "  tool.py supply-chain provenance --name NAME --origin ORIGIN --trust TRUST  (exit 1 = provenance required)\n"
-        "\n"
-        "ce-version (read and check the harness VERSION file):\n"
-        "  tool.py ce-version check  (exit 1 = missing, invalid, or future-dated)\n"
-        "  tool.py ce-version read|broadcast [--path VERSION]\n"
-        "\n"
-        "output store (manual search of saved tool output; it does not replace host output):\n"
-        "  tool.py output-search QUERY [--project PATH]\n"
-        "  tool.py output-resume ID [--project PATH]\n"
-        "  tool.py output-stats [--project PATH]\n"
-        "  tool.py output-purge [--project PATH]\n"
-        "\n"
-        "local-runtime (verify smoke test and budget analysis for local OpenAI-compat runtimes):\n"
-        "  tool.py local-runtime verify [--base-url URL] [--model NAME] [--receipt PATH]\n"
-        "  tool.py local-runtime budget [--context N] [--headroom PCT] [--hardware-json PATH]\n"
-    )
+    runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
+    import runpy
+    render_fn = runpy.run_path(str(runtime_module_path), run_name="_chaos_engine_render_help")["render_tool_help_text"]
+    return render_fn(names)
 
 
 def _record_store_output(installed_root: Path, store: str, text: str) -> None:
@@ -1672,29 +1593,10 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         spec_mod = runpy.run_path(str(path), run_name="_chaos_engine_retrieve")
         return int(spec_mod["main"](arguments))
     if tool == "local-runtime":
-        scripts_root = Path(__file__).resolve().parent / "skills" / "local-runtimes" / "scripts" / "local-openai-compat"
-        subcmd = arguments[0] if arguments else ""
-        usage = "usage: tool.py local-runtime verify [--base-url URL] [--model NAME]\n" \
-                "       tool.py local-runtime budget [--context N] [--headroom PCT]\n"
-        if subcmd in {"", "--help", "-h"}:
-            print(usage, end="")
-            return 0 if subcmd in {"--help", "-h"} else 2
-        if subcmd == "verify":
-            verify_path = scripts_root / "verify.py"
-            if not verify_path.is_file():
-                print("verify.py missing from local-openai-compat scripts", file=sys.stderr)
-                return 1
-            module = runpy.run_path(str(verify_path), run_name="_chaos_engine_local_runtime_verify")
-            return int(module["main"](arguments[1:]))
-        if subcmd == "budget":
-            budget_path = scripts_root / "budget.py"
-            if not budget_path.is_file():
-                print("budget.py missing from local-openai-compat scripts", file=sys.stderr)
-                return 1
-            module = runpy.run_path(str(budget_path), run_name="_chaos_engine_local_runtime_budget")
-            return int(module["main"](arguments[1:]))
-        print(f"unknown local-runtime subcommand: {subcmd}", file=sys.stderr)
-        return 2
+        runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
+        import runpy
+        fn = runpy.run_path(str(runtime_module_path), run_name="_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
+        return fn(arguments)
     return None
 
 
