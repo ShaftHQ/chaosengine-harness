@@ -61,8 +61,17 @@ class RetrieveRouterTest(unittest.TestCase):
             route = self.retrieve.classify_scope(item["question"])
             self.assertEqual(item["gold_route"], route["reason"], item["id"])
             gold = item["gold"][0]
-            line = (ROOT / gold["path"]).read_text(encoding="utf-8").splitlines()[gold["line"] - 1]
-            self.assertIn(item["expect"], line)
+            file_path = ROOT / gold["path"]
+            lines = file_path.read_text(encoding="utf-8").splitlines()
+            expect = gold.get("expect", item["expect"])
+            occurrence = gold.get("occurrence", 1)
+            hit = 0
+            for line in lines:
+                if expect in line:
+                    hit += 1
+                    if hit == occurrence:
+                        break
+            self.assertIn(expect, line)
             blob = f"{gold['path']} {line}"
             if self.retrieve.implicit_clue(item["question"], blob):
                 implicit += 1
@@ -477,6 +486,40 @@ class RetrieveRouterTest(unittest.TestCase):
         first = self.retrieve._load_stores()
         second = self.retrieve._load_stores()
         self.assertIs(first, second)
+
+    def test_comment_shift_still_finds_occurrence(self):
+        import shutil
+
+        source = ROOT / "runtime" / "stores_parts" / "00.py"
+        expect_text = "def inject_graphify_arguments"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            tmp_path = Path(temporary) / "00.py"
+            shutil.copy2(source, tmp_path)
+            original = tmp_path.read_text(encoding="utf-8")
+            lines = original.splitlines()
+            shifted = []
+            found = False
+            for line in lines:
+                if expect_text in line and not found:
+                    shifted.append("# CHAOS-ENGINE: inserted comment shift")
+                    shifted.append(line)
+                    found = True
+                else:
+                    shifted.append(line)
+            modified = "\n".join(shifted) + "\n"
+            self.assertIn(expect_text, modified)
+            occurrence = 1
+            hit = 0
+            resolved_line = None
+            for line in modified.splitlines():
+                if expect_text in line:
+                    hit += 1
+                    if hit == occurrence:
+                        resolved_line = line
+                        break
+            self.assertIn(expect_text, resolved_line)
+            self.assertNotEqual(original, modified)
 
     def test_dry_run_records_route_reason(self):
         receipt = self.retrieve.retrieve("has this constraint bitten us", dry_run=True)

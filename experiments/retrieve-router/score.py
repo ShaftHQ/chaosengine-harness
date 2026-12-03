@@ -120,10 +120,35 @@ def _project() -> Path:
     return root
 
 
+def _resolve_gold_line_number(gold: dict) -> int | None:
+    gold_line = gold.get("line")
+    if gold_line is not None:
+        return gold_line
+    expect = gold.get("expect", "")
+    occurrence = gold.get("occurrence", 1)
+    path = ROOT / gold["path"]
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8").splitlines()
+    hit = 0
+    for number, line in enumerate(lines, start=1):
+        if expect in line:
+            hit += 1
+            if hit == occurrence:
+                return number
+    return None
+
+
 def _hit_matches(hit: dict, gold: dict) -> bool:
     if str(hit.get("path") or "") != gold["path"]:
         return False
-    return hit.get("line") == gold["line"]
+    expected_line = _resolve_gold_line_number(gold)
+    if expected_line is None:
+        return False
+    hit_line = hit.get("line")
+    if hit_line is not None:
+        return hit_line == expected_line
+    return _resolve_gold_line_number(hit) == expected_line
 
 
 def recall_at_5(question: dict, hits: list[dict]) -> float:
