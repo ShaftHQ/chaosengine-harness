@@ -1594,8 +1594,8 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return int(spec_mod["main"](arguments))
     if tool == "local-runtime":
         runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
-        import runpy
-        fn = runpy.run_path(str(runtime_module_path), run_name="_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
+        import runpy as _runpy_lr
+        fn = _runpy_lr.run_path(str(runtime_module_path), run_name="_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
         return fn(arguments)
     return None
 
