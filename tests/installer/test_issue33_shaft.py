@@ -537,6 +537,8 @@ def test_install_sh_pins_skills_and_leaves_host_skill_dirs(tmp_path, monkeypatch
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=240,
             check=False,
         )

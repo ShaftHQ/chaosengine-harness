@@ -6,7 +6,7 @@ param(
     [switch]$ParseOnly,
     [switch]$ProvisionPythonShim,
     [switch]$WithMavenTools,
-    [ValidateSet("native", "docker")][string]$MavenToolsMode = "native",
+    [string]$MavenToolsMode = "native",
     [switch]$Interactive,
     [string]$Hosts,
     [switch]$WithoutMemory,
@@ -64,6 +64,9 @@ if (-not [string]::IsNullOrWhiteSpace($Scope) -and $Scope -notin @("project", "u
 }
 if (-not [string]::IsNullOrWhiteSpace($Mode) -and $Mode -notin @("merge", "replace")) {
     throw "Invalid -Mode value '$Mode'. Use merge or replace."
+}
+if (-not [string]::IsNullOrWhiteSpace($MavenToolsMode) -and $MavenToolsMode -notin @("native", "docker")) {
+    throw "Invalid -MavenToolsMode value '$MavenToolsMode'. Use native or docker."
 }
 if (-not [string]::IsNullOrWhiteSpace($InstructionsPlacement) -and $InstructionsPlacement -notin @("top", "bottom")) {
     throw "Invalid -InstructionsPlacement value '$InstructionsPlacement'. Use top or bottom."

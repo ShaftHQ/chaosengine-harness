@@ -365,7 +365,10 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
             )
             self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
             self.assertNotIn("Join-Path", completed.stdout + completed.stderr)
-            self.assertIn("python", completed.stdout)
+            self.assertTrue(
+                "python" in completed.stdout or "py.exe" in completed.stdout,
+                completed.stdout,
+            )
 
     def test_powershell_header_helper_reads_http_response_headers(self):
         pwsh = shutil.which("pwsh") or shutil.which("powershell")

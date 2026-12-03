@@ -116,7 +116,7 @@ def _write_sha(root: Path, checksum_file: Path) -> None:
     for path in sorted(item for item in root.rglob("*") if item.is_file() and not item.is_symlink()):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         lines.append(f"{digest}  {path.relative_to(root).as_posix()}")
-    checksum_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    checksum_file.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def _check_sha(root: Path, checksum_file: Path) -> None:
