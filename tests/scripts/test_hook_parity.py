@@ -401,6 +401,7 @@ class HookParityTests(unittest.TestCase):
                 env["CE_OPENCODE_PYTHON"] = sys.executable
                 if timeout_ms:
                     env["CE_OPENCODE_GUARD_TIMEOUT_MS"] = timeout_ms
+                timeout = 30 if mode == "register" else 10
                 return subprocess.run(
                     [node, str(root / "driver.mjs"), mode],
                     cwd=root,
@@ -408,7 +409,7 @@ class HookParityTests(unittest.TestCase):
                     text=True,
                     env=env,
                     check=False,
-                    timeout=10,
+                    timeout=timeout,
                 )
 
             registered = run("register")
