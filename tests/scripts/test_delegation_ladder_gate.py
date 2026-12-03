@@ -931,5 +931,102 @@ class AllHostsShareTheGateTest(unittest.TestCase):
                 )
 
 
+class RepairReceiptPathScopeTest(unittest.TestCase):
+    def _direct_receipt_with_files(self, root: Path, files: list[str], why: str = "repair after free-writer failure") -> dict:
+        payload = {
+            "rung": "direct",
+            "effort": "low",
+            "free": "not-applicable",
+            "why": why,
+            "mechanical": False,
+            "escalated": False,
+            "prior": "",
+            "tier": "cheapest",
+            "brief_ok": True,
+            "brief": "",
+            "files": files,
+            "root": root.resolve().as_posix(),
+            "recorded_at": 1_000.0,
+        }
+        path = GATE.receipt_path(root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return payload
+
+    def test_repair_receipt_allows_edit_when_path_in_files_list(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            self._direct_receipt_with_files(root, ["rules/operation_boundary.py"])
+            self.assertIsNone(
+                GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
+            )
+
+    def test_repair_receipt_denies_edit_when_path_not_in_files_list(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            self._direct_receipt_with_files(root, ["rules/operation_boundary.py"])
+            denied = GATE.writer_block("Edit", {"path": "hooks/guard.py"}, (), root, now=1_000.0)
+            self.assertIsNotNone(denied)
+            self.assertIn("rung=direct", denied or "")
+
+    def test_repair_receipt_allows_any_path_when_files_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            self._direct_receipt_with_files(root, [])
+            self.assertIsNone(
+                GATE.writer_block("Edit", {"path": "hooks/guard.py"}, (), root, now=1_000.0)
+            )
+
+    def test_repair_receipt_allows_multiple_paths_in_files_list(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            self._direct_receipt_with_files(root, ["rules/operation_boundary.py", "hooks/guard.py"])
+            self.assertIsNone(
+                GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
+            )
+            self.assertIsNone(
+                GATE.writer_block("Edit", {"path": "hooks/guard.py"}, (), root, now=1_000.0)
+            )
+            denied = GATE.writer_block("Edit", {"path": "app.py"}, (), root, now=1_000.0)
+            self.assertIsNotNone(denied)
+
+    def test_repair_receipt_denies_when_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            denied = GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
+            self.assertIsNotNone(denied)
+            self.assertIn("rung=direct", denied or "")
+
+    def test_repair_receipt_with_invalid_validate_still_denies(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            payload = {
+                "rung": "direct",
+                "effort": "low",
+                "free": "not-applicable",
+                "why": "",
+                "files": ["rules/operation_boundary.py"],
+                "root": root.resolve().as_posix(),
+                "recorded_at": 1_000.0,
+            }
+            path = GATE.receipt_path(root)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            denied = GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
+            self.assertIsNotNone(denied)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -591,7 +591,25 @@ def _anchored_edit_path(raw: str, cwd: Path) -> Path:
         return path
 
 
-def _direct_edit_denial(receipt: dict | None) -> str | None:
+def _repair_files_allow(edit_path: str, receipt: dict) -> bool:
+    """Return True when the receipt is a path-scoped repair for *edit_path*."""
+    files = receipt.get("files")
+    if not isinstance(files, list) or not files:
+        return False
+    normalized = edit_path.replace("\\", "/").strip("/")
+    for entry in files:
+        if not isinstance(entry, str):
+            continue
+        normalized_entry = entry.replace("\\", "/").strip("/")
+        if normalized == normalized_entry or _same_path(edit_path, entry):
+            return True
+    return False
+
+
+def _direct_edit_denial(
+    receipt: dict | None,
+    edit_path: str | None = None,
+) -> str | None:
     paid_brief = (
         receipt is not None
         and receipt.get("rung") == "paid"
@@ -602,6 +620,12 @@ def _direct_edit_denial(receipt: dict | None) -> str | None:
     problem = validate(receipt)
     if problem:
         return f"delegation ladder: receipt is not valid ({problem})."
+    if isinstance(edit_path, str):
+        files = receipt.get("files")
+        if isinstance(files, list) and files:
+            repair_files = _repair_files_allow(edit_path, receipt)
+            if not repair_files:
+                return f"delegation ladder: rung=direct repair allows only paths in files ({', '.join(str(f) for f in files)})."
     return None
 
 
@@ -631,6 +655,7 @@ def _direct_edit_block(
 
     The session cwd receipt is a different tree when ``record --root`` wrote
     the worktree. A direct receipt does not authorize an edit in another root.
+    A repair receipt with rung=direct and files permits only paths in that list.
     """
     targets = _edit_targets(tool_input)
     if not targets:
@@ -645,7 +670,7 @@ def _direct_edit_block(
         )
         if _brief_path(raw, file_receipt) or _brief_path(raw, session_receipt):
             continue
-        denied = _direct_edit_denial(file_receipt)
+        denied = _direct_edit_denial(file_receipt, raw)
         if denied:
             return denied
     return None
