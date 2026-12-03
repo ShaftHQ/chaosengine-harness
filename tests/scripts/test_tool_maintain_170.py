@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -237,6 +238,51 @@ class UpgradeCommandTest(unittest.TestCase):
                 cwd=project.resolve(),
                 check=False,
             )
+
+
+class RunpyTest(unittest.TestCase):
+    def setUp(self):
+        self.tool = load_tool()
+
+    def test_temp_py_loads_and_returns_value(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+            f.write("VALUE = 42\n")
+            tmp_path = Path(f.name)
+        try:
+            result = self.tool._runpy(tmp_path, "_test_module")
+            self.assertEqual(result["VALUE"], 42)
+            self.assertEqual(result["__name__"], "_test_module")
+        finally:
+            tmp_path.unlink()
+
+    def test_missing_path_raises_file_not_found_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "does_not_exist.py"
+            with self.assertRaises(FileNotFoundError) as ctx:
+                self.tool._runpy(missing, "_test_module")
+            self.assertIn("does_not_exist.py", str(ctx.exception))
+
+    def test_module_in_zip_loads_without_recursion_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pyz = tmp / "app.pyz"
+            member_dir = Path("runtime")
+            with zipfile.ZipFile(pyz, "w") as zf:
+                zf.writestr(str(member_dir / "zip_mod.py"), "ZIPPED = True\n")
+            zip_path = pyz / member_dir / "zip_mod.py"
+            result = self.tool._runpy(zip_path, "_test_zip_module")
+            self.assertTrue(result["ZIPPED"])
+
+    def test_module_value_error_propagates(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+            f.write("raise ValueError('from module')\n")
+            tmp_path = Path(f.name)
+        try:
+            with self.assertRaises(ValueError) as ctx:
+                self.tool._runpy(tmp_path, "_test_module")
+            self.assertEqual(str(ctx.exception), "from module")
+        finally:
+            tmp_path.unlink()
 
 
 if __name__ == "__main__":
