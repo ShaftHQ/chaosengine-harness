@@ -412,6 +412,10 @@ def test_command(command: str) -> bool:
 
 
 def mutation_command(command: str) -> bool:
+    if read_only_diagnostic_command(command):
+        return False
+    if _is_gh_remote_post(command):
+        return False
     lowered = command.casefold()
     return bool(
         re.search(r"\b(?:set-content|add-content|remove-item|new-item|out-file|touch|rm|mv|cp)\b", lowered)
@@ -1400,7 +1404,9 @@ def _is_empty_step_cancelled_installer_contract(check: Mapping) -> bool:
     if isinstance(steps, list):
         if has_step_count_key and isinstance(step_count, int) and not isinstance(step_count, bool) and step_count > 0:
             return False
-        return len(steps) == 0
+        if len(steps) == 0:
+            return True
+        return all(isinstance(step, Mapping) and not step.get("started_at") and not step.get("completed_at") and not step.get("conclusion") for step in steps)
     if has_steps_key:
         return False
     if isinstance(step_count, int) and not isinstance(step_count, bool):

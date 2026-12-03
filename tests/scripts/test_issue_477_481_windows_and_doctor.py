@@ -1,0 +1,268 @@
+"""Verify #477 B/C and #481 REQ-6/7 acceptance criteria via unit tests."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock as mock
+from pathlib import Path
+from types import ModuleType
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Cannot load {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestIssue477BNonHttpUpgradeFailurePrintsCauseUnhealthyAndExitsNonzero(unittest.TestCase):
+    def test_477_b_non_http_upgrade_failure_prints_cause_unhealthy_and_exits_nonzero(self):
+        bootstrap = _load("ce_bootstrap_477_481", ROOT / "bootstrap.py")
+
+        td = tempfile.mkdtemp()
+        try:
+            core = Path(td) / ".chaos-engine"
+            core.mkdir(parents=True, exist_ok=True)
+            (core / "install.py").write_text("# probe\n", encoding="utf-8")
+
+            doctor_return = {
+                "status": "recovery-required",
+                "commit": "a" * 40,
+                "components": {
+                    "hosts": {"status": "recovery-required"},
+                    "kernel": {"status": "healthy"},
+                },
+            }
+
+            stderr_capture = io.StringIO()
+            stdout_capture = io.StringIO()
+
+            class _Tty(io.StringIO):
+                def isatty(self):
+                    return True
+
+            clean_env = {k: v for k, v in os.environ.items() if k not in {"CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CI"}}
+
+            with mock.patch.object(bootstrap, "existing_core_doctor", return_value=doctor_return), \
+                 mock.patch.object(bootstrap, "resolve_version_pin", return_value=None), \
+                 mock.patch.object(bootstrap, "resolve_local_clone", return_value=None), \
+                 mock.patch.object(bootstrap, "resolve_latest", return_value=("a" * 40, "main")), \
+                 mock.patch.object(bootstrap, "download_source", side_effect=RuntimeError("proxy handshake broke")), \
+                 mock.patch.object(sys, "stdout", _Tty()), \
+                 mock.patch.object(sys, "stderr", stderr_capture), \
+                 mock.patch.object(bootstrap, "_defer_installed_upgrade", return_value=True), \
+                 mock.patch.dict(os.environ, clean_env, clear=True):
+                with mock.patch.object(sys, "argv", ["bootstrap.py", "--project", td, "--repository", "test/repo"]):
+                    result = bootstrap.main()
+
+            stderr_text = stderr_capture.getvalue()
+            stdout_text = stdout_capture.getvalue()
+            self.assertEqual(1, result)
+            combined = stderr_text + stdout_text
+            self.assertIn("CE-UPGRADE-FAILED", combined)
+            self.assertIn("proxy handshake broke", combined)
+            self.assertIn("hosts", combined)
+            self.assertIn("repair --project . --component hosts", combined)
+            self.assertNotIn("open a host", combined)
+            self.assertNotIn("kernel (", combined)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class TestIssue477CClaudeProbeUsesInstalledListAndHandlesTimeoutAndErrors(unittest.TestCase):
+    def test_477_c_claude_probe_uses_installed_list_and_handles_timeout_and_errors(self):
+        hosts_mod = _load("ce_hosts_477_481", ROOT / "runtime" / "hosts.py")
+
+        # (a) Empty JSON [] -> call without --available
+        runner_calls = []
+
+        def fake_runner_empty(*args, **kwargs):
+            runner_calls.append(args)
+            completed = subprocess.CompletedProcess(
+                args=args[0] if isinstance(args[0], list) else [args[0]],
+                returncode=0,
+                stdout="[]",
+                stderr="",
+            )
+            return completed
+
+        td = tempfile.mkdtemp()
+        try:
+            core = Path(td) / ".chaos-engine"
+            core.mkdir(parents=True, exist_ok=True)
+            (core / "install.py").write_text("# probe\n", encoding="utf-8")
+
+            _which_factory = lambda c: "/bin/claude" if c == "claude" else None
+            with mock.patch.object(hosts_mod, "activation_contract", return_value=(Path(td), "default-marketplace", "test-plugin-id", "1.0.0")), \
+                 mock.patch.object(hosts_mod, "activation_plugins", return_value={"test": {"id": "test-plugin-id"}}):
+                status = hosts_mod.detected_plugin_status(Path(td), runner=fake_runner_empty, which=_which_factory)
+
+            # Verify claude was called with plugin list --json (not --available)
+            self.assertIn(["/bin/claude", "plugin", "list", "--json"], [list(c[0]) for c in runner_calls])
+            self.assertFalse(any("--available" in (c[0] if isinstance(c[0], list) else list(c[0])) for c in runner_calls))
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+        # (b) Timeout -> unverified + timed out reason
+        runner_calls.clear()
+
+        def fake_runner_timeout(*args, **kwargs):
+            runner_calls.append(args)
+            raise subprocess.TimeoutExpired(["claude"], 30)
+
+        td = tempfile.mkdtemp()
+        try:
+            core = Path(td) / ".chaos-engine"
+            core.mkdir(parents=True, exist_ok=True)
+            (core / "install.py").write_text("# probe\n", encoding="utf-8")
+
+            _which_factory = lambda c: "/bin/claude" if c == "claude" else None
+            with mock.patch.object(hosts_mod, "activation_contract", return_value=(Path(td), "default-marketplace", "test-plugin-id", "1.0.0")), \
+                 mock.patch.object(hosts_mod, "activation_plugins", return_value={"test": {"id": "test-plugin-id"}}):
+                status = hosts_mod.detected_plugin_status(Path(td), runner=fake_runner_timeout, which=_which_factory)
+
+            claude_status = status.get("claude", {})
+            self.assertEqual(claude_status.get("status"), "unverified")
+            self.assertIn("timed out after 30s", claude_status.get("reason", ""))
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+        # (c) SubprocessError -> unverified
+        runner_calls.clear()
+
+        def fake_runner_subprocess_err(*args, **kwargs):
+            runner_calls.append(args)
+            raise subprocess.SubprocessError("boom")
+
+        td = tempfile.mkdtemp()
+        try:
+            core = Path(td) / ".chaos-engine"
+            core.mkdir(parents=True, exist_ok=True)
+            (core / "install.py").write_text("# probe\n", encoding="utf-8")
+
+            _which_factory = lambda c: "/bin/claude" if c == "claude" else None
+            with mock.patch.object(hosts_mod, "activation_contract", return_value=(Path(td), "default-marketplace", "test-plugin-id", "1.0.0")), \
+                 mock.patch.object(hosts_mod, "activation_plugins", return_value={"test": {"id": "test-plugin-id"}}):
+                status = hosts_mod.detected_plugin_status(Path(td), runner=fake_runner_subprocess_err, which=_which_factory)
+
+            claude_status = status.get("claude", {})
+            self.assertEqual(claude_status.get("status"), "unverified")
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class TestIssue477CDocotorMainMapsTimeoutSubprocessAndGenericErrorToBlockedJson(unittest.TestCase):
+    def test_477_c_doctor_main_maps_timeout_subprocess_and_generic_error_to_blocked_json(self):
+        install_mod = _load("ce_install_doctor", ROOT / "install.py")
+
+        for error, expected_code in [
+            (subprocess.TimeoutExpired(["claude"], 30), "CE_DOCTOR_PROBE_TIMEOUT"),
+            (subprocess.SubprocessError("sub err"), "CE_DOCTOR_SUBPROCESS_ERROR"),
+            (RuntimeError("unexpected"), "CE_DIAGNOSTIC_UNAVAILABLE"),
+        ]:
+            td = tempfile.mkdtemp()
+            try:
+                stdout_capture = io.StringIO()
+
+                with mock.patch.object(install_mod, "_doctor_result", side_effect=error), \
+                     mock.patch.object(sys, "argv", ["install.py", "doctor", "--json", "--project", td]), \
+                     mock.patch("builtins.print", side_effect=print) as mock_print:
+                    # Capture what print outputs
+                    captured = []
+                    def capture_print(*args, **kwargs):
+                        captured.append(" ".join(str(a) for a in args))
+
+                    with mock.patch("builtins.print", side_effect=capture_print):
+                        exit_code = install_mod.main()
+
+                self.assertEqual(1, exit_code)
+                stdout_text = "\n".join(captured)
+                parsed = json.loads(stdout_text)
+                self.assertEqual(parsed["status"], "Blocked")
+                self.assertEqual(parsed["diagnosticCode"], expected_code)
+            finally:
+                shutil.rmtree(td, ignore_errors=True)
+
+
+class TestIssue477C5ComponentFixNextNeverRecommendsOnelinerWhenCoreExists(unittest.TestCase):
+    def test_477_c5_component_fix_next_never_recommends_oneliner_when_core_exists(self):
+        install_mod = _load("ce_install_fixnext", ROOT / "install.py")
+
+        td = tempfile.mkdtemp()
+        try:
+            core = Path(td) / ".chaos-engine"
+            core.mkdir(parents=True, exist_ok=True)
+            (core / "install.py").write_text("# probe\n", encoding="utf-8")
+
+            test_cases = [
+                ("core", "CE_CORE_MISSING"),
+                ("hosts", "CE_WIPED_RUNTIME"),
+                ("hosts", "CE_HOSTS_RECEIPT_MISSING"),
+                ("hosts", "CE_HOST_ADAPTER_DRIFT"),
+                ("hooks", "CE_HOOKS_PROBE_FAILED"),
+                ("mempalace", "CE_MEMPALACE_UNINITIALIZED"),
+            ]
+
+            for name, code in test_cases:
+                item = {
+                    "status": "recovery-required",
+                    "code": code,
+                    "taskImpact": "required",
+                }
+                result = install_mod.component_fix_next(name, item, project=Path(td))
+                self.assertIsNotNone(result)
+                self.assertNotIn("install one-liner", result)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+
+class TestIssue481Req6Req7NoAgentInstallSucceedsWithNoAgentNextSteps(unittest.TestCase):
+    def test_481_req6_req7_no_agent_install_succeeds_with_no_agent_next_steps(self):
+        bootstrap = _load("ce_bootstrap_481", ROOT / "bootstrap.py")
+
+        td = tempfile.mkdtemp()
+        try:
+            project = Path(td)
+
+            stderr_capture = io.StringIO()
+            stdout_capture = io.StringIO()
+
+            class _Tty(io.StringIO):
+                def isatty(self):
+                    return True
+
+            clean_env = {k: v for k, v in os.environ.items() if k not in {"CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CI"}}
+
+            with mock.patch.object(bootstrap, "detect_install_hosts", return_value=[]), \
+                 mock.patch.object(bootstrap, "resolve_version_pin", return_value=None), \
+                 mock.patch.object(bootstrap, "install_latest", return_value={"status": "installed", "root": ".chaos-engine", "commit": "a" * 40}), \
+                 mock.patch.dict(os.environ, clean_env, clear=True):
+
+                with mock.patch.object(bootstrap.sys, "stderr", stderr_capture), \
+                     mock.patch.object(bootstrap.sys, "stdout", _Tty()), \
+                     mock.patch.object(bootstrap.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "test/repo"]):
+                    exit_code = bootstrap.main()
+
+                stderr_text = stderr_capture.getvalue()
+                self.assertEqual(0, exit_code)
+                self.assertIn("No supported AI agent was detected", stderr_text)
+                self.assertIn("doctor --project .", stderr_text)
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

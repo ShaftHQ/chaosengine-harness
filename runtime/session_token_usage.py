@@ -539,6 +539,216 @@ SOFTWARE_WASTES = (
 )
 
 
+def _task_state_dir(project: Path | None = None) -> Path:
+    root = project if project is not None else Path.cwd()
+    return root / ".chaos-engine-state" / "task-routing-usage"
+
+
+def _task_ledger_path(task_id: str, project: Path | None = None) -> Path:
+    safe = task_id.replace("/", "_").replace("\\", "_")
+    return _task_state_dir(project) / f"{safe}.json"
+
+
+def record_task_usage(
+    task_id: str,
+    *,
+    task_tier: str,
+    alias: str,
+    cost_class: str,
+    service_tier: str = "standard",
+    input_tokens: int | str = "unknown",
+    cached_input_tokens: int | str = "unknown",
+    output_tokens: int | str = "unknown",
+    retries: int = 0,
+    fallbacks: list[dict] | None = None,
+    latency_ms: float | str = "unknown",
+    cache_min_tokens: int = 0,
+    prefix_tokens: int | None = None,
+    rates: dict | None = None,
+    project: Path | None = None,
+) -> dict:
+    """Record per-task routing usage. Never stores model or provider fields."""
+    stripped_fallbacks: list[dict] = []
+    if fallbacks:
+        for fb in fallbacks:
+            if not isinstance(fb, dict):
+                continue
+            clean = {k: v for k, v in fb.items() if k not in ("model", "provider")}
+            stripped_fallbacks.append(clean)
+    def _tok(val: int | str | None) -> int | str:
+        if val is None or val == "unknown":
+            return "unknown"
+        if isinstance(val, bool):
+            return "unknown"
+        try:
+            v = int(val)
+            return max(v, 0)
+        except (ValueError, TypeError):
+            return "unknown"
+    input_t = _tok(input_tokens)
+    cached_t = _tok(cached_input_tokens)
+    output_t = _tok(output_tokens)
+    estimated_cost_usd: float | str = "unknown"
+    if rates and isinstance(rates, dict):
+        numeric_input = input_t if isinstance(input_t, int) else None
+        numeric_output = output_t if isinstance(output_t, int) else None
+        numeric_cached = cached_t if isinstance(cached_t, int) else None
+        rate_input = rates.get("input")
+        rate_output = rates.get("output")
+        rate_cached = rates.get("cached_input")
+        if (numeric_input is not None and rate_input is not None
+                and numeric_output is not None and rate_output is not None):
+            try:
+                cost = 0.0
+                cost += (numeric_input / 1_000_000.0) * float(rate_input)
+                if numeric_cached is not None and numeric_cached > 0 and rate_cached is not None:
+                    cost -= (numeric_cached / 1_000_000.0) * float(rate_input)
+                    cost += (numeric_cached / 1_000_000.0) * float(rate_cached)
+                cost += (numeric_output / 1_000_000.0) * float(rate_output)
+                estimated_cost_usd = round(cost, 8)
+            except (ValueError, TypeError, ZeroDivisionError):
+                estimated_cost_usd = "unknown"
+    cache_advisory: str | None = None
+    if prefix_tokens is not None and cache_min_tokens > 0 and prefix_tokens < cache_min_tokens:
+        cache_advisory = f"prefix_tokens ({prefix_tokens}) below cache_min_tokens ({cache_min_tokens}); consider increasing context or using caching"
+    record = {
+        "task_id": task_id,
+        "task_tier": task_tier,
+        "alias": alias,
+        "cost_class": cost_class,
+        "service_tier": service_tier,
+        "input_tokens": input_t,
+        "cached_input_tokens": cached_t,
+        "output_tokens": output_t,
+        "retries": retries,
+        "fallbacks": stripped_fallbacks,
+        "latency_ms": latency_ms if latency_ms == "unknown" else (float(latency_ms) if not isinstance(latency_ms, bool) else "unknown"),
+        "cache_min_tokens": cache_min_tokens,
+        "prefix_tokens": prefix_tokens,
+        "estimated_cost_usd": estimated_cost_usd,
+        "cache_advisory": cache_advisory,
+    }
+    path = _task_ledger_path(task_id, project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return record
+
+
+def format_task_usage_report(
+    task_id: str | None = None,
+    *,
+    fixture_dir: Path | None = None,
+    project: Path | None = None,
+) -> str:
+    """Per-task or aggregate routing usage report."""
+    folder = fixture_dir if fixture_dir is not None else _task_state_dir(project)
+    if not folder.is_dir():
+        return "No task-routing-usage data found.\n"
+    paths = sorted(p for p in folder.glob("*.json") if p.is_file() and not p.name.endswith(".tmp"))
+    if task_id:
+        safe_id = task_id.replace("/", "_").replace("\\", "_")
+        specific = folder / f"{safe_id}.json"
+        if specific.is_file():
+            paths = [specific]
+        else:
+            return f"No usage data found for task: {task_id}\n"
+    if not paths:
+        return "No task-routing-usage records found.\n"
+    tiers: dict[str, list[dict]] = {}
+    total_estimated_cost: float = 0.0
+    free_cheap_count = 0
+    total_records = 0
+    cache_advisories: list[str] = []
+    saw_cached_int = False
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        tier = record.get("task_tier", "unknown")
+        tiers.setdefault(tier, []).append(record)
+        total_records += 1
+        ec = record.get("estimated_cost_usd")
+        if isinstance(ec, (int, float)) and not isinstance(ec, bool):
+            total_estimated_cost += float(ec)
+        cc = record.get("cost_class", "")
+        if cc in ("free", "cheap"):
+            free_cheap_count += 1
+        ca = record.get("cache_advisory")
+        if ca:
+            cache_advisories.append(ca)
+        ct = record.get("cached_input_tokens")
+        if isinstance(ct, int) and not isinstance(ct, bool):
+            saw_cached_int = True
+    free_cheap_share = free_cheap_count / total_records if total_records > 0 else 0.0
+    lines = ["=== Task Routing Usage Report ==="]
+    lines.append(f"Total records: {total_records}")
+    for tier_name in sorted(tiers):
+        recs = tiers[tier_name]
+        total_input = 0
+        total_cached = 0
+        total_output = 0
+        retries_sum = 0
+        fallback_count = 0
+        cost_for_tier: float = 0.0
+        for r in recs:
+            it = r.get("input_tokens")
+            ct = r.get("cached_input_tokens")
+            ot = r.get("output_tokens")
+            if isinstance(it, int) and not isinstance(it, bool):
+                total_input += it
+            if isinstance(ct, int) and not isinstance(ct, bool):
+                total_cached += ct
+            if isinstance(ot, int) and not isinstance(ot, bool):
+                total_output += ot
+            retries_sum += r.get("retries", 0) if isinstance(r.get("retries"), int) and not isinstance(r.get("retries"), bool) else 0
+            fb = r.get("fallbacks")
+            if isinstance(fb, list):
+                fallback_count += len(fb)
+            ec = r.get("estimated_cost_usd")
+            if isinstance(ec, (int, float)) and not isinstance(ec, bool):
+                cost_for_tier += float(ec)
+        lines.append(f"\n--- Tier: {tier_name} ({len(recs)} tasks) ---")
+        lines.append(f"  Total input tokens:   {total_input}")
+        if not saw_cached_int:
+            lines.append("  Total cached tokens:  unknown")
+        else:
+            lines.append(f"  Total cached tokens:  {total_cached}")
+        if total_input > 0 and isinstance(total_cached, int):
+            cached_share = f"{(total_cached / total_input) * 100:.1f}%"
+        elif total_input > 0:
+            cached_share = "unknown"
+        else:
+            cached_share = "unknown"
+        if not saw_cached_int:
+            cached_share_display = "unknown"
+        else:
+            cached_share_display = cached_share
+        lines.append(f"  Cached share:         {cached_share_display}")
+        lines.append(f"  Total output tokens:  {total_output}")
+        lines.append(f"  Total retries:        {retries_sum}")
+        lines.append(f"  Total fallbacks:      {fallback_count}")
+        if cost_for_tier > 0 or any(isinstance(r.get("estimated_cost_usd"), (int, float)) and not isinstance(r.get("estimated_cost_usd"), bool) for r in recs):
+            lines.append(f"  Estimated cost (USD): {round(cost_for_tier, 8)}")
+        else:
+            lines.append("  Estimated cost (USD): unknown")
+    if total_estimated_cost > 0 or any(
+        isinstance(r.get("estimated_cost_usd"), (int, float)) and not isinstance(r.get("estimated_cost_usd"), bool)
+        for recs in tiers.values() for r in recs
+    ):
+        lines.append(f"\n--- Summary ---")
+        lines.append(f"  Total estimated cost: {round(total_estimated_cost, 8)} USD")
+    if free_cheap_share > 0:
+        lines.append(f"  Share served by free/cheap candidates: {free_cheap_share * 100:.1f}%")
+    for ca in cache_advisories:
+        lines.append(f"  Cache advisory: {ca}")
+    return "\n".join(lines) + "\n"
+
+
 def normalize_software_wastes(value: object) -> dict | str:
     """Tag or waive Poppendieck's seven software wastes. Unknown names are dropped."""
     if value is None or value == "unmeasured":
@@ -719,6 +929,12 @@ def usage_table(directory: Path | None = None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv[:2] == ["usage", "report"]:
+        argv = ["report"] + argv[2:]
+    elif argv and argv[0] == "usage":
+        argv = ["usage"] + argv[1:]
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -742,8 +958,16 @@ def main(argv: list[str] | None = None) -> int:
     usage_cmd.add_argument("--fixture", type=Path, default=None, help="directory of ledger JSON files")
     usage_cmd.add_argument("--json", action="store_true", help="print rows as JSON")
 
+    report_cmd = sub.add_parser("report", help="Task routing usage report (REQ-14)")
+    report_cmd.add_argument("--task", type=str, default=None, help="specific task ID to report")
+    report_cmd.add_argument("--fixture", type=Path, default=None, help="directory of task-routing-usage JSON files")
+    report_cmd.add_argument("--json", action="store_true", help="print rows as JSON")
+
     args = parser.parse_args(argv)
     try:
+        if args.command == "report":
+            print(format_task_usage_report(args.task, fixture_dir=args.fixture))
+            return 0
         if args.command == "usage":
             print(usage_json(args.fixture) if args.json else usage_table(args.fixture).rstrip("\n"))
             return 0

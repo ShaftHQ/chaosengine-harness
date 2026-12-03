@@ -12,6 +12,8 @@ A trusted project (`grok inspect --json` reports `projectTrusted: true`) whose l
 
 Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
 
+Grok CLI can load the OpenCode delegate rule without writing `~/.grok/config.toml`: pass `--rules skills/local-agency/references/grok-opencode-delegate.md` at session start. See [grok-opencode-delegate](../../../skills/local-agency/references/grok-opencode-delegate.md) for role split, exit codes, and retry rules.
+
 Example, checked by the offline conformance job: install into a repository of stories, then follow [the scrum-master start](../start-scrum-master.md). No Java is required.
 
 <!-- host-doc-example: grok

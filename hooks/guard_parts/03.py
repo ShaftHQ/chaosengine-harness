@@ -50,7 +50,13 @@ def _delegation_commit_review(
     if module.classify(tool_name, tool_input, commands) != "review":
         return ""
     cwd = Path(str(event.get("cwd") or Path.cwd()))
-    return module.record_review_round(tool_input, cwd) or ""
+    call_id = str(event.get("tool_use_id") or event.get("toolUseId") or event.get("tool_call_id") or "").strip()
+    if not call_id and isinstance(event.get("toolCall"), dict):
+        call_id = str(event["toolCall"].get("id") or "").strip()
+    try:
+        return module.record_review_round(tool_input, cwd, tool_call_id=call_id) or ""
+    except TypeError:
+        return module.record_review_round(tool_input, cwd) or ""
 
 
 def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:

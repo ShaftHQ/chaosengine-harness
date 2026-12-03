@@ -111,6 +111,28 @@ class StateFileAudit367(unittest.TestCase):
             self.assertIn("lowered", denied)
             self.assertIn(GATE.REVIEW_ROUNDS_LOG, denied)
 
+    def test_same_tool_call_id_increments_review_round_only_once(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _project(root)
+            tool_input = {"subagent_type": "chaos-engine-reviewer", "prompt": PROMPT}
+            event_1 = {"tool_use_id": "call-1", "cwd": str(root)}
+            event_2 = {"tool_use_id": "call-1", "cwd": str(root)}
+            commands = ()
+            self.assertEqual("", GUARD._delegation_commit_review(event_1, "PreToolUse", "Agent", tool_input, commands))
+            self.assertEqual("", GUARD._delegation_commit_review(event_2, "PreToolUse", "Agent", tool_input, commands))
+            path = root / GATE.REVIEW_ROUNDS_NAME
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["subjects"]["ChaosEngine/audit"], 1)
+            self.assertIsNone(GATE.check_review_chain(tool_input, root))
+            event_3 = {"tool_use_id": "call-2", "cwd": str(root)}
+            self.assertEqual("", GUARD._delegation_commit_review(event_3, "PreToolUse", "Agent", tool_input, commands))
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["subjects"]["ChaosEngine/audit"], 2)
+            denied = GATE.check_review_chain(tool_input, root)
+            self.assertIsNotNone(denied)
+            self.assertIn("two adversarial reviews", denied)
+
     def test_a_missing_counter_file_does_not_pass_when_the_log_has_rounds(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

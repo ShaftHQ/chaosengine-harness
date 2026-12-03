@@ -339,3 +339,21 @@ def blocks_at_max(finding: str, *, at_max: bool) -> bool:
         return True
     folded = finding.casefold()
     return any(word in folded for word in _BLOCK)
+
+
+def strong_tier_review_problems(
+    *,
+    writer_cost_class: str | None,
+    reviewer_cost_class: str | None,
+    writer_alias: str = "",
+    reviewer_alias: str = "",
+    owner_opt_in_ref: str = "",
+) -> list[str]:
+    """Check strong-tier review requirements for free/cheap writes (REQ-15)."""
+    problems: list[str] = []
+    if writer_cost_class in ("free", "cheap"):
+        if reviewer_cost_class != "strong":
+            problems.append("strong-tier review required for free/cheap writes")
+        if writer_alias and reviewer_alias and writer_alias == reviewer_alias and not owner_opt_in_ref.strip():
+            problems.append("same-alias review rejected without owner_opt_in_ref")
+    return problems

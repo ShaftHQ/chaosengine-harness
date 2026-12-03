@@ -21,7 +21,8 @@ from pathlib import Path
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-FILE_CAP = 1385
+# Mega branch #510 census is 1400 files.
+FILE_CAP = 1400
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)

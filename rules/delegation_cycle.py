@@ -35,6 +35,8 @@ _PLACEHOLDER_VALUE = re.compile(
     r"^(?:#.*|//.*|\$(?:\{[^}]*\}|\w+)|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|['\"]+)$",
     re.I,
 )
+_QUOTE_CLOSING = re.compile(r"^['\"][)\]},;:\s]*$")
+_REGEX_CAPTURE = re.compile(r"^\(.+\)$|^\(.+\):$|^\(.+\)'$")
 _CODE_EXPR = re.compile(
     r"^(?:"
     r"[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*\[[^\]]*\]"
@@ -70,6 +72,8 @@ def _password_hit(text: str) -> bool:
     for match in _PASSWORD.finditer(text or ""):
         value = match.group(2)
         if _PLACEHOLDER_VALUE.match(value) or not _credential_looking(value):
+            continue
+        if _QUOTE_CLOSING.match(value) or _REGEX_CAPTURE.match(value):
             continue
         return True
     return False

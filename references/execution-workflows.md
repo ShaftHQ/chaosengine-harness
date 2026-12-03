@@ -138,7 +138,7 @@ answer with an unneeded live agent is incomplete.
 
 ### Cost-aware delegation & effort scaling
 
-Vendor-neutral. The host names the models; this policy does not pin a vendor.
+[model-routing](model-routing.md) covers tier profiles, cache-stable prefixes, quota fallback, and the strong-tier review gate. Vendor-neutral. The host names the models; this policy does not pin a vendor.
 
 1. The Architect-Orchestrator is the most capable model at high reasoning. It refines requirements, decides architecture, writes the detailed plan and spec, decomposes tasks, selects model and effort, and oversees verification. It does not implement when it is delegating.
 2. Model and effort follow the delegation ladder in the router. Do not add a second effort rule here.

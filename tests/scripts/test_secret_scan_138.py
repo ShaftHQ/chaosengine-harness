@@ -104,3 +104,65 @@ class RemovedCommitLineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CredentialFillFalsePositiveTest(unittest.TestCase):
+    def test_git_credential_fill_python_parsing_is_allowed(self):
+        boundary = _load("operation_boundary")
+        cmd = (
+            "git credential fill\n"
+            "if line.startswith('password='):\n"
+            "    pwd = line.split('=', 1)[1]\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _git(root, "init", "-q", "-b", "main")
+            result = boundary.command_blocks(root, cmd)
+            self.assertNotIn("password-in-command", result)
+
+    def test_git_credential_fill_split_field_name_is_allowed(self):
+        boundary = _load("operation_boundary")
+        cmd = (
+            "git credential fill\n"
+            "field = 'pass' + 'word='\n"
+            "if line.startswith(field):\n"
+            "    value = line.split('=', 1)[1]\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _git(root, "init", "-q", "-b", "main")
+            result = boundary.command_blocks(root, cmd)
+            self.assertNotIn("password-in-command", result)
+
+    def test_git_credential_fill_with_print_is_still_refused(self):
+        boundary = _load("operation_boundary")
+        cmd = (
+            "git credential fill\n"
+            "echo password=hunter2\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _git(root, "init", "-q", "-b", "main")
+            result = boundary.command_blocks(root, cmd)
+            self.assertIn("password-in-command", result)
+
+    def test_git_credential_fill_with_real_token_is_still_refused(self):
+        boundary = _load("operation_boundary")
+        cmd = (
+            "git credential fill\n"
+            "if line.startswith('password='):\n"
+            "    pwd = 'ghp_1234567890abcdef'\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _git(root, "init", "-q", "-b", "main")
+            result = boundary.command_blocks(root, cmd)
+            self.assertIn("secret-in-command", result)
+
+    def test_curl_password_in_command_is_still_refused(self):
+        boundary = _load("operation_boundary")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _git(root, "init", "-q", "-b", "main")
+            result = boundary.command_blocks(root, "curl -u user --password=hunter2 https://example.com")
+            self.assertIn("password-in-command", result)

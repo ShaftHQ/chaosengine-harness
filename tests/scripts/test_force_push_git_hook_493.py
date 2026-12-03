@@ -143,6 +143,44 @@ class ForcePushGitHook493Test(unittest.TestCase):
         pushed = _git(repo, "push", "--force-with-lease", "origin", "feature")
         self.assertEqual(0, pushed.returncode, pushed.stderr)
 
+    def test_force_push_approve_appends_without_overwriting_and_dedupes(self) -> None:
+        repo, _, _ = self._setup_repo_with_remote()
+        approval = repo / ".chaos-engine-state" / "force-push-approval.txt"
+        cmd1 = "git push --force-with-lease origin feature"
+        cmd2 = "git push --force origin main"
+        prev_cwd = os.getcwd()
+        self.addCleanup(os.chdir, prev_cwd)
+        os.chdir(repo)
+        self.assertEqual(0, self.approve.main(["--", cmd1]))
+        self.assertEqual(0, self.approve.main(["--", cmd2]))
+        self.assertEqual(0, self.approve.main(["--", cmd1]))
+        content = approval.read_text(encoding="utf-8")
+        lines = [ln for ln in content.splitlines() if ln.strip()]
+        self.assertIn(cmd1, lines)
+        self.assertIn(cmd2, lines)
+        self.assertEqual(lines.count(cmd1), 1)
+        self.assertEqual(lines.count(cmd2), 1)
+
+    def test_second_evaluator_in_same_attempt_still_allows_and_git_push_consumes(self) -> None:
+        repo, _, _ = self._setup_repo_with_remote()
+        (repo / "a.txt").write_text("before 1\n", encoding="utf-8")
+        self.assertEqual(0, _git(repo, "commit", "--amend", "-am", "before 1").returncode)
+        approval_dir = repo / ".chaos-engine-state"
+        approval_dir.mkdir(parents=True, exist_ok=True)
+        approval = approval_dir / "force-push-approval.txt"
+        cmd = "git push --force-with-lease origin feature"
+        approval.write_text(cmd + "\n", encoding="utf-8")
+        self.assertIsNone(self.boundary.force_push_block(repo, cmd))
+        self.assertIsNone(self.boundary.force_push_block(repo, cmd))
+        pushed = _git(repo, "push", "--force-with-lease", "origin", "feature")
+        self.assertEqual(0, pushed.returncode, pushed.stderr)
+        (repo / "a.txt").write_text("after 1\n", encoding="utf-8")
+        self.assertEqual(0, _git(repo, "commit", "--amend", "-am", "after 1").returncode)
+        pushed2 = _git(repo, "push", "--force-with-lease", "origin", "feature")
+        self.assertNotEqual(0, pushed2.returncode)
+        self.assertIn("force-push-without-approval", pushed2.stderr)
+        self.assertEqual("force-push-without-approval", self.boundary.force_push_block(repo, cmd))
+
     def test_parser_blocks_force_if_includes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(

@@ -27,6 +27,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | technical-presentations | Use when planning, building, or reviewing a technical talk or training deck. On demand only. | `skills/technical-presentations/SKILL.md` | [portable](../skills/technical-presentations/SKILL.md) |
 | pre-done-self-review | Use before claiming Done, signing off, or handing off: reconcile every item. On demand only. | `skills/pre-done-self-review/SKILL.md` | [portable](../skills/pre-done-self-review/SKILL.md) |
 | job-search | Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application. | `addons/job-search/SKILL.md` | [portable](addons.md) |
+| owned-channel-comms | Use when writing or triaging posts, replies, or inbox threads on owned channels. | `addons/owned-channel-comms/SKILL.md` | [portable](addons.md) |
 | docs-hygiene | Use when editing source-of-truth docs or status tables: three sources, Done / In progress / Not started, and live hour formulas. On demand only. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
 | git-cleanup | Use when a git worktree is dirty or another local branch or worktree exists. Ask before cleanup unless the session is unattended. | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
 | ci-cd | Use when PR merge waits are long or CI/CD is being designed, audited, or sped up. | `skills/ci-cd/SKILL.md` | [portable](../skills/ci-cd/SKILL.md) |
@@ -68,5 +69,6 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | Complexity gate | Use when a hot-spot dispatch change must treat a static-analysis Complexity ACTION_REQUIRED as a unit failure. | `references/complexity-gate.md` | [route](../references/complexity-gate.md) |
 | Durable jobs | Use when work runs longer than a few minutes and must survive the agent session being killed, with no duplicate workers. | `references/durable-jobs.md` | [route](../references/durable-jobs.md) |
 | Docs follow the change | Use when a change alters a command, flag, default, or other reader-facing contract, including work already done in the session. | `references/docs-follow-change.md` | [route](../references/docs-follow-change.md) |
+| Model routing | Use when configuring user-owned tier routing profiles, cache-stable prefixes, or quota-aware fallback. | `references/model-routing.md` | [route](../references/model-routing.md) |
 
 Lean and Agile coverage: [lean-agile](lean-agile.md).

@@ -553,7 +553,7 @@ def main(argv: list[str]) -> None:
         _early_exit_ok(host, event)
     if layer == "user" and _user_should_defer(start, data):
         _early_exit_ok(host, event)
-    if layer != "user" and event == "SessionStart":
+    if layer != "user":
         _note_project_layer(start, data)
     if not installing(start):
         try:
