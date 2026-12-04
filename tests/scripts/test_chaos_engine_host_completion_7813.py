@@ -17,6 +17,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 CE = ROOT
 HOST_IDS = (
     "claude",
@@ -254,7 +257,7 @@ class InteractiveSelectionTests(unittest.TestCase):
     def test_install_docs_and_wrappers_keep_the_question_off_the_one_liner(self):
         shell = (CE / "install.sh").read_text(encoding="utf-8")
         powershell = (CE / "install.ps1").read_text(encoding="utf-8")
-        docs = (CE / "INSTALL.md").read_text(encoding="utf-8")
+        docs = install_doc(CE).read_text(encoding="utf-8")
         interactive_if = shell.index('if [ -n "$interactive" ]; then')
         self.assertLess(interactive_if, shell.index("controlling_tty"))
         self.assertIn("pending_hosts", shell)
@@ -982,7 +985,7 @@ class InstallCommandDocsTests(unittest.TestCase):
         return rest[:next_heading]
 
     def test_install_command_documents_clients_under_the_one_liner(self):
-        for relative in ("INSTALL.md",):
+        for relative in (install_doc(CE).relative_to(ROOT).as_posix(),):
             section = self._section(relative)
             for token in self.REQUIRED:
                 self.assertIn(token, section, f"{relative} missing {token}")

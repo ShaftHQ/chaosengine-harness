@@ -11,8 +11,12 @@ from pathlib import Path
 
 from tests.scripts.test_validate_chaos_engine_readme import copy_checkout, _ignore_repo_copy
 
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 HOSTS = ROOT / "runtime" / "hosts.py"
 INSTALL = ROOT / "install.py"
 INVENTORY = ROOT / "scripts/ci/skill_inventory.py"
@@ -251,7 +255,7 @@ class OneSourceOverlayTests(unittest.TestCase):
             self.assertTrue(any("extra ChaosEngine Load" in item for item in errors))
 
     def test_install_docs_path_table(self):
-        text = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        text = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn("Source vs generated paths", text)
         for name in (
             "chaos-engine/",

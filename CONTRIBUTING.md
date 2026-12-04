@@ -88,11 +88,11 @@ Outside skills are not accepted yet. The supply-chain policy is tracked in Shaft
 
 ## Install
 
-The commands that work today are the ones in [INSTALL.md](INSTALL.md). They still download:
+The commands that work today are the ones in [INSTALL.md](docs/install.md). They still download:
 
 - `https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh`
 - `https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1`
 
-Do not publish a different installer URL until INSTALL.md does.
+Do not publish a different installer URL until docs/install.md does.
 
 The PyPI and npm packages named `chaosengine-harness` are reserved for the planned weekly-release channel. Today they are `0.0.1` placeholders and do not install this harness. The one-liner in the README is the latest-from-`main` channel.

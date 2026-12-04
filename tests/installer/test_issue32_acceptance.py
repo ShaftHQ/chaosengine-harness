@@ -18,6 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bash_path import posix_bash  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 
 
 def _boot():
@@ -674,7 +677,7 @@ def test_windows_py_launcher_keeps_dash_three_for_verify(tmp_path):
 
 def test_docs_pin_block_and_flag_table():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    install = install_doc(ROOT).read_text(encoding="utf-8")
     assert "## Pin, verify, uninstall" in readme
     assert readme.count("curl -fsSL") == 1
     assert "| `--dry-run`" in install

@@ -11,4 +11,4 @@ Human docs are a short tree. Agents use one dense page.
 
 For agents: [AGENTS.md](../AGENTS.md), [llms.txt](../llms.txt), and the [agent reference](agents/reference.md).
 
-The operating loop stays in [the overview](guides/overview.md). Install details stay in [INSTALL.md](../INSTALL.md).
+The operating loop stays in [the overview](guides/overview.md). Install details stay in [INSTALL.md](install.md).

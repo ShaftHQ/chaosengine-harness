@@ -6,10 +6,13 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 SCRIPT = ROOT / "scripts/ci/chaos_engine_empty_project_smoke.py"
 
 
@@ -66,7 +69,7 @@ class EmptyProjectSmokeTests(unittest.TestCase):
             self.assertEqual("budget-exceeded", evidence["status"])
 
     def test_install_docs_document_stopwatch_sla(self):
-        text = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        text = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn("Empty-project smoke", text)
         self.assertIn("300 seconds", text)
         self.assertIn("fix-next", text)

@@ -12,7 +12,7 @@ Frontend and backend use the same loop. You do not need Java, and you do not nee
 3. Change only what the criteria ask. An intent-match review rejects a green check that contradicts the story.
 4. One adversarial review is the floor, including a typo-sized edit. Public, irreversible, or outbound work needs two. A green unit-test job does not waive the review.
 
-Host setup is one page per tool under [tools](tools/). Install steps are in [INSTALL.md](../../INSTALL.md).
+Host setup is one page per tool under [tools](tools/). Install steps are in [INSTALL.md](../install.md).
 
 ## Proof in this repo
 

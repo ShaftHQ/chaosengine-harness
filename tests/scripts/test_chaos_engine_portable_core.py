@@ -39,16 +39,17 @@ def _task_isolation_section() -> str:
     text = TASK_ISOLATION.read_text(encoding="utf-8")
     return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import brand_root  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 from tests.scripts.ce_host_files import installed_overlay_text  # noqa: E402  (#6197)
 
+BRAND_ASSETS = brand_root(CORE)
 OVERLAY = session_overlay(ROOT)
 REPOSITORY_ADAPTER = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 COMPATIBILITY_ALIAS = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 SHAFT_PACK = ROOT / "shaft-skills/ce-pack"
 SHAFT_PROFILE = SHAFT_PACK / "profile.json"
 PORTABLE_README = CORE / "README.md"
-BRAND_ASSETS = CORE / "assets/brand"
 _POSIX_PATH_CANDIDATE = re.compile(
     r"(?:^|[\s`\"'(=])(/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~*{}-]+)+)",
     re.MULTILINE,
@@ -154,8 +155,8 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         targets.extend(re.findall(r"(?m)^\s{0,3}\[[^]]+\]:\s*(\S+)", readme))
         targets.extend(re.findall(r'(?:href|src|srcset)="([^"]+)"', readme))
 
-        self.assertIn("assets/brand/lockup-light.svg", targets)
-        self.assertIn("assets/brand/lockup-dark.svg", targets)
+        self.assertIn("docs/brand/lockup-light.svg", targets)
+        self.assertIn("docs/brand/lockup-dark.svg", targets)
         for target in targets:
             if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.IGNORECASE) or target.startswith("#"):
                 continue

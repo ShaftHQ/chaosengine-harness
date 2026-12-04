@@ -19,7 +19,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 
+import sys
+
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 POWERSHELL = ROOT / "install.ps1"
 SHELL = ROOT / "install.sh"
 RAW_URL = re.compile(
@@ -192,7 +196,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
 
     def test_documented_one_liners_put_owner_repository_in_the_url(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        install = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(WINDOWS_ONE_LINER, readme)
         self.assertIn(WINDOWS_ONE_LINER, install)
         self.assertIn(POSIX_ONE_LINER, readme)
@@ -591,7 +595,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: do not leave a one-word `The` paragraph."""
-        document = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        document = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(
             "into the adopter payload. The installer also merges receipt-bound LF attributes",
             document,

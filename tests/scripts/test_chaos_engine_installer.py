@@ -20,6 +20,9 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 INSTALLER = ROOT / "install.py"
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
@@ -3072,7 +3075,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         self.assertTrue((SOURCE / "docs/standalone.md").is_file())
         self.assertTrue(any(relative.startswith("schemas/memory-v5/") for relative in relatives))
         self.assertNotIn("INSTALL.md", relatives)
-        self.assertTrue((SOURCE / "INSTALL.md").is_file())
+        self.assertTrue(install_doc(SOURCE).is_file())
         self.assertFalse(any(relative.startswith("experiments/") for relative in relatives))
         self.assertTrue((SOURCE / "experiments/harness-ab/procedure.md").is_file())
         self.assertIn("LICENSE", relatives)

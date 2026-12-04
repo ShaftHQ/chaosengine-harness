@@ -37,7 +37,7 @@
       "code": "CE_CORE_MISSING",
       "meaning": "unknown — see read site",
       "emitted_by": [
-        "INSTALL.md:1"
+        "docs/install.md:1"
       ],
       "fix_next": "unknown — see read site"
     },

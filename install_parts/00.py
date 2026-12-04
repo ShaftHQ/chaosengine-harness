@@ -1157,7 +1157,7 @@ def is_origin_only(relative: Path) -> bool:
         or relative.parts[:1] in {(".github",), ("tests",), ("experiments",), ("graphify-out",)}
         or relative.as_posix() in {
             "README.md",
-            "INSTALL.md",
+            "docs/install.md",
             "CONTRIBUTING.md",
             "CODE_OF_CONDUCT.md",
             "SECURITY.md",

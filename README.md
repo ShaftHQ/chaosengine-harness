@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-light.svg">
-    <img alt="ChaosEngine" src="assets/brand/lockup-light.svg" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/lockup-light.svg">
+    <img alt="ChaosEngine" src="docs/brand/lockup-light.svg" width="720">
   </picture>
 </p>
 
@@ -20,7 +20,7 @@ Supported hosts: Claude Code, Codex, Gemini CLI, Grok, GitHub Copilot, OpenCode,
 | Guide | Where |
 | --- | --- |
 | Get started | [Docs home](docs/README.md) |
-| Golden path | [First run](INSTALL.md#golden-path-first-run) |
+| Golden path | [First run](docs/install.md#golden-path-first-run) |
 | Settings reference | [Settings](docs/reference/settings.md) |
 | Keywords glossary | [Keywords](docs/reference/keywords.md) |
 | For AI agents | [AGENTS.md](AGENTS.md), [llms.txt](llms.txt), [agent reference](docs/agents/reference.md) |
@@ -43,7 +43,7 @@ irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.
 
 ## Pin, verify, uninstall
 
-`--version <40-hex>` pins a commit. A release pin is refused when its `.sha256` does not match. `verify` names drift. `uninstall` keeps edited files. See [INSTALL.md](INSTALL.md).
+`--version <40-hex>` pins a commit. A release pin is refused when its `.sha256` does not match. `verify` names drift. `uninstall` keeps edited files. See [INSTALL.md](docs/install.md).
 
 Optional companion: ICM Architect. Opt out with `--without-icm-architect`.
 

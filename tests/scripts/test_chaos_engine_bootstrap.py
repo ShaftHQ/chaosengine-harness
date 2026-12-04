@@ -27,6 +27,7 @@ from tests.scripts.test_chaos_engine_install_wrappers import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import install_doc  # noqa: E402
 BOOTSTRAP = ROOT / "bootstrap.py"
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
@@ -146,7 +147,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         )
         install_posix = readme_posix
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        install = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(windows, readme)
         self.assertIn(windows, install)
         self.assertIn(readme_posix, readme)
@@ -190,7 +191,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: origin omit-list and LF-attributes stay one paragraph."""
-        document = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        document = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(
             "into the adopter payload. The installer also merges receipt-bound LF attributes",
             document,
