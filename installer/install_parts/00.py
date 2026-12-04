@@ -490,6 +490,8 @@ def payload_relative(source: Path, path: Path) -> Path:
             relative = Path(*relative.parts[1:])
             if not relative.parts:
                 raise ValueError(f"path is outside the ChaosEngine payload: {path}")
+        if relative.parts[:1] == ("manifests",) and len(relative.parts) == 2:
+            relative = Path(relative.parts[1])
         if len(relative.parts) >= 2 and relative.parts[0] == "packs" and relative.parts[1] == _ENGINE_PACK:
             return Path("packs") / "engine_skills" / Path(*relative.parts[2:])
         return relative
@@ -1288,6 +1290,7 @@ def source_files(
     forbidden_tokens = tuple(str(token).casefold() for token in policy["forbiddenTokens"])
     runtime_files = frozenset(str(relative) for relative in policy["runtimeFiles"])
     files: list[Path] = []
+    seen_payload: set[str] = set()
     roots = [source]
     if (source / "harness").is_dir():
         roots = [source / "harness", source]
@@ -1298,6 +1301,9 @@ def source_files(
     candidates = [path for root in roots for path in sorted(root.rglob("*")) if path.is_file()]
     for path in candidates:
         relative = payload_relative(source, path)
+        payload_key = relative.as_posix()
+        if payload_key in seen_payload:
+            continue
         if is_generated_python_cache(relative):
             continue
         if relative.as_posix() == DISTRIBUTIONS_NAME or relative.name == DISTRIBUTIONS_NAME:
@@ -1331,6 +1337,7 @@ def source_files(
                     f"distribution policy rejected forbidden content: {relative.as_posix()}"
                 )
             files.append(path)
+            seen_payload.add(payload_key)
     files.extend(addon_source_files(source, distribution, addons))
     packaged = {payload_relative(source, path).as_posix() for path in files}
     if not runtime_files <= packaged:
