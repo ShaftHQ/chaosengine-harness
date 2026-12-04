@@ -15,7 +15,7 @@ The full hard-rule text is [review](references/review.md#hard-rules).
 ## Hard rules
 
 1. Never modify the owner's source files. Every new version goes in a new file: copy, then edit the copy.
-2. Never remove content. Hide unwanted slides (Skip slide) and move unwanted text verbatim into the speaker notes.
+2. Never remove content from an existing deck. In a new copy, delete a replaced slide only when its text stays verbatim in the speaker notes; otherwise hide it (Skip slide).
 3. Editable output. Real text boxes and native charts. No text baked into an image.
 4. Use the project's brand palette file if present, or a neutral theme plus one accent. Never invent brand colours.
 5. No learner or audience personal data on slides, notes, or recordings.

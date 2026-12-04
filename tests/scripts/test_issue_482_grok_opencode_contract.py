@@ -831,6 +831,44 @@ class TestBriefCheck(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("whole file", result["reason"])
 
+    def test_small_context_tokens_are_words(self):
+        dispatch = _load_dispatch()
+        result = dispatch.validate_small_context_brief(
+            "read the filesystem while verifying nothing", 65536
+        )
+        self.assertFalse(result["ok"])
+
+    def test_small_context_brief_rejects_long_file_without_range(self):
+        dispatch = _load_dispatch()
+        text = (
+            "FILES skills/local-agency/scripts/dispatch.py\n"
+            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+        )
+        result = dispatch.validate_small_context_brief(text, 65536, root=ROOT)
+        self.assertFalse(result["ok"])
+        self.assertIn("whole file", result["reason"])
+
+    def test_named_brief_file_is_what_the_small_check_reads(self):
+        dispatch = _load_dispatch()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as handle:
+            handle.write(
+                "FILES tool.py:L1-L10\n"
+                "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+            )
+            brief_path = handle.name
+        try:
+            resolved = dispatch._resolve_brief_file(f"Read the brief file {brief_path}.")
+            result = dispatch.validate_small_context_brief(resolved, 65536, root=ROOT)
+            self.assertTrue(result["ok"])
+        finally:
+            os.unlink(brief_path)
+
+    def test_cmd_argv_invokes_small_context_check(self):
+        source = _DISPATCH_PATH.read_text(encoding="utf-8")
+        argv = source.split("def cmd_argv", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("validate_small_context_brief(", argv)
+        self.assertIn("_resolve_brief_file(", argv)
+
 
 if __name__ == "__main__":
     unittest.main()
