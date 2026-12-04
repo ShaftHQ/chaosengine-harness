@@ -24,6 +24,8 @@ Keep one JSON board in session state (`backlog` -> `ready` -> `doing` -> `review
 | `review` | WIP **2**; 1 adversarial review (2 sequential if hard-to-reverse) | [delivery-cycle.md](../../references/delivery-cycle.md) |
 | `done` | Definition of Done + findings fixed or filed | [board-and-dod.md](references/board-and-dod.md) |
 
+An orchestrator breaks each card into 60K-safe micro-items in `runtime/task_ledger.py` before dispatching a writer. Each micro-item names at most 2 files and one verify command.
+
 ## Pull rule & Definition of Done
 
 Drain right to left (`review` / open PRs with auto-merge off -> `doing` -> red default branch) before pulling `ready`; never dodge WIP with drafts or split branches.
