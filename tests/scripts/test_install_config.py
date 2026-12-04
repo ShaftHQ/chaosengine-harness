@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, installer_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -487,11 +487,15 @@ class PathAllowlistTests(unittest.TestCase):
         hits = set()
         paths = [item for item in (ROOT / "runtime").rglob("*.py") if item.name != "user_paths.py"]
         paths.append(installer_entry(ROOT, "install.py"))
-        install_parts = ROOT / "install_parts"
+        install_parts = installer_root(ROOT) / "install_parts"
         if install_parts.is_dir():
             paths.extend(sorted(install_parts.glob("*.py")))
+        layout_root = installer_root(ROOT)
         for path in paths:
-            rel = path.relative_to(ROOT)
+            try:
+                rel = path.relative_to(layout_root)
+            except ValueError:
+                rel = path.relative_to(ROOT)
             if rel.parent.name.endswith("_parts"):
                 module = rel.parent.name.removesuffix("_parts") + ".py"
                 parent = rel.parent.parent.as_posix()
