@@ -113,6 +113,53 @@ class PushRulesTest(SecretGuardTestCase):
         self.assertEqual(["a" * 40, "^" + "b" * 40, "--not", "--remotes"],
                          self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/x {'b' * 40}\n"))
 
+    def test_direct_push_to_main_is_allowed_with_env_opt_in(self):
+        zero = "0" * 40
+        for val in ("1", "true", "yes", "on"):
+            os.environ["CHAOS_ALLOW_MAIN_PUSH"] = val
+            result = self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
+            self.assertEqual(["a" * 40, "--not", "--remotes"], result)
+        del os.environ["CHAOS_ALLOW_MAIN_PUSH"]
+
+    def test_direct_push_to_main_still_blocked_with_zero_or_empty_env(self):
+        zero = "0" * 40
+        for val in ("0", "", "false", "no"):
+            os.environ["CHAOS_ALLOW_MAIN_PUSH"] = val
+            with self.assertRaises(PermissionError):
+                self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
+        if "CHAOS_ALLOW_MAIN_PUSH" in os.environ:
+            del os.environ["CHAOS_ALLOW_MAIN_PUSH"]
+
+    def test_direct_push_to_main_is_allowed_with_marker_file(self):
+        zero = "0" * 40
+        marker = self.repo / ".secret-guard-allow-main"
+        marker.write_text("", encoding="utf-8")
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.repo)
+            result = self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
+            self.assertEqual(["a" * 40, "--not", "--remotes"], result)
+        finally:
+            os.chdir(orig_cwd)
+        marker.unlink()
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.repo)
+            with self.assertRaises(PermissionError):
+                self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
+        finally:
+            os.chdir(orig_cwd)
+
+    def test_direct_push_message_contains_help_text(self):
+        zero = "0" * 40
+        try:
+            self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
+        except PermissionError as exc:
+            msg = str(exc)
+            self.assertIn("no direct push to refs/heads/main", msg)
+            self.assertIn("CHAOS_ALLOW_MAIN_PUSH=1", msg)
+            self.assertIn(".secret-guard-allow-main", msg)
+
 
 class CommandLineTest(SecretGuardTestCase):
     def test_staged_clean_file_passes_and_staged_report_is_blocked(self):
@@ -140,6 +187,47 @@ class CommandLineTest(SecretGuardTestCase):
         self.assertEqual(1, pushed.returncode)
         refused = self.guard_cli("--push", stdin=f"refs/heads/feature {head} refs/heads/main {base}\n")
         self.assertIn("no direct push to refs/heads/main", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertNotIn("PermissionError", refused.stderr)
+
+    def test_push_to_main_with_opt_in_exits_0_when_clean(self):
+        base = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        (self.repo / "Readme.md").write_text("clean\n", encoding="utf-8")
+        run(self.repo, "add", "Readme.md")
+        run(self.repo, "commit", "-q", "-m", "clean")
+        head = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        env = dict(os.environ, CHAOS_ALLOW_MAIN_PUSH="1")
+        pushed = subprocess.run(
+            [sys.executable, str(GUARD), "--push"],
+            cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n",
+            capture_output=True, text=True, env=env)
+        self.assertEqual(0, pushed.returncode)
+
+    def test_push_to_main_with_opt_in_still_scans_for_secrets(self):
+        base = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        (self.repo / "evidence.txt").write_text(report_with(LEAK_VALUE), encoding="utf-8")
+        run(self.repo, "add", "evidence.txt")
+        run(self.repo, "commit", "-q", "-m", "leak on main")
+        head = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        env = dict(os.environ, CHAOS_ALLOW_MAIN_PUSH="1")
+        pushed = subprocess.run(
+            [sys.executable, str(GUARD), "--push"],
+            cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n",
+            capture_output=True, text=True, env=env)
+        self.assertEqual(1, pushed.returncode)
+        self.assertIn("BLOCKED", pushed.stderr)
+
+    def test_push_to_main_with_marker_file_exits_0_when_clean(self):
+        base = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        (self.repo / "Readme.md").write_text("clean\n", encoding="utf-8")
+        run(self.repo, "add", "Readme.md")
+        run(self.repo, "commit", "-q", "-m", "clean")
+        head = run(self.repo, "rev-parse", "HEAD").stdout.strip()
+        marker = self.repo / ".secret-guard-allow-main"
+        marker.write_text("", encoding="utf-8")
+        pushed = self.guard_cli("--push", stdin=f"refs/heads/main {head} refs/heads/main {base}\n")
+        self.assertEqual(0, pushed.returncode)
+        marker.unlink()
 
     def test_push_skips_blobs_already_on_a_remote_but_scans_new_ones(self):
         base = run(self.repo, "rev-parse", "HEAD").stdout.strip()

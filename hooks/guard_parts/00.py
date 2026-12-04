@@ -170,9 +170,9 @@ _SHORT_TERMINAL_HEADINGS = {
     "start doing": re.compile(r"(?im)^[ \t>*_-]*start\s*:"),
 }
 _SCOPE_DENIAL = "ChaosEngine rejected destructive broad scope."
-# An actionable retrospective line is a GitHub issue. The attestation is the
-# only close that carries no URL. Upstream is the ChaosEngine repository.
-# Private is the repository of the project using ChaosEngine.
+# An actionable retrospective line is a GitHub issue. Up to approval it is not yet filed;
+# awaiting approval: plus a draft is a close with no URL. Upstream is the ChaosEngine
+# repository. Private is the repository of the project using ChaosEngine.
 _TRACKING_ATTESTATION = "nothing actionable"
 _ISSUE_URL = re.compile(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
 _TRACKING_DEMAND = (

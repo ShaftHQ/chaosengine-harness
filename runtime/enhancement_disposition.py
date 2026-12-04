@@ -10,7 +10,7 @@ import re
 _HEADING = re.compile(r"(?im)^##[ \t]+enhancements[ \t]*$")
 _NEXT = re.compile(r"(?m)^##[ \t]+\S")
 _BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
-_MARK = re.compile(r"^(shipped|tracked|rejected)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_MARK = re.compile(r"^(shipped|tracked|rejected|awaiting approval)\s*:\s*(.*?)\s*$", re.IGNORECASE)
 _URL = re.compile(
     r"https://github\.com/[^\s)]+/(?:pull|issues|commit)/[^\s)]+",
     re.IGNORECASE,
@@ -54,6 +54,11 @@ def _rows(block: str) -> tuple[list[str], list[tuple[str | None, str]]]:
                 errors.append(f"{kind} enhancement lacks a GitHub URL: {body}")
             rows.append((kind, rest))
             continue
+        if kind == "awaiting approval":
+            if not rest:
+                errors.append("awaiting approval enhancement lacks a draft")
+            rows.append(("awaiting approval", rest))
+            continue
         reason = _normalize(rest)
         if not reason:
             errors.append("rejected enhancement lacks a reason")
@@ -70,8 +75,9 @@ def enhancement_errors(note: str) -> list[str]:
     errors, rows = _rows(block)
     nothing = "nothing actionable" in block.casefold()
     tracked = any(kind == "tracked" for kind, _rest in rows)
+    awaiting = any(kind == "awaiting approval" for kind, _rest in rows)
     unmarked = any(kind is None for kind, _rest in rows)
-    if nothing and (tracked or unmarked):
+    if nothing and (tracked or awaiting or unmarked):
         errors.append(
             "nothing actionable is invalid while a tracked or unmarked enhancement remains"
         )
