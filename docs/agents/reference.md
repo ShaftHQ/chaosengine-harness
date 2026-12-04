@@ -98,6 +98,7 @@ One fact per row. The owner link is the normative file.
 | `CE_OWNER_NAME` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L187) |
 | `CE_ROG_CHECKOUT` | maint | value | `unset` | unknown — see read site | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L23) |
 | `CHAOS_AGENT_ID` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/backups_watch.py#L33) |
+| `CHAOS_ALLOW_MAIN_PUSH` | user | opt-in | `unset` | Allows a direct push to main or master wh… | [owner](../../runtime/secret_guard.py#L876) |
 | `CHAOS_BACKUPS_WATCH_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/backups_watch.py#L242) |
 | `CHAOS_BACKUP_WORKSPACES` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L5556) |
 | `CHAOS_CHECKPOINTS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/progress_log.py#L25) |

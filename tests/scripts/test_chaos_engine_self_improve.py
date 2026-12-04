@@ -222,20 +222,20 @@ def test_nothing_actionable_with_draft_bullet_error():
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
     enhancement_errors = _mod.enhancement_errors
-    note = f"# Retrospective\n\n## Enhancements\n\n- nothing actionable\n- awaiting approval: initial notes"
+    note = f"# Retrospective\n\n## Enhancements\n\nnothing actionable\n- awaiting approval: draft"
     errs = enhancement_errors(note)
     assert len(errs) >= 1
     assert "nothing actionable" in errs[-1]
 
 
-def test_shipped_without_url_error():
-    """shipped: without a GitHub URL returns an error."""
+def test_tracked_without_url_error():
+    """tracked: without a GitHub URL returns an error."""
     _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
     enhancement_errors = _mod.enhancement_errors
-    note = f"# Retrospective\n\n## Enhancements\n\n- shipped: fixed the login bug"
+    note = f"# Retrospective\n\n## Enhancements\n\n- tracked: memory leak in parser"
     errs = enhancement_errors(note)
     assert len(errs) == 1
     assert "URL" in errs[0] or "url" in errs[0]

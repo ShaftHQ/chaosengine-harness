@@ -891,6 +891,23 @@ class EmptyDirectoryResolveTest(unittest.TestCase):
             )
             self.assertEqual("upgrade-skipped", deferred["status"])
 
+    def test_backup_dir_defers_on_resolve_failure(self):
+        module = _load_bootstrap()
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            backup_dir = project / ".chaos-engine.backup"
+            backup_dir.mkdir()
+            open_offline = mock.Mock(side_effect=OSError("offline"))
+            deferred = module.install_latest(
+                project,
+                repository="ShaftHQ/SHAFT_ENGINE",
+                branch="main",
+                skip_tools=True,
+                opener=open_offline,
+            )
+            self.assertEqual("upgrade-skipped", deferred["status"])
+
 
 class IexBomTest(unittest.TestCase):
     """If pwsh is available, verify BOM causes iex to fail."""
