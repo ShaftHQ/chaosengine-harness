@@ -1,3 +1,50 @@
+| Section | Lines |
+| --- | --- |
+| Execution workflows | 48 |
+| Select one workflow | 53 |
+| Transport is orthogonal | 81 |
+| Delegation | 130 |
+| Delegation cycle | 381 |
+| Orchestrator bootstrap | 433 |
+| Orchestrator follow-through | 474 |
+| Sequential WIP (one item at a time) | 569 |
+| Worker keep-alive (KEEP-ALIVE) | 596 |
+| Work ordering (close open PRs first) | 634 |
+| Task isolation | 676 |
+| Cleanup scopes | 722 |
+| Cleanup at item close | 868 |
+| Delete guard | 986 |
+| Delete-check discipline (D5) | 1159 |
+| Checkpoint and resume after interruption | 1210 |
+| Dependabot queue diagnostic (no re-arm) | 1283 |
+| CI status economy | 1344 |
+| PR scope check (H-PR-SCOPE) | 1561 |
+| Scope | 1577 |
+| Scope discipline (H-SCOPE) | 1617 |
+| set -e and explicit staging | 1655 |
+| Commit identity (H-IDENTITY) | 1671 |
+| Pre-commit / `commit_identity.py --pre-commit` exits 1 on failures: | 1700 |
+| Content-scan preflight (G-META pattern) | 1743 |
+| Tip-churn preflight (batch micro-fixes) | 1788 |
+| Tdd | 1849 |
+| TDD failure modes | 1883 |
+| Static-analysis ACTION_REQUIRED gate | 1972 |
+| Test environment doctor | 1996 |
+| Mobile client automation (portable) | 2040 |
+| Windows mobile start | 2086 |
+| timeout 15s; a missing or unauthorized device stops the session | 2098 |
+| timeout 10s; Appium must already be listening | 2103 |
+| each invocation is one shot; a missing tool prints its own error and stops | 2110 |
+| Test plan | 2145 |
+| Completion report | 2173 |
+| Incident report | 2189 |
+| LSP-lite host proof | 2207 |
+| State files a gate reads (#367) | 2223 |
+| Client-name scrub (public repos) | 2254 |
+| Mechanical helper | 2285 |
+| Identity: fact-grounded push-back | 2297 |
+| Identity: step back before patching | 2403 |
+
 # Execution workflows
 
 This file is the sole normative owner of execution-workflow selection. Roles,
