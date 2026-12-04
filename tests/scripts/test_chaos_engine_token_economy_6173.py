@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import manifest_path  # noqa: E402
 from tests.scripts.ce_installed_fixture import (
     ROOT,
     SOURCE,
@@ -48,7 +49,7 @@ class LeanBootstrapTest(unittest.TestCase):
     def test_router_core_card_is_trimmed_without_a_fixed_byte_cap(self):
         text = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(1, text.count("### Delegation ladder"))
-        budget = json.loads((SOURCE / "always-loaded-budget.json").read_text(encoding="utf-8"))
+        budget = json.loads((manifest_path(SOURCE, "always-loaded-budget.json")).read_text(encoding="utf-8"))
         self.assertIn("keep every decision", budget["note"])
 
     def test_mandated_chain_budget_holds_on_every_host(self):

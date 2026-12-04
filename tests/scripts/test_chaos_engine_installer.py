@@ -22,7 +22,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry, manifest_path  # noqa: E402
 INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
@@ -261,7 +261,7 @@ class ChaosEngineInstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -1865,7 +1865,7 @@ module.install_with_dependencies(project, source, "3" * 40)
     def test_invalid_capability_descriptor_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = copy_source(Path(temporary) / "source")
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["components"] = {
                 "core": {"owner": "nobody", "scope": "project", "lifecycle": "receipt-owned", "taskImpact": "required"}
@@ -2723,7 +2723,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("portable", manifest["distribution"]["id"])
             self.assertRegex(manifest["distribution"]["policySha256"], r"^[0-9a-f]{64}$")
             runtime_files = set(
-                json.loads((SOURCE / "distributions.json").read_text(encoding="utf-8"))[
+                json.loads((manifest_path(SOURCE, "distributions.json")).read_text(encoding="utf-8"))[
                     "distributions"
                 ]["portable"]["runtimeFiles"]
             )
@@ -2921,7 +2921,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             source = copy_source(root / "source")
             project = root / "consumer"
             project.mkdir()
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["profile"] = "missing"
             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
@@ -2940,7 +2940,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 outside.joinpath(name).write_text("{}", encoding="utf-8")
             project = root / "consumer"
             project.mkdir()
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["profile"] = "../../outside"
             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
@@ -2956,7 +2956,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project = root / "consumer"
             project.mkdir()
             MODULE.install(project, source, TEST_COMMIT)
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["forbiddenTokens"].append(
                 "never-present-marker"
@@ -3182,7 +3182,7 @@ module.install_with_dependencies(project, source, "3" * 40)
 
     def test_absent_core_recovery_removes_owned_links_without_following_targets(self):
         dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
-        specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+        specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
         with tempfile.TemporaryDirectory() as temporary:
             runtime = Path(temporary) / ".chaos-engine-runtime"
 
@@ -3480,7 +3480,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.joinpath(".chaos-engine-hosts.json").write_bytes(
                 hosts.receipt_bytes(receipt, project)
             )
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             account_setup = mock.Mock(return_value={
                 "commands": {
                     name: str(Path(sys.executable).resolve())
@@ -3532,7 +3532,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             project.joinpath(".agents/skills/graphify/user.txt").parent.mkdir(parents=True)
             project.joinpath(".agents/skills/graphify/user.txt").write_text(
                 "keep graphify\n", encoding="utf-8"
@@ -3734,7 +3734,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             runtime = project / ".chaos-engine-runtime"
             specification = dependency_module.load_specification(
-                SOURCE / "dependencies.json"
+                manifest_path(SOURCE, "dependencies.json")
             )
             dependency_module.repair(
                 runtime,
@@ -4213,7 +4213,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -4231,7 +4231,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -4248,7 +4248,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -5267,7 +5267,7 @@ class ReceiptShimWiring6230Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(temporary)
             (project / ".cursor").mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -5299,7 +5299,7 @@ class ReceiptShimWiring6230Test(unittest.TestCase):
     def test_codex_completion_keeps_receipt_owned_antigravity_hooks(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(temporary)
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -5393,7 +5393,7 @@ class StaleGraphRefreshOnInstall6234Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(

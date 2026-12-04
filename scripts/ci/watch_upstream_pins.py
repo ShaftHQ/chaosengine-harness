@@ -37,6 +37,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import manifest_path  # noqa: E402
+
 SUGGESTION_TITLE = "Upstream pin drift"
 CAVEMAN_OVERLAY = "vendor/caveman/INVENTORY.md"
 _STABLE_VERSION = re.compile(r"^\d+(?:\.\d+)*$")
@@ -197,7 +202,7 @@ def load_pins(root: Path) -> tuple[Pin, ...]:
     with it. Vendor pins without that spec are an error, not a clean exit.
     A tree with neither spec nor vendor pins watches CI and build literals only.
     """
-    spec_path = root / "dependencies.json"
+    spec_path = manifest_path(root, "dependencies.json")
     vendor_root = root / "vendor"
     vendor_pins = sorted(vendor_root.glob("*/PIN.json")) if vendor_root.is_dir() else []
     if not spec_path.is_file():
@@ -872,7 +877,7 @@ def preserve_format(text: str, before: Any, after: Any) -> str:
 
 def apply_release_files(root: Path, release: Mapping[str, Any]) -> None:
     """Rewrite the linked pin files under ``root`` or reject a one-sided result."""
-    spec_path = root / "dependencies.json"
+    spec_path = manifest_path(root, "dependencies.json")
     if not spec_path.is_file():
         return
     spec = json.loads(spec_path.read_text(encoding="utf-8"))

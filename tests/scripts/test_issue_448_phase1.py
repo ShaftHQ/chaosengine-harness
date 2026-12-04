@@ -13,6 +13,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 HOOK = ROOT / "hooks" / "guard.py"
 DIRECTIVE = "Rephrase → Respec → Replan → Confirm"
 ROUTES = (
@@ -161,14 +164,14 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     bot = (ROOT / "references/bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     measured = len(entry) + len(bot) + len(agents.encode("utf-8"))
-    budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
+    budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
     # 8000 holds the hookless bot-entry rules (merge authorization,
     # ethics receipt, checkpoint --spec, worktree overlay repair, DoD,
     # commit identity) that did not fit in the previous 131-byte headroom.
     assert measured <= 8000
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
-    assert "26635" in (ROOT / "always-loaded-budget.json").read_text(encoding="utf-8")
+    assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
     skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
     block = re.search(
         r"<!-- HARNESS-ROUTES:START -->(.*)<!-- HARNESS-ROUTES:END -->",

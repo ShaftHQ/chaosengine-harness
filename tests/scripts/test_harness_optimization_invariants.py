@@ -7,7 +7,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 import harness_reachability as reach  # noqa: E402
 
@@ -26,7 +29,7 @@ def _text(relative: str) -> str:
 
 def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> None:
     core = ROOT / CORE
-    index = json.loads((ROOT / "harness-index.json").read_text(encoding="utf-8"))
+    index = json.loads((manifest_path(ROOT, "harness-index.json")).read_text(encoding="utf-8"))
     by_path = {entry["path"]: entry for entry in index["entries"]}
     core_links = set()
     for raw in reach.MARKDOWN_LINK.findall(core.read_text(encoding="utf-8")):
@@ -64,7 +67,7 @@ def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> N
 def test_core_card_is_trimmed_without_a_fixed_byte_cap() -> None:
     card = (ROOT / CORE).read_text(encoding="utf-8")
     assert card.count("### Delegation ladder") == 1
-    budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
+    budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
     assert "not a target" in budget["note"]
     assert "keep every decision" in budget["note"]
 

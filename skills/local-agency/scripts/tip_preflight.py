@@ -462,7 +462,11 @@ def skill_catalog_failures(root: Path, paths: list[str]) -> list[str]:
     rows in ``harness-index.json`` must appear as ``../skills/<name>/SKILL.md``.
     """
     catalog = root / "references" / "level-1-catalog.md"
-    index_path = root / "harness-index.json"
+    index_path = root / "harness" / "manifests" / "harness-index.json"
+    if not index_path.is_file():
+        index_path = root / "manifests" / "harness-index.json"
+    if not index_path.is_file():
+        index_path = root / "harness-index.json"
     if not catalog.is_file() or not index_path.is_file():
         return []
     try:

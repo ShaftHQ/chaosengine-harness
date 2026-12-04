@@ -7,8 +7,14 @@ import argparse
 import json
 import shutil
 import subprocess  # nosec B404 - fixed local git commands, no shell.
+import sys
 import zipfile
 from pathlib import Path
+
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 SCHEMA_URL = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 REPOSITORY = "https://github.com/ShaftHQ/chaosengine-harness"
@@ -129,7 +135,7 @@ def tracked_release_file(repository_root: Path, relative: Path) -> Path:
 
 def declared_runtime_sources(repository_root: Path) -> list[Path]:
     """tool.py plus the portable runtimeFiles list. A bad manifest names itself."""
-    manifest = repository_root / "distributions.json"
+    manifest = manifest_path(repository_root, "distributions.json")
     if not manifest.is_file():
         raise ValueError("missing runtime source: distributions.json")
     try:

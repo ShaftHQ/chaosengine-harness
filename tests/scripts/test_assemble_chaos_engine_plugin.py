@@ -14,13 +14,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 from scripts.ci.assemble_chaos_engine_plugin import assemble  # noqa: E402
 from scripts.ci.check_plugin_changelog_version import defects, engine_version  # noqa: E402
 
 
 def _runtime_names() -> list[str]:
-    manifest = json.loads((ROOT / "distributions.json").read_text(encoding="utf-8"))
+    manifest = json.loads((manifest_path(ROOT, "distributions.json")).read_text(encoding="utf-8"))
     files = manifest["distributions"]["portable"]["runtimeFiles"]
     return ["__main__.py", "tool.py", *files]
 

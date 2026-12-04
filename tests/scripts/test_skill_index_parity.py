@@ -28,8 +28,9 @@ from tests.scripts.ce_installed_fixture import (  # noqa: E402
     load_module,
     parity_hosts,
 )
+from runtime.repo_layout import manifest_path  # noqa: E402
 
-INDEX = SOURCE / "harness-index.json"
+INDEX = manifest_path(SOURCE, "harness-index.json")
 BUDGET = ROOT / "scripts/ci/agent_guidance_budget.json"
 MECHANISM = re.compile(r"^(plugin|adapter|catalog|gap:GAP-[A-Z0-9-]+)$")
 NEAR_CAP_BYTES = 512
@@ -207,7 +208,7 @@ class SkillIndexParityTest(unittest.TestCase):
 
 
 _GENERATED_SNAPSHOTS = (
-    SOURCE / "harness-index.json",
+    manifest_path(SOURCE, "harness-index.json"),
     SOURCE / "references/catalog.md",
     SOURCE / "skills/chaos-engine/SKILL.md",
     ROOT / "scripts/ci/agent_guidance_budget.json",

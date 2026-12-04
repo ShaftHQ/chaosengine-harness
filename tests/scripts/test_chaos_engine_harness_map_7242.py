@@ -14,6 +14,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 CE = ROOT
 
 
@@ -44,7 +47,7 @@ class HarnessMapTests(unittest.TestCase):
 
     def test_every_index_skill_inside_the_overlay_is_listed(self):
         import json
-        index = json.loads((CE / "harness-index.json").read_text(encoding="utf-8"))
+        index = json.loads((manifest_path(CE, "harness-index.json")).read_text(encoding="utf-8"))
         for entry in index["entries"]:
             path = entry["path"]
             if path.startswith("skills/") and path.count("/") == 2 and (CE / path).is_file():

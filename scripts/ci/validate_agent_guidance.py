@@ -143,7 +143,17 @@ def _token_exists(root: Path, token: str) -> bool:
     token = token.rstrip(".,:;)")
     if token.startswith("chaos-engine/"):
         return (root / token[len("chaos-engine/"):]).exists()
-    return (root / token).exists()
+    if (root / token).exists():
+        return True
+    name = Path(token).name
+    if name in {
+        "always-loaded-budget.json",
+        "dependencies.json",
+        "distributions.json",
+        "harness-index.json",
+    }:
+        return manifest_path(root, name).is_file()
+    return False
 
 
 def ghost_findings(root: Path) -> list[str]:

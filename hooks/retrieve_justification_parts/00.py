@@ -145,7 +145,21 @@ def _norm(value: str) -> str:
 
 
 def _index_payload() -> dict:
-    path = Path(__file__).resolve().parent.parent / "harness-index.json"
+    here = Path(__file__).resolve()
+    path = None
+    for parent in here.parents:
+        for relative in (
+            parent / "harness" / "manifests" / "harness-index.json",
+            parent / "manifests" / "harness-index.json",
+            parent / "harness-index.json",
+        ):
+            if relative.is_file():
+                path = relative
+                break
+        if path is not None:
+            break
+    if path is None:
+        return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):

@@ -472,9 +472,12 @@ def _specification_path() -> Path:
     beside the file, which is how older overlays and some fixtures load it.
     """
     here = Path(__file__).resolve()
-    if here.parent.name == "runtime":
-        return here.parents[1] / "dependencies.json"
-    return here.with_name("dependencies.json")
+    if str(here.parents[1] if here.parent.name == "runtime" else here.parents[2]) not in sys.path:
+        root = here.parents[1] if here.parent.name == "runtime" else here.parents[2]
+        sys.path.insert(0, str(root))
+    from runtime.repo_layout import find_manifest
+
+    return find_manifest(here, "dependencies.json")
 
 
 def _load_schema3_tools() -> dict[str, dict[str, object]]:

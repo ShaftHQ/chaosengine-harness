@@ -20,7 +20,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
 TOOL = ROOT / "tool.py"
 INSTALLER = installer_entry(ROOT, "install.py")
@@ -313,7 +313,7 @@ class GenerationRuntimeTests(unittest.TestCase):
             helper_dir = project / "hooks"
             helper_dir.mkdir(exist_ok=True)
             shutil.copy2(SOURCE / "hooks" / "_part_loader.py", helper_dir / "_part_loader.py")
-            shutil.copy2(SOURCE / "dependencies.json", project / ".chaos-engine/dependencies.json")
+            shutil.copy2(manifest_path(SOURCE, "dependencies.json"), project / ".chaos-engine/dependencies.json")
             self.publish(controller, project, active)
             receipt = json.loads(
                 (generation / controller.RECEIPT_NAME).read_text(encoding="utf-8")
@@ -1621,7 +1621,7 @@ class GenerationRuntimeTests(unittest.TestCase):
     def test_candidate_cleanup_preserves_primary_install_error(self):
         module = load_controller()
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -1681,7 +1681,7 @@ class GenerationRuntimeTests(unittest.TestCase):
             "immutable generation preparation is not implemented",
         )
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -1754,7 +1754,7 @@ class GenerationRuntimeTests(unittest.TestCase):
     def test_candidate_cleanup_covers_transaction_creation_failure(self):
         module = load_controller()
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -1798,7 +1798,7 @@ class GenerationRuntimeTests(unittest.TestCase):
     def test_final_probe_mutation_cannot_be_sealed(self):
         module = load_controller()
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -1858,7 +1858,7 @@ class GenerationRuntimeTests(unittest.TestCase):
     def test_failed_candidate_cleanup_never_uses_pathname_rmtree(self):
         module = load_controller()
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -1906,7 +1906,7 @@ class GenerationRuntimeTests(unittest.TestCase):
     def test_candidate_ancestor_swap_fails_before_outside_canary_is_touched(self):
         module = load_controller()
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
@@ -2047,7 +2047,7 @@ class GenerationRuntimeTests(unittest.TestCase):
 
     def test_memory_install_failure_keeps_command_and_names_timeout(self):
         module = load_controller()
-        specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         self.assertGreater(module.tool_install_timeout(), 300)
 
         def runner(command, environment):

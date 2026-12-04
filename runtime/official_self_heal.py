@@ -24,9 +24,9 @@ COMPANION_HANDOFF_RELATIVE = ".chaos-engine-state/companion-handoff.md"
 
 def _uv_tool_install(tool: str) -> str:
     """Build one uv tool install command from dependencies.json tools[tool]."""
-    document = json.loads(
-        (Path(__file__).resolve().parents[1] / "dependencies.json").read_text(encoding="utf-8")
-    )
+    from runtime.repo_layout import find_manifest
+
+    document = json.loads(find_manifest(Path(__file__).resolve(), "dependencies.json").read_text(encoding="utf-8"))
     record = document["tools"][tool]
     extras = " ".join(f"--with {item}" for item in record.get("with") or ())
     package = str(record["package"])

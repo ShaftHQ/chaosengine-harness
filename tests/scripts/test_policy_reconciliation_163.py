@@ -9,6 +9,10 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def _read(relative: str) -> str:
@@ -161,10 +165,10 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
     bot = (ROOT / "references/bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_bytes()
     measured = len(entry) + len(bot) + len(agents)
-    budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
+    budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
-    assert "26635" in (ROOT / "always-loaded-budget.json").read_text(encoding="utf-8")
+    assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
 
 
 _AUTO_MERGE_PHRASES = (

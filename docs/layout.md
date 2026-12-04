@@ -19,6 +19,7 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `companions/` | Companion cards linked from the core skill. |
 | `vendor/` | Vendored upstream skill bodies. |
 | `docs/brand/` | Origin identity masters; not installed. |
+| `harness/manifests/` | Catalog JSON: `always-loaded-budget.json`, `dependencies.json`, `distributions.json`, `harness-index.json`. |
 | `installer/` | Installer sources: `bootstrap.py`, `install.py`, `cli.py`, `bootstrap_parts/`, `install_parts/`, and `bin/`. |
 | `schemas/` | JSON schemas for host-neutral contracts such as `ce-plan/v1`. |
 | `scripts/` | Repository CI helpers. |

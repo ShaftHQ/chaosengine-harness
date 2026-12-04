@@ -139,7 +139,7 @@ prefix, companion repositories, and routing table. The
 <a href="../profiles/README.md">profiles catalog</a> and included neutral profile
 show the complete shape. The public install path selects the neutral profile by
 default; repository-specific distributions in the
-[distribution catalog](../../distributions.json) require an explicit selection.
+[distribution catalog](../../harness/manifests/distributions.json) require an explicit selection.
 
 ## Third-party companions (probe / use — do not install)
 

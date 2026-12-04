@@ -26,9 +26,9 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
-SPECIFICATION = ROOT / "dependencies.json"
+SPECIFICATION = manifest_path(ROOT, "dependencies.json")
 TOOL = ROOT / "tool.py"
 
 

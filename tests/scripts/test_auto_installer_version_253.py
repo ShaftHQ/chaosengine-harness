@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -124,8 +125,10 @@ def _api_fetcher(commit: dict[str, object], commits: list[dict[str, object]]):
 def _minimal_source(root: Path) -> Path:
     source = root / "chaos-engine"
     source.mkdir(parents=True)
-    for name in ("install.py", "VERSION", "distributions.json", "dependencies.json"):
-        shutil.copy2(ROOT / name, source / name)
+    shutil.copy2(installer_entry(ROOT, "install.py"), source / "install.py")
+    shutil.copy2(ROOT / "VERSION", source / "VERSION")
+    shutil.copy2(manifest_path(ROOT, "distributions.json"), source / "distributions.json")
+    shutil.copy2(manifest_path(ROOT, "dependencies.json"), source / "dependencies.json")
     for name in ("profiles/portable", "runtime", "hooks", "skills/chaos-engine"):
         shutil.copytree(
             ROOT / name,

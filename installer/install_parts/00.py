@@ -43,6 +43,7 @@ _INSTALL_ROOT = str(checkout_root())
 if _INSTALL_ROOT not in sys.path:
     sys.path.insert(0, _INSTALL_ROOT)
 import runtime.ce_ui as ce_ui
+from runtime.repo_layout import manifest_path  # noqa: E402
 from runtime.common import (  # noqa: E402
     file_sha256,
     is_link_or_reparse,
@@ -487,7 +488,7 @@ def payload_relative(source: Path, path: Path) -> Path:
 def distribution_catalog(source: Path) -> dict[str, dict[str, object]]:
     """Core distributions plus the one each project pack declares in profile.json."""
     try:
-        catalog = json.loads((source / DISTRIBUTIONS_NAME).read_text(encoding="utf-8"))
+        catalog = json.loads(manifest_path(source, DISTRIBUTIONS_NAME).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError("ChaosEngine distribution catalog is invalid") from error
     distributions = catalog.get("distributions") if isinstance(catalog, dict) else None
@@ -1109,7 +1110,7 @@ def load_capability_policy(source: Path, distribution: str) -> tuple[dict[str, d
     profile_name = str(policy["profile"])
     try:
         profile = json.loads((profile_root(source, profile_name) / "profile.json").read_text(encoding="utf-8"))
-        dependencies = json.loads((source / "dependencies.json").read_text(encoding="utf-8"))
+        dependencies = json.loads(manifest_path(source, "dependencies.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, TypeError) as error:
         raise ValueError("ChaosEngine capability policy is invalid") from error
     if not isinstance(profile, dict) or not isinstance(dependencies, dict):
@@ -1271,12 +1272,12 @@ def source_files(
         source / "harness" / "profiles" / selected_profile
     ).is_dir():
         roots.append(profile_root(source, selected_profile))
-    candidates = [path for root in roots for path in sorted(root.rglob("*"))]
+    candidates = [path for root in roots for path in sorted(root.rglob("*")) if path.is_file()]
     for path in candidates:
         relative = payload_relative(source, path)
         if is_generated_python_cache(relative):
             continue
-        if relative.as_posix() == DISTRIBUTIONS_NAME:
+        if relative.as_posix() == DISTRIBUTIONS_NAME or relative.name == DISTRIBUTIONS_NAME:
             continue
         if (
             len(relative.parts) >= 3
