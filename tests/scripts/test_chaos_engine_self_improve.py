@@ -228,6 +228,17 @@ def test_nothing_actionable_with_draft_bullet_error():
     assert "nothing actionable" in errs[-1]
 
 
+def test_nothing_actionable_inside_awaiting_approval_draft_no_errors():
+    """A ## Enhancements block whose only bullet is awaiting approval: say nothing actionable in the draft returns no errors."""
+    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    enhancement_errors = _mod.enhancement_errors
+    note = f"# Retrospective\n\n## Enhancements\n\n- awaiting approval: say nothing actionable in the draft"
+    assert enhancement_errors(note) == []
+
+
 def test_tracked_without_url_error():
     """tracked: without a GitHub URL returns an error."""
     _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
