@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def _run_user_prompt(project: Path, session_id: str) -> subprocess.CompletedProcess[str]:
@@ -32,7 +33,7 @@ def _run_user_prompt(project: Path, session_id: str) -> subprocess.CompletedProc
         "cwd": str(project),
     })
     return subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "guard.py")],
+        [sys.executable, str(hooks_root(ROOT) / "guard.py")],
         input=payload,
         capture_output=True,
         text=True,

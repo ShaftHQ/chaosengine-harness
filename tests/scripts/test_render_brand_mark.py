@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 SVG = ROOT / "assets" / "brand" / "symbol-primary.svg"
 # UL, UR, LL, LR. Matches render_brand_mark.QUADS.
 _BITS = (0x1, 0x2, 0x4, 0x8)
@@ -215,14 +216,14 @@ def test_wide_wordmark_is_the_scanner_and_not_red() -> None:
     assert any(glyph != " " for glyphs, _mask in table for glyph in glyphs)
     for _glyphs, mask in table:
         assert "c" not in mask
-    ui = load("ce_ui_wordmark", ROOT / "runtime" / "ce_ui.py")
+    ui = load("ce_ui_wordmark", runtime_root(ROOT) / "ce_ui.py")
     assert ui.BRAND_WORDMARK_WIDE == table
     assert ui.BRAND_WORDMARK_ROW == row
     assert MARK.main(["--check"]) == 0
 
 
 def test_check_fails_when_the_checked_in_wordmark_drifts(tmp_path, monkeypatch) -> None:
-    source = (ROOT / "runtime" / "ce_ui.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "ce_ui.py").read_text(encoding="utf-8")
     assert "BRAND_WORDMARK_WIDE = (" in source
     mutated = source.replace("BRAND_WORDMARK_WIDE = (", "BRAND_WORDMARK_WIDE = (\n    ('x', ' '),", 1)
     target = tmp_path / "ce_ui.py"

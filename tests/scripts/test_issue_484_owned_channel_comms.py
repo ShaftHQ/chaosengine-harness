@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 ADDON_ROOT = ROOT / "addons" / "owned-channel-comms"
 SOURCE = ROOT  # chaos-engine source root
 
@@ -79,7 +79,7 @@ def _load_tip_preflight():
 
 def _load_harness_index():
     """Load runtime/harness_index.py as a module."""
-    path = ROOT / "runtime" / "harness_index.py"
+    path = runtime_root(ROOT) / "harness_index.py"
     spec = importlib.util.spec_from_file_location("ce_harness_index", path)
     assert spec is not None and spec.loader is not None
     return importlib.util.module_from_spec(spec)
@@ -464,8 +464,8 @@ class TestAddonOnDemandFamily(unittest.TestCase):
     """Verify the add-on is on-demand (not in always-loaded bundle)."""
 
     def test_addon_not_in_always_loaded(self):
-        code = (ROOT / "runtime" / "harness_index.py").read_text(encoding="utf-8")
-        ns = {"__file__": str(ROOT / "runtime" / "harness_index.py")}
+        code = (runtime_root(ROOT) / "harness_index.py").read_text(encoding="utf-8")
+        ns = {"__file__": str(runtime_root(ROOT) / "harness_index.py")}
         exec(code, ns)
         SKILLS = ns["SKILLS"]
         for entry in SKILLS:

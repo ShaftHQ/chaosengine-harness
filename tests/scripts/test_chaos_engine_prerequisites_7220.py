@@ -11,10 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_prereq_7220", ROOT / "runtime" / "prerequisites.py")
+    spec = importlib.util.spec_from_file_location("ce_prereq_7220", runtime_root(ROOT) / "prerequisites.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

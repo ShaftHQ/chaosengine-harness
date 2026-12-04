@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root, manifest_path, tool_entry  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 DIRECTIVE = "Rephrase → Respec → Replan → Confirm"
 ROUTES = (
     "../local-runtimes/SKILL.md",
@@ -60,7 +60,7 @@ def _isolated_env(tmp: Path) -> dict[str, str]:
 
 def _entry(*args: str, env: dict[str, str]) -> str:
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "entry", *args],
+        [sys.executable, str(tool_entry(ROOT)), "entry", *args],
         cwd=ROOT,
         env=env,
         capture_output=True,

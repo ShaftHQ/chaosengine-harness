@@ -99,15 +99,22 @@ def installed_host_probes(project: Path) -> dict[str, dict]:
 
 
 def runtime_module(root: Path, name: str) -> Path:
-    """Prefer runtime/<name>; fall back to a flat file from an older tree."""
+    """Prefer runtime/<name>; fall back to harness/runtime or a flat older tree."""
     nested = root / "runtime" / name
     if nested.is_file():
         return nested
+    harnessed = root / "harness" / "runtime" / name
+    if harnessed.is_file():
+        return harnessed
     if root.name == "installer":
-        nested = root.parent / "runtime" / name
+        parent = root.parent
+        nested = parent / "runtime" / name
         if nested.is_file():
             return nested
-        return root.parent / name
+        harnessed = parent / "harness" / "runtime" / name
+        if harnessed.is_file():
+            return harnessed
+        return parent / name
     return root / name
 
 
@@ -707,7 +714,7 @@ def color_level(environ=None, *, enabled: bool) -> str:
 
 
 # >>> generated: brand_mark
-# Scan of assets/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
+# Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
 BRAND_MARK_WIDE = (
     ('   ▗▄▄▄▄▟    ', '             '),
     (' ▗▟██████▐█▙▖', '             '),
@@ -725,7 +732,7 @@ BRAND_MARK_STACK = (
     ('▜█▄  ▛█▙', '        '),
     (' ▝▀▀▀▌▀ ', '        '),
 )
-# Wordmark scan of assets/brand/lockup-light.svg. Strokes are armour, not the core.
+# Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.
 BRAND_WORDMARK_WIDE = (
     ('▛▀▀▐▙▟▌ ▟▜▖▐▛▀▜▐██▛  ██▛▝█▄█▝▛▀▀▐▌▐█▟▌▐██', '                                         '),
     ('▙▄▄▐▛▜▌▐▛▀█▐▙▄▟▗███  ██▙ ▌▜█▗▙██▐▌▐▛█▌▐██', '                                         '),
@@ -1085,7 +1092,7 @@ def _scrub_module():
     global _CLIENT_SCRUB_MODULE
     if _CLIENT_SCRUB_MODULE is not None:
         return _CLIENT_SCRUB_MODULE or None
-    here = checkout_root()
+    here = Path(__file__).resolve().parent
     nested = here / "runtime" / "client_name_scrub.py"
     path = nested if nested.is_file() else here / "client_name_scrub.py"
     if not path.is_file():
@@ -7650,7 +7657,10 @@ def _catalog_source(module_name: str) -> str:
         "ce_install_options": "install_options.py",
         "ce_install_config": "install_config.py",
     }[module_name]
-    sibling = checkout_root() / "runtime" / filename
+    root = checkout_root()
+    sibling = root / "harness" / "runtime" / filename
+    if not sibling.is_file():
+        sibling = root / "runtime" / filename
     if sibling.is_file():
         return sibling.read_text(encoding="utf-8")
     embedded = globals().get("_INSTALL_CATALOG_EMBED", {})
@@ -8915,8 +8925,14 @@ def main() -> int:
 def _rebind_shared_helpers() -> None:
     """Use runtime.common when the tree is present. A lone curl|bash file keeps its copies."""
     root = checkout_root()
-    if not (root / "runtime" / "common.py").is_file():
+    common = root / "runtime" / "common.py"
+    if not common.is_file():
+        common = root / "harness" / "runtime" / "common.py"
+    if not common.is_file():
         return
+    harness = root / "harness"
+    if harness.is_dir() and str(harness) not in sys.path:
+        sys.path.insert(0, str(harness))
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
     from runtime.common import python_floor_message as _floor

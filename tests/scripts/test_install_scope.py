@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -26,8 +27,8 @@ def _load(name: str, path: Path):
     return module
 
 
-LAYER = _load("user_layer_runtime", ROOT / "runtime" / "user_layer.py")
-STORES = _load("user_layer_stores", ROOT / "runtime" / "stores.py")
+LAYER = _load("user_layer_runtime", runtime_root(ROOT) / "user_layer.py")
+STORES = _load("user_layer_stores", runtime_root(ROOT) / "stores.py")
 
 
 class UserLayerTests(unittest.TestCase):

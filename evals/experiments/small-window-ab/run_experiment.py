@@ -1,3 +1,4 @@
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
 #!/usr/bin/env python3
 """Falsifiable A/B/C experiment runner (#495 REQ-7).
 
@@ -28,7 +29,7 @@ from typing import Any
 
 EXP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EXP_DIR.parents[1]
-TOOL = REPO_ROOT / "tool.py"
+TOOL = tool_entry(REPO_ROOT)
 FIXTURE_DIR = EXP_DIR / "fixture"
 ARTIFACTS_DIR = EXP_DIR / "artifacts"
 MANIFEST_PATH = EXP_DIR / "MANIFEST.sha256"
@@ -429,9 +430,9 @@ def cmd_worker_step(argv: list[str]) -> int:
     workdir = Path(ns.workdir).resolve()
     env = os.environ.copy()
     tasks_dir = Path(env["CHAOS_ENGINE_TASKS_DIR"])
-    output_store = _load_mod("ce_exp_os", REPO_ROOT / "runtime" / "tool_output_store.py")
-    ledger_mod = _load_mod("ce_exp_ledger", REPO_ROOT / "runtime" / "task_ledger.py")
-    cg_mod = _load_mod("ce_exp_cg", REPO_ROOT / "hooks" / "continuation_gate.py")
+    output_store = _load_mod("ce_exp_os", runtime_root(REPO_ROOT) / "tool_output_store.py")
+    ledger_mod = _load_mod("ce_exp_ledger", runtime_root(REPO_ROOT) / "task_ledger.py")
+    cg_mod = _load_mod("ce_exp_cg", hooks_root(REPO_ROOT) / "continuation_gate.py")
 
     entry_res = run_tool_py(["entry", "--full"], cwd=workdir, env=env)
     system_prefix = entry_res.stdout.strip()
@@ -470,9 +471,9 @@ def cmd_worker_step(argv: list[str]) -> int:
 def run_single(arm: str, run_idx: int) -> dict[str, Any]:
     seed = SEEDS[run_idx - 1]
     task_name = f"exp-{arm.lower()}-{run_idx}"
-    output_store = _load_mod("ce_exp_os", REPO_ROOT / "runtime" / "tool_output_store.py")
-    ledger_mod = _load_mod("ce_exp_ledger", REPO_ROOT / "runtime" / "task_ledger.py")
-    cg_mod = _load_mod("ce_exp_cg", REPO_ROOT / "hooks" / "continuation_gate.py")
+    output_store = _load_mod("ce_exp_os", runtime_root(REPO_ROOT) / "tool_output_store.py")
+    ledger_mod = _load_mod("ce_exp_ledger", runtime_root(REPO_ROOT) / "task_ledger.py")
+    cg_mod = _load_mod("ce_exp_cg", hooks_root(REPO_ROOT) / "continuation_gate.py")
 
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix=f"ce-ab-{arm}-{run_idx}-") as td:

@@ -12,11 +12,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
 
 
 def _load_tool():
     """Load tool.py as a module and return it."""
-    path = ROOT / "tool.py"
+    path = tool_entry(ROOT)
     spec = importlib.util.spec_from_file_location("ce_tool_506", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"unable to load {path}")
@@ -126,10 +127,10 @@ class InstalledConsumerCheckoutTest(unittest.TestCase):
         runtime_dir.mkdir()
 
         # Copy tool.py
-        shutil.copy2(ROOT / "tool.py", ce_dir / "tool.py")
+        shutil.copy2(tool_entry(ROOT), ce_dir / "tool.py")
 
         # Copy issue_repository.py so it can be imported
-        shutil.copy2(ROOT / "runtime" / "issue_repository.py", runtime_dir / "issue_repository.py")
+        shutil.copy2(runtime_root(ROOT) / "issue_repository.py", runtime_dir / "issue_repository.py")
 
         return ce_dir
 

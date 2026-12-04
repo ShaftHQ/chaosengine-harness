@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 SHA = "0123456789abcdef" * 2 + "01234567"
 HEAD = "fedcba9876543210" * 2 + "fedcba98"
 assert len(SHA) == 40 and len(HEAD) == 40
@@ -196,8 +196,8 @@ class GitHuskTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.install = load("ce_doctor_225_install", installer_entry(ROOT, "install.py"))
-        cls.hooks = load("ce_doctor_225_git_hooks", ROOT / "runtime" / "git_hooks.py")
-        cls.stores = load("ce_doctor_225_stores", ROOT / "runtime" / "stores.py")
+        cls.hooks = load("ce_doctor_225_git_hooks", runtime_root(ROOT) / "git_hooks.py")
+        cls.stores = load("ce_doctor_225_stores", runtime_root(ROOT) / "stores.py")
 
     def _husk(self, project: Path, *, remote: bool) -> None:
         git_dir = project / ".git"
@@ -496,8 +496,8 @@ class CompletionHookTests(unittest.TestCase):
     def setUpClass(cls):
         cls.install = load("ce_doctor_226_install", installer_entry(ROOT, "install.py"))
         cls.bootstrap = load("ce_doctor_226_bootstrap", installer_entry(ROOT, "bootstrap.py"))
-        cls.surfaces = load("ce_doctor_226_surfaces", ROOT / "runtime" / "hook_surfaces.py")
-        cls.overlay = load("ce_doctor_226_overlay", ROOT / "runtime" / "worktree_overlay.py")
+        cls.surfaces = load("ce_doctor_226_surfaces", runtime_root(ROOT) / "hook_surfaces.py")
+        cls.overlay = load("ce_doctor_226_overlay", runtime_root(ROOT) / "worktree_overlay.py")
         cls.fixture = load("ce_doctor_226_fixture", ROOT / "tests" / "scripts" / "ce_installed_fixture.py")
 
     def test_canonical_hook_surfaces_match_the_eight_production_hosts(self):
@@ -505,7 +505,7 @@ class CompletionHookTests(unittest.TestCase):
         self.assertEqual(SURFACE_PATHS, dict(self.surfaces.HOOK_SURFACE_PATHS))
         self.assertEqual(HOOK_HOSTS, self.overlay.HOOK_HOSTS)
         self.assertEqual(HOOK_HOSTS, self.fixture.HOOK_HOSTS)
-        conformance = load("ce_doctor_226_conformance", ROOT / "runtime" / "conformance.py")
+        conformance = load("ce_doctor_226_conformance", runtime_root(ROOT) / "conformance.py")
         self.assertEqual(set(HOOK_HOSTS), set(conformance.production_hook_registry()))
 
     def _overlay_scripts(self, target: Path) -> None:
@@ -715,7 +715,7 @@ class OpenCodeToolResponseShapeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.surfaces = load("ce_doctor_227_surfaces", ROOT / "runtime" / "hook_surfaces.py")
+        cls.surfaces = load("ce_doctor_227_surfaces", runtime_root(ROOT) / "hook_surfaces.py")
 
     def test_payload_for_mentions_tool_response(self):
         source = self.surfaces.opencode_plugin_source()

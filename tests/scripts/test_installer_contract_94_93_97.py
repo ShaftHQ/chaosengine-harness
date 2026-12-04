@@ -25,7 +25,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_root  # noqa: E402
+from runtime.repo_layout import installer_root, runtime_root  # noqa: E402
 COMMIT = "a" * 40
 WORKFLOW = ROOT / ".github/workflows" / "installer-contract.yml"
 UPSTREAM = ROOT / ".github" / "workflows" / "upstream-watch.yml"
@@ -71,11 +71,11 @@ def _installer():
 
 
 def _stores():
-    return _load("chaos_engine_stores_contract_949397", ROOT / "runtime" / "stores.py")
+    return _load("chaos_engine_stores_contract_949397", runtime_root(ROOT) / "stores.py")
 
 
 def _dependencies():
-    return _load("chaos_engine_dependencies_contract_949397", ROOT / "runtime" / "dependencies.py")
+    return _load("chaos_engine_dependencies_contract_949397", runtime_root(ROOT) / "dependencies.py")
 
 
 def _doctor(blocked: tuple[str, ...] = ()) -> dict:

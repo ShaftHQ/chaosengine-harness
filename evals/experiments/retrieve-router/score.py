@@ -28,7 +28,9 @@ STOP = frozenset(
 
 
 def _load(name: str, relative: str):
-    path = ROOT / relative
+    path = ROOT / "harness" / relative
+    if not path.is_file():
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(path)
@@ -44,10 +46,13 @@ SPLIT = _load("ce_corpus_split_score", "runtime/corpus_split.py")
 
 def _corpus() -> list[tuple[str, int, str]]:
     rows: list[tuple[str, int, str]] = []
-    files = list((ROOT / "runtime").glob("*.py"))
+    harness = ROOT / "harness"
+    if harness.is_dir() and str(harness) not in sys.path:
+        sys.path.insert(0, str(harness))
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from runtime.repo_layout import harness_root, references_root
+    from runtime.repo_layout import harness_root, references_root, runtime_root  # noqa: E402
+    files = list(runtime_root(ROOT).glob("*.py"))
 
     files.append(harness_root(ROOT) / "identity.md")
     files.append(references_root(ROOT) / "retrieve-first.md")

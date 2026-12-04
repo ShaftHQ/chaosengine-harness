@@ -49,11 +49,10 @@ def _load_sync_ce_ui(root: Path):
 def ce_ui_sync_failures(root: Path) -> list[str]:
     """Fail when ``bootstrap.py`` no longer matches ``runtime/ce_ui.py``."""
     module = _load_sync_ce_ui(root)
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
-    from runtime.repo_layout import installer_entry
+    from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root
 
-    source = root / "runtime" / "ce_ui.py"
+    ensure_import_path(root)
+    source = runtime_root(root) / "ce_ui.py"
     target = installer_entry(root, "bootstrap.py")
     if module is None or not source.is_file() or not target.is_file():
         return []
@@ -72,12 +71,11 @@ def retrieve_router_sync_failures(root: Path) -> list[str]:
     No generated block means there is nothing to compare. The check only
     reads the two files.
     """
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
-    from runtime.repo_layout import installer_entry
+    from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root
 
+    ensure_import_path(root)
     bootstrap = installer_entry(root, "bootstrap.py")
-    retrieve = root / "runtime" / "retrieve.py"
+    retrieve = runtime_root(root) / "retrieve.py"
     if not bootstrap.is_file() or not retrieve.is_file():
         return []
     text = bootstrap.read_text(encoding="utf-8")

@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, manifest_path  # noqa: E402
+from runtime.repo_layout import install_doc, manifest_path, runtime_root  # noqa: E402
 
 # Tool names from maven-tools-mcp 3.3.1 (commit 42cc4d16070637d8d579226e0fd8d55c4d31cbab).
 # tools/list on that jar is this set. A later release stays out until this set moves with the pin.
@@ -31,7 +31,7 @@ MAVEN_TOOLS_PINNED = frozenset(
 
 
 def _policy():
-    spec = importlib.util.spec_from_file_location("ce_mcp_probe_policy", ROOT / "runtime" / "mcp_policy.py")
+    spec = importlib.util.spec_from_file_location("ce_mcp_probe_policy", runtime_root(ROOT) / "mcp_policy.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

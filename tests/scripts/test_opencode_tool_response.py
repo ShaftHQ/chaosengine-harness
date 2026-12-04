@@ -19,6 +19,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -34,7 +35,7 @@ def load(name: str, path: Path):
 class OpenCodeToolResponseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.surfaces = load("ce_opencode_tool_response_surfaces", ROOT / "runtime" / "hook_surfaces.py")
+        cls.surfaces = load("ce_opencode_tool_response_surfaces", runtime_root(ROOT) / "hook_surfaces.py")
 
     def test_after_hook_forwards_tool_response_stdout(self):
         node = shutil.which("node")

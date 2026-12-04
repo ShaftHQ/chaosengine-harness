@@ -33,7 +33,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 GOLDEN = ROOT / "tests" / "scripts" / "golden" / "installer-output"
 PROJECT_ROOT = Path("/tmp/ce-golden-project")
 EMPTY_PATH = Path("/tmp/ce-golden-empty")
@@ -432,7 +432,7 @@ def test_plan_prints_bare_tool_names_on_stderr():
     Captured probe output stays on the trace the helper returns (#131).
     """
     spec = importlib.util.spec_from_file_location(
-        "ce_prerequisites_snapshots", ROOT / "runtime" / "prerequisites.py"
+        "ce_prerequisites_snapshots", runtime_root(ROOT) / "prerequisites.py"
     )
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None

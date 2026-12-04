@@ -16,10 +16,11 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import tool_entry  # noqa: E402
 
 
 def load_tool():
-    spec = importlib.util.spec_from_file_location("ce_tool_maintain_170", ROOT / "tool.py")
+    spec = importlib.util.spec_from_file_location("ce_tool_maintain_170", tool_entry(ROOT))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

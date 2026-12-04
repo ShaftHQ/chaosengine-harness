@@ -16,6 +16,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 SOURCE = ROOT
 BOT_ENTRY = "chaos-engine/references/bot-entry.md"
 CORE = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
@@ -33,7 +34,7 @@ def module_source(path: Path) -> str:
 def _load(name: str):
     path = SOURCE / f"{name}.py"
     if not path.is_file():
-        nested = SOURCE / "runtime" / f"{name}.py"
+        nested = runtime_root(SOURCE) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"_t6377_{name}", path)
@@ -165,7 +166,7 @@ class StallWatchdogTest(unittest.TestCase):
         self.stores = _load("stores")
 
     def test_retrieve_has_no_fixed_store_timeout(self):
-        retrieve = module_source(SOURCE / "runtime" / "retrieve.py")
+        retrieve = module_source(runtime_root(SOURCE) / "retrieve.py")
         self.assertNotIn("timeout=store_timeout", retrieve)
         self.assertIn("run_until_stalled", retrieve)
 
@@ -217,7 +218,7 @@ class StallWatchdogTest(unittest.TestCase):
             self.assertEqual(self.stores.DEFAULT_STALL_SECONDS, self.stores.stall_seconds())
 
     def test_mine_paths_use_the_watchdog(self):
-        dependencies = module_source(SOURCE / "runtime" / "dependencies.py")
+        dependencies = module_source(runtime_root(SOURCE) / "dependencies.py")
         self.assertNotIn("BACKGROUND_MINE_TIMEOUT_SECONDS", dependencies)
         self.assertIn("run_until_stalled", dependencies)
 

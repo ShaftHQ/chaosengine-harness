@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import tool_entry  # noqa: E402
 
 
 def load_module(name: str, relative: str):
@@ -204,7 +205,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
                 "SHELL": "/usr/bin/bash",
             }
             win_proc = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "env-memory", "--memory-dir", str(mem_dir)],
+                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)],
                 cwd=tmp,
                 env=win_env,
                 capture_output=True,
@@ -220,7 +221,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
                 "SHELL": "/bin/bash",
             }
             linux_proc = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "env-memory", "--memory-dir", str(mem_dir)],
+                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)],
                 cwd=tmp,
                 env=linux_env,
                 capture_output=True,
@@ -234,7 +235,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
             tools_proc = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "tool.py"),
+                    str(tool_entry(ROOT)),
                     "env-memory",
                     "--memory-dir",
                     str(mem_dir),
@@ -252,7 +253,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
             self.assertIn("Gradle wrapper", tools_proc.stdout)
 
             missing_proc = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "env-memory", "--memory-dir", str(Path(tmp) / "absent")],
+                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(Path(tmp) / "absent")],
                 cwd=tmp,
                 env=win_env,
                 capture_output=True,

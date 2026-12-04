@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 
 
 def _git(repo: Path, *args: str) -> None:

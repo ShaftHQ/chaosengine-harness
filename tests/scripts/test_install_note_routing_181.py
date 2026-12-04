@@ -15,6 +15,7 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 NOTE = "chaos-engine: merged missing MemPalace owned exclude_patterns into mempalace.yaml"
 LACKS = "mempalace.yaml still lacks owned exclude_patterns after merge"
 GRAPHIFY = "stores: graphify full extract"
@@ -87,9 +88,9 @@ class InstallNoteRouting181Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.dependencies = load(
-            "ce_dependencies_note_181", ROOT / "runtime" / "dependencies.py"
+            "ce_dependencies_note_181", runtime_root(ROOT) / "dependencies.py"
         )
-        cls.stores = load("ce_stores_note_181", ROOT / "runtime" / "stores.py")
+        cls.stores = load("ce_stores_note_181", runtime_root(ROOT) / "stores.py")
 
     def test_exclude_note_uses_step_detail_when_a_reporter_is_active(self):
         proxy = _Proxy()

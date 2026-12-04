@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -23,7 +23,7 @@ def load(path: Path, name: str):
 
 class IdentityMdTests(unittest.TestCase):
     def test_seed_and_truth_protection(self):
-        mod = load(ROOT / "runtime" / "identity_md.py", "identity_md_5803")
+        mod = load(runtime_root(ROOT) / "identity_md.py", "identity_md_5803")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             overlay = project / ".chaos-engine"
@@ -51,13 +51,13 @@ class IdentityMdTests(unittest.TestCase):
             self.assertIn("slightly warmer tone", kept)
 
     def test_instruction_block_points_at_identity(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_identity_5803")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_identity_5803")
         block = hosts.instruction_block()
         self.assertIn("identity.md", block)
         self.assertIn("CHAOSENGINE:START", block)
 
     def test_session_start_mentions_identity(self):
-        life = load(ROOT / "hooks/lifecycle.py", "life_identity_5803")
+        life = load(hooks_root(ROOT) / "lifecycle.py", "life_identity_5803")
         # session_start_context should mention identity even without file
         with tempfile.TemporaryDirectory() as tmp:
             # Force search roots empty-ish by cwd
@@ -82,7 +82,7 @@ class CompanionPolicyTests(unittest.TestCase):
         self.assertIn("companions/style-card.md", skill)
 
     def test_implementer_role_mentions_companions(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_impl_5803")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_impl_5803")
         body = hosts.role_adapter_desired(
             ".claude/agents/chaos-engine-implementer.md"
         ).decode()
@@ -96,7 +96,7 @@ if __name__ == "__main__":
 
 class CompanionHealTests(unittest.TestCase):
     def test_rematerialize_companions_from_vendor(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_heal_5806")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_heal_5806")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             result = hosts.rematerialize_companions(project)

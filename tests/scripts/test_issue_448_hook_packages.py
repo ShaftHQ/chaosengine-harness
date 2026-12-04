@@ -1,3 +1,4 @@
+from runtime.repo_layout import hooks_root  # noqa: E402
 """Issue 448 hook loaders must import sibling *_parts packages, not compile/exec them."""
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOADER_PATHS = (
-    REPO_ROOT / "hooks" / "kernel.py",
-    REPO_ROOT / "hooks" / "guard.py",
-    REPO_ROOT / "hooks" / "retrieve_justification.py",
+    hooks_root(REPO_ROOT) / "kernel.py",
+    hooks_root(REPO_ROOT) / "guard.py",
+    hooks_root(REPO_ROOT) / "retrieve_justification.py",
 )
 # exec_module is allowed: the call tokens are compile( and exec(.
 _FORBIDDEN_PART_LOADER_CALL = re.compile(r"\b(?:compile|exec)\s*\(")
@@ -73,7 +74,7 @@ def test_kernel_cli_help_has_no_syntax_error() -> None:
     prior = env.get("PYTHONPATH")
     env["PYTHONPATH"] = root if not prior else root + os.pathsep + prior
     completed = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "hooks" / "kernel.py"), "--help"],
+        [sys.executable, str(hooks_root(REPO_ROOT) / "kernel.py"), "--help"],
         cwd=root,
         env=env,
         capture_output=True,

@@ -14,15 +14,41 @@ from pathlib import Path
 from unittest.mock import patch
 
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from scripts.agents import reflection
-
+import importlib.util
 
 ROOT = Path(__file__).resolve().parents[2]
+if (ROOT / "harness").is_dir() and str(ROOT / "harness") not in sys.path:
+    sys.path.insert(0, str(ROOT / "harness"))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
-HOOK = ROOT / "hooks/guard.py"
-SOURCE_HOOK = ROOT / "scripts/agents/guard.py"
+from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root, tool_entry  # noqa: E402
+
+
+def _load_reflection():
+    path = hooks_root(ROOT) / "reflection.py"
+    spec = importlib.util.spec_from_file_location("ce_hook_reflection", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+reflection = _load_reflection()
+HOOK = hooks_root(ROOT) / "guard.py"
+SOURCE_HOOK = hooks_root(ROOT) / "guard.py"
+
+
+
+def _load_learning_session():
+    import importlib.util
+    path = runtime_root(ROOT) / "learning_session.py"
+    spec = importlib.util.spec_from_file_location("ce_hook_learning_session", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def unwrap_context(payload: dict) -> str:
@@ -100,11 +126,22 @@ class ChaosEngineHookTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         self.assertNotIn(caveman, context)
         self.assertNotIn(ponytail, context)
-        for name in ("caveman", "ponytail"):
-            locator = f"chaos-engine/companions/{name}-ultra.md"
-            self.assertIn(locator, context)
-            self.assertTrue((ROOT / locator).is_file(), locator)
-        self.assertLessEqual(len(result.stdout.encode("utf-8")), 1024)
+        self.assertIn("caveman=ultra; ponytail=ultra", context)
+        emitted = None
+        for candidate in (
+            "chaos-engine/companions/style-card.md",
+            "companions/style-card.md",
+            ".chaos-engine/companions/style-card.md",
+        ):
+            if candidate in context:
+                emitted = candidate
+                break
+        self.assertIsNotNone(emitted, context)
+        card_path = ROOT / "harness/companions/style-card.md"
+        if not card_path.is_file():
+            card_path = ROOT / "companions/style-card.md"
+        self.assertTrue(card_path.is_file(), card_path)
+        self.assertLessEqual(len(result.stdout.encode("utf-8")), 4096)
 
     def test_allowed_non_start_events_are_silent_for_every_host(self):
         # Stop is excluded on purpose: without a valid Learning Session
@@ -130,7 +167,7 @@ class ChaosEngineHookTest(unittest.TestCase):
 
     def test_shared_tool_help_lists_mempalace_and_graphify(self):
         result = subprocess.run(  # nosec B603 - fixed repository CLI.
-            [sys.executable, str(ROOT / "tool.py"), "--help"],
+            [sys.executable, str(tool_entry(ROOT)), "--help"],
             capture_output=True,
             text=True,
             check=False,
@@ -280,7 +317,7 @@ class ChaosEngineHookTest(unittest.TestCase):
 
     def test_preventive_matcher_invokes_the_guard_for_file_reads(self):
         matchers = json.loads(
-            (ROOT / "hooks/matchers.json").read_text(encoding="utf-8")
+            (hooks_root(ROOT) / "matchers.json").read_text(encoding="utf-8")
         )
         pattern = "|".join(matchers["preventive"])
         for tool in ("Read", "read_file", "Grep", "grep_search", "Glob", "list_dir"):
@@ -350,9 +387,7 @@ class ChaosEngineHookTest(unittest.TestCase):
                 )
 
     def test_stop_with_completion_artifact_is_silent_for_every_host(self):
-        import importlib
-
-        learning_session = importlib.import_module("scripts.agents.learning_session")
+        learning_session = _load_learning_session()
         for host in ("codex", "claude", "gemini", "grok", "copilot"):
             with self.subTest(host=host):
                 with tempfile.TemporaryDirectory() as temporary:
@@ -457,9 +492,16 @@ class ChaosEngineHookTest(unittest.TestCase):
         self.assertLessEqual(len(source.stdout.encode("utf-8")), 4096)
 
     def test_shared_lifecycle_core_owns_protocol_dispatch_for_both_launchers(self):
-        lifecycle = (ROOT / "hooks/lifecycle.py").read_text(encoding="utf-8")
-        portable = HOOK.read_text(encoding="utf-8")
-        source = SOURCE_HOOK.read_text(encoding="utf-8")
+        lifecycle = (hooks_root(ROOT) / "lifecycle.py").read_text(encoding="utf-8")
+        def _launcher_source(path: Path) -> str:
+            text = path.read_text(encoding="utf-8")
+            parts = path.parent / "guard_parts"
+            if parts.is_dir():
+                extra = "".join(part.read_text(encoding="utf-8") for part in sorted(parts.glob("*.py")))
+                text = text + extra
+            return text
+        portable = _launcher_source(HOOK)
+        source = _launcher_source(SOURCE_HOOK)
 
         self.assertIn("def run_hook_protocol(", lifecycle)
         for launcher in (portable, source):
@@ -472,7 +514,7 @@ class ChaosEngineHookTest(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required for this launcher check")
-        launcher = ROOT / "hooks/launch.js"
+        launcher = hooks_root(ROOT) / "launch.js"
         with tempfile.TemporaryDirectory() as temporary:
             completed = subprocess.run(  # nosec B603 - fixed node launcher.
                 [node, str(launcher), "gemini"],
@@ -497,7 +539,7 @@ class ChaosEngineHookTest(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required for this launcher check")
-        launcher = ROOT / "hooks/launch.js"
+        launcher = hooks_root(ROOT) / "launch.js"
         return subprocess.run(  # nosec B603 - fixed node launcher.
             [node, str(launcher), "gemini"],
             input=json.dumps({"hook_event_name": "BeforeTool", "tool_name": "write_file"}),
@@ -622,7 +664,7 @@ class ChaosEngineHookTest(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required for this launcher check")
-        launcher = ROOT / "hooks/launch.js"
+        launcher = hooks_root(ROOT) / "launch.js"
         # Parse probe mirrors production guardWaitMs (invalid → 60000; negative → 0).
         probe = r"""
 function guardWaitMs(raw) {
@@ -707,7 +749,7 @@ if (guardWaitMs("9999999") !== 600000) process.exit(4);
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required for this launcher check")
-        launcher = ROOT / "hooks/launch.js"
+        launcher = hooks_root(ROOT) / "launch.js"
         event = {"hook_event_name": "BeforeTool", "tool_name": "write_file"}
         with tempfile.TemporaryDirectory() as temporary:
             gone = Path(temporary) / "missing-cwd"
@@ -748,7 +790,7 @@ process.stderr.write(result.stderr || '');
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required for this launcher check")
-        launcher = ROOT / "hooks/launch.js"
+        launcher = hooks_root(ROOT) / "launch.js"
         completed = subprocess.run(  # nosec B603 - fixed node launcher.
             [node, str(launcher), "gemini"],
             input=json.dumps(
@@ -886,9 +928,7 @@ process.stderr.write(result.stderr || '');
             )
 
     def test_terminal_learning_session_completion_clears_portable_stop_gate(self):
-        import importlib
-
-        learning_session = importlib.import_module("scripts.agents.learning_session")
+        learning_session = _load_learning_session()
         with tempfile.TemporaryDirectory() as temporary:
             environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}
             session = "learn-complete"
@@ -1185,7 +1225,7 @@ process.stderr.write(result.stderr || '');
                     "module = importlib.util.module_from_spec(spec); "
                     "spec.loader.exec_module(module); "
                     "module.record_session_start('portable-track', '2020-01-01T00:00:00+00:00')",
-                    str(ROOT / "hooks/reflection.py"),
+                    str(hooks_root(ROOT) / "reflection.py"),
                 ],
                 capture_output=True,
                 text=True,
@@ -1251,7 +1291,7 @@ process.stderr.write(result.stderr || '');
                     "module = importlib.util.module_from_spec(spec); "
                     "spec.loader.exec_module(module); "
                     "module.record_session_start('portable-awaiting', '2020-01-01T00:00:00+00:00')",
-                    str(ROOT / "hooks/reflection.py"),
+                    str(hooks_root(ROOT) / "reflection.py"),
                 ],
                 capture_output=True,
                 text=True,
@@ -1301,7 +1341,7 @@ process.stderr.write(result.stderr || '');
                     "module = importlib.util.module_from_spec(spec); "
                     "spec.loader.exec_module(module); "
                     "module.record_session_start('portable-awaiting-blocked', '2020-01-01T00:00:00+00:00')",
-                    str(ROOT / "hooks/reflection.py"),
+                    str(hooks_root(ROOT) / "reflection.py"),
                 ],
                 capture_output=True,
                 text=True,
@@ -1965,7 +2005,7 @@ process.stderr.write(result.stderr || '');
                 },
                 environment,
             )
-            controller = str((ROOT / "hooks" / "reflection.py").resolve())
+            controller = str((hooks_root(ROOT) / "reflection.py").resolve())
             self.assertEqual(2, denied.returncode)
             self.assertIn(controller, denied.stdout)
             self.assertIn("The gate executed", denied.stdout)
@@ -2358,7 +2398,7 @@ class LinkedWorktreeStashGuardTest(unittest.TestCase):
                     self.assertNotIn("R8", self._hook(command, linked).stdout)
 
     def test_delegate_card_carries_the_rule(self):
-        card = (ROOT / "references/delegate-card.md").read_text(encoding="utf-8")
+        card = (references_root(ROOT) / "delegate-card.md").read_text(encoding="utf-8")
         self.assertIn("git stash", card)
         self.assertIn("git worktree add", card)
 

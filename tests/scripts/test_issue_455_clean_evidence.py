@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, relative: str):
@@ -123,7 +124,7 @@ def test_evidence_tree_from_sha_omits_parent_only_files(tmp_path: Path):
     accepted = evidence.accept_pass(worktree, commit=sha)
     assert accepted["ok"] is True
     assert accepted["commit"] == sha
-    source = (ROOT / "runtime" / "clean_evidence.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "clean_evidence.py").read_text(encoding="utf-8")
     assert "copytree" not in source
     assert "shutil" not in source
 

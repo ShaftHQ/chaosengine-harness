@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import rules_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -27,7 +28,7 @@ def fn_with(body: str) -> str:
 class ParenthesizedNotAtomTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load(ROOT / "rules" / "quality_gate_tests.py", "ce_test_quality_gate_230")
+        cls.gate = load(rules_root(ROOT) / "quality_gate_tests.py", "ce_test_quality_gate_230")
 
     def _codes(self, text: str, old: str) -> set[str]:
         report = self.gate.evaluate_content("tests/test_bad.py", text, old)

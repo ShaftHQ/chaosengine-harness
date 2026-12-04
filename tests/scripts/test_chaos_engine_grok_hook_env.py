@@ -21,7 +21,7 @@ from pathlib import Path
 
 
 def _load_hosts():
-    path = ROOT / "runtime" / "hosts.py"
+    path = runtime_root(ROOT) / "hosts.py"
     specification = importlib.util.spec_from_file_location("chaos_engine_hosts_grok_hook_env", path)
     if specification is None or specification.loader is None:
         raise RuntimeError("hosts module could not be loaded")
@@ -31,6 +31,7 @@ def _load_hosts():
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 HOSTS = _load_hosts()
 
 
@@ -123,7 +124,7 @@ class GrokHookEnvRefTest(unittest.TestCase):
             # #7667: short commands need launch.py under cwd; guard still comes from payload cwd.
             launch_dir = Path(temporary) / ".chaos-engine/hooks"
             launch_dir.mkdir(parents=True)
-            shutil.copy2(ROOT / "hooks/launch.py", launch_dir / "launch.py")
+            shutil.copy2(hooks_root(ROOT) / "launch.py", launch_dir / "launch.py")
             environment = os.environ.copy()
             environment.pop("CLAUDE_PROJECT_DIR", None)
             if windows:

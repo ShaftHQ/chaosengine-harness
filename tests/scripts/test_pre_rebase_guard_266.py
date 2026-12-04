@@ -13,11 +13,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SECRET_GUARD = ROOT / "runtime" / "secret_guard.py"
-GIT_HOOKS = ROOT / "runtime" / "git_hooks.py"
-GUARD = ROOT / "hooks" / "guard.py"
-DRAFT_PR = ROOT / "runtime" / "draft_skill_pr.py"
-SILENT_VERIFY = ROOT / "runtime" / "silent_verify.py"
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+SECRET_GUARD = runtime_root(ROOT) / "secret_guard.py"
+GIT_HOOKS = runtime_root(ROOT) / "git_hooks.py"
+GUARD = hooks_root(ROOT) / "guard.py"
+DRAFT_PR = runtime_root(ROOT) / "draft_skill_pr.py"
+SILENT_VERIFY = runtime_root(ROOT) / "silent_verify.py"
 GIT = shutil.which("git") or "git"
 SYNTHETIC_SECRET = "SYNTHETIC_TEST_TOKEN_999"  # nosec B105 - synthetic test token
 

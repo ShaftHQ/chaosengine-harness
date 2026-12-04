@@ -19,7 +19,7 @@ from types import ModuleType
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path) -> ModuleType:
@@ -87,7 +87,7 @@ class TestIssue477BNonHttpUpgradeFailurePrintsCauseUnhealthyAndExitsNonzero(unit
 
 class TestIssue477CClaudeProbeUsesInstalledListAndHandlesTimeoutAndErrors(unittest.TestCase):
     def test_477_c_claude_probe_uses_installed_list_and_handles_timeout_and_errors(self):
-        hosts_mod = _load("ce_hosts_477_481", ROOT / "runtime" / "hosts.py")
+        hosts_mod = _load("ce_hosts_477_481", runtime_root(ROOT) / "hosts.py")
 
         # (a) Empty JSON [] -> call without --available
         runner_calls = []
@@ -273,14 +273,14 @@ if __name__ == "__main__":
 
 class TestIssue524WslDetectionAndLongPathsEnabled(unittest.TestCase):
     def test_wsl_mnt_path_triggers_cache_hint(self):
-        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        corners = _load("ce_corners_524", runtime_root(ROOT) / "installer_ux" / "corners.py")
         self.assertTrue(corners.is_wsl_mnt_path("/mnt/c/repo"))
         self.assertTrue(corners.is_wsl_mnt_path("/mnt/z/project"))
         self.assertFalse(corners.is_wsl_mnt_path("/home/user/repo"))
         self.assertFalse(corners.is_wsl_mnt_path("/tmp/repo"))
 
     def test_long_paths_enabled_message_returns_fix_hint(self):
-        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        corners = _load("ce_corners_524", runtime_root(ROOT) / "installer_ux" / "corners.py")
         msg = corners.long_paths_enabled_message()
         self.assertIn("LongPathsEnabled", msg)
         self.assertIn("fix-next", msg)

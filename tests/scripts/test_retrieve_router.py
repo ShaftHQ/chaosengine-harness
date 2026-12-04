@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from runtime.repo_layout import evals_experiments_root
+from runtime.repo_layout import evals_experiments_root, runtime_root  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -493,7 +493,7 @@ class RetrieveRouterTest(unittest.TestCase):
     def test_comment_shift_still_finds_occurrence(self):
         import shutil
 
-        source = ROOT / "runtime" / "stores_parts" / "00.py"
+        source = runtime_root(ROOT) / "stores_parts" / "00.py"
         expect_text = "def inject_graphify_arguments"
 
         with tempfile.TemporaryDirectory() as temporary:

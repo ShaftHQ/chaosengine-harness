@@ -13,10 +13,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = ROOT / "tool.py"
-GUARD = ROOT / "hooks" / "guard.py"
-SURFACES = ROOT / "runtime" / "hook_surfaces.py"
-OUTPUT_STORE = ROOT / "runtime" / "tool_output_store.py"
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+TOOL = tool_entry(ROOT)
+GUARD = hooks_root(ROOT) / "guard.py"
+SURFACES = runtime_root(ROOT) / "hook_surfaces.py"
+OUTPUT_STORE = runtime_root(ROOT) / "tool_output_store.py"
 
 
 def _load(path: Path, name: str):

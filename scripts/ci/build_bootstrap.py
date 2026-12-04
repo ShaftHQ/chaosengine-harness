@@ -12,9 +12,13 @@ from pathlib import Path
 
 MARKER = "# GENERATED-BUNDLE-OK: scripts/ci/build_bootstrap.py\n"
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_root  # noqa: E402
+ensure_import_path(ROOT)
 
 INSTALLER = installer_root(ROOT)
 PARTS = INSTALLER / "bootstrap_parts"

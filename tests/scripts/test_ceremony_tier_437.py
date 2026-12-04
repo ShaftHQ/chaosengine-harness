@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, rules_root, runtime_root, tool_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -21,14 +22,14 @@ def _load(name: str, path: Path):
     return module
 
 
-TIER = _load("ce_ceremony_tier_437", ROOT / "runtime" / "ceremony_tier.py")
-TOOL = _load("ce_tool_437", ROOT / "tool.py")
-GATE = _load("ce_delegation_gate_437", ROOT / "hooks" / "delegation_gate.py")
-PRE_DONE = _load("ce_pre_done_437", ROOT / "runtime" / "pre_done_review.py")
-DELETE = _load("ce_delete_guard_437", ROOT / "runtime" / "delete_guard.py")
-SECRET = _load("ce_secret_guard_437", ROOT / "runtime" / "secret_guard.py")
-ETHICS = _load("ce_ethics_437", ROOT / "rules" / "ethics_check.py")
-MEMORY = _load("ce_memory_save_437", ROOT / "runtime" / "memory_save.py")
+TIER = _load("ce_ceremony_tier_437", runtime_root(ROOT) / "ceremony_tier.py")
+TOOL = _load("ce_tool_437", tool_entry(ROOT))
+GATE = _load("ce_delegation_gate_437", hooks_root(ROOT) / "delegation_gate.py")
+PRE_DONE = _load("ce_pre_done_437", runtime_root(ROOT) / "pre_done_review.py")
+DELETE = _load("ce_delete_guard_437", runtime_root(ROOT) / "delete_guard.py")
+SECRET = _load("ce_secret_guard_437", runtime_root(ROOT) / "secret_guard.py")
+ETHICS = _load("ce_ethics_437", rules_root(ROOT) / "ethics_check.py")
+MEMORY = _load("ce_memory_save_437", runtime_root(ROOT) / "memory_save.py")
 
 
 def _quiet_env() -> dict[str, str]:
@@ -146,7 +147,7 @@ class CeremonyTierTest(unittest.TestCase):
             completed = subprocess.run(  # nosec B603 - fixed local tool.py argv.
                 [
                     sys.executable,
-                    str(ROOT / "tool.py"),
+                    str(tool_entry(ROOT)),
                     "entry",
                     "--project",
                     str(empty),
@@ -245,7 +246,7 @@ class CeremonyTierTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
             template = subprocess.run(  # nosec B603 - fixed local tool.py argv.
-                [sys.executable, str(ROOT / "tool.py"), "memory", "save", "--template"],
+                [sys.executable, str(tool_entry(ROOT)), "memory", "save", "--template"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -254,7 +255,7 @@ class CeremonyTierTest(unittest.TestCase):
             )
             self.assertEqual(0, template.returncode, template.stderr)
             dry = subprocess.run(  # nosec B603 - fixed local tool.py argv.
-                [sys.executable, str(ROOT / "tool.py"), "memory", "save", "--dry-run", "--stdin"],
+                [sys.executable, str(tool_entry(ROOT)), "memory", "save", "--dry-run", "--stdin"],
                 input=template.stdout,
                 capture_output=True,
                 text=True,

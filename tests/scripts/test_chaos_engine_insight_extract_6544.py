@@ -9,6 +9,7 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -24,10 +25,10 @@ class InsightExtractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.insights = load(
-            ROOT / "runtime" / "insight_extract.py", "ce_insight_6544"
+            runtime_root(ROOT) / "insight_extract.py", "ce_insight_6544"
         )
         cls.heuristics = load(
-            ROOT / "runtime" / "heuristics.py", "ce_heuristics_6544"
+            runtime_root(ROOT) / "heuristics.py", "ce_heuristics_6544"
         )
 
     def _project(self, tmp: str) -> pathlib.Path:

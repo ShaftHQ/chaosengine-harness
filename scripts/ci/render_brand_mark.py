@@ -17,14 +17,18 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import brand_root  # noqa: E402
+from runtime.repo_layout import brand_root, ensure_import_path, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 _BRAND = brand_root(ROOT)
 SVG = _BRAND / "symbol-primary.svg"
 LOCKUP_LIGHT = _BRAND / "lockup-light.svg"
 LOCKUP_DARK = _BRAND / "lockup-dark.svg"
-TARGET = ROOT / "runtime" / "ce_ui.py"
+TARGET = runtime_root(ROOT) / "ce_ui.py"
 # Wordmark strokes. Neither colour is the core, and neither is blue or cyan.
 _ARMOUR_STROKE = {"#10141C", "#F2F7FF"}
 _NUMBER = r"-?(?:\d+(?:\.\d+)?|\.\d+)"

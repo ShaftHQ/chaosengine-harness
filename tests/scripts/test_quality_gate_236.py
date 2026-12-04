@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, rules_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -79,8 +80,8 @@ class LoginTest {
 class JavaKotlinAssertionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load("ce_quality_236", ROOT / "rules" / "quality_gate_tests.py")
-        cls.guard = load("ce_guard_236", ROOT / "hooks" / "guard.py")
+        cls.gate = load("ce_quality_236", rules_root(ROOT) / "quality_gate_tests.py")
+        cls.guard = load("ce_guard_236", hooks_root(ROOT) / "guard.py")
 
     def _report(self, path: str, text: str):
         return self.gate.evaluate_content(path, text, "")

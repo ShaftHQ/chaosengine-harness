@@ -9,6 +9,9 @@ from pathlib import Path
 import sys
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 from runtime.repo_layout import harness_root  # noqa: E402

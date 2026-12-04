@@ -9,11 +9,11 @@ from unittest import TestCase, mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_deps_java", ROOT / "runtime" / "dependencies.py")
+    spec = importlib.util.spec_from_file_location("ce_deps_java", runtime_root(ROOT) / "dependencies.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

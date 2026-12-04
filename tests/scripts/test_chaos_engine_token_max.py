@@ -12,7 +12,7 @@ from unittest import TestCase, mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -119,10 +119,10 @@ def seed_repository_project(
 class TokenMaxTests(TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.policy = load(ROOT / "runtime" / "mcp_policy.py", "ce_mcp_policy_5689")
-        cls.overlay = load(ROOT / "runtime" / "overlay_match.py", "ce_overlay_match_5689")
-        cls.retrieve = load(ROOT / "runtime" / "retrieve.py", "ce_retrieve_5689")
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_hosts_5689")
+        cls.policy = load(runtime_root(ROOT) / "mcp_policy.py", "ce_mcp_policy_5689")
+        cls.overlay = load(runtime_root(ROOT) / "overlay_match.py", "ce_overlay_match_5689")
+        cls.retrieve = load(runtime_root(ROOT) / "retrieve.py", "ce_retrieve_5689")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hosts_5689")
 
     def test_github_alias_pair_is_left_in_place(self):
         self.assertIsNone(self.policy.uniqueness_error(["github", "github-gh"]))
@@ -134,7 +134,7 @@ class TokenMaxTests(TestCase):
         self.assertIn("Prefer gh for GitHub", error)
 
     def test_user_and_project_ids_share_one_heal_prompt(self):
-        text = _module_text(ROOT / "runtime" / "hosts.py")
+        text = _module_text(runtime_root(ROOT) / "hosts.py")
         self.assertIn("CLI over MCP when both exist", text)
         self.assertIn(".chaos-engine/", self.hosts.instruction_block("chaos-engine"))
         self.assertIn(".chaos-engine/", self.hosts.instruction_block(".chaos-engine"))

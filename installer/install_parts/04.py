@@ -628,7 +628,7 @@ def _kernel_capabilities():
     """Host Stop support from hooks/kernel.py. Read-only."""
     global _KERNEL_CAPS
     if _KERNEL_CAPS is None:
-        path = checkout_root() / "hooks" / "kernel.py"
+        path = source_hooks() / "kernel.py"
         spec = importlib.util.spec_from_file_location("ce_install_kernel_caps", path)
         if spec is None or spec.loader is None:
             raise RuntimeError("hooks/kernel.py is required")

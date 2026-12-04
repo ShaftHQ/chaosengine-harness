@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 sys.path.insert(0, str(ROOT / "addons" / "design-skills" / "scripts"))
 
 import design_round  # noqa: E402

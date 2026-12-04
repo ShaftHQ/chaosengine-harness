@@ -10,12 +10,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, filename: str):
     path = ROOT / filename
     if not path.is_file() and "/" not in filename:
-        nested = ROOT / "runtime" / filename
+        nested = runtime_root(ROOT) / filename
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(name, path)

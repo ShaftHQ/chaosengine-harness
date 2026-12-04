@@ -471,7 +471,7 @@ def backup_remote_advisory(project: Path | None, root: Path | None = None) -> tu
 
 def remote_credential_status(project: Path | None, root: Path | None = None) -> tuple[str, ...]:
     """L77: fail when any git remote URL embeds credentials (values never printed)."""
-    path = (root or checkout_root()) / "rules" / "remote_credential_guard.py"
+    path = source_rules(root) / "remote_credential_guard.py"
     if not path.is_file():
         return ("fail", "(remote_credential_guard.py missing)")
     if project is None:

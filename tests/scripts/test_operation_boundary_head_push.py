@@ -15,11 +15,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import rules_root  # noqa: E402
 BRANCH = "ChaosEngine/installer-scenarios"
 
 
 def load_boundary():
-    script = ROOT / "rules" / "operation_boundary.py"
+    script = rules_root(ROOT) / "operation_boundary.py"
     spec = importlib.util.spec_from_file_location("ce_operation_boundary_head_push", script)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {script}")

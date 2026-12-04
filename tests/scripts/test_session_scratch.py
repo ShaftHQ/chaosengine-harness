@@ -13,12 +13,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks/guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 
 
 def load_scratch():
     spec = importlib.util.spec_from_file_location(
-        "session_scratch_under_test", ROOT / "hooks/session_scratch.py"
+        "session_scratch_under_test", hooks_root(ROOT) / "session_scratch.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -450,7 +451,7 @@ class SessionScratchTest(unittest.TestCase):
                     "module = importlib.util.module_from_spec(spec); "
                     "spec.loader.exec_module(module); "
                     "module.record_session_start('retro-end', '2020-01-01T00:00:00+00:00')",
-                    str(ROOT / "hooks/reflection.py"),
+                    str(hooks_root(ROOT) / "reflection.py"),
                 ],
                 capture_output=True,
                 text=True,

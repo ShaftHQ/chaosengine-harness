@@ -38,9 +38,13 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import ensure_import_path, manifest_path  # noqa: E402
+ensure_import_path(_REPO)
 
 SUGGESTION_TITLE = "Upstream pin drift"
 CAVEMAN_OVERLAY = "vendor/caveman/INVENTORY.md"

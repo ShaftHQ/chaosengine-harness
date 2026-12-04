@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root, tool_entry  # noqa: E402
 CE = ROOT
 
 
@@ -30,7 +30,7 @@ def load(path: Path, name: str):
 class HarnessMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.map = load(CE / "runtime" / "harness_map.py", "ce_harness_map_7242")
+        cls.map = load(runtime_root(CE) / "harness_map.py", "ce_harness_map_7242")
         cls.text = (CE / cls.map.MAP).read_text(encoding="utf-8")
 
     def test_map_is_fresh(self):
@@ -54,7 +54,7 @@ class HarnessMapTests(unittest.TestCase):
                 self.assertIn(f"`{path}`:", self.text)
 
     def test_entry_prints_one_pointer_line_not_the_map(self):
-        out = subprocess.run([sys.executable, str(CE / "tool.py"), "entry", "--full"],  # nosec B603
+        out = subprocess.run([sys.executable, str(tool_entry(CE)), "entry", "--full"],  # nosec B603
                              cwd=ROOT, capture_output=True, text=True, timeout=60, check=True).stdout
         lines = [line for line in out.splitlines() if line.startswith("entry: ")]
         self.assertEqual(1, len(lines))

@@ -27,7 +27,7 @@ from tests.scripts.test_chaos_engine_install_wrappers import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import install_doc, installer_root  # noqa: E402
+from runtime.repo_layout import install_doc, installer_root, runtime_root  # noqa: E402
 BOOTSTRAP = installer_root(ROOT) / "bootstrap.py"
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
@@ -936,7 +936,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_public_default_path_installs_healthy_hosts_and_local_tools(self):
         module = load()
         dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency", ROOT / "runtime" / "dependencies.py"
+            "bootstrap_dependency", runtime_root(ROOT) / "dependencies.py"
         )
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
@@ -1021,7 +1021,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_public_bootstrap_upgrade_repairs_missing_mempalace(self):
         module = load()
         dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency_upgrade", ROOT / "runtime" / "dependencies.py"
+            "bootstrap_dependency_upgrade", runtime_root(ROOT) / "dependencies.py"
         )
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
@@ -1584,7 +1584,7 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
         self.assertNotIn("is spent", message)
 
     def test_dependency_resolver_shares_the_token_order(self):
-        dependencies = importlib.util.spec_from_file_location("ce_deps_6235", ROOT / "runtime" / "dependencies.py")
+        dependencies = importlib.util.spec_from_file_location("ce_deps_6235", runtime_root(ROOT) / "dependencies.py")
         module = importlib.util.module_from_spec(dependencies)
         dependencies.loader.exec_module(module)
         seen = []

@@ -13,11 +13,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SECRET_GUARD = ROOT / "runtime" / "secret_guard.py"
-GIT_HOOKS = ROOT / "runtime" / "git_hooks.py"
-BOUNDARY = ROOT / "rules" / "operation_boundary.py"
-SURFACES = ROOT / "runtime" / "hook_surfaces.py"
-APPROVE = ROOT / "runtime" / "force_push_approve.py"
+from runtime.repo_layout import rules_root, runtime_root  # noqa: E402
+SECRET_GUARD = runtime_root(ROOT) / "secret_guard.py"
+GIT_HOOKS = runtime_root(ROOT) / "git_hooks.py"
+BOUNDARY = rules_root(ROOT) / "operation_boundary.py"
+SURFACES = runtime_root(ROOT) / "hook_surfaces.py"
+APPROVE = runtime_root(ROOT) / "force_push_approve.py"
 
 
 def _load(path: Path, name: str):

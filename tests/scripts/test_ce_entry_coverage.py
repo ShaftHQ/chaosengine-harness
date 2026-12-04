@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, tool_entry  # noqa: E402
 
 
 class EntryCoverageTest(unittest.TestCase):
@@ -31,7 +31,7 @@ class EntryCoverageTest(unittest.TestCase):
             env["HOME"] = str(root / "home")
             env["USERPROFILE"] = str(root / "home")
             completed = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=env,
                 capture_output=True,

@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import tool_entry  # noqa: E402
 MOD = ROOT / "scripts/ci/ce_version.py"
 
 
@@ -72,7 +73,7 @@ class CeVersionTest(unittest.TestCase):
     def test_check_cli_against_real_version_file(self) -> None:
         self.assertEqual(0, self.mod.main(["check"]))
         completed = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "ce-version", "check"],
+            [sys.executable, str(tool_entry(ROOT)), "ce-version", "check"],
             cwd=ROOT,
             capture_output=True,
             text=True,

@@ -26,10 +26,10 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
-CONTROLLER = ROOT / "runtime" / "dependencies.py"
+from runtime.repo_layout import installer_entry, manifest_path, runtime_root, tool_entry  # noqa: E402
+CONTROLLER = runtime_root(ROOT) / "dependencies.py"
 SPECIFICATION = manifest_path(ROOT, "dependencies.json")
-TOOL = ROOT / "tool.py"
+TOOL = tool_entry(ROOT)
 
 
 def module_source(path: Path) -> str:
@@ -692,7 +692,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         )
         self.assertNotEqual("99.0.0", resolved["mempalace"]["resolvedVersion"])
         heal_spec = importlib.util.spec_from_file_location(
-            "official_self_heal_pin_follow", ROOT / "runtime" / "official_self_heal.py"
+            "official_self_heal_pin_follow", runtime_root(ROOT) / "official_self_heal.py"
         )
         if heal_spec is None or heal_spec.loader is None:
             raise RuntimeError("official self-heal module could not be loaded")
@@ -743,7 +743,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         self.assertEqual(1, opener.call_count)
 
     def test_every_installer_network_call_uses_the_retrying_opener(self):
-        source = module_source(ROOT / "runtime" / "dependencies.py")
+        source = module_source(runtime_root(ROOT) / "dependencies.py")
         self.assertEqual([], re.findall(r"with opener\(", source))
 
     def test_unreachable_registry_reuses_a_healthy_tool_unverified(self):

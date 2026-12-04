@@ -23,7 +23,7 @@ from pathlib import Path
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import install_doc  # noqa: E402, installer_entry
+from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
 from tests.scripts.test_chaos_engine_installer import (
     MODULE,
     REAL_REPAIR_COMPONENT,
@@ -78,7 +78,7 @@ class SelectedMavenToolsStatus6336Test(unittest.TestCase):
     """Doctor must judge the version the installer selects, not a pinned 3.2.0."""
 
     def setUp(self):
-        self.hosts = _load("ce_hosts_6336", SOURCE / "runtime" / "hosts.py")
+        self.hosts = _load("ce_hosts_6336", runtime_root(SOURCE) / "hosts.py")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "cache"
@@ -144,7 +144,7 @@ class DoctorRowUsesSelectedVersion6336Test(unittest.TestCase):
             data = root / "data"
             publish(data / "ChaosEngine/tools/maven-tools-mcp", "3.2.2")
             variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
-            dependency_module = _load("ce_dependencies_6336", SOURCE / "runtime" / "dependencies.py")
+            dependency_module = _load("ce_dependencies_6336", runtime_root(SOURCE) / "dependencies.py")
             from tests.scripts.test_chaos_engine_installer import (
                 ChaosEngineDependenciesRunner,
             )
@@ -167,7 +167,7 @@ class DoctorRowUsesSelectedVersion6336Test(unittest.TestCase):
 
 class MavenToolsRepair6337Test(unittest.TestCase):
     def setUp(self):
-        self.hosts = _load("ce_hosts_6337", SOURCE / "runtime" / "hosts.py")
+        self.hosts = _load("ce_hosts_6337", runtime_root(SOURCE) / "hosts.py")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "cache"

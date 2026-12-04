@@ -28,7 +28,7 @@ from vt_screen import Screen
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 GOLDEN = ROOT / "tests" / "scripts" / "golden" / "installer-frame"
 OPS = (
     "Resolve source",
@@ -56,7 +56,7 @@ def load(name: str, path: Path):
 
 
 BOOTSTRAP = load("ce_bootstrap_live_frame", installer_entry(ROOT, "bootstrap.py"))
-UI = load("ce_ui_live_frame", ROOT / "runtime" / "ce_ui.py")
+UI = load("ce_ui_live_frame", runtime_root(ROOT) / "ce_ui.py")
 MARK = load("ce_brand_mark_live_frame", ROOT / "scripts" / "ci" / "render_brand_mark.py")
 
 

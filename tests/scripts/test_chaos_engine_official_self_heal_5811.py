@@ -9,8 +9,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAL = ROOT / "runtime" / "official_self_heal.py"
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import runtime_root  # noqa: E402
+HEAL = runtime_root(ROOT) / "official_self_heal.py"
+HOSTS = runtime_root(ROOT) / "hosts.py"
 
 
 def load(path: Path, name: str):

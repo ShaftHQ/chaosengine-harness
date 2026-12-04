@@ -232,9 +232,12 @@ def _workspace_locator(path: Path) -> str:
         if matched == [source_anchor] and root.name == ".chaos-engine":
             continue
         try:
-            return path.resolve().relative_to(root.resolve()).as_posix()
+            rel = path.resolve().relative_to(root.resolve()).as_posix()
         except (OSError, ValueError):
             continue
+        if rel.startswith("harness/"):
+            rel = rel[len("harness/"):]
+        return rel
     return path.as_posix()
 
 

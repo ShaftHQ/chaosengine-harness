@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -23,7 +24,7 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_delegation_qualify_374", ROOT / "hooks" / "delegation_gate.py")
+GATE = load("ce_delegation_qualify_374", hooks_root(ROOT) / "delegation_gate.py")
 
 BRIEF = "\n".join(
     [
@@ -190,7 +191,7 @@ def test_record_warns_once_when_the_class_is_unqualified(tmp_path: Path) -> None
 
 
 def test_qualify_uses_the_eval_suite_metrics() -> None:
-    source = (ROOT / "hooks" / "delegation_gate.py").read_text(encoding="utf-8")
+    source = (hooks_root(ROOT) / "delegation_gate.py").read_text(encoding="utf-8")
     assert "chaos_engine_harness_eval_suite" in source
     assert "pass_pow_k" in source
     assert "flakiness" in source

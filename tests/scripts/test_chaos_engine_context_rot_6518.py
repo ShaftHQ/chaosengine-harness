@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -25,7 +26,7 @@ def load(path: pathlib.Path, name: str):
 class ContextRotTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = load(ROOT / "runtime" / "context_rot.py", "ce_rot_6518")
+        cls.mod = load(runtime_root(ROOT) / "context_rot.py", "ce_rot_6518")
 
     def _project(self, tmp: str) -> pathlib.Path:
         project = pathlib.Path(tmp)

@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, installer_root  # noqa: E402
+from runtime.repo_layout import installer_entry, installer_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -32,7 +32,7 @@ def load(path: Path, name: str):
 
 INSTALL = load(installer_entry(ROOT, "install.py"), "install_config_install")
 BOOTSTRAP = load(installer_entry(ROOT, "bootstrap.py"), "install_config_bootstrap")
-CONFIG = load(ROOT / "runtime" / "install_config.py", "install_config_runtime")
+CONFIG = load(runtime_root(ROOT) / "install_config.py", "install_config_runtime")
 
 
 def _flags(parser) -> set[str]:
@@ -485,7 +485,7 @@ class PathAllowlistTests(unittest.TestCase):
             "install.py:home = Path.home()",
         }
         hits = set()
-        paths = [item for item in (ROOT / "runtime").rglob("*.py") if item.name != "user_paths.py"]
+        paths = [item for item in (runtime_root(ROOT)).rglob("*.py") if item.name != "user_paths.py"]
         paths.append(installer_entry(ROOT, "install.py"))
         install_parts = installer_root(ROOT) / "install_parts"
         if install_parts.is_dir():

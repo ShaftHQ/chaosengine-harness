@@ -22,7 +22,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, installer_entry, manifest_path  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry, manifest_path, runtime_root  # noqa: E402
 INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
@@ -1907,7 +1907,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -1948,7 +1948,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             root = Path(temporary)
             project = root / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -1977,7 +1977,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -3141,7 +3141,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertNotIn("chaosengine-memory", project.joinpath(".mcp.json").read_text())
 
     def test_public_install_repairs_a_missing_managed_tool_on_normal_upgrade(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3181,7 +3181,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
 
     def test_absent_core_recovery_removes_owned_links_without_following_targets(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
         with tempfile.TemporaryDirectory() as temporary:
             runtime = Path(temporary) / ".chaos-engine-runtime"
@@ -3265,7 +3265,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 path.write_text(updated, encoding="utf-8")
             self.assertNotEqual(before, "".join(after))
             legacy_module = load_module(legacy_dependencies)
-            current_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            current_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def legacy_provision(runtime, specification):
                 return legacy_module.repair(
@@ -3369,7 +3369,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse((project / MODULE.CROSS_ROLLBACK_JOURNAL_NAME).exists())
 
     def test_status_reports_dependency_freshness_without_mutating_it(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3691,7 +3691,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual(TEST_COMMIT, MODULE.status(project)["commit"])
 
     def test_initializer_failure_removes_only_runtime_created_by_install(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3728,7 +3728,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse((project / ".chaos-engine-runtime").exists())
 
     def test_initializer_failure_preserves_preexisting_verified_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4026,7 +4026,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine").exists())
 
     def test_default_uninstall_removes_an_owned_dependency_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4130,7 +4130,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine-hosts.json").exists())
 
     def test_core_uninstall_collision_is_preflighted_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4167,7 +4167,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(sentinel.exists())
 
     def test_late_core_uninstall_failure_restores_prepared_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4187,7 +4187,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine-runtime.removing").exists())
 
     def test_dependency_cancel_failure_does_not_skip_host_cancel(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4209,7 +4209,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("healthy", host.verify(project, core_commit=TEST_COMMIT)["status"])
 
     def test_absent_core_retry_finishes_owned_runtime_and_tombstone(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4227,7 +4227,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(removing.exists())
 
     def test_absent_core_retry_respects_the_dependency_runtime_lock(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4244,7 +4244,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertTrue(runtime.exists())
 
     def test_absent_core_invalid_journal_fails_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4261,7 +4261,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertTrue(runtime.exists())
 
     def test_absent_core_with_unprepared_hosts_fails_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()

@@ -14,12 +14,13 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 @lru_cache(maxsize=1)
 def _rendered() -> dict[str, bytes]:
     name = "ce_host_files_hosts"
-    spec = importlib.util.spec_from_file_location(name, ROOT / "runtime" / "hosts.py")
+    spec = importlib.util.spec_from_file_location(name, runtime_root(ROOT) / "hosts.py")
     if spec is None or spec.loader is None:
         raise ImportError("chaos-engine/runtime/hosts.py")
     hosts = importlib.util.module_from_spec(spec)

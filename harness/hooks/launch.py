@@ -41,6 +41,7 @@ _CANDS = (
     ".chaos-engine/hooks/guard.py",
     "plugins/chaos-engine/hooks/guard.py",
     "chaos-engine/hooks/guard.py",
+    "harness/hooks/guard.py",
 )
 _E_CODES = {
     errno.ENOENT,

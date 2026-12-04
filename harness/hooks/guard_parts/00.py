@@ -101,17 +101,22 @@ session_scratch = _load_sibling("session_scratch")
 
 
 def _learning_session_controller():
-    repository_root = Path(__file__).resolve().parents[2]
-    candidate = repository_root / "scripts" / "agents" / "learning_session.py"
-    if not candidate.is_file():
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "learning_session.py",
+        here.parents[2] / "harness" / "runtime" / "learning_session.py",
+        here.parents[2] / "runtime" / "learning_session.py",
+        here.parents[2] / "scripts" / "agents" / "learning_session.py",
+    )
+    candidate = next((path for path in candidates if path.is_file()), None)
+    if candidate is None:
         return None
-    if str(repository_root) not in sys.path:
-        sys.path.insert(0, str(repository_root))
-    try:
-        from scripts.agents import learning_session
-    except (ImportError, OSError, AttributeError):
+    spec = importlib.util.spec_from_file_location("chaos_engine_learning_session", candidate)
+    if spec is None or spec.loader is None:
         return None
-    return learning_session
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _portable_learning_completion(session_id: str) -> dict | None:

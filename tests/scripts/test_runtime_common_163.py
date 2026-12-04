@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 from runtime.common import (  # noqa: E402
     file_sha256,
@@ -30,8 +30,8 @@ def _load(name: str, path: Path):
 
 def test_installer_hosts_and_dependencies_reexport_common():
     install = _load("ce_install_common", installer_entry(ROOT, "install.py"))
-    hosts = _load("ce_hosts_common", ROOT / "runtime" / "hosts.py")
-    dependencies = _load("ce_dependencies_common", ROOT / "runtime" / "dependencies.py")
+    hosts = _load("ce_hosts_common", runtime_root(ROOT) / "hosts.py")
+    dependencies = _load("ce_dependencies_common", runtime_root(ROOT) / "dependencies.py")
     bootstrap = _load("ce_bootstrap_common", installer_entry(ROOT, "bootstrap.py"))
     assert install.runtime_module is runtime_module
     assert install.file_sha256 is file_sha256
@@ -61,7 +61,7 @@ def test_file_sha256_hashes_the_bytes(tmp_path: Path):
 
 
 def test_palace_allows_a_project_local_knowledge_graph(tmp_path: Path):
-    hosts = _load("ce_hosts_kg", ROOT / "runtime" / "hosts.py")
+    hosts = _load("ce_hosts_kg", runtime_root(ROOT) / "hosts.py")
     palace = tmp_path / "mempalace"
     palace.mkdir()
     (palace / "knowledge_graph.sqlite3").write_bytes(b"")

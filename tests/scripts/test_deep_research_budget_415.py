@@ -10,10 +10,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load_init():
-    path = ROOT / "runtime" / "deep_research.py"
+    path = runtime_root(ROOT) / "deep_research.py"
     spec = importlib.util.spec_from_file_location("ce_deep_research_415", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

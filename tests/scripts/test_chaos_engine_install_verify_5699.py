@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
 
@@ -31,7 +31,7 @@ def load(path: Path, name: str):
 
 
 INSTALL = load(installer_entry(SOURCE, "install.py"), "ce_install_verify_5699")
-POLICY = load(SOURCE / "runtime" / "mcp_policy.py", "ce_mcp_policy_5699")
+POLICY = load(runtime_root(SOURCE) / "mcp_policy.py", "ce_mcp_policy_5699")
 BOOTSTRAP = load(installer_entry(SOURCE, "bootstrap.py"), "ce_bootstrap_5699")
 
 

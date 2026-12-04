@@ -17,8 +17,9 @@ from unittest import TestCase, main, mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
-KERNEL = ROOT / "hooks/kernel.py"
-LIFECYCLE = ROOT / "hooks/lifecycle.py"
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
+KERNEL = hooks_root(ROOT) / "kernel.py"
+LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
 
 
 def load_kernel():
@@ -242,7 +243,7 @@ class ChaosEngineKernelTest(TestCase):
 
     def test_grok_observe_events_drop_a_deny(self):
         specification = importlib.util.spec_from_file_location(
-            "chaos_engine_guard_276", ROOT / "hooks" / "guard.py"
+            "chaos_engine_guard_276", hooks_root(ROOT) / "guard.py"
         )
         self.assertIsNotNone(specification)
         self.assertIsNotNone(specification.loader)
@@ -1177,7 +1178,7 @@ _GEMINI_DENY_COMMAND = "git reset --hard HEAD"
 
 
 def _load_guard():
-    path = ROOT / "hooks" / "guard.py"
+    path = hooks_root(ROOT) / "guard.py"
     specification = importlib.util.spec_from_file_location("chaos_engine_guard_277", path)
     if specification is None or specification.loader is None:
         raise RuntimeError("guard module is unavailable")
@@ -1188,7 +1189,7 @@ def _load_guard():
 
 
 def _load_hosts():
-    path = ROOT / "runtime" / "hosts.py"
+    path = runtime_root(ROOT) / "hosts.py"
     specification = importlib.util.spec_from_file_location("chaos_engine_hosts_277", path)
     if specification is None or specification.loader is None:
         raise RuntimeError("hosts module is unavailable")
@@ -1259,7 +1260,7 @@ class GeminiHookEventsTest(TestCase):
         guide = (ROOT / "docs" / "guides" / "tools" / "gemini.md").read_text(encoding="utf-8")
         for name in _GEMINI_HOOK_NAMES:
             self.assertIn(name, guide)
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         row = next(line for line in matrix.splitlines() if line.startswith("| Gemini CLI |"))
         cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
         for name in ("BeforeModel", "AfterModel", "BeforeToolSelection", "Notification"):
@@ -1457,7 +1458,7 @@ class CopilotHookEventsTest(TestCase):
             self.assertIn(name, guide)
         self.assertIn("additionalContext", guide)
         self.assertIn("observe", guide)
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         row = next(line for line in matrix.splitlines() if line.startswith("| Copilot |"))
         cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
         for name in (
@@ -1658,7 +1659,7 @@ class CursorHookEventsTest(TestCase):
         cls.kernel = load_kernel()
         cls.lifecycle = load_lifecycle()
         specification = importlib.util.spec_from_file_location(
-            "chaos_engine_cursor_surfaces_279", ROOT / "runtime" / "hook_surfaces.py"
+            "chaos_engine_cursor_surfaces_279", runtime_root(ROOT) / "hook_surfaces.py"
         )
         if specification is None or specification.loader is None:
             raise RuntimeError("hook surfaces are unavailable")
@@ -1722,7 +1723,7 @@ class CursorHookEventsTest(TestCase):
         self.assertIn("beforeReadFile", guide)
         self.assertIn("observe", guide)
         self.assertIn("updated_input", guide)
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         row = next(line for line in matrix.splitlines() if line.startswith("| Cursor | https://"))
         cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
         for name in _CURSOR_OBSERVE_EVENTS:

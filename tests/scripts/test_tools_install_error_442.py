@@ -18,12 +18,12 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "ce_tools_install_442", ROOT / "runtime" / "dependencies.py"
+        "ce_tools_install_442", runtime_root(ROOT) / "dependencies.py"
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("unable to load dependencies")

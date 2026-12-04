@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 SOURCE = ROOT
 COMMIT = "1" * 40
 
@@ -29,7 +29,7 @@ def load(path: Path, name: str):
 
 
 INSTALL = load(installer_entry(SOURCE, "install.py"), "ce_install_offline_6415")
-DEPENDENCIES = load(SOURCE / "runtime" / "dependencies.py", "ce_dependencies_cache_6416")
+DEPENDENCIES = load(runtime_root(SOURCE) / "dependencies.py", "ce_dependencies_cache_6416")
 
 
 def _no_network(*_args, **_kwargs):

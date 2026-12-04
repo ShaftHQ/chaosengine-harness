@@ -9,7 +9,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import runtime_root  # noqa: E402
+HOSTS = runtime_root(ROOT) / "hosts.py"
 
 
 def load(path: Path, name: str):

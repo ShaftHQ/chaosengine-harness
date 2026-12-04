@@ -13,6 +13,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -25,7 +26,7 @@ def _module_text(path: Path) -> str:
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_merge_gate", ROOT / "hooks" / "guard.py")
+    spec = importlib.util.spec_from_file_location("ce_merge_gate", hooks_root(ROOT) / "guard.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -208,7 +209,7 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("has not finished", self.reason("gh pr merge 86 --merge --auto", snapshot))
 
     def test_guard_merge_instruction_uses_merge_and_the_required_set(self):
-        text = _module_text(ROOT / "hooks" / "guard.py")
+        text = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn("every CI check", text)
         self.assertIn("gh pr merge --merge only", text)
         self.assertNotIn("Never squash", text)

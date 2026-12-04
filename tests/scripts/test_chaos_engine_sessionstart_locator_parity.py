@@ -15,13 +15,14 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 MATRIX = ROOT / "references/host-parity-matrix.md"
 
 
 def load_module(name: str, relative: str):
     path = ROOT / relative
     if not path.is_file() and "/" not in relative:
-        nested = ROOT / "runtime" / relative
+        nested = runtime_root(ROOT) / relative
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(name, path)
@@ -228,7 +229,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
                 self.assertEqual(payload["systemMessage"], context)
 
     def test_guard_injects_entry_for_a_grok_subagent_and_once_for_prompt_hosts(self):
-        guard = ROOT / "hooks/guard.py"
+        guard = hooks_root(ROOT) / "guard.py"
         before = {
             path.relative_to(ROOT)
             for path in (ROOT / ".grok").rglob("*")

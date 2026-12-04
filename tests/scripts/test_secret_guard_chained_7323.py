@@ -10,8 +10,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD = ROOT / "runtime" / "secret_guard.py"
-HOOKS = ROOT / "runtime" / "git_hooks.py"
+from runtime.repo_layout import runtime_root  # noqa: E402
+GUARD = runtime_root(ROOT) / "secret_guard.py"
+HOOKS = runtime_root(ROOT) / "git_hooks.py"
 GIT = shutil.which("git") or "git"
 
 

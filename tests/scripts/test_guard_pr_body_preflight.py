@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def _load_guard():
-    spec = importlib.util.spec_from_file_location("ce_guard_6986", ROOT / "hooks/guard.py")
+    spec = importlib.util.spec_from_file_location("ce_guard_6986", hooks_root(ROOT) / "guard.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

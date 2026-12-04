@@ -604,8 +604,14 @@ def main() -> int:
 def _rebind_shared_helpers() -> None:
     """Use runtime.common when the tree is present. A lone curl|bash file keeps its copies."""
     root = checkout_root()
-    if not (root / "runtime" / "common.py").is_file():
+    common = root / "runtime" / "common.py"
+    if not common.is_file():
+        common = root / "harness" / "runtime" / "common.py"
+    if not common.is_file():
         return
+    harness = root / "harness"
+    if harness.is_dir() and str(harness) not in sys.path:
+        sys.path.insert(0, str(harness))
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
     from runtime.common import python_floor_message as _floor

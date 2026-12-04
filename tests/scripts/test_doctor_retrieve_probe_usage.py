@@ -10,12 +10,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, relative: str):
     path = ROOT / relative
     if not path.is_file() and "/" not in relative:
-        nested = ROOT / "runtime" / relative
+        nested = runtime_root(ROOT) / relative
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(name, path)

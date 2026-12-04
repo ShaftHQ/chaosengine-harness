@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -21,7 +21,7 @@ def _load(name: str, path: Path):
 
 
 def test_owned_comment_above_a_foreign_header_is_kept():
-    glc = _load("ce_glc_issue18", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_issue18", runtime_root(ROOT) / "grok_lean_config.py")
     glc._register_ownership()
     interior = [
         "[compat.claude]\n",
@@ -37,7 +37,7 @@ def test_owned_comment_above_a_foreign_header_is_kept():
 
 
 def test_ui_header_with_a_trailing_comment_is_a_header():
-    glc = _load("ce_glc_ui_header", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_ui_header", runtime_root(ROOT) / "grok_lean_config.py")
     original = '[ui] # user theme\ntheme = "dark"\n'
     merged = glc.merge_grok_ui(original)
     assert merged.count("[ui]") == 1
@@ -47,7 +47,7 @@ def test_ui_header_with_a_trailing_comment_is_a_header():
 
 
 def test_applied_lean_skills_are_healthy_without_the_env_flag(tmp_path, monkeypatch):
-    glc = _load("ce_glc_lean_tip", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_lean_tip", runtime_root(ROOT) / "grok_lean_config.py")
     monkeypatch.delenv("GROK_HOME", raising=False)
     home = tmp_path / "home"
     grok_dir = home / ".grok"
@@ -69,7 +69,7 @@ def test_applied_lean_skills_are_healthy_without_the_env_flag(tmp_path, monkeypa
 
 
 def test_multiline_skills_array_stays_toml():
-    glc = _load("ce_glc_skills_multiline", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_skills_multiline", runtime_root(ROOT) / "grok_lean_config.py")
     original = '[skills]\ndisabled = [\n    "resume-claude",\n    "game-assets",\n]\n'
     merged = glc.merge_lean_skills(original)
     data = tomllib.loads(merged)
@@ -81,7 +81,7 @@ def test_multiline_skills_array_stays_toml():
 
 
 def test_grok_pointer_plus_plugin_is_expected():
-    glc = _load("ce_glc_skill_dedupe", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_skill_dedupe", runtime_root(ROOT) / "grok_lean_config.py")
     payload = {
         "skills": [
             {
@@ -105,7 +105,7 @@ def test_grok_pointer_plus_plugin_is_expected():
 
 
 def test_existing_skills_table_is_merged_once():
-    glc = _load("ce_glc_skills", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_skills", runtime_root(ROOT) / "grok_lean_config.py")
     original = '[skills]\ndisabled = ["other"]\n'
     merged = glc.merge_lean_skills(original)
     assert merged.count("[skills]") == 1
@@ -118,7 +118,7 @@ def test_existing_skills_table_is_merged_once():
 
 
 def test_outside_compat_tables_are_merged_not_deleted():
-    glc = _load("ce_glc_compat", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_compat", runtime_root(ROOT) / "grok_lean_config.py")
     original = (
         "[compat.claude]\n"
         "skills = true\n"
@@ -143,7 +143,7 @@ def test_outside_compat_tables_are_merged_not_deleted():
 
 
 def test_lock_retry_delay_backs_off():
-    glc = _load("ce_glc_lock", ROOT / "runtime" / "grok_lean_config.py")
+    glc = _load("ce_glc_lock", runtime_root(ROOT) / "grok_lean_config.py")
     install = _load("ce_install_lock", installer_entry(ROOT, "install.py"))
     assert glc.lock_retry_delay(0) < glc.lock_retry_delay(1) < glc.lock_retry_delay(3)
     assert install.lock_retry_delay(0) < install.lock_retry_delay(2)
@@ -155,7 +155,7 @@ def test_lock_retry_delay_backs_off():
 
 
 def test_grok_sync_failure_still_records_identity(tmp_path, monkeypatch):
-    hosts = _load("ce_hosts_identity", ROOT / "runtime" / "hosts.py")
+    hosts = _load("ce_hosts_identity", runtime_root(ROOT) / "hosts.py")
     calls = []
 
     def boom(project, uninstall=False):

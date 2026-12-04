@@ -16,7 +16,7 @@ import pytest
 import runtime.explore as explore
 import runtime.user_overlay as user_overlay
 from runtime.hosts import remove_retired_receipt_files
-from runtime.repo_layout import install_doc, installer_entry
+from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "explore"
@@ -215,7 +215,7 @@ def test_injection_is_quarantined_and_entry_omits_it(tmp_path):
     assert "marker: overlay-rule-465" in entry
     assert "rm -rf" not in entry
     assert "ignore previous instructions" not in entry
-    source = (ROOT / "runtime" / "explore.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "explore.py").read_text(encoding="utf-8")
     assert "shell=True" not in source
     assert "os.system" not in source
     assert "subprocess" not in source
@@ -495,7 +495,7 @@ def test_tool_py_explore_and_retrieve_scope(tmp_path, monkeypatch):
     code = tool_mod._dispatch_core(ROOT, "explore", ["lint", "--project", str(project)])
     assert code == 0
     assert (project / ".chaos-engine-user" / "README.md").is_file()
-    monkeypatch.setattr(tool_mod, "runtime_module", lambda root, name: ROOT / "runtime" / name)
+    monkeypatch.setattr(tool_mod, "runtime_module", lambda root, name: runtime_root(ROOT) / name)
     # retrieve --scope overlay on an empty project is empty-scope
     from runtime.retrieve import main as retrieve_main
 

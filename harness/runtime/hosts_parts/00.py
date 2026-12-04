@@ -44,10 +44,17 @@ def _load_common():
 is_link_or_reparse = _load_common().is_link_or_reparse
 
 
+def _source_root() -> Path:
+    """Repo root when runtime lives under harness/; overlay/runtime parent otherwise."""
+    runtime = Path(__file__).resolve().parent
+    parent = runtime.parent
+    return parent.parent if parent.name == "harness" else parent
+
+
 def _bind_java_pack() -> dict[str, object]:
     """Bind the java pack (maven_tools.py) into this controller's namespace."""
     runtime = Path(__file__).resolve().parent
-    root = runtime.parent
+    repo = _source_root()
     spec = importlib.util.spec_from_file_location(
         "chaos_engine_pack_binding", runtime / "pack_binding.py"
     )
@@ -60,7 +67,7 @@ def _bind_java_pack() -> dict[str, object]:
         spec.loader.exec_module(binding)
     finally:
         sys.dont_write_bytecode = previous
-    return binding.bind_pack(globals(), root / "packs" / "java" / "maven_tools.py")
+    return binding.bind_pack(globals(), repo / "packs" / "java" / "maven_tools.py")
 
 
 _JAVA_PACK = _bind_java_pack()
@@ -85,7 +92,7 @@ SCHEMA_VERSION = 1
 PLUGIN_NAME = "chaos-engine"
 def _vendor_pin_commit(name: str, root: Path | None = None) -> str:
     """Read one vendored companion commit from that companion's PIN.json."""
-    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    base = Path(root) if root is not None else _source_root()
     document = json.loads((base / "vendor" / name / "PIN.json").read_text(encoding="utf-8"))
     commit = document.get("commit") if isinstance(document, dict) else None
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:

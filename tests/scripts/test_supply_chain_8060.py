@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -25,7 +26,7 @@ def load(path: Path, name: str):
 class SupplyChainTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.supply = load(ROOT / "runtime" / "supply_chain.py", "ce_supply_chain_8060")
+        cls.supply = load(runtime_root(ROOT) / "supply_chain.py", "ce_supply_chain_8060")
 
     def test_outside_skill_refused_and_installs_nothing(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -157,7 +158,7 @@ class SupplyChainTests(unittest.TestCase):
             path = Path(temporary) / "SKILL.md"
             path.write_bytes(body)
             digest = self.supply.content_hash(body)
-            tool = [sys.executable, str(ROOT / "tool.py"), "supply-chain"]
+            tool = [sys.executable, str(tool_entry(ROOT)), "supply-chain"]
             matched = subprocess.run(
                 [*tool, "pin", str(path), digest],
                 cwd=ROOT,

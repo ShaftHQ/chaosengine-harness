@@ -12,13 +12,13 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def _load(name: str):
     path = ROOT / f"{name}.py"
     if not path.is_file():
-        nested = ROOT / "runtime" / f"{name}.py"
+        nested = runtime_root(ROOT) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"ce_{name}", path)
@@ -139,7 +139,7 @@ class FastMineTest(unittest.TestCase):
         import os
         import subprocess
 
-        script = ROOT / "runtime" / "mempalace_fast_mine.py"
+        script = runtime_root(ROOT) / "mempalace_fast_mine.py"
         probe = """
 import importlib.util, os, sys
 from pathlib import Path

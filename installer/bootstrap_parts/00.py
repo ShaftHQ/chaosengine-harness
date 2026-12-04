@@ -98,15 +98,22 @@ def installed_host_probes(project: Path) -> dict[str, dict]:
 
 
 def runtime_module(root: Path, name: str) -> Path:
-    """Prefer runtime/<name>; fall back to a flat file from an older tree."""
+    """Prefer runtime/<name>; fall back to harness/runtime or a flat older tree."""
     nested = root / "runtime" / name
     if nested.is_file():
         return nested
+    harnessed = root / "harness" / "runtime" / name
+    if harnessed.is_file():
+        return harnessed
     if root.name == "installer":
-        nested = root.parent / "runtime" / name
+        parent = root.parent
+        nested = parent / "runtime" / name
         if nested.is_file():
             return nested
-        return root.parent / name
+        harnessed = parent / "harness" / "runtime" / name
+        if harnessed.is_file():
+            return harnessed
+        return parent / name
     return root / name
 
 
@@ -1085,7 +1092,9 @@ def _scrub_module():
     if _CLIENT_SCRUB_MODULE is not None:
         return _CLIENT_SCRUB_MODULE or None
     here = checkout_root()
-    nested = here / "runtime" / "client_name_scrub.py"
+    nested = here / "harness" / "runtime" / "client_name_scrub.py"
+    if not nested.is_file():
+        nested = here / "runtime" / "client_name_scrub.py"
     path = nested if nested.is_file() else here / "client_name_scrub.py"
     if not path.is_file():
         _CLIENT_SCRUB_MODULE = False

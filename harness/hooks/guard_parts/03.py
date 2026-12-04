@@ -84,6 +84,10 @@ def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:
         if module is not None
         else {"decision": "block", "reason": _repair_denial(reason, event)}
     )
+    if os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() == "grok":
+        text = str(payload.get("reason") or "")
+        if text and not str(payload.get("additionalContext") or "").strip():
+            payload["additionalContext"] = text
     print(json.dumps(payload))
     return 2
 

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
+from runtime.repo_layout import installer_entry, manifest_path, runtime_root  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -41,7 +41,7 @@ class ContractTestGrep486Tests(unittest.TestCase):
         self.assertTrue(any("test_merge_gate.py" in item for item in hits["references/delivery-cycle.md"]))
 
     def test_pre_done_gate_requires_contract_tests_for_always_loaded_or_ref_edits(self):
-        pre_done = _load(ROOT / "runtime/pre_done_review.py", "ce_pre_done_486")
+        pre_done = _load(runtime_root(ROOT) / "pre_done_review.py", "ce_pre_done_486")
         obs = {
             "proofs": [{"id": "unit", "ran": True}],
             "edited_always_loaded_or_refs": ["skills/chaos-engine/SKILL.md"],
@@ -54,8 +54,8 @@ class ContractTestGrep486Tests(unittest.TestCase):
 
 class ComponentOptOut487Tests(unittest.TestCase):
     def test_mempalace_opt_out_keeps_sibling_setup_host_render_doctor_and_repair(self):
-        deps = _load(ROOT / "runtime/dependencies.py", "ce_deps_487")
-        hosts = _load(ROOT / "runtime/hosts.py", "ce_hosts_487")
+        deps = _load(runtime_root(ROOT) / "dependencies.py", "ce_deps_487")
+        hosts = _load(runtime_root(ROOT) / "hosts.py", "ce_hosts_487")
         inst = _load(installer_entry(ROOT, "install.py"), "ce_inst_487")
         spec = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
 

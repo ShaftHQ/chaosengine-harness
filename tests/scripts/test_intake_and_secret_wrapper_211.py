@@ -14,8 +14,9 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "runtime" / "secret_guard.py"
-BOUNDARY_PATH = ROOT / "rules" / "operation_boundary.py"
+from runtime.repo_layout import rules_root, runtime_root  # noqa: E402
+GUARD_PATH = runtime_root(ROOT) / "secret_guard.py"
+BOUNDARY_PATH = rules_root(ROOT) / "operation_boundary.py"
 BIGGER_PICTURE_PATH = ROOT / "references" / "work-github-playbook.md"
 CONSULT_FIRST_PATH = ROOT / "references" / "work-github-playbook.md"
 
