@@ -49,7 +49,7 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | opt-in | `0` |  | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | When 1, true, yes, or on, a stateful write is denied until the current plan revision is approved with a one-use owner code. Default stays off. | [owner](../../runtime/plan_gate.py#L21) |
 | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | opt-in | `unset` |  | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | Set to a truthy value to require a research receipt before mutation. | [owner](../../hooks/guard.py#L3873) |
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | opt-in | `unset` |  | `CHAOS_ENGINE_FORCE_PATH_DIRS` | Set to 1 to treat the Homebrew and ~/.local/bin directories as present for the macOS PATH prepend. | [owner](../../hooks/launch.js#L190) |
-| `CHAOS_ENGINE_ORG_HUB` | opt-out | `off` |  | `CHAOS_ENGINE_ORG_HUB` | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
+| `CHAOS_ENGINE_ORG_HUB` | opt-out | `unset` |  | `CHAOS_ENGINE_ORG_HUB` | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | opt-in | `unset` |  | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | Owner lift of the two-review cap. | [owner](../../hooks/delegation_gate.py#L23) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | opt-in | `unset` |  | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | Set to 1 to capture significance. | [owner](../../runtime/significance.py#L241) |
 | `CHAOS_ENGINE_WITHOUT` | opt-out | `unset` |  | `CHAOS_ENGINE_WITHOUT` | Comma-separated component names to turn off. | [owner](../../runtime/install_config.py#L348) |
@@ -173,7 +173,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | str | `unset` | path to JSON service fixture | value | Optional path to supervised local runtime service status JSON (#483). | [owner](../../skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | url | `unset` | http://127.0.0.1:<port> or http://localhost:<port> | value | Optional loopback base URL for read-only /props n_ctx detection and KV probe (#495 REQ-1/REQ-6). | [owner](../../runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
-| `CHAOS_ENGINE_ORG_HUB` | user | str | `off` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
+| `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/task_ledger.py#L101) |
 | `CHAOS_ENGINE_PLATFORM` | user | str | `unset` |  | value | Overrides process.platform for the macOS PATH prepend. | [owner](../../hooks/launch.js#L188) |
 | `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | str | `30` | positive seconds | value | Timeout in seconds for account dependency probes before one retry. | [owner](../../runtime/dependencies_parts/00.py#L76) |
@@ -213,6 +213,8 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/stores.py#L238) |
 | `CHAOS_ENGINE_TASKS_DIR` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/task_ledger.py#L116) |
 | `CHAOS_PROGRESS_LOG` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/progress_log.py#L8) |
+| `CHAOS_YT_EXPECTED_AUTHORS` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/delete_guard.py#L121) |
+| `CHAOS_YT_VERIFIED_DELETE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/delete_guard.py#L114) |
 
 ## Internal variables
 
