@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import json
 import os
 import subprocess
@@ -10,6 +12,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402

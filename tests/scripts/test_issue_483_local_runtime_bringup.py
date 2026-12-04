@@ -24,7 +24,14 @@ from unittest.mock import patch
 # ---------------------------------------------------------------------------
 
 import sys
-_script_dir = Path(__file__).resolve().parent.parent.parent / "skills" / "local-runtimes" / "scripts" / "local-openai-compat"
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from runtime.repo_layout import skills_root  # noqa: E402
+_script_dir = skills_root(_ROOT) / "local-runtimes" / "scripts" / "local-openai-compat"
 sys.path.insert(0, str(_script_dir))
 
 from budget import (
@@ -468,7 +475,7 @@ def _load_07_module():
     _repo = Path(__file__).resolve().parent.parent.parent
     if str(_repo) not in sys.path:
         sys.path.insert(0, str(_repo))
-    from runtime.repo_layout import installer_root  # noqa: E402
+    from runtime.repo_layout import installer_root, skills_root  # noqa: E402
 
     _p = installer_root(_repo) / "install_parts" / "07.py"
 
@@ -534,7 +541,7 @@ class TestAC1AbsentLocalRuntime(unittest.TestCase):
 
     def test_dispatch_resolve_local_abient_mock(self):
         """dispatch.py resolve_local() with probe mocked ABSENT returns cleanly."""
-        _dispatch_path = Path(__file__).resolve().parent.parent.parent / "skills" / "local-agency" / "scripts" / "dispatch.py"
+        _dispatch_path = skills_root(Path(__file__).resolve().parents[2]) / "local-agency" / "scripts" / "dispatch.py"
         spec = importlib.util.spec_from_file_location("dispatch_test", _dispatch_path)
         dispatch_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dispatch_mod)

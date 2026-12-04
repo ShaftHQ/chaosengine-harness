@@ -5,12 +5,21 @@ from __future__ import annotations
 import atexit
 import importlib.util
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
+
 
 def load_installer(source: Path):
-    path = source / "install.py"
+    path = installer_entry(source, "install.py")
     spec = importlib.util.spec_from_file_location("ce_overlay_temp_install", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load installer: {path}")

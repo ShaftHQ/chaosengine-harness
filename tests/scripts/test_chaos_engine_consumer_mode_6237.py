@@ -1,7 +1,7 @@
-from runtime.repo_layout import runtime_root  # noqa: E402
 """#6237: consumer-repository install keeps the overlay out of `git status`."""
 
 from __future__ import annotations
+from runtime.repo_layout import runtime_root, installer_entry  # noqa: E402
 
 import importlib.util
 import os

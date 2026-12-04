@@ -11,7 +11,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import vendor_root,  hooks_root, runtime_root  # noqa: E402
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import vendor_root, hooks_root, runtime_root, skills_root, references_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -25,14 +30,14 @@ import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
-CANONICAL = ROOT / "skills/chaos-engine/SKILL.md"
+CANONICAL = skills_root(ROOT) / "chaos-engine/SKILL.md"
 # #6217: the lean router (#6176/#6177) moved the catalog and companion rules out
 # of SKILL.md into the generated catalog and the router contract.
-CATALOG = ROOT / "references/catalog.md"
-ROUTER_CONTRACT = ROOT / "references/router-contract.md"
-HOOK_MAP = ROOT / "references/hook-trigger-map.md"
-ROLES = ROOT / "references/roles.md"
-SKILLS_ROOT = ROOT / "skills"
+CATALOG = references_root(ROOT) / "catalog.md"
+ROUTER_CONTRACT = references_root(ROOT) / "router-contract.md"
+HOOK_MAP = references_root(ROOT) / "hook-trigger-map.md"
+ROLES = references_root(ROOT) / "roles.md"
+SKILLS_ROOT = skills_root(ROOT)
 VENDOR_SKILLS = (
     vendor_root(ROOT) / "caveman/skills/caveman",
     vendor_root(ROOT) / "ponytail/skills/ponytail",
