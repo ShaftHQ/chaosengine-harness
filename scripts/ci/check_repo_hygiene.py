@@ -18,6 +18,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import harness_root  # noqa: E402
+
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
@@ -237,8 +242,20 @@ def _entry_stdout_bytes(root: Path) -> int:
 def invariant_problems(root: Path) -> list[str]:
     """Missing required phrases, and forbidden phrases in any other always-loaded file."""
     root = Path(root)
-    present = [relative for relative in ALWAYS_LOADED if (root / relative).is_file()]
-    folded = {relative: _read(root / relative).casefold() for relative in present}
+    base = harness_root(root)
+    present = []
+    for relative in ALWAYS_LOADED:
+        path = base / relative
+        if not path.is_file():
+            path = root / relative
+        if path.is_file():
+            present.append(relative)
+    folded = {}
+    for relative in present:
+        path = base / relative
+        if not path.is_file():
+            path = root / relative
+        folded[relative] = _read(path).casefold()
     problems: list[str] = []
     for name, spec in INVARIANTS.items():
         owner = str(spec["owner"])
