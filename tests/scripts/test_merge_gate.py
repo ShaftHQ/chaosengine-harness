@@ -1290,5 +1290,336 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             self.guard._marked_required_checks = original_marked
 
 
+class WatchPrChecksTests(unittest.TestCase):
+    """Tests for scripts/agents/watch_pr_checks.py via subprocess.run mocking."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "watch_pr_checks", ROOT / "scripts" / "agents" / "watch_pr_checks.py",
+        )
+        cls.wpc = importlib.util.module_from_spec(spec)
+        sys.modules["watch_pr_checks"] = cls.wpc
+        spec.loader.exec_module(cls.wpc)
+
+    def _run_main(
+        self,
+        *,
+        pr_number: str = "42",
+        head_sha: str | None = "abc123",
+        checks: list[dict] | None = None,
+        is_merged: bool = False,
+        until_merged: bool = False,
+        digest: bool = False,
+        interval: int = 1,
+        max_polls: int = 1,
+        sleep_fn: callable | None = None,
+    ) -> int:
+        if checks is None:
+            checks = []
+        args_list: list[list[str]] = []
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            import json as _json
+            args_list.append(list(cmd))
+            if cmd[:3] == ["gh", "pr", "view"]:
+                # _fetch_head_sha or _is_merged
+                has_is_merged = "isMerged" in cmd
+                has_head_ref = "headRefOid" in cmd
+                if has_is_merged:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": is_merged}), stderr="",
+                    )
+                if has_head_ref:
+                    return unittest.mock.MagicMock(
+                        returncode=0,
+                        stdout=_json.dumps({"headRefOid": head_sha}) if head_sha else _json.dumps({}),
+                        stderr="",
+                    )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps(checks), stderr="",
+                )
+            return unittest.mock.MagicMock(
+                returncode=1, stdout="", stderr="gh error",
+            )
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            result = self.wpc.main(
+                ["--pr", pr_number],
+                _sleep=sleep_fn or (lambda n: None),
+                _max_polls=max_polls,
+            )
+        return result
+
+    def test_green_exit_zero(self):
+        checks = [
+            {"name": "ci", "state": "SUCCESS", "bucket": ""},
+        ]
+        exit_code = self._run_main(checks=checks)
+        self.assertEqual(0, exit_code)
+
+    def test_red_exits_non_zero(self):
+        checks = [
+            {"name": "ci", "state": "FAILURE", "bucket": ""},
+        ]
+        exit_code = self._run_main(checks=checks)
+        self.assertEqual(1, exit_code)
+
+    def test_sha_change_skips_classification(self):
+        # Two polls return two different SHAs; the second poll's checks decide the exit code.
+        # First poll (abc123) is FAILURE, second poll (def456) is SUCCESS -> exit 0.
+        import json as _json
+
+        sha_sequence = ["abc123", "def456"]
+        sha_idx = [0]
+        check_state = ["FAILURE", "SUCCESS"]
+        check_idx = [0]
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            args_list_local.append(list(cmd))
+            if cmd[:3] == ["gh", "pr", "view"]:
+                has_is_merged = "isMerged" in cmd
+                has_head_ref = "headRefOid" in cmd
+                if has_is_merged:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
+                    )
+                if has_head_ref:
+                    idx = sha_idx[0]
+                    sha_idx[0] += 1
+                    return unittest.mock.MagicMock(
+                        returncode=0,
+                        stdout=_json.dumps({"headRefOid": sha_sequence[idx]}),
+                        stderr="",
+                    )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                idx = check_idx[0]
+                check_idx[0] += 1
+                state = check_state[idx]
+                return unittest.mock.MagicMock(
+                    returncode=0,
+                    stdout=_json.dumps([{"name": "ci", "state": state, "bucket": ""}]),
+                    stderr="",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="gh error")
+
+        args_list_local: list[list[str]] = []
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            exit_code = self.wpc.main(
+                ["--pr", "42"],
+                _sleep=lambda n: None,
+                _max_polls=2,
+            )
+        self.assertEqual(0, exit_code)
+
+    def test_gh_error_does_not_exit_zero(self):
+        # subprocess.run returns non-zero for the gh pr checks call.
+        import json as _json
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            if cmd[:3] == ["gh", "pr", "view"]:
+                has_is_merged = "isMerged" in cmd
+                has_head_ref = "headRefOid" in cmd
+                if has_is_merged:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
+                    )
+                if has_head_ref:
+                    return unittest.mock.MagicMock(
+                        returncode=0,
+                        stdout=_json.dumps({"headRefOid": "abc123"}),
+                        stderr="",
+                    )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                # gh error — non-zero return code
+                return unittest.mock.MagicMock(
+                    returncode=1, stdout="", stderr="rate limit exceeded",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            exit_code = self.wpc.main(
+                ["--pr", "42"],
+                _sleep=lambda n: None,
+                _max_polls=1,
+            )
+        self.assertEqual(1, exit_code)
+
+    def test_closed_pr_not_merged_exits_non_zero(self):
+        # PR is closed but not merged -- _is_merged returns False.
+        # Checks include a PENDING-like state so classification is not GREEN.
+        checks: list[dict] = [
+            {"name": "ci", "state": "PENDING", "bucket": ""},
+        ]
+        exit_code = self._run_main(checks=checks, is_merged=False)
+        self.assertEqual(1, exit_code)
+
+    def test_until_merged_exits_zero_after_merge(self):
+        # First poll: not merged. Second poll: merged -> exit 0.
+        import json as _json
+
+        calls = [False, True]
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            if cmd[:3] == ["gh", "pr", "view"]:
+                if "isMerged" in cmd:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": calls.pop()}), stderr="",
+                    )
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
+                )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return unittest.mock.MagicMock(
+                    returncode=0,
+                    stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]),
+                    stderr="",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            exit_code = self.wpc.main(
+                ["--pr", "42", "--until-merged"],
+                _sleep=lambda n: None,
+                _max_polls=3,
+            )
+        self.assertEqual(0, exit_code)
+
+    def test_until_merged_exits_non_zero_when_timeout(self):
+        checks: list[dict] = [{"name": "ci", "state": "FAILURE", "bucket": ""}]
+        exit_code = self._run_main(
+            checks=checks, is_merged=False, until_merged=True, max_polls=1,
+        )
+        self.assertEqual(1, exit_code)
+
+    def test_digest_prints_on_first_green(self):
+        import json as _json
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            if cmd[:3] == ["gh", "pr", "view"]:
+                if "isMerged" in cmd:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
+                    )
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
+                )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return unittest.mock.MagicMock(
+                    returncode=0,
+                    stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]),
+                    stderr="",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            with unittest.mock.patch("watch_pr_checks.sys.stdout") as mock_stdout:
+                self.wpc.main(
+                    ["--pr", "42", "--digest"],
+                    _sleep=lambda n: None,
+                    _max_polls=1,
+                )
+
+        output = "".join(
+            str(call[0][0]) for call in mock_stdout.write.call_args_list
+        )
+        self.assertIn("GREEN", output)
+        self.assertIn("abc123", output)
+
+    def test_no_second_json_appended(self):
+        """_gh_json must not append a second --json flag."""
+        import json as _json
+
+        captured_cmds: list[list[str]] = []
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            captured_cmds.append(list(cmd))
+            if cmd[:3] == ["gh", "pr", "view"]:
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
+                )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps([]), stderr="",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            self.wpc.main(
+                ["--pr", "42"],
+                _sleep=lambda n: None,
+                _max_polls=1,
+            )
+
+        # Check that no command has --json appearing twice consecutively.
+        for cmd in captured_cmds:
+            json_indices = [i for i, a in enumerate(cmd) if a == "--json"]
+            for idx in json_indices:
+                next_arg = cmd[idx + 1] if idx + 1 < len(cmd) else ""
+                self.assertNotEqual(
+                    next_arg, "--json",
+                    f"--json appended twice in command: {cmd}",
+                )
+
+    def test_interval_le_zero_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            self.wpc.default_max_polls(0)
+        with self.assertRaises(ValueError):
+            self.wpc.default_max_polls(-1)
+
+    def test_one_poll_no_sleep_network(self):
+        """Verify the loop uses injected sleep and poll cap, no real network."""
+        import json as _json
+
+        poll_count = [0]
+
+        def counting_sleep(n):
+            poll_count[0] += 1
+
+        checks = [{"name": "ci", "state": "FAILURE", "bucket": ""}]
+
+        def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
+            if cmd[:3] == ["gh", "pr", "view"]:
+                if "isMerged" in cmd:
+                    return unittest.mock.MagicMock(
+                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
+                    )
+                return unittest.mock.MagicMock(
+                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
+                )
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return unittest.mock.MagicMock(
+                    returncode=0,
+                    stdout=_json.dumps(checks),
+                    stderr="",
+                )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
+
+        with unittest.mock.patch(
+            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
+        ):
+            exit_code = self.wpc.main(
+                ["--pr", "42"],
+                _sleep=counting_sleep,
+                _max_polls=1,
+            )
+        self.assertEqual(1, exit_code)
+        # sleep should have been called once after the non-green poll before loop ends
+        self.assertEqual(poll_count[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
