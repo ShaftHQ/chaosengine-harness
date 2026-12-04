@@ -41,9 +41,25 @@ Windows PowerShell:
 irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
 ```
 
+Install details: [docs/install.md](docs/install.md).
+
+## Directory map
+
+| Path | What |
+| --- | --- |
+| `harness/` | Skills, references, hooks, runtime, and `tool.py` |
+| `installer/` | Bootstrap and install sources |
+| `docs/` | Human docs, brand, layout map |
+| `evals/` | Evaluation fixtures |
+| `scripts/` | CI helpers |
+| `tests/` | Test suite |
+| `addons/` | Optional add-on trees |
+
+Root `tool.py`, `bootstrap.py`, and `install.py` forward into `harness/` and `installer/`. Full map: [docs/layout.md](docs/layout.md).
+
 ## Pin, verify, uninstall
 
-`--version <40-hex>` pins a commit. A release pin is refused when its `.sha256` does not match. `verify` names drift. `uninstall` keeps edited files. See [INSTALL.md](docs/install.md).
+`--version <40-hex>` pins a commit. A release pin is refused when its `.sha256` does not match. `verify` names drift. `uninstall` keeps edited files. See [docs/install.md](docs/install.md).
 
 Optional companion: ICM Architect. Opt out with `--without-icm-architect`.
 
