@@ -28,6 +28,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Delegation cycle | Shared instruction file, numbered board, proceed-by-id, one CE lessons PR | [`delegation-cycle.md`](execution-workflows.md#delegation-cycle) |
 | Delivery phase gates | Phase ledger / research-before-mutation enforcement | [`delivery-phase-gates.md`](work-github-playbook.md#delivery-workflow-phase-gates) |
 | Design loop | Write-review-revise a design doc until reviewer reports 0 open issues | [`design-loop.md`](design-loop.md) |
+| Design skills | Web, image, motion, or video work that needs one design card and objective QC | repo-only `../addons/design-skills/SKILL.md` |
 | Design-turn contract | Verbatim CE_BRIEF_LOCATORS + host reject gates for local design/spec turns | [`../skills/local-agency/references/design-turn-contract.md`](../skills/local-agency/references/design-turn-contract.md) |
 | Dispatch CE brief | `dispatch.py brief` / `--with-ce-brief` / chat system brief | [`../skills/local-agency/scripts/dispatch.py`](../skills/local-agency/scripts/dispatch.py) |
 | Docs follow the change | A command, flag, default, or other reader-facing contract changed, including earlier in the session | [`docs-follow-change.md`](docs-follow-change.md) |
