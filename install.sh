@@ -62,7 +62,7 @@ valid_repository() {
 is_chaos_engine_source_tree() {
   script_dir="$1"
   [ -n "$script_dir" ] || return 1
-  [ -f "$script_dir/skills/chaos-engine/SKILL.md" ]
+  [ -f "$script_dir/skills/chaos-engine/SKILL.md" ] || [ -f "$script_dir/harness/skills/chaos-engine/SKILL.md" ]
 }
 
 remote_bootstrap_path() {

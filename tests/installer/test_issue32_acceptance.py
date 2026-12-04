@@ -6,10 +6,12 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import unittest
@@ -710,15 +712,213 @@ def _path_without_agent_clis() -> str:
 
 
 
-def _install():
-    import importlib.util
+_INSTALL_MOD = None
 
-    spec = importlib.util.spec_from_file_location(
-        "ce_install_issue32_w61", installer_entry(ROOT, "install.py")
+
+def _install():
+    global _INSTALL_MOD
+    if _INSTALL_MOD is None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "ce_install_issue32_w61", installer_entry(ROOT, "install.py")
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _INSTALL_MOD = module
+    return _INSTALL_MOD
+
+def _drop_overlay_imports() -> None:
+    for name in list(sys.modules):
+        if name == "runtime" or name.startswith("runtime.") or "receipt_shim" in name:
+            sys.modules.pop(name, None)
+
+
+
+@contextmanager
+def _install_env(env: dict[str, str]):
+    saved = os.environ.copy()
+    os.environ.update(
+        {
+            "CI": "1",
+            "CHAOS_ENGINE_SKIP_TOOLS": "1",
+            "CHAOS_ENGINE_NO_INPUT": "1",
+            "CHAOS_ENGINE_USER_HOME": env["CHAOS_ENGINE_USER_HOME"],
+            "CHAOS_ENGINE_CACHE_DIR": env["CHAOS_ENGINE_CACHE_DIR"],
+        }
     )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+
+
+
+def _flatten_legacy_source(destination: Path) -> Path:
+    """Pre-refactor checkout: overlay payload at repo root, no harness/ tree."""
+    destination.mkdir(parents=True)
+    skip = shutil.ignore_patterns("__pycache__", ".git", ".pytest_cache")
+    for name in ("installer", "addons"):
+        src = ROOT / name
+        if src.is_dir():
+            shutil.copytree(
+                src,
+                destination / name,
+                ignore=skip,
+                ignore_dangling_symlinks=True,
+            )
+    for name in (
+        "VERSION",
+        "install.py",
+        "install.sh",
+        "install.ps1",
+        "bootstrap.py",
+        "tool.py",
+        "pyproject.toml",
+        "package.json",
+    ):
+        src = ROOT / name
+        if src.is_file():
+            shutil.copy2(src, destination / name)
+    for child in (ROOT / "harness").iterdir():
+        if child.name == "manifests" and child.is_dir():
+            for item in child.iterdir():
+                dest_item = destination / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dest_item, dirs_exist_ok=True, ignore_dangling_symlinks=True)
+                elif item.is_file():
+                    shutil.copy2(item, dest_item)
+            continue
+        target = destination / child.name
+        if child.is_dir():
+            shutil.copytree(
+                child,
+                target,
+                dirs_exist_ok=True,
+                ignore=skip,
+                ignore_dangling_symlinks=True,
+            )
+        elif child.is_file():
+            shutil.copy2(child, target)
+    return destination
+
+
+def _project_bytes(project: Path) -> dict[str, bytes]:
+    snapshot: dict[str, bytes] = {}
+    for path in sorted(project.rglob("*")):
+        if not path.is_file() or ".git" in path.parts:
+            continue
+        snapshot[path.relative_to(project).as_posix()] = path.read_bytes()
+    return snapshot
+
+
+class LegacyToNewUpgradeTests(unittest.TestCase):
+    def test_inplace_upgrade_from_flat_legacy_then_rollback(self):
+        """#528 W6.2: flat-layout consumer survives harness/ upgrade and lossless rollback."""
+        self.assertTrue((harness_root(ROOT) / "identity.md").is_file())
+        _drop_overlay_imports()
+        install = _install()
+        with tempfile.TemporaryDirectory() as temporary:
+            tmp_path = Path(temporary)
+            legacy = _flatten_legacy_source(tmp_path / "legacy-source")
+            self.assertTrue((legacy / "identity.md").is_file())
+            self.assertTrue((legacy / "skills/chaos-engine/SKILL.md").is_file())
+            self.assertTrue((legacy / "hooks/matchers.json").is_file())
+            self.assertFalse((legacy / "harness").exists())
+            empty = tmp_path / "empty-source"
+            empty.mkdir()
+            with self.assertRaises(ValueError):
+                install.source_files(empty)
+            project = tmp_path / "consumer"
+            project.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=project, check=True)
+            env = os.environ.copy()
+            env.update(
+                {
+                    "CI": "1",
+                    "CHAOS_ENGINE_SKIP_TOOLS": "1",
+                    "CHAOS_ENGINE_NO_INPUT": "1",
+                    "CHAOS_ENGINE_USER_HOME": str(tmp_path / "home"),
+                    "CHAOS_ENGINE_CACHE_DIR": str(tmp_path / "cache"),
+                    "PATH": _path_without_agent_clis(),
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONUTF8": "1",
+                }
+            )
+            with _install_env(env):
+                install.install_with_dependencies(
+                    project,
+                    legacy,
+                    "1" * 40,
+                    provisioner=lambda *_a, **_k: None,
+                )
+                overlay = project / ".chaos-engine"
+                self.assertTrue((overlay / "identity.md").is_file())
+                self.assertTrue((overlay / "hooks/matchers.json").is_file())
+                self.assertFalse((overlay / "harness" / "identity.md").exists())
+                self.assertTrue((project / ".chaos-engine-hosts.json").is_file())
+                memory = project / ".memory"
+                memory.mkdir(exist_ok=True)
+                keep_memory = b"user-memory-w62-keep\n"
+                (memory / "keep.md").write_bytes(keep_memory)
+                agents = project / "AGENTS.md"
+                custom = "USER-OUTSIDE-W62-KEEP\n"
+                if agents.is_file():
+                    agents.write_text(agents.read_text(encoding="utf-8") + custom, encoding="utf-8")
+                else:
+                    agents.write_text(custom, encoding="utf-8")
+                prior = _project_bytes(project)
+                self.assertIn(".memory/keep.md", prior)
+                self.assertEqual(keep_memory, prior[".memory/keep.md"])
+                self.assertIn(custom.encode(), prior["AGENTS.md"])
+                install.install_with_dependencies(
+                    project,
+                    ROOT,
+                    "2" * 40,
+                    provisioner=lambda *_a, **_k: None,
+                )
+                self.assertTrue((overlay / "identity.md").is_file())
+                self.assertFalse((overlay / "harness" / "identity.md").exists())
+                self.assertEqual(keep_memory, (memory / "keep.md").read_bytes())
+                self.assertIn(custom, agents.read_text(encoding="utf-8"))
+                install.mark_tools_skipped(overlay)
+                doctor = subprocess.run(
+                    [
+                        sys.executable,
+                        str(overlay / "install.py"),
+                        "doctor",
+                        "--json",
+                        "--project",
+                        str(project),
+                    ],
+                    cwd=project,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=False,
+                )
+                self.assertEqual(
+                    0,
+                    doctor.returncode,
+                    doctor.stderr[-2500:] + doctor.stdout[-2500:],
+                )
+                document = json.loads(doctor.stdout)
+                self.assertEqual("healthy", document.get("status"), document)
+                install.rollback(project)
+                restored = _project_bytes(project)
+                self.assertEqual(keep_memory, (memory / "keep.md").read_bytes())
+                self.assertIn(custom, agents.read_text(encoding="utf-8"))
+                self.assertEqual(prior.get(".memory/keep.md"), restored.get(".memory/keep.md"))
+                self.assertEqual(prior.get("AGENTS.md"), restored.get("AGENTS.md"))
+                ownership = json.loads((overlay / "manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual("1" * 40, ownership["source"]["commit"])
+                for rel in ownership["files"]:
+                    key = f".chaos-engine/{rel}"
+                    self.assertEqual(prior.get(key), restored.get(key), key)
 
 
 class NewLayoutInstallTests(unittest.TestCase):
@@ -726,6 +926,7 @@ class NewLayoutInstallTests(unittest.TestCase):
         """#528 W6.1: harness/ + installer/ source still installs a flat consumer overlay."""
         self.assertTrue((harness_root(ROOT) / "identity.md").is_file())
         self.assertTrue((installer_root(ROOT) / "install.py").is_file())
+        _drop_overlay_imports()
         install = _install()
         with tempfile.TemporaryDirectory() as temporary:
             tmp_path = Path(temporary)
@@ -745,55 +946,47 @@ class NewLayoutInstallTests(unittest.TestCase):
                     "PYTHONUTF8": "1",
                 }
             )
-            os.environ.update(
-                {
-                    "CI": "1",
-                    "CHAOS_ENGINE_SKIP_TOOLS": "1",
-                    "CHAOS_ENGINE_NO_INPUT": "1",
-                    "CHAOS_ENGINE_USER_HOME": env["CHAOS_ENGINE_USER_HOME"],
-                    "CHAOS_ENGINE_CACHE_DIR": env["CHAOS_ENGINE_CACHE_DIR"],
-                }
-            )
-            install.install_with_dependencies(
-                project,
-                ROOT,
-                "c" * 40,
-                provisioner=lambda *_a, **_k: None,
-            )
-            overlay = project / ".chaos-engine"
-            for relative in (
-                "identity.md",
-                "skills/chaos-engine/SKILL.md",
-                "hooks/kernel.py",
-                "tool.py",
-            ):
-                self.assertTrue((overlay / relative).is_file(), relative)
-                self.assertFalse((overlay / "harness" / relative).exists())
-            install.mark_tools_skipped(overlay)
-            doctor = subprocess.run(
-                [
-                    sys.executable,
-                    str(overlay / "install.py"),
-                    "doctor",
-                    "--json",
-                    "--project",
-                    str(project),
-                ],
-                cwd=project,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-            self.assertEqual(
-                0,
-                doctor.returncode,
-                doctor.stderr[-2500:] + doctor.stdout[-2500:],
-            )
-            document = json.loads(doctor.stdout)
-            self.assertEqual("healthy", document.get("status"), document)
-            install.uninstall_with_dependencies(project)
-            self.assertFalse(overlay.exists())
-            self.assertFalse((project / ".chaos-engine-uninstall-recovery.zip").exists())
-            self.assertFalse((project / ".chaos-engine-uninstall-current").exists())
+            with _install_env(env):
+                install.install_with_dependencies(
+                    project,
+                    ROOT,
+                    "c" * 40,
+                    provisioner=lambda *_a, **_k: None,
+                )
+                overlay = project / ".chaos-engine"
+                for relative in (
+                    "identity.md",
+                    "skills/chaos-engine/SKILL.md",
+                    "hooks/kernel.py",
+                    "tool.py",
+                ):
+                    self.assertTrue((overlay / relative).is_file(), relative)
+                    self.assertFalse((overlay / "harness" / relative).exists())
+                install.mark_tools_skipped(overlay)
+                doctor = subprocess.run(
+                    [
+                        sys.executable,
+                        str(overlay / "install.py"),
+                        "doctor",
+                        "--json",
+                        "--project",
+                        str(project),
+                    ],
+                    cwd=project,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=False,
+                )
+                self.assertEqual(
+                    0,
+                    doctor.returncode,
+                    doctor.stderr[-2500:] + doctor.stdout[-2500:],
+                )
+                document = json.loads(doctor.stdout)
+                self.assertEqual("healthy", document.get("status"), document)
+                install.uninstall_with_dependencies(project)
+                self.assertFalse(overlay.exists())
+                self.assertFalse((project / ".chaos-engine-uninstall-recovery.zip").exists())
+                self.assertFalse((project / ".chaos-engine-uninstall-current").exists())

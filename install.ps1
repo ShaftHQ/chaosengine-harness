@@ -488,7 +488,14 @@ function Test-ChaosEngineSourceTree([string]$ScriptDirectory) {
     foreach ($part in "skills/chaos-engine/SKILL.md".Split("/")) {
         $skill = Join-Path $skill $part
     }
-    return Test-Path -LiteralPath $skill
+    if (Test-Path -LiteralPath $skill) {
+        return $true
+    }
+    $harness = $ScriptDirectory
+    foreach ($part in "harness/skills/chaos-engine/SKILL.md".Split("/")) {
+        $harness = Join-Path $harness $part
+    }
+    return Test-Path -LiteralPath $harness
 }
 
 function Test-ChaosEngineRepository([string]$Repository) {
