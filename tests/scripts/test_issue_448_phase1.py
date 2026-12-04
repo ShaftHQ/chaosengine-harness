@@ -162,7 +162,10 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     measured = len(entry) + len(bot) + len(agents.encode("utf-8"))
     budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
-    assert measured <= 7000
+    # 8000 holds the hookless bot-entry rules (merge authorization,
+    # ethics receipt, checkpoint --spec, worktree overlay repair, DoD,
+    # commit identity) that did not fit in the previous 131-byte headroom.
+    assert measured <= 8000
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
     assert "26635" in (ROOT / "always-loaded-budget.json").read_text(encoding="utf-8")
