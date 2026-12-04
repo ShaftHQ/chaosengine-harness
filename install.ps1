@@ -840,6 +840,16 @@ $snapReady = $false
 $done = $false
 $bootstrapExit = 0
 try {
+    # LongPathsEnabled check — print one fix hint if missing or 0, then continue.
+    try {
+        $lpVal = Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LongPathsEnabled -ErrorAction SilentlyContinue
+        if ($null -eq $lpVal -or [int]$lpVal -eq 0) {
+            Write-Warning "Windows LongPathsEnabled is off; long .chaos-engine paths may truncate. fix-next: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1; restart PowerShell; rerun install."
+        }
+    } catch {
+        # Missing registry key must not crash the script.
+    }
+
     $python = Get-ChaosEnginePython
     $lifecycleWords = @("verify", "uninstall", "restore-edits", "rollback", "repair", "doctor")
     if ([string]::IsNullOrWhiteSpace($Lifecycle) -and $AddOnSwitches -and ($lifecycleWords -contains $AddOnSwitches[0])) {

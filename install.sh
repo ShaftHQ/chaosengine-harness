@@ -691,6 +691,33 @@ if [ -n "${CHAOS_ENGINE_BRANCH:-}" ]; then
   fi
 fi
 project="$(pwd)"
+
+# WSL detection: treat /proc/version containing microsoft or WSL as WSL.
+ce_is_wsl=
+if [ -r /proc/version ]; then
+  _wsl_ver=$(cat /proc/version 2>/dev/null || true)
+  case "$_wsl_ver" in
+    *microsoft*|*WSL*) ce_is_wsl=1 ;;
+  esac
+fi
+
+# WSL 9P mount warning and cache path override.
+ce_cache_base=
+if [ -n "$ce_is_wsl" ]; then
+  case "$project" in
+    /mnt/*/)
+      echo "ChaosEngine: repo under /mnt/<drive>/ on WSL — .venv, mempalace, and graphify are moved to a Linux cache dir to avoid 9P performance penalties." >&2
+      ce_cache_base="${XDG_CACHE_HOME:-}"
+      if [ -z "$ce_cache_base" ]; then
+        ce_cache_base="${HOME}/.cache/chaosengine"
+      else
+        ce_cache_base="$ce_cache_base/chaosengine"
+      fi
+      export CE_CACHE_BASE="$ce_cache_base"
+      ;;
+  esac
+fi
+
 if [ "${CHAOS_ENGINE_RESOLVE_ONLY:-}" = 1 ]; then
   printf '%s|%s|%s|%s\n' "$repository" "$branch" "$prefix" "$bootstrap_url"
   exit 0
@@ -802,13 +829,83 @@ if [ -z "$python" ]; then
     exit "$status"
   }
 fi
-if [ -n "$interactive" ]; then
-  if [ "${CI:-}" = "1" ] || [ -n "$yes_flag" ]; then
-    interactive=
-  elif [ ! -t 0 ]; then
-    fail "a prompt is required. fix-next: pass --yes or --no-input"
-  fi
+
+# First-run card: show on interactive TTY with no flags set.
+_ce_show_card=
+_ce_has_flags=0
+case "$forwarded_flags" in
+  *--dry-run*|--yes*|--no-input*|-n*|--json*|-q*|--quiet*|--no-color*|--ascii*|--no-hyperlinks*|--copy-prompt*|--no-modify-path*|--keep-edits*|--offline*|--force*|--no-auto-addons*)
+    _ce_has_flags=1 ;;
+esac
+case "${1:-}" in
+  verify|uninstall|restore-edits|rollback|repair|doctor) _ce_has_flags=1 ;;
+esac
+if [ "$_ce_has_flags" = 0 ] && [ -t 1 ] && [ ! -t 0 ]; then
+  # Pipe without interactive flag — stay quiet.
+  :
+elif [ "$_ce_has_flags" = 0 ] && [ -t 1 ] && [ -t 0 ]; then
+  _ce_show_card=1
 fi
+
+_ce_first_run_card() {
+  echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" >&2
+  echo "  ChaosEngine — First Run" >&2
+  echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" >&2
+
+  # Part 1: detected hosts.
+  _ce_hosts="${Hosts:-}"
+  if [ -n "$_ce_hosts" ]; then
+    echo "  Hosts : $_ce_hosts" >&2
+  else
+    _ce_detected="linux"
+    case "$(uname -s)" in
+      Darwin) _ce_detected="macOS" ;;
+      MINGW*|MSYS*|CYGWIN*) _ce_detected="Windows" ;;
+    esac
+    if [ -n "$ce_is_wsl" ]; then
+      _ce_detected="WSL ($_ce_detected)"
+    fi
+    echo "  Host  : $_ce_detected" >&2
+  fi
+
+  # Part 2: dry-run diff preview.
+  if [ "${1:-}" = "--dry-run" ] || [ "${DryRun:-}" = "1" ]; then
+    echo "  Preview: dry-run mode — no changes will be written." >&2
+  else
+    echo "  Preview: bootstrap will install core, provision dependencies, and verify." >&2
+  fi
+
+  # Part 3: host-specific next-60-seconds line.
+  case "$(uname -s)" in
+    Linux)
+      if [ -n "$python" ]; then
+        echo "  Next  : bootstrap download and Python dependency provisioning (~60s)." >&2
+      else
+        echo "  Next  : downloading uv, installing Python 3.14, then bootstrap (~90s)." >&2
+      fi
+      ;;
+    Darwin)
+      if [ -n "$python" ]; then
+        echo "  Next  : bootstrap download and Python dependency provisioning (~60s)." >&2
+      else
+        echo "  Next  : downloading uv, installing Python 3.14, then bootstrap (~90s)." >&2
+      fi
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      echo "  Next  : verifying Python, downloading bootstrap, and provisioning (~60s)." >&2
+      ;;
+    *)
+      echo "  Next  : bootstrap download and setup (~60s)." >&2
+      ;;
+  esac
+
+  echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" >&2
+}
+
+if [ -n "$_ce_show_card" ]; then
+  _ce_first_run_card
+fi
+
 if [ -n "$interactive" ]; then
   controlling_tty="$(printf '%s/%s' /dev tty)"
   [ -r "$controlling_tty" ] || fail "interactive mode requires a usable controlling terminal"
@@ -884,6 +981,9 @@ if isinstance(cause, str) and cause.strip():
     echo "ChaosEngine bootstrap failed with exit ${status}: ${cause}" >&2
   else
     echo "ChaosEngine bootstrap failed with exit ${status}" >&2
+  fi
+  if [ -n "${_ce_show_card:-}" ]; then
+    echo "[CODE] chaosengine install --hosts <client-id> --yes" >&2
   fi
   exit "$status"
 fi
