@@ -7498,7 +7498,7 @@ def install_latest(
 
     operations = _install_operations(skip_tools, with_maven_tools)
     remaining = lambda name: tuple(operations[operations.index(name) + 1 :])
-    prior_install = (project / ".chaos-engine").exists()
+    prior_install = core_install_py(project) or (project / ".chaos-engine.backup").is_dir()
     scratch: dict = {"temporary": None}
     user_only = False
     try:
