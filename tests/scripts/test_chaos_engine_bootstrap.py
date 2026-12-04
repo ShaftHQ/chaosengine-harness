@@ -1343,7 +1343,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             source = module.download_source("owner/repo", COMMIT_ONE, Path(temporary), opener=opener)
 
             self.assertTrue((source / "skills/chaos-engine/SKILL.md").is_file())
-            self.assertTrue((source / "schemas/memory-v5/config.schema.json").is_file())
+            self.assertTrue((source / "assets/memory-v5/config.schema.json").is_file())
             self.assertFalse((source / "assets/brand/symbol-light.svg").exists())
             self.assertFalse((source / "docs/research.md").exists())
             self.assertFalse((source / "docs/standalone.md").exists())
