@@ -140,6 +140,26 @@ def tool_entry(repo: Path) -> Path:
     return repo / "tool.py"
 
 
+def packs_root(repo: Path) -> Path:
+    """Prefer harness/packs when present, else repo/packs."""
+    return _prefer_dir(repo, "packs")
+
+
+def vendor_root(repo: Path) -> Path:
+    """Prefer harness/vendor when present, else repo/vendor."""
+    return _prefer_dir(repo, "vendor")
+
+
+def plugin_adapters_root(repo: Path) -> Path:
+    """Prefer harness/plugin-adapters when present, else repo/plugin-adapters."""
+    return _prefer_dir(repo, "plugin-adapters")
+
+
+def agent_plugins_root(repo: Path) -> Path:
+    """Prefer harness/agent-plugins when present, else repo/agent-plugins."""
+    return _prefer_dir(repo, "agent-plugins")
+
+
 def ensure_import_path(repo: Path) -> None:
     """Put harness/ then repo root on sys.path so ``import runtime`` works."""
     import sys

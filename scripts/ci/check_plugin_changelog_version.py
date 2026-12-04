@@ -12,6 +12,13 @@ import argparse
 import sys
 from pathlib import Path
 
+def _plugin_file(root: Path, name: str) -> Path:
+    preferred = root / "harness" / "agent-plugins" / "chaos-engine" / name
+    if preferred.is_file():
+        return preferred
+    return root / "agent-plugins" / "chaos-engine" / name
+
+
 CHANGELOG = Path("agent-plugins/chaos-engine/CHANGELOG.md")
 COMPATIBILITY = Path("agent-plugins/chaos-engine/COMPATIBILITY.md")
 
@@ -31,14 +38,14 @@ def defects(root: Path) -> list[str]:
         return ["VERSION has no harness version"]
     problems: list[str] = []
     heading = f"## {version}"
-    changelog = root / CHANGELOG
+    changelog = _plugin_file(root, 'CHANGELOG.md')
     if not changelog.is_file():
         problems.append(f"{CHANGELOG} has no '{heading}' entry for the harness version in VERSION")
     else:
         lines = changelog.read_text(encoding="utf-8").splitlines()
         if not any(line == heading or line.startswith(heading + " ") for line in lines):
             problems.append(f"{CHANGELOG} has no '{heading}' entry for the harness version in VERSION")
-    compatibility = root / COMPATIBILITY
+    compatibility = _plugin_file(root, 'COMPATIBILITY.md')
     if not compatibility.is_file() or version not in compatibility.read_text(encoding="utf-8"):
         problems.append(f"{COMPATIBILITY} does not name the harness version {version}")
     return problems

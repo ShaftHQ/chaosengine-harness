@@ -51,6 +51,14 @@ def _source_root() -> Path:
     return parent.parent if parent.name == "harness" else parent
 
 
+def _layout_vendor_root():
+    try:
+        from runtime.repo_layout import vendor_root
+    except ImportError:
+        from repo_layout import vendor_root
+    return vendor_root(_source_root())
+
+
 def _bind_java_pack() -> dict[str, object]:
     """Bind the java pack (maven_tools.py) into this controller's namespace."""
     runtime = Path(__file__).resolve().parent
@@ -67,7 +75,11 @@ def _bind_java_pack() -> dict[str, object]:
         spec.loader.exec_module(binding)
     finally:
         sys.dont_write_bytecode = previous
-    return binding.bind_pack(globals(), repo / "packs" / "java" / "maven_tools.py")
+    try:
+        from runtime.repo_layout import packs_root
+    except ImportError:
+        from repo_layout import packs_root
+    return binding.bind_pack(globals(), packs_root(repo) / "java" / "maven_tools.py")
 
 
 _JAVA_PACK = _bind_java_pack()
@@ -93,7 +105,14 @@ PLUGIN_NAME = "chaos-engine"
 def _vendor_pin_commit(name: str, root: Path | None = None) -> str:
     """Read one vendored companion commit from that companion's PIN.json."""
     base = Path(root) if root is not None else _source_root()
-    document = json.loads((base / "vendor" / name / "PIN.json").read_text(encoding="utf-8"))
+    try:
+        from runtime.repo_layout import vendor_root
+    except ImportError:
+        from repo_layout import vendor_root
+    pin = vendor_root(base) / name / "PIN.json"
+    if not pin.is_file():
+        pin = base / "vendor" / name / "PIN.json"
+    document = json.loads(pin.read_text(encoding="utf-8"))
     commit = document.get("commit") if isinstance(document, dict) else None
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
         raise ValueError(f"vendor pin commit is invalid: {name}")

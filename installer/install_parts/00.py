@@ -58,7 +58,7 @@ if Path(_HARNESS).is_dir() and _HARNESS not in sys.path:
 if _INSTALL_ROOT not in sys.path:
     sys.path.insert(0, _INSTALL_ROOT)
 import runtime.ce_ui as ce_ui
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, packs_root  # noqa: E402
 from runtime.common import (  # noqa: E402
     file_sha256,
     is_link_or_reparse,
@@ -83,7 +83,7 @@ def _bind_java_pack() -> dict[str, object]:
         spec.loader.exec_module(binding)
     finally:
         sys.dont_write_bytecode = previous
-    return binding.bind_pack(globals(), root / "packs" / "java" / "installer.py")
+    return binding.bind_pack(globals(), packs_root(root) / "java" / "installer.py")
 
 
 _JAVA_PACK = _bind_java_pack()
@@ -989,9 +989,15 @@ def entry_requires(found: dict[str, dict[str, object]], name: str) -> list[str]:
 
 def _load_engine_detect(source: Path):
     """Optional engine detector beside this installer, or in the materialized source."""
+    pack = packs_root(checkout_root())
+    src_pack = packs_root(Path(source))
     candidates = (
+        src_pack / _ENGINE_PACK / "detect.py",
+        src_pack / "engine_skills" / "detect.py",
         Path(source) / "packs" / _ENGINE_PACK / "detect.py",
         Path(source) / "packs" / "engine_skills" / "detect.py",
+        pack / _ENGINE_PACK / "detect.py",
+        pack / "engine_skills" / "detect.py",
         checkout_root() / "packs" / _ENGINE_PACK / "detect.py",
         checkout_root() / "packs" / "engine_skills" / "detect.py",
     )

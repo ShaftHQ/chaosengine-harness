@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, manifest_path, runtime_root  # noqa: E402
+from runtime.repo_layout import install_doc, manifest_path, packs_root, runtime_root  # noqa: E402
 
 # Tool names from maven-tools-mcp 3.3.1 (commit 42cc4d16070637d8d579226e0fd8d55c4d31cbab).
 # tools/list on that jar is this set. A later release stays out until this set moves with the pin.
@@ -98,7 +98,7 @@ def test_reviewed_pin_matches_allowlist_release():
     policy = _policy()
     assert policy.EXPECTED_MCP_TOOL_NAMES["maven-tools-mcp"] == MAVEN_TOOLS_PINNED
     spec = importlib.util.spec_from_file_location(
-        "ce_maven_tools_pin", ROOT / "packs" / "java" / "maven_tools.py"
+        "ce_maven_tools_pin", packs_root(ROOT) / "java" / "maven_tools.py"
     )
     assert spec is not None and spec.loader is not None
     tools = importlib.util.module_from_spec(spec)

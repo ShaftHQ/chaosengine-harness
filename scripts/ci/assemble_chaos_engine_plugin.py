@@ -17,7 +17,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import manifest_path, skills_root  # noqa: E402
+from runtime.repo_layout import agent_plugins_root, manifest_path, skills_root  # noqa: E402
 
 SCHEMA_URL = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 REPOSITORY = "https://github.com/ShaftHQ/chaosengine-harness"
@@ -51,6 +51,15 @@ ORIGIN_ONLY_ROOT_FILES = frozenset(
     }
 )
 OMITTED_ROOTS = frozenset({"tests", ".github", "scripts", "agent-plugins", "bin", "docs"})
+def _release_files(root: Path) -> tuple[tuple[Path, Path], ...]:
+    plugin = agent_plugins_root(root) / "chaos-engine"
+    return (
+        (Path("LICENSE"), Path("LICENSE")),
+        (plugin / "CHANGELOG.md", Path("CHANGELOG.md")),
+        (plugin / "COMPATIBILITY.md", Path("COMPATIBILITY.md")),
+    )
+
+
 RELEASE_FILES = (
     (Path("LICENSE"), Path("LICENSE")),
     (Path("agent-plugins/chaos-engine/CHANGELOG.md"), Path("CHANGELOG.md")),
@@ -306,8 +315,9 @@ def copy_portable_tree(repository_root: Path, package_root: Path, allowed: set[P
 
 
 def copy_release_files(repository_root: Path, package_root: Path) -> None:
-    for relative, target in RELEASE_FILES:
-        shutil.copyfile(tracked_release_file(repository_root, relative), package_root / target)
+    for relative, target in _release_files(repository_root):
+        rel = relative if not relative.is_absolute() else relative.relative_to(repository_root)
+        shutil.copyfile(tracked_release_file(repository_root, rel), package_root / target)
 
 
 def build_runtime(repository_root: Path, package_root: Path) -> None:
@@ -345,8 +355,9 @@ def assemble(repository_root: Path, package_root: Path, version: str | None = No
     skill = skills_root(repository_root) / "chaos-engine" / "SKILL.md"
     if skill not in allowed:
         raise ValueError("canonical skill must be tracked: skills/chaos-engine/SKILL.md")
-    for relative, _target in RELEASE_FILES:
-        tracked_release_file(repository_root, relative)
+    for relative, _target in _release_files(repository_root):
+        rel = relative if not relative.is_absolute() else relative.relative_to(repository_root)
+        tracked_release_file(repository_root, rel)
     package_root.mkdir(parents=True)
     write_manifests(package_root, found)
     copy_portable_tree(repository_root, package_root, allowed)

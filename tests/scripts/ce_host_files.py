@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import packs_root, runtime_root  # noqa: E402
 
 
 @lru_cache(maxsize=1)
@@ -73,7 +73,7 @@ def _source_pack_path(relative: Path) -> Path:
     for profile in sorted(ROOT.glob("*/ce-pack/profile.json")):
         if json.loads(profile.read_text(encoding="utf-8")).get("name") == name:
             return profile.parent.joinpath(*rest)
-    return ROOT / "packs" / relative
+    return packs_root(ROOT) / relative
 
 
 def host_link_targets(relative: str) -> list[Path]:

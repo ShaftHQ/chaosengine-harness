@@ -15,7 +15,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import vendor_root,  hooks_root, runtime_root  # noqa: E402
 MATRIX = ROOT / "references/host-parity-matrix.md"
 
 
@@ -58,10 +58,10 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         cls.kernel = load_module("ce_kernel_ss", "hooks/kernel.py")
         cls.lifecycle = load_module("ce_lifecycle_ss", "hooks/lifecycle.py")
         cls.caveman = (
-            ROOT / "vendor/caveman/skills/caveman/SKILL.md"
+            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
         ).read_text(encoding="utf-8")
         cls.ponytail = (
-            ROOT / "vendor/ponytail/skills/ponytail/SKILL.md"
+            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
         ).read_text(encoding="utf-8")
 
     def test_builder_stays_under_byte_budget_and_omits_skill_bodies(self):

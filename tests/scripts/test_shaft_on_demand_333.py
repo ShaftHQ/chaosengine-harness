@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
-REFERENCE = ROOT / "references/details/automation-on-demand.md"
-SKILL = ROOT / "skills/chaos-engine/SKILL.md"
-ROUTING = ROOT / "packs/shaft/routing.md"
-HARNESS_MAP = ROOT / "references/harness-map.md"
+from runtime.repo_layout import installer_entry, packs_root, references_root, skills_root  # noqa: E402
+REFERENCE = references_root(ROOT) / "details/automation-on-demand.md"
+SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
+ROUTING = packs_root(ROOT) / "shaft/routing.md"
+HARNESS_MAP = references_root(ROOT) / "harness-map.md"
 ROUTE_START = "<!-- HARNESS-ROUTES:START -->"
 ROUTE_END = "<!-- HARNESS-ROUTES:END -->"
 RELATIVE = "references/details/automation-on-demand.md"

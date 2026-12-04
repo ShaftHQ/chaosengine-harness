@@ -152,8 +152,14 @@ def _prepare_shaft_addons(
     """Version-pinned SHAFT skills. Empty projects do not touch the network."""
     import importlib.util
 
+    try:
+        from runtime.repo_layout import packs_root
+    except ImportError:
+        packs_root = lambda repo: (repo / "harness" / "packs" if (repo / "harness" / "packs").is_dir() else repo / "packs")
     candidates = (
+        packs_root(Path(source)) / "shaft" / "sync.py",
         Path(source) / "packs" / "shaft" / "sync.py",
+        packs_root(checkout_root()) / "shaft" / "sync.py",
         checkout_root() / "packs" / "shaft" / "sync.py",
         project / ".chaos-engine" / "packs" / "shaft" / "sync.py",
     )

@@ -43,7 +43,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import ensure_import_path, manifest_path  # noqa: E402
+from runtime.repo_layout import ensure_import_path, manifest_path, vendor_root  # noqa: E402
 ensure_import_path(_REPO)
 
 SUGGESTION_TITLE = "Upstream pin drift"
@@ -207,8 +207,8 @@ def load_pins(root: Path) -> tuple[Pin, ...]:
     A tree with neither spec nor vendor pins watches CI and build literals only.
     """
     spec_path = manifest_path(root, "dependencies.json")
-    vendor_root = root / "vendor"
-    vendor_pins = sorted(vendor_root.glob("*/PIN.json")) if vendor_root.is_dir() else []
+    vendor_dir = vendor_root(root)
+    vendor_pins = sorted(vendor_dir.glob("*/PIN.json")) if vendor_dir.is_dir() else []
     if not spec_path.is_file():
         if vendor_pins:
             listed = ", ".join(path.relative_to(root).as_posix() for path in vendor_pins)

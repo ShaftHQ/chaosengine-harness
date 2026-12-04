@@ -27,7 +27,7 @@ from bash_path import posix_bash  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, packs_root  # noqa: E402
 OLD = "10.4.20261108"
 NEW = "10.4.20261112"
 REPO = "ShaftHQ/SHAFT_ENGINE"
@@ -43,8 +43,8 @@ def _modules():
         return module
 
     boot = load("ce_boot_shaft", installer_entry(ROOT, "bootstrap.py"))
-    detect = load("ce_detect_shaft", ROOT / "packs" / "shaft" / "detect.py")
-    sync = load("ce_sync_shaft", ROOT / "packs" / "shaft" / "sync.py")
+    detect = load("ce_detect_shaft", packs_root(ROOT) / "shaft" / "detect.py")
+    sync = load("ce_sync_shaft", packs_root(ROOT) / "shaft" / "sync.py")
     install = load("ce_install_shaft", installer_entry(ROOT, "install.py"))
     return boot, detect, sync, install
 

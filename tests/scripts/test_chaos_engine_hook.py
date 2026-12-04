@@ -21,7 +21,7 @@ if (ROOT / "harness").is_dir() and str(ROOT / "harness") not in sys.path:
     sys.path.insert(0, str(ROOT / "harness"))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import vendor_root,  hooks_root, installer_entry, references_root, runtime_root, tool_entry  # noqa: E402
 
 
 def _load_reflection():
@@ -117,10 +117,10 @@ class ChaosEngineHookTest(unittest.TestCase):
         payload = json.loads(result.stdout)
         context = unwrap_context(payload)
         caveman = (
-            ROOT / "vendor/caveman/skills/caveman/SKILL.md"
+            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
         ).read_text(encoding="utf-8")
         ponytail = (
-            ROOT / "vendor/ponytail/skills/ponytail/SKILL.md"
+            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
         ).read_text(encoding="utf-8")
 
         self.assertEqual(0, result.returncode)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import agent_plugins_root, manifest_path, skills_root  # noqa: E402
 
 from scripts.ci.assemble_chaos_engine_plugin import assemble  # noqa: E402
 from scripts.ci.check_plugin_changelog_version import defects, engine_version  # noqa: E402
@@ -57,11 +57,11 @@ class AssembleChaosEnginePluginTest(unittest.TestCase):
             self.assertEqual(version, manifest["version"])
             self.assertEqual("chaos-engine", manifest["name"])
         self.assertEqual(
-            (ROOT / "agent-plugins/chaos-engine/CHANGELOG.md").read_bytes(),
+            (agent_plugins_root(ROOT) / "chaos-engine/CHANGELOG.md").read_bytes(),
             (self.package / "CHANGELOG.md").read_bytes(),
         )
         self.assertEqual(
-            (ROOT / "agent-plugins/chaos-engine/COMPATIBILITY.md").read_bytes(),
+            (agent_plugins_root(ROOT) / "chaos-engine/COMPATIBILITY.md").read_bytes(),
             (self.package / "COMPATIBILITY.md").read_bytes(),
         )
         self.assertIn(f"## {version}", (self.package / "CHANGELOG.md").read_text(encoding="utf-8"))
