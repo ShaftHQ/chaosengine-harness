@@ -736,6 +736,122 @@ class HookParityTests(unittest.TestCase):
         self.assertEqual("block", payload.get("decision"))
         self.assertEqual(lifecycle.HOOK_PROTOCOL_ERROR, payload.get("reason"))
 
+    def test_symlinked_guard_is_refused_in_launch_py(self):
+        """launch.py must deny when the guard file is a symlink."""
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            real_guard = project / "real_guard.py"
+            real_guard.write_text('import json; print(json.dumps({"decision": "allow"}))\n', encoding="utf-8")
+            link = hooks_dir / "guard.py"
+            link.symlink_to(real_guard)
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            res = subprocess.run(
+                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude"],
+                input=payload,
+                capture_output=True,
+                text=True,
+                cwd=project,
+                env=os.environ.copy(),
+                check=False,
+            )
+            self.assertEqual(2, res.returncode)
+            result = json.loads(res.stdout)
+            self.assertEqual("block", result.get("decision"))
+            self.assertIn("symlink", result.get("reason", "").lower())
+
+    def test_bom_stripped_before_payload_parse_in_launch_py(self):
+        """launch.py must decode stdin as UTF-8 and strip a leading BOM."""
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            guard_log = project / "guard.log"
+            (hooks_dir / "guard.py").write_text(
+                f'import json, sys; raw=sys.stdin.read(); open({str(guard_log)!r},"w",encoding="utf-8").write(raw); print(json.dumps({{"decision":"allow"}}))',
+                encoding="utf-8",
+            )
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            bom = "\ufeff"
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            res = subprocess.run(
+                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude"],
+                input=(bom + payload).encode("utf-8"),
+                capture_output=True,
+                text=False,
+                cwd=project,
+                env=os.environ.copy(),
+                check=False,
+            )
+            self.assertEqual(0, res.returncode)
+            written = guard_log.read_text(encoding="utf-8")
+            self.assertFalse(written.startswith("\ufeff"))
+            parsed = json.loads(written)
+            self.assertEqual("PreToolUse", parsed["hook_event_name"])
+
+    def test_bom_stripped_before_payload_parse_in_launch_js(self):
+        """launch.js must decode stdin as UTF-8 and strip a leading BOM."""
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            guard_log = project / "guard.log"
+            (hooks_dir / "guard.py").write_text(
+                f'import json, sys; raw=sys.stdin.read(); open({str(guard_log)!r},"w",encoding="utf-8").write(raw); print(json.dumps({{"decision":"allow"}}))',
+                encoding="utf-8",
+            )
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            bom = "\ufeff"
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            res = subprocess.run(
+                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                input=(bom + payload).encode("utf-8"),
+                capture_output=True,
+                text=False,
+                cwd=project,
+                env=os.environ.copy(),
+                check=False,
+            )
+            self.assertEqual(0, res.returncode)
+            written = guard_log.read_text(encoding="utf-8")
+            self.assertFalse(written.startswith("\ufeff"))
+            parsed = json.loads(written)
+            self.assertEqual("PreToolUse", parsed["hook_event_name"])
+
+    def test_symlinked_guard_is_refused_in_launch_js(self):
+        """launch.js must deny when the guard file is a symlink."""
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            real_guard = project / "real_guard.py"
+            real_guard.write_text('import json; print(json.dumps({"decision": "allow"}))\n', encoding="utf-8")
+            link = hooks_dir / "guard.py"
+            link.symlink_to(real_guard)
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            res = subprocess.run(
+                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                input=payload.encode("utf-8"),
+                capture_output=True,
+                text=False,
+                cwd=project,
+                env=os.environ.copy(),
+                check=False,
+            )
+            self.assertEqual(2, res.returncode)
+            result = json.loads(res.stdout)
+            self.assertEqual("block", result.get("decision"))
+            self.assertIn("symlink", result.get("reason", "").lower())
+
 
 class RetrieveGateTests(unittest.TestCase):
     @classmethod
