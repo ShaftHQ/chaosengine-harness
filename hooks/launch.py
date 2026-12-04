@@ -548,11 +548,24 @@ def _user_payload_guard():
     return None
 
 
+def _prepend_macos_path_if_needed() -> None:
+    if sys.platform != "darwin":
+        return
+    existing = {p for p in os.environ.get("PATH", "").split(os.pathsep) if p}
+    to_prepend = []
+    for directory in ("/opt/homebrew/bin", str(pathlib.Path("~/.local/bin").expanduser())):
+        if pathlib.Path(directory).is_dir() and directory not in existing:
+            to_prepend.append(directory)
+    if to_prepend:
+        os.environ["PATH"] = os.pathsep.join(to_prepend) + os.pathsep + os.environ["PATH"]
+
+
 def main(argv: list[str]) -> None:
     host, event, layer = _launch_options(argv)
     os.environ["CHAOS_ENGINE_HOST"] = host
     if event is not None:
         os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
+    _prepend_macos_path_if_needed()
     if sys.version_info < HOOK_PYTHON_FLOOR:
         deny(PYTHON_UNAVAILABLE, host=host, event=event)
     data = read_payload(event)

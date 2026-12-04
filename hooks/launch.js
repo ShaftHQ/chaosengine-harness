@@ -183,6 +183,34 @@ if (inputText !== input) {
   input = Buffer.from(inputText, "utf8");
 }
 
+// #524 step 4.3: prepend macOS homebrew and ~/.local/bin on darwin.
+(function _prependMacOsPath() {
+  var platform = process.env.CHAOS_ENGINE_PLATFORM || process.platform;
+  if (platform !== "darwin") return;
+  var forceDirs = process.env.CHAOS_ENGINE_FORCE_PATH_DIRS === "1";
+  var existing = (process.env.PATH || "").split(":").filter(Boolean);
+  var toPrepend = [];
+  var dirs = ["/opt/homebrew/bin", require("os").homedir() + "/.local/bin"];
+  for (var i = 0; i < dirs.length; i++) {
+    var dir = dirs[i];
+    if (forceDirs) {
+      toPrepend.push(dir);
+      continue;
+    }
+    try {
+      if (!fs.existsSync(dir)) continue;
+    } catch (_) {
+      continue;
+    }
+    if (!existing.includes(dir)) {
+      toPrepend.push(dir);
+    }
+  }
+  if (toPrepend.length > 0) {
+    process.env.PATH = toPrepend.join(":") + ":" + process.env.PATH;
+  }
+})();
+
 function matchesHook() {
   try {
     const event = JSON.parse(decodeInput(input));
