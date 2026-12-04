@@ -17,7 +17,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, install_doc, manifest_path  # noqa: E402
 
 NAME_RE = re.compile(r"^(?:CHAOS_ENGINE_|CHAOS_|CE_)[A-Z0-9_]+$")
 _SHELL_RE = re.compile(
@@ -482,9 +482,9 @@ _DIRECTIVE_RE = re.compile(
 
 def _doc_files(root: Path) -> list[Path]:
     found: list[Path] = []
-    for path in (root / "README.md", root / "AGENTS.md", root / "INSTALL.md", root / "llms.txt"):
-        if path.is_file():
-            found.append(path)
+    for p in (root / "README.md", root / "AGENTS.md", install_doc(root), root / "llms.txt"):
+        if p is not None and p.is_file():
+            found.append(p)
     docs = root / "docs"
     if docs.is_dir():
         found.extend(sorted(path for path in docs.rglob("*.md") if "research" not in path.parts))
