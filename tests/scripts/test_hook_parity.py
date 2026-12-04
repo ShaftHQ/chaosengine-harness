@@ -1027,6 +1027,110 @@ class RetrieveGateTests(unittest.TestCase):
             json.loads(ledger.read_text(encoding="utf-8"))
             self.assertEqual([], list(ledger.parent.glob(".retrieve-justification.*.tmp")))
 
+    def test_prepend_macos_path_on_darwin(self):
+        """launch.py must prepend /opt/homebrew/bin and ~/.local/bin on darwin."""
+        launch = load(ROOT / "hooks" / "launch.py", "ce_test_prepend_darwin")
+        homebrew = "/opt/homebrew/bin"
+        local_bin = str(Path("~/.local/bin").expanduser())
+        with mock.patch.object(launch.sys, "platform", "darwin"), \
+             mock.patch("pathlib.Path.is_dir", return_value=True):
+            env = os.environ.copy()
+            original_path = env.get("PATH", "")
+            try:
+                env["PATH"] = "/usr/bin"
+                with mock.patch.dict(os.environ, env, clear=False):
+                    launch._prepend_macos_path_if_needed()
+                    new_path = os.environ.get("PATH", "")
+                expected = homebrew + os.pathsep + local_bin + os.pathsep + "/usr/bin"
+                self.assertEqual(expected, new_path)
+            finally:
+                if original_path:
+                    os.environ["PATH"] = original_path
+                else:
+                    os.environ.pop("PATH", None)
+
+    def test_prepend_macos_path_skipped_on_linux(self):
+        """launch.py must leave PATH unchanged on linux."""
+        launch = load(ROOT / "hooks" / "launch.py", "ce_test_prepend_linux")
+        with mock.patch.object(launch.sys, "platform", "linux"):
+            env = os.environ.copy()
+            original_path = env.get("PATH", "")
+            launch._prepend_macos_path_if_needed()
+            new_path = os.environ.get("PATH", "")
+            self.assertEqual(original_path, new_path)
+
+    def test_launch_js_prepend_macos_path_on_darwin(self):
+        """launch.js must prepend /opt/homebrew/bin and ~/.local/bin on darwin."""
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            guard_log = project / "guard.log"
+            (hooks_dir / "guard.py").write_text(
+                f'import json, sys, os; open({str(guard_log)!r},"w",encoding="utf-8").write(os.environ.get("PATH",""))',
+                encoding="utf-8",
+            )
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            env = os.environ.copy()
+            env["PATH"] = "/usr/bin:/bin"
+            env["CHAOS_ENGINE_PLATFORM"] = "darwin"
+            env["CHAOS_ENGINE_FORCE_PATH_DIRS"] = "1"
+            res = subprocess.run(
+                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                input=payload,
+                capture_output=True,
+                text=True,
+                cwd=project,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr)
+            path_value = guard_log.read_text(encoding="utf-8")
+            parts = path_value.split(":")
+            self.assertEqual("/opt/homebrew/bin", parts[0])
+            local_bin = require_homedir_local_bin()
+            self.assertEqual(local_bin, parts[1])
+
+    def test_launch_js_prepend_macos_path_skipped_on_linux(self):
+        """launch.js must leave PATH unchanged on linux."""
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks_dir = project / ".chaos-engine" / "hooks"
+            hooks_dir.mkdir(parents=True, exist_ok=True)
+            guard_log = project / "guard.log"
+            (hooks_dir / "guard.py").write_text(
+                f'import json, sys, os; open({str(guard_log)!r},"w",encoding="utf-8").write(os.environ.get("PATH",""))',
+                encoding="utf-8",
+            )
+            (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+            env = os.environ.copy()
+            original_path = env.get("PATH", "")
+            env["PATH"] = "/usr/bin:/bin"
+            res = subprocess.run(
+                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                input=payload,
+                capture_output=True,
+                text=True,
+                cwd=project,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(0, res.returncode, res.stderr)
+            path_value = guard_log.read_text(encoding="utf-8")
+            self.assertEqual("/usr/bin:/bin", path_value)
+
+
+def require_homedir_local_bin():
+    return str(Path("~/.local/bin").expanduser())
+
 
 if __name__ == "__main__":
     unittest.main()
