@@ -840,7 +840,10 @@ esac
 case "${1:-}" in
   verify|uninstall|restore-edits|rollback|repair|doctor) _ce_has_flags=1 ;;
 esac
-if [ "$_ce_has_flags" = 0 ] && [ -t 1 ] && [ ! -t 0 ]; then
+if [ "$_ce_has_flags" = 0 ] && [ -n "$yes_flag" ]; then
+  # --yes / --no-input passed — skip the first-run card.
+  :
+elif [ "$_ce_has_flags" = 0 ] && [ -t 1 ] && [ ! -t 0 ]; then
   # Pipe without interactive flag — stay quiet.
   :
 elif [ "$_ce_has_flags" = 0 ] && [ -t 1 ] && [ -t 0 ]; then

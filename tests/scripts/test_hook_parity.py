@@ -1076,7 +1076,7 @@ class RetrieveGateTests(unittest.TestCase):
             (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             env = os.environ.copy()
-            env["PATH"] = "/usr/bin:/bin"
+            original_path = env.get("PATH", "")
             env["CHAOS_ENGINE_PLATFORM"] = "darwin"
             env["CHAOS_ENGINE_FORCE_PATH_DIRS"] = "1"
             res = subprocess.run(
@@ -1090,10 +1090,9 @@ class RetrieveGateTests(unittest.TestCase):
             )
             self.assertEqual(0, res.returncode, res.stderr)
             path_value = guard_log.read_text(encoding="utf-8")
-            parts = path_value.split(":")
-            self.assertEqual("/opt/homebrew/bin", parts[0])
             local_bin = require_homedir_local_bin()
-            self.assertEqual(local_bin, parts[1])
+            self.assertTrue(path_value.startswith("/opt/homebrew/bin:" + local_bin + ":"),
+                            f"expected PATH to start with /opt/homebrew/bin:{local_bin}:, got {path_value!r}")
 
     def test_launch_js_prepend_macos_path_skipped_on_linux(self):
         """launch.js must leave PATH unchanged on linux."""
@@ -1113,7 +1112,7 @@ class RetrieveGateTests(unittest.TestCase):
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             env = os.environ.copy()
             original_path = env.get("PATH", "")
-            env["PATH"] = "/usr/bin:/bin"
+            env["CHAOS_ENGINE_PLATFORM"] = "linux"
             res = subprocess.run(
                 [node, str(ROOT / "hooks" / "launch.js"), "claude"],
                 input=payload,
@@ -1125,11 +1124,11 @@ class RetrieveGateTests(unittest.TestCase):
             )
             self.assertEqual(0, res.returncode, res.stderr)
             path_value = guard_log.read_text(encoding="utf-8")
-            self.assertEqual("/usr/bin:/bin", path_value)
+            self.assertEqual(original_path, path_value)
 
 
 def require_homedir_local_bin():
-    return str(Path("~/.local/bin").expanduser())
+    return str(Path.home()) + "/.local/bin"
 
 
 if __name__ == "__main__":
