@@ -34,6 +34,7 @@ GUARD_TEMPORARILY_UNAVAILABLE = (
     "ChaosEngine guard temporarily unavailable while install rewrites the harness; "
     "retry shortly; do not repair from this child"
 )
+GUARD_SYMLINK = "ChaosEngine guard is a symlink; refuse to avoid escape"
 PYTHON_UNAVAILABLE = "Python 3.11+ required for ChaosEngine hooks"
 
 _CANDS = (
@@ -125,6 +126,12 @@ def find_guard(data: str | None):
             deny(CWD_UNAVAILABLE)
         raise
     if found is not None:
+        base, path = found
+        try:
+            if path.is_symlink():
+                deny(GUARD_SYMLINK)
+        except OSError:
+            pass
         return found, data
     hints = [os.environ.get("CLAUDE_PROJECT_DIR", "")]
     try:
@@ -189,6 +196,13 @@ def wait_for_guard(data: str | None):
             if error.errno in _E_CODES:
                 deny(CWD_UNAVAILABLE)
             raise
+        if found is not None:
+            base, path = found
+            try:
+                if path.is_symlink():
+                    deny(GUARD_SYMLINK)
+            except OSError:
+                pass
         if found is None:
             for hint in filter(
                 None,

@@ -12,6 +12,7 @@ const GUARD_UNAVAILABLE =
 // #7425: parent-distinguishable retry while bootstrap/install rewrites the harness.
 const GUARD_TEMPORARILY_UNAVAILABLE =
   "ChaosEngine guard temporarily unavailable while install rewrites the harness; retry shortly; do not repair from this child";
+const GUARD_SYMLINK = "ChaosEngine guard is a symlink; refuse to avoid escape";
 const CWD_UNAVAILABLE_CODES = new Set(["ENOENT", "ESTALE", "ENOTCONN"]);
 const INSTALL_MARKERS = [
   ".chaos-engine.transaction.json",
@@ -119,7 +120,7 @@ function guardPath() {
   if (found) return found;
   let payloadCwd = "";
   try {
-    const event = JSON.parse(input.toString("utf8") || "{}");
+    const event = JSON.parse(decodeInput(input) || "{}");
     payloadCwd = typeof event.cwd === "string" ? event.cwd : "";
   } catch (error) {
     payloadCwd = "";
@@ -142,6 +143,13 @@ try {
 } catch (error) {
   if (unavailableError(error)) deny(CWD_UNAVAILABLE);
   throw error;
+}
+
+// Decode stdin as UTF-8 and strip a leading BOM (U+FEFF), matching launch.py.
+function decodeInput(buf) {
+  let text = buf.toString("utf8");
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  return text;
 }
 
 // Copilot registers one command per event and omits the event name from the
@@ -169,9 +177,15 @@ function applyEventHint(raw) {
 
 input = applyEventHint(input);
 
+// Strip a leading BOM from stdin so the guard receives clean UTF-8 text.
+const inputText = decodeInput(input);
+if (inputText !== input) {
+  input = Buffer.from(inputText, "utf8");
+}
+
 function matchesHook() {
   try {
-    const event = JSON.parse(input.toString("utf8"));
+    const event = JSON.parse(decodeInput(input));
     const policy = JSON.parse(fs.readFileSync(path.join(__dirname, "matchers.json"), "utf8"));
     const preventive = policy.preventive.join("|");
     const observational = policy.observational.join("|");
@@ -196,7 +210,9 @@ if (!matchesHook()) {
 
 function waitForGuard() {
   let found = guardPath();
-  if (found) return found;
+  if (found && !fs.lstatSync(found).isSymbolicLink()) return found;
+  if (found) deny(GUARD_SYMLINK);
+  found = null;
   let start;
   try {
     start = currentRoot();
@@ -207,7 +223,12 @@ function waitForGuard() {
   const deadline = Date.now() + guardWaitMs();
   while (!found && Date.now() < deadline) {
     sleepMs(200);
-    found = guardPath();
+    const candidate = guardPath();
+    if (candidate) {
+      try {
+        if (!fs.lstatSync(candidate).isSymbolicLink()) found = candidate;
+      } catch (_) {}
+    }
   }
   if (!found) {
     // Re-sample after deadline: TEMP only while install markers remain.
