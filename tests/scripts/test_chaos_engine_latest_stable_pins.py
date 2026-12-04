@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import runtime_root, vendor_root  # noqa: E402
 SOURCE = ROOT
 
 
@@ -35,7 +35,7 @@ class VendorPinCommitTest(unittest.TestCase):
             ("ponytail", "PONYTAIL_UPSTREAM_COMMIT"),
             ("icm-architect", "ICM_ARCHITECT_UPSTREAM_COMMIT"),
         ):
-            pin = json.loads((SOURCE / "vendor" / name / "PIN.json").read_text(encoding="utf-8"))
+            pin = json.loads((vendor_root(SOURCE) / name / "PIN.json").read_text(encoding="utf-8"))
             with self.subTest(vendor=name):
                 self.assertEqual(pin["commit"], getattr(hosts, attribute))
                 upstream = images[f"plugins/{name}/UPSTREAM.md"].decode("utf-8")
@@ -44,7 +44,7 @@ class VendorPinCommitTest(unittest.TestCase):
     def test_pin_loader_follows_a_mutated_copy(self):
         hosts = _load("hosts_latest_stable_pins_copy", runtime_root(SOURCE) / "hosts.py")
         original = json.loads(
-            (SOURCE / "vendor/caveman/PIN.json").read_text(encoding="utf-8")
+            (vendor_root(SOURCE) / "caveman/PIN.json").read_text(encoding="utf-8")
         )
         mutated = dict(original)
         replacement = "b" if not str(original["commit"]).startswith("b") else "c"
@@ -144,9 +144,9 @@ process.stdout.write(lines.join('\n') + '\n');
                     str(project),
                     str(home),
                     str(empty),
-                    str(SOURCE / "vendor/caveman/src/hooks/caveman-config.js"),
-                    str(SOURCE / "vendor/caveman/src/hooks/caveman-parse.js"),
-                    str(SOURCE / "vendor/ponytail/hooks/ponytail-config.js"),
+                    str(vendor_root(SOURCE) / "caveman/src/hooks/caveman-config.js"),
+                    str(vendor_root(SOURCE) / "caveman/src/hooks/caveman-parse.js"),
+                    str(vendor_root(SOURCE) / "ponytail/hooks/ponytail-config.js"),
                 ],
                 cwd=project,
                 env=env,

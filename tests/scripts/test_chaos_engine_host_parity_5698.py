@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import vendor_root,  hooks_root, runtime_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -34,8 +34,8 @@ HOOK_MAP = ROOT / "references/hook-trigger-map.md"
 ROLES = ROOT / "references/roles.md"
 SKILLS_ROOT = ROOT / "skills"
 VENDOR_SKILLS = (
-    ROOT / "vendor/caveman/skills/caveman",
-    ROOT / "vendor/ponytail/skills/ponytail",
+    vendor_root(ROOT) / "caveman/skills/caveman",
+    vendor_root(ROOT) / "ponytail/skills/ponytail",
 )
 
 # Contract markers that must not be copied into thin adapters.
@@ -279,10 +279,10 @@ class HostParity5698Tests(unittest.TestCase):
 
     def test_caveman_project_mode_skips_user_config_fallthrough(self):
         activate = (
-            ROOT / "vendor/caveman/src/hooks/caveman-activate.js"
+            vendor_root(ROOT) / "caveman/src/hooks/caveman-activate.js"
         ).read_text(encoding="utf-8")
         config = (
-            ROOT / "vendor/caveman/src/hooks/caveman-config.js"
+            vendor_root(ROOT) / "caveman/src/hooks/caveman-config.js"
         ).read_text(encoding="utf-8")
         for text in (activate, config):
             self.assertIn("ChaosEngine project mode", text)

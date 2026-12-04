@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, manifest_path, runtime_root  # noqa: E402
+from runtime.repo_layout import packs_root,  hooks_root, manifest_path, runtime_root  # noqa: E402
 
 
 def load(name: str):
@@ -925,7 +925,7 @@ time.sleep(30)
 
 _JAVA_INSTALLER_SPEC = importlib.util.spec_from_file_location(
     "chaos_engine_java_installer_7170",
-    Path(__file__).resolve().parents[2] / "packs/java/installer.py",
+    packs_root(Path(__file__).resolve().parents[2]) / "java/installer.py",
 )
 JAVA_INSTALLER = importlib.util.module_from_spec(_JAVA_INSTALLER_SPEC)
 if _JAVA_INSTALLER_SPEC.loader is None:

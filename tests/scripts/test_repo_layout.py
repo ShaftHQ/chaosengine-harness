@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from runtime.repo_layout import (  # noqa: E402
+    agent_plugins_root,
     brand_root,
     evals_experiments_root,
     harness_root,
@@ -22,9 +23,12 @@ from runtime.repo_layout import (  # noqa: E402
     installer_entry,
     installer_root,
     manifest_path,
+    packs_root,
+    plugin_adapters_root,
     runtime_root,
     rules_root,
     tool_entry,
+    vendor_root,
 )
 
 
@@ -49,6 +53,10 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(hooks_root(repo), repo / "hooks")
             self.assertEqual(rules_root(repo), repo / "rules")
             self.assertEqual(tool_entry(repo), repo / "tool.py")
+            self.assertEqual(packs_root(repo), repo / "packs")
+            self.assertEqual(vendor_root(repo), repo / "vendor")
+            self.assertEqual(plugin_adapters_root(repo), repo / "plugin-adapters")
+            self.assertEqual(agent_plugins_root(repo), repo / "agent-plugins")
 
     def test_new_harness_and_installer_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -85,6 +93,14 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(hooks_root(repo), harness / "hooks")
             self.assertEqual(rules_root(repo), harness / "rules")
             self.assertEqual(tool_entry(repo), harness / "tool.py")
+            (harness / "packs").mkdir()
+            (harness / "vendor").mkdir()
+            (harness / "plugin-adapters").mkdir()
+            (harness / "agent-plugins").mkdir()
+            self.assertEqual(packs_root(repo), harness / "packs")
+            self.assertEqual(vendor_root(repo), harness / "vendor")
+            self.assertEqual(plugin_adapters_root(repo), harness / "plugin-adapters")
+            self.assertEqual(agent_plugins_root(repo), harness / "agent-plugins")
 
     def test_install_doc_prefers_docs_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

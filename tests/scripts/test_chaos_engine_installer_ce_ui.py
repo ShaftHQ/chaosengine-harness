@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, installer_root, runtime_root  # noqa: E402
+from runtime.repo_layout import installer_entry, installer_root, packs_root, runtime_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -643,7 +643,7 @@ class Stage0ShellTests(unittest.TestCase):
 
 class MavenCaptureTests(unittest.TestCase):
     def test_package_stdout_stays_off_the_parent_stdout(self):
-        pack = load("ce_java_pack_131", ROOT / "packs" / "java" / "installer.py")
+        pack = load("ce_java_pack_131", packs_root(ROOT) / "java" / "installer.py")
         stdout = io.StringIO()
         stderr = io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -662,7 +662,7 @@ class MavenCaptureTests(unittest.TestCase):
         self.assertIn("mvn-err", stderr.getvalue())
 
     def test_package_failure_keeps_stdout_on_the_exception(self):
-        pack = load("ce_java_pack_131", ROOT / "packs" / "java" / "installer.py")
+        pack = load("ce_java_pack_131", packs_root(ROOT) / "java" / "installer.py")
         with self.assertRaises(subprocess.CalledProcessError) as caught:
             pack._run_captured_build(
                 subprocess.run,

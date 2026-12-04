@@ -569,7 +569,7 @@ def desired_content(
     ).encode()
     ponytail_hooks = json.loads(
         (
-            Path(__file__).resolve().parents[1] / "vendor/ponytail/hooks/claude-codex-hooks.json"
+            _layout_vendor_root() / "ponytail/hooks/claude-codex-hooks.json"
         ).read_text(encoding="utf-8")
     )
     published_ponytail_hooks = dict(ponytail_hooks.get("hooks", ponytail_hooks))

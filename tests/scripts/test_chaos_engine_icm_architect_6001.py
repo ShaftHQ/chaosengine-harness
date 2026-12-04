@@ -9,10 +9,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+if str(ROOT / 'harness') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'harness'))
+from runtime.repo_layout import vendor_root  # noqa: E402
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
-VENDOR = ROOT / "vendor/icm-architect"
+VENDOR = vendor_root(ROOT) / "icm-architect"
 
 
 def load(path: Path, name: str):

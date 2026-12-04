@@ -9,8 +9,8 @@ No third-party runtime was copied into this tree.
 - License: MIT
 - Copyright (c) 2026 Julius Brussee
 - Upstream: https://github.com/JuliusBrussee/caveman
-- Local pin: [vendor/caveman/PIN.json](vendor/caveman/PIN.json)
-- Local license: [vendor/caveman/LICENSE](vendor/caveman/LICENSE)
+- Local pin: [vendor/caveman/PIN.json](harness/vendor/caveman/PIN.json)
+- Local license: [vendor/caveman/LICENSE](harness/vendor/caveman/LICENSE)
 
 Only the MIT skill and hook files listed in that pin are vendored. Upstream
 Engine-linked directories licensed under Business Source License 1.1 are not
@@ -21,10 +21,10 @@ included here.
 - License: MIT
 - Copyright (c) 2026 DietrichGebert
 - Upstream: https://github.com/DietrichGebert/ponytail
-- Local pin: [vendor/ponytail/PIN.json](vendor/ponytail/PIN.json)
-- Local license: [vendor/ponytail/LICENSE](vendor/ponytail/LICENSE)
+- Local pin: [vendor/ponytail/PIN.json](harness/vendor/ponytail/PIN.json)
+- Local license: [vendor/ponytail/LICENSE](harness/vendor/ponytail/LICENSE)
 
-The skill body in that pin is verbatim upstream. `hooks/ponytail-config.js` carries a ChaosEngine project-mode overlay, documented in [vendor/ponytail/INVENTORY.md](vendor/ponytail/INVENTORY.md). The other hook bodies are verbatim upstream.
+The skill body in that pin is verbatim upstream. `hooks/ponytail-config.js` carries a ChaosEngine project-mode overlay, documented in [vendor/ponytail/INVENTORY.md](harness/vendor/ponytail/INVENTORY.md). The other hook bodies are verbatim upstream.
 
 
 ## ICM Architect
@@ -32,8 +32,8 @@ The skill body in that pin is verbatim upstream. `hooks/ponytail-config.js` carr
 - License: MIT
 - Copyright (c) 2026 Jake Van Clief
 - Upstream: https://github.com/RinDig/icm-architect
-- Local pin: [vendor/icm-architect/PIN.json](vendor/icm-architect/PIN.json)
-- Local license: [vendor/icm-architect/LICENSE](vendor/icm-architect/LICENSE)
+- Local pin: [vendor/icm-architect/PIN.json](harness/vendor/icm-architect/PIN.json)
+- Local license: [vendor/icm-architect/LICENSE](harness/vendor/icm-architect/LICENSE)
 
 Skill, references, and templates in that pin are verbatim upstream, nested under
 `skills/icm-architect/` for ChaosEngine plugin discovery.
@@ -43,7 +43,7 @@ Skill, references, and templates in that pin are verbatim upstream, nested under
 - License: CC BY 4.0
 - Copyright / credit: Eoghan Henn / rebelytics
 - Upstream: https://github.com/rebelytics/one-skill-to-rule-them-all
-- Local adaptation: [skills/self-improve](skills/self-improve) (lean CE-native rewrite; see UPSTREAM.md and references/research-adopt-reject.md)
+- Local adaptation: [skills/self-improve](harness/skills/self-improve) (lean CE-native rewrite; see UPSTREAM.md and references/research-adopt-reject.md)
 
 
 ## Test-driven development adaptation

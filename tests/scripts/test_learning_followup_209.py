@@ -14,10 +14,15 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+if str(ROOT / 'harness') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'harness'))
+from runtime.repo_layout import packs_root  # noqa: E402
 
 
 def _load_module(name: str, relative: str):
-    path = ROOT / relative
+    candidate = Path(relative)
+    path = candidate if candidate.is_absolute() else ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"could not load {path}")
@@ -27,7 +32,7 @@ def _load_module(name: str, relative: str):
 
 
 INSTALL = _load_module("chaos_engine_install_209", "install.py")
-JAVA_INSTALLER = _load_module("chaos_engine_java_installer_209", "packs/java/installer.py")
+JAVA_INSTALLER = _load_module("chaos_engine_java_installer_209", str(packs_root(ROOT) / "java/installer.py"))
 
 
 def _healthy_overlay(project: Path) -> None:

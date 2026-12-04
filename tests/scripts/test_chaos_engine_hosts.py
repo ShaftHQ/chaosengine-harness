@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import hooks_root, manifest_path, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, manifest_path, plugin_adapters_root, runtime_root, tool_entry, vendor_root  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
@@ -1480,15 +1480,15 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ("icm-architect", "icm-architect"),
             ):
                 pin = json.loads(
-                    (ROOT / "vendor" / vendor / "PIN.json").read_text(
+                    (vendor_root(ROOT) / vendor / "PIN.json").read_text(
                         encoding="utf-8"
                     )
                 )
-                adapter = ROOT / "plugin-adapters" / vendor / "SKILL.md"
+                adapter = plugin_adapters_root(ROOT) / vendor / "SKILL.md"
                 for relative in pin["files"]:
                     published = project / "plugins" / name / relative
                     self.assertTrue(published.is_file(), published)
-                    expected = ROOT / "vendor" / vendor / relative
+                    expected = vendor_root(ROOT) / vendor / relative
                     if relative == f"skills/{vendor}/SKILL.md" and adapter.is_file():
                         # #6198: the listed skill is the short adapter.
                         expected = adapter
@@ -5824,9 +5824,9 @@ class HostReceiptImageTest(unittest.TestCase):
 class CompanionPinTest(unittest.TestCase):
     def test_checked_in_blobs_match_pin_digests(self) -> None:
         pins = (
-            ROOT / "vendor/caveman/PIN.json",
-            ROOT / "vendor/ponytail/PIN.json",
-            ROOT / "vendor/icm-architect/PIN.json",
+            vendor_root(ROOT) / "caveman/PIN.json",
+            vendor_root(ROOT) / "ponytail/PIN.json",
+            vendor_root(ROOT) / "icm-architect/PIN.json",
         )
         for pin_path in pins:
             with self.subTest(pin=pin_path.as_posix()):
@@ -5850,10 +5850,10 @@ class CompanionPinTest(unittest.TestCase):
             encoding="utf-8"
         )
         caveman = (
-            ROOT / "vendor/caveman/skills/caveman/SKILL.md"
+            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
         ).read_text(encoding="utf-8")
         ponytail = (
-            ROOT / "vendor/ponytail/skills/ponytail/SKILL.md"
+            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
         ).read_text(encoding="utf-8")
         self.assertIn("Respond terse like smart caveman", caveman)
         self.assertIn("You are a lazy senior developer", ponytail)

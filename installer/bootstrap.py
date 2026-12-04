@@ -714,7 +714,7 @@ def color_level(environ=None, *, enabled: bool) -> str:
 
 
 # >>> generated: brand_mark
-# Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
+# Scan of assets/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
 BRAND_MARK_WIDE = (
     ('   ▗▄▄▄▄▟    ', '             '),
     (' ▗▟██████▐█▙▖', '             '),
@@ -732,7 +732,7 @@ BRAND_MARK_STACK = (
     ('▜█▄  ▛█▙', '        '),
     (' ▝▀▀▀▌▀ ', '        '),
 )
-# Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.
+# Wordmark scan of assets/brand/lockup-light.svg. Strokes are armour, not the core.
 BRAND_WORDMARK_WIDE = (
     ('▛▀▀▐▙▟▌ ▟▜▖▐▛▀▜▐██▛  ██▛▝█▄█▝▛▀▀▐▌▐█▟▌▐██', '                                         '),
     ('▙▄▄▐▛▜▌▐▛▀█▐▙▄▟▗███  ██▙ ▌▜█▗▙██▐▌▐▛█▌▐██', '                                         '),
@@ -1092,8 +1092,10 @@ def _scrub_module():
     global _CLIENT_SCRUB_MODULE
     if _CLIENT_SCRUB_MODULE is not None:
         return _CLIENT_SCRUB_MODULE or None
-    here = Path(__file__).resolve().parent
-    nested = here / "runtime" / "client_name_scrub.py"
+    here = checkout_root()
+    nested = here / "harness" / "runtime" / "client_name_scrub.py"
+    if not nested.is_file():
+        nested = here / "runtime" / "client_name_scrub.py"
     path = nested if nested.is_file() else here / "client_name_scrub.py"
     if not path.is_file():
         _CLIENT_SCRUB_MODULE = False
@@ -6976,8 +6978,14 @@ def _prepare_shaft_addons(
     """Version-pinned SHAFT skills. Empty projects do not touch the network."""
     import importlib.util
 
+    try:
+        from runtime.repo_layout import packs_root
+    except ImportError:
+        packs_root = lambda repo: (repo / "harness" / "packs" if (repo / "harness" / "packs").is_dir() else repo / "packs")
     candidates = (
+        packs_root(Path(source)) / "shaft" / "sync.py",
         Path(source) / "packs" / "shaft" / "sync.py",
+        packs_root(checkout_root()) / "shaft" / "sync.py",
         checkout_root() / "packs" / "shaft" / "sync.py",
         project / ".chaos-engine" / "packs" / "shaft" / "sync.py",
     )

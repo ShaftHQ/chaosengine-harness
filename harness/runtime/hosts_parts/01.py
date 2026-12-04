@@ -1009,7 +1009,12 @@ def publish_vendor_plugin(
     commit: str,
     version: str,
 ) -> None:
-    root = Path(__file__).resolve().parents[1] / "vendor" / vendor
+    try:
+        from runtime.repo_layout import plugin_adapters_root, vendor_root as _vendor_root
+    except ImportError:
+        from repo_layout import plugin_adapters_root, vendor_root as _vendor_root
+    repo = Path(__file__).resolve().parents[2] if Path(__file__).resolve().parents[1].name == "harness" else Path(__file__).resolve().parents[1]
+    root = _vendor_root(repo) / vendor
     skip = {"PIN.json", "INVENTORY.md"}
     for path in root.rglob("*"):
         if not path.is_file() or path.name in skip:
@@ -1017,7 +1022,7 @@ def publish_vendor_plugin(
         relative = path.relative_to(root).as_posix()
         after[f"plugins/{name}/{relative}"] = path.read_bytes()
     # #6198: a short adapter replaces the listed body; the pinned body stays in vendor/.
-    adapter = Path(__file__).resolve().parents[1] / "plugin-adapters" / vendor / "SKILL.md"
+    adapter = plugin_adapters_root(repo) / vendor / "SKILL.md"
     if adapter.is_file():
         after[f"plugins/{name}/skills/{vendor}/SKILL.md"] = adapter.read_bytes()
     after[f"plugins/{name}/UPSTREAM.md"] = (
@@ -1031,6 +1036,12 @@ def publish_vendor_plugin(
 
 def companion_managed_paths() -> tuple[str, ...]:
     paths: list[str] = []
+    try:
+        from runtime.repo_layout import vendor_root as _vendor_root
+    except ImportError:
+        from repo_layout import vendor_root as _vendor_root
+    here = Path(__file__).resolve()
+    repo = here.parents[2] if here.parents[1].name == "harness" else here.parents[1]
     for name, vendor in (
         (CAVEMAN_PLUGIN_NAME, "caveman"),
         (PONYTAIL_PLUGIN_NAME, "ponytail"),
@@ -1043,7 +1054,7 @@ def companion_managed_paths() -> tuple[str, ...]:
                 f"plugins/{name}/UPSTREAM.md",
             )
         )
-        root = Path(__file__).resolve().parents[1] / "vendor" / vendor
+        root = _vendor_root(repo) / vendor
         for path in sorted(root.rglob("*")):
             if path.is_file() and path.name not in {"PIN.json", "INVENTORY.md"}:
                 paths.append(f"plugins/{name}/{path.relative_to(root).as_posix()}")
@@ -1124,7 +1135,7 @@ def companion_plugin_images() -> dict[str, bytes]:
         json.dumps(ponytail_manifest, indent=2, sort_keys=True) + "\n"
     ).encode()
     ponytail_hooks_path = (
-        Path(__file__).resolve().parents[1] / "vendor/ponytail/hooks/claude-codex-hooks.json"
+        _layout_vendor_root() / "ponytail/hooks/claude-codex-hooks.json"
     )
     published_ponytail_hooks: dict = {}
     if ponytail_hooks_path.is_file():
@@ -1301,7 +1312,7 @@ def companion_plugin_payload(name: str) -> dict[str, bytes]:
             json.dumps(ponytail_manifest, indent=2, sort_keys=True) + "\n"
         ).encode()
         hooks_path = (
-            Path(__file__).resolve().parents[1] / "vendor/ponytail/hooks/claude-codex-hooks.json"
+            _layout_vendor_root() / "ponytail/hooks/claude-codex-hooks.json"
         )
         published_ponytail_hooks: dict = {}
         if hooks_path.is_file():
