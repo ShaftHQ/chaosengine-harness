@@ -1126,6 +1126,18 @@ class RetrieveGateTests(unittest.TestCase):
             path_value = guard_log.read_text(encoding="utf-8")
             self.assertEqual(original_path, path_value)
 
+    def test_darwin_path_assertion_is_not_skipped_on_this_host(self):
+        """A PATH assertion must not sit inside a host is_dir() guard."""
+        source = Path(__file__).read_text(encoding="utf-8")
+        checked = source.split(
+            "def test_darwin_path_assertion_is_not_skipped_on_this_host", 1
+        )[0]
+        self.assertNotIn("if Path(" + '"/opt/homebrew/bin").is_dir()', checked)
+        darwin = source.split("def test_launch_js_prepend_macos_path_on_darwin", 1)[1]
+        darwin = darwin.split("\n    def ", 1)[0]
+        self.assertIn('env["CHAOS_ENGINE_PLATFORM"] = "darwin"', darwin)
+        self.assertNotIn(".is_dir()", darwin)
+
 
 def require_homedir_local_bin():
     return str(Path.home()) + "/.local/bin"
