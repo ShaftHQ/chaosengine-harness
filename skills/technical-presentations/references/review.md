@@ -42,3 +42,22 @@ Render every slide and look before calling it done. Reject on review:
   LibreOffice render substitutes fonts and hides the fallback.
 - With only the Drive connector, replacing a deck creates a new file id;
   update every link and share, and report the new id.
+
+## Hard rules
+
+1. **Never modify the owner's source files.** Every new version goes in a
+   new file: copy, then edit the copy.
+2. **Never remove content from an existing deck.** In the owner's own files,
+   only add or update: hide unwanted slides (Google Slides: Slide ›
+   Skip slide; pptx `show="0"`) and move unwanted text verbatim into the
+   speaker notes. In a new copy, a slide that has a replacement may be
+   deleted only when its text is kept verbatim in the replacement's speaker
+   notes; no replacement means hide.
+3. **Editable output.** Real text boxes, native charts and shapes, web or
+   Google fonts only; never text baked into an image.
+4. **Brand hook.** Use the project's brand palette file if present (for
+   example `palette.md`, `brand.md`, or a theme file the owner names); check
+   its pairs against card 9. No palette file: neutral theme plus one accent.
+   Never invent brand colours.
+5. No learner or audience personal data on slides, notes, or recordings;
+   aggregate it.
