@@ -35,3 +35,17 @@ single-slot discipline:
 - Explicitly forbid OpenCode internal `Explore` / sub-agent fan-out.
 - Pipe verbose test stdout through `| tail -n 40`.
 - Forbid interactive confirmation pauses (`"Shall I continue?"`).
+
+## Mandatory Micro-Brief Contract (Orchestrator -> Small Writer)
+
+Every brief handed to a small or local writer must:
+
+1. Name at most 2 files and 1 invariant.
+2. Give pre-sliced `rg -n` line ranges. Zero whole-file reads of files over 500 lines.
+3. List `frozen_files` explicitly.
+4. Forbid Explore and nested sub-agents.
+5. Forbid confirmation pauses.
+6. Name one deterministic `verify_cmd`.
+7. After 2 failed verifies, split the step once, then escalate.
+
+The orchestrator prepares that brief. The writer does not widen it.
