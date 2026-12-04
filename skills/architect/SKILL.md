@@ -35,3 +35,5 @@ Principal Architect contract: [bigger-picture-first](../../references/work-githu
 | 10 | ADR and design review | [10](references/10-adr-and-design-review.md) |
 
 Load ONE card per turn.
+
+Phase-3 Replan outputs atomic steps of 1 or 2 files, each with an exact verify command.
