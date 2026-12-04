@@ -466,7 +466,9 @@ The guard blocks local secret files (`secrets.properties`, `browserstack.yml`), 
 generated report paths the project lists as regexes in `.secret-guard-paths` (or
 `SECRET_GUARD_PATHS`), values from the local secret files named by `SECRET_GUARD_FILES` (raw and inside base64
 report blobs), JWT-like tokens and secret assignments. It also refuses a direct push to
-`main`. It never prints a value. Path globs in `.secret-guard-allow` skip the token and
+`main` or `master` by default; opt in with ``CHAOS_ALLOW_MAIN_PUSH=1`` (or ``true``,
+``yes``, ``on``) or create the marker file ``.secret-guard-allow-main`` at the repository root.
+It never prints a value. Path globs in `.secret-guard-allow` skip the token and
 assignment checks. Audit a branch with
 `python3 .git/chaos-engine-hooks/secret_guard.py --rev @{upstream}..HEAD`.
 

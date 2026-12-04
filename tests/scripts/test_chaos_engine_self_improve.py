@@ -191,5 +191,55 @@ class SelfImproveSkillTests(unittest.TestCase):
                 self.assertIn(rule, router)
 
 
+def test_awaiting_approval_non_empty_draft_no_errors():
+    """A ## Enhancements block whose only bullet is awaiting approval: plus a draft returns no errors."""
+    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    enhancement_errors = _mod.enhancement_errors
+    note = f"# Retrospective\n\n## Enhancements\n\n- awaiting approval: initial notes"
+    assert enhancement_errors(note) == []
+
+
+def test_awaiting_approval_empty_draft_error_names_draft():
+    """awaiting approval: with an empty draft returns an error that names the draft."""
+    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    enhancement_errors = _mod.enhancement_errors
+    note = f"# Retrospective\n\n## Enhancements\n\n- awaiting approval:"
+    errs = enhancement_errors(note)
+    assert len(errs) == 1
+    assert "draft" in errs[0]
+
+
+def test_nothing_actionable_with_draft_bullet_error():
+    """nothing actionable together with that draft bullet returns an error."""
+    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    enhancement_errors = _mod.enhancement_errors
+    note = f"# Retrospective\n\n## Enhancements\n\nnothing actionable\n- awaiting approval: draft"
+    errs = enhancement_errors(note)
+    assert len(errs) >= 1
+    assert "nothing actionable" in errs[-1]
+
+
+def test_tracked_without_url_error():
+    """tracked: without a GitHub URL returns an error."""
+    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    enhancement_errors = _mod.enhancement_errors
+    note = f"# Retrospective\n\n## Enhancements\n\n- tracked: memory leak in parser"
+    errs = enhancement_errors(note)
+    assert len(errs) == 1
+    assert "URL" in errs[0] or "url" in errs[0]
+
+
 if __name__ == "__main__":
     unittest.main()
