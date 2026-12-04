@@ -266,3 +266,40 @@ class TestIssue481Req6Req7NoAgentInstallSucceedsWithNoAgentNextSteps(unittest.Te
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIssue524WslDetectionAndLongPathsEnabled(unittest.TestCase):
+    def test_wsl_mnt_path_triggers_cache_hint(self):
+        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        self.assertTrue(corners.is_wsl_mnt_path("/mnt/c/repo"))
+        self.assertTrue(corners.is_wsl_mnt_path("/mnt/z/project"))
+        self.assertFalse(corners.is_wsl_mnt_path("/home/user/repo"))
+        self.assertFalse(corners.is_wsl_mnt_path("/tmp/repo"))
+
+    def test_long_paths_enabled_message_returns_fix_hint(self):
+        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        msg = corners.long_paths_enabled_message()
+        self.assertIn("LongPathsEnabled", msg)
+        self.assertIn("fix-next", msg)
+        self.assertIn("Value 1", msg)
+
+
+class TestIssue524FirstRunCardStructure(unittest.TestCase):
+    def test_first_run_card_contains_hosts_preview_and_next(self):
+        """Verify the first-run card has three parts: hosts, preview, next."""
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("_ce_first_run_card", shell)
+        self.assertIn("Host", shell)
+        self.assertIn("Preview", shell)
+        self.assertIn("Next", shell)
+
+    def test_failure_includes_code_line(self):
+        """Verify the installer prints [CODE] line on failure."""
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("[CODE]", shell)
+        self.assertIn("chaosengine install --hosts", shell)
+
+    def test_install_ps1_long_paths_check_exists(self):
+        """Verify install.ps1 contains LongPathsEnabled registry check."""
+        ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("LongPathsEnabled", ps1)

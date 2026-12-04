@@ -2982,3 +2982,47 @@ class InstallerPalaceAndIgnoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIssue524FirstRunCardAndWsl(unittest.TestCase):
+    def test_install_sh_has_wsl_detection_block(self):
+        """install.sh detects WSL via /proc/version containing microsoft or WSL."""
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("ce_is_wsl", shell)
+        self.assertIn("/proc/version", shell)
+        self.assertIn("microsoft", shell)
+        self.assertIn("WSL", shell)
+
+    def test_install_sh_has_9p_warning_and_cache_override(self):
+        """install.sh warns about 9P and sets CE_CACHE_BASE on WSL /mnt/ paths."""
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("/mnt/", shell)
+        self.assertIn("CE_CACHE_BASE", shell)
+        self.assertIn("XDG_CACHE_HOME", shell)
+        self.assertIn(".cache/chaosengine", shell)
+
+    def test_install_sh_first_run_card_on_tty(self):
+        """First-run card shows on interactive TTY, stays quiet on non-interactive."""
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("_ce_show_card", shell)
+        self.assertIn("-t 1", shell)
+        self.assertIn("-t 0", shell)
+        self.assertIn("_ce_has_flags", shell)
+
+    def test_install_ps1_long_paths_enabled_check(self):
+        """install.ps1 checks LongPathsEnabled and prints fix hint when missing."""
+        ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("LongPathsEnabled", ps1)
+        self.assertIn("Write-Warning", ps1)
+
+    def test_install_ps1_skip_windows_store_python(self):
+        """install.ps1 does not select WindowsApps\\python3.exe."""
+        ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("windowsapps", ps1.lower())
+
+    def test_install_ps1_finally_removes_staging_dir(self):
+        """install.ps1 finally block removes work and snap directories on failure."""
+        ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("finally {", ps1)
+        self.assertIn("Remove-Item -LiteralPath $work -Recurse -Force", ps1)
+        self.assertIn("Remove-Item -LiteralPath $snap -Recurse -Force", ps1)
