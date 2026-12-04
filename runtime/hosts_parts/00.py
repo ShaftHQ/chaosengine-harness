@@ -290,6 +290,14 @@ def migrate_memory_config(content: bytes) -> bytes:
 
 def memory_schema_assets() -> Path:
     root = Path(__file__).resolve().parents[1]
+    try:
+        from repo_layout import harness_root
+    except ImportError:
+        from runtime.repo_layout import harness_root
+
+    preferred = harness_root(root) / "schemas" / "memory-v5"
+    if preferred.is_dir():
+        return preferred
     preferred = root / "schemas" / "memory-v5"
     if preferred.is_dir():
         return preferred

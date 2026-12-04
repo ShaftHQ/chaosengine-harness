@@ -49,9 +49,14 @@ def mapped_files(root: Path = HERE) -> list[tuple[str, str]]:
         seen.add(relative)
         rows.append((group, relative))
 
-    if (root / "identity.md").is_file():
+    try:
+        from repo_layout import harness_root
+    except ImportError:
+        from runtime.repo_layout import harness_root
+    base = harness_root(root)
+    if (base / "identity.md").is_file():
         add("Core", "identity.md")
-    for name in _files_named(root / "companions", ".md"):
+    for name in _files_named(base / "companions", ".md"):
         add("Companions", f"companions/{name}")
     skills = root / "skills"
     if skills.is_dir():

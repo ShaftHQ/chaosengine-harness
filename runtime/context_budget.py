@@ -248,7 +248,13 @@ def small_entry_bundle(
 ) -> str:
     """Compact entry bundle (<1,200 tokens) preserving exact safety blocks (#495 REQ-1)."""
     parts: list[str] = []
-    identity_path = installed_root / "identity.md"
+    try:
+        from repo_layout import harness_root as _harness_root
+    except ImportError:
+        from runtime.repo_layout import harness_root as _harness_root
+    identity_path = _harness_root(installed_root) / "identity.md"
+    if not identity_path.is_file():
+        identity_path = installed_root / "identity.md"
     if identity_path.is_file():
         parts.append(
             "<!-- identity.md -->\n"
@@ -256,7 +262,9 @@ def small_entry_bundle(
             + "\n"
         )
     for relative in ("companions/ethics-card.md", "companions/micro-worker.md"):
-        path = installed_root / relative
+        path = _harness_root(installed_root) / relative
+        if not path.is_file():
+            path = installed_root / relative
         if path.is_file():
             parts.append(f"<!-- {relative} -->\n{path.read_text(encoding='utf-8').strip()}\n")
     mode, overridden = effective_token_budget(budget_info)
