@@ -1,12 +1,12 @@
 ---
 name: job-search
-description: Use when searching for a role, choosing the channel (email, LinkedIn, ATS), or drafting one application.
+description: Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application.
 license: MIT
 ---
 
 # Job search
 
-Find roles, pick a channel, draft one application. Send/share: [outbound-send.md](../../references/work-github-playbook.md#outbound-send).
+Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../references/work-github-playbook.md#outbound-send).
 
 **Applicant profile (private):** identity, education, experience, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority, excluded regions, currency, tracker paths stay in a **private per-user store**. Never copy them into this skill tree.
 
@@ -27,8 +27,11 @@ Record `retrieve: used|skipped(<reason>)`.
 | Work | Load |
 | --- | --- |
 | Find openings | [Search process](references/channels.md#search-process), [browser](references/browser.md), [approval-gate](references/approval-gate.md), [tracker](references/tracker.md), [gate](references/gate.md), [lessons](references/lessons.md) |
-| Choose channel | [channels](references/channels.md) |
 | Draft / apply | [apply-steps](references/apply-steps.md), [research](references/research.md), [template](references/template.md), [gate](references/gate.md) |
+
+## Channels
+
+Route via [channels](references/channels.md). Email: CV attached to an address on the official posting. LinkedIn: prefer Easy Apply. Forms: leave optional demographics at prefer not to say unless the user chose. Detail: [channels](references/channels.md).
 
 ## Iron rules
 
