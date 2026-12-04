@@ -12,8 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from runtime.repo_layout import (  # noqa: E402
+    brand_root,
     evals_experiments_root,
     harness_root,
+    install_doc,
     installer_root,
     manifest_path,
 )
@@ -27,10 +29,14 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             (repo / "install.py").write_text("x\n", encoding="utf-8")
             (repo / "always-loaded-budget.json").write_text("{}\n", encoding="utf-8")
             (repo / "experiments").mkdir()
+            (repo / "INSTALL.md").write_text("# Install\n", encoding="utf-8")
+            (repo / "assets" / "brand").mkdir(parents=True)
             self.assertEqual(harness_root(repo), repo)
             self.assertEqual(installer_root(repo), repo)
             self.assertEqual(manifest_path(repo, "always-loaded-budget.json"), repo / "always-loaded-budget.json")
             self.assertEqual(evals_experiments_root(repo), repo / "experiments")
+            self.assertEqual(install_doc(repo), repo / "INSTALL.md")
+            self.assertEqual(brand_root(repo), repo / "assets" / "brand")
 
     def test_new_harness_and_installer_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -46,6 +52,9 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             (manifests / "always-loaded-budget.json").write_text("{}\n", encoding="utf-8")
             (repo / "evals" / "experiments").mkdir(parents=True)
             (repo / "experiments").mkdir()
+            (repo / "docs").mkdir(parents=True)
+            (repo / "docs" / "install.md").write_text("# Install\n", encoding="utf-8")
+            (repo / "docs" / "brand").mkdir()
             self.assertEqual(harness_root(repo), harness)
             self.assertEqual(installer_root(repo), installer)
             self.assertEqual(
@@ -53,6 +62,19 @@ class RepoLayoutHelpersTest(unittest.TestCase):
                 manifests / "always-loaded-budget.json",
             )
             self.assertEqual(evals_experiments_root(repo), repo / "evals" / "experiments")
+            self.assertEqual(install_doc(repo), repo / "docs" / "install.md")
+            self.assertEqual(brand_root(repo), repo / "docs" / "brand")
+
+    def test_install_doc_prefers_docs_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            (repo / "INSTALL.md").write_text("# Legacy Install\n", encoding="utf-8")
+            (repo / "docs").mkdir()
+            (repo / "docs" / "install.md").write_text("# Docs Install\n", encoding="utf-8")
+            (repo / "assets" / "brand").mkdir(parents=True)
+            (repo / "docs" / "brand").mkdir()
+            self.assertEqual(install_doc(repo), repo / "docs" / "install.md")
+            self.assertEqual(brand_root(repo), repo / "docs" / "brand")
 
 
 if __name__ == "__main__":

@@ -39,3 +39,24 @@ def evals_experiments_root(repo: Path) -> Path:
     if preferred.is_dir():
         return preferred
     return repo / "experiments"
+
+
+def install_doc(repo: Path) -> Path:
+    """Return docs/install.md when present, else root install markdown."""
+    repo = Path(repo)
+    preferred = repo / "docs" / "install.md"
+    if preferred.is_file():
+        return preferred
+    legacy = repo / "INSTALL.md"
+    if legacy.is_file():
+        return legacy
+    return preferred
+
+
+def brand_root(repo: Path) -> Path:
+    """Return docs/brand when present, else assets/brand."""
+    repo = Path(repo)
+    preferred = repo / "docs" / "brand"
+    if preferred.is_dir():
+        return preferred
+    return repo / "assets" / "brand"
