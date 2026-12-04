@@ -17,6 +17,10 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
+
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -43,7 +47,6 @@ class AntigravitySupportTests(unittest.TestCase):
     def setUpClass(cls):
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
         cls.surfaces = _load("ce_agy_surfaces", ROOT / "runtime" / "hook_surfaces.py")
         cls.hosts = _load("ce_agy_hosts", ROOT / "runtime" / "hosts.py")
         cls.kernel = _load("ce_agy_kernel", ROOT / "hooks" / "kernel.py")

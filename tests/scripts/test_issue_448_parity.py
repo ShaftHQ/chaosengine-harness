@@ -14,8 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_root  # noqa: E402
-MANIFEST_PATH = ROOT / "schemas" / "host-adapter.v1.json"
+from runtime.repo_layout import harness_root, installer_root  # noqa: E402
+MANIFEST_PATH = harness_root(ROOT) / "schemas" / "host-adapter.v1.json"
 PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 CONTRACT_PATH = ROOT / ".github" / "workflows" / "installer-contract.yml"
@@ -115,7 +115,11 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
             assert proofs, (capability, host)
             for proof in proofs:
                 assert proof.strip(), (capability, host)
-                path = ROOT / proof_path(proof)
+                rel = proof_path(proof)
+                if rel.startswith(("install_parts/", "bootstrap_parts/")):
+                    path = installer_root(ROOT) / rel
+                else:
+                    path = ROOT / rel
                 assert path.exists(), (capability, host, proof)
                 if proof.startswith("control:"):
                     assert len(proof.split(":", 1)[1].strip()) > len(proof_path(proof))
