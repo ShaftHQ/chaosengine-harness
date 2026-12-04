@@ -126,6 +126,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_FILE_ISSUE` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L1174) |
 | `CHAOS_ENGINE_FIXTURE_ORIGIN` | internal | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L5134) |
 | `CHAOS_ENGINE_FORCE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L5404) |
+| `CHAOS_ENGINE_FORCE_PATH_DIRS` | user | opt-in | `unset` | Set to 1 to treat the Homebrew and ~/.loc… | [owner](../../hooks/launch.js#L190) |
 | `CHAOS_ENGINE_GRAPHIFY_OUT` | maint | value | `unset` | unknown — see read site | [owner](../../hooks/retrieve_justification.py#L229) |
 | `CHAOS_ENGINE_HOOK_EVENT` | internal | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L66) |
 | `CHAOS_ENGINE_HOOK_PAYLOAD` | internal | value | `unset` | unknown — see read site | [owner](../../hooks/launch.py#L23) |
@@ -143,8 +144,9 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_LOOP_PROMPT` | internal | value | `unset` | Re-trigger prompt exported by `tool.py lo… | [owner](../../experiments/small-window-ab/run_experiment.py#L436) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L1043) |
 | `CHAOS_ENGINE_NO_INPUT` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L3535) |
-| `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable organization lesson… | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
+| `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `off` | Set to off to disable organization lesson… | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L101) |
+| `CHAOS_ENGINE_PLATFORM` | user | value | `unset` | Overrides process.platform for the macOS… | [owner](../../hooks/launch.js#L188) |
 | `CHAOS_ENGINE_PREREQ_DISK_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/task_ledger.py#L692) |
 | `CHAOS_ENGINE_PRIMARY` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L4617) |
 | `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | value | `30` | Timeout in seconds for account dependency… | [owner](../../runtime/dependencies_parts/00.py#L76) |
@@ -185,8 +187,6 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_SESSION_CREATED_MANIFEST` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L63) |
 | `CHAOS_SESSION_MANIFEST_HMAC` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L65) |
 | `CHAOS_SESSION_WORKTREE` | internal | value | `unset` | unknown — see read site | [owner](../../hooks/retrieve_justification.py#L1701) |
-| `CHAOS_YT_EXPECTED_AUTHORS` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L121) |
-| `CHAOS_YT_VERIFIED_DELETE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/delete_guard.py#L114) |
 
 ## Keywords
 
