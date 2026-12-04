@@ -18,9 +18,12 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
 TOOL = ROOT / "tool.py"
-INSTALLER = ROOT / "install.py"
+INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
 

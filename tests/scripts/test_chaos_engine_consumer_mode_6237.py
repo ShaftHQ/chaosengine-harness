@@ -176,7 +176,7 @@ class ConsumerModeInstallTest(ConsumerFixture):
             ["install", "--project", ".", "--source", ".", "--commit", "1" * 40, "--consumer"]
         )
         self.assertTrue(args.consumer)
-        bootstrap = load(SOURCE / "bootstrap.py", "ce_bootstrap_consumer")
+        bootstrap = load(installer_entry(SOURCE, "bootstrap.py"), "ce_bootstrap_consumer")
         self.assertTrue(bootstrap.parser().parse_args(["--repository", "a/b", "--consumer"]).consumer)
 
 
@@ -191,7 +191,7 @@ class ConsumerModeCliTest(ConsumerFixture):
         environment = {key: value for key, value in os.environ.items() if key not in ("CHAOS_ENGINE_CONSUMER", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE")}
         completed = subprocess.run(  # nosec B603 - fixed interpreter and installer.
             [
-                sys.executable, str(SOURCE / "install.py"), "install", "--project", str(self.project),
+                sys.executable, str(installer_entry(SOURCE, "install.py")), "install", "--project", str(self.project),
                 "--source", str(SOURCE), "--commit", "1" * 40, "--skip-tools", "--consumer",
             ],
             capture_output=True, text=True, check=False, env=environment, timeout=300, stdin=subprocess.DEVNULL,

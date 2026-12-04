@@ -40,6 +40,21 @@ import urllib.request
 from pathlib import Path, PurePosixPath
 
 
+def checkout_root() -> Path:
+    """Repo root when this file lives in installer/; overlay root otherwise."""
+    here = Path(__file__).resolve().parent
+    if here.name == "installer":
+        return here.parent
+    return here
+
+
+# packs/shaft/sync.py does ``import bootstrap``. Origin bootstrap now lives under
+# installer/, so alias this module when it is already registered.
+_this = sys.modules.get(__name__)
+if _this is not None:
+    sys.modules.setdefault("bootstrap", _this)
+
+
 def installed_host_probes(project: Path) -> dict[str, dict]:
     """Grok trust and Codex hook state for the install card. Empty when core is absent."""
     path = runtime_module(project / ".chaos-engine", "hosts.py")
@@ -87,6 +102,11 @@ def runtime_module(root: Path, name: str) -> Path:
     nested = root / "runtime" / name
     if nested.is_file():
         return nested
+    if root.name == "installer":
+        nested = root.parent / "runtime" / name
+        if nested.is_file():
+            return nested
+        return root.parent / name
     return root / name
 
 
@@ -404,7 +424,7 @@ def _telemetry_facts() -> dict[str, str]:
         "windows_kind": windows_kind,
         "shell": Path(shell).name if shell else "",
         "python_version": sys.version.split()[0][:32],
-        "version": _version_file_text(Path(__file__).resolve().parent) or _EMBEDDED_VERSION,
+        "version": _version_file_text(checkout_root()) or _EMBEDDED_VERSION,
         "flags": flags,
     }
 
@@ -1064,7 +1084,7 @@ def _scrub_module():
     global _CLIENT_SCRUB_MODULE
     if _CLIENT_SCRUB_MODULE is not None:
         return _CLIENT_SCRUB_MODULE or None
-    here = Path(__file__).resolve().parent
+    here = checkout_root()
     nested = here / "runtime" / "client_name_scrub.py"
     path = nested if nested.is_file() else here / "client_name_scrub.py"
     if not path.is_file():

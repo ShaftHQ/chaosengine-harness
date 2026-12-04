@@ -346,8 +346,11 @@ def render_keywords(root: Path) -> str:
 
 def _commands(root: Path) -> list[tuple[str, str, int]]:
     found: list[tuple[str, str, int]] = []
+    from runtime.repo_layout import installer_root
+
+    origin = installer_root(root)
     for rel in ("install.py", "bootstrap.py"):
-        path = root / rel
+        path = origin / rel
         if not path.is_file():
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))

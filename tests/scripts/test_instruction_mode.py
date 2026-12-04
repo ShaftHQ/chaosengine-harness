@@ -10,6 +10,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -245,7 +248,7 @@ class CliTests(unittest.TestCase):
             completed = subprocess.run(
                 [
                     "python3",
-                    str(ROOT / "install.py"),
+                    str(installer_entry(ROOT, "install.py")),
                     "install",
                     "--project",
                     str(project),
@@ -267,7 +270,7 @@ class CliTests(unittest.TestCase):
             self.assertIn("CE_MODE_REPLACE_NEEDS_YES", completed.stderr)
             self.assertEqual("stay\n", (project / "AGENTS.md").read_text(encoding="utf-8"))
             help_text = subprocess.run(
-                ["python3", str(ROOT / "install.py"), "install", "--help"],
+                ["python3", str(installer_entry(ROOT, "install.py")), "install", "--help"],
                 capture_output=True,
                 text=True,
                 check=False,

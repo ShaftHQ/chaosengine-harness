@@ -16,6 +16,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -27,8 +30,8 @@ def _load(name: str, path: Path):
     return module
 
 
-BOOTSTRAP = _load("ce_bootstrap_253", ROOT / "bootstrap.py")
-INSTALL = _load("ce_install_253", ROOT / "install.py")
+BOOTSTRAP = _load("ce_bootstrap_253", installer_entry(ROOT, "bootstrap.py"))
+INSTALL = _load("ce_install_253", installer_entry(ROOT, "install.py"))
 CE_VERSION = _load("ce_version_253", ROOT / "scripts/ci/ce_version.py")
 
 STALE_VERSION = "1.20261120.0"

@@ -18,6 +18,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -29,8 +32,8 @@ def load(name: str, path: Path):
     return module
 
 
-BOOTSTRAP = load("chaos_engine_bootstrap_ux", ROOT / "bootstrap.py")
-INSTALL = load("chaos_engine_install_ux", ROOT / "install.py")
+BOOTSTRAP = load("chaos_engine_bootstrap_ux", installer_entry(ROOT, "bootstrap.py"))
+INSTALL = load("chaos_engine_install_ux", installer_entry(ROOT, "install.py"))
 
 
 class Response(io.BytesIO):
@@ -375,7 +378,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_embedded_version_mirrors_version_and_checkout_derives_head(self):
         pin = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        source = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
+        source = (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8")
         self.assertIn(f'_EMBEDDED_VERSION = "{pin}"', source)
         version = BOOTSTRAP._local_git_version(ROOT) or pin  # #475: HEAD beats the pin
         self.assertEqual(version, BOOTSTRAP.product_version())
@@ -2279,7 +2282,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("Untracked:", landed)
 
     def test_confirmation_callbacks_reach_dependencies_maven_and_activation(self):
-        bootstrap = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
+        bootstrap = (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8")
         def _split_text(path: Path) -> str:
             folder = path.parent / f"{path.stem}_parts"
             chunks = [path.read_text(encoding="utf-8")]
@@ -2287,7 +2290,7 @@ class InstallerUxTests(unittest.TestCase):
                 chunks.extend(item.read_text(encoding="utf-8") for item in sorted(folder.glob("*.py")))
             return "".join(chunks)
 
-        installer = _split_text(ROOT / "install.py")
+        installer = _split_text(installer_entry(ROOT, "install.py"))
         dependencies = _split_text(ROOT / "runtime" / "dependencies.py")
         hosts = _split_text(ROOT / "runtime" / "hosts.py")
         self.assertIn("reporter=reporter", bootstrap)

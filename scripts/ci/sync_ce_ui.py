@@ -9,8 +9,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 SOURCE = ROOT / "runtime" / "ce_ui.py"
-TARGET = ROOT / "bootstrap.py"
+TARGET = installer_entry(ROOT, "bootstrap.py")
 START = "# >>> generated: ce_ui\n"
 END = "# <<< generated: ce_ui\n"
 

@@ -18,6 +18,9 @@ from scripts.agents import reflection
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 HOOK = ROOT / "hooks/guard.py"
 SOURCE_HOOK = ROOT / "scripts/agents/guard.py"
 
@@ -1905,7 +1908,7 @@ process.stderr.write(result.stderr || '');
     def test_doctor_reports_reflection_controller_drift_only_when_files_differ(self):
         import importlib.util
 
-        path = ROOT / "install.py"
+        path = installer_entry(ROOT, "install.py")
         spec = importlib.util.spec_from_file_location("ce_install_drift", path)
         self.assertIsNotNone(spec)
         self.assertIsNotNone(spec.loader)

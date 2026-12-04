@@ -9,10 +9,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_bootstrap_secret_guard", ROOT / "bootstrap.py")
+    spec = importlib.util.spec_from_file_location("ce_bootstrap_secret_guard", installer_entry(ROOT, "bootstrap.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -31,7 +34,7 @@ class BootstrapSecretGuardUpgradeTest(unittest.TestCase):
         module._wire_post_install_side_effects(types.SimpleNamespace(), Path("/project"))
 
     def test_install_latest_wires_after_core_install(self):
-        source = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
+        source = (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8")
         steps = source.index("_complete_dependency_steps(reporter, remaining, with_maven_tools")
         wire = source.index("_wire_post_install_side_effects(installer, project)")
         finish = source.index("_finish_host_completion(installer, project, completion_targets")

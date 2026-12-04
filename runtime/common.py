@@ -21,6 +21,11 @@ def runtime_module(root: Path, name: str) -> Path:
     nested = root / "runtime" / name
     if nested.is_file():
         return nested
+    if root.name == "installer":
+        nested = root.parent / "runtime" / name
+        if nested.is_file():
+            return nested
+        return root.parent / name
     return root / name
 
 

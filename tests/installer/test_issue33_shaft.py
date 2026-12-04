@@ -39,10 +39,10 @@ def _modules():
         spec.loader.exec_module(module)
         return module
 
-    boot = load("ce_boot_shaft", ROOT / "bootstrap.py")
+    boot = load("ce_boot_shaft", installer_entry(ROOT, "bootstrap.py"))
     detect = load("ce_detect_shaft", ROOT / "packs" / "shaft" / "detect.py")
     sync = load("ce_sync_shaft", ROOT / "packs" / "shaft" / "sync.py")
-    install = load("ce_install_shaft", ROOT / "install.py")
+    install = load("ce_install_shaft", installer_entry(ROOT, "install.py"))
     return boot, detect, sync, install
 
 
@@ -593,6 +593,7 @@ class DoctorNoteTests(unittest.TestCase):
     def setUpClass(cls):
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
         cls.sync = _modules()[2]
 
     def _project(self, *, version=None, tag=_ABSENT, denied=False, kind="user"):

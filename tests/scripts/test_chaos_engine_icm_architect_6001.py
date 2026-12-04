@@ -9,6 +9,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 VENDOR = ROOT / "vendor/icm-architect"
 
 
@@ -74,7 +77,7 @@ class IcmArchitectHostsTests(unittest.TestCase):
 class IcmArchitectInstallTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load(ROOT / "install.py", "install_icm_6001")
+        cls.install = load(installer_entry(ROOT, "install.py"), "install_icm_6001")
 
     def test_bundle_default_and_without_flag(self):
         self.assertIn("icm-architect", self.install.DEFAULT_BUNDLE_COMPONENTS)

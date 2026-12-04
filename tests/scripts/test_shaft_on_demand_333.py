@@ -13,6 +13,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 REFERENCE = ROOT / "references/details/automation-on-demand.md"
 SKILL = ROOT / "skills/chaos-engine/SKILL.md"
 ROUTING = ROOT / "packs/shaft/routing.md"
@@ -24,7 +27,7 @@ RELATIVE = "references/details/automation-on-demand.md"
 
 def load_installer():
     spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_shaft_on_demand_333", ROOT / "install.py"
+        "chaos_engine_installer_shaft_on_demand_333", installer_entry(ROOT, "install.py")
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")

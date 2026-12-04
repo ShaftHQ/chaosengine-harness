@@ -17,6 +17,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 HERE = Path(__file__).resolve().parent
 REPOSITORY = "ShaftHQ/chaosengine-harness"
 CURRENT_CAP = 7800
@@ -26,7 +29,7 @@ PROBE_STEP = 256
 
 
 def load_bootstrap():
-    spec = importlib.util.spec_from_file_location("ce_bootstrap_url_cap", ROOT / "bootstrap.py")
+    spec = importlib.util.spec_from_file_location("ce_bootstrap_url_cap", installer_entry(ROOT, "bootstrap.py"))
     if spec is None or spec.loader is None:
         raise ImportError("cannot load bootstrap.py")
     module = importlib.util.module_from_spec(spec)

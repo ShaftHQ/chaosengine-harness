@@ -400,6 +400,20 @@ function Get-ChaosEngineRepositoryDigest([string]$Repository) {
     }
 }
 
+function Get-ChaosEngineRemoteBootstrapPath([string]$Prefix) {
+    if (-not [string]::IsNullOrWhiteSpace($Prefix)) {
+        return "$Prefix/installer/bootstrap.py"
+    }
+    return "installer/bootstrap.py"
+}
+
+function Get-ChaosEngineLegacyBootstrapPath([string]$Prefix) {
+    if (-not [string]::IsNullOrWhiteSpace($Prefix)) {
+        return "$Prefix/bootstrap.py"
+    }
+    return "bootstrap.py"
+}
+
 function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
     if ([string]::IsNullOrWhiteSpace($Text)) {
         return $null
@@ -428,10 +442,7 @@ function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
         $ref = $rest
         $prefix = ""
     }
-    $bootstrapPath = "bootstrap.py"
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) {
-        $bootstrapPath = "$prefix/bootstrap.py"
-    }
+    $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath $prefix
     $digest = Get-ChaosEngineRepositoryDigest $repository
     # Nested forwarder whose folded owner/repository matches this digest
     # installs this repository at the root. Other forks keep their own tree.
@@ -439,7 +450,7 @@ function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
         $repository = $script:ChaosEngineDefaultRepository
         $ref = "main"
         $prefix = ""
-        $bootstrapPath = "bootstrap.py"
+        $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath ""
     }
     return @{
         Repository   = $repository
@@ -519,14 +530,14 @@ function Resolve-ChaosEngineSource {
                 Repository   = $envRepository
                 Ref          = $ref
                 Prefix       = ""
-                BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/bootstrap.py"
+                BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/$(Get-ChaosEngineRemoteBootstrapPath '')"
             }
         }
         return @{
             Repository   = $envRepository
             Ref          = $ref
             Prefix       = "chaos-engine"
-            BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/chaos-engine/bootstrap.py"
+            BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/$(Get-ChaosEngineRemoteBootstrapPath 'chaos-engine')"
         }
     }
     # Latest-from-main channel. The receipt still pins the resolved 40-hex commit.
@@ -534,7 +545,7 @@ function Resolve-ChaosEngineSource {
         Repository   = $script:ChaosEngineDefaultRepository
         Ref          = "main"
         Prefix       = ""
-        BootstrapUrl = "https://raw.githubusercontent.com/$($script:ChaosEngineDefaultRepository)/main/bootstrap.py"
+        BootstrapUrl = "https://raw.githubusercontent.com/$($script:ChaosEngineDefaultRepository)/main/$(Get-ChaosEngineRemoteBootstrapPath '')"
     }
 }
 
@@ -763,18 +774,19 @@ if ([string]::IsNullOrWhiteSpace($branch)) {
 $bootstrapUrl = [string]$source.BootstrapUrl
 if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_BRANCH)) {
     $prefix = [string]$source.Prefix
-    $bootstrapPath = "bootstrap.py"
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) {
-        $bootstrapPath = "$prefix/bootstrap.py"
-    }
+    $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath $prefix
     $bootstrapUrl = "https://raw.githubusercontent.com/$repository/$branch/$bootstrapPath"
 }
 $project = (Get-Location).Path
 $localBootstrap = $null
 if ((-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) -and (Test-ChaosEngineSourceTree $PSScriptRoot)) {
-    $candidate = Join-Path $PSScriptRoot "bootstrap.py"
-    if (Test-Path -LiteralPath $candidate) {
-        $localBootstrap = $candidate
+    $preferred = Join-Path $PSScriptRoot "installer/bootstrap.py"
+    $legacy = Join-Path $PSScriptRoot "bootstrap.py"
+    if (Test-Path -LiteralPath $preferred) {
+        $localBootstrap = $preferred
+    }
+    elseif (Test-Path -LiteralPath $legacy) {
+        $localBootstrap = $legacy
     }
 }
 if ($env:CHAOS_ENGINE_RESOLVE_ONLY -eq "1") {
@@ -917,7 +929,19 @@ try {
         Copy-Item -LiteralPath $localBootstrap -Destination $bootstrap
     }
     else {
-        $response = Read-ChaosEngineUrl $bootstrapUrl
+        $response = $null
+        try {
+            $response = Read-ChaosEngineUrl $bootstrapUrl
+        }
+        catch {
+            $fallbackUrl = [regex]::Replace($bootstrapUrl, '/installer/bootstrap\.py$', '/bootstrap.py')
+            if ($fallbackUrl -ne $bootstrapUrl) {
+                $response = Read-ChaosEngineUrl $fallbackUrl
+            }
+            else {
+                throw
+            }
+        }
         [System.IO.File]::WriteAllText($bootstrap, [string]$response.Content)
     }
     $arguments = @($bootstrap, "--project", $project, "--repository", $repository, "--branch", $branch)

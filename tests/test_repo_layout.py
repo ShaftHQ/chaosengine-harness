@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_PYTHON = {"bootstrap.py", "chaosengine_harness.py", "install.py", "tool.py"}
+ROOT_PYTHON = {"tool.py"}
 
 
 def _parallel_temp_dir(name: str) -> bool:

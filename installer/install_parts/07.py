@@ -419,7 +419,7 @@ def format_agent_summary(document: dict[str, object]) -> str:
 
 
 def _delete_guard_module(root: Path | None = None):
-    path = runtime_module(root or Path(__file__).resolve().parent, "delete_guard.py")
+    path = runtime_module(root or checkout_root(), "delete_guard.py")
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("_chaos_engine_delete_guard_doctor", path)
@@ -430,7 +430,7 @@ def _delete_guard_module(root: Path | None = None):
 
 def delete_guard_status(root: Path | None = None) -> tuple[str, ...]:
     """#7251: core doctor row; fails when the delete guard is missing or unwired."""
-    root = root or Path(__file__).resolve().parent
+    root = root or checkout_root()
     try:
         module = _delete_guard_module(root)
         if module is None:
@@ -444,7 +444,7 @@ def delete_guard_status(root: Path | None = None) -> tuple[str, ...]:
 def backups_watch_advisory(root: Path | None = None) -> tuple[str, ...]:
     """Advisory tip for the optional backups-dir watcher; never fails doctor."""
     try:
-        path = runtime_module(root or Path(__file__).resolve().parent, "backups_watch.py")
+        path = runtime_module(root or checkout_root(), "backups_watch.py")
         if not path.is_file():
             return ("warn", "(backups_watch.py missing)")
         spec = importlib.util.spec_from_file_location("_chaos_engine_backups_watch_doctor", path)
@@ -471,7 +471,7 @@ def backup_remote_advisory(project: Path | None, root: Path | None = None) -> tu
 
 def remote_credential_status(project: Path | None, root: Path | None = None) -> tuple[str, ...]:
     """L77: fail when any git remote URL embeds credentials (values never printed)."""
-    path = (root or Path(__file__).resolve().parent) / "rules" / "remote_credential_guard.py"
+    path = (root or checkout_root()) / "rules" / "remote_credential_guard.py"
     if not path.is_file():
         return ("fail", "(remote_credential_guard.py missing)")
     if project is None:
@@ -536,7 +536,7 @@ def _harness_porcelain_dirty(project: Path | None) -> bool:
 
 def secret_guard_status(project: Path | None, root: Path | None = None) -> tuple[str, ...]:
     """#7323: fail when core.hooksPath runs a secret_guard.py that does not compile."""
-    path = runtime_module(root or Path(__file__).resolve().parent, "git_hooks.py")
+    path = runtime_module(root or checkout_root(), "git_hooks.py")
     if project is None or not path.is_file():
         return ("pass", "(unavailable)")
     try:
@@ -551,7 +551,7 @@ def secret_guard_status(project: Path | None, root: Path | None = None) -> tuple
 
 def token_economy_status(root: Path | None = None) -> tuple[str, ...]:
     """#7242: core doctor row for every bot; never raises."""
-    root = root or Path(__file__).resolve().parent
+    root = root or checkout_root()
     path = runtime_module(root, "token_economy.py")
     if not path.is_file():
         return ("fail", "(token_economy.py missing)")
@@ -583,12 +583,12 @@ def doctor_exit_code(document: dict[str, object]) -> int:
 
 def installed_project() -> Path:
     """The project an installed overlay serves: the parent of `.chaos-engine/`."""
-    return Path(__file__).resolve().parent.parent
+    return checkout_root().parent
 
 
 def mempalace_privacy_line(project: Path, root: Path | None = None) -> str:
     """#7242: opt-in privacy row; only workspaces with an untracked privacy-terms file get it."""
-    root = root or Path(__file__).resolve().parent
+    root = root or checkout_root()
     path = runtime_module(root, "mempalace_privacy.py")
     if not (project / ".chaos-engine-state" / "privacy-terms.txt").is_file() or not path.is_file():
         return ""
@@ -800,7 +800,7 @@ def _local_git_version(root: Path) -> str | None:
 
 def source_version(source_root: Path | None = None) -> str:
     """Legacy pin, else the derived override, else derive(HEAD), else the file (#475)."""
-    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    root = Path(source_root) if source_root is not None else checkout_root()
     static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static
@@ -857,7 +857,7 @@ def overlay_release_version(overlay: Path | None = None) -> str:
     (the derived version of the installed commit) wins over its VERSION bytes,
     which may be a stale committed pin.
     """
-    root = Path(overlay) if overlay is not None else Path(__file__).resolve().parent
+    root = Path(overlay) if overlay is not None else checkout_root()
     static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static
@@ -1057,7 +1057,7 @@ def attach_engine_doctor(result: dict, project: Path) -> dict:
         return result
     engine = _load_engine_detect(project / INSTALL_DIRECTORY)
     if engine is None:
-        engine = _load_engine_detect(Path(__file__).resolve().parent)
+        engine = _load_engine_detect(checkout_root())
     if engine is None:
         return result
     note = engine.doctor_note(Path(project))
@@ -1074,9 +1074,9 @@ def attach_local_runtime_doctor(result: dict, project: Path) -> dict:
         return result
     budget_path = project / INSTALL_DIRECTORY / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
     if not budget_path.is_file():
-        budget_path = Path(__file__).resolve().parent / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
+        budget_path = checkout_root() / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
     if not budget_path.is_file():
-        budget_path = Path(__file__).resolve().parents[1] / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
+        budget_path = checkout_root().parent / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
     try:
         spec = importlib.util.spec_from_file_location("_budget_483", budget_path)
         if spec is not None and spec.loader is not None:
@@ -1341,7 +1341,7 @@ def detect_repo_chaos_engine_source(project: Path) -> Path | None:
         if candidate.parent == candidate:
             break
     # install.py itself may be the source tree copy
-    here = Path(__file__).resolve().parent
+    here = checkout_root()
     if here.name == "chaos-engine" and (here / "VERSION").is_file():
         return here
     return None
@@ -1506,7 +1506,7 @@ def _user_layer_commit(args) -> str:
     commit = str(getattr(args, "commit", None) or "")
     if COMMIT_PATTERN.fullmatch(commit):
         return commit
-    detected = detect_full_commit(Path(__file__).resolve().parent)
+    detected = detect_full_commit(checkout_root())
     return detected or ("0" * 40)
 
 
@@ -1519,7 +1519,7 @@ def _install_user_scope(args) -> dict[str, object]:
     result = user_layer.install_user_layer(
         home=user_layer.user_home(),
         project=project,
-        source=Path(__file__).resolve().parent,
+        source=checkout_root(),
         commit=_user_layer_commit(args),
         hosts=getattr(args, "user_hosts", None),
         hooks=not getattr(args, "no_user_hooks", False),

@@ -13,6 +13,9 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 REMOVED = "de" + "ja"
 
 
@@ -29,7 +32,7 @@ def _load(name: str, path: Path):
 class RemovedStoreAbsenceTest(unittest.TestCase):
     def test_doctor_report_and_retrieve_stores_omit_removed_store(self):
         retrieve = _load("ce_retrieve_absent", ROOT / "runtime" / "retrieve.py")
-        install = _load("ce_install_absent", ROOT / "install.py")
+        install = _load("ce_install_absent", installer_entry(ROOT, "install.py"))
         self.assertNotIn(REMOVED, retrieve.STORES)
         self.assertNotIn(REMOVED, install.CAPABILITY_COMPONENTS)
         self.assertNotIn(REMOVED, install.legacy_capability_policy())
@@ -85,7 +88,7 @@ class RemovedStoreAbsenceTest(unittest.TestCase):
         self.assertEqual([], policy._RETIRED_MCP_STRIP)
 
     def test_removed_flag_is_unknown(self):
-        install = _load("ce_install_absent_flag", ROOT / "install.py")
+        install = _load("ce_install_absent_flag", installer_entry(ROOT, "install.py"))
         with self.assertRaises(SystemExit) as raised:
             install.parser().parse_args(["install", "--project", ".", "--with-" + REMOVED])
         self.assertEqual(2, raised.exception.code)

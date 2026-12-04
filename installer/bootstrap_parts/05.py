@@ -154,7 +154,7 @@ def _prepare_shaft_addons(
 
     candidates = (
         Path(source) / "packs" / "shaft" / "sync.py",
-        Path(__file__).resolve().parent / "packs" / "shaft" / "sync.py",
+        checkout_root() / "packs" / "shaft" / "sync.py",
         project / ".chaos-engine" / "packs" / "shaft" / "sync.py",
     )
     module_path = next((item for item in candidates if item.is_file()), None)
@@ -164,6 +164,11 @@ def _prepare_shaft_addons(
     if spec is None or spec.loader is None:
         return
     module = importlib.util.module_from_spec(spec)
+    holder = sys.modules.get(__name__)
+    if holder is None:
+        holder = types.ModuleType("bootstrap")
+        holder.__dict__.update({key: value for key, value in globals().items() if key != "__builtins__"})
+    sys.modules["bootstrap"] = holder
     spec.loader.exec_module(module)
     module.prepare(
         project,
@@ -828,7 +833,7 @@ def _catalog_source(module_name: str) -> str:
         "ce_install_options": "install_options.py",
         "ce_install_config": "install_config.py",
     }[module_name]
-    sibling = Path(__file__).resolve().parent / "runtime" / filename
+    sibling = checkout_root() / "runtime" / filename
     if sibling.is_file():
         return sibling.read_text(encoding="utf-8")
     embedded = globals().get("_INSTALL_CATALOG_EMBED", {})

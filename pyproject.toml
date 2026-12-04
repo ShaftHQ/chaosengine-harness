@@ -10,10 +10,10 @@ requires-python = ">=3.11"
 readme = "README.md"
 
 [project.scripts]
-chaosengine-harness = "chaosengine_harness:main"
+chaosengine-harness = "installer.cli:main"
 
 [tool.setuptools]
-py-modules = ["chaosengine_harness"]
+packages = ["installer"]
 
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}

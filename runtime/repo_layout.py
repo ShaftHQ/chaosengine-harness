@@ -23,6 +23,15 @@ def installer_root(repo: Path) -> Path:
     return repo
 
 
+def installer_entry(repo: Path, name: str) -> Path:
+    """Prefer installer/<name> when present, else repo/<name>."""
+    repo = Path(repo)
+    preferred = repo / "installer" / name
+    if preferred.is_file():
+        return preferred
+    return repo / name
+
+
 def manifest_path(repo: Path, name: str) -> Path:
     """Resolve a manifest under harness/manifests, then repo root."""
     repo = Path(repo)

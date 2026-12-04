@@ -4,9 +4,9 @@
   "private": true,
   "description": "Optional local wrapper around the ChaosEngine Python installer. Not published.",
   "bin": {
-    "chaosengine-harness": "bin/chaosengine-harness.js"
+    "chaosengine-harness": "installer/bin/chaosengine-harness.js"
   },
   "files": [
-    "bin/chaosengine-harness.js"
+    "installer/bin/chaosengine-harness.js"
   ]
 }

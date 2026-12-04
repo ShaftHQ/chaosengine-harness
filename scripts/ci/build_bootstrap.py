@@ -12,8 +12,13 @@ from pathlib import Path
 
 MARKER = "# GENERATED-BUNDLE-OK: scripts/ci/build_bootstrap.py\n"
 ROOT = Path(__file__).resolve().parents[2]
-PARTS = ROOT / "bootstrap_parts"
-TARGET = ROOT / "bootstrap.py"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_root  # noqa: E402
+
+INSTALLER = installer_root(ROOT)
+PARTS = INSTALLER / "bootstrap_parts"
+TARGET = INSTALLER / "bootstrap.py"
 
 
 def bundle_text() -> str:

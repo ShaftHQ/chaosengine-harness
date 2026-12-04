@@ -14,6 +14,9 @@ from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
 
 
@@ -179,7 +182,7 @@ class GraphifyNestedIgnoreTest(NoGitEnvironment):
     def test_seed_graphify_ignore_adds_nested_repos_once(self):
         import runpy
 
-        install = runpy.run_path(str(ROOT / "install.py"), run_name="_ce_install_nested")
+        install = runpy.run_path(str(installer_entry(ROOT, "install.py")), run_name="_ce_install_nested")
         (self.project / "site/.git").mkdir(parents=True)
         with redirect_stderr(StringIO()):
             install["seed_graphify_ignore"](self.project)

@@ -23,6 +23,9 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_root  # noqa: E402
 COMMIT = "a" * 40
 WORKFLOW = ROOT / ".github/workflows" / "installer-contract.yml"
 UPSTREAM = ROOT / ".github" / "workflows" / "upstream-watch.yml"
@@ -64,7 +67,7 @@ def _load(name: str, path: Path):
 
 
 def _installer():
-    return _load("chaos_engine_installer_contract_949397", ROOT / "install.py")
+    return _load("chaos_engine_installer_contract_949397", installer_root(ROOT) / "install.py")
 
 
 def _stores():

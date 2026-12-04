@@ -20,6 +20,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 SHA = "0123456789abcdef" * 2 + "01234567"
 HEAD = "fedcba9876543210" * 2 + "fedcba98"
 assert len(SHA) == 40 and len(HEAD) == 40
@@ -83,8 +86,8 @@ def _git(cwd: Path, *args: str) -> None:
 class ReleaseCommitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load("ce_doctor_224_install", ROOT / "install.py")
-        cls.bootstrap = load("ce_doctor_224_bootstrap", ROOT / "bootstrap.py")
+        cls.install = load("ce_doctor_224_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = load("ce_doctor_224_bootstrap", installer_entry(ROOT, "bootstrap.py"))
         cls.version = (cls.bootstrap._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
 
     def test_health_report_prints_release_after_full_commit(self):
@@ -192,7 +195,7 @@ class ReleaseCommitTests(unittest.TestCase):
 class GitHuskTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load("ce_doctor_225_install", ROOT / "install.py")
+        cls.install = load("ce_doctor_225_install", installer_entry(ROOT, "install.py"))
         cls.hooks = load("ce_doctor_225_git_hooks", ROOT / "runtime" / "git_hooks.py")
         cls.stores = load("ce_doctor_225_stores", ROOT / "runtime" / "stores.py")
 
@@ -491,8 +494,8 @@ class GitHuskTests(unittest.TestCase):
 class CompletionHookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load("ce_doctor_226_install", ROOT / "install.py")
-        cls.bootstrap = load("ce_doctor_226_bootstrap", ROOT / "bootstrap.py")
+        cls.install = load("ce_doctor_226_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = load("ce_doctor_226_bootstrap", installer_entry(ROOT, "bootstrap.py"))
         cls.surfaces = load("ce_doctor_226_surfaces", ROOT / "runtime" / "hook_surfaces.py")
         cls.overlay = load("ce_doctor_226_overlay", ROOT / "runtime" / "worktree_overlay.py")
         cls.fixture = load("ce_doctor_226_fixture", ROOT / "tests" / "scripts" / "ce_installed_fixture.py")

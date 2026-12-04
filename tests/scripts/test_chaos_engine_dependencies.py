@@ -24,6 +24,9 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
 SPECIFICATION = ROOT / "dependencies.json"
 TOOL = ROOT / "tool.py"
@@ -3489,7 +3492,7 @@ class GraphifyExtractProvision6934Test(unittest.TestCase):
 
     def test_install_trace_and_shell_wrapper_include_the_child_reason(self):
         bootstrap_spec = importlib.util.spec_from_file_location(
-            "chaos_engine_bootstrap_6934", ROOT / "bootstrap.py"
+            "chaos_engine_bootstrap_6934", installer_entry(ROOT, "bootstrap.py")
         )
         if bootstrap_spec is None or bootstrap_spec.loader is None:
             self.fail("bootstrap module did not load")

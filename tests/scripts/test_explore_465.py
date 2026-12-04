@@ -16,7 +16,7 @@ import pytest
 import runtime.explore as explore
 import runtime.user_overlay as user_overlay
 from runtime.hosts import remove_retired_receipt_files
-from runtime.repo_layout import install_doc
+from runtime.repo_layout import install_doc, installer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "explore"
@@ -25,7 +25,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "explore"
 def _install_module():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_explore_install", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location("ce_explore_install", installer_entry(ROOT, "install.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

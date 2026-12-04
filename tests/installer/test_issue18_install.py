@@ -8,6 +8,9 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -141,7 +144,7 @@ def test_outside_compat_tables_are_merged_not_deleted():
 
 def test_lock_retry_delay_backs_off():
     glc = _load("ce_glc_lock", ROOT / "runtime" / "grok_lean_config.py")
-    install = _load("ce_install_lock", ROOT / "install.py")
+    install = _load("ce_install_lock", installer_entry(ROOT, "install.py"))
     assert glc.lock_retry_delay(0) < glc.lock_retry_delay(1) < glc.lock_retry_delay(3)
     assert install.lock_retry_delay(0) < install.lock_retry_delay(2)
     hint = install._local_source_required_message()

@@ -11,8 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc  # noqa: E402
-INSTALLER = SOURCE / "install.py"
+from runtime.repo_layout import install_doc  # noqa: E402, installer_entry
+INSTALLER = installer_entry(SOURCE, "install.py")
 
 
 def load_install():

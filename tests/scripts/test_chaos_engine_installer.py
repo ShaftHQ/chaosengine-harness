@@ -22,8 +22,8 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc  # noqa: E402
-INSTALLER = ROOT / "install.py"
+from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
+INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
 

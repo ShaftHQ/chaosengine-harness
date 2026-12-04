@@ -43,13 +43,14 @@ class AntigravitySupportTests(unittest.TestCase):
     def setUpClass(cls):
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
         cls.surfaces = _load("ce_agy_surfaces", ROOT / "runtime" / "hook_surfaces.py")
         cls.hosts = _load("ce_agy_hosts", ROOT / "runtime" / "hosts.py")
         cls.kernel = _load("ce_agy_kernel", ROOT / "hooks" / "kernel.py")
         cls.launch = _load("ce_agy_launch", ROOT / "hooks" / "launch.py")
         cls.conformance = _load("ce_agy_conformance", ROOT / "runtime" / "conformance.py")
-        cls.install = _load("ce_agy_install", ROOT / "install.py")
-        cls.bootstrap = _load("ce_agy_bootstrap", ROOT / "bootstrap.py")
+        cls.install = _load("ce_agy_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = _load("ce_agy_bootstrap", installer_entry(ROOT, "bootstrap.py"))
         cls.user_layer = _load("ce_agy_user_layer", ROOT / "runtime" / "user_layer.py")
 
     def test_hooks_document_uses_named_hook_schema_and_migrates_legacy(self):

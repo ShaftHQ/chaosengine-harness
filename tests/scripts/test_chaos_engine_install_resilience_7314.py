@@ -18,6 +18,9 @@ from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 GIT = shutil.which("git") or "git"
 
 
@@ -76,7 +79,7 @@ class SnapshotReap(Temp):
         tmp.mkdir()
         script = (
             "import importlib.util,sys,os,signal,tempfile\n"
-            f"spec=importlib.util.spec_from_file_location('i',{str(ROOT / 'install.py')!r})\n"
+            f"spec=importlib.util.spec_from_file_location('i',{str(installer_entry(ROOT, "install.py"))!r})\n"
             "m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\n"
             "m.install_snapshot_trap()\n"
             "from pathlib import Path\n"

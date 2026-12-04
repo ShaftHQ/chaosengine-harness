@@ -14,6 +14,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 SOURCE = ROOT
 COMMIT = "1" * 40
 
@@ -25,7 +28,7 @@ def load(path: Path, name: str):
     return module
 
 
-INSTALL = load(SOURCE / "install.py", "ce_install_offline_6415")
+INSTALL = load(installer_entry(SOURCE, "install.py"), "ce_install_offline_6415")
 DEPENDENCIES = load(SOURCE / "runtime" / "dependencies.py", "ce_dependencies_cache_6416")
 
 

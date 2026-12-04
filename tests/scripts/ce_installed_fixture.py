@@ -17,6 +17,9 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 SOURCE = ROOT
 PARITY = ROOT / "scripts/ci/agent_harness_parity.json"
 HOOK_HOSTS = (
@@ -50,7 +53,7 @@ def load_module(name: str, path: Path):
 
 @lru_cache(maxsize=1)
 def installer():
-    return load_module("ce_fixture_install", SOURCE / "install.py")
+    return load_module("ce_fixture_install", installer_entry(SOURCE, "install.py"))
 
 
 @lru_cache(maxsize=1)

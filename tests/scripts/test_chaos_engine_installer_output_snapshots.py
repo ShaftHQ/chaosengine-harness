@@ -31,6 +31,9 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 GOLDEN = ROOT / "tests" / "scripts" / "golden" / "installer-output"
 PROJECT_ROOT = Path("/tmp/ce-golden-project")
 EMPTY_PATH = Path("/tmp/ce-golden-empty")
@@ -53,7 +56,7 @@ SNAPSHOT_CASES = (
 
 
 def load_bootstrap():
-    spec = importlib.util.spec_from_file_location("ce_bootstrap_snapshots", ROOT / "bootstrap.py")
+    spec = importlib.util.spec_from_file_location("ce_bootstrap_snapshots", installer_entry(ROOT, "bootstrap.py"))
     if spec is None or spec.loader is None:
         raise ImportError("cannot load bootstrap.py")
     module = importlib.util.module_from_spec(spec)

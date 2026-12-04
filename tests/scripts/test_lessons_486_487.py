@@ -12,6 +12,9 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -52,7 +55,7 @@ class ComponentOptOut487Tests(unittest.TestCase):
     def test_mempalace_opt_out_keeps_sibling_setup_host_render_doctor_and_repair(self):
         deps = _load(ROOT / "runtime/dependencies.py", "ce_deps_487")
         hosts = _load(ROOT / "runtime/hosts.py", "ce_hosts_487")
-        inst = _load(ROOT / "install.py", "ce_inst_487")
+        inst = _load(installer_entry(ROOT, "install.py"), "ce_inst_487")
         spec = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
 
         with tempfile.TemporaryDirectory() as tmp:

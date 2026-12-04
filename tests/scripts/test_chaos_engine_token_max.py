@@ -10,6 +10,9 @@ from pathlib import Path
 from unittest import TestCase, mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -97,7 +100,7 @@ def seed_repository_project(
         _write(source / relative, f"runtime:{relative}\n")
     _write(source / "distributions.json", json.dumps(DISTRIBUTIONS))
 
-    install = load(ROOT / "install.py", "ce_install_seed_5689")
+    install = load(installer_entry(ROOT, "install.py"), "ce_install_seed_5689")
     overlay = root / ".chaos-engine"
     # #7564: origin ownership compares the portable payload (CE-10 portable+packs).
     for path in install.source_files(source, install.DEFAULT_DISTRIBUTION):
@@ -245,7 +248,7 @@ class TokenMaxTests(TestCase):
                 overlay_path.parent.mkdir(parents=True, exist_ok=True)
                 overlay_path.write_text(f"remote-payload:{relative}\n", encoding="utf-8")
             # Minimal manifest so sync can rewrite files digests.
-            install = load(ROOT / "install.py", "ce_install_seed_5794")
+            install = load(installer_entry(ROOT, "install.py"), "ce_install_seed_5794")
             files = {
                 path.relative_to(root / ".chaos-engine").as_posix(): install.file_sha256(path)
                 for path in sorted((root / ".chaos-engine").rglob("*"))

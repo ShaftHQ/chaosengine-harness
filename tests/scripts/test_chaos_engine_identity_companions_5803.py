@@ -8,6 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -109,7 +112,7 @@ class CompanionHealTests(unittest.TestCase):
             )
 
     def test_doctor_self_heals_missing_companion(self):
-        install = load(ROOT / "install.py", "install_heal_5806")
+        install = load(installer_entry(ROOT, "install.py"), "install_heal_5806")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             # Minimal bundle options default-on

@@ -29,8 +29,17 @@ import urllib.error
 import zipfile
 from pathlib import Path, PurePosixPath
 
+
+def checkout_root() -> Path:
+    """Repo root when this file lives in installer/; overlay root otherwise."""
+    here = Path(__file__).resolve().parent
+    if here.name == "installer":
+        return here.parent
+    return here
+
+
 # runpy.run_path executes this file without putting its folder on sys.path.
-_INSTALL_ROOT = str(Path(__file__).resolve().parent)
+_INSTALL_ROOT = str(checkout_root())
 if _INSTALL_ROOT not in sys.path:
     sys.path.insert(0, _INSTALL_ROOT)
 import runtime.ce_ui as ce_ui
@@ -45,7 +54,7 @@ from runtime.common import (  # noqa: E402
 
 def _bind_java_pack() -> dict[str, object]:
     """Bind the java pack (installer.py) into this controller's namespace."""
-    root = Path(__file__).resolve().parent
+    root = checkout_root()
     spec = importlib.util.spec_from_file_location(
         "chaos_engine_pack_binding", runtime_module(root, "pack_binding.py")
     )
@@ -600,7 +609,7 @@ def addon_catalog():
     cached = globals().get("_ADDON_CATALOG")
     if cached is not None:
         return cached
-    module_path = runtime_module(Path(__file__).resolve().parent, "addon_catalog.py")
+    module_path = runtime_module(checkout_root(), "addon_catalog.py")
     spec = importlib.util.spec_from_file_location("ce_addon_catalog", module_path)
     if spec is None or spec.loader is None:
         raise ValueError("ChaosEngine add-on catalog is missing")
@@ -965,8 +974,8 @@ def _load_engine_detect(source: Path):
     candidates = (
         Path(source) / "packs" / _ENGINE_PACK / "detect.py",
         Path(source) / "packs" / "engine_skills" / "detect.py",
-        Path(__file__).resolve().parent / "packs" / _ENGINE_PACK / "detect.py",
-        Path(__file__).resolve().parent / "packs" / "engine_skills" / "detect.py",
+        checkout_root() / "packs" / _ENGINE_PACK / "detect.py",
+        checkout_root() / "packs" / "engine_skills" / "detect.py",
     )
     path = next((item for item in candidates if item.is_file()), None)
     if path is None:
@@ -1179,7 +1188,7 @@ def is_nested_install_artifact(relative: Path) -> bool:
 
 def require_disjoint_trees(source: Path, project: Path) -> None:
     """Reject a source that contains the project or sits inside it (#6868)."""
-    path = runtime_module(Path(__file__).resolve().parent, "harness_mindset.py")
+    path = runtime_module(checkout_root(), "harness_mindset.py")
     spec = importlib.util.spec_from_file_location("chaos_engine_harness_mindset_install", path)
     if spec is None or spec.loader is None:
         raise ValueError("ChaosEngine source and project trees must be disjoint")
