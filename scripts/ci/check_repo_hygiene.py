@@ -21,7 +21,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root  # noqa: E402
+from runtime.repo_layout import harness_root, references_root, skills_root  # noqa: E402
 
 
 LINE_CEILING = 1700
@@ -204,7 +204,12 @@ def bundle_bytes(root: Path) -> int:
     root = Path(root)
     total = _entry_stdout_bytes(root)
     for relative in ("references/bot-entry.md", "AGENTS.md"):
-        path = root / relative
+        if relative.startswith("references/"):
+            path = references_root(root) / Path(relative).name
+        else:
+            path = root / relative
+        if not path.is_file():
+            path = root / relative
         try:
             if path.is_file():
                 total += path.stat().st_size
@@ -540,7 +545,7 @@ def purity_failures(root: Path) -> list[str]:
     root = Path(root)
     failing: list[str] = []
     for name in FORBIDDEN_SKILL_DIRS:
-        if (root / "skills" / name).is_dir():
+        if (skills_root(root) / name).is_dir() or (root / "skills" / name).is_dir():
             failing.append(f"skills/{name}")
     rules = root / "rules"
     if rules.is_dir():

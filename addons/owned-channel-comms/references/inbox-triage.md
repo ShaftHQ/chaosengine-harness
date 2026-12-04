@@ -17,7 +17,7 @@ Class every inbound item into exactly one of:
 | Class | Action |
 |---|---|
 | `answered` | Mark resolved; no further action needed. |
-| `needs-reply` | Draft a reply using the active voice profile; hold for owner confirmation per [outbound-send.md](../../../references/work-github-playbook.md#outbound-send). |
+| `needs-reply` | Draft a reply using the active voice profile; hold for owner confirmation per [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send). |
 | `wrong-automated-answer` | Draft a correction that replaces the wrong automated response; hold for owner confirmation. |
 | `spam` | Flag or discard; no reply required. |
 
@@ -26,7 +26,7 @@ Class every inbound item into exactly one of:
 For `wrong-automated-answer`:
 1. Identify what the automated system got wrong.
 2. Draft the correct response using the active voice profile.
-3. Never auto-send — owner authority is required per [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
+3. Never auto-send — owner authority is required per [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send).
 
 ## Owner to-do
 

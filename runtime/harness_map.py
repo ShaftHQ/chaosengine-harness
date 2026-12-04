@@ -58,12 +58,17 @@ def mapped_files(root: Path = HERE) -> list[tuple[str, str]]:
         add("Core", "identity.md")
     for name in _files_named(base / "companions", ".md"):
         add("Companions", f"companions/{name}")
-    skills = root / "skills"
+    skills = base / "skills"
+    if not skills.is_dir():
+        skills = root / "skills"
     if skills.is_dir():
         for entry in sorted(skills.iterdir(), key=lambda item: item.name):
             if entry.is_dir() and (entry / "SKILL.md").is_file():
                 add("Skills", f"skills/{entry.name}/SKILL.md")
-    for name in _files_named(root / "references", ".md"):
+    refs = base / "references"
+    if not refs.is_dir():
+        refs = root / "references"
+    for name in _files_named(refs, ".md"):
         add("References", f"references/{name}")
     for name in _files_named(root / "hooks", ".py"):
         add("Hooks", f"hooks/{name}")

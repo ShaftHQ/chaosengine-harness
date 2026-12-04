@@ -17,7 +17,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, install_doc, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, install_doc, manifest_path, references_root, skills_root  # noqa: E402
 
 NAME_RE = re.compile(r"^(?:CHAOS_ENGINE_|CHAOS_|CE_)[A-Z0-9_]+$")
 _SHELL_RE = re.compile(
@@ -62,10 +62,10 @@ def _interesting(rel: str) -> bool:
         "runtime/env_registry.json",
         "runtime/status_codes.json",
         "runtime/install_options.py",
-        "references/keywords.json",
+        "references/keywords.json", "harness/references/keywords.json",
     }:
         return True
-    return rel.startswith(("runtime/env_registry.d/", "references/keywords.d/"))
+    return rel.startswith(("runtime/env_registry.d/", "references/keywords.d/", "harness/references/keywords.d/"))
 
 
 def _receiver_ok(node: ast.AST) -> bool:
@@ -253,8 +253,9 @@ def _parse(path: Path) -> ast.AST | None:
 
 def _keyword_phrases(root: Path) -> set[str]:
     phrases: set[str] = set()
-    paths = [root / "references" / "keywords.json"]
-    folder = root / "references" / "keywords.d"
+    refs = references_root(root)
+    paths = [refs / "keywords.json"]
+    folder = refs / "keywords.d"
     if folder.is_dir():
         paths.extend(sorted(folder.glob("*.json")))
     for path in paths:
@@ -404,7 +405,7 @@ def _dict_keys(node: ast.AST) -> list[str]:
 def keyword_source_findings(root: Path) -> list[str]:
     """Fail when a code-enforced phrase source is missing from the glossary."""
     known = _keyword_phrases(root)
-    if not known and not (root / "references" / "keywords.json").is_file():
+    if not known and not (references_root(root) / "keywords.json").is_file():
         return []
     required: list[tuple[str, str]] = []
     kernel = _parse(root / "hooks" / "kernel.py")
@@ -434,9 +435,10 @@ def keyword_source_findings(root: Path) -> list[str]:
                     ):
                         for key in _dict_keys(child.value):
                             required.append((key, f"hooks/lifecycle.py:{child.lineno}"))
-    if (root / "skills/local-agency/scripts/worker_ce_entry.py").is_file():
+    agency = skills_root(root) / "local-agency" / "scripts"
+    if (agency / "worker_ce_entry.py").is_file():
         required.append(("ce_load: required", "skills/local-agency/scripts/worker_ce_entry.py:24"))
-    if (root / "skills/local-agency/scripts/design_turn_gate.py").is_file():
+    if (agency / "design_turn_gate.py").is_file():
         required.append(("CE_BRIEF_LOCATORS:", "skills/local-agency/scripts/design_turn_gate.py:11"))
     findings: list[str] = []
     for phrase, site in required:

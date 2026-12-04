@@ -14,7 +14,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, manifest_path, references_root, skills_root  # noqa: E402
 
 _BLOCK_SCALAR_HEADER = re.compile(r"^[|>][+-]?\d*$")
 
@@ -105,10 +105,10 @@ _OWNED_REFERENCES = (
 def owned_guidance_markdown(root: Path) -> list[Path]:
     """Markdown this policy stream can fix. Other references stay out of the gate."""
     paths: list[Path] = []
-    skills = root / "skills"
+    skills = skills_root(root)
     if skills.is_dir():
         paths.extend(skills.rglob("*.md"))
-    refs = root / "references"
+    refs = references_root(root)
     for name in _OWNED_REFERENCES:
         path = refs / name
         if path.is_file():
@@ -189,6 +189,8 @@ def mandated_chain_bytes(root: Path, budget: dict, host: str) -> int:
         path = harness_root(root) / relative
         if not path.is_file():
             path = root / relative
+        if relative.endswith("SKILL.md") and not path.is_file():
+            path = skills_root(root) / "chaos-engine" / "SKILL.md"
         if path.is_file():
             total += path.stat().st_size
     return total

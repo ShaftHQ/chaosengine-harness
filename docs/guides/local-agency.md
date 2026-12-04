@@ -1,6 +1,6 @@
 # Local agency (OpenCode) guide
 
-Operator-facing companion for [local-agency](../../skills/local-agency/SKILL.md).
+Operator-facing companion for [local-agency](../../harness/skills/local-agency/SKILL.md).
 
 ChaosEngine never installs OpenCode without explicit owner approval (delegation ladder rung 3). When you want OpenCode against
 already-running local weights, CE routes to a READY loopback runtime and emits
@@ -14,7 +14,7 @@ the allowlist (not `--pure`) is what keeps other providers out of that process.
 - OpenCode: [https://opencode.ai/docs](https://opencode.ai/docs) (CLI install
   from upstream docs)
 - FreeToken: [install.md](https://github.com/FlashML-org/FreeToken/blob/main/docs/install.md)
-- Ollama / LM Studio / llamacpp: see [local-openai-compat guide](../../skills/local-runtimes/references/local-openai-compat.md)
+- Ollama / LM Studio / llamacpp: see [local-openai-compat guide](../../harness/skills/local-runtimes/references/local-openai-compat.md)
 
 ## Skill helpers
 
@@ -55,11 +55,11 @@ id. Keep that guard on any CE parent parser that defines short overlapping optio
 
 For `--mode design` / CE-brief chat, require the writer closing line
 `CE_BRIEF_LOCATORS:` with verbatim brief paths. Host reject rules live in
-[design-turn-contract.md](../../skills/local-agency/references/design-turn-contract.md).
+[design-turn-contract.md](../../harness/skills/local-agency/references/design-turn-contract.md).
 
 ## Coach loop
 
-Follow the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). When a local writer runs, follow [coach-loop.md](../../skills/local-agency/references/coach-loop.md) and [when-to-use-local.md](../../skills/local-agency/references/when-to-use-local.md): verify every artifact, grounded feedback with runtime evidence, RED-first then worked-example reproduce after free-form fails, never leave the local model unsupervised (#6075).
+Follow the [delegation ladder](../../harness/skills/chaos-engine/SKILL.md#delegation-ladder). When a local writer runs, follow [coach-loop.md](../../harness/skills/local-agency/references/coach-loop.md) and [when-to-use-local.md](../../harness/skills/local-agency/references/when-to-use-local.md): verify every artifact, grounded feedback with runtime evidence, RED-first then worked-example reproduce after free-form fails, never leave the local model unsupervised (#6075).
 
 ## Mechanical dispatch
 
@@ -94,7 +94,7 @@ With a READY local runtime on loopback:
 
 ## OpenCode free-model dispatch workflow (Rung 1)
 
-See [delegation](../../references/execution-workflows.md#delegation) and [local-agency SKILL.md](../../skills/local-agency/SKILL.md) for the canonical workflow; never restate the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder):
+See [delegation](../../harness/references/execution-workflows.md#delegation) and [local-agency SKILL.md](../../harness/skills/local-agency/SKILL.md) for the canonical workflow; never restate the [delegation ladder](../../harness/skills/chaos-engine/SKILL.md#delegation-ladder):
 
 1. **Probe free models:** run `opencode models` to list reachable `$0` endpoints (for example `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `opencode/mimo-v2.6-flash-free`, `opencode/nemotron-3.5-super-vl-free`) or resolve local Ollama via `dispatch.py resolve`.
 2. **Stage the brief inside the worktree:** write each worker's brief inside its isolated git worktree (e.g., `.ce-brief.md`, untracked and never staged/committed) so OpenCode's `external_directory` permission guard does not auto-reject reading it.
@@ -176,8 +176,8 @@ writer on hosts that locked OpenAI-compat.
 
 ## Session agents vs local agency
 
-Follow the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). If no free model and no READY local runtime can do the item, ask before any install. Do not auto-route to OmniRoute unless asked.
+Follow the [delegation ladder](../../harness/skills/chaos-engine/SKILL.md#delegation-ladder). If no free model and no READY local runtime can do the item, ask before any install. Do not auto-route to OmniRoute unless asked.
 
 ## Colibri
 
-Optional frontier MoE peer on `127.0.0.1:8000`. Ranked after FreeToken and OpenAI-compat peers. `--prefer colibri` when requested. See [colibri.md](../../skills/local-runtimes/references/colibri.md).
+Optional frontier MoE peer on `127.0.0.1:8000`. Ranked after FreeToken and OpenAI-compat peers. `--prefer colibri` when requested. See [colibri.md](../../harness/skills/local-runtimes/references/colibri.md).

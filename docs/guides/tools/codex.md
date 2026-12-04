@@ -8,7 +8,7 @@ Codex reads `AGENTS.md` and the skill adapter `.agents/skills/chaos-engine/SKILL
 
 A generated `.codex/hooks.json` is configured, not running. Codex skips a non-managed hook until the operator reviews and trusts that exact definition in `/hooks`. A changed hook is skipped until trusted again. `[features] hooks = false` in `config.toml` turns hooks off (`codex_hooks` is the deprecated alias). Marketplace plugin activation does not prove a hook ran. See the [Codex hooks guide](https://learn.chatgpt.com/docs/hooks).
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
+Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles).
 
 Example, checked by the offline conformance job: install into a repository of stories, then follow [the developer start](../start-developer.md). No Java is required.
 

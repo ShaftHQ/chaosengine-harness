@@ -9,7 +9,7 @@
 # Install or upgrade ChaosEngine
 
 ChaosEngine is a portable, provider-neutral working contract for software
-agents. This page is the installation reference. See [the overview](guides/overview.md) for purpose and operating loop, [`skills/chaos-engine/SKILL.md`](../skills/chaos-engine/SKILL.md) for the always-loaded contract, and the [settings reference](reference/settings.md) for every option.
+agents. This page is the installation reference. See [the overview](guides/overview.md) for purpose and operating loop, [`skills/chaos-engine/SKILL.md`](../harness/skills/chaos-engine/SKILL.md) for the always-loaded contract, and the [settings reference](reference/settings.md) for every option.
 
 On a terminal at least 84 columns wide, the installer draws the Quantum Mandate symbol beside the project header. From 60 to 83 columns the symbol sits above the header. Narrower terminals, ASCII mode, and `TERM=dumb` print one line: `[ChaosEngine <version>] <repo>@<ref> (<sha>)`. The symbol's core is Cybernetic Red (`#FF3B4D`) on a truecolor terminal and ANSI red on a 16-color terminal. The rest of the symbol uses the terminal's own foreground.
 
@@ -354,7 +354,7 @@ curl -fsSL "$url" | bash -s -- "$url" --with-design-skills --with-shaft-engine-u
   and
   [shaft-skills/ce-pack/addon.json](https://github.com/ShaftHQ/SHAFT_ENGINE/blob/main/shaft-skills/ce-pack/addon.json);
   the agent route
-  [addons.md](../references/addons.md).
+  [addons.md](../harness/references/addons.md).
 
 ## Grok lean defaults (#5802 / #5803 / #5805)
 
@@ -1146,7 +1146,7 @@ python3 -c "import runpy,sys; from pathlib import Path; api=runpy.run_path('.cha
 ## Self-improve skill
 
 Post-delivery Learning Session loads
-[skills/self-improve/SKILL.md](../skills/self-improve/SKILL.md) (CC BY 4.0
+[skills/self-improve/SKILL.md](../harness/skills/self-improve/SKILL.md) (CC BY 4.0
 attribution for Task Observer methodology). It wraps `learning.py` privacy gates
 for harness + product dual-track observations. Portable Stop / delivery-complete
 hooks enforce the Learning Session after a confirmed delivery (including

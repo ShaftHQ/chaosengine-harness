@@ -31,7 +31,9 @@ jobs:
       - name: Root layout
         run: |
           set -eu
-          for f in skills/chaos-engine/SKILL.md VERSION LICENSE THIRD_PARTY_NOTICES.md \
+          test -f harness/skills/chaos-engine/SKILL.md -o -f skills/chaos-engine/SKILL.md \
+            || { echo "missing harness/skills/chaos-engine/SKILL.md or skills/chaos-engine/SKILL.md"; exit 1; }
+          for f in VERSION LICENSE THIRD_PARTY_NOTICES.md \
                    install.sh install.ps1 bootstrap.py install.py tool.py; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done

@@ -50,4 +50,4 @@ Industry is inferred as telecom, banking, or insurance with a confidence score. 
 
 `tool.py retrieve --scope overlay` and the default mix read the overlay. MemPalace rooms are `kb_domain`, `kb_app`, `kb_technical`, and `kb_skills`. Graphify indexes `knowledge/` and cited code paths. Sync refreshes the local overlay index. A miss is `miss`, `stale-index`, or `empty-scope`. Doctor prints `overlay-index: fresh` or `overlay-index: stale`.
 
-Host discovery is in [explore-hosts.md](explore-hosts.md). Provenance rules are in [memory-provenance.md](../../references/harness-learn.md#memory-provenance-trust-and-quarantine).
+Host discovery is in [explore-hosts.md](explore-hosts.md). Provenance rules are in [memory-provenance.md](../../harness/references/harness-learn.md#memory-provenance-trust-and-quarantine).

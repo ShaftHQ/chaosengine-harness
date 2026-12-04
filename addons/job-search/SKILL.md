@@ -6,7 +6,7 @@ license: MIT
 
 # Job search
 
-Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../references/work-github-playbook.md#outbound-send).
+Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../harness/references/work-github-playbook.md#outbound-send).
 
 **Applicant profile (private):** identity, education, experience, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority, excluded regions, currency, tracker paths stay in a **private per-user store**. Never copy them into this skill tree.
 

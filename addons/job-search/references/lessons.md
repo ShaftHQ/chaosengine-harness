@@ -24,7 +24,7 @@ Search and apply lessons stay distinct. One file, not two copies.
 - Forms: screenshot → explicit yes unless the standing permission names this form channel → submit once → capture confirmation + ID. One browser worker at a time; queue links; keep half-filled form tabs open.
 - Keep an application ledger (role | source | route | fit | status | draft/app id | date); update after every state change.
 - First drafts often lack research-backed structure; run the top-10 research up front.
-- Email and forms follow [outbound-send.md](../../../references/work-github-playbook.md#outbound-send). A draft-scope order is not a send permission. A form the permission did not name still needs an explicit yes.
+- Email and forms follow [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send). A draft-scope order is not a send permission. A form the permission did not name still needs an explicit yes.
 - Applicant profile stays in a private per-user store — never in this shared skill.
 - A recorded standing order changes which drafts are produced inside the scope that order names. Distinct contacts are separate drafts. The remote ask is in the subject and the body.
 - Two independent reviewers each record PASS, excluding the writer, then send only when that rule allows. Sent read-back and one signature are evidence. Public-by-link is a share-dialog step confirmed this turn. The agent does not publish.
