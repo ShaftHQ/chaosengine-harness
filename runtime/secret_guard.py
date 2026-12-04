@@ -12,7 +12,9 @@ cumulative diff, not an intermediate blob the tip has already removed:
 - JWT-like tokens,
 - secret assignments such as ``accessKey = <value>``.
 
-It never prints a value, and it refuses a direct push to main or master.
+It never prints a value, and it refuses a direct push to main or master unless the
+owner opts in via ``CHAOS_ALLOW_MAIN_PUSH=1`` (or ``true``, ``yes``, ``on``) or creates
+the marker file ``.secret-guard-allow-main`` at the repository root.
 A false positive is fixed here or in ``.secret-guard-allow``, never with ``--no-verify``.
 
 Usage::
@@ -49,6 +51,7 @@ from typing import Iterable, Iterator, Sequence
 
 DEFAULT_GUARDED_FILES = "src/main/resources/properties/secrets.properties,src/main/resources/secrets.properties,browserstack.yml"  # nosec B105 - file paths, not a secret
 ALLOW_FILE = ".secret-guard-allow"
+ALLOW_MAIN_FILE = ".secret-guard-allow-main"
 PATHS_FILE = ".secret-guard-paths"
 PROTECTED_REFS = ("refs/heads/main", "refs/heads/master")
 BLOCKED_PATH = re.compile(
@@ -211,7 +214,7 @@ def pushed_revisions(refs: str) -> list[str]:
         if ZERO_SHA.match(local_sha):
             continue
         if remote_ref in PROTECTED_REFS and not _protected_ref_allowed(remote_ref, line):
-            raise PermissionError("secret_guard: no direct push to " + remote_ref)
+            raise PermissionError(_direct_main_message(remote_ref))
         args.append(local_sha)
         if not ZERO_SHA.match(remote_sha):
             args.append("^" + remote_sha)
@@ -239,7 +242,7 @@ def _push_pairs(refs: str) -> list[tuple[str, str]]:
         if ZERO_SHA.match(local_sha):
             continue
         if remote_ref in PROTECTED_REFS and not _protected_ref_allowed(remote_ref, line):
-            raise PermissionError("secret_guard: no direct push to " + remote_ref)
+            raise PermissionError(_direct_main_message(remote_ref))
         pairs.append((local_sha, remote_sha))
     return pairs
 
@@ -868,12 +871,40 @@ def _has_git_force_approval(root: Path, refs: str = "") -> bool:
     return False
 
 
+def _allow_main_push(root: Path) -> bool:
+    """Return True when the owner has opted in to pushing directly to main/master."""
+    val = os.environ.get("CHAOS_ALLOW_MAIN_PUSH", "").strip().casefold()
+    if val in ("1", "true", "yes", "on"):
+        return True
+    try:
+        if (root / ALLOW_MAIN_FILE).is_file():
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def _direct_main_message(remote_ref: str) -> str:
+    """Return the single-line message for blocked direct pushes to main/master."""
+    return (
+        f"secret_guard: no direct push to {remote_ref}. "
+        "Direct pushes to main and master are blocked by default. "
+        "Push a feature branch, or opt in with CHAOS_ALLOW_MAIN_PUSH=1 "
+        "or a repo-root file .secret-guard-allow-main. "
+        "Secret checks still run. "
+        "This does not bypass server branch protection."
+    )
+
+
 def _protected_ref_allowed(remote_ref: str, line: str) -> bool:
     """Return True when remote_ref is not protected or owner has approved this push."""
     if remote_ref not in PROTECTED_REFS:
         return True
+    root = _resolve_root()
+    if _allow_main_push(root):
+        return True
     try:
-        return _has_git_force_approval(_resolve_root(), line)
+        return _has_git_force_approval(root, line)
     except (subprocess.CalledProcessError, OSError):
         return False
 
@@ -988,14 +1019,14 @@ def main(argv: list[str], stdin: str = "") -> int:
             items = revisions(argv[1:])
         else:
             items = staged()
+        values = secret_values(root, os.environ.get("SECRET_GUARD_FILES", DEFAULT_GUARDED_FILES).split(","))
+        allow = allowed_globs(root)
+        paths = blocked_paths(root)
+        blocked = [f"{path}: {', '.join(found)}" for path, data in items
+                   for found in [findings(path, data, values, allow, paths)] if found]
     except PermissionError as refused:
         print(str(refused), file=sys.stderr)
         return 1
-    values = secret_values(root, os.environ.get("SECRET_GUARD_FILES", DEFAULT_GUARDED_FILES).split(","))
-    allow = allowed_globs(root)
-    paths = blocked_paths(root)
-    blocked = [f"{path}: {', '.join(found)}" for path, data in items
-               for found in [findings(path, data, values, allow, paths)] if found]
     if blocked:
         print("secret_guard BLOCKED (values not shown):\n  " + "\n  ".join(blocked), file=sys.stderr)
         print("Fix the files, or a false positive in the guard or .secret-guard-allow. Never use --no-verify.",

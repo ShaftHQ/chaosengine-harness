@@ -1214,6 +1214,110 @@ process.stderr.write(result.stderr || '');
         self.assertNotEqual("block", json.loads(accepted.stdout or "{}").get("decision"))
         self.assertNotIn("Terminal reflection required", accepted.stdout)
 
+    def test_portable_stop_hook_accepts_awaiting_approval_bullet(self):
+        labels = (
+            "what happened: recorded\n"
+            "why it happened: recorded\n"
+            "continue doing: recorded\n"
+            "stop doing: recorded\n"
+            "start doing: recorded\n"
+            "next action: recorded"
+        )
+        enhancements_with_draft = (
+            "\n## Enhancements\n"
+            "- awaiting approval: draft the stop-hook outbound-send rule"
+        )
+        enhancements_with_nothing_and_awaiting = (
+            "\n## Enhancements\n"
+            "- nothing actionable\n"
+            "- awaiting approval: draft the stop-hook outbound-send rule"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            env = {
+                **isolated_session_environment(),
+                "TMPDIR": temporary,
+                "TEMP": temporary,
+                "TMP": temporary,
+            }
+            started = subprocess.run(  # nosec B603 - fixed interpreter and reflection module.
+                [
+                    sys.executable,
+                    "-c",
+                    "import importlib.util, sys; "
+                    "spec = importlib.util.spec_from_file_location('ce_reflection', sys.argv[1]); "
+                    "module = importlib.util.module_from_spec(spec); "
+                    "spec.loader.exec_module(module); "
+                    "module.record_session_start('portable-awaiting', '2020-01-01T00:00:00+00:00')",
+                    str(ROOT / "hooks/reflection.py"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
+            self.assertEqual(0, started.returncode, started.stderr)
+            accepted = self.run_hook(
+                {
+                    "hook_event_name": "Stop",
+                    "session_id": "portable-awaiting",
+                    "stop_hook_active": True,
+                    "last_assistant_message": labels + enhancements_with_draft,
+                },
+                env,
+            )
+        self.assertNotEqual("block", json.loads(accepted.stdout or "{}").get("decision"))
+        self.assertNotIn("Terminal reflection required", accepted.stdout)
+
+    def test_portable_stop_hook_blocks_nothing_actionable_with_awaiting_approval(self):
+        labels = (
+            "what happened: recorded\n"
+            "why it happened: recorded\n"
+            "continue doing: recorded\n"
+            "stop doing: recorded\n"
+            "start doing: recorded\n"
+            "next action: recorded"
+        )
+        enhancements_with_nothing_and_awaiting = (
+            "\n## Enhancements\n"
+            "- nothing actionable\n"
+            "- awaiting approval: draft the stop-hook outbound-send rule"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            env = {
+                **isolated_session_environment(),
+                "TMPDIR": temporary,
+                "TEMP": temporary,
+                "TMP": temporary,
+            }
+            started = subprocess.run(  # nosec B603 - fixed interpreter and reflection module.
+                [
+                    sys.executable,
+                    "-c",
+                    "import importlib.util, sys; "
+                    "spec = importlib.util.spec_from_file_location('ce_reflection', sys.argv[1]); "
+                    "module = importlib.util.module_from_spec(spec); "
+                    "spec.loader.exec_module(module); "
+                    "module.record_session_start('portable-awaiting-blocked', '2020-01-01T00:00:00+00:00')",
+                    str(ROOT / "hooks/reflection.py"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
+            self.assertEqual(0, started.returncode, started.stderr)
+            blocked = self.run_hook(
+                {
+                    "hook_event_name": "Stop",
+                    "session_id": "portable-awaiting-blocked",
+                    "stop_hook_active": True,
+                    "last_assistant_message": labels + enhancements_with_nothing_and_awaiting,
+                },
+                env,
+            )
+        self.assertEqual("block", json.loads(blocked.stdout).get("decision"))
+        self.assertIn("Terminal reflection required", blocked.stdout)
+
     def test_portable_subagent_stop_never_inherits_root_learning_session(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}

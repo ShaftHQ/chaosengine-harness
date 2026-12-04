@@ -539,11 +539,13 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
         "reply. what can we learn from what happened so far for our harness "
         "or memory modules to avoid such failures in the future? "
         "Include what happened, why it happened, continue doing, stop doing, "
-        "start doing, and next action. File an actionable ChaosEngine change "
-        "on the configured upstream repository before the note and cite the "
-        "issue URL. Close with one ## Enhancements block. Each bullet starts "
-        "with shipped:, tracked:, or rejected:. nothing actionable is the "
-        "only close with no URL."
+        "start doing, and next action. An actionable ChaosEngine change on the "
+        "configured upstream repository needs owner approval before filing. "
+        "Close with one ## Enhancements block whose bullets start with "
+        "shipped:, tracked:, rejected:, or awaiting approval:. A shipped or "
+        "tracked bullet still needs a GitHub URL. nothing actionable is a "
+        "close with no URL only when no actionable line remains; awaiting "
+        "approval: plus a non-empty draft is the other close with no URL."
     )
 
 

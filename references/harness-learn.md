@@ -242,13 +242,16 @@ Write the learning retrospective only after the merge SHA exists and after subag
 That is the Start-Stop-Continue close (gather the facts,
 name the cause, decide the behaviors, commit one action). An actionable line
 would change a later session and is not already shipped or already open.
-File it with `gh` before the note. A ChaosEngine change (skills, hooks,
-installer, roles, identity, companions, or overlay references) is an issue on
-the configured upstream repository (`scripts/ci/chaos-engine-upstream.txt` or
-`CHAOS_ENGINE_UPSTREAM_REPO`). A project-only change is an issue on the
+An actionable ChaosEngine change on the configured upstream repository needs
+owner approval before filing. File it with `gh` before the note. A ChaosEngine
+change (skills, hooks, installer, roles, identity, companions, or overlay
+references) is an issue on the configured upstream repository (`scripts/ci/chaos-engine-upstream.txt`
+or `CHAOS_ENGINE_UPSTREAM_REPO`). A project-only change is an issue on the
 repository of the project that uses ChaosEngine. Cite each issue URL on
-its line. `nothing actionable` is the only close with no URL. Local memory
-and the chat note are not tracking. Do not estimate tokens or cost there.
+its line. `nothing actionable` is the only close with no URL when no actionable
+line remains; `awaiting approval:` plus a non-empty draft is the other close
+with no URL. Local memory and the chat note are not tracking. Do not estimate
+tokens or cost there.
 [`session_token_usage.py`](../runtime/session_token_usage.py) records local dispatch
 usage. Finalize does not copy that ledger
 into the summary.

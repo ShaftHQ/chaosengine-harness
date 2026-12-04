@@ -64,9 +64,10 @@ The answer follows Start-Stop-Continue. Each line is a behavior. The note ends w
 An owner correction, retro, failure, or reflection is abstracted and generalized to every similar learning case, deduped against `main` and open and closed issues, and filed only when something new remains. Otherwise nothing is filed, and "Nothing actionable" includes that case. Abstract it (strip host, source, and case-only tokens) and generalize it so it applies to every similar learning case before a harness change. The generalized rule is compared with `main` and with open and closed issues. If after abstraction, generalization, and dedupe nothing new remains, write no spec and say so. A surviving rule is filed under the #417 gate. A rule that covers only one source kind is generalized before filing. Worked example: `/workspace/research/generalized-learning-rules-spec-2026-11-29.md`.
 
 An actionable line would change a later session and is not already shipped on
-the default branch or already an open issue. File it with `gh` before the note,
-then cite the issue URL on that line. Cite an existing issue instead of opening
-a duplicate.
+the default branch or already an open issue. An actionable ChaosEngine change
+on the configured upstream repository needs owner approval before filing. File
+it with `gh` before the note, then cite the issue URL on that line. Cite an
+existing issue instead of opening a duplicate.
 
 - **Upstream:** a ChaosEngine change (skills, hooks, installer, roles, identity,
   companions, or overlay references). File it on the configured upstream
@@ -76,7 +77,8 @@ a duplicate.
   code, project rules, or adopter workflow). File it on that project's
   repository.
 
-`nothing actionable` is the only close with no URL. Local memory, a lesson
+`nothing actionable` is the only close with no URL when no actionable line remains;
+`awaiting approval:` plus a non-empty draft is the other close with no URL. Local memory, a lesson
 note, and this chat note are not tracking. Do not estimate tokens, model
 price, or currency in this note. A host meter and an empty local ledger are
 not the same number. `session_token_usage.py` stays the ledger for local
@@ -85,7 +87,7 @@ dispatch records. Finalize does not attach it.
 ## Enhancements
 
 Close the note with one Enhancements block after the next action.
-Every bullet in that block starts with `shipped:`, `tracked:`, or `rejected:`.
+Every bullet in that block starts with `shipped:`, `tracked:`, `rejected:`, or `awaiting approval:`.
 `shipped:` and `tracked:` each cite one `https://github.com` pull, issue, or commit URL.
 `rejected:` names a concrete reason; `out of scope`, `later`, and `separate decision` are not reasons.
-`nothing actionable` belongs here only when the block has no `tracked` bullet and no unmarked bullet.
+`nothing actionable` belongs here only when the block has no `tracked` bullet, no unmarked bullet, and no awaiting-approval bullet.
