@@ -25,6 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bash_path import posix_bash  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 OLD = "10.4.20261108"
 NEW = "10.4.20261112"
 REPO = "ShaftHQ/SHAFT_ENGINE"
@@ -593,7 +596,6 @@ class DoctorNoteTests(unittest.TestCase):
     def setUpClass(cls):
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
         cls.sync = _modules()[2]
 
     def _project(self, *, version=None, tag=_ABSENT, denied=False, kind="user"):

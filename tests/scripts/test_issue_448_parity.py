@@ -12,6 +12,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_root  # noqa: E402
 MANIFEST_PATH = ROOT / "schemas" / "host-adapter.v1.json"
 PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
@@ -204,14 +207,15 @@ def test_shipped_checks_still_have_their_source_proofs() -> None:
         "hooks/kernel_parts/01.py": ("fcntl", "msvcrt"),
         "scripts/ci/env_doctor.py": ("xcode-select", "-p"),
     }.items():
-        text = (ROOT / relative).read_text(encoding="utf-8")
+        proof = installer_root(ROOT) / relative
+        text = (proof if proof.is_file() else ROOT / relative).read_text(encoding="utf-8")
         for phrase in phrases:
             assert phrase in text, (relative, phrase)
     for relative in ("hooks/launch.js", "hooks/launch.py"):
         text = (ROOT / relative).read_text(encoding="utf-8")
         assert text.encode("utf-8").decode("utf-8") == text
         assert "SessionStart" in text or "PostToolUse" in text
-    assert "hooks/launch.js" in (ROOT / "install_parts" / "04.py").read_text(encoding="utf-8")
+    assert "hooks/launch.js" in (installer_root(ROOT) / "install_parts" / "04.py").read_text(encoding="utf-8")
 
 
 def test_posix_stale_lock_timeout_is_pure() -> None:

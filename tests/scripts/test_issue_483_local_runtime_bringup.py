@@ -465,7 +465,12 @@ def _load_07_module():
     from pathlib import Path  # noqa: F811
     from typing import Any  # noqa: F811
 
-    _p = Path(__file__).resolve().parent.parent.parent / "install_parts" / "07.py"
+    _repo = Path(__file__).resolve().parent.parent.parent
+    if str(_repo) not in sys.path:
+        sys.path.insert(0, str(_repo))
+    from runtime.repo_layout import installer_root  # noqa: E402
+
+    _p = installer_root(_repo) / "install_parts" / "07.py"
 
     # Provide the stubs that the concatenated installer normally provides
     MANIFEST_NAME = "chaos-engine-manifest.json"

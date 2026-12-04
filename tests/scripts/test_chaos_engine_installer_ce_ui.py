@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, installer_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -223,7 +223,7 @@ class CeUiTests(unittest.TestCase):
         self.assertNotIn("\x1b[", stream.getvalue())
 
     def test_install_py_imports_ce_ui_and_redacts_visible_failure_text(self):
-        parts = (ROOT / "install_parts").glob("*.py")
+        parts = (installer_root(ROOT) / "install_parts").glob("*.py")
         source = (installer_entry(ROOT, "install.py")).read_text(encoding="utf-8") + "".join(
             item.read_text(encoding="utf-8") for item in sorted(parts)
         )
