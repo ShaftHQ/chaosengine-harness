@@ -814,5 +814,23 @@ class TestBriefCheck(unittest.TestCase):
             os.unlink(brief_path)
 
 
+    def test_small_context_brief_requires_files_and_verify(self):
+        dispatch = _load_dispatch()
+        result = dispatch.validate_small_context_brief("do the work", 65536)
+        self.assertFalse(result["ok"])
+        self.assertIn("FILES", result["reason"])
+
+    def test_small_context_brief_rejects_whole_file_without_range(self):
+        dispatch = _load_dispatch()
+        text = (
+            "FILES tool.py\n"
+            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+            "read whole tool.py\n"
+        )
+        result = dispatch.validate_small_context_brief(text, 65536)
+        self.assertFalse(result["ok"])
+        self.assertIn("whole file", result["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

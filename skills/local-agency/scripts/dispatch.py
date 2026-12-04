@@ -336,6 +336,26 @@ def validate_brief_check(
     return {"ok": True}
 
 
+def validate_small_context_brief(brief_text: str, n_ctx: int) -> dict[str, object]:
+    """Refuse a small-context brief with no FILES scope, no VERIFY, or a whole long file."""
+    if n_ctx > 65536:
+        return {"ok": True}
+    folded = brief_text.casefold()
+    if "files" not in folded or "verify" not in folded:
+        return {"ok": False, "reason": "brief lacks FILES scope or VERIFY command"}
+    for raw_line in brief_text.splitlines():
+        if re.search(r":L\d+", raw_line):
+            continue
+        if re.search(r"\bwhole\b", raw_line, re.IGNORECASE) and re.search(
+            r"\S+\.(?:py|md)\b", raw_line
+        ):
+            return {
+                "ok": False,
+                "reason": "brief references a whole file over 500 lines without a line range",
+            }
+    return {"ok": True}
+
+
 REQUIRED_CE_POINTERS = (
     "AGENTS.md",
     ".agents/skills/chaos-engine/SKILL.md",
@@ -875,6 +895,10 @@ def cmd_argv(args: argparse.Namespace) -> int:
         brief_check = validate_brief_check(prompt_text, ctx_budget, project=_project_root_from_args(args))
         if not brief_check.get("ok"):
             print(json.dumps({"state": "UNHEALTHY", "advice": brief_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
+            return 2
+        small_check = validate_small_context_brief(prompt_text, ctx_budget)
+        if not small_check.get("ok"):
+            print(json.dumps({"state": "UNHEALTHY", "advice": small_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
             return 2
     pointers = require_ce_pointers(_project_root_from_args(args))
     if not pointers.get("ok"):
