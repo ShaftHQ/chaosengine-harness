@@ -2,6 +2,31 @@
 name: harness-learn
 description: Use when repeated session traces show the git-tracked overlay should change; tune the harness in the repo, never under a user-home skill directory (`~/.grok/skills` is one host example).
 ---
+| Section | Lines |
+| --- | --- |
+| Harness learn | 31 |
+| Use when | 40 |
+| Durable rules | 45 |
+| ChaosEngine Self-Improve Master Plan | 75 |
+| Reflection checkpoints | 145 |
+| Significance-filtered mid-session capture | 294 |
+| Silent-on-success / errors-only verify | 334 |
+| SkillOpt-style SKILL.md compression audit | 369 |
+| Memory provenance, trust, and quarantine | 418 |
+| Evolving playbook (helpful / harmful + deltas) | 476 |
+| Insight extraction (success / failure pairs) | 519 |
+| Workflow induction | 562 |
+| External-signal reflection | 608 |
+| Prompt and skill evolution (eval-scored) | 645 |
+| Harness self-modification with an archive | 676 |
+| Context-rot budget and compaction | 708 |
+| OpenTelemetry GenAI agent spans | 739 |
+| Eval / parity fixture suite | 772 |
+| Harness eval suite | 853 |
+| Retro spec index | 912 |
+| Lessons 2026-11-30 | 927 |
+| Script first | 994 |
+
 
 # Harness learn
 

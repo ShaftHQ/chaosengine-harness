@@ -1,3 +1,26 @@
+| Section | Lines |
+| --- | --- |
+| Work GitHub — playbook | 24 |
+| Harness program | 33 |
+| 4. Implement, check, review, deliver | 39 |
+| 5. Docs, catalog, and screenshots — only where real | 94 |
+| 6. Terminal Learning Session | 100 |
+| 7. Push, PR, green, merge, compact | 133 |
+| 8. Report | 253 |
+| Work GitHub — planning and tracking | 258 |
+| Delivery workflow phase gates | 443 |
+| Bigger picture first | 528 |
+| Consult | 576 |
+| Outbound send | 667 |
+| External contribution tracker | 706 |
+| Progress log (every step) | 720 |
+| Radio silence (send guard) | 744 |
+| Verification-gap lens | 773 |
+| Fix the bug class, not the reporter path | 892 |
+| Untangle | 927 |
+| Field heuristics | 957 |
+| Context economy | 1020 |
+
 # Work GitHub — playbook
 
 A session-shaped method for taking an issue from filed to merged. Load
