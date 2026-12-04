@@ -140,3 +140,29 @@ def test_bot_entry_catalogue_names_a_command_per_mechanical_row():
     ):
         assert command in text
     assert "Judgement stays prose" in text
+
+
+def test_bot_entry_ships_hookless_sync_rules():
+    text = (ROOT / "references" / "bot-entry.md").read_text(encoding="utf-8")
+    for phrase in (
+        "Never arm `gh pr merge --auto`",
+        "gh pr merge --merge",
+        "required checks are green",
+        "owner has authorized the merge",
+        "tool.py ethics-check",
+        "assessment submit",
+        "live answer-feed",
+        "exit 0",
+        "exit 2",
+        "live_feed",
+        "tool.py checkpoint TASK STEP --start --spec PATH",
+        "spec-<task>.md",
+        "## Session cap",
+        "tool.py dod <PR>",
+        "Definition of Done",
+        "Fresh worktree",
+        ".chaos-engine/runtime/",
+        "--no-verify",
+        "execution-workflows.md#commit-identity-h-identity",
+    ):
+        assert phrase in text, phrase
