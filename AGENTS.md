@@ -3,5 +3,5 @@
 Read `.chaos-engine/skills/chaos-engine/SKILL.md` or `skills/chaos-engine/SKILL.md`. Read one, never both. Compare `coreCommit`. `.chaos-engine/` stays synced via `tool.py maintain`. Python 3.11+ hosts. Installer managed pin: 3.14.0. [overview](docs/guides/overview.md). [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <!-- CHAOSENGINE:START -->
-Before every task, follow the canonical ChaosEngine skill at `.chaos-engine/skills/chaos-engine/SKILL.md`. Load `.chaos-engine/identity.md`. Use `.chaos-engine/tool.py` for the project-local Memory, MemPalace, and Graphify tools. Prefer gh for GitHub when gh exists and is configured. CLI over MCP when both exist. Default MCP catalog never includes GitHub MCP.
+Before every task, follow the canonical ChaosEngine skill at `.chaos-engine/skills/chaos-engine/SKILL.md`. Load `harness/identity.md` in this source tree, or `.chaos-engine/identity.md` when installed. Use root `tool.py` here, or `.chaos-engine/tool.py` in a consumer project, for the project-local Memory, MemPalace, and Graphify tools. Prefer gh for GitHub when gh exists and is configured. CLI over MCP when both exist. Default MCP catalog never includes GitHub MCP.
 <!-- CHAOSENGINE:END -->

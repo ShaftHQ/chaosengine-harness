@@ -101,7 +101,16 @@ def _profile_named(path: Path, profile: str) -> bool:
 def profile_mcp_ids(profile: str) -> tuple[str, ...]:
     """MCP servers a selected profile declares (`mcpServers` in its profile.json)."""
     root = Path(__file__).resolve().parents[1]
-    candidates = [root / "profiles" / profile / "profile.json", root / "packs" / profile / "profile.json"]
+    try:
+        from repo_layout import harness_root as _harness_root
+    except ImportError:
+        from runtime.repo_layout import harness_root as _harness_root
+    base = _harness_root(root)
+    candidates = [
+        base / "profiles" / profile / "profile.json",
+        root / "profiles" / profile / "profile.json",
+        root / "packs" / profile / "profile.json",
+    ]
     candidates.extend(sorted(root.parent.glob("*/ce-pack/profile.json")))
     path = next((item for item in candidates if _profile_named(item, profile)), candidates[0])
     try:

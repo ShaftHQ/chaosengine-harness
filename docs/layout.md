@@ -11,17 +11,14 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `hooks/` | Lifecycle hook runtime. |
 | `rules/` | Rule modules. |
 | `packs/` | Optional packs. |
-| `profiles/` | Install profiles. Portable is the public default. |
 | `addons/` | Add-on trees such as design-skills. |
 | `plugins/` | Host plugin payloads. |
 | `plugin-adapters/` | Adapters that project a plugin into a host. |
 | `agent-plugins/` | Plugin package sources. |
-| `companions/` | Companion cards linked from the core skill. |
 | `vendor/` | Vendored upstream skill bodies. |
 | `docs/brand/` | Origin identity masters; not installed. |
-| `harness/manifests/` | Catalog JSON: `always-loaded-budget.json`, `dependencies.json`, `distributions.json`, `harness-index.json`. |
+| `harness/` | Source overlay: `identity.md`, `companions/`, `schemas/`, `profiles/`, and `manifests/`. |
 | `installer/` | Installer sources: `bootstrap.py`, `install.py`, `cli.py`, `bootstrap_parts/`, `install_parts/`, and `bin/`. |
-| `schemas/` | JSON schemas for host-neutral contracts such as `ce-plan/v1`. |
 | `scripts/` | Repository CI helpers. |
 | `tests/` | Pytest suite. Not installed. |
 | `evals/` | Evaluation fixtures. |

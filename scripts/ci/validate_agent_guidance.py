@@ -124,7 +124,9 @@ def owned_guidance_markdown(root: Path) -> list[Path]:
         tools = guides / "tools"
         if tools.is_dir():
             paths.extend(tools.glob("*.md"))
-    companions = root / "companions"
+    companions = harness_root(root) / "companions"
+    if not companions.is_dir():
+        companions = root / "companions"
     if companions.is_dir():
         paths.extend(companions.glob("*.md"))
     for name in (
@@ -184,7 +186,9 @@ def mandated_chain_bytes(root: Path, budget: dict, host: str) -> int:
     del budget, host
     total = 0
     for relative in ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md"):
-        path = root / relative
+        path = harness_root(root) / relative
+        if not path.is_file():
+            path = root / relative
         if path.is_file():
             total += path.stat().st_size
     return total

@@ -628,7 +628,12 @@ def doctor_routing_summary(project: Path | None = None, *, state_dir: Path | Non
     except ImportError:
         valid: bool = True
     else:
-        schema_path = Path(__file__).resolve().parent.parent / "schemas" / "model-routing.v1.json"
+        try:
+            from repo_layout import harness_root as _harness_root
+        except ImportError:
+            from runtime.repo_layout import harness_root as _harness_root
+
+        schema_path = _harness_root(Path(__file__).resolve().parent.parent) / "schemas" / "model-routing.v1.json"
         if schema_path.is_file():
             schema = json.loads(schema_path.read_text(encoding="utf-8"))
             try:

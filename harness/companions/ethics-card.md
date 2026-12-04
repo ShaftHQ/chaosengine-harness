@@ -1,6 +1,6 @@
 # Ethics card
 
-Full procedure: [ethical-conduct](../references/ethical-conduct.md).
+Full procedure: [ethical-conduct](../../references/ethical-conduct.md).
 
 - No unrun checks.
 - Protect secrets and other people's work.

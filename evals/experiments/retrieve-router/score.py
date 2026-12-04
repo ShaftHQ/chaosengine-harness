@@ -45,7 +45,11 @@ SPLIT = _load("ce_corpus_split_score", "runtime/corpus_split.py")
 def _corpus() -> list[tuple[str, int, str]]:
     rows: list[tuple[str, int, str]] = []
     files = list((ROOT / "runtime").glob("*.py"))
-    files.append(ROOT / "identity.md")
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from runtime.repo_layout import harness_root
+
+    files.append(harness_root(ROOT) / "identity.md")
     files.append(ROOT / "references" / "retrieve-first.md")
     for path in files:
         if not path.is_file():

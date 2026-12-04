@@ -9,8 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-# Cold `entry` skips stdlib the read path does not execute. Importing this
-# file (tests, other commands) still binds subprocess for patches.
+# Cold `entry` skips unused stdlib; importing this file still binds subprocess.
 _ENTRY_MAIN = __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "entry"
 if _ENTRY_MAIN:
     hashlib = json = re = runpy = shutil = subprocess = None
@@ -25,9 +24,13 @@ else:
 def runtime_module(root: Path, name: str) -> Path:
     """Prefer runtime/<name>; fall back to a flat file from an older tree."""
     nested = root / "runtime" / name
-    if nested.is_file():
-        return nested
-    return root / name
+    return nested if nested.is_file() else root / name
+
+
+def overlay_file(root: Path, relative: str) -> Path:
+    from runtime.repo_layout import harness_root
+    path = harness_root(root) / relative
+    return path if path.exists() else root / relative
 
 
 def _runpy(path: Path, run_name: str) -> dict:
@@ -59,11 +62,8 @@ def _runpy(path: Path, run_name: str) -> dict:
 
 
 TOOLS = {"uv", "mempalace", "mempalace-mcp", "graphify", "memory", "memory-mcp"}
-# Memory writes the shared default-branch store; advisory tools may still query when doctor-healthy.
 MEMORY_ORIGIN_MAIN_TOOLS = frozenset({"memory", "memory-mcp"})
 ADVISORY_ORIGIN_MAIN_TOOLS = frozenset({"mempalace", "mempalace-mcp", "graphify"})
-# #6216: the default branch is resolved from origin/HEAD, never hard-coded; these
-# conventional names are only the fallback when origin/HEAD is unset.
 DEFAULT_REMOTE = "origin"
 FETCH_RETRY_ATTEMPTS = 4
 FETCH_RETRY_BASE_SECONDS = 1.0
@@ -153,7 +153,7 @@ def _style_sections(text: str) -> dict[str, str]:
 def _companion_bundle(installed_root: Path, opt_out: str) -> str:
     """One style card. Stop phrases drop a register. A divergent card file still shows."""
     stopped = stopped_companions(opt_out)
-    card = installed_root / "companions" / "style-card.md"
+    card = overlay_file(installed_root, "companions/style-card.md")
     card_text = card.read_text(encoding="utf-8") if card.is_file() else ""
     sections = _style_sections(card_text) if card_text else {}
     parts = []
@@ -161,7 +161,7 @@ def _companion_bundle(installed_root: Path, opt_out: str) -> str:
         if name in stopped:
             continue
         section = sections.get(name, "")
-        path = installed_root / relative
+        path = overlay_file(installed_root, relative)
         file_text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
         if file_text and file_text not in section:
             body = (section + "\n" + file_text).strip() if section else file_text
@@ -176,11 +176,11 @@ def _companion_bundle(installed_root: Path, opt_out: str) -> str:
 
 def delegate_entry(installed_root: Path) -> str:
     """Identity Truth, the ethics card, and the delegate card. No router."""
-    identity = (installed_root / "identity.md").read_text(encoding="utf-8")
+    identity = overlay_file(installed_root, "identity.md").read_text(encoding="utf-8")
     start = identity.find("<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->")
     end = identity.find("<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->")
     truth = identity[start:end].strip() if start != -1 and end != -1 else ""
-    ethics = (installed_root / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
+    ethics = overlay_file(installed_root, "companions/ethics-card.md").read_text(encoding="utf-8").strip()
     card = (installed_root / "references" / "delegate-card.md").read_text(encoding="utf-8").strip()
     return "\n\n".join(part for part in (truth, ethics, card) if part) + "\n"
 
@@ -223,7 +223,7 @@ def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
                     parts.append(rendered)
                 companions = True
             continue
-        path = installed_root / relative
+        path = overlay_file(installed_root, relative)
         if path.is_file():
             parts.append(f"<!-- {relative} -->\n{path.read_text(encoding='utf-8').strip()}\n")
     footer_lines = (

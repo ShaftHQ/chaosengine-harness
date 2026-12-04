@@ -448,7 +448,7 @@ def project_packs(source: Path) -> dict[str, Path]:
             raise ValueError(f"invalid ChaosEngine project pack: {root}") from error
         if not isinstance(name, str) or _PACK_NAME.fullmatch(name) is None:
             raise ValueError(f"invalid ChaosEngine project pack name: {root}")
-        if name in packs or (source / PACKS_DIRECTORY / name).exists() or (source / "profiles" / name).exists():
+        if name in packs or (source / PACKS_DIRECTORY / name).exists() or (source / "profiles" / name).exists() or (source / "harness" / "profiles" / name).exists():
             raise ValueError(f"duplicate ChaosEngine pack name: {name}")
         packs[name] = root
     return packs
@@ -457,6 +457,8 @@ def project_packs(source: Path) -> dict[str, Path]:
 def profile_root(source: Path, profile: str) -> Path:
     """Core profiles live in `profiles/`; project packs are discovered beside the core."""
     core = source / "profiles" / profile
+    if not core.is_dir():
+        core = source / "harness" / "profiles" / profile
     if core.is_dir():
         return core
     pack = project_packs(source).get(profile)
@@ -1266,7 +1268,7 @@ def source_files(
     runtime_files = frozenset(str(relative) for relative in policy["runtimeFiles"])
     files: list[Path] = []
     roots = [source]
-    if harness_skill.is_file() and not flat_skill.is_file():
+    if (source / "harness").is_dir():
         roots = [source / "harness", source]
     if not (source / "profiles" / selected_profile).is_dir() and not (
         source / "harness" / "profiles" / selected_profile
