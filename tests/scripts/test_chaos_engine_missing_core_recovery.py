@@ -1,6 +1,6 @@
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 from __future__ import annotations
 
+from runtime.repo_layout import hooks_root, runtime_root, installer_entry  # noqa: E402
 import json
 import shutil
 import sys
@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 
-INSTALL = Path(__file__).resolve().parents[2] / "install.py"
-SOURCE = INSTALL.parent
+SOURCE = Path(__file__).resolve().parents[2]
+INSTALL = installer_entry(SOURCE, "install.py")
 DEPENDENCIES = runtime_root(SOURCE) / "dependencies.py"
 TEST_COMMIT = "1" * 40
 OTHER_COMMIT = "2" * 40

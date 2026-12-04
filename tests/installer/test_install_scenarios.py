@@ -1,4 +1,3 @@
-from runtime.repo_layout import runtime_root  # noqa: E402
 """Installer scenarios through the shipped install.sh entry point.
 
 Each case starts from a clean project and runs ``install.sh`` (or the
@@ -6,6 +5,7 @@ installed ``install.py`` for doctor, addons, verify, and uninstall).
 """
 
 from __future__ import annotations
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 import json
 import os

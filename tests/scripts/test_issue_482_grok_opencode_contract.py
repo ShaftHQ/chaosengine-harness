@@ -17,8 +17,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import skills_root  # noqa: E402
+
 # Import exit constants for use in tests
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "skills" / "local-agency" / "scripts"))
+sys.path.insert(0, str(skills_root(ROOT) / "local-agency" / "scripts"))
 import delegate as _delegate_mod
 EXIT_PASS = _delegate_mod.EXIT_PASS
 EXIT_RUNTIME_DOWN = _delegate_mod.EXIT_RUNTIME_DOWN
@@ -31,8 +39,7 @@ EXIT_AGENT_TIMEOUT = _delegate_mod.EXIT_AGENT_TIMEOUT
 # Helpers to load modules from the skills tree
 # ---------------------------------------------------------------------------
 
-ROOT = Path(__file__).resolve().parents[2]
-_SKILLS_ROOT = ROOT / "skills"
+_SKILLS_ROOT = skills_root(ROOT)
 _DISPATCH_PATH = _SKILLS_ROOT / "local-agency/scripts/dispatch.py"
 _DELEGATE_PATH = _SKILLS_ROOT / "local-agency/scripts/delegate.py"
 

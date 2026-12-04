@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, runtime_root, skills_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -75,7 +80,7 @@ class CompanionPolicyTests(unittest.TestCase):
         self.assertIn("Ponytail", contract)
         self.assertIn("loaded before the first edit", contract)
         self.assertIn("--without-caveman", contract)
-        skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
+        skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("router-contract.md", skill)

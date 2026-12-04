@@ -6,28 +6,35 @@ import re
 import unittest
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, skills_root, references_root  # noqa: E402
 CORE = ROOT
 INSTALLER_SPEC = importlib.util.spec_from_file_location(
-    "chaos_engine_installer_portable_core", CORE / "install.py"
+    "chaos_engine_installer_portable_core", installer_entry(CORE, "install.py")
 )
 if INSTALLER_SPEC is None or INSTALLER_SPEC.loader is None:
     raise RuntimeError("portable core tests could not load install.py")
 INSTALLER = importlib.util.module_from_spec(INSTALLER_SPEC)
 INSTALLER_SPEC.loader.exec_module(INSTALLER)
-CANONICAL_SKILL = CORE / "skills/chaos-engine/SKILL.md"
+CANONICAL_SKILL = skills_root(CORE) / "chaos-engine/SKILL.md"
 # #6176: the router card links the router contract that owns every moved section.
-ROUTER_CONTRACT = CORE / "references/router-contract.md"
+ROUTER_CONTRACT = references_root(CORE) / "router-contract.md"
 
 
 def router_text() -> str:
     """The router card plus the contract it always links, as one corpus."""
     return CANONICAL_SKILL.read_text(encoding="utf-8") + "\n\n" + ROUTER_CONTRACT.read_text(encoding="utf-8")
 
-CLEANUP_SCOPES = CORE / "references/execution-workflows.md"
-TASK_ISOLATION = CORE / "references/execution-workflows.md"
+CLEANUP_SCOPES = references_root(CORE) / "execution-workflows.md"
+TASK_ISOLATION = references_root(CORE) / "execution-workflows.md"
 
 
 def _cleanup_scopes_section() -> str:
@@ -39,7 +46,7 @@ def _task_isolation_section() -> str:
     text = TASK_ISOLATION.read_text(encoding="utf-8")
     return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import brand_root  # noqa: E402
+from runtime.repo_layout import brand_root, skills_root, installer_entry  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 from tests.scripts.ce_host_files import installed_overlay_text  # noqa: E402  (#6197)
 

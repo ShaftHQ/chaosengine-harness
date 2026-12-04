@@ -12,8 +12,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROBE = ROOT / "skills" / "local-runtimes" / "scripts" / "local-openai-compat" / "kv_probe.py"
-DOC = ROOT / "skills" / "local-runtimes" / "references" / "kv-cache-and-ssd.md"
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import skills_root  # noqa: E402
+PROBE = skills_root(ROOT) / "local-runtimes" / "scripts" / "local-openai-compat" / "kv_probe.py"
+DOC = skills_root(ROOT) / "local-runtimes" / "references" / "kv-cache-and-ssd.md"
 
 
 def _load_probe():

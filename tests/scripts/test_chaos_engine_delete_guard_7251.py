@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import contextlib
 import hashlib
 import importlib.util
@@ -17,7 +19,12 @@ import unittest.mock
 
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import runtime_root, installer_entry  # noqa: E402
 CORE = ROOT
 
 def _module_text(path: Path) -> str:
@@ -35,7 +42,7 @@ def load(name: str, path: Path):
     return module
 
 
-GUARD = load("chaos_engine_delete_guard_7251", CORE / "runtime" / "delete_guard.py")
+GUARD = load("chaos_engine_delete_guard_7251", runtime_root(CORE) / "delete_guard.py")
 
 
 def git(cwd: Path, *argv: str) -> None:
@@ -671,7 +678,7 @@ class DeleteGuardTest(unittest.TestCase):
                 self.assertNotIn("systemMessage", text)
         self.assertIn("_guarded_event", _module_text(CORE / "hooks" / "guard.py").split("def main()")[1])
         self.assertEqual(("pass", ""), GUARD.doctor_check(CORE))
-        install = load("chaos_engine_install_7251", CORE / "install.py")
+        install = load("chaos_engine_install_7251", installer_entry(CORE, "install.py"))
         self.assertEqual(("pass",), install.delete_guard_status(CORE))
         status = install.backup_remote_advisory(self.repo, CORE)
         self.assertEqual("warn", status[0])
@@ -779,7 +786,7 @@ class RawFilesystemDeleteGuardTest(unittest.TestCase):
         status, reason = watch.doctor_row()
         self.assertEqual("pass", status)
         self.assertIn("tool.py backups-watch", reason)
-        install = load("chaos_engine_install_rawfs", CORE / "install.py")
+        install = load("chaos_engine_install_rawfs", installer_entry(CORE, "install.py"))
         row = install.backups_watch_advisory(CORE)
         self.assertEqual("pass", row[0])
         self.assertIn("backups-watch", row[1])

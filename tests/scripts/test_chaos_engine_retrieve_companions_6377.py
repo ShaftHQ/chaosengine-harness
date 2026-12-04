@@ -16,10 +16,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import runtime_root, skills_root  # noqa: E402
 SOURCE = ROOT
 BOT_ENTRY = "chaos-engine/references/bot-entry.md"
-CORE = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+CORE = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
 
 
 def module_source(path: Path) -> str:
