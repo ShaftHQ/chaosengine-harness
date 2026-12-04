@@ -1,90 +1,90 @@
 # ChaosEngine agent reference
 
-Version 1.20261129.26. Generator `de12112248f5`. Fetch on demand. Not always loaded.
+Version 1.20261129.26. Generator `63f6a34a9fa8`. Fetch on demand. Not always loaded.
 
 One fact per row. The owner link is the normative file.
 
 ## Settings
 
-| Key | Opt | Default | Flag or env | Source |
-| --- | --- | --- | --- | --- |
-| `source.repository` | value | `ShaftHQ/chaosengine-harness` | CHAOS_ENGINE_REPOSITORY | [owner](../../runtime/install_options.py#L119) |
-| `source.ref` | value | `main` | --branch | [owner](../../runtime/install_options.py#L130) |
-| `source.version` | value | `latest` | --version | [owner](../../runtime/install_options.py#L143) |
-| `source.channel` | value | `main` | --channel | [owner](../../runtime/install_options.py#L156) |
-| `network.offline` | opt-in | `false` | --offline | [owner](../../runtime/install_options.py#L170) |
-| `network.bundle` | value | `` | --from-bundle | [owner](../../runtime/install_options.py#L185) |
-| `network.ca_bundle` | value | `` | --ca-bundle | [owner](../../runtime/install_options.py#L199) |
-| `network.use_gh_token` | opt-out | `true` | CHAOS_ENGINE_GH_AUTH | [owner](../../runtime/install_options.py#L213) |
-| `install.scope` | value | `project` | --scope | [owner](../../runtime/install_options.py#L224) |
-| `install.distribution` | value | `portable` | --distribution | [owner](../../runtime/install_options.py#L241) |
-| `install.git_visibility` | value | `tracked` | --consumer, --tracked | [owner](../../runtime/install_options.py#L254) |
-| `instructions.mode` | value | `merge` | --mode | [owner](../../runtime/install_options.py#L272) |
-| `instructions.placement` | value | `top` | --instructions-placement | [owner](../../runtime/install_options.py#L290) |
-| `hosts.enabled` | value | `[]` | --hosts | [owner](../../runtime/install_options.py#L304) |
-| `hosts.infer` | opt-out | `true` | --no-infer-hosts | [owner](../../runtime/install_options.py#L319) |
-| `hosts.portable_files` | value | `all` | --portable-hosts | [owner](../../runtime/install_options.py#L334) |
-| `hosts.grok.lean_skills` | opt-in | `false` | --lean-grok-skills | [owner](../../runtime/install_options.py#L348) |
-| `hosts.register_plugins` | opt-out | `true` | --no-register-plugins | [owner](../../runtime/install_options.py#L363) |
-| `components.memory` | opt-out | `true` | --without-memory, --with-memory | [owner](../../runtime/install_options.py#L1) |
-| `components.mempalace` | opt-out | `true` | --without-mempalace, --with-mempalace | [owner](../../runtime/install_options.py#L1) |
-| `components.graphify` | opt-out | `true` | --without-graphify, --with-graphify | [owner](../../runtime/install_options.py#L1) |
-| `components.ponytail` | opt-out | `true` | --without-ponytail, --with-ponytail | [owner](../../runtime/install_options.py#L1) |
-| `components.caveman` | opt-out | `true` | --without-caveman, --with-caveman | [owner](../../runtime/install_options.py#L1) |
-| `components.icm-architect` | opt-out | `true` | --without-icm-architect, --with-icm-architect | [owner](../../runtime/install_options.py#L1) |
-| `addons.enabled` | value | `[]` | CHAOS_ENGINE_ADDONS | [owner](../../runtime/install_options.py#L379) |
-| `addons.auto_detect` | opt-out | `true` | --no-auto-addons | [owner](../../runtime/install_options.py#L392) |
-| `packs.shaft_skills_version` | value | `auto` | --shaft-skills-version | [owner](../../runtime/install_options.py#L407) |
-| `packs.post_install` | opt-out | `true` | --skip-pack-post-install | [owner](../../runtime/install_options.py#L420) |
-| `mcp.publish` | opt-in | `false` | --with-mcp, --without-mcp | [owner](../../runtime/install_options.py#L435) |
-| `mcp.servers` | value | `[]` | --mcp-servers | [owner](../../runtime/install_options.py#L452) |
-| `mcp.maven_tools.enabled` | opt-in | `false` | --with-maven-tools | [owner](../../runtime/install_options.py#L467) |
-| `mcp.maven_tools.mode` | value | `native` | --maven-tools-mode | [owner](../../runtime/install_options.py#L482) |
-| `provision.tools` | opt-out | `true` | --skip-tools | [owner](../../runtime/install_options.py#L496) |
-| `provision.prerequisites` | value | `auto` | --skip-prerequisites | [owner](../../runtime/install_options.py#L511) |
-| `paths.modify_user_path` | opt-out | `true` | --no-modify-path | [owner](../../runtime/install_options.py#L527) |
-| `paths.bin_dir` | value | `` | --bin-dir | [owner](../../runtime/install_options.py#L542) |
-| `paths.cache_dir` | value | `` | CHAOS_ENGINE_CACHE_DIR | [owner](../../runtime/install_options.py#L556) |
-| `paths.data_dir` | value | `` | CHAOS_ENGINE_USER_DIR | [owner](../../runtime/install_options.py#L567) |
-| `cache.max_mb` | value | `0` | CHAOS_ENGINE_CACHE_MAX_MB | [owner](../../runtime/install_options.py#L578) |
-| `edits.policy` | value | `copy-aside` | --keep-edits | [owner](../../runtime/install_options.py#L589) |
-| `backups.keep` | value | `20` | --backup-keep | [owner](../../runtime/install_options.py#L605) |
-| `git_hooks.secret_guard` | opt-out | `true` | --no-secret-guard | [owner](../../runtime/install_options.py#L619) |
-| `locks.project_wait_seconds` | value | `30` | CHAOS_ENGINE_LOCK_WAIT_SECONDS | [owner](../../runtime/install_options.py#L634) |
-| `hooks.guard_wait_ms` | value | `60000` | CHAOS_ENGINE_GUARD_WAIT_MS | [owner](../../runtime/install_options.py#L645) |
-| `stores.schedule` | opt-out | `true` | --no-store-schedule | [owner](../../runtime/install_options.py#L656) |
-| `stores.schedule_at` | value | `03:15` | CHAOS_ENGINE_STORE_SCHEDULE_AT | [owner](../../runtime/install_options.py#L671) |
-| `stores.refresh_on_session` | opt-out | `true` | CHAOS_ENGINE_STORE_REFRESH | [owner](../../runtime/install_options.py#L682) |
-| `stores.stall_seconds` | value | `120` | CHAOS_ENGINE_STALL_SECONDS | [owner](../../runtime/install_options.py#L693) |
-| `stores.graphify.extra_ignore` | value | `[]` |  | [owner](../../runtime/install_options.py#L704) |
-| `stores.mempalace.mine` | value | `` | CHAOS_ENGINE_MEMPALACE_MINE | [owner](../../runtime/install_options.py#L714) |
-| `stores.mempalace.full` | value | `` | CHAOS_ENGINE_MEMPALACE_FULL | [owner](../../runtime/install_options.py#L725) |
-| `stores.mempalace.collection` | value | `` | CHAOS_ENGINE_MEMPALACE_COLLECTION | [owner](../../runtime/install_options.py#L736) |
-| `session.resume_stale_days` | value | `7` | CHAOS_ENGINE_RESUME_STALE_DAYS | [owner](../../runtime/install_options.py#L747) |
-| `ui.interactive` | opt-in | `false` | --interactive | [owner](../../runtime/install_options.py#L758) |
-| `ui.verbosity` | value | `normal` | -q, --quiet, --verbose | [owner](../../runtime/install_options.py#L771) |
-| `ui.color` | value | `auto` | --color | [owner](../../runtime/install_options.py#L787) |
-| `ui.ascii` | opt-in | `false` | --ascii | [owner](../../runtime/install_options.py#L801) |
-| `overlay.path` | value | `.chaos-engine-user` |  | [owner](../../runtime/install_options.py#L816) |
-| `overlay.commit` | opt-in | `false` |  | [owner](../../runtime/install_options.py#L825) |
-| `freshness.maxAgeDays` | value | `30` |  | [owner](../../runtime/install_options.py#L834) |
-| `plan.sticky_comment` | opt-in | `false` |  | [owner](../../runtime/install_options.py#L843) |
-| `dry_run` | opt-in | `false` | -n, --dry-run | [owner](../../runtime/install_options.py#L852) |
-| `yes` | opt-in | `false` | --yes, --no-input | [owner](../../runtime/install_options.py#L853) |
-| `json` | opt-in | `false` | --json | [owner](../../runtime/install_options.py#L854) |
-| `if_changed` | opt-in | `false` | --if-changed | [owner](../../runtime/install_options.py#L855) |
-| `force` | opt-in | `false` | --force | [owner](../../runtime/install_options.py#L856) |
-| `include_local` | opt-in | `false` | --include-local | [owner](../../runtime/install_options.py#L857) |
-| `allow_dirty` | opt-in | `false` | --allow-dirty | [owner](../../runtime/install_options.py#L858) |
-| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree | [owner](../../runtime/install_options.py#L859) |
-| `no_user_hooks` | opt-in | `false` | --no-user-hooks | [owner](../../runtime/install_options.py#L860) |
-| `user_layer.hosts` | value | `[]` | --user-hosts | [owner](../../runtime/install_options.py#L861) |
+| Key | Default | Flag or env | Source |
+| --- | --- | --- | --- |
+| `source.repository` | `ShaftHQ/chaosengine-harness` | CHAOS_ENGINE_REPOSITORY | [owner](../../harness/runtime/install_options.py#L119) |
+| `source.ref` | `main` | --branch | [owner](../../harness/runtime/install_options.py#L130) |
+| `source.version` | `latest` | --version | [owner](../../harness/runtime/install_options.py#L143) |
+| `source.channel` | `main` | --channel | [owner](../../harness/runtime/install_options.py#L156) |
+| `network.offline` | `false` | --offline | [owner](../../harness/runtime/install_options.py#L170) |
+| `network.bundle` | `` | --from-bundle | [owner](../../harness/runtime/install_options.py#L185) |
+| `network.ca_bundle` | `` | --ca-bundle | [owner](../../harness/runtime/install_options.py#L199) |
+| `network.use_gh_token` | `true` | CHAOS_ENGINE_GH_AUTH | [owner](../../harness/runtime/install_options.py#L213) |
+| `install.scope` | `project` | --scope | [owner](../../harness/runtime/install_options.py#L224) |
+| `install.distribution` | `portable` | --distribution | [owner](../../harness/runtime/install_options.py#L241) |
+| `install.git_visibility` | `tracked` | --consumer, --tracked | [owner](../../harness/runtime/install_options.py#L254) |
+| `instructions.mode` | `merge` | --mode | [owner](../../harness/runtime/install_options.py#L272) |
+| `instructions.placement` | `top` | --instructions-placement | [owner](../../harness/runtime/install_options.py#L290) |
+| `hosts.enabled` | `[]` | --hosts | [owner](../../harness/runtime/install_options.py#L304) |
+| `hosts.infer` | `true` | --no-infer-hosts | [owner](../../harness/runtime/install_options.py#L319) |
+| `hosts.portable_files` | `all` | --portable-hosts | [owner](../../harness/runtime/install_options.py#L334) |
+| `hosts.grok.lean_skills` | `false` | --lean-grok-skills | [owner](../../harness/runtime/install_options.py#L348) |
+| `hosts.register_plugins` | `true` | --no-register-plugins | [owner](../../harness/runtime/install_options.py#L363) |
+| `components.memory` | `true` | --without-memory, --with-memory | [owner](../../harness/runtime/install_options.py#L1) |
+| `components.mempalace` | `true` | --without-mempalace, --with-mempalace | [owner](../../harness/runtime/install_options.py#L1) |
+| `components.graphify` | `true` | --without-graphify, --with-graphify | [owner](../../harness/runtime/install_options.py#L1) |
+| `components.ponytail` | `true` | --without-ponytail, --with-ponytail | [owner](../../harness/runtime/install_options.py#L1) |
+| `components.caveman` | `true` | --without-caveman, --with-caveman | [owner](../../harness/runtime/install_options.py#L1) |
+| `components.icm-architect` | `true` | --without-icm-architect, --with-icm-architect | [owner](../../harness/runtime/install_options.py#L1) |
+| `addons.enabled` | `[]` | CHAOS_ENGINE_ADDONS | [owner](../../harness/runtime/install_options.py#L379) |
+| `addons.auto_detect` | `true` | --no-auto-addons | [owner](../../harness/runtime/install_options.py#L392) |
+| `packs.shaft_skills_version` | `auto` | --shaft-skills-version | [owner](../../harness/runtime/install_options.py#L407) |
+| `packs.post_install` | `true` | --skip-pack-post-install | [owner](../../harness/runtime/install_options.py#L420) |
+| `mcp.publish` | `false` | --with-mcp, --without-mcp | [owner](../../harness/runtime/install_options.py#L435) |
+| `mcp.servers` | `[]` | --mcp-servers | [owner](../../harness/runtime/install_options.py#L452) |
+| `mcp.maven_tools.enabled` | `false` | --with-maven-tools | [owner](../../harness/runtime/install_options.py#L467) |
+| `mcp.maven_tools.mode` | `native` | --maven-tools-mode | [owner](../../harness/runtime/install_options.py#L482) |
+| `provision.tools` | `true` | --skip-tools | [owner](../../harness/runtime/install_options.py#L496) |
+| `provision.prerequisites` | `auto` | --skip-prerequisites | [owner](../../harness/runtime/install_options.py#L511) |
+| `paths.modify_user_path` | `true` | --no-modify-path | [owner](../../harness/runtime/install_options.py#L527) |
+| `paths.bin_dir` | `` | --bin-dir | [owner](../../harness/runtime/install_options.py#L542) |
+| `paths.cache_dir` | `` | CHAOS_ENGINE_CACHE_DIR | [owner](../../harness/runtime/install_options.py#L556) |
+| `paths.data_dir` | `` | CHAOS_ENGINE_USER_DIR | [owner](../../harness/runtime/install_options.py#L567) |
+| `cache.max_mb` | `0` | CHAOS_ENGINE_CACHE_MAX_MB | [owner](../../harness/runtime/install_options.py#L578) |
+| `edits.policy` | `copy-aside` | --keep-edits | [owner](../../harness/runtime/install_options.py#L589) |
+| `backups.keep` | `20` | --backup-keep | [owner](../../harness/runtime/install_options.py#L605) |
+| `git_hooks.secret_guard` | `true` | --no-secret-guard | [owner](../../harness/runtime/install_options.py#L619) |
+| `locks.project_wait_seconds` | `30` | CHAOS_ENGINE_LOCK_WAIT_SECONDS | [owner](../../harness/runtime/install_options.py#L634) |
+| `hooks.guard_wait_ms` | `60000` | CHAOS_ENGINE_GUARD_WAIT_MS | [owner](../../harness/runtime/install_options.py#L645) |
+| `stores.schedule` | `true` | --no-store-schedule | [owner](../../harness/runtime/install_options.py#L656) |
+| `stores.schedule_at` | `03:15` | CHAOS_ENGINE_STORE_SCHEDULE_AT | [owner](../../harness/runtime/install_options.py#L671) |
+| `stores.refresh_on_session` | `true` | CHAOS_ENGINE_STORE_REFRESH | [owner](../../harness/runtime/install_options.py#L682) |
+| `stores.stall_seconds` | `120` | CHAOS_ENGINE_STALL_SECONDS | [owner](../../harness/runtime/install_options.py#L693) |
+| `stores.graphify.extra_ignore` | `[]` |  | [owner](../../harness/runtime/install_options.py#L704) |
+| `stores.mempalace.mine` | `` | CHAOS_ENGINE_MEMPALACE_MINE | [owner](../../harness/runtime/install_options.py#L714) |
+| `stores.mempalace.full` | `` | CHAOS_ENGINE_MEMPALACE_FULL | [owner](../../harness/runtime/install_options.py#L725) |
+| `stores.mempalace.collection` | `` | CHAOS_ENGINE_MEMPALACE_COLLECTION | [owner](../../harness/runtime/install_options.py#L736) |
+| `session.resume_stale_days` | `7` | CHAOS_ENGINE_RESUME_STALE_DAYS | [owner](../../harness/runtime/install_options.py#L747) |
+| `ui.interactive` | `false` | --interactive | [owner](../../harness/runtime/install_options.py#L758) |
+| `ui.verbosity` | `normal` | -q, --quiet, --verbose | [owner](../../harness/runtime/install_options.py#L771) |
+| `ui.color` | `auto` | --color | [owner](../../harness/runtime/install_options.py#L787) |
+| `ui.ascii` | `false` | --ascii | [owner](../../harness/runtime/install_options.py#L801) |
+| `overlay.path` | `.chaos-engine-user` |  | [owner](../../harness/runtime/install_options.py#L816) |
+| `overlay.commit` | `false` |  | [owner](../../harness/runtime/install_options.py#L825) |
+| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L834) |
+| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L843) |
+| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L852) |
+| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L853) |
+| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L854) |
+| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L855) |
+| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L856) |
+| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L857) |
+| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L858) |
+| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L859) |
+| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L860) |
+| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L861) |
 
 ## Environment
 
 | Name | Class | Opt | Default | Effect | Source |
 | --- | --- | --- | --- | --- | --- |
-| `CE_ALLOW_BOX_LOCAL_AGENCY` | user | opt-in | `unset` | Set to 1 to allow the local-agency box pa… | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L24) |
+| `CE_ALLOW_BOX_LOCAL_AGENCY` | user | opt-in | `unset` | Set to 1 to allow the local-agency box pa… | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | user | opt-in | `unset` | Set to 1 to answer hook payloads from the… | [owner](../../hooks/hook_daemon.py#L116) |
 | `CE_HOOK_DAEMON_SOCK` | user | value | `unset` | Unix socket path for the hook worker. Def… | [owner](../../hooks/hook_daemon.py#L118) |
 | `CE_HOOK_SESSION` | user | value | `unset` | Session id used to name the hook worker s… | [owner](../../hooks/hook_daemon.py#L119) |
@@ -96,7 +96,7 @@ One fact per row. The owner link is the normative file.
 | `CE_OWNER_EMAIL` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L188) |
 | `CE_OWNER_IDENTITY` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L184) |
 | `CE_OWNER_NAME` | user | value | `unset` | unknown — see read site | [owner](../../runtime/commit_identity.py#L187) |
-| `CE_ROG_CHECKOUT` | maint | value | `unset` | unknown — see read site | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L23) |
+| `CE_ROG_CHECKOUT` | maint | value | `unset` | unknown — see read site | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L23) |
 | `CHAOS_AGENT_ID` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/backups_watch.py#L33) |
 | `CHAOS_ALLOW_MAIN_PUSH` | user | opt-in | `unset` | Allows a direct push to main or master wh… | [owner](../../runtime/secret_guard.py#L876) |
 | `CHAOS_BACKUPS_WATCH_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/backups_watch.py#L242) |
@@ -140,7 +140,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_JOB_RUN` | internal | value | `unset` | unknown — see read site | [owner](../../runtime/jobs.py#L43) |
 | `CHAOS_ENGINE_JSON` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L790) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
-| `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervised local runtime… | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
+| `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervised local runtime… | [owner](../../skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base URL for read-only… | [owner](../../runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_LOOP_PROMPT` | internal | value | `unset` | Re-trigger prompt exported by `tool.py lo… | [owner](../../experiments/small-window-ab/run_experiment.py#L436) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../runtime/hosts.py#L1043) |
@@ -195,29 +195,29 @@ One fact per row. The owner link is the normative file.
 
 | Phrase | Kind | Enforced by | Effect | Source |
 | --- | --- | --- | --- | --- |
-| `--allow-cloud` | owner-phrase | prose | Allows the OmniRoute cloud transport when the o… | [owner](../../harness/references/execution-workflows.md#L1) |
-| `babysit and merge it when green` | owner-phrase | prose | Selects the watch, fix, and confirm pull-reques… | [owner](../../harness/references/work-github-playbook.md#L1) |
-| `blocking: unverifiable` | status-token | prose | The only allowed stop while a required check is… | [owner](../../harness/skills/chaos-engine/SKILL.md#check-and-deliver) |
-| `CE_BRIEF_LOCATORS:` | brief-marker | code | Closing line that lists verbatim brief paths fo… | [owner](../../harness/skills/local-agency/scripts/design_turn_gate.py#L11) |
-| `ce_load: required` | brief-marker | code | A local worker brief must carry this line so th… | [owner](../../harness/skills/local-agency/scripts/worker_ce_entry.py#L24) |
+| `--allow-cloud` | owner-phrase | prose | Allows the OmniRoute cloud transport when the o… | [owner](../../references/execution-workflows.md#L1) |
+| `babysit and merge it when green` | owner-phrase | prose | Selects the watch, fix, and confirm pull-reques… | [owner](../../references/work-github-playbook.md#L1) |
+| `blocking: unverifiable` | status-token | prose | The only allowed stop while a required check is… | [owner](../../skills/chaos-engine/SKILL.md#check-and-deliver) |
+| `CE_BRIEF_LOCATORS:` | brief-marker | code | Closing line that lists verbatim brief paths fo… | [owner](../../skills/local-agency/scripts/design_turn_gate.py#L11) |
+| `ce_load: required` | brief-marker | code | A local worker brief must carry this line so th… | [owner](../../skills/local-agency/scripts/worker_ce_entry.py#L24) |
 | `delegate` | owner-phrase | code | Selects a writer. The receipt is required befor… | [owner](../../hooks/delegation_gate.py#L1) |
-| `delegate card` | brief-marker | prose | Short card a dispatched worker loads instead of… | [owner](../../harness/references/delegate-card.md#L1) |
-| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../harness/references/execution-workflows.md#L1) |
+| `delegate card` | brief-marker | prose | Short card a dispatched worker loads instead of… | [owner](../../references/delegate-card.md#L1) |
+| `deliver` | owner-phrase | prose | Keep going until the in-scope work is merged or… | [owner](../../references/execution-workflows.md#L1) |
 | `do not merge` | owner-phrase | code | Counts as out of scope from the owner, not insi… | [owner](../../hooks/guard.py#L209) |
-| `Done` | status-token | prose | Say Done only after the pre-done self-review si… | [owner](../../harness/skills/pre-done-self-review/SKILL.md#L1) |
-| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../harness/references/execution-workflows.md#L1) |
+| `Done` | status-token | prose | Say Done only after the pre-done self-review si… | [owner](../../skills/pre-done-self-review/SKILL.md#L1) |
+| `HALT` | status-token | prose | Named stop that ends deliver or babysit. | [owner](../../references/execution-workflows.md#L1) |
 | `ICM this` | owner-phrase | prose | Routes to the advisory ICM workspace architect. | [owner](../../runtime/harness_index.py#L161) |
 | `Learning Session` | ritual | code | Required after every final delivery. | [owner](../../hooks/guard.py#L187) |
-| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../harness/references/execution-workflows.md#L1) |
+| `NEEDS-HUMAN` | status-token | prose | Human-only blocker routed to the orchestrator c… | [owner](../../references/execution-workflows.md#L1) |
 | `normal mode` | owner-phrase | code | Turns off both companion cards for this session. | [owner](../../hooks/lifecycle.py#L229) |
-| `ORCHESTRATOR + PARALLEL IMPLEMENTERS` | workflow | prose | Owner opt-in for file-disjoint units in isolate… | [owner](../../harness/references/execution-workflows.md#L1) |
-| `ORCHESTRATOR + SINGLE IMPLEMENTER` | workflow | prose | Default orchestrated mode. The orchestrator doe… | [owner](../../harness/references/execution-workflows.md#L1) |
+| `ORCHESTRATOR + PARALLEL IMPLEMENTERS` | workflow | prose | Owner opt-in for file-disjoint units in isolate… | [owner](../../references/execution-workflows.md#L1) |
+| `ORCHESTRATOR + SINGLE IMPLEMENTER` | workflow | prose | Default orchestrated mode. The orchestrator doe… | [owner](../../references/execution-workflows.md#L1) |
 | `out of scope` | owner-phrase | code | Marks a named pull request out of scope for bab… | [owner](../../hooks/guard.py#L207) |
-| `PDCA cap` | ritual | prose | At most three Plan-Do-Check-Act iterations. Rev… | [owner](../../harness/references/delivery-cycle.md#L1) |
+| `PDCA cap` | ritual | prose | At most three Plan-Do-Check-Act iterations. Rev… | [owner](../../references/delivery-cycle.md#L1) |
 | `person-only attestation` | principle | prose | The agent will not sit an exam or feed live ans… | [owner](../../companions/ethics-card.md#L1) |
 | `chaos-engine:agentic` | pr-marker | code | Marks an agentic pull request. Gates require a… | [owner](../../hooks/guard.py#L661) |
-| `proceed unattended` | owner-phrase | prose | Enables adaptive follow-up by the process owner. | [owner](../../harness/references/process-owner-scrum-master.md#L1) |
-| `process-owner` | role | prose | Scrum-master only when asked. Product owner map… | [owner](../../harness/references/roles.md#L1) |
+| `proceed unattended` | owner-phrase | prose | Enables adaptive follow-up by the process owner. | [owner](../../references/process-owner-scrum-master.md#L1) |
+| `process-owner` | role | prose | Scrum-master only when asked. Product owner map… | [owner](../../references/roles.md#L1) |
 | `radio silence` | mode | code | Blocks owner-visible status and routes status t… | [owner](../../runtime/radio_silence.py#L7) |
 | `rung=free` | receipt-token | code | Delegation receipt fields checked by the gate. | [owner](../../hooks/delegation_gate.py#L1) |
 | `retrieve: used` | receipt-token | code | Required record of the retrieve-first step. | [owner](../../hooks/guard.py#L1) |
@@ -227,15 +227,15 @@ One fact per row. The owner link is the normative file.
 | `orchestrator` | role | code | Plans, synthesizes, and verifies. Does not impl… | [owner](../../hooks/kernel.py#L24) |
 | `reviewer` | role | code | Independent read-only adversarial review. Never… | [owner](../../hooks/kernel.py#L26) |
 | `tester` | role | code | Reproduces behavior and records regression evid… | [owner](../../hooks/kernel.py#L27) |
-| `SOLO` | workflow | prose | One tightly coupled change. Record rung=direct. | [owner](../../harness/references/execution-workflows.md#L1) |
-| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../harness/references/execution-workflows.md#L1) |
+| `SOLO` | workflow | prose | One tightly coupled change. Record rung=direct. | [owner](../../references/execution-workflows.md#L1) |
+| `explicit status request` | owner-phrase | prose | Forces a fresh poll of every registered agent. | [owner](../../references/execution-workflows.md#L1) |
 | `step back` | principle | prose | After two failed attempts, re-plan. Push back o… | [owner](../../identity.md#principles) |
 | `stop caveman` | owner-phrase | code | Turns off the Caveman card for this session. | [owner](../../hooks/lifecycle.py#L232) |
 | `stop ponytail` | owner-phrase | code | Turns off the Ponytail card for this session. | [owner](../../hooks/lifecycle.py#L234) |
-| `supersede` | owner-phrase | prose | Open one replacing pull request per the kanban… | [owner](../../harness/skills/kanban/SKILL.md#L1) |
+| `supersede` | owner-phrase | prose | Open one replacing pull request per the kanban… | [owner](../../skills/kanban/SKILL.md#L1) |
 | `tool.py entry` | owner-phrase | code | Hookless bots pass a stop phrase to entry to dr… | [owner](../../tool.py#L646) |
 | `one file` | mode | code | Triage depth selects a plan size and a token-bu… | [owner](../../hooks/lifecycle.py#L38) |
-| `work as orchestrator` | owner-phrase | prose | Selects orchestrated mode. With parallelize, se… | [owner](../../harness/references/execution-workflows.md#L1) |
+| `work as orchestrator` | owner-phrase | prose | Selects orchestrated mode. With parallelize, se… | [owner](../../references/execution-workflows.md#L1) |
 
 ## Status codes
 

@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from runtime.harness_index import ROLES, ROUTES  # noqa: E402
-from runtime.repo_layout import references_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 from runtime.install_options import CATALOG  # noqa: E402
 
 SETTINGS_MD = "docs/reference/settings.md"
@@ -71,9 +71,10 @@ def _load_json(path: Path) -> dict:
 
 
 def load_env_entries(root: Path) -> list[dict]:
-    document = _load_json(root / "runtime" / "env_registry.json")
+    rt = runtime_root(root)
+    document = _load_json(rt / "env_registry.json")
     by_name = {str(row["name"]): row for row in document.get("entries", [])}
-    folder = root / "runtime" / "env_registry.d"
+    folder = rt / "env_registry.d"
     if folder.is_dir():
         for path in sorted(folder.glob("*.json")):
             extra = json.loads(path.read_text(encoding="utf-8"))
@@ -109,13 +110,21 @@ def load_keywords(root: Path) -> list[dict]:
 
 
 def load_status_codes(root: Path) -> list[dict]:
-    document = _load_json(root / "runtime" / "status_codes.json")
+    document = _load_json(runtime_root(root) / "status_codes.json")
     rows = list(document.get("codes", []))
     return sorted(rows, key=lambda row: str(row.get("code", "")))
 
 
+def _install_options_rel(root: Path) -> str:
+    path = runtime_root(root) / "install_options.py"
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return "runtime/install_options.py"
+
+
 def _catalog_lines(root: Path) -> dict[str, int]:
-    path = root / "runtime" / "install_options.py"
+    path = runtime_root(root) / "install_options.py"
     lines: dict[str, int] = {}
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
@@ -196,7 +205,7 @@ def render_settings(root: Path) -> str:
         optin = _optin(row.kind, row.default)
         env = ", ".join(f"`{name}`" for name in row.env) or ""
         flag = _cell(_flags(row))
-        source = _own(SETTINGS_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(SETTINGS_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
             f"| `{_cell(row.key)}` | {optin} | `{_default(row.default)}` | {flag} | {env} | {_cell(row.help)} | {source} |"
         )
@@ -218,7 +227,7 @@ def render_settings(root: Path) -> str:
     for row in CATALOG:
         allowed = ", ".join(row.choices)
         env = ", ".join(row.env)
-        source = _own(SETTINGS_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(SETTINGS_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
             "| `{key}` | {kind} | `{default}` | {allowed} | {levels} | {flag} | {env} | {effect} | {source} |".format(
                 key=_cell(row.key),
@@ -383,14 +392,14 @@ def render_agent(root: Path) -> str:
         "",
         "## Settings",
         "",
-        "| Key | Opt | Default | Flag or env | Source |",
-        "| --- | --- | --- | --- | --- |",
+        "| Key | Default | Flag or env | Source |",
+        "| --- | --- | --- | --- |",
     ]
     for row in CATALOG:
         flag = _flags(row) or ", ".join(row.env)
-        source = _own(AGENT_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(AGENT_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
-            f"| `{_cell(row.key)}` | {_optin(row.kind, row.default)} | `{_cell(_default(row.default))}` | {_cell(flag)} | {source} |"
+            f"| `{_cell(row.key)}` | `{_cell(_default(row.default))}` | {_cell(flag)} | {source} |"
         )
     out.extend([
         "",

@@ -23,6 +23,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import vendor_root,  hooks_root, installer_entry, references_root, runtime_root, tool_entry  # noqa: E402
 
+from tests.scripts.ce_installed_fixture import (
+    READ_EVENTS,
+    SOURCE,
+    build_installed_project,
+    load_module,
+    parity_hosts,
+)
+
+
 
 def _load_reflection():
     path = hooks_root(ROOT) / "reflection.py"
@@ -2411,7 +2420,6 @@ class TokenEconomyWave2HookParityTest(unittest.TestCase):
     """#6173 parity rows: every host runs the same portable gate and locators."""
 
     def test_retrieve_gate_scopes_project_reads_on_every_host(self):
-        from tests.scripts.test_retrieve_gate_scope import RetrieveGateScopeTest
 
         with open(os.devnull, "w", encoding="utf-8") as sink:
             result = unittest.TextTestRunner(stream=sink, verbosity=0).run(
@@ -2427,3 +2435,67 @@ class TokenEconomyWave2HookParityTest(unittest.TestCase):
                 unittest.defaultTestLoader.loadTestsFromTestCase(GuardReachabilityTest)
             )
         self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+
+class RetrieveGateScopeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.project = build_installed_project(Path(cls._tmp.name) / "adopter")
+        cls.gate = load_module(
+            "ce_retrieve_gate_scope",
+            cls.project / ".chaos-engine/hooks/retrieve_justification.py",
+        )
+        (cls.project / "docs").mkdir(exist_ok=True)
+        (cls.project / "docs" / "a.md").write_text("x\n", encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_project_cat_is_blocked_on_every_host(self):
+        command = "cat docs/*.md"
+        for host in parity_hosts():
+            event = READ_EVENTS.get(host, {"hook_event_name": "PreToolUse", "tool_name": "Read"})
+            with self.subTest(host=host):
+                reason = self.gate.file_read_block_reason(
+                    project=self.project,
+                    event_name="PreToolUse",
+                    tool_name="Bash",
+                    tool_input={"command": command},
+                    commands=(command,),
+                    session_id=host,
+                )
+                self.assertIsNotNone(reason)
+
+    def test_outside_tree_read_is_not_a_project_read(self):
+        outside = Path(self._tmp.name) / "elsewhere.txt"
+        outside.write_text("y\n", encoding="utf-8")
+        command = f"cat {outside}"
+        reason = self.gate.file_read_block_reason(
+            project=self.project,
+            event_name="PreToolUse",
+            tool_name="Bash",
+            tool_input={"command": command},
+            commands=(command,),
+            session_id="outside",
+        )
+        self.assertIsNone(reason)
+
+    def test_harness_index_file_is_exempt(self):
+        relative = "manifests/harness-index.json"
+        path = self.project / ".chaos-engine" / relative
+        if not path.is_file():
+            path = SOURCE / relative
+        command = f"cat {path}"
+        reason = self.gate.file_read_block_reason(
+            project=self.project,
+            event_name="PreToolUse",
+            tool_name="Bash",
+            tool_input={"command": command},
+            commands=(command,),
+            session_id="index",
+        )
+        self.assertIsNone(reason)
+
+
