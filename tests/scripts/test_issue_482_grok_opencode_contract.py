@@ -863,6 +863,25 @@ class TestBriefCheck(unittest.TestCase):
         finally:
             os.unlink(brief_path)
 
+    def test_verify_cmd_and_plain_ranges_are_accepted(self):
+        dispatch = _load_dispatch()
+        ranged = (
+            "FILES skills/local-agency/scripts/dispatch.py:336-365\n"
+            "verify_cmd python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+        )
+        spaced = (
+            "FILES read skills/local-agency/scripts/dispatch.py L336-L365\n"
+            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+        )
+        short = (
+            "FILES README.md\n"
+            "read whole README.md\n"
+            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
+        )
+        for text in (ranged, spaced, short):
+            result = dispatch.validate_small_context_brief(text, 65536, root=ROOT)
+            self.assertTrue(result["ok"], text)
+
     def test_cmd_argv_invokes_small_context_check(self):
         source = _DISPATCH_PATH.read_text(encoding="utf-8")
         argv = source.split("def cmd_argv", 1)[1].split("\ndef ", 1)[0]
