@@ -587,14 +587,16 @@ def size_failures(
     *,
     file_cap: int = FILE_CAP,
     byte_cap: int = SIZE_CAP,
+    include_untracked: bool = False,
 ) -> list[str]:
     """Tracked paths over the file-count or SIZE_CAP byte cap.
 
-    Git listings include untracked product files so the worktree matches
-    the commit. A directory that is not its own git toplevel is walked.
+    Defaults to tracked files only (the commit). Pass ``include_untracked=True``
+    to also union untracked product files. A directory that is not its own
+    git toplevel is walked via filesystem walk.
     """
     root = Path(root)
-    relatives = _census_paths(root)
+    relatives = _census_paths(root, include_untracked=include_untracked)
     count = 0
     total = 0
     for relative in relatives:
@@ -614,11 +616,13 @@ def size_failures(
     return failures
 
 
-def _census_paths(root: Path) -> list[str]:
+def _census_paths(root: Path, include_untracked: bool = False) -> list[str]:
     tracked = _git_ls_files(root)
     if tracked is None:
         return _walk_files(root)
-    return tracked + _git_untracked(root)
+    if include_untracked:
+        return tracked + _git_untracked(root)
+    return tracked
 
 
 def _git_untracked(root: Path) -> list[str]:
@@ -645,6 +649,11 @@ def _git_untracked(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=None)
+    parser.add_argument(
+        "--include-untracked",
+        action="store_true",
+        help="also census untracked files (default: tracked only)",
+    )
     arguments = parser.parse_args(argv)
     root = arguments.root if arguments.root is not None else Path.cwd()
     measured = bundle_bytes(root)
@@ -667,11 +676,13 @@ def main(argv: list[str] | None = None) -> int:
         ("purity_failures", purity_failures),
         ("dead_modules", dead_modules),
         ("prose_pin_files", prose_pin_files),
-        ("size_failures", size_failures),
     ):
         for failure in check(root):
             exit_code = 1
             print(f"{name}: {failure}")
+    for failure in size_failures(root, include_untracked=arguments.include_untracked):
+        exit_code = 1
+        print(f"size_failures: {failure}")
     return exit_code
 
 

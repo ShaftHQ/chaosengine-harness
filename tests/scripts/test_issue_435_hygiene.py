@@ -6,6 +6,8 @@ Loads scripts/ci/check_repo_hygiene.py. Does not reimplement the checks.
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -151,6 +153,51 @@ def test_size_failures_report_a_tiny_cap(tmp_path: Path) -> None:
     found = hygiene.size_failures(tmp_path, file_cap=1, byte_cap=4)
     assert any(item.startswith("files:") for item in found)
     assert any(item.startswith("bytes:") for item in found)
+
+
+def test_size_failures_default_omits_untracked_includes_flag(tmp_path: Path) -> None:
+    """One committed file plus one untracked extra.py.
+
+    Default census omits extra.py; --include-untracked includes it.
+    Ignored files stay out in both modes.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    (repo / "committed.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "extra.py").write_text("y = 2\n", encoding="utf-8")
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    subprocess.run(
+        ["git", "-C", str(repo), "init"],
+        check=True, env=env, capture_output=True,
+    )
+    # Remove the corrupt index so git add works properly
+    (repo / ".git" / "index").unlink(missing_ok=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "add", "committed.py"],
+        check=True, env=env, capture_output=True,
+    )
+    # Create a .gitignore that ignores ignore_me.py
+    (repo / ".gitignore").write_text("ignore_me.py\n", encoding="utf-8")
+    (repo / "ignore_me.py").write_text("ignored = True\n", encoding="utf-8")
+
+    # Default: only tracked files
+    found_default = hygiene.size_failures(repo, file_cap=10, byte_cap=1024 * 1024)
+    assert found_default == []
+    census_default = hygiene._census_paths(repo)
+    assert "committed.py" in census_default
+    assert "extra.py" not in census_default
+    assert "ignore_me.py" not in census_default
+
+    # With include_untracked: untracked included, ignored still excluded
+    found_untracked = hygiene.size_failures(repo, file_cap=10, byte_cap=1024 * 1024, include_untracked=True)
+    assert found_untracked == []
+    census_untracked = hygiene._census_paths(repo, include_untracked=True)
+    assert "committed.py" in census_untracked
+    assert "extra.py" in census_untracked
+    assert "ignore_me.py" not in census_untracked
 
 
 def test_tree_size_dead_modules_and_production_loader() -> None:

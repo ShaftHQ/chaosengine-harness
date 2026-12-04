@@ -92,6 +92,19 @@
       "antigravity": ["runtime/pre_done_review.py"]
     },
     {
+      "id": "stop_hook_continuation_gate",
+      "claude": ["hooks/continuation_gate.py"],
+      "codex": ["hooks/continuation_gate.py"],
+      "copilot": ["hooks/continuation_gate.py"],
+      "gemini": ["hooks/continuation_gate.py"],
+      "grok": ["hooks/continuation_gate.py"],
+      "opencode": ["hooks/continuation_gate.py"],
+      "cursor": ["hooks/continuation_gate.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py pre-done --gate is the manual Stop substitute"],
+      "openbot": ["control:references/bot-entry.md: tool.py pre-done --gate is the manual Stop substitute"],
+      "antigravity": ["hooks/continuation_gate.py"]
+    },
+    {
       "id": "exit2_or_compensating_backstop",
       "claude": ["hooks/kernel.py"],
       "codex": ["hooks/kernel.py"],

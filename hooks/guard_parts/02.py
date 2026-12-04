@@ -479,6 +479,8 @@ def _terminal_note(event: dict) -> str:
 
 
 def _terminal_note_accepted(message: str) -> bool:
+    if not message or not message.strip():
+        return False
     folded = message.casefold()
     for label in TERMINAL_LABELS:
         if label in folded:
@@ -486,7 +488,9 @@ def _terminal_note_accepted(message: str) -> bool:
         pattern = _SHORT_TERMINAL_HEADINGS.get(label)
         if pattern is None or pattern.search(message) is None:
             return False
-    return not enhancement_errors(message)
+    if not enhancement_errors(message):
+        return session_scratch is not None and session_scratch.note_has_valid_close(message)
+    return False
 
 
 def _activity_recorded(session_id: str, activity: str) -> bool:

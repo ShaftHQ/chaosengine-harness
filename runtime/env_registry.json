@@ -461,6 +461,19 @@
 "since": "unknown"
 },
 {
+"name": "CHAOS_ENGINE_FORCE_PATH_DIRS",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "1",
+"optin": "opt-in",
+"effect": "Set to 1 to treat the Homebrew and ~/.local/bin directories as present for the macOS PATH prepend.",
+"read_at": [
+"hooks/launch.js:190"
+],
+"since": "unknown"
+},
+{
 "name": "CHAOS_ENGINE_EVIDENCE_BRANCH",
 "class": "maint",
 "type": "str",
@@ -734,6 +747,19 @@
 "runtime/org_lessons_parts/constants.py:49"
 ],
 "since": "1.20261201.0"
+},
+{
+"name": "CHAOS_ENGINE_PLATFORM",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "",
+"optin": "value",
+"effect": "Overrides process.platform for the macOS PATH prepend.",
+"read_at": [
+"hooks/launch.js:188"
+],
+"since": "unknown"
 },
 {
 "name": "CHAOS_ENGINE_OWNER_FINISH_GOAL",
