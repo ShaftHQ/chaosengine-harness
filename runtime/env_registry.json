@@ -202,6 +202,19 @@
 "since": "unknown"
 },
 {
+"name": "CHAOS_ALLOW_MAIN_PUSH",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "1, true, yes, on",
+"optin": "opt-in",
+"effect": "Allows a direct push to main or master while secret scanning still runs.",
+"read_at": [
+"runtime/secret_guard.py:876"
+],
+"since": "unknown"
+},
+{
 "name": "CHAOS_CHECKPOINTS_DIR",
 "class": "maint",
 "type": "str",

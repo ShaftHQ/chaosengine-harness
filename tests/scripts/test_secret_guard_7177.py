@@ -130,6 +130,11 @@ class PushRulesTest(SecretGuardTestCase):
         if "CHAOS_ALLOW_MAIN_PUSH" in os.environ:
             del os.environ["CHAOS_ALLOW_MAIN_PUSH"]
 
+    def test_direct_push_to_master_is_refused_without_opt_in(self):
+        zero = "0" * 40
+        with self.assertRaises(PermissionError):
+            self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/master {zero}\n")
+
     def test_direct_push_to_main_is_allowed_with_marker_file(self):
         zero = "0" * 40
         marker = self.repo / ".secret-guard-allow-main"
