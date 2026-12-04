@@ -336,6 +336,39 @@ def validate_brief_check(
     return {"ok": True}
 
 
+def validate_small_context_brief(
+    brief_text: str, n_ctx: int, root: Path | None = None
+) -> dict[str, object]:
+    """Refuse a small-context brief with no FILES scope, no VERIFY, or a whole long file."""
+    if n_ctx > 65536:
+        return {"ok": True}
+    folded = brief_text.casefold()
+    has_files = re.search(r"\bfiles\b", folded) is not None
+    has_verify = re.search(r"\bverify(?:_cmd)?\b", folded) is not None
+    if not has_files or not has_verify:
+        return {"ok": False, "reason": "brief lacks FILES scope or VERIFY command"}
+    base = root or Path(__file__).resolve().parents[3]
+    ranged = re.compile(r":L\d+|:\d+-\d+|\bL\d+-L\d+")
+    verify_line = re.compile(r"\bverify(?:_cmd)?\b", re.IGNORECASE)
+    for raw_line in brief_text.splitlines():
+        if ranged.search(raw_line) or verify_line.search(raw_line):
+            continue
+        match = re.search(r"(\S+\.(?:py|md))\b", raw_line)
+        if not match:
+            continue
+        candidate = base / match.group(1).lstrip("./")
+        if not candidate.is_file():
+            continue
+        with candidate.open(encoding="utf-8", errors="replace") as handle:
+            long_file = sum(1 for _ in handle) > 500
+        if long_file:
+            return {
+                "ok": False,
+                "reason": "brief references a whole file over 500 lines without a line range",
+            }
+    return {"ok": True}
+
+
 REQUIRED_CE_POINTERS = (
     "AGENTS.md",
     ".agents/skills/chaos-engine/SKILL.md",
@@ -875,6 +908,14 @@ def cmd_argv(args: argparse.Namespace) -> int:
         brief_check = validate_brief_check(prompt_text, ctx_budget, project=_project_root_from_args(args))
         if not brief_check.get("ok"):
             print(json.dumps({"state": "UNHEALTHY", "advice": brief_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
+            return 2
+        resolved_brief = _resolve_brief_file(prompt_text, project=_project_root_from_args(args))
+        small_text = resolved_brief if isinstance(resolved_brief, str) else prompt_text
+        small_check = validate_small_context_brief(
+            small_text, ctx_budget, root=_project_root_from_args(args)
+        )
+        if not small_check.get("ok"):
+            print(json.dumps({"state": "UNHEALTHY", "advice": small_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
             return 2
     pointers = require_ce_pointers(_project_root_from_args(args))
     if not pointers.get("ok"):
