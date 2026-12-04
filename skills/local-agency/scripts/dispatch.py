@@ -336,19 +336,28 @@ def validate_brief_check(
     return {"ok": True}
 
 
-def validate_small_context_brief(brief_text: str, n_ctx: int) -> dict[str, object]:
+def validate_small_context_brief(
+    brief_text: str, n_ctx: int, root: Path | None = None
+) -> dict[str, object]:
     """Refuse a small-context brief with no FILES scope, no VERIFY, or a whole long file."""
     if n_ctx > 65536:
         return {"ok": True}
     folded = brief_text.casefold()
-    if "files" not in folded or "verify" not in folded:
+    if not re.search(r"\bfiles\b", folded) or not re.search(r"\bverify\b", folded):
         return {"ok": False, "reason": "brief lacks FILES scope or VERIFY command"}
+    base = root or Path(__file__).resolve().parents[3]
     for raw_line in brief_text.splitlines():
-        if re.search(r":L\d+", raw_line):
+        if re.search(r":L\d+", raw_line) or re.search(r"\bverify\b", raw_line, re.IGNORECASE):
             continue
-        if re.search(r"\bwhole\b", raw_line, re.IGNORECASE) and re.search(
-            r"\S+\.(?:py|md)\b", raw_line
-        ):
+        match = re.search(r"(\S+\.(?:py|md))\b", raw_line)
+        if not match:
+            continue
+        candidate = base / match.group(1).lstrip("./")
+        long_file = False
+        if candidate.is_file():
+            with candidate.open(encoding="utf-8", errors="replace") as handle:
+                long_file = sum(1 for _ in handle) > 500
+        if long_file or re.search(r"\bwhole\b", raw_line, re.IGNORECASE):
             return {
                 "ok": False,
                 "reason": "brief references a whole file over 500 lines without a line range",
@@ -896,7 +905,11 @@ def cmd_argv(args: argparse.Namespace) -> int:
         if not brief_check.get("ok"):
             print(json.dumps({"state": "UNHEALTHY", "advice": brief_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
             return 2
-        small_check = validate_small_context_brief(prompt_text, ctx_budget)
+        resolved_brief = _resolve_brief_file(prompt_text, project=_project_root_from_args(args))
+        small_text = resolved_brief if isinstance(resolved_brief, str) else prompt_text
+        small_check = validate_small_context_brief(
+            small_text, ctx_budget, root=_project_root_from_args(args)
+        )
         if not small_check.get("ok"):
             print(json.dumps({"state": "UNHEALTHY", "advice": small_check["reason"], "durable_config_rewrite": False}, sort_keys=True))
             return 2
