@@ -17,7 +17,8 @@ from pathlib import Path
 from unittest import mock
 
 
-ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ROOT = PROJECT_ROOT
 QUESTIONS = Path(__file__).with_name("questions.json")
 OUT = Path(__file__).with_name("last-score.json")
 REPORT = Path(__file__).with_name("REPORT.md")

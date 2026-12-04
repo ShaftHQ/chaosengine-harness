@@ -11,9 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from runtime.repo_layout import evals_experiments_root
+
 
 ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "experiments" / "retrieve-router" / "questions.json"
+EXPERIMENTS_ROOT = evals_experiments_root(ROOT)
+QUESTIONS = EXPERIMENTS_ROOT / "retrieve-router" / "questions.json"
 
 
 def _load(name: str, relative: str):

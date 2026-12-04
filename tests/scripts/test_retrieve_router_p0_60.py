@@ -14,10 +14,13 @@ import sys
 import unittest
 from pathlib import Path
 
+from runtime.repo_layout import evals_experiments_root
+
 
 ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "experiments" / "retrieve-router" / "questions.json"
-SCORE = ROOT / "experiments" / "retrieve-router" / "score.py"
+EXPERIMENTS_ROOT = evals_experiments_root(ROOT)
+QUESTIONS = EXPERIMENTS_ROOT / "retrieve-router" / "questions.json"
+SCORE = EXPERIMENTS_ROOT / "retrieve-router" / "score.py"
 KIND_COUNTS = {"structural": 20, "history": 15, "gotcha": 10, "conceptual": 15}
 
 
