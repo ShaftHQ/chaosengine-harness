@@ -594,5 +594,51 @@ class SessionScratchTest(unittest.TestCase):
             self.assertNotIn("Session retrospective", short.stdout)
 
 
+class TerminalNoteAcceptanceTest(unittest.TestCase):
+    def test_valid_close_with_cited_issue_url(self):
+        scratch = load_scratch()
+        message = (
+            "what happened: the hook missed a case\n"
+            "why it happened: no guard existed\n"
+            "continue doing: review logs\n"
+            "stop doing: skip edge cases\n"
+            "start doing: add tests\n"
+            "next action: ship the fix tracked: https://github.com/ShaftHQ/chaosengine-harness/issues/524\n"
+        )
+        self.assertTrue(scratch.note_has_valid_close(message))
+
+    def test_valid_close_with_awaiting_approval(self):
+        scratch = load_scratch()
+        message = (
+            "what happened: a guard was missing\n"
+            "why it happened: gap in coverage\n"
+            "continue doing: monitor closely\n"
+            "stop doing: assume defaults work\n"
+            "start doing: validate early\n"
+            "next action: ship the patch - awaiting approval: issue-524\n"
+        )
+        self.assertTrue(scratch.note_has_valid_close(message))
+
+    def test_valid_close_with_nothing_actionable(self):
+        scratch = load_scratch()
+        message = (
+            "what happened: no failures detected\n"
+            "why it happened: everything ran clean\n"
+            "continue doing: keep current guards\n"
+            "stop doing: add unnecessary checks\n"
+            "start doing: nothing new\n"
+            "next action: nothing actionable\n"
+        )
+        self.assertTrue(scratch.note_has_valid_close(message))
+
+    def test_rejects_empty_and_missing_notes(self):
+        scratch = load_scratch()
+        self.assertFalse(scratch.note_has_valid_close(""))
+        self.assertFalse(scratch.note_has_valid_close("   "))
+        self.assertFalse(scratch.note_has_valid_close(None))
+        bare = "what happened: something\nwhy it happened: reasons\ncontinue doing: keep going\nstop doing: no more\nstart doing: new things\nnext action: ship the fix\n"
+        self.assertFalse(scratch.note_has_valid_close(bare))
+
+
 if __name__ == "__main__":
     unittest.main()

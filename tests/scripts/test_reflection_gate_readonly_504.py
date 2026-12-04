@@ -128,14 +128,9 @@ class TestReflectionGateReadonly504(unittest.TestCase):
     def test_guard_state_mutation_returns_reflection_required(self) -> None:
         self._trigger_third_fix()
         event = {"cwd": self.td.name}
-        # CI sets a global ChaosEngine git identity. That gate fires before
-        # reflection and hides the reason this test asserts.
-        with unittest.mock.patch.object(
-            self.guard, "commit_identity_pre_commit_reason", return_value=""
-        ):
-            receipt, mutation, reason = self.guard._command_guard_state(
-                event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid
-            )
+        receipt, mutation, reason = self.guard._command_guard_state(
+            event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid
+        )
         self.assertIn("Reflection required", reason)
 
     # ── _record_failed_result ────────────────────────────────────────
@@ -173,6 +168,41 @@ class TestReflectionGateReadonly504(unittest.TestCase):
         checkpoint = self.reflection.pending_checkpoint(self.sid)
         self.assertIsNotNone(checkpoint)
         self.assertEqual(checkpoint["trigger"], "third-fix")
+
+    # ── ChaosEngine authorship blocking (issue 521/524) ──────────────
+
+    def test_chaosengine_name_blocked_when_origin_unset(self) -> None:
+        """ChaosEngine authorship must fail when origin URL is empty."""
+        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        failures = mod.pre_commit_identity_failures(
+            name="ChaosEngine",
+            email="chaosengine@mail.grokbot.com",
+            remote_url="",
+        )
+        self.assertEqual(len(failures), 1)
+        self.assertIn("unset", failures[0])
+        self.assertIn("ChaosEngine authorship blocked", failures[0])
+
+    def test_chaosengine_name_blocked_when_origin_unrecognized(self) -> None:
+        """ChaosEngine authorship must fail for an unknown origin."""
+        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        failures = mod.pre_commit_identity_failures(
+            name="ChaosEngine",
+            email="chaosengine@mail.grokbot.com",
+            remote_url="https://github.com/other/repo.git",
+        )
+        self.assertEqual(len(failures), 1)
+        self.assertIn("ChaosEngine authorship blocked", failures[0])
+
+    def test_non_chaosengine_identity_allowed_when_origin_unset(self) -> None:
+        """Non-ChaosEngine identities must be allowed when origin is unset."""
+        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        failures = mod.pre_commit_identity_failures(
+            name="Developer",
+            email="dev@example.com",
+            remote_url="",
+        )
+        self.assertEqual(failures, [])
 
 
 if __name__ == "__main__":

@@ -28,6 +28,35 @@ ROOT = Path(__file__).resolve().parents[2]
 ADDON_ROOT = ROOT / "addons" / "owned-channel-comms"
 SOURCE = ROOT  # chaos-engine source root
 
+OWNED_CHANNEL_PATH = "../addons/owned-channel-comms/SKILL.md"
+
+
+def assert_owned_channel_catalog_predicate(l1_text: str) -> None:
+    """Verify the owned-channel-catalog row uses a backtick code span, not a markdown link.
+
+    The path `` ../addons/owned-channel-comms/SKILL.md `` must appear as a
+    repo-only code span (`` `...` ``) in level-1-catalog.md and must NOT
+    appear inside a markdown-link target `` [...] (...) ``.
+    """
+    # 1. The path substring must be present
+    assert OWNED_CHANNEL_PATH in l1_text, (
+        f"Expected '{OWNED_CHANNEL_PATH}' to appear in level-1-catalog.md"
+    )
+
+    # 2. It must appear inside backticks (code span) — at least once
+    code_span_pattern = re.compile(rf"`{re.escape(OWNED_CHANNEL_PATH)}`")
+    assert code_span_pattern.search(l1_text), (
+        f"Expected '{OWNED_CHANNEL_PATH}' to appear as a backtick code span in level-1-catalog.md"
+    )
+
+    # 3. It must NOT appear inside a markdown link target
+    markdown_link_pattern = re.compile(
+        rf"\]\(\s*{re.escape(OWNED_CHANNEL_PATH)}\s*\)"
+    )
+    assert not markdown_link_pattern.search(l1_text), (
+        f"Expected '{OWNED_CHANNEL_PATH}' to NOT appear as a markdown link target in level-1-catalog.md"
+    )
+
 
 def _load_preflight():
     """Load addons/owned-channel-comms/scripts/preflight.py as a module."""
@@ -274,8 +303,7 @@ class TestAC5IndexParityAndCatalog(unittest.TestCase):
         """The owned-channel-comms on-demand skill must be linked from level-1-catalog.md."""
         l1_path = ROOT / "references" / "level-1-catalog.md"
         l1_text = l1_path.read_text(encoding="utf-8")
-        self.assertIn("../addons/owned-channel-comms/SKILL.md", l1_text,
-                      "owned-channel-comms not linked from level-1-catalog.md")
+        assert_owned_channel_catalog_predicate(l1_text)
 
     def test_owned_channel_comms_is_on_demand(self):
         """owned-channel-comms must have family 'on-demand' in harness-index.json."""

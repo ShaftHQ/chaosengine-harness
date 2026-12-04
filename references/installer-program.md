@@ -1,3 +1,29 @@
+| Section | Lines |
+| --- | --- |
+| ChaosEngine installer program | 27 |
+| Contents | 35 |
+| Goal | 55 |
+| Profiles | 67 |
+| Current root owners (live files, 2026-09-08) | 81 |
+| Deterministic merge | 109 |
+| Success with agent prompt | 176 |
+| Branded installers | 214 |
+| Install guide | 225 |
+| Agentic one-command prompt | 267 |
+| Child work streams | 281 |
+| Official self-heal | 302 |
+| Out of scope | 305 |
+| Proof for this spec PR | 314 |
+| Installer program executable specification | 323 |
+| Harness maintenance | 368 |
+| Profile slow installs | 520 |
+| Gemini quota-wait | 549 |
+| Moving-channel version pin policy | 571 |
+| Capability profiles | 602 |
+| Designer profile | 630 |
+| Bot entry, on demand | 661 |
+| Playbook: promotion and orchestrated runtime | 683 |
+
 # ChaosEngine installer program
 
 Spec-only contract for the installer rewrite. This file does not implement
