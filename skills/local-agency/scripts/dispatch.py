@@ -343,21 +343,25 @@ def validate_small_context_brief(
     if n_ctx > 65536:
         return {"ok": True}
     folded = brief_text.casefold()
-    if not re.search(r"\bfiles\b", folded) or not re.search(r"\bverify\b", folded):
+    has_files = re.search(r"\bfiles\b", folded) is not None
+    has_verify = re.search(r"\bverify(?:_cmd)?\b", folded) is not None
+    if not has_files or not has_verify:
         return {"ok": False, "reason": "brief lacks FILES scope or VERIFY command"}
     base = root or Path(__file__).resolve().parents[3]
+    ranged = re.compile(r":L\d+|:\d+-\d+|\bL\d+-L\d+")
+    verify_line = re.compile(r"\bverify(?:_cmd)?\b", re.IGNORECASE)
     for raw_line in brief_text.splitlines():
-        if re.search(r":L\d+", raw_line) or re.search(r"\bverify\b", raw_line, re.IGNORECASE):
+        if ranged.search(raw_line) or verify_line.search(raw_line):
             continue
         match = re.search(r"(\S+\.(?:py|md))\b", raw_line)
         if not match:
             continue
         candidate = base / match.group(1).lstrip("./")
-        long_file = False
-        if candidate.is_file():
-            with candidate.open(encoding="utf-8", errors="replace") as handle:
-                long_file = sum(1 for _ in handle) > 500
-        if long_file or re.search(r"\bwhole\b", raw_line, re.IGNORECASE):
+        if not candidate.is_file():
+            continue
+        with candidate.open(encoding="utf-8", errors="replace") as handle:
+            long_file = sum(1 for _ in handle) > 500
+        if long_file:
             return {
                 "ok": False,
                 "reason": "brief references a whole file over 500 lines without a line range",
