@@ -20,7 +20,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path, skills_root, vendor_root  # noqa: E402
+from runtime.repo_layout import hooks_root, manifest_path, skills_root, vendor_root  # noqa: E402
 README = Path("docs/source-inventory.md")
 AGGREGATE = Path("docs/evidence/decision-quality-calibration.aggregate.json")
 EVIDENCE_MARKERS = ("omniroute-calibration",)
@@ -287,8 +287,9 @@ def _literal_assignments(path: Path) -> dict[str, object]:
 
 
 def _hosts(root: Path) -> list[tuple[object, ...]]:
-    paths = [root / "hooks/kernel.py"]
-    part_dir = root / "hooks/kernel_parts"
+    hooks = hooks_root(root)
+    paths = [hooks / "kernel.py"]
+    part_dir = hooks / "kernel_parts"
     if part_dir.is_dir():
         paths.extend(sorted(part_dir.glob("*.py")))
     host_names: list[str] = []
@@ -316,7 +317,7 @@ def _hosts(root: Path) -> list[tuple[object, ...]]:
 
 
 def _events(root: Path) -> list[tuple[object, ...]]:
-    values = _literal_assignments(root / "hooks/lifecycle.py")
+    values = _literal_assignments(hooks_root(root) / "lifecycle.py")
     events = values.get("LIFECYCLE_EVENTS")
     if not isinstance(events, tuple):
         raise ValueError("lifecycle event registry could not be derived")

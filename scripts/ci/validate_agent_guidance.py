@@ -146,10 +146,10 @@ def owned_guidance_markdown(root: Path) -> list[Path]:
 
 def _token_exists(root: Path, token: str) -> bool:
     token = token.rstrip(".,:;)")
-    if token.startswith("chaos-engine/"):
-        return (root / token[len("chaos-engine/"):]).exists()
-    if (root / token).exists():
-        return True
+    rest = token[len("chaos-engine/"):] if token.startswith("chaos-engine/") else token
+    for candidate in (root / token, root / rest, harness_root(root) / rest):
+        if candidate.exists():
+            return True
     name = Path(token).name
     if name in {
         "always-loaded-budget.json",
