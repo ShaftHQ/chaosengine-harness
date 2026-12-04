@@ -275,12 +275,12 @@ must rewrite it, so a `--consumer` install over a committed core reports
 `consumerMode.trackedCore` and asks you to commit the upgrade or untrack the
 core with `git rm --cached -r .chaos-engine` then add `/.chaos-engine/` to `.gitignore`.
 Memory's canonical store is bootstrapped from the pinned v5
-[schema bundle](../../assets/memory-v5/SCHEMAS.md):
-[config](../../assets/memory-v5/config.schema.json),
-[object](../../assets/memory-v5/object.schema.json),
-[relation](../../assets/memory-v5/relation.schema.json),
-[event](../../assets/memory-v5/event.schema.json), and
-[patch](../../assets/memory-v5/patch.schema.json) schemas. The active doctor runs
+[schema bundle](../../schemas/memory-v5/SCHEMAS.md):
+[config](../../schemas/memory-v5/config.schema.json),
+[object](../../schemas/memory-v5/object.schema.json),
+[relation](../../schemas/memory-v5/relation.schema.json),
+[event](../../schemas/memory-v5/event.schema.json), and
+[patch](../../schemas/memory-v5/patch.schema.json) schemas. The active doctor runs
 Memory status and validation inside the adopter project instead of treating a
 launchable CLI as proof of a usable store.
 

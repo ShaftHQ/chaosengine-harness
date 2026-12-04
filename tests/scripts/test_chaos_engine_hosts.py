@@ -3003,7 +3003,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "patch.schema.json",
                 "relation.schema.json",
             ):
-                src = ROOT / "assets/memory-v5" / name
+                src = ROOT / "schemas/memory-v5" / name
                 (memory / "schema" / name).write_bytes(src.read_bytes())
             architecture = memory / "memory/architecture.json"
             legacy_object = {

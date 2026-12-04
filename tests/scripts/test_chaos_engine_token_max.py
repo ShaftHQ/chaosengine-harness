@@ -232,9 +232,9 @@ class TokenMaxTests(TestCase):
             root = seed_repository_project(Path(temporary) / "repo")
             # Seed the same class of owned paths observed on ROG after curl install.
             for relative in (
-                "assets/memory-v5/SCHEMAS.md",
-                "assets/memory-v5/config.schema.json",
-                "assets/memory-v5/event.schema.json",
+                "schemas/memory-v5/SCHEMAS.md",
+                "schemas/memory-v5/config.schema.json",
+                "schemas/memory-v5/event.schema.json",
                 # Portable-owned references (shaft playbooks are not owned after #7564).
                 "references/playbooks/ci-failure-investigator.md",
             ):
