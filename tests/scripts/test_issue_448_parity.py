@@ -77,6 +77,20 @@ def proof_path(proof: str) -> str:
     return parts[1].strip() if parts[0] == "control" else proof
 
 
+def layout_file(rel: str) -> Path:
+    """Resolve install_parts via installer_root; skills/references via harness_root."""
+    rel = rel.lstrip("./")
+    if rel.startswith(("install_parts/", "bootstrap_parts/")):
+        path = installer_root(ROOT) / rel
+        if path.exists():
+            return path
+    if rel.startswith(("skills/", "references/")):
+        path = harness_root(ROOT) / rel
+        if path.exists():
+            return path
+    return ROOT / rel
+
+
 def test_manifest_lists_every_host_with_real_fields() -> None:
     manifest = read_json(MANIFEST_PATH)
     hosts = manifest["hosts"]
@@ -87,10 +101,10 @@ def test_manifest_lists_every_host_with_real_fields() -> None:
         assert isinstance(item["hooks"], list)
         if item["id"] not in {"grok-bot", "openbot"}:
             assert item["hooks"], item["id"]
-        assert (ROOT / item["entry_point"]).is_file(), item["id"]
-        assert (ROOT / item["skill_projection"]).is_file(), item["id"]
-        assert (ROOT / item["plugin_packaging"]).is_file(), item["id"]
-        assert (ROOT / item["mcp"]["path"]).is_file(), item["id"]
+        assert layout_file(item["entry_point"]).is_file(), item["id"]
+        assert layout_file(item["skill_projection"]).is_file(), item["id"]
+        assert layout_file(item["plugin_packaging"]).is_file(), item["id"]
+        assert layout_file(item["mcp"]["path"]).is_file(), item["id"]
         assert item["mcp"]["github_mcp"] is False, item["id"]
         assert "github" not in " ".join(item["mcp"]["servers"]).casefold(), item["id"]
         assert set(item["hooks"]) <= {
@@ -116,10 +130,7 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
             for proof in proofs:
                 assert proof.strip(), (capability, host)
                 rel = proof_path(proof)
-                if rel.startswith(("install_parts/", "bootstrap_parts/")):
-                    path = installer_root(ROOT) / rel
-                else:
-                    path = ROOT / rel
+                path = layout_file(rel)
                 assert path.exists(), (capability, host, proof)
                 if proof.startswith("control:"):
                     assert len(proof.split(":", 1)[1].strip()) > len(proof_path(proof))

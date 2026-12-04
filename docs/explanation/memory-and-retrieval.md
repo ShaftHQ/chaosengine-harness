@@ -1,6 +1,6 @@
 # Memory and retrieval
 
-Source of truth: [retrieve-first](../../references/retrieve-first.md).
+Source of truth: [retrieve-first](../../harness/references/retrieve-first.md).
 
 Retrieve before a broad search. Memory, MemPalace, and Graphify answer different questions. The file on disk still wins when they disagree.
 

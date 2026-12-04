@@ -10,7 +10,7 @@ OpenCode reads `AGENTS.md`. That file stays the instruction file. Completing thi
 
 `process_exit2_honored` stays false. A missing opencode binary is blocking: unverifiable. This guide does not claim a live CLI run. Where a hook does not enforce, run `tool.py delete-check`, `tool.py pre-done --gate`, `tool.py dod`, and `tool.py ethics-check`.
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../references/installer-program.md#capability-profiles).
+Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles).
 
 Example, not yet validated by the offline conformance job: install into a docs-only repository, then follow [the tester start](../start-tester.md). No Java is required. ChaosEngine does not install the OpenCode product.
 

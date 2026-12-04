@@ -42,7 +42,7 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../runtime/install_options.py#L858) |
 | `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../runtime/install_options.py#L859) |
 | `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../runtime/install_options.py#L860) |
-| `CE_ALLOW_BOX_LOCAL_AGENCY` | opt-in | `unset` |  | `CE_ALLOW_BOX_LOCAL_AGENCY` | Set to 1 to allow the local-agency box path. | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
+| `CE_ALLOW_BOX_LOCAL_AGENCY` | opt-in | `unset` |  | `CE_ALLOW_BOX_LOCAL_AGENCY` | Set to 1 to allow the local-agency box path. | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | opt-in | `unset` |  | `CE_HOOK_DAEMON` | Set to 1 to answer hook payloads from the session worker. | [owner](../../hooks/hook_daemon.py#L116) |
 | `CHAOS_ALLOW_MAIN_PUSH` | opt-in | `unset` |  | `CHAOS_ALLOW_MAIN_PUSH` | Allows a direct push to main or master while secret scanning still runs. | [owner](../../runtime/secret_guard.py#L876) |
 | `CHAOS_ENGINE_ALLOW_MISSING_EVAL` | opt-out | `unset` |  | `CHAOS_ENGINE_ALLOW_MISSING_EVAL` | Set to 1 to skip the eval-parity check. | [owner](../../runtime/silent_verify.py#L126) |
@@ -146,7 +146,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 
 | Name | Class | Type | Default | Values | Opt | Effect | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `CE_ALLOW_BOX_LOCAL_AGENCY` | user | str | `unset` |  | opt-in | Set to 1 to allow the local-agency box path. | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L24) |
+| `CE_ALLOW_BOX_LOCAL_AGENCY` | user | str | `unset` |  | opt-in | Set to 1 to allow the local-agency box path. | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | user | str | `unset` | 1 | opt-in | Set to 1 to answer hook payloads from the session worker. | [owner](../../hooks/hook_daemon.py#L116) |
 | `CE_HOOK_DAEMON_SOCK` | user | str | `unset` |  | value | Unix socket path for the hook worker. Defaults to the session socket. | [owner](../../hooks/hook_daemon.py#L118) |
 | `CE_HOOK_SESSION` | user | str | `unset` |  | value | Session id used to name the hook worker socket. | [owner](../../hooks/hook_daemon.py#L119) |
@@ -172,7 +172,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | user | str | `unset` | 1 | opt-in | Set to 1 to treat the Homebrew and ~/.local/bin directories as present for the macOS PATH prepend. | [owner](../../hooks/launch.js#L190) |
 | `CHAOS_ENGINE_HYPERLINKS` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L845) |
 | `CHAOS_ENGINE_JSON` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L790) |
-| `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | str | `unset` | path to JSON service fixture | value | Optional path to supervised local runtime service status JSON (#483). | [owner](../../skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
+| `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | str | `unset` | path to JSON service fixture | value | Optional path to supervised local runtime service status JSON (#483). | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | url | `unset` | http://127.0.0.1:<port> or http://localhost:<port> | value | Optional loopback base URL for read-only /props n_ctx detection and KV probe (#495 REQ-1/REQ-6). | [owner](../../runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../runtime/org_lessons_parts/constants.py#L49) |
@@ -192,7 +192,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_WITHOUT` | user | str | `unset` | comma-separated component ids | opt-out | Comma-separated component names to turn off. | [owner](../../runtime/install_config.py#L348) |
 | `CHAOS_RADIO_SILENCE` | user | str | `unset` | 1, true, full | opt-in | Blocks owner-visible status when set to 1, true, or full. | [owner](../../runtime/radio_silence.py#L7) |
 | `CE_NEUTRAL_TERMS_FILE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../addons/job-search/scripts/check_abstraction.py#L24) |
-| `CE_ROG_CHECKOUT` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../skills/local-agency/scripts/require_rog_freetoken.py#L23) |
+| `CE_ROG_CHECKOUT` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L23) |
 | `CHAOS_BACKUPS_WATCH_PATH` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/backups_watch.py#L242) |
 | `CHAOS_BACKUP_WORKSPACES` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/delete_guard.py#L5556) |
 | `CHAOS_CHECKPOINTS_DIR` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../runtime/progress_log.py#L25) |

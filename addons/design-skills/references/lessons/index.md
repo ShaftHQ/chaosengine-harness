@@ -700,7 +700,7 @@ and [L03](#talk-edit-and-layers).
 
 A pipeline just wrote an mp4, wav, contact sheet, ASS/SRT burn, or other
 generated artifact under a volatile path. Extends
-[checkpoint-resume](../../../../references/execution-workflows.md#checkpoint-and-resume-after-interruption) and
+[checkpoint-resume](../../../../harness/references/execution-workflows.md#checkpoint-and-resume-after-interruption) and
 [L46](#render-freshness-sha256).
 
 ## Rules
@@ -1080,7 +1080,7 @@ have rejected.
 ## Use when
 
 Starting an independent review / fix loop on a video, avatar, or captioned
-render. Pairs with [design-loop](../../../../references/design-loop.md) and
+render. Pairs with [design-loop](../../../../harness/references/design-loop.md) and
 [L39](#video-signoff-viewer-frames).
 
 ## Rules
@@ -1578,7 +1578,7 @@ editor hides.
 ## Use when
 
 A Code-block paste was saved in a hosted builder. Extends core
-[ui-delivery](../../../../references/ui-delivery.md) and
+[ui-delivery](../../../../harness/references/ui-delivery.md) and
 [D04 web interface audit](../web-interface-audit.md). Playbook:
 [hosted-cms-embed](../site-builders/hosted-cms-embed.md).
 
@@ -2049,7 +2049,7 @@ tuned, or a reviewer would otherwise sign off from JSON alone.
 Feedback touches two or more of: colour system, identity treatment, layout
 consistency, new media embeds. Extends
 [design-brief-storyboard](../design-brief-storyboard.md) and core
-[design-loop](../../../../references/design-loop.md).
+[design-loop](../../../../harness/references/design-loop.md).
 
 ## Rules
 
@@ -2818,7 +2818,7 @@ QC is about to declare a pass ready for owner review.
    Do not guess the sign or a single delay from one trial.
 4. **Checkpoint long media jobs.** Keep a durable `PROGRESS.md` (or the
    host checkpoint ledger) with a `Resume at:` line so box reboots do not
-   drop job progress. Pair with [bot-entry](../../../../references/bot-entry.md)
+   drop job progress. Pair with [bot-entry](../../../../harness/references/bot-entry.md)
    session checkpoints.
 
 ## Verify

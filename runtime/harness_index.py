@@ -746,7 +746,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def local_runtime_dispatch(arguments: list[str]) -> int:
-    scripts_root = Path(__file__).resolve().parents[1] / "skills" / "local-runtimes" / "scripts" / "local-openai-compat"
+    _repo = Path(__file__).resolve().parents[1]
+    try:
+        from repo_layout import skills_root as _skills_root
+    except ImportError:
+        from runtime.repo_layout import skills_root as _skills_root
+    scripts_root = _skills_root(_repo) / "local-runtimes" / "scripts" / "local-openai-compat"
     subcmd = arguments[0] if arguments else ""
     usage = "usage: tool.py local-runtime verify [--base-url URL] [--model NAME]\n" \
             "       tool.py local-runtime budget [--context N] [--headroom PCT]\n"

@@ -88,3 +88,21 @@ def brand_root(repo: Path) -> Path:
     if preferred.is_dir():
         return preferred
     return repo / "assets" / "brand"
+
+
+def skills_root(repo: Path) -> Path:
+    """Prefer harness_root/skills, else repo/skills."""
+    repo = Path(repo)
+    preferred = harness_root(repo) / "skills"
+    if preferred.is_dir():
+        return preferred
+    return repo / "skills"
+
+
+def references_root(repo: Path) -> Path:
+    """Prefer harness_root/references, else repo/references."""
+    repo = Path(repo)
+    preferred = harness_root(repo) / "references"
+    if preferred.is_dir():
+        return preferred
+    return repo / "references"

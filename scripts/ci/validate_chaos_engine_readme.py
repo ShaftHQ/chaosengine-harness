@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, skills_root  # noqa: E402
 README = Path("docs/source-inventory.md")
 AGGREGATE = Path("docs/evidence/decision-quality-calibration.aggregate.json")
 EVIDENCE_MARKERS = ("omniroute-calibration",)
@@ -245,7 +245,7 @@ def _managed_dependencies(root: Path) -> list[tuple[object, ...]]:
 
 
 def _skills(root: Path) -> list[tuple[object, ...]]:
-    paths = sorted(root.glob("skills/*/SKILL.md")) + sorted(
+    paths = sorted(skills_root(root).glob("*/SKILL.md")) + sorted(
         (root / "vendor").glob("*/skills/*/SKILL.md")
     )
     rows = []

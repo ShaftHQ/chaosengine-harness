@@ -1,6 +1,6 @@
 # Delegation
 
-Source of truth: [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder), [roles](../../references/roles.md).
+Source of truth: [delegation ladder](../../harness/skills/chaos-engine/SKILL.md#delegation-ladder), [roles](../../harness/references/roles.md).
 
 The router owns the ladder. This picture only names the rungs. It does not restate the rule.
 

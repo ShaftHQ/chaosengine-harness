@@ -1,6 +1,6 @@
 # Safety gates
 
-Source of truth: [ethics card](../../companions/ethics-card.md), [router](../../skills/chaos-engine/SKILL.md#check-and-deliver).
+Source of truth: [ethics card](../../companions/ethics-card.md), [router](../../harness/skills/chaos-engine/SKILL.md#check-and-deliver).
 
 Hook hosts run the guard from the host lifecycle. Hookless hosts run `tool.py entry` and record the same receipts.
 

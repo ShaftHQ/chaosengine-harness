@@ -11,12 +11,12 @@ These roles share one contract. Every role loads the same entrypoint.
 | Tester | Reproduction, regression, and acceptance evidence before a claim of done. |
 | Frontend developer | Interface changes through the same plan, implementation, and review loop. |
 | Backend developer | Service, API, and contract changes through that same loop, including callers. |
-| Product owner | Scope, priority, and an inspectable delivery state. In orchestrated mode this is the [process-owner](../../references/process-owner-scrum-master.md) duty. |
+| Product owner | Scope, priority, and an inspectable delivery state. In orchestrated mode this is the [process-owner](../../harness/references/process-owner-scrum-master.md) duty. |
 | Scrum master | Flow, WIP, and honest status when the session asks for the scrum-master alias of process-owner. |
 
 Inside a session, agent accountability is a separate choice. The agent roles
 are orchestrator, implementer, reviewer, tester, and mechanical-helper. See
-[roles](../../references/roles.md).
+[roles](../../harness/references/roles.md).
 
 ## What it does
 
@@ -25,7 +25,7 @@ are orchestrator, implementer, reviewer, tester, and mechanical-helper. See
 - **Research before mutation.** Retrieve prior decisions, inspect current
   callers, and compare viable approaches first.
 - **Plan, Do, Check, Act.** After approval, finish the accepted scope as one
-  coherent batch. The [delivery cycle](../../references/delivery-cycle.md) allows at
+  coherent batch. The [delivery cycle](../../harness/references/delivery-cycle.md) allows at
   most three PDCA iterations.
 - **Adversarial review.** Adversarial review 1 starts with the push of the
   self-accepted head, beside CI. Do not start both reviewers in one step.
@@ -50,15 +50,15 @@ flowchart LR
 ```
 
 The canonical rules live in
-[skills/chaos-engine/SKILL.md](../../skills/chaos-engine/SKILL.md). That entrypoint
+[skills/chaos-engine/SKILL.md](../../harness/skills/chaos-engine/SKILL.md). That entrypoint
 sizes the task, loads the one relevant routed surface, and keeps detailed
 guidance out of the always-loaded context until it is needed.
 
 ## Capability map
 
 One map of what ChaosEngine supports. The policy owner stays
-[skills/chaos-engine/SKILL.md](../../skills/chaos-engine/SKILL.md). Token modes are
-[ultra-lean, balanced, and deep](../../references/token-budget-modes.md).
+[skills/chaos-engine/SKILL.md](../../harness/skills/chaos-engine/SKILL.md). Token modes are
+[ultra-lean, balanced, and deep](../../harness/references/token-budget-modes.md).
 
 ```mermaid
 mindmap
@@ -111,7 +111,7 @@ The installer accepts nine host ids (`INSTALL_HOST_IDS` in
 All eight hook-capable hosts have lifecycle hook adapters in
 [hooks/kernel.py](../../hooks/kernel.py). Grok Bot stays instruction-only. Measured
 gaps, including exit-2 fidelity, are in the
-[host parity matrix](../../references/host-parity-matrix.md).
+[host parity matrix](../../harness/references/host-parity-matrix.md).
 Dated host outcome rows, where skipped and unknown are not pass, are in the
 [conformance matrix](../../evals/conformance-matrix.json) (2026-11-28).
 
@@ -125,7 +125,7 @@ Dated host outcome rows, where skipped and unknown are not pass, are in the
 | `opencode` | OpenCode | Directory plugin `.opencode/plugins/chaos-engine/` uses `Plugin.define`. `execute.before` throws when the guard denies. The prompt hook can change admitted text. Other current hooks only observe. |
 | `cursor` | Cursor | `.cursor/hooks.json` calls `hooks/launch.py`. `preToolUse` can deny. Exit 2 is not yet a proven process block. |
 | `antigravity` | Antigravity (`agy`) | Named hook `"chaos-engine"` in `.agents/hooks.json` calling `hooks/launch.py`. Matcher groups wrap `PreToolUse` and `PostToolUse`; the other four events are flat arrays. Deny and continuation are exit-0 JSON. |
-| `grok-bot` | Grok Bot | Instruction-only. Reads the [bot entry](../../references/bot-entry.md) at task start. The installer writes no receipt shim. |
+| `grok-bot` | Grok Bot | Instruction-only. Reads the [bot entry](../../harness/references/bot-entry.md) at task start. The installer writes no receipt shim. |
 
 A full install writes `.agents/hooks.json` for Antigravity (and `--hosts antigravity`
 or `--hosts agy` selects it explicitly; `--scope user` wires `~/.gemini/config/hooks.json`).
@@ -160,27 +160,27 @@ Ask the agent to use the installed `chaos-engine` skill. The entrypoint will:
 
 | Topic | Document |
 | --- | --- |
-| Canonical router and completion contract | [skills/chaos-engine/SKILL.md](../../skills/chaos-engine/SKILL.md) |
-| Delivery cycle | [references/delivery-cycle.md](../../references/delivery-cycle.md) |
-| Phase gates | [references/delivery-phase-gates.md](../../references/work-github-playbook.md#delivery-workflow-phase-gates) |
-| Agent roles | [references/roles.md](../../references/roles.md) |
-| Process owner | [references/process-owner-scrum-master.md](../../references/process-owner-scrum-master.md) |
-| Delegation | [references/delegation.md](../../references/execution-workflows.md#delegation) |
-| Host parity and measured gaps | [references/host-parity-matrix.md](../../references/host-parity-matrix.md) |
-| Lifecycle hooks | [references/lifecycle-hooks.md](../../references/lifecycle-hooks.md) |
-| Skill and route catalog | [references/catalog.md](../../references/catalog.md) |
-| Harness map | [references/harness-map.md](../../references/harness-map.md) |
+| Canonical router and completion contract | [skills/chaos-engine/SKILL.md](../../harness/skills/chaos-engine/SKILL.md) |
+| Delivery cycle | [references/delivery-cycle.md](../../harness/references/delivery-cycle.md) |
+| Phase gates | [references/delivery-phase-gates.md](../../harness/references/work-github-playbook.md#delivery-workflow-phase-gates) |
+| Agent roles | [references/roles.md](../../harness/references/roles.md) |
+| Process owner | [references/process-owner-scrum-master.md](../../harness/references/process-owner-scrum-master.md) |
+| Delegation | [references/delegation.md](../../harness/references/execution-workflows.md#delegation) |
+| Host parity and measured gaps | [references/host-parity-matrix.md](../../harness/references/host-parity-matrix.md) |
+| Lifecycle hooks | [references/lifecycle-hooks.md](../../harness/references/lifecycle-hooks.md) |
+| Skill and route catalog | [references/catalog.md](../../harness/references/catalog.md) |
+| Harness map | [references/harness-map.md](../../harness/references/harness-map.md) |
 | Profiles and packs | [profiles/README.md](../../profiles/README.md) |
-| Bot entry for hookless agents | [references/bot-entry.md](../../references/bot-entry.md) |
-| Durable jobs | [references/durable-jobs.md](../../references/durable-jobs.md) |
-| Zero-LLM doctor and repair | [references/zero-llm-catalog.md](../../references/zero-llm-catalog.md) |
-| Context firewall | [references/context-firewall.md](../../references/context-firewall.md) |
-| Token budget modes | [references/token-budget-modes.md](../../references/token-budget-modes.md) |
-| Learning Session | [skills/self-improve/SKILL.md](../../skills/self-improve/SKILL.md) |
+| Bot entry for hookless agents | [references/bot-entry.md](../../harness/references/bot-entry.md) |
+| Durable jobs | [references/durable-jobs.md](../../harness/references/durable-jobs.md) |
+| Zero-LLM doctor and repair | [references/zero-llm-catalog.md](../../harness/references/zero-llm-catalog.md) |
+| Context firewall | [references/context-firewall.md](../../harness/references/context-firewall.md) |
+| Token budget modes | [references/token-budget-modes.md](../../harness/references/token-budget-modes.md) |
+| Learning Session | [skills/self-improve/SKILL.md](../../harness/skills/self-improve/SKILL.md) |
 | Research and adoption record | [RESEARCH.md](../research.md) |
 | Architecture notes (origin-only) | [guides/architecture.md](architecture.md) |
 | Explore knowledge overlay | [guides/explore.md](explore.md) |
-| Optional local companions (origin-only) | [OmniRoute](../../skills/local-runtimes/references/omniroute.md), [FreeToken](../../skills/local-runtimes/references/freetoken.md), [Colibri](../../skills/local-runtimes/references/colibri.md), [local agency](local-agency.md), [OpenAI-compat runtimes](../../skills/local-runtimes/references/local-openai-compat.md) |
+| Optional local companions (origin-only) | [OmniRoute](../../harness/skills/local-runtimes/references/omniroute.md), [FreeToken](../../harness/skills/local-runtimes/references/freetoken.md), [Colibri](../../harness/skills/local-runtimes/references/colibri.md), [local agency](local-agency.md), [OpenAI-compat runtimes](../../harness/skills/local-runtimes/references/local-openai-compat.md) |
 
 ChaosEngine probes those local companions when the operator has already
 installed them. Install, configuration, authentication, and process start stay

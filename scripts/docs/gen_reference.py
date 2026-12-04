@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from runtime.harness_index import ROLES, ROUTES  # noqa: E402
+from runtime.repo_layout import references_root  # noqa: E402
 from runtime.install_options import CATALOG  # noqa: E402
 
 SETTINGS_MD = "docs/reference/settings.md"
@@ -91,9 +92,10 @@ def load_env_entries(root: Path) -> list[dict]:
 
 
 def load_keywords(root: Path) -> list[dict]:
-    document = _load_json(root / "references" / "keywords.json")
+    refs = references_root(root)
+    document = _load_json(refs / "keywords.json")
     by_id = {str(row["id"]): row for row in document.get("keywords", [])}
-    folder = root / "references" / "keywords.d"
+    folder = refs / "keywords.d"
     if folder.is_dir():
         for path in sorted(folder.glob("*.json")):
             extra = json.loads(path.read_text(encoding="utf-8"))

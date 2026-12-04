@@ -47,10 +47,10 @@ def _corpus() -> list[tuple[str, int, str]]:
     files = list((ROOT / "runtime").glob("*.py"))
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from runtime.repo_layout import harness_root
+    from runtime.repo_layout import harness_root, references_root
 
     files.append(harness_root(ROOT) / "identity.md")
-    files.append(ROOT / "references" / "retrieve-first.md")
+    files.append(references_root(ROOT) / "retrieve-first.md")
     for path in files:
         if not path.is_file():
             continue

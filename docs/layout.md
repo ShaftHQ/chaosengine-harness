@@ -4,8 +4,8 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 
 | Path | What it is |
 | --- | --- |
-| `skills/` | Agent skills. Start at `skills/chaos-engine/SKILL.md`. |
-| `references/` | On-demand contract pages linked from skills. |
+| `harness/skills/` | Agent skills. Start at `harness/skills/chaos-engine/SKILL.md`. |
+| `harness/references/` | On-demand contract pages linked from skills. |
 | `docs/guides/` | Human guides: overview, roles, architecture, per-tool pages. Not installed into adopter projects. |
 | `runtime/` | Python modules the entry points load by path. Not an import package. |
 | `hooks/` | Lifecycle hook runtime. |
@@ -17,7 +17,7 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `agent-plugins/` | Plugin package sources. |
 | `vendor/` | Vendored upstream skill bodies. |
 | `docs/brand/` | Origin identity masters; not installed. |
-| `harness/` | Source overlay: `identity.md`, `companions/`, `schemas/`, `profiles/`, and `manifests/`. |
+| `harness/` | Source overlay: `identity.md`, `companions/`, `schemas/`, `profiles/`, `manifests/`, `skills/`, and `references/`. |
 | `installer/` | Installer sources: `bootstrap.py`, `install.py`, `cli.py`, `bootstrap_parts/`, `install_parts/`, and `bin/`. |
 | `scripts/` | Repository CI helpers. |
 | `tests/` | Pytest suite. Not installed. |
