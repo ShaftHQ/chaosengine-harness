@@ -770,14 +770,6 @@ def shell_visible_path(shell: str, path: Path) -> str:
     raise unittest.SkipTest(f"{shell} cannot see {path}")
 
 
-from tests.scripts.test_chaos_engine_bootstrap import (
-    Response,
-    blob_tree_entry,
-    clear_fixture_caches,
-    pack_payload,
-    source_payload,
-)
-
 COMMIT_ONE = "1" * 40
 OPENER_COMMITS = [(COMMIT_ONE, "one")]
 
@@ -794,6 +786,13 @@ def _load_bootstrap():
 
 
 def _make_opener(commits):
+    from tests.scripts.test_chaos_engine_bootstrap import (
+        Response,
+        blob_tree_entry,
+        pack_payload,
+        source_payload,
+    )
+
     calls = []
     commit, marker = commits[0]
     payload = source_payload(marker)
@@ -845,6 +844,8 @@ class EmptyDirectoryResolveTest(unittest.TestCase):
     """Empty .chaos-engine directory + OSError opener must raise, not defer."""
 
     def setUp(self):
+        from tests.scripts.test_chaos_engine_bootstrap import clear_fixture_caches
+
         clear_fixture_caches()
 
     def test_empty_chaos_engine_dir_raises_on_resolve_failure(self):
