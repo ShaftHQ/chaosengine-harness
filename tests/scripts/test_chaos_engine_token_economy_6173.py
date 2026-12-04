@@ -257,7 +257,7 @@ class InstallHygieneTest(unittest.TestCase):
         self.assertLessEqual(policy.CLI_EQUIVALENT_MCP_IDS, set(policy.default_mcp_catalog("portable", with_mcp=True)))
 
     def test_update_if_changed_is_a_noop_on_matching_bytes(self):
-        install = load_module("ce_f_install", SOURCE / "install.py")
+        install = load_module("ce_f_install", installer_entry(SOURCE, "install.py"))
         with tempfile.TemporaryDirectory() as temporary:
             project = build_installed_project(Path(temporary) / "adopter")
             self.assertTrue(install.overlay_unchanged(SOURCE, project / ".chaos-engine"))
@@ -282,7 +282,7 @@ class InstallHygieneTest(unittest.TestCase):
         self.assertEqual("1", environment["HF_HUB_DISABLE_PROGRESS_BARS"])
 
     def test_installer_seeds_graphify_ignore(self):
-        install = load_module("ce_f_install_ignore", SOURCE / "install.py")
+        install = load_module("ce_f_install_ignore", installer_entry(SOURCE, "install.py"))
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             install.seed_graphify_ignore(project)
@@ -313,7 +313,7 @@ class InstallHygieneTest(unittest.TestCase):
             self.assertFalse(tool.desync_notice_applies(repo))
 
     def test_graphify_task_impact_matches_the_guard(self):
-        install = load_module("ce_f_install_impact", SOURCE / "install.py")
+        install = load_module("ce_f_install_impact", installer_entry(SOURCE, "install.py"))
         self.assertIn("graphify", install.RETRIEVE_GATE_COMPONENTS)
         policy, _ = install.load_capability_policy(SOURCE, "repository")
         self.assertEqual("required-when-indexed", policy["graphify"]["taskImpact"])

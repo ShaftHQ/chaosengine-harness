@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -29,8 +30,8 @@ def load(path: Path, name: str):
     return module
 
 
-INSTALL = load(ROOT / "install.py", "install_config_install")
-BOOTSTRAP = load(ROOT / "bootstrap.py", "install_config_bootstrap")
+INSTALL = load(installer_entry(ROOT, "install.py"), "install_config_install")
+BOOTSTRAP = load(installer_entry(ROOT, "bootstrap.py"), "install_config_bootstrap")
 CONFIG = load(ROOT / "runtime" / "install_config.py", "install_config_runtime")
 
 
@@ -87,7 +88,7 @@ class FlagParityTests(unittest.TestCase):
     def test_copied_bootstrap_parses_without_icm_architect(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "bootstrap.py"
-            target.write_bytes((ROOT / "bootstrap.py").read_bytes())
+            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
             copied = load(target, "copied_bootstrap_config")
             args = copied.parser().parse_args(
                 ["--repository", "ShaftHQ/chaosengine-harness", "--without-icm-architect"]
@@ -181,7 +182,7 @@ class PrecedenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             target = root / "bootstrap.py"
-            target.write_bytes((ROOT / "bootstrap.py").read_bytes())
+            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
             copied = load(target, "copied_bootstrap_flag_beats_env")
             project = root / "project"
             project.mkdir()
@@ -485,7 +486,7 @@ class PathAllowlistTests(unittest.TestCase):
         }
         hits = set()
         paths = [item for item in (ROOT / "runtime").rglob("*.py") if item.name != "user_paths.py"]
-        paths.append(ROOT / "install.py")
+        paths.append(installer_entry(ROOT, "install.py"))
         install_parts = ROOT / "install_parts"
         if install_parts.is_dir():
             paths.extend(sorted(install_parts.glob("*.py")))

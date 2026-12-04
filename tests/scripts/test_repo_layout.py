@@ -16,6 +16,7 @@ from runtime.repo_layout import (  # noqa: E402
     evals_experiments_root,
     harness_root,
     install_doc,
+    installer_entry,
     installer_root,
     manifest_path,
 )
@@ -33,6 +34,7 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             (repo / "assets" / "brand").mkdir(parents=True)
             self.assertEqual(harness_root(repo), repo)
             self.assertEqual(installer_root(repo), repo)
+            self.assertEqual(installer_entry(repo, "install.py"), repo / "install.py")
             self.assertEqual(manifest_path(repo, "always-loaded-budget.json"), repo / "always-loaded-budget.json")
             self.assertEqual(evals_experiments_root(repo), repo / "experiments")
             self.assertEqual(install_doc(repo), repo / "INSTALL.md")
@@ -57,6 +59,7 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             (repo / "docs" / "brand").mkdir()
             self.assertEqual(harness_root(repo), harness)
             self.assertEqual(installer_root(repo), installer)
+            self.assertEqual(installer_entry(repo, "install.py"), installer / "install.py")
             self.assertEqual(
                 manifest_path(repo, "always-loaded-budget.json"),
                 manifests / "always-loaded-budget.json",

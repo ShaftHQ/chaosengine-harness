@@ -447,7 +447,7 @@ def startup_commit_version() -> str | None:
     their own version. ``CHAOS_ENGINE_OFFLINE`` only blocks the network
     derivation in ``derive_remote_commit_version``.
     """
-    return _local_git_version(Path(__file__).resolve().parent)
+    return _local_git_version(checkout_root())
 
 
 def _iso_day(value: object) -> str | None:
@@ -583,7 +583,7 @@ def product_version(source_root: Path | None = None) -> str:
     4. Only then the payload VERSION, then the embedded copy, as an offline
        fallback. A stale pin never beats a derivation.
     """
-    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parent
+    root = Path(source_root) if source_root is not None else checkout_root()
     static = _version_file_text(root)
     if static and not valid_commit_version(static):
         return static

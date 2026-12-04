@@ -102,10 +102,10 @@ def resolve_local_clone(explicit: str | Path | None = None) -> Path | None:
     # A repository-root source checkout ships bootstrap.py at its root (#8057 R1).
     # Only a git checkout qualifies, so an installed overlay is never a source.
     # It is tried before the parent directory so a sibling tree never wins.
-    here = Path(__file__).resolve().parent
+    here = checkout_root()
     if (here / ".git").exists() and (here / ROOT_SKILL_PATH).is_file():
         candidates.append(here)
-    candidates.append(Path(__file__).resolve().parents[1])
+    candidates.append(checkout_root().parent)
     seen: set[Path] = set()
     for candidate in candidates:
         try:
@@ -116,16 +116,19 @@ def resolve_local_clone(explicit: str | Path | None = None) -> Path | None:
             continue
         seen.add(root)
         # Root layout first, then the legacy nested folder (#8057 R1).
-        if (root / ROOT_SKILL_PATH).is_file() and (root / "install.py").is_file() and (root / "VERSION").is_file():
+        has_install = (root / "install.py").is_file() or (root / "installer" / "install.py").is_file()
+        if (root / ROOT_SKILL_PATH).is_file() and has_install and (root / "VERSION").is_file():
             return root
         ce = root / "chaos-engine"
         if not ce.is_dir():
             # Allow pointing straight at chaos-engine/
-            if (root / "install.py").is_file() and (root / "VERSION").is_file():
+            nested_install = (root / "install.py").is_file() or (root / "installer" / "install.py").is_file()
+            if nested_install and (root / "VERSION").is_file():
                 return root.parent if root.name == "chaos-engine" else root
             continue
-        if (ce / "install.py").is_file() and (ce / "VERSION").is_file():
-            return root
+        if (ce / "install.py").is_file() or (ce / "installer" / "install.py").is_file():
+            if (ce / "VERSION").is_file() or (root / "VERSION").is_file():
+                return root
     return None
 
 
@@ -1282,7 +1285,8 @@ def download_source_remote(
 
 
 def load_installer(source: Path):
-    path = source / "install.py"
+    nested = Path(source) / "installer" / "install.py"
+    path = nested if nested.is_file() else Path(source) / "install.py"
     return types.SimpleNamespace(**runpy.run_path(str(path)))
 
 

@@ -14,6 +14,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 CATALOG = ROOT / "references/zero-llm-catalog.md"
 SILENT_DOC = ROOT / "references/execution-workflows.md"
 
@@ -42,7 +45,7 @@ class S0S1SelfImproveTests(unittest.TestCase):
             ROOT / "runtime" / "learning_session.py", "ce_learn_session_s0s1"
         )
         cls.retrieve = load(ROOT / "runtime" / "retrieve.py", "ce_retrieve_s0s1")
-        cls.install = load(ROOT / "install.py", "ce_install_s0s1")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_s0s1")
 
     def test_learning_metrics_aggregates_queue_and_counters(self):
         with tempfile.TemporaryDirectory() as temporary:

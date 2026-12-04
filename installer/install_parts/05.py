@@ -167,7 +167,7 @@ def apply_grok_lean_doctor(result: dict, project: Path) -> None:
     import importlib.util as _ilu
     import sys as _sys
 
-    path = runtime_module(Path(__file__).resolve().parent, "grok_lean_config.py")
+    path = runtime_module(checkout_root(), "grok_lean_config.py")
     if not path.is_file():
         return
     spec = _ilu.spec_from_file_location("ce_grok_lean_doctor", path)
@@ -227,7 +227,7 @@ def apply_companion_and_identity_doctor(result: dict, project: Path) -> None:
     healed: dict[str, object] = {}
     if missing_enabled:
         # Official CE companion install = rematerialize vendor pins (same bytes as install).
-        hosts_path = runtime_module(Path(__file__).resolve().parent, "hosts.py")
+        hosts_path = runtime_module(checkout_root(), "hosts.py")
         if hosts_path.is_file():
             spec = _ilu.spec_from_file_location("ce_hosts_companion_heal", hosts_path)
             if spec is not None and spec.loader is not None:
@@ -320,7 +320,7 @@ def apply_companion_and_identity_doctor(result: dict, project: Path) -> None:
         # Keep overall status advisory when heal attempted; do not force recovery-required
         # when an official install path is documented for the operator/agent.
 
-    identity_path = runtime_module(Path(__file__).resolve().parent, "identity_md.py")
+    identity_path = runtime_module(checkout_root(), "identity_md.py")
     if identity_path.is_file():
         import sys as _sys
 
@@ -506,7 +506,7 @@ def doctor_with_dependencies(
     try:
         import importlib.util as _ilu
 
-        policy_path = runtime_module(Path(__file__).resolve().parent, "mcp_policy.py")
+        policy_path = runtime_module(checkout_root(), "mcp_policy.py")
         if policy_path.is_file() and isinstance(components, dict):
             _spec = _ilu.spec_from_file_location("ce_mcp_policy_doctor", policy_path)
             if _spec is not None and _spec.loader is not None:
@@ -533,7 +533,7 @@ def doctor_with_dependencies(
                         "Reinstall host instruction markers so AGENTS.md, CLAUDE.md, "
                         "GEMINI.md, and copilot-instructions share one policy sentence."
                     )
-        match_path = runtime_module(Path(__file__).resolve().parent, "overlay_match.py")
+        match_path = runtime_module(checkout_root(), "overlay_match.py")
         if match_path.is_file() and isinstance(components, dict):
             _spec = _ilu.spec_from_file_location("ce_overlay_match_doctor", match_path)
             if _spec is not None and _spec.loader is not None:
@@ -546,7 +546,7 @@ def doctor_with_dependencies(
                     )
                 if hasattr(_mod, "apply_mempalace_backend_doctor"):
                     _mod.apply_mempalace_backend_doctor(result, project.resolve())
-        heal_path = runtime_module(Path(__file__).resolve().parent, "official_self_heal.py")
+        heal_path = runtime_module(checkout_root(), "official_self_heal.py")
         if heal_path.is_file() and isinstance(components, dict):
             _spec = _ilu.spec_from_file_location("ce_official_self_heal_doctor", heal_path)
             if _spec is not None and _spec.loader is not None:
@@ -592,7 +592,7 @@ def doctor_with_dependencies(
         attach_activation_proof=True,
     )
     try:
-        ledger_path = runtime_module(Path(__file__).resolve().parent, "phase_ledger.py")
+        ledger_path = runtime_module(checkout_root(), "phase_ledger.py")
         if ledger_path.is_file():
             import importlib.util as _ilu
 
@@ -604,7 +604,7 @@ def doctor_with_dependencies(
     except (OSError, RuntimeError, ValueError, AttributeError):
         result["phaseLedger"] = {"schemaVersion": 1, "sessions": 0, "status": "absent"}
     try:
-        metrics_path = runtime_module(Path(__file__).resolve().parent, "learning.py")
+        metrics_path = runtime_module(checkout_root(), "learning.py")
         if metrics_path.is_file():
             import importlib.util as _ilu
 
@@ -618,7 +618,7 @@ def doctor_with_dependencies(
     except (OSError, RuntimeError, ValueError, AttributeError):
         result["learningMetrics"] = {"schemaVersion": 1, "status": "absent"}
     try:
-        brief_path = runtime_module(Path(__file__).resolve().parent, "ce_brief.py")
+        brief_path = runtime_module(checkout_root(), "ce_brief.py")
         if brief_path.is_file():
             import importlib.util as _ilu
 
@@ -720,7 +720,7 @@ def validate_diagnostic_json(document: object) -> dict[str, object]:
 
 def apply_static_overlay_doctor(state: dict[str, object], project: Path) -> None:
     """Give status the doctor's static policy-overlay row so --digest agrees (#6225)."""
-    match_path = runtime_module(Path(__file__).resolve().parent, "overlay_match.py")
+    match_path = runtime_module(checkout_root(), "overlay_match.py")
     if not match_path.is_file() or not isinstance(state.get("components"), dict):
         return
     spec = importlib.util.spec_from_file_location("ce_overlay_match_status", match_path)
@@ -1064,7 +1064,7 @@ def stage_project_packs(project: Path, source: Path) -> None:
 
 def _overlay_match_module():
     spec = importlib.util.spec_from_file_location(
-        "ce_overlay_match_repair", runtime_module(Path(__file__).resolve().parent, "overlay_match.py")
+        "ce_overlay_match_repair", runtime_module(checkout_root(), "overlay_match.py")
     )
     if spec is None or spec.loader is None:
         raise ValueError("overlay_match.py is missing next to install.py")
@@ -1328,7 +1328,7 @@ def _repair_dependency_component(
 
 def _ethics_text_pins() -> dict[str, str]:
     """ETHICS_TEXT_SHA256 from the sibling token_economy module. No second table."""
-    path = runtime_module(Path(__file__).resolve().parent, "token_economy.py")
+    path = runtime_module(checkout_root(), "token_economy.py")
     spec = importlib.util.spec_from_file_location("_ce_ethics_text_pins", path)
     if spec is None or spec.loader is None:
         raise ValueError("ethics text hash mismatch: token_economy.py")

@@ -20,13 +20,15 @@ from bash_path import posix_bash  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
 
 
 def _boot():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_boot_issue32", ROOT / "bootstrap.py")
+    spec = importlib.util.spec_from_file_location(
+        "ce_boot_issue32", installer_entry(ROOT, "bootstrap.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

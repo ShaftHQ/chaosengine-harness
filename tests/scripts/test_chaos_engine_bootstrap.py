@@ -27,8 +27,8 @@ from tests.scripts.test_chaos_engine_install_wrappers import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import install_doc  # noqa: E402
-BOOTSTRAP = ROOT / "bootstrap.py"
+from runtime.repo_layout import install_doc, installer_root  # noqa: E402
+BOOTSTRAP = installer_root(ROOT) / "bootstrap.py"
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
 
@@ -117,7 +117,9 @@ class Response(io.BytesIO):
 class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_python_below_floor_exits_with_clear_message(self):
         # #6410: entry points and wrappers share the 3.11 floor.
-        install_spec = importlib.util.spec_from_file_location("chaos_engine_install_floor", ROOT / "install.py")
+        install_spec = importlib.util.spec_from_file_location(
+            "chaos_engine_install_floor", installer_root(ROOT) / "install.py"
+        )
         installer = importlib.util.module_from_spec(install_spec)
         install_spec.loader.exec_module(installer)
         for module in (load(), installer):
@@ -187,7 +189,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         self.assertIn("CHAOS_ENGINE_RESOLVE_ONLY", shell)
         after_resolve = shell.split("CHAOS_ENGINE_RESOLVE_ONLY", 1)[1]
         self.assertIn("is_chaos_engine_source_tree", after_resolve)
-        self.assertIn('cp "$script_dir/bootstrap.py"', after_resolve)
+        self.assertIn('cp "$script_dir/installer/bootstrap.py"', after_resolve)
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: origin omit-list and LF-attributes stay one paragraph."""
@@ -1615,7 +1617,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
     def test_summary_counts_components_the_way_doctor_does(self):
         module = load()
         installer_spec = importlib.util.spec_from_file_location(
-            "ce_install_6493", ROOT / "install.py"
+            "ce_install_6493", installer_root(ROOT) / "install.py"
         )
         installer = importlib.util.module_from_spec(installer_spec)
         installer_spec.loader.exec_module(installer)

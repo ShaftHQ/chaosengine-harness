@@ -136,7 +136,7 @@ def _load_stores_module():
     import runpy
 
     return runpy.run_path(
-        str(runtime_module(Path(__file__).resolve().parent, "stores.py")),
+        str(runtime_module(checkout_root(), "stores.py")),
         run_name="_chaos_engine_install_stores",
     )
 
@@ -317,8 +317,8 @@ def _install_secret_guard(project: Path, target: Path) -> dict[str, object] | No
 
 def _repair_secret_guard(project: Path) -> dict[str, object]:
     """Point core.hooksPath at the generated directory, chaining the previous path."""
-    hooks = runtime_module(Path(__file__).resolve().parent, "git_hooks.py")
-    guard = runtime_module(Path(__file__).resolve().parent, "secret_guard.py")
+    hooks = runtime_module(checkout_root(), "git_hooks.py")
+    guard = runtime_module(checkout_root(), "secret_guard.py")
     spec = importlib.util.spec_from_file_location("ce_git_hooks_repair", hooks)
     if spec is None or spec.loader is None:
         return {"status": "failed", "component": "secret-guard", "reason": "git_hooks.py missing"}
@@ -579,7 +579,7 @@ _SELF_ENFORCED_COMMANDS = (
 
 def _grok_bot_user_skill_root(home: Path | None = None) -> Path:
     """Use the existing grok-bot user skill root. Do not add another home path."""
-    path = runtime_module(Path(__file__).resolve().parent, "mcp_policy.py")
+    path = runtime_module(checkout_root(), "mcp_policy.py")
     spec = importlib.util.spec_from_file_location("ce_install_grok_bot_skill_root", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("mcp_policy.py is required")
@@ -598,7 +598,7 @@ def write_grok_bot_private_skill(home: Path | None = None) -> str:
         return "refused"
     if destination.is_file():
         return "present"
-    template = Path(__file__).resolve().parent / GROK_BOT_PRIVATE_SKILL_RELATIVE
+    template = checkout_root() / GROK_BOT_PRIVATE_SKILL_RELATIVE
     body = template.read_text(encoding="utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(body, encoding="utf-8")
@@ -609,7 +609,7 @@ def _hook_surfaces():
     """Load the canonical 8-host surface map without importing hosts.py."""
     global _HOOK_SURFACES
     if _HOOK_SURFACES is None:
-        path = runtime_module(Path(__file__).resolve().parent, "hook_surfaces.py")
+        path = runtime_module(checkout_root(), "hook_surfaces.py")
         spec = importlib.util.spec_from_file_location("ce_install_hook_surfaces", path)
         if spec is None or spec.loader is None:
             raise RuntimeError("hook_surfaces.py is required")
@@ -628,7 +628,7 @@ def _kernel_capabilities():
     """Host Stop support from hooks/kernel.py. Read-only."""
     global _KERNEL_CAPS
     if _KERNEL_CAPS is None:
-        path = Path(__file__).resolve().parent / "hooks" / "kernel.py"
+        path = checkout_root() / "hooks" / "kernel.py"
         spec = importlib.util.spec_from_file_location("ce_install_kernel_caps", path)
         if spec is None or spec.loader is None:
             raise RuntimeError("hooks/kernel.py is required")

@@ -17,6 +17,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -28,8 +31,8 @@ def load(name: str, path: Path):
     return module
 
 
-BOOTSTRAP = load("ce_bootstrap_ui_131", ROOT / "bootstrap.py")
-INSTALL = load("ce_install_ui_131", ROOT / "install.py")
+BOOTSTRAP = load("ce_bootstrap_ui_131", installer_entry(ROOT, "bootstrap.py"))
+INSTALL = load("ce_install_ui_131", installer_entry(ROOT, "install.py"))
 SYNC = load("ce_sync_ui_131", ROOT / "scripts" / "ci" / "sync_ce_ui.py")
 UI = load("ce_ui_direct_131", ROOT / "runtime" / "ce_ui.py")
 
@@ -42,7 +45,7 @@ class _Tty(io.StringIO):
 class CeUiTests(unittest.TestCase):
     def test_sync_check_fails_on_drift_and_passes_when_matched(self):
         self.assertTrue(SYNC.matches())
-        target = ROOT / "bootstrap.py"
+        target = installer_entry(ROOT, "bootstrap.py")
         original = target.read_text(encoding="utf-8")
         start = original.index(SYNC.START)
         end = original.index(SYNC.END)
@@ -221,12 +224,12 @@ class CeUiTests(unittest.TestCase):
 
     def test_install_py_imports_ce_ui_and_redacts_visible_failure_text(self):
         parts = (ROOT / "install_parts").glob("*.py")
-        source = (ROOT / "install.py").read_text(encoding="utf-8") + "".join(
+        source = (installer_entry(ROOT, "install.py")).read_text(encoding="utf-8") + "".join(
             item.read_text(encoding="utf-8") for item in sorted(parts)
         )
         self.assertIn("import runtime.ce_ui as ce_ui", source)
         self.assertIn("ce_ui.redact", source)
-        bootstrap = (ROOT / "bootstrap.py").read_text(encoding="utf-8")
+        bootstrap = (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8")
         self.assertNotIn("import runtime.ce_ui", bootstrap)
         self.assertIn("# >>> generated: ce_ui", bootstrap)
         self.assertIn("# <<< generated: ce_ui", bootstrap)
@@ -265,7 +268,7 @@ class CeUiTests(unittest.TestCase):
         """#132 / AC-02: no fixed-RGB text, no blue, dim survives NO_COLOR."""
         sources = {
             "ce_ui": (ROOT / "runtime" / "ce_ui.py").read_text(encoding="utf-8"),
-            "bootstrap": (ROOT / "bootstrap.py").read_text(encoding="utf-8"),
+            "bootstrap": (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8"),
         }
         for name, source in sources.items():
             self.assertNotIn("\\x1b[34m", source, name)

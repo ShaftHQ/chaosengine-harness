@@ -19,7 +19,7 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `companions/` | Companion cards linked from the core skill. |
 | `vendor/` | Vendored upstream skill bodies. |
 | `docs/brand/` | Origin identity masters; not installed. |
-| `bin/` | The optional npm wrapper `bin/chaosengine-harness.js`. |
+| `installer/` | Installer sources: `bootstrap.py`, `install.py`, `cli.py`, `bootstrap_parts/`, `install_parts/`, and `bin/`. |
 | `schemas/` | JSON schemas for host-neutral contracts such as `ce-plan/v1`. |
 | `scripts/` | Repository CI helpers. |
 | `tests/` | Pytest suite. Not installed. |
@@ -27,5 +27,4 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `experiments/` | Experiment evidence. Not installed. |
 | `docs/` | Maintainer notes, evidence, this map, and the generated inventory. Not installed. |
 | `graphify-out/` | Derived Graphify index. Gitignored. Not installed. |
-| `install.sh`, `install.ps1`, `bootstrap.py`, `install.py`, `tool.py`, `chaosengine_harness.py` | Install and tool entry points. They stay at the repository root. |
-| `install_parts/`, `bootstrap_parts/` | Hand-maintained sources. The loaders concatenate them into `install.py` and `bootstrap.py`. |
+| `install.sh`, `install.ps1`, `tool.py` | Public one-liners and `tool.py` stay at the repository root. |

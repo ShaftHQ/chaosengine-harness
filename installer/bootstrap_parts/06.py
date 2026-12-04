@@ -603,7 +603,7 @@ def main() -> int:
 
 def _rebind_shared_helpers() -> None:
     """Use runtime.common when the tree is present. A lone curl|bash file keeps its copies."""
-    root = Path(__file__).resolve().parent
+    root = checkout_root()
     if not (root / "runtime" / "common.py").is_file():
         return
     if str(root) not in sys.path:

@@ -15,6 +15,9 @@ import unittest.mock as mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -34,8 +37,8 @@ class OpenBotIssue260Tests(unittest.TestCase):
         cls.stores = _load("ce_260_stores", ROOT / "runtime" / "stores.py")
         cls.deps = _load("ce_260_deps", ROOT / "runtime" / "dependencies.py")
         cls.conformance = _load("ce_260_conformance", ROOT / "runtime" / "conformance.py")
-        cls.install = _load("ce_260_install", ROOT / "install.py")
-        cls.bootstrap = _load("ce_260_bootstrap", ROOT / "bootstrap.py")
+        cls.install = _load("ce_260_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = _load("ce_260_bootstrap", installer_entry(ROOT, "bootstrap.py"))
 
     def test_d1_openbot_host_identity_distinct_from_grok_and_grok_bot(self):
         entry = self.hosts.INSTRUCTION_ONLY_HOSTS["openbot"]

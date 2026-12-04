@@ -23,7 +23,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
 POWERSHELL = ROOT / "install.ps1"
 SHELL = ROOT / "install.sh"
 RAW_URL = re.compile(
@@ -64,7 +64,9 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
         ref, prefix = rest.removesuffix("/chaos-engine"), "chaos-engine"
     else:
         ref, prefix = rest, ""
-    bootstrap_path = "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
+    bootstrap_path = (
+        "installer/bootstrap.py" if not prefix else f"{prefix}/installer/bootstrap.py"
+    )
     folded = repository.casefold().encode()
     # Same digest install.sh / install.ps1 use for the nested forwarder.
     if (
@@ -75,7 +77,7 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
         repository = "ShaftHQ/chaosengine-harness"
         ref = "main"
         prefix = ""
-        bootstrap_path = "bootstrap.py"
+        bootstrap_path = "installer/bootstrap.py"
     return {
         "repository": repository,
         "ref": ref,
@@ -118,7 +120,7 @@ SLASH_REF_CASES = (
 
 def _expected_resolution(url: str, ref: str, prefix: str) -> str:
     repository = "/".join(url.split("/")[3:5])
-    bootstrap = f"{prefix}/bootstrap.py" if prefix else "bootstrap.py"
+    bootstrap = f"{prefix}/installer/bootstrap.py" if prefix else "installer/bootstrap.py"
     return (
         f"{repository}|{ref}|{prefix}|"
         f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}"
@@ -136,7 +138,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
                 "script": "install.ps1",
                 "bootstrap_url": (
                     "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/"
-                    "main/bootstrap.py"
+                    "main/installer/bootstrap.py"
                 ),
             },
             nested,
@@ -149,7 +151,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
         self.assertEqual("Example/chaos-engine", root["repository"])
         self.assertEqual("", root["prefix"])
         self.assertEqual(
-            "https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py",
+            "https://raw.githubusercontent.com/Example/chaos-engine/main/installer/bootstrap.py",
             root["bootstrap_url"],
         )
         self.assertIsNone(
@@ -289,11 +291,11 @@ foreach ($sample in $samples) {
         self.assertEqual(
             [
                 "ShaftHQ/chaosengine-harness|main||"
-                + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
+                + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
                 "Other/SHAFT_ENGINE|main|chaos-engine|"
-                + "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/bootstrap.py",
+                + "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/installer/bootstrap.py",
                 "Example/chaos-engine|main||"
-                + "https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py",
+                + "https://raw.githubusercontent.com/Example/chaos-engine/main/installer/bootstrap.py",
                 "NONE",
             ],
             lines,
@@ -353,7 +355,7 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertIn(
             "ShaftHQ/chaosengine-harness|main|remote|"
-            "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
+            "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
             completed.stdout,
         )
         self.assertNotIn("Evil/Repo", completed.stdout)
@@ -499,7 +501,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertEqual(
             "ShaftHQ/chaosengine-harness|main||"
-            + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
+            + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
             completed.stdout.strip().splitlines()[-1],
         )
 
@@ -780,7 +782,7 @@ OPENER_COMMITS = [(COMMIT_ONE, "one")]
 
 def _load_bootstrap():
     specification = importlib.util.spec_from_file_location(
-        "issue_527_bootstrap", ROOT / "bootstrap.py"
+        "issue_527_bootstrap", installer_entry(ROOT, "bootstrap.py")
     )
     if specification is None or specification.loader is None:
         raise RuntimeError("bootstrap test module could not be loaded")

@@ -578,7 +578,7 @@ def initialize_account_project_palace(project: Path, controller, host_controller
 
 def _prerequisites_module():
     """#7220: host prerequisites helper shipped next to this installer, or None."""
-    path = runtime_module(Path(__file__).resolve().parent, "prerequisites.py")
+    path = runtime_module(checkout_root(), "prerequisites.py")
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("ce_prerequisites_installer", path)
@@ -607,7 +607,7 @@ def _attach_prerequisites(args, result: dict[str, object]) -> None:
 
 def _consumer_mode_module():
     """#6237: consumer-mode helper shipped next to this installer, or None."""
-    path = runtime_module(Path(__file__).resolve().parent, "consumer_mode.py")
+    path = runtime_module(checkout_root(), "consumer_mode.py")
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("ce_consumer_mode_installer", path)
@@ -625,7 +625,7 @@ def _consumer_mode_module():
 
 def _strip_retired_mcp(project: Path) -> None:
     """Upgrade removes an MCP entry a previous install wrote, then drops the list."""
-    path = runtime_module(Path(__file__).resolve().parent, "mcp_policy.py")
+    path = runtime_module(checkout_root(), "mcp_policy.py")
     spec = importlib.util.spec_from_file_location("ce_mcp_policy_upgrade_strip", path)
     if spec is None or spec.loader is None:
         return
@@ -670,7 +670,7 @@ def consumer_untouched_files(project: Path) -> list[str]:
 
 
 def _receipt_shim_module():
-    path = Path(__file__).resolve().parent / "hooks" / "receipt_shim.py"
+    path = checkout_root() / "hooks" / "receipt_shim.py"
     spec = importlib.util.spec_from_file_location("ce_receipt_shim_installer", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"unable to load ChaosEngine receipt shim: {path}")

@@ -13,11 +13,14 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load_installer():
     spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_path_migration", ROOT / "install.py"
+        "chaos_engine_installer_path_migration", installer_entry(ROOT, "install.py")
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")

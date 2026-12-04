@@ -11,6 +11,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -25,8 +28,8 @@ def load(path: Path, name: str):
 class PortableShellTextTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load(ROOT / "install.py", "ce_portable_shell_install")
-        cls.bootstrap = load(ROOT / "bootstrap.py", "ce_portable_shell_bootstrap")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_portable_shell_install")
+        cls.bootstrap = load(installer_entry(ROOT, "bootstrap.py"), "ce_portable_shell_bootstrap")
 
     def test_desync_fix_next_fallback_is_two_git_lines(self):
         text = self.install.DESYNC_FIX_NEXT_FALLBACK

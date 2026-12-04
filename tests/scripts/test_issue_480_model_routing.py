@@ -647,7 +647,7 @@ class TestDoctorRoutingSummary(unittest.TestCase):
 class TestFormatHealthReport(unittest.TestCase):
     def test_healthy_report_few_lines(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("install", ROOT / "install.py")
+        spec = importlib.util.spec_from_file_location("install", installer_entry(ROOT, "install.py"))
         self.assertIsNotNone(spec)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -666,7 +666,7 @@ class TestFormatHealthReport(unittest.TestCase):
 class TestAttachRoutingDoctor(unittest.TestCase):
     def test_off_no_profile(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("install", ROOT / "install.py")
+        spec = importlib.util.spec_from_file_location("install", installer_entry(ROOT, "install.py"))
         self.assertIsNotNone(spec)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

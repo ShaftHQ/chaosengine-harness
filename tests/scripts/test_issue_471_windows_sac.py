@@ -15,8 +15,11 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 CONTROLLER = ROOT / "runtime" / "dependencies.py"
-BOOTSTRAP = ROOT / "bootstrap.py"
+BOOTSTRAP = installer_entry(ROOT, "bootstrap.py")
 SPECIFICATION = ROOT / "dependencies.json"
 
 
@@ -785,7 +788,7 @@ class ProbeTimeoutTest(unittest.TestCase):
             self.assertIn("chaosengine-memory", codex)
             self.assertNotIn("chaosengine-mempalace", codex)
             # Finding 3: _repair_dependency_component forwards disabled_components from bundle-options.json
-            inst = _load(ROOT / "install.py", "install_471_r7_repair")
+            inst = _load(installer_entry(ROOT, "install.py"), "install_471_r7_repair")
             target = project / ".chaos-engine"
             target.mkdir()
             (target / "dependencies.json").write_text("{}", encoding="utf-8")

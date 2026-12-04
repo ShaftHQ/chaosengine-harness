@@ -69,7 +69,7 @@ def linked_worktree_refusal(project: Path) -> str | None:
     """#6178: install into the primary checkout; worktrees get the overlay materialized."""
     if os.environ.get("CHAOS_ENGINE_ALLOW_LINKED_WORKTREE") == "1":
         return None
-    module_path = runtime_module(Path(__file__).resolve().parent, "worktree_overlay.py")
+    module_path = runtime_module(checkout_root(), "worktree_overlay.py")
     if not module_path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("ce_worktree_overlay_install", module_path)
@@ -144,7 +144,7 @@ def parser() -> argparse.ArgumentParser:
         "addons", help="List optional add-ons, installed and available (never installs)."
     )
     addons_command.add_argument("--project", type=Path, default=Path("."), help="Project root (default: current working directory)")
-    addons_command.add_argument("--source", type=Path, default=Path(__file__).resolve().parent)
+    addons_command.add_argument("--source", type=Path, default=checkout_root())
     addons_command.add_argument("--json", action="store_true")
     explain = commands.add_parser("explain")
     explain.add_argument("event")
@@ -280,7 +280,7 @@ def _guided_pin(args: argparse.Namespace) -> tuple[Path, str]:
     """Resolve a 40-hex pin. The string HEAD is refused."""
     raw_source = getattr(args, "source", None)
     source = normalize_install_source(
-        Path(raw_source) if raw_source is not None else Path(__file__).resolve().parent
+        Path(raw_source) if raw_source is not None else checkout_root()
     )
     commit = getattr(args, "commit", None)
     if isinstance(commit, str) and commit.strip().casefold() == "head":

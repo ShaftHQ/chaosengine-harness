@@ -380,7 +380,7 @@ def _command_result(args, extra) -> object:
         result = status_json(args.project)
     elif args.command == "doctor":
         result = attach_engine_doctor(_doctor_result(args.project), args.project)
-        followups = runtime_module(Path(__file__).resolve().parent, "harness_mindset.py")
+        followups = runtime_module(checkout_root(), "harness_mindset.py")
         followup_spec = importlib.util.spec_from_file_location(
             "chaos_engine_harness_mindset_doctor", followups
         )

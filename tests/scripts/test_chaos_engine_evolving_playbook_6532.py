@@ -24,7 +24,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.heuristics = load(ROOT / "runtime" / "heuristics.py", "ce_playbook_6532")
-        cls.install = load(ROOT / "install.py", "ce_install_6532")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_6532")
 
     def _project(self, tmp: str) -> pathlib.Path:
         project = pathlib.Path(tmp)
@@ -186,7 +186,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
                 {"install.py", "runtime/hosts.py"},
                 set(payload),
             )
-            bootstrap = load(ROOT / "bootstrap.py", "ce_bootstrap_6532_runtime")
+            bootstrap = load(installer_entry(ROOT, "bootstrap.py"), "ce_bootstrap_6532_runtime")
             _base, local = bootstrap.read_installed_file_index(project)
             self.assertIn("runtime/hosts.py", local)
             self.assertNotIn("runtime/entry-stamp", local)

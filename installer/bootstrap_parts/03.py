@@ -100,7 +100,7 @@ def _grok_bot_onboarding_lines() -> list[str]:
     """Point the Grok Bot card at hosts.INSTRUCTION_ONLY_HOSTS, not a receipt shim."""
     import importlib.util
 
-    path = runtime_module(Path(__file__).resolve().parent, "hosts.py")
+    path = runtime_module(checkout_root(), "hosts.py")
     spec = importlib.util.spec_from_file_location("ce_bootstrap_hosts_card", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("hosts.py is required for the Grok Bot card")
@@ -125,7 +125,7 @@ def _openbot_onboarding_lines() -> list[str]:
     """Point the OpenBot card at hosts.INSTRUCTION_ONLY_HOSTS['openbot'] (canonical router)."""
     import importlib.util
 
-    path = runtime_module(Path(__file__).resolve().parent, "hosts.py")
+    path = runtime_module(checkout_root(), "hosts.py")
     spec = importlib.util.spec_from_file_location("ce_bootstrap_openbot_card", path)
     if spec is None or spec.loader is None:
         raise RuntimeError("hosts.py is required for the OpenBot card")
@@ -1295,7 +1295,7 @@ def _downloaded_tree_index(source: Path) -> dict[str, str]:
 
 def _dry_run_runtime_module(project: Path, source: Path, name: str, module_name: str):
     """Load one runtime file by path. curl|bash must not import the runtime package."""
-    for root in (source, project / ".chaos-engine", Path(__file__).resolve().parent):
+    for root in (source, project / ".chaos-engine", checkout_root()):
         path = runtime_module(root, name)
         if not path.is_file() or path.is_symlink():
             continue
@@ -1397,7 +1397,7 @@ _RECEIPT_SHIM_RELATIVES = (
 
 def _hook_surfaces_module(project: Path, source: Path):
     """Load hook_surfaces.py by path. curl|bash must not import the runtime package."""
-    for root in (source, project / ".chaos-engine", Path(__file__).resolve().parent):
+    for root in (source, project / ".chaos-engine", checkout_root()):
         path = runtime_module(root, "hook_surfaces.py")
         if not path.is_file() or path.is_symlink():
             continue

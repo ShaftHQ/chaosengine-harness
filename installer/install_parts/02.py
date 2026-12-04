@@ -515,7 +515,7 @@ def sync_repository_overlay_from_source(project: Path, commit: str | None = None
     When ``commit`` is a git object and local SOURCE bytes are not that commit,
     keep the published payload (#6121).
     """
-    match_path = runtime_module(Path(__file__).resolve().parent, "overlay_match.py")
+    match_path = runtime_module(checkout_root(), "overlay_match.py")
     if not match_path.is_file():
         return
     try:
@@ -1643,5 +1643,5 @@ def load_installed_controller(installed_root: Path, name: str):
 
 def load_source_controller(name: str):
     """Load a sibling runtime module from this source tree, not an installed overlay."""
-    path = runtime_module(Path(__file__).resolve().parent, f"{name}.py")
+    path = runtime_module(checkout_root(), f"{name}.py")
     return types.SimpleNamespace(**runpy.run_path(str(path)))

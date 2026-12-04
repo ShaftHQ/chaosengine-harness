@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 from runtime.common import (  # noqa: E402
     file_sha256,
@@ -28,10 +29,10 @@ def _load(name: str, path: Path):
 
 
 def test_installer_hosts_and_dependencies_reexport_common():
-    install = _load("ce_install_common", ROOT / "install.py")
+    install = _load("ce_install_common", installer_entry(ROOT, "install.py"))
     hosts = _load("ce_hosts_common", ROOT / "runtime" / "hosts.py")
     dependencies = _load("ce_dependencies_common", ROOT / "runtime" / "dependencies.py")
-    bootstrap = _load("ce_bootstrap_common", ROOT / "bootstrap.py")
+    bootstrap = _load("ce_bootstrap_common", installer_entry(ROOT, "bootstrap.py"))
     assert install.runtime_module is runtime_module
     assert install.file_sha256 is file_sha256
     assert install.is_link_or_reparse is is_link_or_reparse

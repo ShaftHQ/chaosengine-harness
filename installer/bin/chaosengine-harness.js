@@ -8,6 +8,7 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const installPy = fs.realpathSync(path.join(root, "install.py"));
 const bootstrapPy = fs.realpathSync(path.join(root, "bootstrap.py"));
+// __dirname is installer/bin; sibling install.py and bootstrap.py live in installer/.
 const commands = new Set([
   "install",
   "status",
