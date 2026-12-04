@@ -26,6 +26,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import (  # noqa: E402
+    brand_root,
     harness_root,
     install_doc,
     installer_entry,
@@ -367,7 +368,7 @@ def test_banner_source_link_and_no_color_spinner(monkeypatch):
     assert "/chaos-engine" not in boot.source_tree_url("o/r", "a" * 40, root_layout=True)
     assert boot.source_tree_url("o/r", "a" * 40, root_layout=False).endswith("/chaos-engine")
     for name in ("lockup-light.svg", "lockup-dark.svg"):
-        desc = (ROOT / "assets" / "brand" / name).read_text(encoding="utf-8")
+        desc = (brand_root(ROOT) / name).read_text(encoding="utf-8")
         assert "ChaosEngine wordmark" in desc
     monkeypatch.setenv("NO_COLOR", "1")
     stream = io.StringIO()
@@ -456,7 +457,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
     assert shaft.returncode == 0
     assert shaft.stdout.strip() == (
         "ShaftHQ/chaosengine-harness|main||"
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py"
+        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py"
     )
     other = subprocess.run(
         [
@@ -472,7 +473,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
     )
     assert "Other/SHAFT_ENGINE|main|chaos-engine|" in other.stdout
     module = subprocess.run(
-        [os.environ.get("PYTHON", "python3"), "-m", "chaosengine_harness", *flags],
+        [os.environ.get("PYTHON", "python3"), "-m", "installer.cli", *flags],
         cwd=ROOT,
         env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"},
         capture_output=True,
@@ -485,7 +486,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
         assert flag in argv
     assert "--repository" in argv and "ShaftHQ/chaosengine-harness" in argv
     node = subprocess.run(
-        ["node", str(ROOT / "bin" / "chaosengine-harness.js"), *flags],
+        ["node", str(installer_root(ROOT) / "bin" / "chaosengine-harness.js"), *flags],
         cwd=ROOT,
         env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"},
         capture_output=True,
@@ -506,7 +507,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
         "ShaftHQ/chaosengine-harness",
         "main",
         "",
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
+        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
     )
     assert _powershell_switch("-WithDesignSkills") == "--with-designskills"
     assert _powershell_switch("-WithoutShaftEngineUsers") == "--without-shaftengineusers"
@@ -533,7 +534,7 @@ def _powershell_rewrite(text: str):
         repository = "ShaftHQ/chaosengine-harness"
         ref = "main"
         prefix = ""
-    bootstrap = "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
+    bootstrap = "installer/bootstrap.py" if not prefix else f"{prefix}/installer/bootstrap.py"
     return repository, ref, prefix, f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}"
 
 
