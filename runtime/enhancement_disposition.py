@@ -73,7 +73,8 @@ def enhancement_errors(note: str) -> list[str]:
     if block is None:
         return ["missing ## Enhancements block"]
     errors, rows = _rows(block)
-    nothing = "nothing actionable" in block.casefold()
+    _BULLET_RE = re.compile(r"^\s*[-*+]\s*(.*)")
+    nothing = any(_BULLET_RE.sub(r"\1", line).casefold() == "nothing actionable" for line in block.splitlines())
     tracked = any(kind == "tracked" for kind, _rest in rows)
     awaiting = any(kind == "awaiting approval" for kind, _rest in rows)
     unmarked = any(kind is None for kind, _rest in rows)
