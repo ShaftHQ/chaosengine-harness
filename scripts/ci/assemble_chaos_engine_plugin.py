@@ -14,7 +14,7 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, skills_root  # noqa: E402
 
 SCHEMA_URL = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 REPOSITORY = "https://github.com/ShaftHQ/chaosengine-harness"
@@ -339,7 +339,7 @@ def assemble(repository_root: Path, package_root: Path, version: str | None = No
         raise FileExistsError(f"refusing to overwrite package output: {package_root}")
     required_runtime(repository_root)
     allowed = tracked_source_files(repository_root)
-    skill = repository_root / "skills/chaos-engine/SKILL.md"
+    skill = skills_root(repository_root) / "chaos-engine" / "SKILL.md"
     if skill not in allowed:
         raise ValueError("canonical skill must be tracked: skills/chaos-engine/SKILL.md")
     for relative, _target in RELEASE_FILES:
