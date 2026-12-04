@@ -18,7 +18,7 @@ One map of this checkout. The installer copies the tree into `.chaos-engine/` an
 | `agent-plugins/` | Plugin package sources. |
 | `companions/` | Companion cards linked from the core skill. |
 | `vendor/` | Vendored upstream skill bodies. |
-| `assets/` | Brand and other static assets. `assets/brand/` is not installed. |
+| `docs/brand/` | Origin identity masters; not installed. |
 | `bin/` | The optional npm wrapper `bin/chaosengine-harness.js`. |
 | `schemas/` | JSON schemas for host-neutral contracts such as `ce-plan/v1`. |
 | `scripts/` | Repository CI helpers. |

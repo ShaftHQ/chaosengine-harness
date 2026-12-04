@@ -1,15 +1,15 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/symbol-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/symbol-light.svg">
-    <img alt="ChaosEngine symbol" src="assets/brand/symbol-light.svg" width="180">
+    <source media="(prefers-color-scheme: dark)" srcset="brand/symbol-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="brand/symbol-light.svg">
+    <img alt="ChaosEngine symbol" src="brand/symbol-light.svg" width="180">
   </picture>
 </p>
 
 # Install or upgrade ChaosEngine
 
 ChaosEngine is a portable, provider-neutral working contract for software
-agents. This page is the installation reference. See [the overview](docs/guides/overview.md) for purpose and operating loop, [`skills/chaos-engine/SKILL.md`](skills/chaos-engine/SKILL.md) for the always-loaded contract, and the [settings reference](docs/reference/settings.md) for every option.
+agents. This page is the installation reference. See [the overview](guides/overview.md) for purpose and operating loop, [`skills/chaos-engine/SKILL.md`](../skills/chaos-engine/SKILL.md) for the always-loaded contract, and the [settings reference](reference/settings.md) for every option.
 
 On a terminal at least 84 columns wide, the installer draws the Quantum Mandate symbol beside the project header. From 60 to 83 columns the symbol sits above the header. Narrower terminals, ASCII mode, and `TERM=dumb` print one line: `[ChaosEngine <version>] <repo>@<ref> (<sha>)`. The symbol's core is Cybernetic Red (`#FF3B4D`) on a truecolor terminal and ANSI red on a 16-color terminal. The rest of the symbol uses the terminal's own foreground.
 
@@ -46,13 +46,13 @@ the `# CHAOSENGINE-RUNTIME` block so last-match gitignore wins.
 2. Run exactly one of these one-liners (Python is not required beforehand).
 3. When it finishes, run human doctor and confirm it reports healthy.
 
-Windows PowerShell, using [install.ps1](install.ps1):
+Windows PowerShell, using [install.ps1](../install.ps1):
 
 ```powershell
 irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
 ```
 
-macOS or Linux, using [install.sh](install.sh):
+macOS or Linux, using [install.sh](../install.sh):
 
 ```bash
 curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"
@@ -75,7 +75,7 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 | `--ascii` | `-Ascii` | ASCII glyphs. Same as `CHAOS_ENGINE_ASCII=1` |
 | `--no-hyperlinks` | `-NoHyperlinks` | No OSC 8 links. `CHAOS_ENGINE_HYPERLINKS=0\|1` overrides the allowlist |
 | `--no-modify-path` | `-NoModifyPath` | Leave the user Path unchanged |
-| `--config FILE` | `-Config FILE` | Read this file instead of the user `config.toml`. See [configuration](docs/configuration.md) |
+| `--config FILE` | `-Config FILE` | Read this file instead of the user `config.toml`. See [configuration](configuration.md) |
 | `--scope project\|user\|both` | `-Scope` | `project` (default) installs into this folder. `user` writes only under the home directory. `both` does project, then user |
 | `--mode merge\|replace` | `-Mode` | `merge` (default) keeps existing instruction bytes. `replace` backs them up and deletes the harness-owned set. It needs `--yes` when stdin is not a TTY |
 | `--instructions-placement top\|bottom` | `-InstructionsPlacement` | Where the instruction block sits. Default `top` |
@@ -91,7 +91,7 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 
 On a TTY the checklist hides the cursor while it is live and shows it again when the run finishes, including after Ctrl+C. A certificate verification failure names the macOS `Install Certificates.command` (or `SSL_CERT_FILE`) instead of a bare `URLError`.
 
-The catalog, the precedence, and the telemetry statement are in [docs/configuration.md](docs/configuration.md). ChaosEngine sends no usage data.
+The catalog, the precedence, and the telemetry statement are in [docs/configuration.md](configuration.md). ChaosEngine sends no usage data.
 
 ## Install scope
 
@@ -347,14 +347,14 @@ curl -fsSL "$url" | bash -s -- "$url" --with-design-skills --with-shaft-engine-u
   version and the installed tag differ.
 - `--without-<name>` on that run still wins. The next one-liner without the
   flag reidentifies again.
-- Sources: the catalog and resolver [addon_catalog.py](runtime/addon_catalog.py); the
-  [design-skills router](addons/design-skills/SKILL.md) and its
-  [manifest](addons/design-skills/addon.json); the ShaftHQ/SHAFT_ENGINE manifests
+- Sources: the catalog and resolver [addon_catalog.py](../runtime/addon_catalog.py); the
+  [design-skills router](../addons/design-skills/SKILL.md) and its
+  [manifest](../addons/design-skills/addon.json); the ShaftHQ/SHAFT_ENGINE manifests
   [shaft-skills/ce-addons/shaft-engine-users/addon.json](https://github.com/ShaftHQ/SHAFT_ENGINE/blob/main/shaft-skills/ce-addons/shaft-engine-users/addon.json)
   and
   [shaft-skills/ce-pack/addon.json](https://github.com/ShaftHQ/SHAFT_ENGINE/blob/main/shaft-skills/ce-pack/addon.json);
   the agent route
-  [addons.md](references/addons.md).
+  [addons.md](../references/addons.md).
 
 ## Grok lean defaults (#5802 / #5803 / #5805)
 
@@ -434,7 +434,7 @@ background worker as a hung install.
 
 Tee install/doctor output into
 `<project>/.chaos-engine-state/logs/install.log` (or `doctor.log`), not
-workspace-root `*.log` files. Use [`session_logs.py`](runtime/session_logs.py)
+workspace-root `*.log` files. Use [`session_logs.py`](../runtime/session_logs.py)
 (`log_path("install")`) so the session created-paths manifest records the
 file and cleanup-at-close can self-delete it.
 
@@ -484,7 +484,7 @@ skills.
 
 ## Identity and implementation companions (#5806 / #5807)
 
-### [`identity.md`](identity.md) (seed + [`identity_md.py`](runtime/identity_md.py))
+### [`identity.md`](../identity.md) (seed + [`identity_md.py`](../runtime/identity_md.py))
 
 Install/activate creates tracked `.chaos-engine/identity.md` from the ChaosEngine seed when
 missing (pragmatic / calculating / confident; unabridged Truth; kind mentor + honest worker).
@@ -509,7 +509,7 @@ Everything below is optional on first run: agent install instruction, payload
 details, OmniRoute, identity/portability, interactive flags, Maven Tools,
 uninstall/rollback, and empty-project smoke.
 
-Origin identity masters under `assets/brand/`, the origin adoption matrix
+Origin identity masters under `brand/`, the origin adoption matrix
 `docs/research.md`, and `docs/standalone.md` stay in the source tree and are not copied
 into the adopter payload. The installer also merges receipt-bound LF attributes for canonical harness paths,
 so Windows Git checkouts retain the exact owned bytes while unrelated
@@ -563,7 +563,7 @@ PowerShell:
 $installer = irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1"; & ([scriptblock]::Create($installer)) -WithMavenTools
 ```
 
-Inspect the linked installer and [bootstrap.py](bootstrap.py) first when policy
+Inspect the linked installer and [bootstrap.py](../bootstrap.py) first when policy
 requires review before execution. The bootstrap resolves the default branch to
 an immutable commit and downloads only its validated `chaos-engine/` subtree;
 `portable` is already the default and need not be supplied. Restart any client
@@ -680,7 +680,7 @@ and keeps Caveman on. Disable only with flags (combinable), including `--without
 
 Doctor heals **required** third-party / bundle items by running each item's
 **official install command** (or CE's bundled vendor publish when CE vendors the
-bytes). Implementation: [`official_self_heal.py`](runtime/official_self_heal.py).
+bytes). Implementation: [`official_self_heal.py`](../runtime/official_self_heal.py).
 Deterministic first; if heal is impossible, doctor writes a pasteable
 handoff under `.chaos-engine-state/` with the exact official command — never a
 bare "rerun doctor".
@@ -688,8 +688,8 @@ bare "rerun doctor".
 | Item | Official install / publish | Heal path |
 | --- | --- | --- |
 | Caveman / Ponytail / ICM Architect | CE vendor rematerialize (`vendor/{caveman,ponytail,icm-architect}` → `plugins/`) | `hosts.rematerialize_companions` on doctor when enabled-but-missing |
-| MemPalace | `uv tool install` of `tools.mempalace` `package` and `with` from [`dependencies.json`](dependencies.json) | `repair --component mempalace` / account provisioner |
-| Graphify | `uv tool install` of `tools.graphify` `package` and `with` from [`dependencies.json`](dependencies.json) | `repair --component graphify` |
+| MemPalace | `uv tool install` of `tools.mempalace` `package` and `with` from [`dependencies.json`](../dependencies.json) | `repair --component mempalace` / account provisioner |
+| Graphify | `uv tool install` of `tools.graphify` `package` and `with` from [`dependencies.json`](../dependencies.json) | `repair --component graphify` |
 | Memory | `npm install -g @aictx/memory@0.2.1` | `repair --component memory` |
 | Context7 | `npm install -g ctx7@latest` | doctor auto-heal via `repair --component tools` / official npm (#5812) |
 | uv / Node / Temurin Java / Maven | Astral / nodejs.org / Adoptium / Apache (CE managed helpers) | doctor auto-heal via `repair --component tools` + managed helpers (#5813) |
@@ -1146,7 +1146,7 @@ python3 -c "import runpy,sys; from pathlib import Path; api=runpy.run_path('.cha
 ## Self-improve skill
 
 Post-delivery Learning Session loads
-[skills/self-improve/SKILL.md](skills/self-improve/SKILL.md) (CC BY 4.0
+[skills/self-improve/SKILL.md](../skills/self-improve/SKILL.md) (CC BY 4.0
 attribution for Task Observer methodology). It wraps `learning.py` privacy gates
 for harness + product dual-track observations. Portable Stop / delivery-complete
 hooks enforce the Learning Session after a confirmed delivery (including

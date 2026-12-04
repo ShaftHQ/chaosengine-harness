@@ -2,7 +2,7 @@
 
 Host id: `grok`.
 
-Install as in [INSTALL.md](../../../INSTALL.md), then name this host with `--hosts grok` or `CHAOS_ENGINE_HOST=grok`. Naming `grok` does not by itself merge the lean config span.
+Install as in [INSTALL.md](../../install.md), then name this host with `--hosts grok` or `CHAOS_ENGINE_HOST=grok`. Naming `grok` does not by itself merge the lean config span.
 
 Grok reads `AGENTS.md` and `.grok/plugins/chaos-engine`. Lifecycle hooks match the Claude set, including SessionStart, SubagentStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop, SubagentStop, PreCompact, PostCompact, and SessionEnd. PermissionDenied, StopFailure, and Notification stay observe: if the guard would deny them, host `grok` returns exit 0 and no output. Stop cannot block. A live PreToolUse probe denied with `Hook denied: CE-DENY-PROBE` and the tool did not run, so `process_exit2_honored` is true. ChaosEngine still emits a deny and exit code 2 on blocking events.
 

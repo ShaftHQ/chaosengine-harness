@@ -23,6 +23,7 @@ from pathlib import Path
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import install_doc  # noqa: E402
 from tests.scripts.test_chaos_engine_installer import (
     MODULE,
     REAL_REPAIR_COMPONENT,
@@ -411,7 +412,7 @@ class UpstreamSourceBuild6339Test(unittest.TestCase):
     def test_source_build_skips_upstream_tests(self):
         source = (SOURCE / "packs" / "java" / "installer.py").read_text(encoding="utf-8")
         self.assertIn('"-B", "clean", "package", "-Pci", "-DskipTests"', source)
-        guide = (SOURCE / "INSTALL.md").read_text(encoding="utf-8")
+        guide = install_doc(SOURCE).read_text(encoding="utf-8")
         self.assertIn("./mvnw -B clean package -Pci -DskipTests", guide)
 
 

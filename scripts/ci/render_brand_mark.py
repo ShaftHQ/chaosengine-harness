@@ -17,9 +17,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SVG = ROOT / "assets" / "brand" / "symbol-primary.svg"
-LOCKUP_LIGHT = ROOT / "assets" / "brand" / "lockup-light.svg"
-LOCKUP_DARK = ROOT / "assets" / "brand" / "lockup-dark.svg"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import brand_root  # noqa: E402
+_BRAND = brand_root(ROOT)
+SVG = _BRAND / "symbol-primary.svg"
+LOCKUP_LIGHT = _BRAND / "lockup-light.svg"
+LOCKUP_DARK = _BRAND / "lockup-dark.svg"
 TARGET = ROOT / "runtime" / "ce_ui.py"
 # Wordmark strokes. Neither colour is the core, and neither is blue or cyan.
 _ARMOUR_STROKE = {"#10141C", "#F2F7FF"}
@@ -452,7 +456,7 @@ def scan_wordmark(
 def render_text(wide: tuple, stack: tuple, wordmark: tuple, wordmark_row: int) -> str:
     lines = [
         START.rstrip("\n"),
-        "# Scan of assets/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py",
+        "# Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py",
         "BRAND_MARK_WIDE = (",
     ]
     for glyphs, mask in wide:
@@ -462,7 +466,7 @@ def render_text(wide: tuple, stack: tuple, wordmark: tuple, wordmark_row: int) -
     for glyphs, mask in stack:
         lines.append(f"    ({glyphs!r}, {mask!r}),")
     lines.append(")")
-    lines.append("# Wordmark scan of assets/brand/lockup-light.svg. Strokes are armour, not the core.")
+    lines.append("# Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.")
     lines.append("BRAND_WORDMARK_WIDE = (")
     for glyphs, mask in wordmark:
         lines.append(f"    ({glyphs!r}, {mask!r}),")

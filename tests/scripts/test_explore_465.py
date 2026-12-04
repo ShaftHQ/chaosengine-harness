@@ -16,6 +16,7 @@ import pytest
 import runtime.explore as explore
 import runtime.user_overlay as user_overlay
 from runtime.hosts import remove_retired_receipt_files
+from runtime.repo_layout import install_doc
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "explore"
@@ -477,7 +478,7 @@ def test_host_table_and_docs_name_the_overlay():
     for host in ("claude", "codex", "grok", "gemini", "copilot", "opencode", "cursor", "antigravity", "grok-bot"):
         assert f"| {host} | no |" in hosts
     assert "tool.py explore" in hosts
-    install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    install = install_doc(ROOT).read_text(encoding="utf-8")
     assert ".chaos-engine-user/" in install
     assert "What is removed vs retained" in install
     skill = (ROOT / "skills" / "explore" / "SKILL.md").read_text(encoding="utf-8")

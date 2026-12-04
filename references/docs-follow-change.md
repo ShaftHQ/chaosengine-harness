@@ -16,7 +16,7 @@ documentation edit.
 
 1. Same repository: the markdown that already shows the contract. For the
    ChaosEngine installer, that is the section directly under the one-liner in
-   [INSTALL.md](../INSTALL.md#clients-this-command-can-complete). The short
+   [INSTALL.md](../docs/install.md#clients-this-command-can-complete). The short
    README quick start links there instead of repeating it. Those pages
    ship in the same pull request as the code.
 2. Companion documentation repository: the external-services inventory row in

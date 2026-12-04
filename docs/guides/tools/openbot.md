@@ -2,7 +2,7 @@
 
 Host id: `openbot`.
 
-Install as in [INSTALL.md](../../../INSTALL.md). Inference never selects OpenBot from `grok` on `PATH`. Name it with `--hosts openbot` or `CHAOS_ENGINE_HOST=openbot`.
+Install as in [INSTALL.md](../../install.md). Inference never selects OpenBot from `grok` on `PATH`. Name it with `--hosts openbot` or `CHAOS_ENGINE_HOST=openbot`.
 
 OpenBot is instruction-only (`GAP-OPENBOT-HOOKS`). It has no hook runtime of its own. ChaosEngine installs no OpenBot proxy, no fake hook event, and no receipt shim. OpenBot injects `AGENTS.md`, or `CLAUDE.md` when that is the only file, at most 32000 characters, and only when that provider's `workspaceInstructionFiles` does not already name the file. A longer file is cut. Doctor warns. Do not raise the cap. Claude and Codex already name `CLAUDE.md` and `AGENTS.md`, so they keep their own hooks and do not get a second injected copy. Claude in workspace-only mode still receives the text, because it reads user settings only. Codex caches `AGENTS.md` for the loaded session; a change starts a new Codex session, and OpenBot does not also inject it.
 

@@ -5,10 +5,13 @@ from __future__ import annotations
 import importlib.util
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT
+sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc  # noqa: E402
 INSTALLER = SOURCE / "install.py"
 
 
@@ -23,7 +26,7 @@ def load_install():
 
 class UninstallClarityTests(unittest.TestCase):
     def test_install_docs_name_removed_vs_retained(self):
-        text = (SOURCE / "INSTALL.md").read_text(encoding="utf-8")
+        text = install_doc(SOURCE).read_text(encoding="utf-8")
         self.assertIn("Uninstall / rollback (first-time recovery)", text)
         self.assertIn("What is removed vs retained", text)
         self.assertIn("Clean reinstall after a bad first run", text)

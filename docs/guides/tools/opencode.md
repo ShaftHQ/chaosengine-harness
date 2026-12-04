@@ -2,7 +2,7 @@
 
 Host id: `opencode`.
 
-Install as in [INSTALL.md](../../../INSTALL.md). Inference never selects OpenCode. Name it with `--hosts opencode` or `CHAOS_ENGINE_HOST=opencode`.
+Install as in [INSTALL.md](../../install.md). Inference never selects OpenCode. Name it with `--hosts opencode` or `CHAOS_ENGINE_HOST=opencode`.
 
 OpenCode reads `AGENTS.md`. That file stays the instruction file. Completing this host, and a full install, writes one directory plugin at `.opencode/plugins/chaos-engine/index.js`. The file is plain JavaScript. It uses `Plugin.define` and spawns `hooks/launch.py`. There is no npm build and no second rules file.
 

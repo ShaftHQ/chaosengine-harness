@@ -89,7 +89,7 @@ def color_level(environ=None, *, enabled: bool) -> str:
 
 
 # >>> generated: brand_mark
-# Scan of assets/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
+# Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
 BRAND_MARK_WIDE = (
     ('   ▗▄▄▄▄▟    ', '             '),
     (' ▗▟██████▐█▙▖', '             '),
@@ -107,7 +107,7 @@ BRAND_MARK_STACK = (
     ('▜█▄  ▛█▙', '        '),
     (' ▝▀▀▀▌▀ ', '        '),
 )
-# Wordmark scan of assets/brand/lockup-light.svg. Strokes are armour, not the core.
+# Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.
 BRAND_WORDMARK_WIDE = (
     ('▛▀▀▐▙▟▌ ▟▜▖▐▛▀▜▐██▛  ██▛▝█▄█▝▛▀▀▐▌▐█▟▌▐██', '                                         '),
     ('▙▄▄▐▛▜▌▐▛▀█▐▙▄▟▗███  ██▙ ▌▜█▗▙██▐▌▐▛█▌▐██', '                                         '),

@@ -236,7 +236,7 @@ class ConsumerPayloadLeanTest(unittest.TestCase):
         origin_doc_prefixes = ("guides/", "docs/")
         origin_doc_files = {
             "README.md",
-            "INSTALL.md",
+            "docs/install.md",
             "CONTRIBUTING.md",
             "CHANGELOG.md",
             "ROADMAP.md",

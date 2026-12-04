@@ -2,7 +2,7 @@
 
 Host id: `antigravity` (`agy`).
 
-Install as in [INSTALL.md](../../../INSTALL.md). Name this host with `--hosts antigravity` or `CHAOS_ENGINE_HOST=antigravity`.
+Install as in [INSTALL.md](../../install.md). Name this host with `--hosts antigravity` or `CHAOS_ENGINE_HOST=antigravity`.
 
 Antigravity reads `AGENTS.md` and `GEMINI.md`. The host route stays `AGENTS.md`. Completing this host writes `.agents/hooks.json` under a named `chaos-engine` hook. Every command calls `hooks/launch.py`. Kernel-registered events are SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, and Stop. PreToolUse and PostToolUse use the scoped matchers from `hooks/matchers.json`, including `run_command`, `run_workflow`, and `swarm`. SessionStart, PreInvocation, PostInvocation, and Stop are flat handler lists. The PostInvocation flat handler observes and does not deny: a guard deny prints `{}` and does not set `terminationBehavior` or `decision`, and it does not spawn a subagent.
 

@@ -25,6 +25,7 @@ from runtime import explore, memory_provenance, user_overlay  # noqa: E402
 from runtime.org_lessons_parts import hub_git  # noqa: E402
 from runtime.org_lessons_parts.config import ConfigError, load_config, strip_userinfo  # noqa: E402
 from runtime.org_lessons_parts.pack import write_pack  # noqa: E402
+from runtime.repo_layout import install_doc  # noqa: E402
 from runtime.org_lessons_parts.schema import (  # noqa: E402
     emit_lesson,
     is_near_duplicate,
@@ -776,7 +777,7 @@ def test_req17_sync_on_upgrade_calls_sync_when_enabled(env_isolated, tmp_path, m
 def test_req11_doc_carveout():
     text = (ROOT / "runtime" / "user_overlay.py").read_text(encoding="utf-8")
     assert "org-lessons/" in text and "lessons sync" in text and "#465" in text
-    install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    install = install_doc(ROOT).read_text(encoding="utf-8")
     assert "org-lessons/" in install and "org-hub.json" in install
 
 

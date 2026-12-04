@@ -1,6 +1,6 @@
 # ChaosEngine overview
 
-The detail behind the short [README](../../README.md): who uses ChaosEngine, what it does, which hosts it supports, how a session runs, and where each concept is documented. Install options are in [INSTALL.md](../../INSTALL.md).
+The detail behind the short [README](../../README.md): who uses ChaosEngine, what it does, which hosts it supports, how a session runs, and where each concept is documented. Install options are in [INSTALL.md](../install.md).
 
 ## Who it is for
 
@@ -135,7 +135,7 @@ When the environment shows exactly one of Claude, Codex, Grok, or Cursor, the
 one-liner completes that host. With no inferred host and no `--hosts` or
 `CHAOS_ENGINE_HOST` value, it still writes the portable files and keeps the
 unattended PATH shims. Naming rules, the silent one-liner, and the wizard are
-in [INSTALL.md](../../INSTALL.md#clients-this-command-can-complete).
+in [INSTALL.md](../install.md#clients-this-command-can-complete).
 
 ## Use
 

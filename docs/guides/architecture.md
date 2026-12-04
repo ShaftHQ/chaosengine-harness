@@ -1,12 +1,12 @@
 # Architecture
 
-Origin-only engineering map for this repository. Adopter installs omit `docs/guides/`. Overview: [overview.md](overview.md). Project install and removal: [INSTALL.md](../../INSTALL.md). The operating-loop diagram is in that overview.
+Origin-only engineering map for this repository. Adopter installs omit `docs/guides/`. Overview: [overview.md](overview.md). Project install and removal: [INSTALL.md](../install.md). The operating-loop diagram is in that overview.
 
 ## Install
 
-**First run:** change into your project, run the one-liner below, then `python3 .chaos-engine/install.py doctor --project .` (Windows: `py -3`). Stop there unless you need advanced flags — details live in [INSTALL.md § Golden path](../../INSTALL.md#golden-path-first-run).
+**First run:** change into your project, run the one-liner below, then `python3 .chaos-engine/install.py doctor --project .` (Windows: `py -3`). Stop there unless you need advanced flags — details live in [INSTALL.md § Golden path](../install.md#golden-path-first-run).
 
-Start with the full [installation and upgrade guide](../../INSTALL.md). The safest
+Start with the full [installation and upgrade guide](../install.md). The safest
 flow resolves a configured upstream branch to an immutable commit, downloads
 only that commit's validated `chaos-engine/` subtree, and installs ChaosEngine
 inside the target project.
@@ -33,7 +33,7 @@ curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/i
 
 The command above completes a client when the environment shows exactly one
 client, or when you name the client. The full contract is
-[INSTALL.md](../../INSTALL.md#clients-this-command-can-complete).
+[INSTALL.md](../install.md#clients-this-command-can-complete).
 
 | Variable already set | Client id |
 | --- | --- |
@@ -115,7 +115,7 @@ and cached plugin.
 
 Rollback and uninstall act only on receipt-owned ChaosEngine files. Mixed or
 unknown ownership fails closed instead of deleting unrelated project content.
-See [INSTALL.md — Uninstall / rollback](../../INSTALL.md#uninstall-rollback-first-time-recovery)
+See [INSTALL.md — Uninstall / rollback](../install.md#uninstall-rollback-first-time-recovery)
 for the removed-vs-retained table and clean-reinstall steps.
 
 ## Use it
@@ -257,7 +257,7 @@ like OmniRoute or FreeToken:
 | [`learning.py`](../../runtime/learning.py) | Privacy-gated queue for reusable improvement candidates |
 | [`RESEARCH.md`](../research.md) | Dated adoption decisions and their local proof owners |
 | [`STANDALONE.md`](../standalone.md) | Origin-only spec for the move to the standalone ShaftHQ/chaosengine-harness repository |
-| [`assets/brand/`](../../assets/brand) | Origin identity masters; not copied into adopter installs. External logo skills are [declined](../research.md#logo-design-skill) |
+| [`docs/brand/`](../brand) | Origin identity masters; not copied into adopter installs. External logo skills are [declined](../research.md#logo-design-skill) |
 
 The installer records provenance and per-file ownership in the consumer
 project. Host adapters redirect to the canonical skill; they do not fork its
@@ -564,7 +564,7 @@ primary, monochrome, lockup, specimen, favicon, and dedicated 16-pixel masters.
 Use the files as supplied. Do not redraw, recolor, rotate, crop, add effects,
 or scale the regular favicon down for the 16-pixel case. Palette values, clear
 space, asset selection, and geometry constraints are documented in the
-[brand identity guide](../../assets/brand/BRAND.md).
+[brand identity guide](../brand/BRAND.md).
 
 ## Develop and verify
 
@@ -608,13 +608,13 @@ They move here under
 - CE lessons 2026-11-02 (retired duplicate spec) — orchestrator/media/harness gates issue 7692–issue 7721. The surviving rules live under `rules/`.
 
 
-- [Install or upgrade ChaosEngine](../../INSTALL.md)
+- [Install or upgrade ChaosEngine](../install.md)
 - [Canonical ChaosEngine entrypoint](../../skills/chaos-engine/SKILL.md)
 - [Lifecycle hooks](../../references/lifecycle-hooks.md)
 - <a href="../profiles/README.md">Project profiles</a>
 - [Research and adoption matrix](../research.md)
 - [Standalone source-repository spec](../standalone.md)
-- [Identity and brand rules](../../assets/brand/BRAND.md)
+- [Identity and brand rules](../brand/BRAND.md)
 
 ## Entry coverage
 
