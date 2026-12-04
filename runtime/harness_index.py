@@ -112,6 +112,10 @@ SKILLS = (
     ("owned-channel-comms", "portable", "addons/owned-channel-comms/SKILL.md",
      "Use when writing or triaging posts, replies, or inbox threads on owned channels.",
      "on-demand"),
+    # On demand: design cards and objective QC. Not an always-loaded route.
+    ("design-skills", "portable", "addons/design-skills/SKILL.md",
+     "Use when a web/image/motion/video task needs one verified design card plus objective QC.",
+     "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
      "Use when editing source-of-truth docs or status tables: three sources, "

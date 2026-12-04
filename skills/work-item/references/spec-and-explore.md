@@ -23,3 +23,5 @@ Write from [spec template](../../../references/lean-agile.md#spec-template) with
 - [ ] K1 complete; causes labelled `hypothesis`/`confirmed` with link.
 - [ ] Verify maps 1:1 to `D*`/`SC-*`; regression tests, existing gates, cleanup, K7 covered/excluded.
 - [ ] Fresh agent can start step 1 (cheap-model dry run required for public-contract/hard-to-reverse); finalization lists doc moves, link updates, branch+SHA deletes.
+
+A multi-file work item decomposes into steps of at most 2 files, under 20K context, with one verify command, whenever a small or local writer may implement it.

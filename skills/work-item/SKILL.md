@@ -17,8 +17,8 @@ Open or rewrite a work item without vendoring Spec Kit or `.specify/`. One GitHu
 
 | Rule | Owner / Detail | Reference |
 | --- | --- | --- |
-| Contract & adapters | Detect live CLI; dry-run proves others | [work-item.md](../../references/lean-agile.md#work-item-contract) |
-| Spec template & K1–K8 | TL;DR <= 5 lines; brief <= 150 lines; SHA permalinks | [spec-template.md](../../references/lean-agile.md#spec-template), [spec-and-explore.md](references/spec-and-explore.md) |
+| Contract & adapters | Detect live CLI; dry-run proves others | [work-item contract](../../references/lean-agile.md#work-item-contract) |
+| Spec template & K1–K8 | TL;DR <= 5 lines; brief <= 150 lines; SHA permalinks | [spec template](../../references/lean-agile.md#spec-template), [spec-and-explore.md](references/spec-and-explore.md) |
 | Speaker & Decisions | Message id + quote for owner; `use-case:` on lessons REQ | [spec-and-explore.md](references/spec-and-explore.md) |
 | Required Spec Kit headings | Scenarios, Edge Cases, FR, SC, Assumptions/Out of scope | [spec-and-explore.md](references/spec-and-explore.md) |
 
@@ -28,3 +28,4 @@ Open or rewrite a work item without vendoring Spec Kit or `.specify/`. One GitHu
 - **One item, one problem:** trackers list children; rewrites preserve acceptance and specialize `FR-*` / `SC-*`.
 - **Taxonomy:** one primary type, one lifecycle, >= 1 subsystem/module; `ready` needs proof plan; `blocked` needs >= 1 https dependency URL.
 - **Repository (`runtime/issue_repository.py`):** harness defects (installer, hooks, skills, doctor, CI, this repo) -> `ShaftHQ/chaosengine-harness`; SHAFT_ENGINE product defects -> `ShaftHQ/SHAFT_ENGINE` (vendored `chaos-engine/` does not move harness bugs).
+- **Baby steps:** a multi-file work item decomposes into steps of at most 2 files, under 20K context, with one verify command, whenever a small or local writer may implement it.
