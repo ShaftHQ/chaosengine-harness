@@ -21,6 +21,11 @@ def _overlay_module(name: str) -> Path:
     return nested if nested.is_file() else tree / name
 
 
+def _repo_layout_module() -> Path:
+    """Locator for runtime/repo_layout.py dual-layout helpers."""
+    return _overlay_module("repo_layout.py")
+
+
 
 COMPANION_NAMES = ("caveman", "ponytail")
 ADVISORY_COMPANION_NAMES = ("icm-architect",)
@@ -30,7 +35,7 @@ SESSION_START_MAX_BYTES = 4096
 # Parity smoke in test_builder_stays_under_byte_budget_and_omits_skill_bodies:
 # len(context) // 4 <= 512. Compact the identity body before crossing it.
 _SESSION_START_SOFT_TOKENS = 512
-_IDENTITY_RELATIVES = ("identity.md", ".chaos-engine/identity.md", "chaos-engine/identity.md")
+_IDENTITY_RELATIVES = ("identity.md", "harness/identity.md", ".chaos-engine/identity.md", "chaos-engine/identity.md")
 _IDENTITY_SECTIONS = frozenset({"truth", "principles"})
 _LINK_TARGET = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -214,6 +219,7 @@ def _workspace_locator(path: Path) -> str:
         Path(".chaos-engine/skills/chaos-engine/SKILL.md"),
         Path("chaos-engine/skills/chaos-engine/SKILL.md"),
         Path("skills/chaos-engine/SKILL.md"),
+        Path("harness/skills/chaos-engine/SKILL.md"),
     )
     # Source checkouts keep the skill at skills/chaos-engine/SKILL.md. The same
     # relative path also exists inside an installed .chaos-engine/ tree; that

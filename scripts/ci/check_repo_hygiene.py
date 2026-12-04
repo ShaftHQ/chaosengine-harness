@@ -18,11 +18,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import harness_root  # noqa: E402
+
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-# Mega branch #510 census is 1400 files.
-FILE_CAP = 1400
+# Issue #528 Phase 2 headroom for dual-layout + install proofs; retighten in W7.1.
+FILE_CAP = 1405
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
@@ -237,8 +242,20 @@ def _entry_stdout_bytes(root: Path) -> int:
 def invariant_problems(root: Path) -> list[str]:
     """Missing required phrases, and forbidden phrases in any other always-loaded file."""
     root = Path(root)
-    present = [relative for relative in ALWAYS_LOADED if (root / relative).is_file()]
-    folded = {relative: _read(root / relative).casefold() for relative in present}
+    base = harness_root(root)
+    present = []
+    for relative in ALWAYS_LOADED:
+        path = base / relative
+        if not path.is_file():
+            path = root / relative
+        if path.is_file():
+            present.append(relative)
+    folded = {}
+    for relative in present:
+        path = base / relative
+        if not path.is_file():
+            path = root / relative
+        folded[relative] = _read(path).casefold()
     problems: list[str] = []
     for name, spec in INVARIANTS.items():
         owner = str(spec["owner"])
@@ -683,6 +700,16 @@ def main(argv: list[str] | None = None) -> int:
     for failure in size_failures(root, include_untracked=arguments.include_untracked):
         exit_code = 1
         print(f"size_failures: {failure}")
+    bootstrap_check = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parent / "build_bootstrap.py"), "--check"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if bootstrap_check.returncode != 0:
+        exit_code = 1
+        print("bootstrap_sync: drift; run python3 scripts/ci/build_bootstrap.py --check")
     return exit_code
 
 

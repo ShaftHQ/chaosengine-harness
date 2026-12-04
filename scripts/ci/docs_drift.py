@@ -14,6 +14,11 @@ import re
 import sys
 from pathlib import Path
 
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+
 NAME_RE = re.compile(r"^(?:CHAOS_ENGINE_|CHAOS_|CE_)[A-Z0-9_]+$")
 _SHELL_RE = re.compile(
     r"\$\{?((?:CHAOS_ENGINE_|CHAOS_|CE_)[A-Z0-9_]+)"
@@ -582,6 +587,7 @@ def main(argv: list[str] | None = None) -> int:
     flags = {item for item in args if item.startswith("--")}
     positional = [item for item in args if not item.startswith("--")]
     root = Path(positional[0]) if positional else Path.cwd()
+    _ = harness_root(root), manifest_path(root, "harness-index.json")
     if "--markdown" in flags:
         findings = markdown_findings(root)
     elif "--links" in flags:

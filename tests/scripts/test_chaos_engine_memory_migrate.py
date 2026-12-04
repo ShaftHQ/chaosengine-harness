@@ -41,7 +41,7 @@ def _write_minimal_store(project: Path, obj: dict) -> Path:
         encoding="utf-8",
     )
     for name in ("config.schema.json", "event.schema.json", "object.schema.json", "patch.schema.json", "relation.schema.json"):
-        src = ROOT / "assets/memory-v5" / name
+        src = ROOT / "schemas/memory-v5" / name
         (memory / "schema" / name).write_bytes(src.read_bytes())
     path = memory / "memory" / "architecture.json"
     path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
