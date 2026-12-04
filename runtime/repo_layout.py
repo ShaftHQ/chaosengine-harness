@@ -33,12 +33,31 @@ def installer_entry(repo: Path, name: str) -> Path:
 
 
 def manifest_path(repo: Path, name: str) -> Path:
-    """Resolve a manifest under harness/manifests, then repo root."""
+    """Resolve a manifest under harness/manifests, then manifests/, then repo root."""
     repo = Path(repo)
-    preferred = harness_root(repo) / "manifests" / name
-    if preferred.is_file():
+    filename = Path(name).name
+    preferred = repo / "harness" / "manifests" / filename
+    nested = repo / "manifests" / filename
+    legacy = repo / filename
+    for candidate in (preferred, nested, legacy):
+        if candidate.is_file():
+            return candidate
+    if preferred.parent.is_dir():
         return preferred
-    return repo / name
+    if nested.parent.is_dir():
+        return nested
+    return legacy
+
+
+def find_manifest(start: Path, name: str) -> Path:
+    """Walk parents from ``start`` until manifest_path finds a file."""
+    start = Path(start).resolve()
+    here = start if start.is_dir() else start.parent
+    for parent in (here, *here.parents):
+        path = manifest_path(parent, name)
+        if path.is_file():
+            return path
+    return manifest_path(here, name)
 
 
 def evals_experiments_root(repo: Path) -> Path:

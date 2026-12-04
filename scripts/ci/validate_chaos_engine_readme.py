@@ -15,6 +15,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 README = Path("docs/source-inventory.md")
 AGGREGATE = Path("docs/evidence/decision-quality-calibration.aggregate.json")
 EVIDENCE_MARKERS = ("omniroute-calibration",)
@@ -221,7 +224,7 @@ def _python_libraries(root: Path, include_untracked: bool = False) -> list[tuple
 
 
 def _managed_dependencies(root: Path) -> list[tuple[object, ...]]:
-    specification = json.loads((root / "dependencies.json").read_text(encoding="utf-8"))
+    specification = json.loads(manifest_path(root, "dependencies.json").read_text(encoding="utf-8"))
     rows = []
     for name, value in sorted(specification["tools"].items()):
         packages = [value["package"], *value.get("with", [])]

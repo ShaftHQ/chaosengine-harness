@@ -17,6 +17,10 @@ import sys
 from pathlib import Path
 
 _ALWAYS_LOADED = "always-loaded-budget.json"
+_ALWAYS_LOADED_PATHS = (
+    "always-loaded-budget.json",
+    "harness/manifests/always-loaded-budget.json",
+)
 _DECISION = "docs/evidence/decision-quality-score.baseline.json"
 _MISSING_LOG = "missing failed-step log: do not move a gate without a failed step naming it"
 
@@ -80,7 +84,7 @@ def _loosened(path: str, before: dict[str, float], after: dict[str, float], *, h
 
 def findings(path: str, base_text: str, head_text: str) -> list[str]:
     """One line per loosened number. Identical text returns no lines."""
-    if path not in {_ALWAYS_LOADED, _DECISION} or base_text == head_text:
+    if path not in {*_ALWAYS_LOADED_PATHS, _ALWAYS_LOADED, _DECISION} or base_text == head_text:
         return []
     base_obj = _json_object(base_text)
     head_obj = _json_object(head_text)
@@ -88,7 +92,7 @@ def findings(path: str, base_text: str, head_text: str) -> list[str]:
         return [f"{path}: invalid ceiling document"]
     base_obj = base_obj or {}
     head_obj = head_obj or {}
-    if path == _ALWAYS_LOADED:
+    if Path(path).name == _ALWAYS_LOADED:
         # bytes records the trimmed bundle. It is not a ceiling.
         return []
     scores_before = base_obj.get("scores") if isinstance(base_obj.get("scores"), dict) else {}
@@ -130,9 +134,11 @@ def _blob(root: Path, rev: str, path: str) -> str:
 def compare(root: Path, base: str) -> list[str]:
     """Flag live ceilings that HEAD loosened against ``base``."""
     found: list[str] = []
-    for path in (_ALWAYS_LOADED, _DECISION):
-        head = (root / path).read_text(encoding="utf-8")
-        found.extend(findings(path, _blob(root, base, path), head))
+    budget_path = next((item for item in _ALWAYS_LOADED_PATHS if (root / item).is_file()), _ALWAYS_LOADED)
+    for path in (budget_path, _DECISION):
+        live = root / path
+        head = live.read_text(encoding="utf-8") if live.is_file() else ""
+        found.extend(findings(path, _blob(root, base, path) or _blob(root, base, _ALWAYS_LOADED), head))
     return found
 
 

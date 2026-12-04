@@ -9,6 +9,7 @@ from unittest import TestCase, mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def load():
@@ -92,7 +93,7 @@ class TemurinFourComponentBuildTest(TestCase):
 
     def test_pinned_archive_url_matches_the_recorded_linux_artifact(self):
         module = load()
-        spec = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        spec = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         pinned = spec["runtimes"]["temurin"]["version"]
         expected = spec["runtimes"]["temurin"]["artifacts"]["linux-x64"]["url"]
         with mock.patch.object(module.platform, "machine", return_value="x86_64"):

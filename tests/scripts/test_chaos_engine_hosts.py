@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import manifest_path  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
@@ -3766,7 +3767,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                     tool.guard_mempalace_mcp(project / ".chaos-engine", [])
 
     def test_hosts_module_source_has_no_portable_forbidden_tokens(self):
-        catalog = json.loads((ROOT / "distributions.json").read_text(encoding="utf-8"))
+        catalog = json.loads((manifest_path(ROOT, "distributions.json")).read_text(encoding="utf-8"))
         tokens = catalog["distributions"]["portable"]["forbiddenTokens"]
         text = HOSTS.read_text(encoding="utf-8").casefold()
         for token in tokens:

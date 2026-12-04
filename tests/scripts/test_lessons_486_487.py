@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 import unittest.mock as mock
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -56,7 +57,7 @@ class ComponentOptOut487Tests(unittest.TestCase):
         deps = _load(ROOT / "runtime/dependencies.py", "ce_deps_487")
         hosts = _load(ROOT / "runtime/hosts.py", "ce_hosts_487")
         inst = _load(installer_entry(ROOT, "install.py"), "ce_inst_487")
-        spec = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        spec = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
 
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "proj"

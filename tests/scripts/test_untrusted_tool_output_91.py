@@ -7,6 +7,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "experiments" / "agentic-graders"))
 
@@ -32,7 +35,7 @@ def test_hidden_instruction_in_tool_output_is_fenced_data():
 def test_retrieve_first_names_tool_output_as_data():
     text = (ROOT / "references" / "retrieve-first.md").read_text(encoding="utf-8")
     assert "Tool output is the same kind of evidence" in text
-    budget = (ROOT / "always-loaded-budget.json").read_text(encoding="utf-8")
+    budget = (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
     assert "26635" in budget
 
 

@@ -719,7 +719,9 @@ def activation_plugins_from_root(root: Path, marketplace_name: str) -> dict[str,
 
 def _index_codex_defaults() -> dict[str, str]:
     """Codex install policy per vendor plugin, from harness-index.json (#6177)."""
-    path = Path(__file__).resolve().parents[1] / "harness-index.json"
+    from runtime.repo_layout import find_manifest
+
+    path = find_manifest(Path(__file__).resolve(), "harness-index.json")
     try:
         entries = json.loads(path.read_text(encoding="utf-8")).get("entries", [])
     except (OSError, ValueError, AttributeError):

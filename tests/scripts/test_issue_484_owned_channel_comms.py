@@ -25,6 +25,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path  # noqa: E402
 ADDON_ROOT = ROOT / "addons" / "owned-channel-comms"
 SOURCE = ROOT  # chaos-engine source root
 
@@ -307,7 +310,7 @@ class TestAC5IndexParityAndCatalog(unittest.TestCase):
 
     def test_owned_channel_comms_is_on_demand(self):
         """owned-channel-comms must have family 'on-demand' in harness-index.json."""
-        index_path = ROOT / "harness-index.json"
+        index_path = manifest_path(ROOT, "harness-index.json")
         index = json.loads(index_path.read_text(encoding="utf-8"))
         for entry in index["entries"]:
             if entry["name"] == "owned-channel-comms":

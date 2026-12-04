@@ -15,6 +15,7 @@ from scripts.ci.validate_chaos_engine_readme import inventory_sections, validate
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def _ignore_repo_copy(directory, contents):
@@ -87,7 +88,7 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         self.assertEqual([], validate(ROOT))
         sections = inventory_sections(ROOT)
 
-        uv_pin = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))["tools"]["uv"]["package"]
+        uv_pin = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))["tools"]["uv"]["package"]
         self.assertIn(uv_pin, sections["managed-dependencies"])
         self.assertIn("tree-sitter-sql==0.3.13", sections["managed-dependencies"])
         for skill in (

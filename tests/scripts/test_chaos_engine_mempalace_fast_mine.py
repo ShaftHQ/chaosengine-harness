@@ -12,6 +12,7 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def _load(name: str):
@@ -181,7 +182,7 @@ class FastMinePinTest(unittest.TestCase):
         import json
 
         shim = _load("mempalace_fast_mine")
-        pin = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        pin = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         package = json.dumps(pin)
         version = package.split("mempalace==", 1)[1].split('"', 1)[0]
         self.assertIn(version, shim.SUPPORTED_VERSIONS)
@@ -207,7 +208,7 @@ class ShimRetirementTripwire6912Test(unittest.TestCase):
         import json
         import re
 
-        deps = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        deps = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         pins = set(re.findall(r"mempalace==([0-9][0-9.]*)", json.dumps(deps)))
         self.assertTrue(pins, "mempalace pin not found")
         shim = _load("mempalace_fast_mine")

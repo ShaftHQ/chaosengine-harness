@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def load(name: str):
@@ -78,7 +79,7 @@ class OwnedExcludesTest(unittest.TestCase):
 
     def _install(self, project: Path, command: list[str], on_run=None) -> str:
         module = self.dependencies
-        specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         commands = {"mempalace": "/tools/mempalace", "uv": "/tools/uv", "npm": "/tools/npm"}
         local = {
             name: {"healthy": True, "version": "1.0", "detail": "passed"}

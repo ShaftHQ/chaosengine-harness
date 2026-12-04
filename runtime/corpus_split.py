@@ -737,7 +737,9 @@ def _harness_index_paths() -> frozenset[str]:
     cached = getattr(_harness_index_paths, "paths", None)
     if cached is not None:
         return cached
-    index = Path(__file__).resolve().parents[1] / "harness-index.json"
+    from runtime.repo_layout import find_manifest
+
+    index = find_manifest(Path(__file__).resolve(), "harness-index.json")
     found: set[str] = set()
     try:
         payload = json.loads(index.read_text(encoding="utf-8"))

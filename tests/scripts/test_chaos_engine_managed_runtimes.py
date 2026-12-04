@@ -11,6 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def load(name: str):
@@ -76,7 +77,7 @@ def tearDownModule():
 class ManagedRuntimeManifestTest(TestCase):
     def setUp(self):
         self.specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
 
     def test_manifest_pins_all_supported_runtime_artifacts(self):
@@ -317,7 +318,7 @@ class ManagedRuntimeCliTest(TestCase):
         shell = (ROOT / "install.sh").read_text(encoding="utf-8")
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         minimum = specification["dependencies"]["uv"]["minimumVersion"]
         series = specification["dependencies"]["python"]["maximumSeries"]
@@ -663,7 +664,7 @@ class ManagedRuntimeCliTest(TestCase):
                     "java": {"minimumVersion": "25.0.0"},
                 },
                 "runtimes": json.loads(
-                    (ROOT / "dependencies.json").read_text(encoding="utf-8")
+                    (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
                 )["runtimes"],
             }
 
@@ -833,7 +834,7 @@ class TemurinPartialTree7115Test(TestCase):
 
     def _specification(self) -> dict:
         platform_name = HOSTS._tools_host_platform()[2]
-        contract = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        contract = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         temurin = contract["runtimes"]["temurin"]
         self.assertIn(platform_name, temurin["artifacts"])
         return {"runtimes": {"temurin": temurin}}

@@ -79,6 +79,19 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(install_doc(repo), repo / "docs" / "install.md")
             self.assertEqual(brand_root(repo), repo / "docs" / "brand")
 
+    def test_manifests_under_harness_before_identity_move(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            (repo / "identity.md").write_text("x\n", encoding="utf-8")
+            manifests = repo / "harness" / "manifests"
+            manifests.mkdir(parents=True)
+            (manifests / "always-loaded-budget.json").write_text("{}\n", encoding="utf-8")
+            self.assertEqual(harness_root(repo), repo)
+            self.assertEqual(
+                manifest_path(repo, "always-loaded-budget.json"),
+                manifests / "always-loaded-budget.json",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

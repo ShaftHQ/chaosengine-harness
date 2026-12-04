@@ -1288,7 +1288,8 @@ def tools_command(installed_root: Path, arguments: list[str]) -> int:
         words.append(pending[index])
         index += 1
     project = installed_root.resolve()
-    if not (project / "harness-index.json").is_file():
+    _mp = _runpy(Path(__file__).resolve().parent / "runtime" / "repo_layout.py", "_ce_repo_layout")["manifest_path"]
+    if not Path(_mp(project, "harness-index.json")).is_file():
         project = project.parent
     rows = search_local_tools(" ".join(words), limit=limit, root=project)
     print(json.dumps(rows[:limit]))
