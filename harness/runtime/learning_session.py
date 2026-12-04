@@ -562,6 +562,52 @@ def _enhancement_tracking(note: str | None, disposition: str) -> list[str]:
     return tracked
 
 
+
+
+def default_state_dir() -> Path:
+    """Prefer the test/host temp learning dir, else portable project state."""
+    tmp = os.environ.get("TMPDIR") or os.environ.get("TEMP")
+    if tmp:
+        return Path(tmp) / "chaosengine-learning-v1"
+    return Path.cwd() / ".chaos-engine-state" / "learning-session"
+
+
+def load_session_completion(state: Path, session_id: str) -> dict | None:
+    path = Path(state) / f"{str(session_id).strip()[:64]}.completion.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def load_runtime_completion(state: Path, session_id: str) -> dict | None:
+    return load_session_completion(state, session_id)
+
+
+def attest_no_learning(state: Path, session_id: str, reason: str = "no_new_evidence") -> dict:
+    """Write a portable completion so Stop is not fail-closed after delivery."""
+    Path(state).mkdir(parents=True, exist_ok=True)
+    receipt = {
+        "schemaVersion": 1,
+        "kind": "learning-session-portable-finalize",
+        "sessionId": str(session_id).strip()[:128],
+        "disposition": "no-durable",
+        "reason": reason,
+        "draftPrs": False,
+    }
+    out = Path(state) / f"{str(session_id).strip()[:64]}.completion.json"
+    out.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    receipt["path"] = str(out)
+    return receipt
+
+
+def finalize_session(state: Path, session_id: str) -> dict:
+    existing = load_session_completion(state, session_id)
+    if existing is not None:
+        return existing
+    return attest_no_learning(state, session_id)
+
 def finalize(
     session_id: str,
     *,

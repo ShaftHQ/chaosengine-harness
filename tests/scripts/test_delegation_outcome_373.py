@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -25,7 +26,7 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_delegation_outcome_373", ROOT / "hooks" / "delegation_gate.py")
+GATE = load("ce_delegation_outcome_373", hooks_root(ROOT) / "delegation_gate.py")
 
 BRIEF = "\n".join(
     [

@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if (ROOT / "harness").is_dir() and str(ROOT / "harness") not in sys.path:
+    sys.path.insert(0, str(ROOT / "harness"))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -15,10 +17,14 @@ from runtime.repo_layout import (  # noqa: E402
     brand_root,
     evals_experiments_root,
     harness_root,
+    hooks_root,
     install_doc,
     installer_entry,
     installer_root,
     manifest_path,
+    runtime_root,
+    rules_root,
+    tool_entry,
 )
 
 
@@ -39,6 +45,10 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(evals_experiments_root(repo), repo / "experiments")
             self.assertEqual(install_doc(repo), repo / "INSTALL.md")
             self.assertEqual(brand_root(repo), repo / "assets" / "brand")
+            self.assertEqual(runtime_root(repo), repo / "runtime")
+            self.assertEqual(hooks_root(repo), repo / "hooks")
+            self.assertEqual(rules_root(repo), repo / "rules")
+            self.assertEqual(tool_entry(repo), repo / "tool.py")
 
     def test_new_harness_and_installer_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -67,6 +77,14 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(evals_experiments_root(repo), repo / "evals" / "experiments")
             self.assertEqual(install_doc(repo), repo / "docs" / "install.md")
             self.assertEqual(brand_root(repo), repo / "docs" / "brand")
+            (harness / "runtime").mkdir()
+            (harness / "hooks").mkdir()
+            (harness / "rules").mkdir()
+            (harness / "tool.py").write_text("x\n", encoding="utf-8")
+            self.assertEqual(runtime_root(repo), harness / "runtime")
+            self.assertEqual(hooks_root(repo), harness / "hooks")
+            self.assertEqual(rules_root(repo), harness / "rules")
+            self.assertEqual(tool_entry(repo), harness / "tool.py")
 
     def test_install_doc_prefers_docs_paths(self):
         with tempfile.TemporaryDirectory() as temporary:

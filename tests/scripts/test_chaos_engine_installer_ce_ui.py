@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, installer_root  # noqa: E402
+from runtime.repo_layout import installer_entry, installer_root, runtime_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -34,7 +34,7 @@ def load(name: str, path: Path):
 BOOTSTRAP = load("ce_bootstrap_ui_131", installer_entry(ROOT, "bootstrap.py"))
 INSTALL = load("ce_install_ui_131", installer_entry(ROOT, "install.py"))
 SYNC = load("ce_sync_ui_131", ROOT / "scripts" / "ci" / "sync_ce_ui.py")
-UI = load("ce_ui_direct_131", ROOT / "runtime" / "ce_ui.py")
+UI = load("ce_ui_direct_131", runtime_root(ROOT) / "ce_ui.py")
 
 
 class _Tty(io.StringIO):
@@ -267,7 +267,7 @@ class CeUiTests(unittest.TestCase):
     def test_palette_uses_terminal_colours_and_keeps_dim_under_no_color(self):
         """#132 / AC-02: no fixed-RGB text, no blue, dim survives NO_COLOR."""
         sources = {
-            "ce_ui": (ROOT / "runtime" / "ce_ui.py").read_text(encoding="utf-8"),
+            "ce_ui": (runtime_root(ROOT) / "ce_ui.py").read_text(encoding="utf-8"),
             "bootstrap": (installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8"),
         }
         for name, source in sources.items():

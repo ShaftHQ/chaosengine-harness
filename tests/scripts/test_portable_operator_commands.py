@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -32,8 +33,8 @@ def _executable(path: Path) -> None:
 class PortableOperatorCommandTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_portable_hosts")
-        cls.tool = load(ROOT / "tool.py", "ce_portable_tool")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_portable_hosts")
+        cls.tool = load(tool_entry(ROOT), "ce_portable_tool")
 
     def test_windows_mcp_command_is_not_bare_python3(self):
         windows = self.hosts.owned_servers("nt", with_mcp=True)

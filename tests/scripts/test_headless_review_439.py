@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -16,8 +17,8 @@ def _load(name: str, path: Path):
     return module
 
 
-HEADLESS = _load("ce_headless_review_439", ROOT / "runtime" / "headless_review.py")
-PRE_DONE = _load("ce_pre_done_439", ROOT / "runtime" / "pre_done_review.py")
+HEADLESS = _load("ce_headless_review_439", runtime_root(ROOT) / "headless_review.py")
+PRE_DONE = _load("ce_pre_done_439", runtime_root(ROOT) / "pre_done_review.py")
 
 
 class HeadlessReviewTest(unittest.TestCase):

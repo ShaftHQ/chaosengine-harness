@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 _CLEAR_ENV = (
     "CLAUDE_CONFIG",
@@ -66,7 +67,7 @@ def _write_human_session(path: Path, content: str) -> None:
 class PortableLearn5847Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.learn = load(ROOT / "runtime" / "learn_traces.py", "ce_learn_traces_5847")
+        cls.learn = load(runtime_root(ROOT) / "learn_traces.py", "ce_learn_traces_5847")
 
     def test_learn_offline_writes_report_and_git_tracked_actions(self):
         with tempfile.TemporaryDirectory() as temporary:

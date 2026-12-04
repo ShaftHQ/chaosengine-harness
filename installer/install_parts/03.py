@@ -670,7 +670,7 @@ def consumer_untouched_files(project: Path) -> list[str]:
 
 
 def _receipt_shim_module():
-    path = checkout_root() / "hooks" / "receipt_shim.py"
+    path = source_hooks() / "receipt_shim.py"
     spec = importlib.util.spec_from_file_location("ce_receipt_shim_installer", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"unable to load ChaosEngine receipt shim: {path}")

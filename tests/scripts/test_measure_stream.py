@@ -31,6 +31,7 @@ def _planted_secret() -> str:
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -503,10 +504,10 @@ class UpliftAndLspTests(unittest.TestCase):
     def test_lsp_lite_stays_off(self):
         proof = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("no host proved", proof.casefold())
-        guard = _module_text(ROOT / "hooks" / "guard.py")
+        guard = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn("lsp-lite", guard)
         self.assertNotIn("CHAOS_ENGINE_LSP", guard)
-        registry = json.loads((ROOT / "runtime" / "env_registry.d" / "measure.json").read_text(encoding="utf-8"))
+        registry = json.loads((runtime_root(ROOT) / "env_registry.d" / "measure.json").read_text(encoding="utf-8"))
         self.assertIn("CHAOS_ENGINE_TRACE", registry)
         self.assertNotIn("CHAOS_ENGINE_LSP", registry)
         self.assertFalse(trace_recorder.enabled({}))

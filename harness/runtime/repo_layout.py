@@ -106,3 +106,46 @@ def references_root(repo: Path) -> Path:
     if preferred.is_dir():
         return preferred
     return repo / "references"
+
+
+def _prefer_dir(repo: Path, name: str) -> Path:
+    repo = Path(repo)
+    preferred = repo / "harness" / name
+    if preferred.is_dir():
+        return preferred
+    return repo / name
+
+
+def runtime_root(repo: Path) -> Path:
+    """Prefer harness/runtime when present, else repo/runtime."""
+    return _prefer_dir(repo, "runtime")
+
+
+def hooks_root(repo: Path) -> Path:
+    """Prefer harness/hooks when present, else repo/hooks."""
+    return _prefer_dir(repo, "hooks")
+
+
+def rules_root(repo: Path) -> Path:
+    """Prefer harness/rules when present, else repo/rules."""
+    return _prefer_dir(repo, "rules")
+
+
+def tool_entry(repo: Path) -> Path:
+    """Prefer harness/tool.py when present, else repo/tool.py."""
+    repo = Path(repo)
+    preferred = repo / "harness" / "tool.py"
+    if preferred.is_file():
+        return preferred
+    return repo / "tool.py"
+
+
+def ensure_import_path(repo: Path) -> None:
+    """Put harness/ then repo root on sys.path so ``import runtime`` works."""
+    import sys
+
+    repo = Path(repo)
+    for candidate in (repo / "harness", repo):
+        text = str(candidate)
+        if candidate.is_dir() and text not in sys.path:
+            sys.path.insert(0, text)

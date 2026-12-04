@@ -11,12 +11,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 
 
 def _kernel():
     name = "hook_kernel_followups"
-    spec = importlib.util.spec_from_file_location(name, ROOT / "hooks" / "kernel.py")
+    spec = importlib.util.spec_from_file_location(name, hooks_root(ROOT) / "kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)

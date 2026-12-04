@@ -98,6 +98,7 @@ function guardFrom(start) {
       ".chaos-engine/hooks/guard.py",
       "plugins/chaos-engine/hooks/guard.py",
       "chaos-engine/hooks/guard.py",
+      "harness/hooks/guard.py",
     ]) {
       const candidate = path.join(root, relative);
       try {

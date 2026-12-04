@@ -19,9 +19,12 @@ import tempfile
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import harness_root, references_root, skills_root, tool_entry  # noqa: E402
 
 
 LINE_CEILING = 1700
@@ -232,7 +235,7 @@ def _entry_stdout_bytes(root: Path) -> int:
                 directory.mkdir()
                 env[variable] = str(directory)
             completed = subprocess.run(
-                [sys.executable, str(root / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(root)), "entry", "--full"],
                 cwd=root,
                 env=env,
                 capture_output=True,

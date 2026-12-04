@@ -13,10 +13,11 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load_hosts():
-    path = ROOT / "runtime" / "hosts.py"
+    path = runtime_root(ROOT) / "hosts.py"
     spec = importlib.util.spec_from_file_location("chaos_engine_hosts_maven_177", path)
     module = importlib.util.module_from_spec(spec)
     if spec.loader is None:

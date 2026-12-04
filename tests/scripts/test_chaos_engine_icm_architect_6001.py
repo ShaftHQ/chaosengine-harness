@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
 VENDOR = ROOT / "vendor/icm-architect"
 
 
@@ -46,7 +46,7 @@ class IcmArchitectVendorTests(unittest.TestCase):
 class IcmArchitectHostsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "hosts_icm_6001")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_icm_6001")
 
     def test_companion_constants(self):
         self.assertIn(self.hosts.ICM_ARCHITECT_PLUGIN_NAME, self.hosts.COMPANION_PLUGIN_NAMES)
@@ -96,7 +96,7 @@ class IcmArchitectInstallTests(unittest.TestCase):
 class IcmArchitectLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.life = load(ROOT / "hooks/lifecycle.py", "life_icm_6001")
+        cls.life = load(hooks_root(ROOT) / "lifecycle.py", "life_icm_6001")
 
     def test_advisory_not_required_intensity(self):
         self.assertEqual(self.life.COMPANION_NAMES, ("caveman", "ponytail"))

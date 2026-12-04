@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -33,10 +33,10 @@ def _load(name: str, path: Path):
 class OpenBotIssue260Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hosts = _load("ce_260_hosts", ROOT / "runtime" / "hosts.py")
-        cls.stores = _load("ce_260_stores", ROOT / "runtime" / "stores.py")
-        cls.deps = _load("ce_260_deps", ROOT / "runtime" / "dependencies.py")
-        cls.conformance = _load("ce_260_conformance", ROOT / "runtime" / "conformance.py")
+        cls.hosts = _load("ce_260_hosts", runtime_root(ROOT) / "hosts.py")
+        cls.stores = _load("ce_260_stores", runtime_root(ROOT) / "stores.py")
+        cls.deps = _load("ce_260_deps", runtime_root(ROOT) / "dependencies.py")
+        cls.conformance = _load("ce_260_conformance", runtime_root(ROOT) / "conformance.py")
         cls.install = _load("ce_260_install", installer_entry(ROOT, "install.py"))
         cls.bootstrap = _load("ce_260_bootstrap", installer_entry(ROOT, "bootstrap.py"))
 

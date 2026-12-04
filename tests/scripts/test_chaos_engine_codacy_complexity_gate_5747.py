@@ -12,11 +12,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 GATE = ROOT / "references/complexity-gate.md"
 LEVEL1 = ROOT / "references/level-1-catalog.md"
 SKILL = ROOT / "skills/chaos-engine/SKILL.md"
 PLAYBOOK = ROOT / "references/work-github-playbook.md"
-GUARD = ROOT / "hooks/guard.py"
+GUARD = hooks_root(ROOT) / "guard.py"
 
 
 def load(path: Path, name: str):

@@ -15,9 +15,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry  # noqa: E402
+ensure_import_path(ROOT)
 VERSION_PATH = ROOT / "VERSION"
 # Commit-date scheme <major>.<YYYYMMDD>.<index> (index is 0-based on that UTC day).
 # 0.<quarter>.<YYYYMMDD>.<n> and legacy YYYY.MM.DD[.N] still parse.

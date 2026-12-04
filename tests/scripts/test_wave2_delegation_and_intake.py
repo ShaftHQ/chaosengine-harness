@@ -9,10 +9,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "hooks" / "delegation_gate.py"
+    path = hooks_root(ROOT) / "delegation_gate.py"
     name = "ce_delegation_gate_wave2"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:

@@ -12,13 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def load(name: str):
     path = ROOT / f"{name}.py"
     if not path.is_file():
-        nested = ROOT / "runtime" / f"{name}.py"
+        nested = runtime_root(ROOT) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"ce_{name}_6540", path)

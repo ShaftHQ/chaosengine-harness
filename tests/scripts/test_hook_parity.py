@@ -18,6 +18,7 @@ from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -33,11 +34,11 @@ def load(path: Path, name: str):
 class HookParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.kernel = load(ROOT / "hooks" / "kernel.py", "ce_hook_parity_kernel")
-        cls.surfaces = load(ROOT / "runtime" / "hook_surfaces.py", "ce_hook_parity_surfaces")
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_hook_parity_hosts")
-        cls.guard = load(ROOT / "hooks" / "guard.py", "ce_hook_parity_guard")
-        cls.launch = load(ROOT / "hooks" / "launch.py", "ce_hook_parity_launch")
+        cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_hook_parity_kernel")
+        cls.surfaces = load(runtime_root(ROOT) / "hook_surfaces.py", "ce_hook_parity_surfaces")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hook_parity_hosts")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_hook_parity_guard")
+        cls.launch = load(hooks_root(ROOT) / "launch.py", "ce_hook_parity_launch")
 
     def test_cursor_native_payload_normalizes_and_renders_deny_fields(self):
         event = self.kernel.normalize_event(
@@ -147,7 +148,7 @@ class HookParityTests(unittest.TestCase):
         env = os.environ.copy()
         env["CHAOS_ENGINE_HOST"] = "antigravity"
         completed = subprocess.run(
-            [sys.executable, str(ROOT / "hooks" / "guard.py")],
+            [sys.executable, str(hooks_root(ROOT) / "guard.py")],
             input=payload,
             capture_output=True,
             text=True,
@@ -175,7 +176,7 @@ class HookParityTests(unittest.TestCase):
             env = os.environ.copy()
             env.pop("CE_HOOK_TRACE", None)
             subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "cursor"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "cursor"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -187,7 +188,7 @@ class HookParityTests(unittest.TestCase):
             trace = project / "trace.log"
             env["CE_HOOK_TRACE"] = str(trace)
             subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "cursor"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "cursor"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -593,7 +594,7 @@ class HookParityTests(unittest.TestCase):
 
             # Project hook fires and executes guard once.
             proj_res = subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude", "PreToolUse"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "claude", "PreToolUse"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -608,7 +609,7 @@ class HookParityTests(unittest.TestCase):
 
             # User-layer duplicate for active project session defers cleanly (exit 0, 0 extra guard runs).
             user_res = subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude", "PreToolUse", "--layer", "user"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "claude", "PreToolUse", "--layer", "user"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -635,7 +636,7 @@ class HookParityTests(unittest.TestCase):
                     }
                 )
                 foreign_res = subprocess.run(
-                    [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude", "PreToolUse", "--layer", "user"],
+                    [sys.executable, str(hooks_root(ROOT) / "launch.py"), "claude", "PreToolUse", "--layer", "user"],
                     input=foreign_payload,
                     capture_output=True,
                     text=True,
@@ -678,7 +679,7 @@ class HookParityTests(unittest.TestCase):
 
     def test_cursor_shell_strreplace_and_multiedit_reach_the_guard(self):
         """Cursor Shell and edit tools must not be matcher-short-circuited."""
-        launch_path = ROOT / "hooks" / "launch.py"
+        launch_path = hooks_root(ROOT) / "launch.py"
         payloads = (
             ("PreToolUse", "Shell", {"command": "rm -rf /tmp/nope"}),
             ("PostToolUse", "Shell", {"command": "rm -rf /tmp/nope"}),
@@ -695,7 +696,7 @@ class HookParityTests(unittest.TestCase):
                 self.assertEqual(data, self.launch.apply_matchers(launch_path, data, event))
 
     def test_mutation_aliases_are_accepted_by_matchers(self):
-        policy = json.loads((ROOT / "hooks" / "matchers.json").read_text(encoding="utf-8"))
+        policy = json.loads((hooks_root(ROOT) / "matchers.json").read_text(encoding="utf-8"))
         shell_tools = {"PowerShell", "Bash"}
         for bucket in ("preventive", "observational"):
             pattern = re.compile("(?:" + "|".join(policy[bucket]) + ")", re.I)
@@ -706,7 +707,7 @@ class HookParityTests(unittest.TestCase):
                     self.assertIsNotNone(pattern.fullmatch(raw), raw)
 
     def test_claude_pretooluse_callback_exception_fails_closed(self):
-        lifecycle = load(ROOT / "hooks" / "lifecycle.py", "ce_hook_parity_lifecycle_closed")
+        lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "ce_hook_parity_lifecycle_closed")
 
         def boom(_event, _host):
             raise RuntimeError("boom")
@@ -749,7 +750,7 @@ class HookParityTests(unittest.TestCase):
             (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             res = subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "claude"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -777,7 +778,7 @@ class HookParityTests(unittest.TestCase):
             bom = "\ufeff"
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             res = subprocess.run(
-                [sys.executable, str(ROOT / "hooks" / "launch.py"), "claude"],
+                [sys.executable, str(hooks_root(ROOT) / "launch.py"), "claude"],
                 input=(bom + payload).encode("utf-8"),
                 capture_output=True,
                 text=False,
@@ -809,7 +810,7 @@ class HookParityTests(unittest.TestCase):
             bom = "\ufeff"
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             res = subprocess.run(
-                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                [node, str(hooks_root(ROOT) / "launch.js"), "claude"],
                 input=(bom + payload).encode("utf-8"),
                 capture_output=True,
                 text=False,
@@ -839,7 +840,7 @@ class HookParityTests(unittest.TestCase):
             (project / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
             payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
             res = subprocess.run(
-                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                [node, str(hooks_root(ROOT) / "launch.js"), "claude"],
                 input=payload.encode("utf-8"),
                 capture_output=True,
                 text=False,
@@ -857,9 +858,9 @@ class RetrieveGateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.justification = load(
-            ROOT / "hooks" / "retrieve_justification.py", "ce_hook_parity_retrieve"
+            hooks_root(ROOT) / "retrieve_justification.py", "ce_hook_parity_retrieve"
         )
-        cls.shim = load(ROOT / "hooks" / "receipt_shim.py", "ce_hook_parity_shim")
+        cls.shim = load(hooks_root(ROOT) / "receipt_shim.py", "ce_hook_parity_shim")
 
     def test_skill_shell_and_prompt_expansion_share_pretool_denies(self):
         justify = self.justification
@@ -1029,7 +1030,7 @@ class RetrieveGateTests(unittest.TestCase):
 
     def test_prepend_macos_path_on_darwin(self):
         """launch.py must prepend /opt/homebrew/bin and ~/.local/bin on darwin."""
-        launch = load(ROOT / "hooks" / "launch.py", "ce_test_prepend_darwin")
+        launch = load(hooks_root(ROOT) / "launch.py", "ce_test_prepend_darwin")
         homebrew = "/opt/homebrew/bin"
         local_bin = str(Path("~/.local/bin").expanduser())
         with mock.patch.object(launch.sys, "platform", "darwin"), \
@@ -1051,7 +1052,7 @@ class RetrieveGateTests(unittest.TestCase):
 
     def test_prepend_macos_path_skipped_on_linux(self):
         """launch.py must leave PATH unchanged on linux."""
-        launch = load(ROOT / "hooks" / "launch.py", "ce_test_prepend_linux")
+        launch = load(hooks_root(ROOT) / "launch.py", "ce_test_prepend_linux")
         with mock.patch.object(launch.sys, "platform", "linux"):
             env = os.environ.copy()
             original_path = env.get("PATH", "")
@@ -1080,7 +1081,7 @@ class RetrieveGateTests(unittest.TestCase):
             env["CHAOS_ENGINE_PLATFORM"] = "darwin"
             env["CHAOS_ENGINE_FORCE_PATH_DIRS"] = "1"
             res = subprocess.run(
-                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                [node, str(hooks_root(ROOT) / "launch.js"), "claude"],
                 input=payload,
                 capture_output=True,
                 text=True,
@@ -1114,7 +1115,7 @@ class RetrieveGateTests(unittest.TestCase):
             original_path = env.get("PATH", "")
             env["CHAOS_ENGINE_PLATFORM"] = "linux"
             res = subprocess.run(
-                [node, str(ROOT / "hooks" / "launch.js"), "claude"],
+                [node, str(hooks_root(ROOT) / "launch.js"), "claude"],
                 input=payload,
                 capture_output=True,
                 text=True,

@@ -833,7 +833,10 @@ def _catalog_source(module_name: str) -> str:
         "ce_install_options": "install_options.py",
         "ce_install_config": "install_config.py",
     }[module_name]
-    sibling = checkout_root() / "runtime" / filename
+    root = checkout_root()
+    sibling = root / "harness" / "runtime" / filename
+    if not sibling.is_file():
+        sibling = root / "runtime" / filename
     if sibling.is_file():
         return sibling.read_text(encoding="utf-8")
     embedded = globals().get("_INSTALL_CATALOG_EMBED", {})

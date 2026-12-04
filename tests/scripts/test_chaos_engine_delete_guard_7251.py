@@ -17,6 +17,7 @@ import unittest.mock
 
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 CORE = ROOT
 
 def _module_text(path: Path) -> str:
@@ -905,7 +906,7 @@ class SessionCloseWorktreeCleanupTests(unittest.TestCase):
     def test_pre_done_flags_leftover_session_worktrees_after_merged_pr(self):
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("ce_pre_done_489", ROOT / "runtime" / "pre_done_review.py")
+        spec = importlib.util.spec_from_file_location("ce_pre_done_489", runtime_root(ROOT) / "pre_done_review.py")
         pre_done = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pre_done)
         wt = self.base / "wt-leftover"

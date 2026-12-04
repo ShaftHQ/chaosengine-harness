@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 DOC = ROOT / "references/token-budget-modes.md"
 
 
 def load_lifecycle():
-    path = ROOT / "hooks/lifecycle.py"
+    path = hooks_root(ROOT) / "lifecycle.py"
     spec = importlib.util.spec_from_file_location("ce_lifecycle_budget", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

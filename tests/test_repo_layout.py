@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_PYTHON = {"tool.py"}
+ROOT_PYTHON = {"tool.py"} if (ROOT / "tool.py").is_file() else set()
 
 
 def _parallel_temp_dir(name: str) -> bool:

@@ -19,8 +19,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "hooks" / "guard.py"
-REFLECTION_PATH = ROOT / "hooks" / "reflection.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+GUARD_PATH = hooks_root(ROOT) / "guard.py"
+REFLECTION_PATH = hooks_root(ROOT) / "reflection.py"
 SKILL = ROOT / "skills" / "chaos-engine" / "SKILL.md"
 
 

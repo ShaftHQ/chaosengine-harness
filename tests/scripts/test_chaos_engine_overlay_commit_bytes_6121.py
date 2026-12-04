@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 INSTALLER = installer_entry(ROOT, "install.py")
-OVERLAY = ROOT / "runtime" / "overlay_match.py"
+OVERLAY = runtime_root(ROOT) / "overlay_match.py"
 SOURCE = ROOT
 MARKER = "\n# commit-byte-marker-6121\n"
 

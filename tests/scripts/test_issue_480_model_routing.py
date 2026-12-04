@@ -14,7 +14,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import model_routing as mr
 import review_packet as rp
@@ -166,7 +167,7 @@ class TestRoutingCLI(unittest.TestCase):
     def test_routing_explain_execute(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "routing", "explain", "execute"],
+            [sys.executable, str(tool_entry(ROOT)), "routing", "explain", "execute"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)
@@ -324,7 +325,7 @@ class TestPromptCLI(unittest.TestCase):
     def test_prompt_prefix_hash_kind_entry(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "prompt", "prefix-hash", "--kind", "entry"],
+            [sys.executable, str(tool_entry(ROOT)), "prompt", "prefix-hash", "--kind", "entry"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)
@@ -376,7 +377,7 @@ class TestUsageReportCLI(unittest.TestCase):
     def test_usage_report_fixture(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "usage", "report"],
+            [sys.executable, str(tool_entry(ROOT)), "usage", "report"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)

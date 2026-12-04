@@ -19,7 +19,12 @@ from functools import lru_cache
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+sys.path.insert(0, str(_ROOT))  # noqa: E402 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import harness_root, references_root, runtime_root  # noqa: E402
 from tests.scripts.ce_installed_fixture import (
     SOURCE,
     build_installed_project,
@@ -176,7 +181,7 @@ class GuardReachabilityTest(unittest.TestCase):
                     self.assertTrue(self.allowed(path))
 
     def test_role_adapters_point_at_installed_allowed_paths(self):
-        hosts_module = load_module("ce_reachability_hosts", SOURCE / "runtime" / "hosts.py")
+        hosts_module = load_module("ce_reachability_hosts", runtime_root(SOURCE) / "hosts.py")
         for relative in hosts_module.ROLE_ADAPTER_PATHS:
             body = hosts_module.role_adapter_desired(relative).decode("utf-8")
             with self.subTest(adapter=relative):
@@ -192,7 +197,8 @@ class GuardReachabilityTest(unittest.TestCase):
                 for path in source_named:
                     # SOURCE is the chaos-engine/ package root.
                     relative = path.removeprefix("chaos-engine/")
-                    self.assertTrue((SOURCE / relative).is_file(), path)
+                    core = harness_root(SOURCE)
+                    self.assertTrue((core / relative).is_file() or (SOURCE / relative).is_file(), path)
                     twin = f".chaos-engine/{relative}"
                     self.assertTrue(self.allowed(twin), twin)
 
@@ -229,7 +235,7 @@ class GuardReachabilityTest(unittest.TestCase):
         This ensures the reachability LINK regex does not pick it up as a
         broken link target, and AC-5 still requires that path substring.
         """
-        l1_path = SOURCE / "references" / "level-1-catalog.md"
+        l1_path = references_root(SOURCE) / "level-1-catalog.md"
         l1_text = l1_path.read_text(encoding="utf-8")
         assert_owned_channel_catalog_predicate(l1_text)
 

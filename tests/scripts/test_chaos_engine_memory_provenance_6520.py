@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -22,8 +23,8 @@ def load(path: pathlib.Path, name: str):
 class MemoryProvenanceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.prov = load(ROOT / "runtime" / "memory_provenance.py", "ce_mem_prov_6520")
-        cls.heuristics = load(ROOT / "runtime" / "heuristics.py", "ce_heuristics_6520")
+        cls.prov = load(runtime_root(ROOT) / "memory_provenance.py", "ce_mem_prov_6520")
+        cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_heuristics_6520")
 
     def test_reference_and_permanent_rule(self):
         refs = ROOT / "references"

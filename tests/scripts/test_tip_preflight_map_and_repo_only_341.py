@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -43,7 +44,7 @@ def _make_repo(tmp_path: Path) -> Path:
     (overlay / "runtime").mkdir(parents=True)
     (overlay / "references").mkdir(parents=True)
     script = overlay / "runtime/harness_map.py"
-    script.write_text((ROOT / "runtime/harness_map.py").read_text(encoding="utf-8"), encoding="utf-8")
+    script.write_text((runtime_root(ROOT) / "harness_map.py").read_text(encoding="utf-8"), encoding="utf-8")
     harness_map = _load(script, "ce_test_harness_map_341")
     map_file = overlay / "references/harness-map.md"
     map_file.write_text(harness_map.render(overlay), encoding="utf-8")

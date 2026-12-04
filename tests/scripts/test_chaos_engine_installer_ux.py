@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -2291,8 +2291,8 @@ class InstallerUxTests(unittest.TestCase):
             return "".join(chunks)
 
         installer = _split_text(installer_entry(ROOT, "install.py"))
-        dependencies = _split_text(ROOT / "runtime" / "dependencies.py")
-        hosts = _split_text(ROOT / "runtime" / "hosts.py")
+        dependencies = _split_text(runtime_root(ROOT) / "dependencies.py")
+        hosts = _split_text(runtime_root(ROOT) / "hosts.py")
         self.assertIn("reporter=reporter", bootstrap)
         self.assertIn("confirmer=confirm", bootstrap)
         self.assertIn("confirmer=confirmer", installer)
@@ -2302,7 +2302,7 @@ class InstallerUxTests(unittest.TestCase):
 
 
 
-HOSTS = load("chaos_engine_hosts_ux", ROOT / "runtime" / "hosts.py")
+HOSTS = load("chaos_engine_hosts_ux", runtime_root(ROOT) / "hosts.py")
 
 
 class _Tty(io.StringIO):

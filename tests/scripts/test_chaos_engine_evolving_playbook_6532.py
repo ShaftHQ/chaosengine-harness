@@ -9,6 +9,7 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -23,7 +24,7 @@ def load(path: pathlib.Path, name: str):
 class EvolvingPlaybookTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.heuristics = load(ROOT / "runtime" / "heuristics.py", "ce_playbook_6532")
+        cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_playbook_6532")
         cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_6532")
 
     def _project(self, tmp: str) -> pathlib.Path:

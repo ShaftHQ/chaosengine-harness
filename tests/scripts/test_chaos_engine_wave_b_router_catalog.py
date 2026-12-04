@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-LIFECYCLE = ROOT / "hooks/lifecycle.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
 ZERO = ROOT / "references/zero-llm-catalog.md"
 TOKEN = ROOT / "references/token-budget-modes.md"
 LEVEL1 = ROOT / "references/level-1-catalog.md"

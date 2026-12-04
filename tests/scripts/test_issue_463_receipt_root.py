@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 RECEIPT = ".chaos-engine-state/delegation-receipt.json"
 DOC = (
     "The edit gate reads `.chaos-engine-state/delegation-receipt.json` under the "
@@ -29,7 +30,7 @@ BRIEF = "\n".join(
 
 def load_gate():
     spec = importlib.util.spec_from_file_location(
-        "ce_delegation_gate_issue_463", ROOT / "hooks" / "delegation_gate.py"
+        "ce_delegation_gate_issue_463", hooks_root(ROOT) / "delegation_gate.py"
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("hooks/delegation_gate.py could not be loaded")

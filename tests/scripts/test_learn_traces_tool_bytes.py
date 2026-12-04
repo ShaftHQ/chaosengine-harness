@@ -11,10 +11,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "runtime" / "learn_traces.py"
+    path = runtime_root(ROOT) / "learn_traces.py"
     spec = importlib.util.spec_from_file_location("ce_learn_traces_bytes", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(path)

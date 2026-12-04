@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 HOSTS = (
     "claude",
     "codex",
@@ -40,7 +41,7 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
             "ce_listing_budget_skills", ROOT / "scripts/ci/validate_skills.py"
         )
         cls.index = _load(
-            "ce_listing_budget_index", ROOT / "runtime/harness_index.py"
+            "ce_listing_budget_index", runtime_root(ROOT) / "harness_index.py"
         )
         cls.readme = _load(
             "ce_listing_budget_readme", ROOT / "scripts/ci/validate_chaos_engine_readme.py"

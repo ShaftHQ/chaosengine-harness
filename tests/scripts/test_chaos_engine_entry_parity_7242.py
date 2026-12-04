@@ -13,7 +13,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+HOSTS = runtime_root(ROOT) / "hosts.py"
 
 
 def load(path: Path, name: str):
@@ -59,7 +60,7 @@ class EntryParityTests(unittest.TestCase):
         self.assertEqual([], [line for line in extra if line not in allowed])
 
     def test_ethics_card_is_in_bot_entry_and_linked_from_core_card(self):
-        tool = load(ROOT / "tool.py", "ce_tool_7242")
+        tool = load(tool_entry(ROOT), "ce_tool_7242")
         self.assertIn("companions/ethics-card.md", tool.CORE_ENTRY_FILES)
         card = ROOT / "companions/ethics-card.md"
         # #7983: the card cap is 1024 bytes so the person-only bullets fit.
@@ -112,7 +113,7 @@ class ShaftSkillsEntryLinkTest(unittest.TestCase):
             self.assertIn("If that file is absent, skip this route and continue.", text)
 
     def test_generated_host_copy_matches_the_canonical_entry(self):
-        module_path = ROOT / "runtime" / "grok_model_load.py"
+        module_path = runtime_root(ROOT) / "grok_model_load.py"
         spec = importlib.util.spec_from_file_location("grok_model_load_7858", module_path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

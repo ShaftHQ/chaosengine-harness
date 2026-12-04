@@ -14,13 +14,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 import runtime.hosts as hosts  # noqa: E402
 
 
 def load_guard():
     spec = importlib.util.spec_from_file_location(
-        "ce_required_merge_gate", ROOT / "hooks" / "guard.py"
+        "ce_required_merge_gate", hooks_root(ROOT) / "guard.py"
     )
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

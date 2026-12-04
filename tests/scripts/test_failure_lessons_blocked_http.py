@@ -19,8 +19,8 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
-DEPENDENCIES = ROOT / "runtime" / "dependencies.py"
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+DEPENDENCIES = runtime_root(ROOT) / "dependencies.py"
 INSTALLER = installer_entry(ROOT, "install.py")
 
 

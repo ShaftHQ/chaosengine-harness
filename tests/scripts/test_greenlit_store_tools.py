@@ -11,6 +11,7 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -24,7 +25,7 @@ def _load(name: str, path: Path):
 
 class GreenlitStoreToolTest(unittest.TestCase):
     def test_store_tool_uses_the_recorded_path_when_path_is_older(self):
-        stores = _load("stores_greenlit", ROOT / "runtime" / "stores.py")
+        stores = _load("stores_greenlit", runtime_root(ROOT) / "stores.py")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             recorded = root / "recorded" / "mempalace"
@@ -43,7 +44,7 @@ class GreenlitStoreToolTest(unittest.TestCase):
         self.assertEqual(str(recorded), chosen)
 
     def test_store_argv_is_cross_platform_for_a_cmd_launcher(self):
-        stores = _load("stores_greenlit_argv", ROOT / "runtime" / "stores.py")
+        stores = _load("stores_greenlit_argv", runtime_root(ROOT) / "stores.py")
         with mock.patch.object(stores.os, "name", "nt"):
             argv = stores._store_argv(r"C:\Users\a\graphify.cmd", ["extract", "."])
         self.assertEqual(["cmd", "/c", r"C:\Users\a\graphify.cmd", "extract", "."], argv)

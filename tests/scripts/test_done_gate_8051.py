@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import dod  # noqa: E402
 import pre_done_review  # noqa: E402
@@ -57,7 +58,7 @@ def test_tool_py_pre_done_gate_fails_when_rule_skipped(tmp_path: Path):
     path = tmp_path / "obs.json"
     path.write_text(json.dumps(_clean(pr_create=True)), encoding="utf-8")
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "pre-done", "--gate", str(path)],
+        [sys.executable, str(tool_entry(ROOT)), "pre-done", "--gate", str(path)],
         cwd=ROOT,
         capture_output=True,
         text=True,

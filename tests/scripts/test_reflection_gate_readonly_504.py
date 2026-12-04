@@ -15,8 +15,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "hooks" / "guard.py"
-REFLECTION_PATH = ROOT / "hooks" / "reflection.py"
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+GUARD_PATH = hooks_root(ROOT) / "guard.py"
+REFLECTION_PATH = hooks_root(ROOT) / "reflection.py"
 
 
 def _load(name: str, path: Path):
@@ -173,7 +174,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
 
     def test_chaosengine_name_blocked_when_origin_unset(self) -> None:
         """ChaosEngine authorship must fail when origin URL is empty."""
-        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
         failures = mod.pre_commit_identity_failures(
             name="ChaosEngine",
             email="chaosengine@mail.grokbot.com",
@@ -185,7 +186,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
 
     def test_chaosengine_name_blocked_when_origin_unrecognized(self) -> None:
         """ChaosEngine authorship must fail for an unknown origin."""
-        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
         failures = mod.pre_commit_identity_failures(
             name="ChaosEngine",
             email="chaosengine@mail.grokbot.com",
@@ -196,7 +197,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
 
     def test_non_chaosengine_identity_allowed_when_origin_unset(self) -> None:
         """Non-ChaosEngine identities must be allowed when origin is unset."""
-        mod = _load("commit_identity_524", ROOT / "runtime" / "commit_identity.py")
+        mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
         failures = mod.pre_commit_identity_failures(
             name="Developer",
             email="dev@example.com",

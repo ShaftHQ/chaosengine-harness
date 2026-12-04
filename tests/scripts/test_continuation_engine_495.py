@@ -14,8 +14,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = ROOT / "tool.py"
-GUARD = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+TOOL = tool_entry(ROOT)
+GUARD = hooks_root(ROOT) / "guard.py"
 DISPATCH = ROOT / "skills" / "local-agency" / "scripts" / "dispatch.py"
 
 
@@ -27,9 +28,9 @@ def _load(name: str, path: Path):
     return mod
 
 
-CG = _load("ce_test_cg", ROOT / "hooks" / "continuation_gate.py")
-LEDGER = _load("ce_test_ledger", ROOT / "runtime" / "task_ledger.py")
-SURFACES = _load("ce_test_surfaces", ROOT / "runtime" / "hook_surfaces.py")
+CG = _load("ce_test_cg", hooks_root(ROOT) / "continuation_gate.py")
+LEDGER = _load("ce_test_ledger", runtime_root(ROOT) / "task_ledger.py")
+SURFACES = _load("ce_test_surfaces", runtime_root(ROOT) / "hook_surfaces.py")
 
 
 class ContinuationEngine495Test(unittest.TestCase):

@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -25,9 +26,9 @@ def load(path: Path, name: str):
 class CliOverMcpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.policy = load(ROOT / "runtime" / "mcp_policy.py", "ce_mcp_policy_cli")
-        cls.learn = load(ROOT / "runtime" / "learn_traces.py", "ce_learn_traces")
-        cls.research = load(ROOT / "runtime" / "deep_research.py", "ce_deep_research")
+        cls.policy = load(runtime_root(ROOT) / "mcp_policy.py", "ce_mcp_policy_cli")
+        cls.learn = load(runtime_root(ROOT) / "learn_traces.py", "ce_learn_traces")
+        cls.research = load(runtime_root(ROOT) / "deep_research.py", "ce_deep_research")
 
     def test_heal_prompt_prefers_gh_and_cli(self):
         self.assertIn("CLI over MCP", self.policy.HEAL_PROMPT)
@@ -131,7 +132,7 @@ class CliOverMcpTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            overlay = load(ROOT / "runtime" / "overlay_match.py", "ce_overlay_cli_ws3")
+            overlay = load(runtime_root(ROOT) / "overlay_match.py", "ce_overlay_cli_ws3")
             mismatches = overlay.host_backend_mismatches(project)
             self.assertTrue(
                 any(".gemini/settings.json" in item and "chroma" in item for item in mismatches)

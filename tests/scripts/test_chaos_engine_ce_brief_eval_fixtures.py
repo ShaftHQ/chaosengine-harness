@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 FIXTURES = ROOT / "evals/ce-brief-unit-fixtures.json"
 
 
 def load_ce_brief():
-    path = ROOT / "runtime" / "ce_brief.py"
+    path = runtime_root(ROOT) / "ce_brief.py"
     spec = importlib.util.spec_from_file_location("ce_brief_eval", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

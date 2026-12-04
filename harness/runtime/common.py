@@ -17,16 +17,16 @@ _BRANCH_PATTERN = re.compile(r"[^\x00-\x20\x7f~^:?*\\\[\]]+")
 
 
 def runtime_module(root: Path, name: str) -> Path:
-    """Prefer runtime/<name>; fall back to a flat file from an older tree."""
-    nested = root / "runtime" / name
-    if nested.is_file():
-        return nested
+    """Prefer runtime/<name>; fall back to harness/runtime or a flat older tree."""
+    root = Path(root)
+    bases = [root]
     if root.name == "installer":
-        nested = root.parent / "runtime" / name
-        if nested.is_file():
-            return nested
-        return root.parent / name
-    return root / name
+        bases.append(root.parent)
+    for base in bases:
+        for nested in (base / "runtime" / name, base / "harness" / "runtime" / name):
+            if nested.is_file():
+                return nested
+    return (bases[-1] if bases else root) / name
 
 
 def file_sha256(path: Path) -> str:

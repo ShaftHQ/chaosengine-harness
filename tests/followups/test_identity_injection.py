@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 TRUTH = """<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->
 ## Truth
 
@@ -29,7 +30,7 @@ STEP_BACK = (
 
 def _lifecycle():
     name = "identity_injection_lifecycle"
-    spec = importlib.util.spec_from_file_location(name, ROOT / "hooks" / "lifecycle.py")
+    spec = importlib.util.spec_from_file_location(name, hooks_root(ROOT) / "lifecycle.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)

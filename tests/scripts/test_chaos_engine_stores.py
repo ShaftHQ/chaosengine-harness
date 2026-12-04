@@ -17,8 +17,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-STORES = ROOT / "runtime" / "stores.py"
-TOOL = ROOT / "tool.py"
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+STORES = runtime_root(ROOT) / "stores.py"
+TOOL = tool_entry(ROOT)
 
 
 def load_stores():
@@ -171,7 +172,7 @@ class SharedStoreTest(unittest.TestCase):
 
             import importlib.util
 
-            dependencies_path = ROOT / "runtime" / "dependencies.py"
+            dependencies_path = runtime_root(ROOT) / "dependencies.py"
             spec = importlib.util.spec_from_file_location(
                 "chaos_engine_dependencies_stores", dependencies_path
             )
@@ -182,7 +183,7 @@ class SharedStoreTest(unittest.TestCase):
                 dependencies.active_dispatch(clone, "mempalace", ["--version"]),
             )
 
-            shim_path = ROOT / "runtime" / "mempalace_fast_mine.py"
+            shim_path = runtime_root(ROOT) / "mempalace_fast_mine.py"
             shim_spec = importlib.util.spec_from_file_location(
                 "chaos_engine_fast_mine_stores", shim_path
             )
@@ -392,7 +393,7 @@ class SharedStoreTest(unittest.TestCase):
         # #6409: retrieve never answers from an outdated graph silently.
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("ce_retrieve_6409", ROOT / "runtime" / "retrieve.py")
+        spec = importlib.util.spec_from_file_location("ce_retrieve_6409", runtime_root(ROOT) / "retrieve.py")
         retrieve = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retrieve)
         self.assertEqual("absent", retrieve.graph_freshness_field(self.primary)["status"])
@@ -623,14 +624,14 @@ class SharedStoreTest(unittest.TestCase):
         import importlib.util
 
         hosts_spec = importlib.util.spec_from_file_location(
-            "ce_hosts_palace_6248", ROOT / "runtime" / "hosts.py"
+            "ce_hosts_palace_6248", runtime_root(ROOT) / "hosts.py"
         )
         if hosts_spec is None or hosts_spec.loader is None:
             raise AssertionError("cannot load chaos-engine/hosts.py")
         hosts = importlib.util.module_from_spec(hosts_spec)
         hosts_spec.loader.exec_module(hosts)
         deps_spec = importlib.util.spec_from_file_location(
-            "ce_deps_palace_6248", ROOT / "runtime" / "dependencies.py"
+            "ce_deps_palace_6248", runtime_root(ROOT) / "dependencies.py"
         )
         if deps_spec is None or deps_spec.loader is None:
             raise AssertionError("cannot load chaos-engine/dependencies.py")
@@ -640,7 +641,7 @@ class SharedStoreTest(unittest.TestCase):
         canonical = self.stores.resolve_palace(self.linked)
         self.assertEqual(canonical, deps.mempalace_project_palace(self.linked))
         tool_spec = importlib.util.spec_from_file_location(
-            "ce_tool_palace_6248", ROOT / "tool.py"
+            "ce_tool_palace_6248", tool_entry(ROOT)
         )
         if tool_spec is None or tool_spec.loader is None:
             raise AssertionError("cannot load chaos-engine/tool.py")
@@ -1078,7 +1079,7 @@ class StoreIndexAttributionTest(unittest.TestCase):
         node = next(n for n in merged["nodes"] if n["id"] == "docs:" + self.PATHS[0])
         self.assertEqual(self.PATHS[0], node["source_file"])
         import importlib.util
-        spec = importlib.util.spec_from_file_location("ce_retrieve_doc_src", ROOT / "runtime" / "retrieve.py")
+        spec = importlib.util.spec_from_file_location("ce_retrieve_doc_src", runtime_root(ROOT) / "retrieve.py")
         retrieve = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retrieve)
         line = f"NODE {node['label']} [src={node['source_file']} loc= community=]"
@@ -1160,7 +1161,7 @@ with mod.refresh_lock(Path(sys.argv[2])):
         self.database.write_bytes(b"not a database")
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "ce_retrieve_7118", ROOT / "runtime" / "retrieve.py"
+            "ce_retrieve_7118", runtime_root(ROOT) / "retrieve.py"
         )
         retrieve = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retrieve)
@@ -1196,7 +1197,7 @@ def load_hosts_directory_status(palace: Path) -> dict:
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "ce_hosts_7118", ROOT / "runtime" / "hosts.py"
+        "ce_hosts_7118", runtime_root(ROOT) / "hosts.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -1598,7 +1599,7 @@ def load_split():
 def load_split_module(name: str):
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(f"ce_{name}_ws2", ROOT / "runtime" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"ce_{name}_ws2", runtime_root(ROOT) / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

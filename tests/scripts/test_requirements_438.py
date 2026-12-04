@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 CALCULATOR = """# Requirements: build me a calculator
 Source request: "build me a calculator"
@@ -35,8 +36,8 @@ def _load(name: str, path: Path):
     return module
 
 
-REQ = _load("ce_requirements_438", ROOT / "runtime" / "requirements_file.py")
-PRE_DONE = _load("ce_pre_done_438", ROOT / "runtime" / "pre_done_review.py")
+REQ = _load("ce_requirements_438", runtime_root(ROOT) / "requirements_file.py")
+PRE_DONE = _load("ce_pre_done_438", runtime_root(ROOT) / "pre_done_review.py")
 
 
 class RequirementsLintTest(unittest.TestCase):

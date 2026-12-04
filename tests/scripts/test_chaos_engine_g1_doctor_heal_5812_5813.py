@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 INSTALL = installer_entry(ROOT, "install.py")
-HEAL = ROOT / "runtime" / "official_self_heal.py"
+HEAL = runtime_root(ROOT) / "official_self_heal.py"
 
 
 def load(path: Path, name: str):

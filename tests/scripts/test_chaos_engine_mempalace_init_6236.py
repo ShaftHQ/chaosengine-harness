@@ -27,11 +27,12 @@ from tests.scripts.test_chaos_engine_installer import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 PALACE = ".chaos-engine-state/mempalace"
 
 
 def load_hosts():
-    spec = importlib.util.spec_from_file_location("ce_hosts_6236", SOURCE / "runtime" / "hosts.py")
+    spec = importlib.util.spec_from_file_location("ce_hosts_6236", runtime_root(SOURCE) / "hosts.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

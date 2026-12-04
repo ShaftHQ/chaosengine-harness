@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -26,8 +26,8 @@ def _load(name: str, path: Path):
     return module
 
 
-HOSTS = _load("instruction_mode_hosts", ROOT / "runtime" / "hosts.py")
-MODE = _load("instruction_mode_runtime", ROOT / "runtime" / "instruction_mode.py")
+HOSTS = _load("instruction_mode_hosts", runtime_root(ROOT) / "hosts.py")
+MODE = _load("instruction_mode_runtime", runtime_root(ROOT) / "instruction_mode.py")
 
 
 class InventoryDriftTests(unittest.TestCase):

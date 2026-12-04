@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import tool_entry  # noqa: E402
 CE = ROOT
 STUB = (
     "from pathlib import Path\n"
@@ -27,7 +28,7 @@ def load(path: Path, name: str):
 class RetrieveMarkerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tool = load(CE / "tool.py", "ce_tool_retrieve_7242")
+        cls.tool = load(tool_entry(CE), "ce_tool_retrieve_7242")
 
     def _installed(self, tmp: Path, entry_time: int) -> Path:
         root = tmp / ".chaos-engine"

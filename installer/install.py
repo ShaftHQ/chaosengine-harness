@@ -7,7 +7,14 @@ from pathlib import Path
 _HERE = Path(__file__).resolve().parent
 _REPO = _HERE.parent if _HERE.name == "installer" else _HERE
 _PARTS = _HERE / "install_parts"
-_HELPER = _REPO / "hooks" / "_part_loader.py"
+def _part_loader() -> Path:
+    preferred = _REPO / "harness" / "hooks" / "_part_loader.py"
+    if preferred.is_file():
+        return preferred
+    return _REPO / "hooks" / "_part_loader.py"
+
+
+_HELPER = _part_loader()
 
 
 def _load_parts() -> None:

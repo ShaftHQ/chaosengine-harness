@@ -30,7 +30,7 @@ run one bounded retrieve (`--store graphify` for what calls or depends on this;
 `--store mempalace` for what happened around this).
 One retrieve per task area, not per file. A cheap read does not wait for a store. A broad search is allowed and owes one retrieve for that session.
 Skip it for harness files (everything in
-[harness-index.json](../harness/manifests/harness-index.json)), for running a script, for files
+[harness-index.json](../manifests/harness-index.json)), for running a script, for files
 you named or that are already in the diff, and when the store is empty or
 degraded or has no project nodes for the path.
 In those cases record `skipped(<reason>)` once and continue.

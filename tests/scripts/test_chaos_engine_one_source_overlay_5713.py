@@ -16,8 +16,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc  # noqa: E402, installer_entry
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
+HOSTS = runtime_root(ROOT) / "hosts.py"
 INSTALL = installer_entry(ROOT, "install.py")
 INVENTORY = ROOT / "scripts/ci/skill_inventory.py"
 OVERLAY_TEMP = ROOT / "scripts/ci/overlay_in_temp.py"
@@ -111,7 +111,7 @@ class OneSourceOverlayTests(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_mutated_agents_marker_is_policy_drift(self):
-        rules = load(ROOT / "runtime" / "rules_source.py", "ce_rules_source_5713")
+        rules = load(runtime_root(ROOT) / "rules_source.py", "ce_rules_source_5713")
         self.assertEqual([], rules.policy_drift())
         self.assertEqual([], self.hosts.competing_policy_errors(ROOT))
         agents = ROOT / "AGENTS.md"

@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import manifest_path  # noqa: E402
-CONTROLLER = ROOT / "runtime" / "dependencies.py"
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
+CONTROLLER = runtime_root(ROOT) / "dependencies.py"
 SPECIFICATION = manifest_path(ROOT, "dependencies.json")
 
 NODE_SPEC = {

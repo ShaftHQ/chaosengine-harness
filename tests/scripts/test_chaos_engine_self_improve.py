@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -25,7 +26,7 @@ ACTIVATION = ROOT / "skills/self-improve/references/activation.md"
 UPSTREAM = ROOT / "skills/self-improve/UPSTREAM.md"
 LICENSE = ROOT / "skills/self-improve/LICENSE"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
-LEARNING = ROOT / "runtime" / "learning.py"
+LEARNING = runtime_root(ROOT) / "learning.py"
 
 
 def load(path: Path, name: str):
@@ -39,7 +40,7 @@ def load(path: Path, name: str):
 class SelfImproveSkillTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.lifecycle = load(ROOT / "hooks/lifecycle.py", "ce_lifecycle_si")
+        cls.lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_si")
         cls.learning = load(LEARNING, "ce_learning_si")
 
     def test_retrospective_files_actionable_items_remotely(self):
@@ -145,7 +146,7 @@ class SelfImproveSkillTests(unittest.TestCase):
         self.assertIn("learning session after every final delivery", life.casefold())
 
     def test_portable_guard_marks_pr_merge_as_confirmed_delivery(self):
-        guard = load(ROOT / "hooks/guard.py", "ce_guard_si_delivery")
+        guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_si_delivery")
         self.assertTrue(guard.confirmed_delivery_command("gh pr merge 123 --merge"))
         self.assertFalse(guard.confirmed_delivery_command("gh pr merge 123 --merge --auto"))
         self.assertFalse(guard.confirmed_delivery_command("gh pr merge 123 --auto --merge"))
@@ -160,7 +161,7 @@ class SelfImproveSkillTests(unittest.TestCase):
         self.assertFalse(
             guard.confirmed_delivery_command("gh pr create --title x --body y")
         )
-        source = _module_text(ROOT / "hooks/guard.py")
+        source = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertIn("Learning Session after every final delivery", source)
         self.assertNotIn("learning_triggered", source)
         self.assertIn("confirmed_delivery_command", source)

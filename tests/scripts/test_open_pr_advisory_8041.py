@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -26,7 +27,7 @@ def load(path: Path, name: str):
 class OpenPrAdvisoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.guard = load(ROOT / "hooks" / "guard.py", "ce_guard_open_pr_8041")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_open_pr_8041")
 
     def test_repo_flag_before_pr_advises_at_the_cap_and_is_silent_under_it(self):
         self.assertEqual("create", self.guard._open_pr_verb(["-R", "ShaftHQ/SHAFT_ENGINE", "pr", "create"]))

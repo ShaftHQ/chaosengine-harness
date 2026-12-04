@@ -34,9 +34,11 @@ jobs:
           test -f harness/skills/chaos-engine/SKILL.md -o -f skills/chaos-engine/SKILL.md \
             || { echo "missing harness/skills/chaos-engine/SKILL.md or skills/chaos-engine/SKILL.md"; exit 1; }
           for f in VERSION LICENSE THIRD_PARTY_NOTICES.md \
-                   install.sh install.ps1 bootstrap.py install.py tool.py; do
+                   install.sh install.ps1 bootstrap.py install.py; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
+          test -f harness/tool.py -o -f tool.py \
+            || { echo "missing harness/tool.py or tool.py"; exit 1; }
           test -f harness/manifests/distributions.json -o -f distributions.json \
             || { echo "missing harness/manifests/distributions.json or distributions.json"; exit 1; }
           test ! -e chaos-engine || { echo "unexpected wrapping chaos-engine/ directory"; exit 1; }
@@ -173,7 +175,7 @@ jobs:
         run: python -m pytest -v -p no:cacheprovider tests/scripts/test_hook_parity.py tests/scripts/test_chaos_engine_exit2_fidelity.py tests/scripts/test_chaos_engine_kernel.py
 
       - name: Tool entrypoint smoke
-        run: python tool.py --help
+        run: python harness/tool.py --help || python tool.py --help
 
   core-cross-os:
     name: Core ${{ matrix.os }}

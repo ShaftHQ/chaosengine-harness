@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -25,7 +26,7 @@ def load(path: pathlib.Path, name: str):
 class WorkflowInductionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = load(ROOT / "runtime" / "workflow_induce.py", "ce_workflow_6518")
+        cls.mod = load(runtime_root(ROOT) / "workflow_induce.py", "ce_workflow_6518")
 
     def _project(self, tmp: str) -> pathlib.Path:
         project = pathlib.Path(tmp)

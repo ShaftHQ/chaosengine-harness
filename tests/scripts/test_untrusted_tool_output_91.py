@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 sys.path.insert(0, str(ROOT / "experiments" / "agentic-graders"))
 
 import ce_brief  # noqa: E402

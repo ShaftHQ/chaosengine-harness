@@ -14,11 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import installer_entry, runtime_root, tool_entry  # noqa: E402
+HOSTS = runtime_root(ROOT) / "hosts.py"
 INSTALL = installer_entry(ROOT, "install.py")
-DEPENDENCIES = ROOT / "runtime" / "dependencies.py"
-TOOL = ROOT / "tool.py"
+DEPENDENCIES = runtime_root(ROOT) / "dependencies.py"
+TOOL = tool_entry(ROOT)
 
 
 def load(path: Path, name: str):

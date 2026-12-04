@@ -20,14 +20,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 GIT = shutil.which("git") or "git"
 
 
 def load(relative: str, name: str):
     path = ROOT / relative
     if not path.is_file() and "/" not in relative:
-        nested = ROOT / "runtime" / relative
+        nested = runtime_root(ROOT) / relative
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(name, path)

@@ -8,12 +8,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 SHA = "a40ede0b368ddff9d2fda803968708ecb7322a28"
 RUN = "https://github.com/example/widgets/actions/runs/44833666425"
 
 
 def _load():
-    path = ROOT / "runtime" / "harness_mindset.py"
+    path = runtime_root(ROOT) / "harness_mindset.py"
     spec = importlib.util.spec_from_file_location("ce_mindset_139", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")

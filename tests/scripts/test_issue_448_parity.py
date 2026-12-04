@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import harness_root, installer_root  # noqa: E402
+from runtime.repo_layout import harness_root, installer_root, runtime_root, tool_entry  # noqa: E402
 MANIFEST_PATH = harness_root(ROOT) / "schemas" / "host-adapter.v1.json"
 PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
@@ -59,7 +59,7 @@ def load_module(path: Path, name: str):
 
 def run_tool(*arguments: str, cwd: Path | None = None, env: dict[str, str] | None = None):
     return subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), *arguments],
+        [sys.executable, str(tool_entry(ROOT)), *arguments],
         cwd=str(cwd or ROOT),
         env=env,
         capture_output=True,
@@ -141,7 +141,7 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
 
 
 def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
-    git_hooks = load_module(ROOT / "runtime" / "git_hooks.py", "ce_git_hooks_448")
+    git_hooks = load_module(runtime_root(ROOT) / "git_hooks.py", "ce_git_hooks_448")
     for name in ("pre-commit", "pre-push"):
         plain = git_hooks.hook_text(name)
         backstop = git_hooks.hook_text(name, backstop=True)
@@ -160,7 +160,7 @@ def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
     )
     hooks = tmp_path / "chaos-engine-hooks"
     hooks.mkdir()
-    (hooks / "secret_guard.py").write_bytes((ROOT / "runtime" / "secret_guard.py").read_bytes())
+    (hooks / "secret_guard.py").write_bytes((runtime_root(ROOT) / "secret_guard.py").read_bytes())
     installed = git_hooks.install_backstop(tmp_path, ["copilot", "cursor", "opencode", "antigravity"])
     assert installed["status"] == "installed"
     assert git_hooks.doctor_line(tmp_path) == "git-hooks: active"
@@ -234,7 +234,7 @@ def test_shipped_checks_still_have_their_source_proofs() -> None:
 
 
 def test_posix_stale_lock_timeout_is_pure() -> None:
-    git_hooks = load_module(ROOT / "runtime" / "git_hooks.py", "ce_git_hooks_lock_448")
+    git_hooks = load_module(runtime_root(ROOT) / "git_hooks.py", "ce_git_hooks_lock_448")
     assert git_hooks.lock_is_stale(31, limit=30)
     assert not git_hooks.lock_is_stale(29, limit=30)
     assert not git_hooks.lock_is_stale(31, limit=None)
@@ -257,7 +257,7 @@ def test_line_endings_rule_is_not_a_new_untracked_file() -> None:
 
 
 def test_noisy_tool_output_uses_existing_store_and_returns_a_handle(tmp_path: Path, capsys) -> None:
-    store = load_module(ROOT / "runtime" / "tool_output_store.py", "ce_tool_output_store_448")
+    store = load_module(runtime_root(ROOT) / "tool_output_store.py", "ce_tool_output_store_448")
     for name in ("pytest.log", "mvn.log", "npm.log", "gh-run-view.log"):
         body = "".join(f"line {index}: failure detail with a long tail\n" for index in range(300))
         preview = store.replacement_preview(body, name=name, project=tmp_path)

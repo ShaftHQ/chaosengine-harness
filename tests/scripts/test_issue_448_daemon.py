@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 from hooks.fast_path import safe_read  # noqa: E402
 from hooks.hook_daemon import Worker, ask, idle_expired, serve  # noqa: E402
@@ -36,7 +37,7 @@ def test_missing_worker_falls_back_to_cold_start(tmp_path: Path) -> None:
     env["CE_HOOK_DAEMON_SOCK"] = str(tmp_path / "absent.sock")
     payload = '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"missing.txt"}}'
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "hooks" / "kernel.py")],
+        [sys.executable, str(hooks_root(ROOT) / "kernel.py")],
         input=payload,
         capture_output=True,
         text=True,
@@ -81,7 +82,7 @@ def test_safe_read_skips_the_heavy_stacks(tmp_path: Path) -> None:
         tmp_path,
     )
     completed = subprocess.run(
-        [sys.executable, "-X", "importtime", str(ROOT / "hooks" / "kernel.py")],
+        [sys.executable, "-X", "importtime", str(hooks_root(ROOT) / "kernel.py")],
         input=payload,
         capture_output=True,
         text=True,

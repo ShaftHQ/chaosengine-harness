@@ -23,6 +23,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 from scripts.agents import status_lease, watch_pr_checks  # noqa: E402
 from scripts.ci import overlay_pre_push  # noqa: E402
@@ -350,7 +351,7 @@ class TipChurnPreflightTest(unittest.TestCase):
             self.assertTrue(any(f.startswith("tip preflight:") and "B607" in f for f in failures))
 
 
-DEPENDENCIES = load(ROOT / "runtime" / "dependencies.py", "ce_dependencies_6166")
+DEPENDENCIES = load(runtime_root(ROOT) / "dependencies.py", "ce_dependencies_6166")
 LIVE_ACCEPTANCE = load(
     ROOT / "scripts/ci/chaos_engine_live_installer_acceptance.py", "ce_live_acceptance_6166"
 )

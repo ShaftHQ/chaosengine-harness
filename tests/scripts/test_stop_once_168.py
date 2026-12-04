@@ -17,9 +17,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
-REFLECTION = ROOT / "hooks" / "reflection.py"
-JUSTIFICATION = ROOT / "hooks" / "retrieve_justification.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
+REFLECTION = hooks_root(ROOT) / "reflection.py"
+JUSTIFICATION = hooks_root(ROOT) / "retrieve_justification.py"
 HIDDEN = "import subprocess\ncmd = ['echo', 'hi']\nsubprocess.run(cmd)\nnote = 'rm -rf /'\n"
 
 

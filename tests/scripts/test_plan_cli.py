@@ -10,7 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import plan_cli  # noqa: E402
 import plan_gate  # noqa: E402
@@ -40,7 +41,7 @@ def test_tool_registers_plan_and_state():
 
 def test_no_network_and_no_sticky_comment():
     for name in ("plan_model.py", "plan_render.py", "plan_cli.py", "plan_gate.py"):
-        text = (ROOT / "runtime" / name).read_text(encoding="utf-8")
+        text = (runtime_root(ROOT) / name).read_text(encoding="utf-8")
         assert "urllib" not in text
         assert "requests" not in text
         assert "gh api" not in text
@@ -234,7 +235,7 @@ def test_tool_py_plan_new_dispatches(tmp_path, monkeypatch):
     env = os.environ.copy()
     env["CHAOS_ENGINE_TASKS_DIR"] = str(tmp_path)
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "plan", "new", "via-tool", "--from-md", str(markdown)],
+        [sys.executable, str(tool_entry(ROOT)), "plan", "new", "via-tool", "--from-md", str(markdown)],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -245,7 +246,7 @@ def test_tool_py_plan_new_dispatches(tmp_path, monkeypatch):
     assert plan_model.load("via-tool")["explanation"] == ""
     assert [step["status"] for step in plan_model.load("via-tool")["steps"]] == ["pending", "done"]
     help_run = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "plan", "--help"],
+        [sys.executable, str(tool_entry(ROOT)), "plan", "--help"],
         cwd=tmp_path,
         env=env,
         capture_output=True,

@@ -38,8 +38,23 @@ def checkout_root() -> Path:
     return here
 
 
+def source_hooks(root: Path | None = None) -> Path:
+    root = root or checkout_root()
+    preferred = root / "harness" / "hooks"
+    return preferred if preferred.is_dir() else root / "hooks"
+
+
+def source_rules(root: Path | None = None) -> Path:
+    root = root or checkout_root()
+    preferred = root / "harness" / "rules"
+    return preferred if preferred.is_dir() else root / "rules"
+
+
 # runpy.run_path executes this file without putting its folder on sys.path.
 _INSTALL_ROOT = str(checkout_root())
+_HARNESS = str(checkout_root() / "harness")
+if Path(_HARNESS).is_dir() and _HARNESS not in sys.path:
+    sys.path.insert(0, _HARNESS)
 if _INSTALL_ROOT not in sys.path:
     sys.path.insert(0, _INSTALL_ROOT)
 import runtime.ce_ui as ce_ui

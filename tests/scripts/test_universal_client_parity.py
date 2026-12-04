@@ -12,9 +12,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 
-HOSTS = ROOT / "runtime" / "hosts.py"
+HOSTS = runtime_root(ROOT) / "hosts.py"
 _UNDOTTED_SKILL = re.compile(r"(?<!\.)chaos-engine/skills/chaos-engine/SKILL\.md")
 _LEGACY_SKILL_SHIMS = (
     ".agents/skills/chaos-engine/SKILL.md",
