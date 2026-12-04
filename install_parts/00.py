@@ -459,6 +459,10 @@ def payload_relative(source: Path, path: Path) -> Path:
     """Installed relative path: core files keep theirs, pack files land in packs/<name>/."""
     if path.is_relative_to(source):
         relative = path.relative_to(source)
+        if relative.parts[:1] == ("harness",):
+            relative = Path(*relative.parts[1:])
+            if not relative.parts:
+                raise ValueError(f"path is outside the ChaosEngine payload: {path}")
         if len(relative.parts) >= 2 and relative.parts[0] == "packs" and relative.parts[1] == _ENGINE_PACK:
             return Path("packs") / "engine_skills" / Path(*relative.parts[2:])
         return relative
@@ -1240,7 +1244,9 @@ def source_files(
     source: Path, distribution: str = DEFAULT_DISTRIBUTION, addons: tuple[str, ...] = ()
 ) -> tuple[Path, ...]:
     reject_link_or_reparse(source)
-    if not (source / "skills/chaos-engine/SKILL.md").is_file():
+    harness_skill = source / "harness" / "skills" / "chaos-engine" / "SKILL.md"
+    flat_skill = source / "skills" / "chaos-engine" / "SKILL.md"
+    if not flat_skill.is_file() and not harness_skill.is_file():
         raise ValueError(f"source is not a portable ChaosEngine tree: {source}")
     if (source / MANIFEST_NAME).exists():
         raise ValueError(f"source contains the reserved manifest path: {MANIFEST_NAME}")
@@ -1250,7 +1256,11 @@ def source_files(
     runtime_files = frozenset(str(relative) for relative in policy["runtimeFiles"])
     files: list[Path] = []
     roots = [source]
-    if not (source / "profiles" / selected_profile).is_dir():
+    if harness_skill.is_file() and not flat_skill.is_file():
+        roots = [source / "harness", source]
+    if not (source / "profiles" / selected_profile).is_dir() and not (
+        source / "harness" / "profiles" / selected_profile
+    ).is_dir():
         roots.append(profile_root(source, selected_profile))
     candidates = [path for root in roots for path in sorted(root.rglob("*"))]
     for path in candidates:

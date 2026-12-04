@@ -1210,8 +1210,10 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
 
     project = Path(root) if root is not None else Path(__file__).resolve().parent
     tokens = [token for token in re.findall(r"[a-z0-9]+", query.casefold()) if len(token) > 1]
+    _layout = _runpy(Path(__file__).resolve().parent / "runtime" / "repo_layout.py", "_ce_repo_layout")
+    _hroot = _layout["harness_root"](project)
     documents: list[dict] = []
-    index = project / "harness-index.json"
+    index = Path(_layout["manifest_path"](project, "harness-index.json"))
     if index.is_file():
         try:
             payload = json.loads(index.read_text(encoding="utf-8"))
@@ -1226,7 +1228,7 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
             documents.append(
                 {"name": entry.get("name"), "path": entry.get("path"), "source": "harness-index", "text": text}
             )
-    catalog = project / "references" / "level-1-catalog.md"
+    catalog = _hroot / "references" / "level-1-catalog.md"
     if not catalog.is_file():
         catalog = project / ".chaos-engine" / "references" / "level-1-catalog.md"
     if catalog.is_file():
