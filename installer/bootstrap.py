@@ -5416,7 +5416,7 @@ def omitted_source_relative(relative: PurePosixPath) -> bool:
     """Brand masters, research notes, repo community files, CI and repo tests are not part of the portable core."""
     return (
         relative.parts[:2] == ("assets", "brand")
-        or relative.parts[:1] in {(".github",), ("tests",), ("experiments",), ("graphify-out",), ("docs",)}
+        or relative.parts[:1] in {(".github",), (".agents",), (".grok",), ("tests",), ("experiments",), ("graphify-out",), ("docs",)}
         or relative.as_posix() in ORIGIN_ONLY_ROOT_FILES
         or relative.as_posix() == REMOTE_MANIFEST_NAME
     )
@@ -5493,7 +5493,7 @@ def resolve_local_clone(explicit: str | Path | None = None) -> Path | None:
     # Only a git checkout qualifies, so an installed overlay is never a source.
     # It is tried before the parent directory so a sibling tree never wins.
     here = checkout_root()
-    if (here / ".git").exists() and (here / ROOT_SKILL_PATH).is_file():
+    if (here / ".git").exists() and _portable_skill(here).is_file():
         candidates.append(here)
     candidates.append(checkout_root().parent)
     seen: set[Path] = set()
@@ -5507,7 +5507,7 @@ def resolve_local_clone(explicit: str | Path | None = None) -> Path | None:
         seen.add(root)
         # Root layout first, then the legacy nested folder (#8057 R1).
         has_install = (root / "install.py").is_file() or (root / "installer" / "install.py").is_file()
-        if (root / ROOT_SKILL_PATH).is_file() and has_install and (root / "VERSION").is_file():
+        if _portable_skill(root).is_file() and has_install and (root / "VERSION").is_file():
             return root
         ce = root / "chaos-engine"
         if not ce.is_dir():
@@ -5530,7 +5530,7 @@ def copy_source_from_local_clone(
 ) -> Path:
     """Copy the bounded ChaosEngine subtree from a local clone (network fallback)."""
     local_root = Path(local_root).resolve()
-    if (local_root / ROOT_SKILL_PATH).is_file():
+    if _portable_skill(local_root).is_file():
         # Repository-root layout wins over a nested folder (#8057 R1).
         source_src = local_root
     else:
@@ -6008,6 +6008,15 @@ def _discover_pack_trees(root: list, opener, encoded_repository: str, tree_shas:
 
 
 ROOT_SKILL_PATH = "skills/chaos-engine/SKILL.md"
+
+
+def _portable_skill(root: Path) -> Path:
+    """Flat skills/ or harness/skills/ (#528 dual-layout)."""
+    flat = root / ROOT_SKILL_PATH
+    if flat.is_file():
+        return flat
+    return root / "harness" / ROOT_SKILL_PATH
+
 NESTED_PREFIX = "chaos-engine"
 
 
