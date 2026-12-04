@@ -11,6 +11,11 @@ import re
 import sys
 from pathlib import Path
 
+_REPO = Path(__file__).resolve().parents[2]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+
 _BLOCK_SCALAR_HEADER = re.compile(r"^[|>][+-]?\d*$")
 
 
@@ -147,6 +152,7 @@ def ghost_findings(root: Path) -> list[str]:
     A line tagged external-example or repo-only is an intentional outside path.
     A chaos-engine/ prefix that exists at the repo root after the prefix is real.
     """
+    _ = harness_root(root), manifest_path(root, "always-loaded-budget.json")
     findings: list[str] = []
     for path in owned_guidance_markdown(root):
         text = path.read_text(encoding="utf-8", errors="replace")

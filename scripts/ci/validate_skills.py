@@ -7,11 +7,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS_ROOTS = ("skills", "vendor/*/skills")
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root  # noqa: E402
+
+SKILLS_ROOTS = ("skills", "vendor/*/skills", "harness/skills", "harness/vendor/*/skills")
 
 
 def skill_dirs(root: Path = ROOT) -> list[Path]:
     """Every skill directory under the configured roots (globs allowed)."""
+    _ = harness_root(root)
     found: list[Path] = []
     for pattern in SKILLS_ROOTS:
         for skills_root in sorted(root.glob(pattern)):

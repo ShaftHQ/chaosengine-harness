@@ -5549,7 +5549,9 @@ def copy_source_from_local_clone(
         )
         if not vanished_temp:
             raise
-    if not (source / "skills/chaos-engine/SKILL.md").is_file():
+    has_flat = (source / "skills/chaos-engine/SKILL.md").is_file()
+    has_harness = (source / "harness/skills/chaos-engine/SKILL.md").is_file()
+    if not has_flat and not has_harness:
         raise ValueError("local ChaosEngine clone is incomplete")
     if reporter is not None:
         reporter.trace("local-clone fallback")
@@ -5794,7 +5796,9 @@ def materialize_manifest_sync(
         if edited and not force:
             print("kept edits: " + ", ".join(edited), file=sys.stderr)
             print(kept_edits_root(project, stamp).as_posix(), file=sys.stderr)
-    if not (source / "skills/chaos-engine/SKILL.md").is_file():
+    has_flat = (source / "skills/chaos-engine/SKILL.md").is_file()
+    has_harness = (source / "harness/skills/chaos-engine/SKILL.md").is_file()
+    if not has_flat and not has_harness:
         raise ValueError("ChaosEngine source tree is incomplete")
     return source, actions
 
@@ -5982,7 +5986,9 @@ def _root_tree_has_layout_hint(root: list) -> bool:
         for item in root
         if isinstance(item, dict)
     }
-    return ("skills", "tree") in names and ("install.py", "blob") in names
+    return (
+        ("skills", "tree") in names and ("install.py", "blob") in names
+    ) or ("harness", "tree") in names
 
 
 def _has_root_skill(entries: list) -> bool:
@@ -6377,7 +6383,9 @@ def _write_verified_tarball(
                 expected=expected,
                 executable=executable,
             )
-    if not (source / "skills/chaos-engine/SKILL.md").is_file():
+    has_flat = (source / "skills/chaos-engine/SKILL.md").is_file()
+    has_harness = (source / "harness/skills/chaos-engine/SKILL.md").is_file()
+    if not has_flat and not has_harness:
         raise ValueError("ChaosEngine source tree is incomplete")
     return source
 
@@ -6551,7 +6559,9 @@ def _write_selected_blobs(
         futures = [pool.submit(fetch_blob, item) for item in selected]
         for future in as_completed(futures):
             future.result()
-    if not (source / "skills/chaos-engine/SKILL.md").is_file():
+    has_flat = (source / "skills/chaos-engine/SKILL.md").is_file()
+    has_harness = (source / "harness/skills/chaos-engine/SKILL.md").is_file()
+    if not has_flat and not has_harness:
         raise ValueError("ChaosEngine source tree is incomplete")
     return source
 

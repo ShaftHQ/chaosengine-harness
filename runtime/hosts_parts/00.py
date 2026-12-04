@@ -289,7 +289,11 @@ def migrate_memory_config(content: bytes) -> bytes:
 
 
 def memory_schema_assets() -> Path:
-    return Path(__file__).resolve().parents[1] / "assets/memory-v5"
+    root = Path(__file__).resolve().parents[1]
+    preferred = root / "schemas" / "memory-v5"
+    if preferred.is_dir():
+        return preferred
+    return root / "assets" / "memory-v5"
 
 
 def validate_memory_storage(project: Path) -> None:
