@@ -10,12 +10,19 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import io
 import json
+import os
 import re
+import secrets
+import shlex
 import shutil
+import signal
 import subprocess  # nosec B404 - local probe only, never executes untrusted input
 import sys
 import tempfile
+import time
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from urllib.parse import urlsplit
@@ -974,6 +981,10 @@ def cmd_brief(args: argparse.Namespace) -> int:
 
 def cmd_chat(args: argparse.Namespace) -> int:
     """POST one chat completion to a READY local OpenAI-compat runtime (#6068)."""
+    problem = delegate_prompt_error(str(getattr(args, "prompt", "") or ""))
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
     blocked = _free_writer_block(args, "dispatch.py argv")
     if blocked:
         print(json.dumps({"state": "UNHEALTHY", "advice": blocked}, sort_keys=True))
@@ -1079,6 +1090,326 @@ def cmd_loop(args: argparse.Namespace, trailing_cmd: list[str]) -> int:
     )
 
 
+_WRITER_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def missing_delegate_fields(text: str) -> list[str]:
+    """FILES and VERIFY are required on a delegate prompt. Name only what is absent."""
+    folded = text.casefold()
+    missing: list[str] = []
+    if re.search(r"\bfiles\b", folded) is None:
+        missing.append("FILES")
+    if re.search(r"\bverify(?:_cmd)?\b", folded) is None:
+        missing.append("VERIFY")
+    return missing
+
+
+def delegate_prompt_error(text: str) -> str | None:
+    missing = missing_delegate_fields(text)
+    if not missing:
+        return None
+    return "missing " + " and ".join(missing)
+
+
+def _verify_command(text: str) -> str:
+    for line in text.splitlines():
+        match = re.match(r"(?i)^\s*(?:[-*]\s*)?verify(?:_cmd)?\s*[:=]\s*(.+?)\s*$", line)
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+def _record_free_receipt(worktree: Path, brief: Path) -> int:
+    """One free-rung receipt per launch. The caller does not run delegation_gate record."""
+    gate_path = SKILLS_ROOT.parent / "hooks" / "delegation_gate.py"
+    gate = _load_module("ce_delegation_gate_launch", gate_path)
+    namespace = argparse.Namespace(
+        rung="free",
+        effort="high",
+        free="selected",
+        why="local writer launch",
+        brief=str(brief.resolve()),
+        prior="",
+        tier="cheapest",
+        mechanical=False,
+        escalated=False,
+        review_cap=None,
+        task_class="",
+        root=str(worktree),
+    )
+    with redirect_stdout(io.StringIO()):
+        return int(gate.record(namespace))
+
+
+def _ready_writer(args: argparse.Namespace, prompt: str, worktree: Path) -> tuple[list[str], dict[str, str]] | None:
+    payload = resolve_local(prefer=args.prefer, model=args.model, allow_cloud=args.allow_cloud)
+    chosen = payload.get("chosen")
+    if payload.get("state") != "READY" or not isinstance(chosen, dict):
+        print(json.dumps(payload, sort_keys=True))
+        return None
+    path = write_ephemeral_config(chosen, None)
+    content = json.dumps(opencode_config(chosen), separators=(",", ":"), sort_keys=True)
+    argv = opencode_argv(chosen, prompt=prompt, workdir=str(worktree), pure=True, variant="high")
+    return argv, {"OPENCODE_CONFIG": str(path), "OPENCODE_CONFIG_CONTENT": content}
+
+
+def _spawn_reaper(state: Path, worktree: Path, command: list[str], extra_env: dict[str, str]) -> None:
+    env = os.environ.copy()
+    env.update(extra_env)
+    subprocess.Popen(  # nosec B603 - writer argv is the orchestrator's own command
+        [sys.executable, str(Path(__file__).resolve()), "_supervise", str(state), str(worktree), "--", *command],
+        cwd=worktree,
+        env=env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _supervise(argv: list[str]) -> int:
+    """Parent of the writer. Writes pid and exit. Not an orchestrator watcher script."""
+    if "--" not in argv or len(argv) < 3:
+        print("missing writer command", file=sys.stderr)
+        return 2
+    sep = argv.index("--")
+    state = Path(argv[0])
+    cwd = Path(argv[1])
+    command = argv[sep + 1 :]
+    if not command:
+        print("missing writer command", file=sys.stderr)
+        return 2
+    log_path = state / "log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("ab") as log:
+        proc = subprocess.Popen(  # nosec B603 - argv already validated by launch
+            command,
+            cwd=cwd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        (state / "pid").write_text(str(proc.pid), encoding="utf-8")
+        code = proc.wait()
+    (state / "exit").write_text(str(code), encoding="utf-8")
+    return 0
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _stop_pid(pid: int) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
+        return
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except OSError:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            return
+    time.sleep(0.1)
+    if not _pid_alive(pid):
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            return
+
+
+def _progress(state: Path, worktree: Path) -> tuple[int, str]:
+    log = state / "log"
+    size = log.stat().st_size if log.is_file() else 0
+    status = subprocess.run(
+        ["git", "-C", str(worktree), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    tree = status.stdout if status.returncode == 0 else ""
+    return size, tree
+
+
+def _run_verify(command: str, worktree: Path) -> int | None:
+    if not command:
+        return None
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return 2
+    if not argv:
+        return None
+    try:
+        done = subprocess.run(argv, cwd=worktree, capture_output=True, text=True, check=False, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+    return int(done.returncode)
+
+
+def _tree_delta(worktree: Path) -> tuple[list[str], str]:
+    status = subprocess.run(
+        ["git", "-C", str(worktree), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status.returncode != 0:
+        return [], ""
+    files: list[str] = []
+    for line in status.stdout.splitlines():
+        path = line[3:].strip() if len(line) > 3 else line.strip()
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1].strip()
+        if path:
+            files.append(path)
+    diff = subprocess.run(
+        ["git", "-C", str(worktree), "diff", "--stat"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return files, diff.stdout if diff.returncode == 0 else ""
+
+
+def cmd_launch(args: argparse.Namespace) -> int:
+    """Validate, record rung=free, start the writer detached, return its id."""
+    brief_path = Path(args.brief).expanduser()
+    worktree = Path(args.worktree).expanduser().resolve()
+    if not brief_path.is_file():
+        print("missing brief", file=sys.stderr)
+        return 2
+    if not worktree.is_dir():
+        print("missing worktree", file=sys.stderr)
+        return 2
+    text = brief_path.read_text(encoding="utf-8")
+    problem = delegate_prompt_error(text)
+    if problem:
+        print(problem, file=sys.stderr)
+        return 2
+    ranged = validate_small_context_brief(text, 65536, root=worktree)
+    if not ranged.get("ok"):
+        print(str(ranged.get("reason") or "brief rejected"), file=sys.stderr)
+        return 2
+    writer = str(getattr(args, "writer", "") or "").strip()
+    extra: dict[str, str] = {}
+    if writer:
+        try:
+            command = shlex.split(writer)
+        except ValueError:
+            print("missing writer command", file=sys.stderr)
+            return 2
+        if not command:
+            print("missing writer command", file=sys.stderr)
+            return 2
+    else:
+        ready = _ready_writer(args, text, worktree)
+        if ready is None:
+            return 1
+        command, extra = ready
+    issue = re.sub(r"[^A-Za-z0-9_-]", "", str(getattr(args, "issue", "") or ""))
+    writer_id = f"{issue}-{secrets.token_hex(4)}" if issue else secrets.token_hex(4)
+    state = worktree / ".chaos-engine-state" / "writers" / writer_id
+    state.mkdir(parents=True, exist_ok=True)
+    stored = state / "brief.md"
+    stored.write_text(text, encoding="utf-8")
+    recorded = _record_free_receipt(worktree, stored)
+    if recorded != 0:
+        return recorded
+    _spawn_reaper(state, worktree, command, extra)
+    print(writer_id)
+    return 0
+
+
+def cmd_wait(args: argparse.Namespace) -> int:
+    """Block until the writer exits or stalls. Exit 0 on clean exit and on stall."""
+    worktree = Path(args.worktree).expanduser().resolve()
+    writer_id = str(args.writer_id)
+    if not _WRITER_ID.fullmatch(writer_id):
+        print("missing writer", file=sys.stderr)
+        return 2
+    state = worktree / ".chaos-engine-state" / "writers" / writer_id
+    if not state.is_dir():
+        print("missing writer", file=sys.stderr)
+        return 2
+    stall_seconds = float(args.stall_seconds)
+    if stall_seconds <= 0:
+        stall_seconds = 120.0
+    started = time.monotonic()
+    last = started
+    pid: int | None = None
+    signature: tuple[int, str] | None = None
+    stalled = False
+    code: int | None = None
+    while True:
+        exit_path = state / "exit"
+        if exit_path.is_file():
+            raw = exit_path.read_text(encoding="utf-8").strip()
+            try:
+                code = int(raw)
+            except ValueError:
+                code = 1
+            break
+        pid_path = state / "pid"
+        if pid is None and pid_path.is_file():
+            try:
+                pid = int(pid_path.read_text(encoding="utf-8").strip())
+            except ValueError:
+                pid = None
+            last = time.monotonic()
+            signature = _progress(state, worktree)
+        if pid is not None and not _pid_alive(pid):
+            if time.monotonic() - started > 2 and not exit_path.is_file():
+                code = 1
+                break
+        elif pid is not None:
+            current = _progress(state, worktree)
+            if current != signature:
+                signature = current
+                last = time.monotonic()
+            elif time.monotonic() - last >= stall_seconds:
+                _stop_pid(pid)
+                stalled = True
+                code = None
+                break
+        elif time.monotonic() - started >= stall_seconds:
+            print("writer did not start", file=sys.stderr)
+            return 1
+        time.sleep(0.05)
+    brief = (state / "brief.md").read_text(encoding="utf-8") if (state / "brief.md").is_file() else ""
+    verify_rc = _run_verify(_verify_command(brief), worktree)
+    files, diffstat = _tree_delta(worktree)
+    verdict = {
+        "diffstat": diffstat,
+        "exit": None if stalled else code,
+        "files_changed": files,
+        "stalled": stalled,
+        "verify_rc": verify_rc,
+    }
+    (state / "verdict.json").write_text(json.dumps(verdict, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(json.dumps(verdict, sort_keys=True))
+    if stalled or code == 0:
+        return 0
+    if code is None:
+        return 1
+    if code < 0:
+        return 128 + abs(code)
+    return code
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # allow_abbrev=False: otherwise --mode abbreviates to --model (#6073).
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -1138,11 +1469,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="when set and response usage is present, record session_token_usage (#6069)",
     )
+    launch_p = sub.add_parser("launch", help="validate a brief, record rung=free, start a detached writer")
+    launch_p.add_argument("--brief", required=True, help="brief file with FILES and VERIFY")
+    launch_p.add_argument("--worktree", required=True, help="writer worktree")
+    launch_p.add_argument("--issue", default="", help="optional issue number stored in the writer id")
+    launch_p.add_argument("--writer", default="", help="writer command; omit to use the READY local runtime")
+    wait_p = sub.add_parser("wait", help="block until the writer exits or stalls")
+    wait_p.add_argument("writer_id")
+    wait_p.add_argument("--worktree", default=".", help="worktree used at launch")
+    wait_p.add_argument("--stall-seconds", type=float, default=120.0, help="idle time before stalled=true")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["_supervise"]:
+        return _supervise(raw[1:])
     trailing: list[str] = []
     if "--" in raw:
         sep = raw.index("--")
@@ -1161,6 +1503,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_brief(args)
     if command == "chat":
         return cmd_chat(args)
+    if command == "launch":
+        return cmd_launch(args)
+    if command == "wait":
+        return cmd_wait(args)
     print(f"unknown command: {command}", file=sys.stderr)
     return 2
 
