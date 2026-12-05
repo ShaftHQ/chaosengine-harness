@@ -16,6 +16,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import time
 
@@ -423,11 +424,7 @@ def _overlay_root(path: pathlib.Path) -> str:
 def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
     overlay_root = _overlay_root(path)
     ptr = base / HOOK_PYTHON_POINTER
-    py = (
-        ptr.read_text(encoding="utf-8").strip()
-        if os.name != "nt" and ptr.is_file()
-        else ""
-    )
+    py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
     # Already the pointer target: a second execv is another interpreter start (#550).
     if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
         import tempfile
@@ -436,13 +433,21 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
         parts = [item for item in existing_pp.split(os.pathsep) if item]
         if overlay_root not in parts:
             os.environ["PYTHONPATH"] = os.pathsep.join([overlay_root, *parts])
+        note_hook_time()
+        if os.name == "nt":
+            # os.execv returns 0 in the Windows parent and drops hook stdout.
+            completed = subprocess.run(  # nosec B603 - argv is fixed managed python + guard path
+                [py, str(path)],
+                input=data.encode("utf-8") if data is not None else None,
+                check=False,
+            )
+            raise SystemExit(completed.returncode)
         if data is not None:
             tmp = tempfile.TemporaryFile()
             tmp.write(data.encode("utf-8"))
             tmp.flush()
             tmp.seek(0)
             os.dup2(tmp.fileno(), 0)
-        note_hook_time()
         os.execv(py, [py, str(path)])  # nosec B606 - argv is fixed managed python + guard path
     if overlay_root not in sys.path:
         sys.path.insert(0, overlay_root)

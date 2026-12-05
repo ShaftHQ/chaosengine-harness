@@ -1336,17 +1336,34 @@ def _fit_grok_session_start(context: str) -> str:
     return best
 
 
+_GROK_CONTEXT_EVENTS = frozenset({
+    "SessionStart",
+    "SessionEnd",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SubagentStop",
+})
+
+
 def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: str) -> None:
-    """Grok reads SessionStart from systemMessage. SessionEnd uses the same channel for the report."""
-    if host != "grok" or event_name not in {"SessionStart", "SessionEnd"} or "additionalContext" not in adapted:
+    """Grok reads hook text from systemMessage. SessionStart is still size-fitted."""
+    if host != "grok" or event_name not in _GROK_CONTEXT_EVENTS or "additionalContext" not in adapted:
         return
     context = adapted.get("additionalContext")
-    if not isinstance(context, str):
+    if not isinstance(context, str) or not context:
         return
     if event_name == "SessionStart":
         context = _fit_grok_session_start(context)
         adapted["additionalContext"] = context
-    adapted["systemMessage"] = context
+        adapted["systemMessage"] = context
+        return
+    existing = adapted.get("systemMessage")
+    if isinstance(existing, str) and existing:
+        adapted["systemMessage"] = existing + "\n" + context
+    else:
+        adapted["systemMessage"] = context
 
 
 @dataclass(frozen=True)

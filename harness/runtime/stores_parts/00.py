@@ -99,7 +99,7 @@ def _fast_git_common_dir(cwd: Path) -> Path | None:
             return None
         if dotgit.is_file():
             try:
-                first_line = dotgit.read_text().strip()
+                first_line = dotgit.read_text(encoding="utf-8").strip()
             except (OSError, UnicodeDecodeError):
                 continue
             if not first_line.startswith("gitdir: "):
@@ -112,7 +112,7 @@ def _fast_git_common_dir(cwd: Path) -> Path | None:
             commfile = gdir / "commondir"
             if commfile.is_file():
                 try:
-                    ct = commfile.read_text().strip()
+                    ct = commfile.read_text(encoding="utf-8").strip()
                 except (OSError, UnicodeDecodeError):
                     if (gdir / "HEAD").is_file():
                         return gdir
@@ -516,7 +516,7 @@ def _read_ref(common: Path, ref: str) -> str | None:
         refpath = common / current_ref
         if refpath.is_file():
             try:
-                content = refpath.read_text().strip()
+                content = refpath.read_text(encoding="utf-8").strip()
             except (OSError, UnicodeDecodeError):
                 content = ""
             if content.startswith("ref: "):
@@ -528,7 +528,7 @@ def _read_ref(common: Path, ref: str) -> str | None:
         packed = common / "packed-refs"
         if packed.is_file():
             try:
-                lines = packed.read_text().splitlines()
+                lines = packed.read_text(encoding="utf-8").splitlines()
             except (OSError, UnicodeDecodeError):
                 lines = []
             for line in lines:
@@ -555,7 +555,7 @@ def default_branch_commit(cwd: Path) -> str:
             head_ref = common / "refs" / "remotes" / "origin" / "HEAD"
             if head_ref.is_file():
                 try:
-                    head_content = head_ref.read_text().strip()
+                    head_content = head_ref.read_text(encoding="utf-8").strip()
                 except (OSError, UnicodeDecodeError):
                     head_content = ""
                 if head_content.startswith("ref: "):
@@ -582,7 +582,7 @@ def default_branch_commit(cwd: Path) -> str:
             config_path = common / "config"
             if config_path.is_file():
                 try:
-                    cfg_text = config_path.read_text()
+                    cfg_text = config_path.read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
                     cfg_text = ""
                 if "[remote " in cfg_text:
