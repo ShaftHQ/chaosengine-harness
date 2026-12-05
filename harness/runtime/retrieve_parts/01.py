@@ -17,6 +17,8 @@ def retrieve(
     host: str | None = None,
     mode: str = "search",
     account: bool = True,
+    wing: str | None = None,
+    room: str | None = None,
 ) -> dict[str, Any]:
     cleaned = " ".join(str(query).split())
     if not cleaned:
@@ -67,8 +69,9 @@ def retrieve(
     elif direct is not None:
         outcome = direct
     else:
+        scope = {key: value for key, value in (("wing", wing), ("room", room)) if value}
         outcome = _keep_store_path_or_skip_no_rare(
-            chosen, cleaned, _run_store(root, chosen, cleaned)
+            chosen, cleaned, _run_store(root, chosen, cleaned, scope or None)
         )
     receipt.update(outcome)
     mindset = _mindset()
@@ -230,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         help="alias of the positional query",
     )
     parser.add_argument("--store", default=None)
+    parser.add_argument("--wing", default=None)
+    parser.add_argument("--room", default=None)
     parser.add_argument("--project", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--host", default=os.environ.get("CHAOS_ENGINE_HOST"))
@@ -260,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
             recheck=args.recheck,
             host=args.host,
             mode=args.mode,
+            wing=args.wing,
+            room=args.room,
         )
     except ValueError as error:
         print(str(error), file=sys.stderr)

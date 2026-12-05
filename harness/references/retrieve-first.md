@@ -169,3 +169,7 @@ Failure to reach GitHub is non-blocking.
 The Learning Session accepts a successful store write, a non-blocking degraded
 disposition, an issue reference, or an explicit “nothing durable.” It never
 demands a retry or derived-store refresh.
+
+## Hybrid palace and the brain command
+
+MemPalace uses `hybrid` when `chroma.sqlite3` is present and `sqlite_exact` when it is not. `CHAOS_ENGINE_MEMPALACE_BACKEND` may pin `hybrid`, `chromadb`, or `sqlite_exact`. `tool.py brain` answers `kg-query`, `kg-add`, `tunnel`, and `explain`. Session start may include `.chaos-engine-state/brain-map.md`. The first broad grep in a session gets one soft redirect; the retry runs. See [brain-retrieval](../skills/brain-retrieval/SKILL.md).
