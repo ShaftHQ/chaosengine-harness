@@ -261,6 +261,7 @@ def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
     bases: list[Path] = []
     if scratch:
         bases.append(Path(scratch))
+    import tempfile
     bases.append(Path(tempfile.gettempdir()))
     try:
         root = Path(project).resolve()
