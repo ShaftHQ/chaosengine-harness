@@ -48,7 +48,7 @@ Skill, references, and templates in that pin are verbatim upstream, nested under
 
 ## Test-driven development adaptation
 
-See [references/test-driven-development.LICENSE](references/test-driven-development.LICENSE).
+See [references/test-driven-development.LICENSE](harness/references/test-driven-development.LICENSE).
 
 ## DeepSeek Harness patterns
 

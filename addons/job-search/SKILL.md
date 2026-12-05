@@ -45,4 +45,4 @@ Route via [channels](references/channels.md). Email: CV attached to an address o
 - Never invent achievements, features, or metrics.
 - Tracker is a cache; read back after every write.
 - Run [check_abstraction.py](scripts/check_abstraction.py) before claiming the tree is clean.
-- Live exams and form-fill-as-the-applicant work: [ethics card](../../companions/ethics-card.md).
+- Live exams and form-fill-as-the-applicant work: [ethics card](../../harness/companions/ethics-card.md).

@@ -499,7 +499,7 @@ Legacy items missing counters read as `0` / `0`.
 | Piece | Path |
 | --- | --- |
 | Module | [`heuristics.py`](../runtime/heuristics.py) `record_feedback` / `apply_delta` / ranked `retrieve_top` |
-| Entry-stamp verify | [`install.py`](../install.py) `is_generated_runtime_file` (ignore `runtime/entry-stamp` only) |
+| Entry-stamp verify | [`install.py`](../../install.py) `is_generated_runtime_file` (ignore `runtime/entry-stamp` only) |
 | Doctor | `heuristics` summary `helpfulTotal` / `harmfulTotal` |
 | CLI | `python3 chaos-engine/runtime/heuristics.py feedback\|delta\|retrieve\|summary` (repo-only) |
 | Unittest | `python3 -m unittest tests.scripts.test_chaos_engine_evolving_playbook_6532 -v` (repo-only) |
@@ -784,7 +784,7 @@ UI chrome parity and not driving hosts as child processes.
 
 | Piece | Path |
 | --- | --- |
-| Fixture corpus | [`evals/parity-fixtures.json`](../evals/parity-fixtures.json) |
+| Fixture corpus | [`evals/parity-fixtures.json`](../../evals/parity-fixtures.json) |
 | Documented runner | `python3 scripts/ci/chaos_engine_eval_parity.py` (repo-only) |
 | Machine report | `python3 scripts/ci/chaos_engine_eval_parity.py --json` (repo-only) |
 | Unittest | `python3 -m unittest tests.scripts.test_chaos_engine_eval_parity_fixtures -v` |
@@ -863,7 +863,7 @@ change under `chaos-engine/` runs the suite through the PR Gate before merge.
 
 | Piece | Path |
 | --- | --- |
-| Manifest | [`evals/harness-suite/manifest.json`](../evals/harness-suite/manifest.json) |
+| Manifest | [`evals/harness-suite/manifest.json`](../../evals/harness-suite/manifest.json) |
 | Runner | `python3 scripts/ci/chaos_engine_harness_eval_suite.py` (repo-only) |
 | Machine report | `python3 scripts/ci/chaos_engine_harness_eval_suite.py --json` (repo-only) |
 | Validate only | `python3 scripts/ci/chaos_engine_harness_eval_suite.py --validate-only` (repo-only) |
@@ -1005,7 +1005,7 @@ fifteen hops that restate the same question.
 This reimplements a published code-mode idea as portable guidance: write or
 run one program against the workspace instead of orchestrating each primitive
 by hand. No upstream runtime is required. Named sources and licenses live in
-[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) and RESEARCH (repo-only `docs/research.md`).
+[THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md) and RESEARCH (repo-only `docs/research.md`).
 
 ### When a script is the smaller move
 

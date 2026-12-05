@@ -109,7 +109,7 @@ The installer accepts nine host ids (`INSTALL_HOST_IDS` in
 [bootstrap.py](../../bootstrap.py)): `claude`, `codex`, `grok`, `gemini`,
 `copilot`, `opencode`, `cursor`, `antigravity` (alias `agy`), and `grok-bot`.
 All eight hook-capable hosts have lifecycle hook adapters in
-[hooks/kernel.py](../../hooks/kernel.py). Grok Bot stays instruction-only. Measured
+[hooks/kernel.py](../../harness/hooks/kernel.py). Grok Bot stays instruction-only. Measured
 gaps, including exit-2 fidelity, are in the
 [host parity matrix](../../harness/references/host-parity-matrix.md).
 Dated host outcome rows, where skipped and unknown are not pass, are in the
@@ -119,7 +119,7 @@ Dated host outcome rows, where skipped and unknown are not pass, are in the
 | --- | --- | --- |
 | `claude` | Claude Code | Lifecycle hooks. Marketplace registration when `claude` is on `PATH` and the resolved host set includes it (or no host was resolved). |
 | `codex` | Codex | Lifecycle hooks. Marketplace registration when `codex` is on `PATH` and the resolved host set includes it (or no host was resolved). |
-| `gemini` | Gemini CLI | Lifecycle hooks. The hook launcher is Node.js ([hooks/launch.js](../../hooks/launch.js)). |
+| `gemini` | Gemini CLI | Lifecycle hooks. The hook launcher is Node.js ([hooks/launch.js](../../harness/hooks/launch.js)). |
 | `grok` | Grok | Lifecycle hooks. A live PreToolUse probe showed exit 2 denies and the tool did not run. Stop cannot block. |
 | `copilot` | GitHub Copilot | Lifecycle hooks for the CLI. Cloud and IDE surfaces are checked statically. This host can ignore an exit-2 deny (GAP-EXIT2). |
 | `opencode` | OpenCode | Directory plugin `.opencode/plugins/chaos-engine/` uses `Plugin.define`. `execute.before` throws when the guard denies. The prompt hook can change admitted text. Other current hooks only observe. |
@@ -170,7 +170,7 @@ Ask the agent to use the installed `chaos-engine` skill. The entrypoint will:
 | Lifecycle hooks | [references/lifecycle-hooks.md](../../harness/references/lifecycle-hooks.md) |
 | Skill and route catalog | [references/catalog.md](../../harness/references/catalog.md) |
 | Harness map | [references/harness-map.md](../../harness/references/harness-map.md) |
-| Profiles and packs | [profiles/README.md](../../profiles/README.md) |
+| Profiles and packs | [profiles/README.md](../../harness/profiles/README.md) |
 | Bot entry for hookless agents | [references/bot-entry.md](../../harness/references/bot-entry.md) |
 | Durable jobs | [references/durable-jobs.md](../../harness/references/durable-jobs.md) |
 | Zero-LLM doctor and repair | [references/zero-llm-catalog.md](../../harness/references/zero-llm-catalog.md) |

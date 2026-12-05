@@ -93,7 +93,7 @@ Detail cards: [research](research.md),
 - Search the Sent folder before any resend.
 - Cover letters and emails do not use founder or CEO titles, client names, or tool claims that are not in the CV or a project README.
 - Default is draft only. A recorded owner standing send permission that names the channel class may send only after the shared gate passes on the exact final text. A form submit the permission did not name still needs an explicit yes.
-- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../companions/ethics-card.md)).
+- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../harness/companions/ethics-card.md)).
 - Never invent achievements, features, or metrics.
 - Never put applicant names, emails, phones, employers, or personal stats into
   this skill tree; keep them in the private per-user applicant profile / live
