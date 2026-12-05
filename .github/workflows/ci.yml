@@ -146,8 +146,12 @@ jobs:
           import json
           import subprocess
           import sys
+          from pathlib import Path
 
-          spec = json.load(open("dependencies.json", encoding="utf-8"))
+          spec_path = Path("harness/manifests/dependencies.json")
+          if not spec_path.is_file():
+              spec_path = Path("dependencies.json")
+          spec = json.load(spec_path.open(encoding="utf-8"))
           tool = spec["tools"]["graphify"]
           pins = [str(tool["package"])]
           pins.extend(
