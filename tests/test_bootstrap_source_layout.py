@@ -223,6 +223,39 @@ class RootLayoutTest(unittest.TestCase):
             self.assertFalse((Path(temporary) / "chaos-engine").exists())
 
 
+HARNESS_SOURCE = {
+    "harness/skills/chaos-engine/SKILL.md": b"skill\n",
+    "installer/install.py": b"# installer\n",
+    "VERSION": b"0.4.20261114.1\n",
+    "harness/references/a.md": b"ref\n",
+    "CONTRIBUTING.md": b"contrib\n",
+    "CHANGELOG.md": b"log\n",
+    ".github/workflows/ci.yml": b"name: CI\n",
+    "docs/research.md": b"notes\n",
+    "SECURITY.md": b"security\n",
+    "CODE_OF_CONDUCT.md": b"coc\n",
+    "ROADMAP.md": b"roadmap\n",
+    "tests/test_x.py": b"# repo test\n",
+    "harness/references/CHANGELOG.md": b"kept: not at the root\n",
+}
+
+
+class HarnessLayoutTest(unittest.TestCase):
+    def test_harness_tree_fixture_installs_harness_source(self):
+        self.assertNotIn("chaos-engine", {PurePosixPath(path).parts[0] for path in HARNESS_SOURCE})
+        self.assertNotIn("skills/chaos-engine/SKILL.md", HARNESS_SOURCE)
+        fake = FakeGitHub(dict(HARNESS_SOURCE))
+        with tempfile.TemporaryDirectory() as temporary:
+            source = download(fake, Path(temporary))
+            self.assertTrue((source / "harness/skills/chaos-engine/SKILL.md").is_file())
+            self.assertTrue((source / "installer/install.py").is_file())
+            self.assertFalse((source / "skills/chaos-engine/SKILL.md").exists())
+            self.assertEqual(set(HARNESS_SOURCE) - ORIGIN_ONLY, installed(source))
+        raw = [u for u in fake.urls if "raw.githubusercontent.com" in u]
+        self.assertTrue(raw)
+        self.assertFalse([u for u in raw if f"/{COMMIT}/chaos-engine/" in u], raw)
+
+
 class NestedLayoutTest(unittest.TestCase):
     def test_nested_fixture_keeps_legacy_prefix(self):
         nested = {f"chaos-engine/{k}": v for k, v in SOURCE.items()}
@@ -251,6 +284,19 @@ class FailClosedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(ValueError):
                 download(FakeGitHub(files), Path(temporary))
+
+    def test_harness_hint_without_skill_fails_closed(self):
+        files = {
+            "harness/README.md": b"not a skill\n",
+            "installer/install.py": b"# installer\n",
+            "VERSION": b"0.4.20261114.1\n",
+            "README.md": b"x\n",
+            "src/Main.java": b"class Main {}\n",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaises(ValueError):
+                download(FakeGitHub(files), Path(temporary))
+            self.assertFalse((Path(temporary) / "chaos-engine").exists())
 
 
 class LocalCloneTest(unittest.TestCase):
