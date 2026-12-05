@@ -1,9 +1,6 @@
 ---
 name: mcp-cli
-description: >-
-  Configure and call MCP servers through tool.py mcp. Use for /mcp-cli, install
-  MCP server, add MCP, configure MCP, offload MCP, call MCP tool, Playwright MCP,
-  or Maven MCP. Stateless by default. A lease is opt-in and never a proxy.
+description: Call MCP through tool.py mcp. A lease is opt-in.
 ---
 
 # mcp-cli

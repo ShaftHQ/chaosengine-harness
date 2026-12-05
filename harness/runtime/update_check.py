@@ -37,7 +37,7 @@ def _installed_text(version_file: Path | None) -> str:
         from runtime.version_resolver import resolve_version
 
         root = path.parent if path.name == "VERSION" else path
-        resolved = resolve_version(root, allow_remote=True)
+        resolved = resolve_version(root)
         if resolved.version:
             return resolved.version
     except Exception:

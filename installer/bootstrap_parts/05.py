@@ -787,6 +787,13 @@ def install_latest(
             "plan": done.actions,
         }
     except BaseException as error:
+        if isinstance(error, SystemExit):
+            if scratch["temporary"] is not None:
+                scratch["temporary"].cleanup()
+            if terminal_context is not None:
+                terminal_context.__exit__(*sys.exc_info())
+            reporter.close()
+            raise
         try:
             write_last_install_failure(project, error, step=getattr(reporter, "current", "") or "install")
         except Exception:

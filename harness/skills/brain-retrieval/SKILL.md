@@ -1,8 +1,6 @@
 ---
 name: brain-retrieval
-description: >-
-  Use for codebase exploration, impact analysis, caller tracing, architectural
-  rationale, past incidents, or saving a cross-session decision.
+description: Callers, impact, and why a decision was made.
 license: MIT
 ---
 

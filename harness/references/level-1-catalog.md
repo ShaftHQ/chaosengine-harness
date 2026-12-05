@@ -62,6 +62,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Learn from external harnesses | Deep pass over one external harness: inventory the local registry, map each idea, and file a ticket | [`../skills/learn-from-external-harnesses/SKILL.md`](../skills/learn-from-external-harnesses/SKILL.md) |
 | Learn traces | Portable /learn map-reduce-verify; host TUI optional | [`learn-traces.md`](learn-traces.md) |
 | Local OpenAI-compat | Optional Ollama / LM Studio / llamacpp OpenAI-compat peers; never CE-installed; not OmniRoute/FreeToken plugins | [`../skills/local-runtimes/references/local-openai-compat.md`](../skills/local-runtimes/references/local-openai-compat.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`) |
+| MCP CLI | Call one MCP tool through tool.py mcp. A lease is opt-in | [`../skills/mcp-cli/SKILL.md`](../skills/mcp-cli/SKILL.md) |
 | Memory provenance | Origin + trust on learned items; quarantine untrusted until verified | [`memory-provenance.md`](harness-learn.md#memory-provenance-trust-and-quarantine) |
 | Meta-optimize | Periodic offline review of shared logs; not continuous | [`meta-optimize.md`](meta-optimize.md) |
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |
