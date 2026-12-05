@@ -14,7 +14,6 @@ import json
 import os
 import re
 import subprocess  # nosec B404 - fixed gh argv for the session-end filing.
-import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -621,19 +620,13 @@ def _worktree_paths(repo: Path) -> list[Path]:
 
 
 def _protected_worktree(path: Path) -> bool:
-    """Never remove the source checkout or a worktree outside a temp directory."""
+    """Never remove the source checkout. Unresolvable paths stay too."""
     try:
         resolved = path.resolve()
     except OSError:
         return True
     source = _SOURCE_REPO.resolve()
-    if resolved == source or source in resolved.parents:
-        return True
-    if resolved.as_posix().startswith("/media/mohab/Data/"):
-        temporary = Path(tempfile.gettempdir()).resolve()
-        if resolved != temporary and temporary not in resolved.parents:
-            return True
-    return False
+    return resolved == source or source in resolved.parents
 
 
 def delivery_merge_cleanup(repo: Path, paths: list[Path]) -> int:
