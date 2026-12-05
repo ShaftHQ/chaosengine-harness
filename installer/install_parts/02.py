@@ -1,4 +1,45 @@
 from __future__ import annotations
+
+
+def _ce_win_fs():
+    here = Path(__file__).resolve()
+    harness = None
+    for parent in here.parents:
+        candidate = parent / "harness"
+        if (candidate / "runtime" / "win_fs.py").is_file():
+            harness = candidate
+            break
+    if harness is not None and str(harness) not in sys.path:
+        sys.path.insert(0, str(harness))
+    from runtime import win_fs
+
+    return win_fs
+
+
+def _ce_safe_rmtree(path, ignore_errors: bool = False) -> None:
+    try:
+        _ce_win_fs().safe_rmtree(Path(path))
+    except Exception:
+        shutil.rmtree(path, ignore_errors=ignore_errors)
+
+
+def _stop_hook_daemon(project: Path) -> None:
+    """Release Windows file locks held by hook_daemon before the overlay is replaced."""
+    if os.name != "nt":
+        return
+    pid_path = Path(project) / ".chaos-engine-state" / "hook-daemon.pid"
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return
+    subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False, capture_output=True)
+
+
+def link_overlay_runtime(target: Path, link_path: Path) -> str:
+    """Symlink, NTFS junction, or file copy. Returns the kind that landed."""
+    return _ce_win_fs().safe_link(Path(target), Path(link_path))
+
+
 def _restore_account_mempalace_from_journal(project: Path, pending: dict[str, object]) -> None:
     """Undo only candidate-created palace files after an interrupted upgrade.
 
@@ -393,13 +434,14 @@ def restore_archive(archive: Path, target: Path) -> None:
         stage.replace(target)
     finally:
         if stage.exists():
-            shutil.rmtree(stage)
+            _ce_safe_rmtree(stage)
 
 
 def _recover_transaction(  # noqa: MC0001 - one auditable recovery state machine.
     project: Path,
 ) -> None:
     journal = project / JOURNAL_NAME
+    _stop_hook_daemon(project)
     if not journal.exists():
         return
     reject_link_or_reparse(journal)
@@ -460,7 +502,7 @@ def _recover_transaction(  # noqa: MC0001 - one auditable recovery state machine
                 displaced.replace(backup)
                 verify_install(backup)
         if old_backup.exists():
-            shutil.rmtree(old_backup)
+            _ce_safe_rmtree(old_backup)
     elif operation == "rollback":
         if swap.exists() and not target.exists() and backup.exists():
             verify_install(swap)
@@ -483,7 +525,7 @@ def _recover_transaction(  # noqa: MC0001 - one auditable recovery state machine
             except ValueError:
                 if not uninstall_archive.exists():
                     raise
-                shutil.rmtree(uninstall_current)
+                _ce_safe_rmtree(uninstall_current)
                 restore_archive(uninstall_archive, target)
             else:
                 uninstall_current.replace(target)
@@ -493,9 +535,9 @@ def _recover_transaction(  # noqa: MC0001 - one auditable recovery state machine
             raise ValueError("uninstall recovery has no verified tree")
         verify_install(target)
         if uninstall_old_backup.exists() and not backup.exists():
-            shutil.rmtree(uninstall_old_backup)
+            _ce_safe_rmtree(uninstall_old_backup)
         if uninstall_current.exists():
-            shutil.rmtree(uninstall_current)
+            _ce_safe_rmtree(uninstall_current)
         if uninstall_archive.exists():
             uninstall_archive.unlink()
     else:
@@ -825,11 +867,11 @@ def install(  # noqa: MC0001 - publication and compensation form one transaction
                     displaced.replace(backup)
                     verify_install(backup)
             if old_backup.exists():
-                shutil.rmtree(old_backup)
+                _ce_safe_rmtree(old_backup)
             journal.unlink()
         finally:
             if stage.exists():
-                shutil.rmtree(stage)
+                _ce_safe_rmtree(stage)
     sync_repository_overlay_from_source(project, commit)
     migrate_legacy_paths(project)
     ensure_cached_part_loader(target, source)
@@ -1658,10 +1700,10 @@ def uninstall(
         if backup.exists():
             verify_install(backup)
         if allow_content_edits:
-            shutil.rmtree(target)
+            _ce_safe_rmtree(target)
             if backup.exists():
                 backup.replace(old_backup)
-                shutil.rmtree(old_backup)
+                _ce_safe_rmtree(old_backup)
             if restore_project_bytes:
                 _restore_pre_install_bytes(project)
             return
@@ -1672,7 +1714,7 @@ def uninstall(
         if backup.exists():
             backup.replace(old_backup)
         try:
-            shutil.rmtree(removed)
+            _ce_safe_rmtree(removed)
         except BaseException:
             if not target.exists():
                 restore_archive(archive, target)
@@ -1680,7 +1722,7 @@ def uninstall(
                 old_backup.replace(backup)
             raise
         if old_backup.exists():
-            shutil.rmtree(old_backup)
+            _ce_safe_rmtree(old_backup)
         archive.unlink()
         journal.unlink()
         if restore_project_bytes:
