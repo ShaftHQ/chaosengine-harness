@@ -512,3 +512,40 @@ def memory_session_note(root: Path) -> dict[str, object]:
     return {"text": text, "loaded": loaded, "listed": len(titles)}
 
 
+TOPIC_CARD_CAP = 5
+_COVERING_TEST = _LazyPattern(
+    r"(?:^|[\s`'\"(])((?:[\w.-]+/)*test_[\w.-]+\.py)\b",
+)
+
+
+def session_memory_card(root: Path) -> dict[str, object]:
+    """Session-start card: at most five topic titles, and no topic bodies."""
+    files = _topic_files(root)[:TOPIC_CARD_CAP]
+    titles = [_topic_title(path, True) for path in files]
+    text = "Memory titles: " + ", ".join(titles) if titles else ""
+    return {"text": text, "titles": titles, "listed": len(titles)}
+
+
+def consultant_decision_rejection(decision: str, tests_root: Path | None = None) -> str | None:
+    """Reject a consultant decision that does not name an existing covering test."""
+    named = []
+    seen: set[str] = set()
+    for match in _COVERING_TEST.finditer(str(decision or "")):
+        token = match.group(1).replace("\\", "/")
+        if token not in seen:
+            seen.add(token)
+            named.append(token)
+    if not named:
+        return "consultant decision omitted covering tests"
+    if tests_root is None:
+        return None
+    root = Path(tests_root)
+    for token in named:
+        path = root / token
+        if not path.is_file():
+            path = root / "tests" / token
+        if not path.is_file():
+            return f"consultant decision names a missing covering test: {token}"
+    return None
+
+
