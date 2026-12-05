@@ -21,6 +21,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | architect | Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt. | `skills/architect/SKILL.md` | [portable](../skills/architect/SKILL.md) |
 | codebase-onboarding | Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits. | `skills/codebase-onboarding/SKILL.md` | [portable](../skills/codebase-onboarding/SKILL.md) |
 | product-discovery | Use when turning ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes. | `skills/product-discovery/SKILL.md` | [portable](../skills/product-discovery/SKILL.md) |
+| owner-consult | Use for a read-only product decision. | `skills/owner-consult/SKILL.md` | [portable](../skills/owner-consult/SKILL.md) |
 | engineering-craft | Use for language-agnostic construction standards: clarity, explicit invariants, minimal surface. | `skills/engineering-craft/SKILL.md` | [portable](../skills/engineering-craft/SKILL.md) |
 | incident-rca | Use for scientific debugging: reproduce, isolate, hypothesize, prove root cause, regression-proof. | `skills/incident-rca/SKILL.md` | [portable](../skills/incident-rca/SKILL.md) |
 | sre-operations | Use for production readiness, safe rollouts, observability, and resilience. | `skills/sre-operations/SKILL.md` | [portable](../skills/sre-operations/SKILL.md) |

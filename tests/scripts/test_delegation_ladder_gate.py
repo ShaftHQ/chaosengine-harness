@@ -1314,5 +1314,25 @@ class OrchestrateEvidenceTest(unittest.TestCase):
             self.assertIn("direct edits: 0", summary)
 
 
+class ProjectRootReceiptTest(unittest.TestCase):
+    def test_chaos_engine_dir_wins_over_a_nested_skill_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "wt"
+            skill = root / "harness" / "skills" / "chaos-engine"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
+            (root / ".chaos-engine").mkdir()
+            found = GATE.project_root(root / "harness" / "runtime" / "secret_guard.py")
+            self.assertEqual(root.resolve(), found)
+            bare = Path(temporary) / "only-skill"
+            nested = bare / "harness" / "skills" / "chaos-engine"
+            nested.mkdir(parents=True)
+            (nested / "SKILL.md").write_text("skill\n", encoding="utf-8")
+            self.assertEqual(
+                (bare / "harness").resolve(),
+                GATE.project_root(bare / "harness" / "runtime" / "x.py"),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

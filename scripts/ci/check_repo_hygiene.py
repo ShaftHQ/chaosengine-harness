@@ -29,13 +29,16 @@ from runtime.repo_layout import harness_root, references_root, skills_root, tool
 
 
 LINE_CEILING = 1700
-BUNDLE_CAP = 8500
+# Issue 570 reply rules are inside `tool.py entry --full`. Measured 8569.
+BUNDLE_CAP = 8700
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
 # passed the previous 515 KiB slack (check_repo_hygiene census: 13415744 B).
 # Mega branch #490 adds installer/doctor hardening, stores, delivery-cycle docs.
-SIZE_CAP = 14 * 1024 * 1024
+# Open-issue mega 2026-12-05 measured 14779877 B. 15 MiB keeps the byte check
+# and leaves slack. The tracked-file count stays a report.
+SIZE_CAP = 15 * 1024 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
@@ -756,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
     root = arguments.root if arguments.root is not None else Path.cwd()
     measured = bundle_bytes(root)
     print(f"bundle_bytes: {measured}")
+    print(f"bundle_slack: {BUNDLE_CAP - measured}")
     exit_code = 0
     if measured > BUNDLE_CAP:
         exit_code = 1
@@ -781,6 +785,16 @@ def main(argv: list[str] | None = None) -> int:
     for failure in size_failures(root, include_untracked=arguments.include_untracked):
         exit_code = 1
         print(f"size_failures: {failure}")
+    total_bytes = 0
+    for relative in _census_paths(root, include_untracked=arguments.include_untracked):
+        path = root / relative
+        if not path.is_file():
+            continue
+        try:
+            total_bytes += path.stat().st_size
+        except OSError:
+            continue
+    print(f"size_slack: {SIZE_CAP - total_bytes}")
     print(tracked_file_delta(root))
     bootstrap_check = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parent / "build_bootstrap.py"), "--check"],

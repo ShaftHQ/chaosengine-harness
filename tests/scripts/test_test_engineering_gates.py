@@ -742,6 +742,8 @@ def test_kernel_prompt_hook_point_calls_router_and_does_not_exit_2():
     assert "_testing_prompt_hook_point" in text
     assert "hook_main" in text
     assert "sys.exit(2)" not in text[text.rfind("_testing_prompt_hook_point") :]
+    code = [line.strip() for line in text.splitlines() if line.strip()]
+    assert code[-1] != "_testing_prompt_hook_point()"
 
 
 def test_quality_gate_flags_sleep_assert_and_pii_only_on_tests():
