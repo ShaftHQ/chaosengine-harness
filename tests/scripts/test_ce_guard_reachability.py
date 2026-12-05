@@ -70,18 +70,36 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
     layout = installed_layout()
     directories = {posixpath.dirname(path) for path in layout}
     broken = []
+    staged = installer()
     for relative in markdown_files():
-        text = source_for_installed(relative).read_text(encoding="utf-8")
+        source = source_for_installed(relative)
+        text = source.read_text(encoding="utf-8")
+        try:
+            source_rel = source.resolve().relative_to(SOURCE.resolve()).as_posix()
+        except ValueError:
+            source_rel = relative
+        source_dir = posixpath.dirname(source_rel)
         for number, line in enumerate(text.splitlines(), 1):
             for target in LINK.findall(line):
                 if "://" in target or target.startswith("mailto:"):
                     continue
                 if ignored_starter_target(relative, target, layout.__contains__):
                     continue
-                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target))
-                if resolved not in layout and resolved.rstrip("/") not in directories:
-                    if installer().is_origin_only(Path(resolved)):
-                        continue  # declared source-repo-only, absent from every install by design
+                resolved = posixpath.normpath(posixpath.join(source_dir, target))
+                if resolved in layout or resolved.rstrip("/") in directories:
+                    continue
+                disk = SOURCE / resolved
+                if not disk.exists():
+                    broken.append((relative, number, target))
+                    continue
+                try:
+                    installed = staged.payload_relative(SOURCE, disk).as_posix()
+                except ValueError:
+                    broken.append((relative, number, target))
+                    continue
+                if staged.is_origin_only(Path(installed)):
+                    continue  # declared source-repo-only, absent from every install by design
+                if installed not in layout and installed.rstrip("/") not in directories:
                     broken.append((relative, number, target))
     return broken
 

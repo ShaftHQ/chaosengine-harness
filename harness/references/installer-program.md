@@ -464,7 +464,7 @@ when unsure.
 
 Bytes a bot host loads every task (`tool.py entry --full`, bot entry,
 `AGENTS.md`) are recorded in
-[always-loaded-budget.json](../always-loaded-budget.json). The binding limit
+[always-loaded-budget.json](../manifests/always-loaded-budget.json). The binding limit
 is to trim waste and keep every decision. Do not add or cut a decision to hit
 a byte cap. `bytes` is the measured size, not a target. When the bundle
 shrinks, lower `bytes` to the new measurement.
