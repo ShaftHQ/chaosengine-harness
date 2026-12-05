@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -97,6 +98,89 @@ class Remaining541Test(unittest.TestCase):
         )
         self.assertNotIn("bootstrap_parts", read)
 
+    def test_generator_matching_bootstrap_is_not_a_bundle_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            script = root / "scripts" / "ci" / "build_bootstrap.py"
+            script.parent.mkdir(parents=True)
+            script.write_text(
+                "def bundle_bytes():\n    return b'generated\\n'\n",
+                encoding="utf-8",
+            )
+            (root / "bootstrap.py").write_bytes(b"generated\n")
+            installer = root / "installer"
+            installer.mkdir()
+            (installer / "bootstrap.py").write_bytes(b"generated\n")
+            matched = self.overlay.overlay_pre_push_failures(
+                root, ["bootstrap.py", "installer/bootstrap.py"]
+            )
+            self.assertFalse(any("bootstrap_parts" in item for item in matched))
+            (root / "bootstrap.py").write_bytes(b"edited\n")
+            drifted = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py"])
+            self.assertTrue(any("bootstrap_parts" in item for item in drifted))
+            kept = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
+            self.assertFalse(any("bootstrap_parts" in item for item in kept))
+
+    def test_merged_pr_push_reads_the_named_repository(self) -> None:
+        def git(repo: Path, *args: str) -> None:
+            subprocess.run(
+                ["git", "-C", str(repo), *args],
+                check=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            hook = base / "hook"
+            other = base / "other"
+            hook.mkdir()
+            other.mkdir()
+            for repo, branch in ((hook, "merged-head"), (other, "clean-head")):
+                git(repo, "init", "-b", branch)
+                git(
+                    repo,
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    "init",
+                )
+            seen: list[str] = []
+
+            def inject(branch: str) -> str | None:
+                seen.append(branch)
+                if branch == "merged-head":
+                    return "MERGED"
+                return None
+
+            prior = getattr(self.guard.read_pull_request_state, "inject", None)
+            self.guard.read_pull_request_state.inject = inject
+            previous = Path.cwd()
+            try:
+                os.chdir(hook)
+                blocked = self.guard.merged_pr_push_block(
+                    ("git push origin HEAD:refs/heads/feature-b",),
+                    hook,
+                )
+                self.assertIn("merged-head", blocked)
+                self.assertEqual(seen, ["merged-head"])
+                for command in (
+                    f"git -C {other} push origin HEAD:refs/heads/feature-b",
+                    f"git --work-tree {other} push origin HEAD:refs/heads/feature-b",
+                ):
+                    seen.clear()
+                    allowed = self.guard.merged_pr_push_block((command,), hook)
+                    self.assertEqual(allowed, "")
+                    self.assertEqual(seen, ["clean-head"])
+            finally:
+                os.chdir(previous)
+                self.guard.read_pull_request_state.inject = prior
+
     def test_remaining_new_files_at_1399_is_one(self) -> None:
         self.assertEqual(self.budget.FILE_BUDGET, 1400)
         with tempfile.TemporaryDirectory() as raw:
@@ -158,6 +242,41 @@ class Remaining541Test(unittest.TestCase):
                 self.assertFalse(pointer.is_symlink(), relative)
                 text = pointer.read_text(encoding="utf-8")
                 self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", text)
+
+    def test_fallback_pointer_hash_lets_materialize_replace_it(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            primary = base / "primary"
+            hooks = primary / ".chaos-engine" / "hooks"
+            hooks.mkdir(parents=True)
+            body = "hook_event_name = 'real'\n"
+            for name in self.worktree._REQUIRED_DELEGATE_HOOKS:
+                (hooks / name).write_text(body, encoding="utf-8")
+            (primary / ".chaos-engine" / "session_token_usage.py").write_text(
+                "TOKEN = 'primary'\n", encoding="utf-8"
+            )
+            router = primary / self.worktree.ROUTER
+            router.parent.mkdir(parents=True, exist_ok=True)
+            router.write_text("router\n", encoding="utf-8")
+            session = base / "session"
+            session.mkdir()
+            self.worktree.ensure_delegate_hooks(primary, session)
+            manifest = json.loads(
+                (session / self.worktree.MANIFEST_REL).read_text(encoding="utf-8")
+            )
+            files = manifest["files"]
+            for relative in self.worktree._HOST_SKILL_POINTERS:
+                destination = session / relative
+                key = self.worktree._rel_key(session, destination)
+                self.assertEqual(files[key], self.worktree._file_sha256(destination))
+            relative = ".grok/skills/chaos-engine/SKILL.md"
+            payload = b"primary-pointer-bytes\n"
+            source = primary / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(payload)
+            written = self.worktree.materialize(primary, session)
+            self.assertEqual((session / relative).read_bytes(), payload)
+            self.assertTrue(written)
 
 
 if __name__ == "__main__":
