@@ -8,6 +8,8 @@ license: MIT
 
 # Web E2E automation
 
+Abstract rules first. Locator order: accessible role and name, then label, then test id, then one CSS attribute. Auto-wait on that condition. Do not sleep. Check the accessibility tree for WCAG 2.2 keyboard, name, and contrast signals before any screenshot. Seed data through [e2e-scenario-orchestration](../e2e-scenario-orchestration/SKILL.md), then act in the browser. Playwright and Selenium BiDi stay in one L2 card below.
+
 Load exactly one L2 reference per turn. Leave the other three unloaded.
 
 | Turn is about | Load |

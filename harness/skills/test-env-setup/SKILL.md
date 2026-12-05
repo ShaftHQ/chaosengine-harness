@@ -6,7 +6,7 @@ license: MIT
 
 # Test environment setup
 
-On demand. Load this file only when a test host needs setup.
+On demand. The hub is [test-engineering](../test-engineering/SKILL.md). Load this file only when a test host needs setup.
 
 ## 1. Doctor first
 
