@@ -1464,6 +1464,7 @@ SCRIPT_TOOLS = {
     "ce-version": "scripts/ci/ce_version.py",
     "routing": "model_routing.py",
     "prompt": "model_routing.py",
+    "test-report": "test_report.py",
 }
 
 
