@@ -161,7 +161,7 @@ def _os_key() -> str:
 
 
 def other_os_failures(report: dict[str, dict[str, float]]) -> list[str]:
-    """20% p95 cap after a committed baseline. The first run only prints timings."""
+    """20% p95 cap after a committed baseline. A missing baseline does not fail."""
     try:
         raw = json.loads(BASELINES.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -231,7 +231,54 @@ def main(argv: list[str]) -> int:
     if failures:
         print("hook latency budget exceeded: " + "; ".join(failures), file=sys.stderr)
         return 1
+    if _os_key() != "linux":
+        record_first_baseline(report)
     return 0
+
+
+def compare_exit(
+    report: dict[str, dict[str, float]],
+    os_key: str,
+    baselines: dict | None,
+) -> int:
+    """1 when a Linux budget or a recorded p95 cap fails. Missing baseline is 0."""
+    if os_key == "linux":
+        return 1 if linux_failures(report) else 0
+    recorded = None if not isinstance(baselines, dict) else baselines.get(os_key)
+    if not isinstance(recorded, dict):
+        return 0
+    for _name, row in report.items():
+        baseline = recorded.get(_name)
+        if not isinstance(baseline, dict) or "p95" not in baseline:
+            continue
+        if float(row["p95"]) > float(baseline["p95"]) * 1.2:
+            return 1
+    return 0
+
+
+def record_first_baseline(report: dict[str, dict[str, float]], os_key: str | None = None) -> bool:
+    """Write p50/p95 for Windows or macOS when that key is still missing."""
+    key = os_key or _os_key()
+    if key not in {"windows", "macos"}:
+        return False
+    try:
+        raw = json.loads(BASELINES.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    if isinstance(raw.get(key), dict):
+        return False
+    raw[key] = {
+        name: {"p50": round(float(row["p50"]), 3), "p95": round(float(row["p95"]), 3)}
+        for name, row in report.items()
+        if isinstance(row, dict) and "p50" in row and "p95" in row
+    }
+    try:
+        BASELINES.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
 
 
 if __name__ == "__main__":

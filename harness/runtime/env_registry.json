@@ -169,7 +169,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/backups_watch.py:33"
 ],
@@ -299,7 +299,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "bootstrap.py:8060",
 "install.ps1:548",
@@ -314,7 +314,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/task_ledger.py:109"
 ],
@@ -327,7 +327,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "bootstrap.py:2692"
 ],
@@ -368,7 +368,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/install_config.py:95",
 "runtime/user_paths.py:37"
@@ -395,7 +395,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "bootstrap.py:7520",
 "bootstrap.py:7984",
@@ -425,7 +425,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "bootstrap.py:1672",
 "install.py:10874"
@@ -532,7 +532,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "bootstrap.py:5134",
 "install.ps1:447",
@@ -576,7 +576,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "hooks/launch.py:66",
 "hooks/launch.py:541"
@@ -590,7 +590,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "hooks/launch.py:23",
 "runtime/hosts.py:5527"
@@ -604,7 +604,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/hosts.py:5526"
 ],
@@ -659,7 +659,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/jobs.py:44"
 ],
@@ -685,7 +685,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/jobs.py:43"
 ],
@@ -759,6 +759,19 @@
 "runtime/stores.py:134"
 ],
 "since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_MODEL_SLOTS",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "JSON object or path",
+"optin": "value",
+"effect": "Defers store refresh while a local slot is processing. JSON or a path to JSON.",
+"read_at": [
+"harness/runtime/stores_parts/01.py:910"
+],
+"since": "2026-12-05"
 },
 {
 "name": "CHAOS_ENGINE_NO_INPUT",
@@ -859,7 +872,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/grok_lean_config.py:459"
 ],
@@ -872,7 +885,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/grok_lean_config.py:472"
 ],
@@ -885,7 +898,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "install.sh:387"
 ],
@@ -955,7 +968,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "install.ps1:540",
 "install.sh:374"
@@ -969,7 +982,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "tool.py:868",
 "tool.py:1230"
@@ -996,7 +1009,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/session_token_usage.py:260"
 ],
@@ -1009,7 +1022,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "hooks/retrieve_justification.py:483"
 ],
@@ -1022,7 +1035,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/session_logs.py:19"
 ],
@@ -1088,7 +1101,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/user_paths.py:69"
 ],
@@ -1127,7 +1140,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/stores.py:2118"
 ],
@@ -1182,7 +1195,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/user_paths.py:29"
 ],
@@ -1195,7 +1208,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "packs/java/installer.py:453",
 "runtime/dependencies.py:475"
@@ -1209,7 +1222,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "hooks/launch.py:527"
 ],
@@ -1240,6 +1253,19 @@
 "runtime/install_config.py:348"
 ],
 "since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_WRITER_HEALTH",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "JSON object or path",
+"optin": "value",
+"effect": "Skips writer launch when health is not the local rung. JSON or a path to JSON.",
+"read_at": [
+"harness/skills/local-agency/scripts/dispatch.py:1348"
+],
+"since": "2026-12-05"
 },
 {
 "name": "CHAOS_PROGRESS_LOG",
@@ -1274,7 +1300,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/delete_guard.py:66"
 ],
@@ -1287,7 +1313,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/delete_guard.py:63"
 ],
@@ -1300,7 +1326,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "runtime/delete_guard.py:65"
 ],
@@ -1313,7 +1339,7 @@
 "default": "unset",
 "values": "",
 "optin": "value",
-"effect": "unknown — see read site",
+"effect": "see read site",
 "read_at": [
 "hooks/retrieve_justification.py:1701",
 "runtime/delete_guard.py:67"

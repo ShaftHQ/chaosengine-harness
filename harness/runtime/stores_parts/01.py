@@ -721,6 +721,9 @@ def refresh(
     """
     if not isinstance(if_stale, bool):
         raise RuntimeError("if_stale must be a bool")
+    if local_model_generating():
+        _stderr_note("stores: deferred while the local model is generating")
+        return 0
     explicit_components = components is not None
     selected = frozenset(components or _SUPPORTED_COMPONENTS)
     unknown = selected - _SUPPORTED_COMPONENTS
@@ -901,6 +904,45 @@ def _spawn_stores_current(cwd: Path) -> bool:
     return True
 
 
+def local_model_generating(slots: dict | None = None) -> bool:
+    """True when a fixture says a local slot has ``is_processing`` set."""
+    if slots is None:
+        raw = os.environ.get("CHAOS_ENGINE_MODEL_SLOTS", "").strip()
+        if not raw:
+            return False
+        if raw.startswith("{"):
+            try:
+                loaded = json.loads(raw)
+            except json.JSONDecodeError:
+                return False
+        else:
+            try:
+                loaded = json.loads(Path(raw).read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return False
+        slots = loaded if isinstance(loaded, dict) else None
+    if not isinstance(slots, dict):
+        return False
+    rows = slots.get("slots")
+    if not isinstance(rows, list):
+        return False
+    return any(isinstance(row, dict) and row.get("is_processing") for row in rows)
+
+
+def refresh_priority_argv(command: list[str]) -> list[str]:
+    """nice 19, ionice idle class 3, and at most two cores. Skip a tool the OS lacks."""
+    if os.name == "nt":
+        return list(command)
+    prefix: list[str] = []
+    if shutil.which("nice"):
+        prefix.extend(["nice", "-n", "19"])
+    if shutil.which("ionice"):
+        prefix.extend(["ionice", "-c", "3"])
+    if shutil.which("taskset"):
+        prefix.extend(["taskset", "-c", "0,1"])
+    return [*prefix, *command]
+
+
 def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.Popen) -> str:
     """Start one detached refresh when the shared store is behind the local tip.
 
@@ -911,6 +953,8 @@ def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.
     The child output is discarded. The daily timer and an explicit repair ignore
     the stamp. Unit-test processes do not spawn unless ``CHAOS_ENGINE_STORE_REFRESH=1``.
     """
+    if local_model_generating():
+        return "deferred"
     if not _spawn_enabled():
         return "skipped"
     try:
@@ -935,7 +979,7 @@ def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.
         return "skipped"
     tool = Path(__file__).resolve().parents[1] / "tool.py"
     popen(  # nosec B603 - owned tool.py argv, no shell.
-        [sys.executable, str(tool), "stores", "refresh", "--if-stale"],
+        refresh_priority_argv([sys.executable, str(tool), "stores", "refresh", "--if-stale"]),
         cwd=str(resolve_primary_root(cwd)),
         **refresh_spawn_kwargs(),
     )
@@ -1000,8 +1044,34 @@ def systemd_unit(argv: list[str]) -> str:
         "\n"
         "[Service]\n"
         "Type=oneshot\n"
+        "Nice=19\n"
+        "CPUQuota=200%\n"
+        "IOSchedulingClass=idle\n"
+        "IOWeight=10\n"
         f"ExecStart={command}\n"
     )
+
+
+def timer_path_doctor(unit_text: str) -> str:
+    """Fail when ExecStart names a path that is not on disk. Empty means ok."""
+    import shlex
+
+    for raw in unit_text.splitlines():
+        line = raw.strip()
+        if not line.startswith("ExecStart="):
+            continue
+        try:
+            tokens = shlex.split(line.split("=", 1)[1], posix=os.name != "nt")
+        except ValueError:
+            return "timer ExecStart is not parseable"
+        for token in tokens:
+            if token.startswith("-"):
+                continue
+            if "/" not in token and not token.endswith(".py"):
+                continue
+            if not Path(token).exists():
+                return f"timer ExecStart missing path: {token}"
+    return ""
 
 
 def windows_refresh_cmd(argv: list[str]) -> str:

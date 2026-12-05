@@ -1104,7 +1104,12 @@ def missing_delegate_fields(text: str) -> list[str]:
     return missing
 
 
+_POLL_TASK = re.compile(r"poll every (?:\d+|N) seconds", re.IGNORECASE)
+
+
 def delegate_prompt_error(text: str) -> str | None:
+    if _POLL_TASK.search(text):
+        return "rejected: poll every N seconds"
     missing = missing_delegate_fields(text)
     if not missing:
         return None
@@ -1285,6 +1290,76 @@ def _tree_delta(worktree: Path) -> tuple[list[str], str]:
     return files, diff.stdout if diff.returncode == 0 else ""
 
 
+NO_DIFF_SECONDS = 8 * 60
+DEFAULT_WRITER_BUDGET_SECONDS = 10 * 60
+
+
+def select_writer_rung(fixture: dict) -> dict[str, str]:
+    """Local when the fixture is healthy. Paid logs local-degraded with the metric."""
+    health = _load_module("local_writer_health", _harness_module("local_writer_health.py"))
+    return health.select_rung(fixture)
+
+
+def writer_outcome(
+    *,
+    no_diff_for: float,
+    elapsed: float,
+    no_diff_limit: float = NO_DIFF_SECONDS,
+    budget: float = DEFAULT_WRITER_BUDGET_SECONDS,
+) -> str:
+    """budget-stop when the tree is idle for 8 minutes or the wall budget expires.
+
+    The string is never ``failed``. The partial diff stays on disk.
+    """
+    if no_diff_for >= no_diff_limit or (budget > 0 and elapsed >= budget):
+        return "budget-stop"
+    return ""
+
+
+def claim_task_launch(root: Path, issue: str, slice_name: str, description: str, task_id: str) -> str | None:
+    module = _load_module("task_launch_key", _harness_module("task_launch_key.py"))
+    return module.claim(root, issue, slice_name, description, task_id)
+
+
+def _new_files_allowed(root: Path) -> str:
+    """Exact ``new files allowed: N`` when file_budget.remaining_new_files imports."""
+    try:
+        import file_budget
+    except ImportError:
+        return ""
+    fn = getattr(file_budget, "remaining_new_files", None)
+    if not callable(fn):
+        return ""
+    try:
+        remaining = fn(root)
+    except TypeError:
+        remaining = fn()
+    return f"new files allowed: {int(remaining)}"
+
+
+def _with_new_files_line(text: str, root: Path) -> str:
+    line = _new_files_allowed(root)
+    if not line or line in text.splitlines():
+        return text
+    return text.rstrip() + "\n" + line + "\n"
+
+
+def _degraded_log() -> str:
+    raw = os.environ.get("CHAOS_ENGINE_WRITER_HEALTH", "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("{"):
+        fixture = json.loads(raw)
+    else:
+        fixture = json.loads(Path(raw).expanduser().read_text(encoding="utf-8"))
+    if not isinstance(fixture, dict):
+        return ""
+    decision = select_writer_rung(fixture)
+    if decision.get("rung") == "local":
+        return ""
+    return str(decision.get("log") or "")
+
+
 def cmd_launch(args: argparse.Namespace) -> int:
     """Validate, record rung=free, start the writer detached, return its id."""
     brief_path = Path(args.brief).expanduser()
@@ -1295,7 +1370,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
     if not worktree.is_dir():
         print("missing worktree", file=sys.stderr)
         return 2
-    text = brief_path.read_text(encoding="utf-8")
+    text = _with_new_files_line(brief_path.read_text(encoding="utf-8"), worktree)
     problem = delegate_prompt_error(text)
     if problem:
         print(problem, file=sys.stderr)
@@ -1316,12 +1391,28 @@ def cmd_launch(args: argparse.Namespace) -> int:
             print("missing writer command", file=sys.stderr)
             return 2
     else:
+        degraded = _degraded_log()
+        if degraded:
+            print(degraded)
+            return 0
         ready = _ready_writer(args, text, worktree)
         if ready is None:
             return 1
         command, extra = ready
     issue = re.sub(r"[^A-Za-z0-9_-]", "", str(getattr(args, "issue", "") or ""))
     writer_id = f"{issue}-{secrets.token_hex(4)}" if issue else secrets.token_hex(4)
+    description = str(getattr(args, "description", "") or "")
+    if description:
+        refusal = claim_task_launch(
+            worktree,
+            issue,
+            str(getattr(args, "slice", "") or ""),
+            description,
+            writer_id,
+        )
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
     state = worktree / ".chaos-engine-state" / "writers" / writer_id
     state.mkdir(parents=True, exist_ok=True)
     stored = state / "brief.md"
@@ -1348,11 +1439,16 @@ def cmd_wait(args: argparse.Namespace) -> int:
     stall_seconds = float(args.stall_seconds)
     if stall_seconds <= 0:
         stall_seconds = 120.0
+    no_diff_limit = float(getattr(args, "no_diff_seconds", NO_DIFF_SECONDS) or NO_DIFF_SECONDS)
+    budget_limit = float(getattr(args, "budget_seconds", DEFAULT_WRITER_BUDGET_SECONDS) or DEFAULT_WRITER_BUDGET_SECONDS)
     started = time.monotonic()
     last = started
+    file_tree: str | None = None
+    file_changed_at = started
     pid: int | None = None
     signature: tuple[int, str] | None = None
     stalled = False
+    budget_stop = False
     code: int | None = None
     while True:
         exit_path = state / "exit"
@@ -1363,29 +1459,50 @@ def cmd_wait(args: argparse.Namespace) -> int:
             except ValueError:
                 code = 1
             break
+        now = time.monotonic()
         pid_path = state / "pid"
         if pid is None and pid_path.is_file():
             try:
                 pid = int(pid_path.read_text(encoding="utf-8").strip())
             except ValueError:
                 pid = None
-            last = time.monotonic()
+            last = now
             signature = _progress(state, worktree)
+            file_tree = signature[1]
+            file_changed_at = time.monotonic()
+            now = file_changed_at
         if pid is not None and not _pid_alive(pid):
-            if time.monotonic() - started > 2 and not exit_path.is_file():
+            if now - started > 2 and not exit_path.is_file():
                 code = 1
                 break
         elif pid is not None:
             current = _progress(state, worktree)
+            if current[1] != file_tree:
+                file_tree = current[1]
+                file_changed_at = now
+            if writer_outcome(
+                no_diff_for=now - file_changed_at,
+                elapsed=now - started,
+                no_diff_limit=no_diff_limit,
+                budget=budget_limit,
+            ) == "budget-stop":
+                _stop_pid(pid)
+                budget_stop = True
+                code = None
+                break
             if current != signature:
                 signature = current
-                last = time.monotonic()
-            elif time.monotonic() - last >= stall_seconds:
+                last = now
+            elif now - last >= stall_seconds:
                 _stop_pid(pid)
                 stalled = True
                 code = None
                 break
-        elif time.monotonic() - started >= stall_seconds:
+        elif now - started >= budget_limit:
+            budget_stop = True
+            code = None
+            break
+        elif now - started >= stall_seconds:
             print("writer did not start", file=sys.stderr)
             return 1
         time.sleep(0.05)
@@ -1394,14 +1511,17 @@ def cmd_wait(args: argparse.Namespace) -> int:
     files, diffstat = _tree_delta(worktree)
     verdict = {
         "diffstat": diffstat,
-        "exit": None if stalled else code,
+        "exit": None if budget_stop or stalled else code,
         "files_changed": files,
         "stalled": stalled,
         "verify_rc": verify_rc,
     }
+    if budget_stop:
+        verdict["outcome"] = "budget-stop"
+        verdict["failed"] = False
     (state / "verdict.json").write_text(json.dumps(verdict, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(verdict, sort_keys=True))
-    if stalled or code == 0:
+    if budget_stop or stalled or code == 0:
         return 0
     if code is None:
         return 1
@@ -1474,10 +1594,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     launch_p.add_argument("--worktree", required=True, help="writer worktree")
     launch_p.add_argument("--issue", default="", help="optional issue number stored in the writer id")
     launch_p.add_argument("--writer", default="", help="writer command; omit to use the READY local runtime")
+    launch_p.add_argument("--slice", default="", help="task slice for the duplicate launch key")
+    launch_p.add_argument("--description", default="", help="task description for the duplicate launch key")
     wait_p = sub.add_parser("wait", help="block until the writer exits or stalls")
     wait_p.add_argument("writer_id")
     wait_p.add_argument("--worktree", default=".", help="worktree used at launch")
     wait_p.add_argument("--stall-seconds", type=float, default=120.0, help="idle time before stalled=true")
+    wait_p.add_argument("--no-diff-seconds", type=float, default=NO_DIFF_SECONDS, help="file-diff idle before budget-stop")
+    wait_p.add_argument(
+        "--budget-seconds",
+        type=float,
+        default=DEFAULT_WRITER_BUDGET_SECONDS,
+        help="wall budget before budget-stop",
+    )
     return parser.parse_args(argv)
 
 
