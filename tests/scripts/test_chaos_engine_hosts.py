@@ -1255,12 +1255,69 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "claude": project / ".claude/skills/chaos-engine/SKILL.md",
                 "grok": project / "AGENTS.md",
                 "antigravity": project / "AGENTS.md",
-                "gemini": project / ".gemini/skills/chaos-engine/SKILL.md",
+                "gemini": project / ".agents/skills/chaos-engine/SKILL.md",
                 "copilot": project / ".github/skills/chaos-engine/SKILL.md",
             }
             self.assertEqual(set(expected), set(receipt["hosts"]))
+            self.assertEqual(
+                ".agents/skills/chaos-engine/SKILL.md", receipt["hosts"]["gemini"]
+            )
             for path in expected.values():
                 self.assertIn(".chaos-engine", path.read_text(encoding="utf-8"))
+            self.assertFalse(
+                (project / ".gemini/skills/chaos-engine/SKILL.md").is_file()
+            )
+
+    def test_gemini_settings_omit_windows_mcp_keys_and_skill_is_not_duplicated(self):
+        module = load(HOSTS, "chaos_engine_gemini_537")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "consumer"
+            project.joinpath(".chaos-engine/skills/chaos-engine").mkdir(parents=True)
+            project.joinpath(".chaos-engine/skills/chaos-engine/SKILL.md").write_text("# C\n")
+            module.install(project, core_commit="1" * 40)
+
+            text = project.joinpath(".gemini/settings.json").read_text(encoding="utf-8")
+            settings = json.loads(text)
+            self.assertNotIn("commandWindows", text)
+            self.assertNotIn("argsWindows", text)
+            for name in ("chaosengine-memory", "chaosengine-mempalace"):
+                server = settings["mcpServers"][name]
+                self.assertIn("command", server)
+                self.assertIn("args", server)
+                self.assertIn(".chaos-engine/tool.py", server["args"])
+            self.assertTrue((project / ".agents/skills/chaos-engine/SKILL.md").is_file())
+            self.assertFalse((project / ".gemini/skills/chaos-engine/SKILL.md").is_file())
+            self.assertIn("commandWindows", project.joinpath(".mcp.json").read_text(encoding="utf-8"))
+            codex = project.joinpath(".codex/config.toml").read_text(encoding="utf-8")
+            self.assertIn('commandWindows = "py"', codex)
+
+            planted = b"---\nname: chaos-engine\n---\n\nOld gemini skill.\n"
+            skill = project / ".gemini/skills/chaos-engine/SKILL.md"
+            skill.parent.mkdir(parents=True, exist_ok=True)
+            skill.write_bytes(planted)
+            receipt, _raw = module.read_receipt(project)
+            after = module.decode_images(receipt["after"], nullable=True)
+            before = module.decode_images(receipt["before"], nullable=True)
+            after[".gemini/skills/chaos-engine/SKILL.md"] = planted
+            before[".gemini/skills/chaos-engine/SKILL.md"] = None
+            receipt["after"] = module.encode_images(after)
+            receipt["before"] = module.encode_images(before)
+            hosts = dict(receipt["hosts"])
+            hosts["gemini"] = ".gemini/skills/chaos-engine/SKILL.md"
+            receipt["hosts"] = hosts
+            project.joinpath(module.RECEIPT_NAME).write_bytes(
+                module.receipt_bytes(receipt, project)
+            )
+
+            upgraded = module.install(project, core_commit="2" * 40)
+
+            self.assertFalse(skill.is_file())
+            self.assertEqual(
+                ".agents/skills/chaos-engine/SKILL.md", upgraded["hosts"]["gemini"]
+            )
+            upgraded_text = project.joinpath(".gemini/settings.json").read_text(encoding="utf-8")
+            self.assertNotIn("commandWindows", upgraded_text)
+            self.assertNotIn("argsWindows", upgraded_text)
 
     def test_host_configs_use_project_relative_local_runtime_launchers(self):
         module = load(HOSTS, "chaos_engine_hosts")
@@ -1303,10 +1360,14 @@ class ChaosEngineHostsTest(unittest.TestCase):
                         self.assertEqual(prefix[0], server["args"][0])
                     else:
                         self.assertNotEqual("-3", server["args"][0])
-                    self.assertEqual("py", server["commandWindows"])
-                    self.assertEqual("-3", server["argsWindows"][0])
                     self.assertIn(".chaos-engine/tool.py", server["args"])
-                    self.assertIn(".chaos-engine/tool.py", server["argsWindows"])
+                    if config is gemini:
+                        self.assertNotIn("commandWindows", server)
+                        self.assertNotIn("argsWindows", server)
+                    else:
+                        self.assertEqual("py", server["commandWindows"])
+                        self.assertEqual("-3", server["argsWindows"][0])
+                        self.assertIn(".chaos-engine/tool.py", server["argsWindows"])
                 mempalace = servers["chaosengine-mempalace"]
                 self.assertEqual(
                     [*prefix, ".chaos-engine/tool.py", "mempalace-mcp"],
@@ -2122,12 +2183,20 @@ class ChaosEngineHostsTest(unittest.TestCase):
             receipt, _raw = module.read_receipt(project)
             previous = dict(receipt["hosts"])
             del previous["antigravity"]
+            previous["gemini"] = ".gemini/skills/chaos-engine/SKILL.md"
             receipt["hosts"] = previous
             project.joinpath(module.RECEIPT_NAME).write_bytes(module.receipt_bytes(receipt, project))
 
             upgraded = module.install(project, core_commit="2" * 40)
 
             self.assertEqual(module.host_routes()["antigravity"], "AGENTS.md")
+            self.assertEqual(
+                ".agents/skills/chaos-engine/SKILL.md",
+                module.host_routes()["gemini"],
+            )
+            self.assertFalse(
+                (project / ".gemini/skills/chaos-engine/SKILL.md").is_file()
+            )
             self.assertEqual(module.host_routes(), upgraded["hosts"])
             self.assertEqual(module.host_routes(), module.read_receipt(project)[0]["hosts"])
             self.assertEqual("healthy", module.verify(project, core_commit="2" * 40)["status"])
