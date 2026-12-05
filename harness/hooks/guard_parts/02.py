@@ -1420,7 +1420,7 @@ def _command_guard_state(
     push_block = ""
     if _preventive_event(event_name) and not reflection_only:
         push_block = (
-            _overlay_push_block(commands)
+            _overlay_push_block(commands, project)
             or _pr_body_block(commands)
             or merged_pr_push_block(commands, project)
             or consent_stop_block(commands)
