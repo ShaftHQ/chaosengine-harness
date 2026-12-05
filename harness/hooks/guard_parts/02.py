@@ -1057,12 +1057,118 @@ def _retrieve_gap_reason(event: dict, session_id: str) -> str:
     return gap or ""
 
 
+_ONE_CLOSE = (
+    "Learning Session: delivery is complete, and a Learning Session after "
+    "every final delivery is owed. Terminal reflection required. "
+    "This session exceeded one hour and background work has exited. "
+    "what can we learn from what happened so far for our harness or memory "
+    "modules to avoid such failures in the future? "
+    "Include what happened, why it happened, continue doing, stop doing, "
+    "start doing, and next action. An actionable ChaosEngine change on the "
+    "configured upstream repository needs owner approval before filing. "
+    "Do not write them to a local queue or into chat.\n"
+    "## Enhancements\n"
+    "Close with one block whose bullets start with shipped:, tracked:, "
+    "rejected:, or awaiting approval:. A shipped or tracked bullet still "
+    "needs a GitHub URL. nothing actionable is a close with no URL only "
+    "when no actionable line remains; awaiting approval: plus a non-empty "
+    "draft is the other close with no URL."
+)
+_NEXT_ACTION_MERGE = re.compile(r"(?im)^\s*next action:\s*merge\s+pr\s+(\d+)\b")
+_REVIEW_PACKET = None
+
+
+def _review_packet():
+    global _REVIEW_PACKET
+    if _REVIEW_PACKET is not None:
+        return _REVIEW_PACKET
+    path = _overlay_module("review_packet.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_review_packet_gate", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _REVIEW_PACKET = module
+    return module
+
+
+def _terminal_unpaid(event: dict, session_id: str) -> bool:
+    if str(event.get("hook_event_name") or "") == "SubagentStop":
+        return False
+    reason = str(event.get("reason") or "").strip().casefold()
+    if reason in _IGNORED_STOP_REASONS:
+        return False
+    if reflection.has_valid_terminal_receipt(session_id):
+        return False
+    elapsed = reflection.session_elapsed_seconds(session_id)
+    if elapsed is None or elapsed <= 3600:
+        return False
+    if _in_flight_background(event) or _delegates_still_open(event, session_id):
+        return False
+    return not _terminal_note_accepted(_terminal_note(event))
+
+
+def _one_close_reason(event: dict, session_id: str) -> str:
+    """One Stop block. Learning Session and terminal reflection share this grammar."""
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    merged = ""
+    if hasattr(reflection, "preferred_stop_text"):
+        with contextlib.suppress(Exception):
+            merged = reflection.preferred_stop_text(project)
+    if merged:
+        return merged
+    if session_scratch is not None:
+        with contextlib.suppress(Exception):
+            session_scratch.run_learning_session(project, session_id, "lesson", run=None)
+    return _ONE_CLOSE
+
+
+def _merge_watcher_running(event: dict, number: str) -> bool:
+    tasks = event.get("backgroundTasks")
+    if tasks is None:
+        tasks = event.get("background_tasks")
+    if not isinstance(tasks, list) or not tasks:
+        return False
+    blob = json.dumps(tasks)
+    return "watch_pr_checks" in blob and "--until-merged" in blob and number in blob
+
+
+def _auto_merge_armed(event: dict, number: str) -> bool:
+    path = Path(str(event.get("cwd") or Path.cwd())) / ".chaos-engine-state" / "auto-merge.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict) or payload.get("armed") is not True:
+        return False
+    return str(payload.get("pullRequest")) == str(number)
+
+
+def _next_action_merge_reason(event: dict) -> str:
+    match = _NEXT_ACTION_MERGE.search(_terminal_note(event))
+    if match is None:
+        return ""
+    number = match.group(1)
+    if _merge_watcher_running(event, number) or _auto_merge_armed(event, number):
+        return ""
+    return (
+        f"Next action: merge PR {number} has no auto-merge and no merge watcher. "
+        f"Hint: arm `gh pr merge {number} --auto` or run "
+        f"`scripts/agents/watch_pr_checks.py --pr {number} --until-merged`."
+    )
+
+
 def _stop_block_reason(event: dict, session_id: str) -> str:
     if _stop_turn_closed(event):
         return ""
     # An open delivery PR outranks Learning Session and the host stop retry.
     # Otherwise the turn ends when the PR is only opened.
     if event.get("hook_event_name") != "SubagentStop":
+        nxt = _next_action_merge_reason(event)
+        if nxt:
+            return nxt
         open_reason = _open_pull_request_reason(session_id, event)
         if open_reason:
             return open_reason
@@ -1070,6 +1176,9 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
     # Stop ends on the retrieve command and the host retry never asks again.
     if event.get("hook_event_name") != "SubagentStop":
         loop_reason = learning_session_reason(session_id, event)
+        terminal_unpaid = _terminal_unpaid(event, session_id)
+        if loop_reason and terminal_unpaid:
+            return _one_close_reason(event, session_id)
         if loop_reason:
             return loop_reason
         # An unpaid one-hour retrospective survives the host retry. Open PR
@@ -1290,7 +1399,13 @@ def _command_guard_state(
         permission_block = github_permission_denied_reason(session_id, commands)
         if permission_block:
             return receipt_command, mutation, permission_block
+        packet = _review_packet()
+        cwd = Path(str(event.get("cwd") or Path.cwd()))
         for candidate in commands:
+            if packet is not None and pull_request_merge_target(candidate) is not None:
+                residual = packet.residual_merge_reason(cwd)
+                if residual:
+                    return receipt_command, mutation, residual
             merge_block = merge_before_ready_reason(candidate)
             if merge_block:
                 return receipt_command, mutation, merge_block

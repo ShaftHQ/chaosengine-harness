@@ -377,6 +377,18 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         return None
     if learning_completion_artifact(session_id) is not None:
         return None
+    if _learning_paid_by_note(event):
+        return None
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    if session_scratch is not None:
+        with contextlib.suppress(Exception):
+            session_scratch.run_learning_session(project, session_id, "lesson", run=None)
+    merged = ""
+    if hasattr(reflection, "preferred_stop_text"):
+        with contextlib.suppress(Exception):
+            merged = reflection.preferred_stop_text(project)
+    if merged:
+        return merged
     question = (
         session_scratch.PREVENTION_QUESTION
         if session_scratch is not None
@@ -387,15 +399,27 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         "every final delivery is owed. "
         "Diff the session lessons against the skills and references; a lesson "
         "already shipped in this pull request or already in a skill is not new. "
-        "File one spec issue and open ONE pull request (skip-release-notes, "
-        "auto-merge MERGE) for the new lessons, or finalize with nothing durable. "
         "Do not write them to a local queue or into chat. Product lessons may queue. "
+        "With no owner pre-authorization, do not run gh issue create or gh pr create. "
+        "Write one draft bullet `awaiting approval:`. "
         "Answer this question with ## Prevention bullets: "
         f"{question} "
         "Each bullet is `tracked: https://github.com/...` (an issue or pull that "
         "records the recommendation), or the section is the single line "
         "`nothing actionable`."
     )
+
+
+def _learning_paid_by_note(event: dict) -> bool:
+    """An awaiting-approval draft pays the Learning Session. No issue and no pull request."""
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = event.get("lastAssistantMessage")
+    if not isinstance(message, str) or "awaiting approval:" not in message.casefold():
+        return False
+    if session_scratch is None:
+        return False
+    return session_scratch.note_has_valid_close(message)
 
 
 def outcome_target(command: str, tool_name: str, explicit: object = None) -> str:
