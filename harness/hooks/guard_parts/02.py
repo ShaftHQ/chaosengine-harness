@@ -307,8 +307,40 @@ def _delete_guard():
     return module
 
 
+_DELETE_GUARD_HINTS = (
+    "rm",
+    "unlink",
+    "rmdir",
+    "remove-item",
+    "remove ",
+    "delete",
+    "trash",
+    "shutil",
+    "git clean",
+    "git reset",
+    "git checkout",
+    "find ",
+)
+_SAFE_GIT = frozenset({"status", "diff", "log", "show", "rev-parse", "branch", "remote", "help"})
+
+
+def _needs_delete_guard(command: str) -> bool:
+    """Load delete-guard patterns only for a delete or an unsure command (#552)."""
+    if any(char in command for char in "$'\"\\`"):
+        return True
+    folded = command.casefold()
+    if any(hint in folded for hint in _DELETE_GUARD_HINTS):
+        return True
+    parts = folded.split()
+    if len(parts) >= 2 and parts[0].rsplit("/", 1)[-1] == "git" and parts[1] not in _SAFE_GIT:
+        return True
+    return False
+
+
 def delete_guard_reason(commands: tuple[str, ...], cwd: Path) -> str:
     """Refuse deletes of untracked, dirty, or unpushed work (#7251); unsure parse refuses."""
+    if not any(_needs_delete_guard(command) for command in commands):
+        return ""
     guard = _delete_guard()
     if guard is None:
         return ""
@@ -353,7 +385,7 @@ def _git_env_for_repo(repo_dir: Path) -> dict[str, str]:
 
 
 def _git_resolves_tree(repo_dir: Path, ref: str) -> bool:
-    git_bin = shutil.which("git")
+    git_bin = _which("git")
     if not git_bin or not ref:
         return False
     try:

@@ -38,10 +38,31 @@ def _unix_antigravity_command(args: str, event: str | None) -> str:
         '[ -f "$p/$n/$r$o" ]&&python3 "$p/$n/$r$o" adopt&&break 2;done;done;'
         'd=$(git rev-parse --show-toplevel 2>&1);};'
         + miss
-        + f';f="$d/$h";p=$(command -v python3)&&exec "$p" "$f"{suffix};'
+        + f';f="$d/$h";i=$(cat "$d/.chaos-engine-state/hook-python" 2>/dev/null);[ -x "$i" ]&&exec "$i" "$f"{suffix};'
+        + f'p=$(command -v python3)&&exec "$p" "$f"{suffix};'
         f'p=$(command -v py)&&exec "$p" -3 "$f"{suffix};'
         f"echo '{no_python_json}';exit 0"
     )
+
+
+def _py_text_expr(text: str) -> str:
+    """Python expression for text. No double quote, dollar, or newline in the result."""
+    parts: list[str] = []
+    buf: list[str] = []
+
+    def flush() -> None:
+        if buf:
+            parts.append("'" + "".join(buf) + "'")
+            buf.clear()
+
+    for char in text:
+        if char.isalnum() or char in " ./-_:;+":
+            buf.append(char)
+            continue
+        flush()
+        parts.append(f"chr({ord(char)})")
+    flush()
+    return "+".join(parts) if parts else "''"
 
 
 def chaos_guard_locator_command(
@@ -82,11 +103,10 @@ def chaos_guard_locator_command(
         # Grok rejects unresolved `$NAME` (#7667); Antigravity runs Windows hooks
         # through `cmd /c` (not PowerShell), so both use the cmd-safe Python walker.
         if host == "antigravity":
-            encoded = base64.b64encode(
-                _antigravity_fail_json(event, f"missing {HOOK_LAUNCH_PY}").encode("utf-8")
-            ).decode("ascii")
+            missing = _antigravity_fail_json(event, f"missing {HOOK_LAUNCH_PY}")
+            rendered = _py_text_expr(missing)
             script = (
-                "import base64 as B,pathlib as P,shutil,subprocess as S,sys;"
+                "import pathlib as P,shutil,subprocess as S,sys;"
                 "r='.chaos-engine/hooks/launch.py';d=P.Path.cwd();"
                 "W=lambda:next((x/r for x in(d,*d.parents)if(x/r).is_file()),None);"
                 "f=W();g=shutil.which('git')if f is None else '';"
@@ -95,7 +115,7 @@ def chaos_guard_locator_command(
                 "q=q.parent if q and q.name=='.git' else q;"
                 "s=next((q/a/b for a in('.chaos-engine','chaos-engine','.')for b in('runtime/worktree_overlay.py','worktree_overlay.py')if q and(q/a/b).is_file()),None);"
                 "S.call([sys.executable,str(s),'adopt'])if s else None;f=W()if f is None else f;"
-                f"print(B.b64decode('{encoded}').decode())if f is None else None;"
+                f"print({rendered})if f is None else None;"
                 "sys.exit(0 if f is None else S.call([sys.executable,str(f),*sys.argv[1:]]))"
             )
         else:
@@ -278,7 +298,8 @@ def _unix_powershell_polyglot(target: str, block: str, probe: str, *, consumer_s
         'd=$(git rev-parse --show-toplevel); };'
         + miss
         + '[ -n "${BASH_VERSION-}" ]&&shopt -s execfail\n'
-        + f'f="$d/$h";exec python3 "$f"{suffix}||exec py -3 "$f"{suffix}'
+        + f'f="$d/$h";i=$(cat "$d/.chaos-engine-state/hook-python" 2>/dev/null);[ -x "$i" ]&&exec "$i" "$f"{suffix};'
+        + f'exec python3 "$f"{suffix}||exec py -3 "$f"{suffix}'
         + f"||{{ echo '{block}'; exit 2; }}\n"
         ": <<'#'\n"
         "#> > $null\n"
