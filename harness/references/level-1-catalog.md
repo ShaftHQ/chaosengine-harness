@@ -24,6 +24,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Context firewall | Research / multi-file explore → isolated subagent; filepath:line distillate only | [`context-firewall.md`](context-firewall.md) |
 | Context rot | Character budget check and keep-only compaction | [`context-rot.md`](harness-learn.md#context-rot-budget-and-compaction) |
 | Data and AI systems | Data pipelines, contracts, and production AI/LLM/agent systems | [`../skills/data-and-ai-systems/SKILL.md`](../skills/data-and-ai-systems/SKILL.md) |
+| Database testing | Schema, migrations, ACID, concurrency, and query-plan checks | [`../skills/database-testing/SKILL.md`](../skills/database-testing/SKILL.md) |
 | Deep research | Plan, parallel research, independent verify, cited report | [`deep-research.md`](deep-research.md) |
 | Delegation cycle | Shared instruction file, numbered board, proceed-by-id, one CE lessons PR | [`delegation-cycle.md`](execution-workflows.md#delegation-cycle) |
 | Delivery phase gates | Phase ledger / research-before-mutation enforcement | [`delivery-phase-gates.md`](work-github-playbook.md#delivery-workflow-phase-gates) |
@@ -35,6 +36,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Docs hygiene | Source-of-truth docs, status vocabulary, live hour formulas, full journeys, delete-guard upstream | [`../skills/docs-hygiene/SKILL.md`](../skills/docs-hygiene/SKILL.md) |
 | Draft skill PR gate | Opt-in eval-gated draft skill PRs; default OFF | [`draft-skill-pr.md`](draft-skill-pr.md) |
 | Durable jobs | Long work outlives the session; lease, heartbeat, one worker per job | [`durable-jobs.md`](durable-jobs.md) |
+| E2E scenario orchestration | One journey across web, mobile, API, and database with deterministic data | [`../skills/e2e-scenario-orchestration/SKILL.md`](../skills/e2e-scenario-orchestration/SKILL.md) |
 | Eliminate waste | A hop, retry, or duplicate tool does not change the next decision | [`eliminate-waste.md`](eliminate-waste.md) |
 | Engineering craft | Language-agnostic construction standards: clarity, explicit invariants, minimal surface | [`../skills/engineering-craft/SKILL.md`](../skills/engineering-craft/SKILL.md) |
 | Eval-parity fixtures | Cross-host CE policy fixture suite | [`eval-parity-fixtures.md`](harness-learn.md#eval-parity-fixture-suite) |
@@ -69,10 +71,10 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Org lessons hub | Propose redacted lessons to an org-owned Git hub and sync reviewed packs into the overlay | [`../docs/guides/org-lessons-hub.md`](../../docs/guides/org-lessons-hub.md) |
 | Outbound send | Draft only unless a recorded standing send permission names the channel and the shared gate passes | [`outbound-send.md`](work-github-playbook.md#outbound-send) |
 | Owned-channel communications | Writing or triaging posts, replies, or inbox threads on owned channels | repo-only `../addons/owned-channel-comms/SKILL.md` |
+| Owner consult | Read-only product decision when the owner asks for a consultant | [`../skills/owner-consult/SKILL.md`](../skills/owner-consult/SKILL.md) |
 | Pre-done self-review | Before Done, sign-off, or handoff: rules reconciled, gaps cite rule + alternative, views match the table | [`../skills/pre-done-self-review/SKILL.md`](../skills/pre-done-self-review/SKILL.md) |
 | Prefer CLI over MCP | CLI when both exist; `gh` when configured; no default GitHub MCP | [`prefer-cli-over-mcp.md`](prefer-cli-over-mcp.md) |
 | Product discovery | Turn ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes | [`../skills/product-discovery/SKILL.md`](../skills/product-discovery/SKILL.md) |
-| Owner consult | Read-only product decision when the owner asks for a consultant | [`../skills/owner-consult/SKILL.md`](../skills/owner-consult/SKILL.md) |
 | Profile slow installs | Install/upgrade times creep across dirs; profile_installs.py | [`profile-slow-installs.md`](installer-program.md#profile-slow-installs) |
 | Prompt evolution | Prompt or skill text accepted only after a passing harness eval report | [`prompt-evolution.md`](harness-learn.md#prompt-and-skill-evolution-eval-scored) |
 | Public landing | Calling card or product landing page for humans, search, and agents; not a second policy | [`public-landing.md`](public-landing.md) |
@@ -94,6 +96,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Tip-churn preflight | Before push: B607, README inventory, Memory content_hash; batch micro-fixes | [`tip-churn-preflight.md`](execution-workflows.md#tip-churn-preflight-batch-micro-fixes) |
 | Token budget modes | Choose or override ultra-lean / balanced / deep context spend | [`token-budget-modes.md`](token-budget-modes.md) |
 | UI delivery | User-visible UI change: red-then-green e2e, measured geometry, viewport x theme matrix, CI coverage gap | [`ui-delivery.md`](ui-delivery.md) |
+| Unit and component testing | Isolated unit tests, mounted component tests, and in-process service checks | [`../skills/unit-and-component-testing/SKILL.md`](../skills/unit-and-component-testing/SKILL.md) |
 | Web E2E automation | Web end-to-end tests: locators, network faults, Playwright, and Selenium BiDi | [`../skills/web-e2e-automation/SKILL.md`](../skills/web-e2e-automation/SKILL.md) |
 | Windows mobile start | Windows emulator and Appium start: bounded checks, fail-loud Linux tools, per-command MSYS2 path conversion | [`windows-mobile-start.md`](execution-workflows.md#windows-mobile-start) |
 | Workflow induction | Repeated successful step windows; skill publish behind the eval suite | [`workflow-induction.md`](harness-learn.md#workflow-induction) |

@@ -962,12 +962,15 @@ def precompile_hook_bytecode(project: Path) -> str:
             "      continue\n"
             "    py_compile.compile(str(path), invalidation_mode=mode, quiet=1)\n"
         )
-        completed = subprocess.run(
-            [python, "-c", script, str(overlay)],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            completed = subprocess.run(
+                [python, "-c", script, str(overlay)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            completed = subprocess.CompletedProcess(args=[], returncode=1)
         if completed.returncode != 0:
             (state / "hook-bytecode.json").write_text(
                 json.dumps({"skipped": "read-only"}) + "\n",
@@ -976,12 +979,15 @@ def precompile_hook_bytecode(project: Path) -> str:
             return "read-only"
     tag = f"{sys.version_info[0]}.{sys.version_info[1]}"
     if python != sys.executable:
-        probed = subprocess.run(
-            [python, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            probed = subprocess.run(
+                [python, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            probed = subprocess.CompletedProcess(args=[], returncode=1)
         if probed.returncode == 0 and probed.stdout.strip():
             tag = probed.stdout.strip()
     (state / "hook-bytecode.json").write_text(

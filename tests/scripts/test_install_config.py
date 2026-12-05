@@ -479,6 +479,7 @@ class PathAllowlistTests(unittest.TestCase):
             "harness/runtime/stores.py:base = Path(xdg).expanduser() if xdg else Path.home() / \".local\" / \"share\"",
             "harness/runtime/stores.py:chroma = Path.home() / \".mempalace\" / \"palace\" / \"chroma.sqlite3\"",
             "harness/runtime/stores.py:root = (home or Path.home()).resolve()",
+            "harness/runtime/stores.py:root = Path.home() if home is None else Path(home)",
             "harness/runtime/task_ledger.py:base = os.environ.get(\"XDG_STATE_HOME\") or str(Path.home() / \".local\" / \"state\")",
             "install.py:candidates.append((Path(home) if home else Path.home() / \".codex\") / \"config.toml\")",
             "install.py:replacements = ((str(project.resolve()), \"<project>\"), (str(Path.home()), \"<home>\"))",
