@@ -6,6 +6,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -39,7 +40,10 @@ def safe_rmtree(path: Path, *, retries: int = 5) -> None:
     last: BaseException | None = None
     for attempt in range(max(1, retries)):
         try:
-            shutil.rmtree(target, onexc=_onexc)
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(target, onexc=_onexc)
+            else:
+                shutil.rmtree(target, onerror=_onexc)
             return
         except PermissionError as error:
             last = error

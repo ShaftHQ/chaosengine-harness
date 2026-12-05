@@ -39,13 +39,14 @@ class SafeFsTest(unittest.TestCase):
             calls = {"n": 0}
             real = __import__("shutil").rmtree
 
-            def flaky(path, onexc=None):
+            def flaky(path, onexc=None, onerror=None):
                 calls["n"] += 1
                 if calls["n"] == 1:
                     error = PermissionError(13, "locked")
                     error.winerror = 32
-                    if onexc is not None:
-                        onexc(os.remove, str(locked), error)
+                    handler = onexc or onerror
+                    if handler is not None:
+                        handler(os.remove, str(locked), error)
                     raise error
                 real(path)
 
@@ -54,6 +55,13 @@ class SafeFsTest(unittest.TestCase):
                     safe_rmtree(target, retries=3)
             self.assertFalse(target.exists())
             self.assertGreaterEqual(calls["n"], 2)
+
+    def test_rmtree_uses_onerror_before_python_3_12(self):
+        with mock.patch("runtime.win_fs.sys.version_info", (3, 11, 9)):
+            with mock.patch("runtime.win_fs.shutil.rmtree") as rmtree:
+                safe_rmtree(Path("unused"), retries=1)
+        self.assertIn("onerror", rmtree.call_args.kwargs)
+        self.assertNotIn("onexc", rmtree.call_args.kwargs)
 
     def test_replace_retries_winerror_5(self):
         with tempfile.TemporaryDirectory() as temporary:
