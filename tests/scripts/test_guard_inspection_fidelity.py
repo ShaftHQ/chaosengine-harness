@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,8 @@ def _utf16(script: str) -> str:
 
 class GuardInspectionFidelityTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.temp = tempfile.TemporaryDirectory()
+        self.hook_temp = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp.name)
         _git(self.repo, "init", "-q")
         _git(self.repo, "checkout", "-B", "main")
@@ -50,6 +52,7 @@ class GuardInspectionFidelityTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp.cleanup()
+        self.hook_temp.cleanup()
 
     def _run(self, command: str) -> subprocess.CompletedProcess[str]:
         event = {
@@ -59,12 +62,17 @@ class GuardInspectionFidelityTest(unittest.TestCase):
             "session_id": "g540",
             "tool_input": {"command": command},
         }
+        env = os.environ.copy()
+        env["CLAUDE_PROJECT_DIR"] = str(ROOT)
+        # The delete allow-list is the hook process temp dir. Keep that off this repo.
+        env["TMPDIR"] = env["TEMP"] = env["TMP"] = self.hook_temp.name
         return subprocess.run(
             [sys.executable, str(LAUNCH), "grok", "PreToolUse"],
             input=json.dumps(event),
             capture_output=True,
             text=True,
             cwd=str(self.repo),
+            env=env,
             check=False,
         )
 
@@ -172,6 +180,45 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         self._deny("$(echo Remove-Item) -Force only.txt")
         self._allow("python3 -mpytest -q tests/scripts/test_secret_guard_502.py")
         self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_502.py")
+
+    def test_review2_delete_shapes_are_denied(self) -> None:
+        encoded = [
+            "Remove-Item -LiteralPath:only.txt",
+            "Remove-Item -Path:only.txt",
+            "Write-Output 1; Remove-Item -Force only.txt",
+            "& Remove-Item -Force only.txt",
+            "Microsoft.PowerShell.Management\\Remove-Item -Force only.txt",
+            "Remove-Item -Force .\\only.txt",
+        ]
+        for script in encoded:
+            command = f"pwsh -EncodedCommand {_utf16(script)}"
+            with self.subTest(command=script):
+                completed = self._run(command)
+                self.assertNotEqual(0, completed.returncode, script)
+                text = completed.stdout + completed.stderr
+                self.assertIn("delete-check", text)
+                self.assertIn("only.txt", text)
+                self.assertNotIn(".\\only.txt", text)
+        self._deny('pwsh -NoProfile -Command "Remove-Item -Force only.txt"', "delete-check")
+        self._deny('pwsh -Command "del only.txt"', "delete-check")
+        evil = self.repo / "evil.py"
+        evil.write_text(
+            "import subprocess\nsubprocess.run(['rm', '-rf', 'tracked'])\n",
+            encoding="utf-8",
+        )
+        self._deny("python3 evil.py -mpytest", "delete-check")
+        for command in (
+            "a=Remove; b=-Item; $a$b -Force only.txt",
+            "$(printf %s Remove)$(printf %s -Item) -Force only.txt",
+        ):
+            with self.subTest(command=command):
+                completed = self._run(command)
+                self.assertNotEqual(0, completed.returncode, command)
+                text = completed.stdout + completed.stderr
+                self.assertTrue(
+                    "delete-check" in text or "computed command head" in text,
+                    text,
+                )
 
 
 if __name__ == "__main__":

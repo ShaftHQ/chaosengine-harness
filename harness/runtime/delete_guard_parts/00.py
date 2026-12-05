@@ -488,24 +488,49 @@ def _computed_head_assignment_safe(command: str, name: str) -> bool:
     return True
 
 
+def _command_sub_piece(inner: str) -> str | None:
+    """Literal text printed by one ``echo`` or ``printf %s`` inside a joined head."""
+    try:
+        parts = shlex.split(inner.strip())
+    except ValueError:
+        return None
+    if len(parts) == 2 and parts[0] == "echo":
+        return parts[1]
+    if parts[0:1] != ["printf"] or len(parts) < 2:
+        return None
+    fmt = parts[1]
+    if "%" not in fmt:
+        return fmt if len(parts) == 2 else None
+    if fmt.replace("%s", "") == "" and fmt.count("%s") == len(parts[2:]):
+        return "".join(parts[2:])
+    return None
+
+
 def _joined_expansion_is_delete(head: str, command: str) -> bool:
-    """True when $A$B is built from literal pieces that spell a delete."""
+    """True when $A$B or $(printf) pieces spell a delete, including Remove-Item."""
     if not re.fullmatch(
-        r"(?:\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)){2,}",
+        r"(?:\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)|\$\([^()]*\)){2,}",
         head,
     ):
         return False
     pieces: list[str] = []
-    for brace, bare in re.findall(
-        r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)",
+    for brace, bare, inner in re.findall(
+        r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)|\$\(([^()]*)\)",
         head,
     ):
+        if inner:
+            printed = _command_sub_piece(inner)
+            if printed is None:
+                return False
+            pieces.append(printed)
+            continue
         name = brace or bare
         match = re.search(rf"(?:^|[;\n])\s*{name}=([^\s;]*)", command)
         if match is None or not match.group(1) or any(ch in match.group(1) for ch in "$`"):
             return False
         pieces.append(match.group(1).strip("'\""))
-    return bool(_DELETE_STEM.fullmatch("".join(pieces)))
+    folded = "".join(pieces).casefold()
+    return bool(_DELETE_STEM.fullmatch(folded) or folded == "remove-item")
 
 
 def _refuse_computed_head(head: str, words: list[str]) -> None:

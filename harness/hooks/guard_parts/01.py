@@ -1337,13 +1337,31 @@ def _js_process_commands(source: str) -> tuple[tuple[str, ...], str]:
 
 
 def _python_test_module(arguments: list[str]) -> bool:
-    """pytest, unittest, and nose files are fixtures, not commands to mine."""
-    module = _flag_value(arguments, ("-m",))
-    if not module:
-        for arg in arguments:
-            if arg.startswith("-m") and len(arg) > 2 and not arg.startswith("--"):
-                module = arg[2:]
-                break
+    """pytest, unittest, and nose files are fixtures, not commands to mine.
+
+    ``-m`` counts only before the script path. ``python3 evil.py -mpytest`` runs the file.
+    """
+    module = None
+    index = 0
+    value_flags = {"-W", "-X", "-Q"}
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--":
+            break
+        if arg == "-m":
+            module = arguments[index + 1] if index + 1 < len(arguments) else None
+            break
+        if arg.startswith("-m") and len(arg) > 2 and not arg.startswith("--"):
+            module = arg[2:]
+            break
+        if arg.startswith("-"):
+            bare = arg.split("=", 1)[0]
+            if bare in value_flags and "=" not in arg:
+                index += 2
+                continue
+            index += 1
+            continue
+        return False
     if not module:
         return False
     return module.split(".", 1)[0] in {"pytest", "unittest", "nose", "nose2"}
@@ -1630,7 +1648,14 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
         return bodies
     code = _flag_value(arguments, ("-c", "--command", "-Command", "-C"))
     if code is not None:
-        return [*bodies, (lang, code, "shell")]
+        shells = [(lang, code, "shell")]
+        if lang in {"pwsh", "powershell"}:
+            shells.extend(
+                (lang, form, "shell")
+                for form in _powershell_delete_forms(code)
+                if form != code
+            )
+        return [*bodies, *shells]
     if heredocs:
         return bodies
     script = _flag_value(arguments, ("-File", "-f")) if lang in {"pwsh", "powershell"} else None
