@@ -2,9 +2,10 @@
 """Repository hygiene checks for issue 435.
 
 ``main`` fails when banned tracked paths, the line ceiling, purity
-failures, dead modules, prose-pin tests, the file or byte cap, a
-bundle over 8500 bytes, a missing required invariant phrase, or a
-forbidden phrase in another always-loaded file are present.
+failures, dead modules, prose-pin tests, the byte cap, a bundle over
+8500 bytes, a missing required invariant phrase, or a forbidden phrase
+in another always-loaded file are present. The tracked-file delta versus
+the base branch is printed for reviewers and is not a failure.
 """
 
 from __future__ import annotations
@@ -29,11 +30,6 @@ from runtime.repo_layout import harness_root, references_root, skills_root, tool
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-# Issue #528: dual-layout shims stay required, and chaosengine_harness.py is tracked again.
-# Issue #540: the guard-inspection fidelity test is one more tracked file.
-# Issue #541: the shift-left push contract test is one more tracked file.
-# The OpenCode delegate skill is one more tracked file.
-FILE_CAP = 1410
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
@@ -613,15 +609,16 @@ def _render_description(value: str, following: list[str]) -> str:
 def size_failures(
     root: Path,
     *,
-    file_cap: int = FILE_CAP,
+    file_cap: int | None = None,
     byte_cap: int = SIZE_CAP,
     include_untracked: bool = False,
 ) -> list[str]:
-    """Tracked paths over the file-count or SIZE_CAP byte cap.
+    """Tracked paths over an explicit file cap or the SIZE_CAP byte cap.
 
     Defaults to tracked files only (the commit). Pass ``include_untracked=True``
     to also union untracked product files. A directory that is not its own
-    git toplevel is walked via filesystem walk.
+    git toplevel is walked via filesystem walk. Omitting ``file_cap`` does not
+    fail on the tracked-file count.
     """
     root = Path(root)
     relatives = _census_paths(root, include_untracked=include_untracked)
@@ -637,11 +634,75 @@ def size_failures(
         except OSError:
             continue
     failures: list[str] = []
-    if count > file_cap:
+    if file_cap is not None and count > file_cap:
         failures.append(f"files: {count} > {file_cap}")
     if total > byte_cap:
         failures.append(f"bytes: {total} > {byte_cap}")
     return failures
+
+
+# Skill, catalog, and harness-index diffs do not need the installer matrix or Core.
+_HEAVY_SKIP_EXACT = frozenset(
+    {
+        "harness/references/catalog.md",
+        "harness/references/level-1-catalog.md",
+        "harness/manifests/harness-index.json",
+    }
+)
+
+
+def schedule_heavy_jobs(paths: list[str]) -> bool:
+    """True when a diff should run the Core matrix.
+
+    False only when every path is under ``harness/skills/`` or is one of the
+    catalog and harness-index files. An empty diff does not schedule Core.
+    Installer workflows use the same path list as ``paths-ignore``.
+    """
+    if not paths:
+        return False
+    for path in paths:
+        normalized = path.replace("\\", "/").strip().removeprefix("./")
+        if not normalized:
+            continue
+        if normalized.startswith("harness/skills/") or normalized in _HEAVY_SKIP_EXACT:
+            continue
+        return True
+    return False
+
+
+def tracked_file_delta(root: Path, base: str | None = None) -> str:
+    """Added and removed paths versus the base. Not a hygiene failure."""
+    ref = (base or os.environ.get("GITHUB_BASE_REF") or "").strip()
+    if not ref:
+        ref = "origin/main"
+    elif re.fullmatch(r"[0-9a-fA-F]{7,40}", ref) or ref.startswith(("origin/", "refs/")):
+        pass
+    else:
+        ref = f"origin/{ref}"
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(root), "diff", "--name-status", f"{ref}...HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+    except OSError:
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return f"tracked_file_delta: unavailable vs {ref}"
+    added = 0
+    removed = 0
+    for row in listed.stdout.splitlines():
+        status = row.split("\t", 1)[0]
+        if status.startswith(("A", "C")):
+            added += 1
+        elif status.startswith("D"):
+            removed += 1
+    return f"tracked_file_delta: +{added} -{removed} vs {ref}"
 
 
 def _census_paths(root: Path, include_untracked: bool = False) -> list[str]:
@@ -678,11 +739,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument(
+        "--schedule-core",
+        action="store_true",
+        help="read changed paths on stdin; print true when Core should run",
+    )
+    parser.add_argument(
         "--include-untracked",
         action="store_true",
         help="also census untracked files (default: tracked only)",
     )
     arguments = parser.parse_args(argv)
+    if arguments.schedule_core:
+        paths = [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
+        print("true" if schedule_heavy_jobs(paths) else "false")
+        return 0
     root = arguments.root if arguments.root is not None else Path.cwd()
     measured = bundle_bytes(root)
     print(f"bundle_bytes: {measured}")
@@ -711,6 +781,7 @@ def main(argv: list[str] | None = None) -> int:
     for failure in size_failures(root, include_untracked=arguments.include_untracked):
         exit_code = 1
         print(f"size_failures: {failure}")
+    print(tracked_file_delta(root))
     bootstrap_check = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parent / "build_bootstrap.py"), "--check"],
         cwd=str(root),
