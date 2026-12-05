@@ -16,7 +16,8 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 INSTALL = installer_entry(ROOT, "install.py")
 HEAL = runtime_root(ROOT) / "official_self_heal.py"
 

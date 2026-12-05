@@ -11,11 +11,18 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MATRIX = ROOT / "references/host-parity-matrix.md"
+from runtime.repo_layout import ensure_import_path, hooks_root, installer_entry, references_root  # noqa: E402
+ensure_import_path(ROOT)
+MATRIX = references_root(ROOT) / "host-parity-matrix.md"
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.split("/", 1)[1]
+    elif relative == "install.py":
+        path = installer_entry(ROOT, "install.py")
+    else:
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {relative}")

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -63,7 +63,7 @@ class SelfModifyTest(unittest.TestCase):
         return json.loads(buffer.getvalue())
 
     def test_reference_and_permanent_rule(self):
-        refs = ROOT / "references"
+        refs = references_root(ROOT)
         text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("2505.22954", text)
         self.assertIn("2504.15228", text)

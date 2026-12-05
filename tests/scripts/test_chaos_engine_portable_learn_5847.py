@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 _CLEAR_ENV = (
     "CLAUDE_CONFIG",
@@ -197,13 +197,13 @@ class PortableLearn5847Tests(unittest.TestCase):
             self.assertTrue((out / "manifest.json").is_file())
 
     def test_docs_forbid_rhai_and_document_portable_learn(self):
-        traces = (ROOT / "references/learn-traces.md").read_text(
+        traces = (references_root(ROOT) / "learn-traces.md").read_text(
             encoding="utf-8"
         )
-        harness = (ROOT / "references/harness-learn.md").read_text(
+        harness = (references_root(ROOT) / "harness-learn.md").read_text(
             encoding="utf-8"
         )
-        catalog = (ROOT / "references/zero-llm-catalog.md").read_text(
+        catalog = (references_root(ROOT) / "zero-llm-catalog.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("learn_traces.py learn", traces)

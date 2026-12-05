@@ -34,8 +34,12 @@ def is_repository_checkout(project: Path) -> bool:
 
 
 def _install_module():
-    """Load the tree-root install.py without creating an import cycle."""
-    install_path = Path(__file__).resolve().parents[1] / "install.py"
+    """Load install.py from installer/ (or a flat tree-root) without an import cycle."""
+    here = Path(__file__).resolve()
+    repo = here.parents[2] if here.parents[1].name == "harness" else here.parents[1]
+    from runtime.repo_layout import installer_entry
+
+    install_path = installer_entry(repo, "install.py")
     for module in list(sys.modules.values()):
         file_name = getattr(module, "__file__", None)
         if not file_name:

@@ -144,16 +144,29 @@ def _hosts_module():
     )
 
 
+def _source_repo() -> Path:
+    here = Path(__file__).resolve()
+    if here.parents[1].name == "harness":
+        return here.parents[2]
+    return here.parents[1]
+
+
+def _install_path() -> Path:
+    from runtime.repo_layout import installer_entry
+
+    return installer_entry(_source_repo(), "install.py")
+
+
 def _install_module():
     return _load_module(
         "ce_official_self_heal_install",
-        Path(__file__).resolve().parents[1] / "install.py",
+        _install_path(),
     )
 
 
 def _install_for_skip_check():
     """The install.py already running this doctor, or a one-time load of that file."""
-    sibling = Path(__file__).resolve().parents[1] / "install.py"
+    sibling = _install_path()
     for module in sys.modules.values():
         loaded = getattr(module, "__file__", None)
         checker = getattr(module, "tools_were_skipped", None)

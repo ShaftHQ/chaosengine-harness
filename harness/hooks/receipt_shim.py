@@ -15,6 +15,7 @@ The installer wires these automatically for detected hosts (#6230).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -99,17 +100,20 @@ def cursor_hooks(existing: dict[str, object]) -> dict[str, object]:
 
 
 def _load_surfaces():
-    """Import the surface writer while the core tree is still on disk.
+    """Load the sibling surface writer while the core tree is still on disk.
 
     Uninstall loads this module, then deletes ``.chaos-engine``. A later
     import would look for ``runtime`` after that directory is gone.
+    Load by file path so a consumer overlay on sys.path cannot shadow it.
     """
     root = Path(__file__).resolve().parents[1]
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
-    import runtime.hook_surfaces as surfaces
-
-    return surfaces
+    path = root / "runtime" / "hook_surfaces.py"
+    spec = importlib.util.spec_from_file_location("ce_receipt_shim_surfaces", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"unable to load ChaosEngine hook surfaces: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 _SURFACES = _load_surfaces()
