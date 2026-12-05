@@ -58,6 +58,14 @@ def _scrub(value: Any, tokens: tuple[str, ...]) -> Any:
 
 
 def _version(project: Path) -> str:
+    try:
+        from runtime.version_resolver import resolve_version
+
+        resolved = resolve_version(project, allow_remote=True)
+        if resolved.version:
+            return resolved.version
+    except Exception:
+        pass
     path = project / "VERSION"
     if not path.is_file():
         path = ROOT / "VERSION"

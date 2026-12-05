@@ -277,21 +277,28 @@ def _refresh_graphify(
         _apply_documentation_index(snapshot, produced / "graph.json", produced)
         target.parent.mkdir(parents=True, exist_ok=True)
         backup = target.with_name("." + target.name + ".replacing")
+        harness = Path(__file__).resolve().parents[1]
+        if harness.name != "harness":
+            harness = Path(__file__).resolve().parents[2]
+        if str(harness) not in sys.path:
+            sys.path.insert(0, str(harness))
+        from runtime.win_fs import safe_replace, safe_rmtree
+
         if backup.exists():
-            shutil.rmtree(backup)
+            safe_rmtree(backup)
         if target.exists():
-            target.rename(backup)
+            safe_replace(target, backup)
         try:
             shutil.move(str(produced), str(target))
             write_marker(target, store_revision(cwd))
         except (OSError, RuntimeError):
             if target.exists():
-                shutil.rmtree(target, ignore_errors=True)
+                safe_rmtree(target)
             if backup.exists():
-                backup.rename(target)
+                safe_replace(backup, target)
             raise
         if backup.exists():
-            shutil.rmtree(backup, ignore_errors=True)
+            safe_rmtree(backup)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
