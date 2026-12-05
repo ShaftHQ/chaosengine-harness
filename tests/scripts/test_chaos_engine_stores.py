@@ -1750,6 +1750,113 @@ class StoreHardeningTest(unittest.TestCase):
                 self.stores.refresh(primary, if_stale=True, runner=runner)
 
 
+class BrainNodeTest(unittest.TestCase):
+    """Issue 535 slice: status words, one localhost fact bank, per-repo Graphify."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.sandbox = Path(self.temporary.name)
+        self.stores = load_stores()
+
+    def _status(self, home: Path) -> tuple[str, str, list[str]]:
+        import socket
+        import urllib.request
+
+        calls: list[str] = []
+
+        def refuse(*_args, **_kwargs):
+            calls.append("network")
+            raise AssertionError("network")
+
+        with unittest.mock.patch.object(socket, "socket", side_effect=refuse), \
+             unittest.mock.patch.object(socket, "create_connection", side_effect=refuse), \
+             unittest.mock.patch.object(urllib.request, "urlopen", side_effect=refuse), \
+             contextlib.redirect_stdout(io.StringIO()) as captured:
+            state = self.stores.brain_status(home=home)
+        return state, captured.getvalue(), calls
+
+    def test_unconfigured_brain_status_makes_no_network_call(self):
+        home = self.sandbox / "home"
+        home.mkdir()
+        state, printed, calls = self._status(home)
+        self.assertEqual("off", state)
+        self.assertEqual("off\n", printed)
+        self.assertEqual([], calls)
+
+        config = home / ".config" / "chaos-engine" / "brain.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"bind": "127.0.0.1"}), encoding="utf-8")
+        state, printed, calls = self._status(home)
+        self.assertEqual("local", state)
+        self.assertEqual("local\n", printed)
+        self.assertEqual([], calls)
+
+        config.write_text(json.dumps({"bind": "brain.example"}), encoding="utf-8")
+        state, printed, calls = self._status(home)
+        self.assertEqual("remote", state)
+        self.assertEqual("remote\n", printed)
+        self.assertEqual([], calls)
+
+        config.write_text("{", encoding="utf-8")
+        state, printed, calls = self._status(home)
+        self.assertEqual("error", state)
+        self.assertEqual("error\n", printed)
+        self.assertEqual([], calls)
+
+        config.write_text(json.dumps({"bind": "0.0.0.0"}), encoding="utf-8")
+        state, printed, calls = self._status(home)
+        self.assertEqual("error", state)
+        self.assertEqual("error\n", printed)
+        self.assertEqual([], calls)
+
+    def test_two_project_directories_share_one_localhost_fact_bank(self):
+        with self.assertRaisesRegex(ValueError, "localhost"):
+            self.stores.serve_fact_bank(host="0.0.0.0")
+        bank = self.stores.serve_fact_bank(host="127.0.0.1", port=0)
+        self.addCleanup(bank.close)
+        self.assertEqual("127.0.0.1", bank.host)
+        self.assertNotEqual(0, bank.port)
+
+        alpha = self.sandbox / "alpha"
+        beta = self.sandbox / "beta"
+        alpha.mkdir()
+        beta.mkdir()
+        self.stores.fact_save(bank, alpha, "user", "shared-fact")
+        hits = self.stores.fact_retrieve(bank, beta, "shared-fact")
+        self.assertEqual(
+            [{"project": str(alpha.resolve()), "scope": "user", "text": "shared-fact"}],
+            hits,
+        )
+        self.stores.fact_save(bank, alpha, "project", "from-alpha")
+        labelled = self.stores.fact_retrieve(bank, beta, "from-alpha")
+        self.assertEqual(str(alpha.resolve()), labelled[0]["project"])
+        self.assertEqual("project", labelled[0]["scope"])
+
+    def test_graphify_edge_does_not_cross_repositories(self):
+        alpha = self.sandbox / "alpha"
+        beta = self.sandbox / "beta"
+        alpha.mkdir()
+        beta.mkdir()
+        git = shutil.which("git")
+        self.assertIsNotNone(git)
+        for repo in (alpha, beta):
+            subprocess.run([git, "init"], cwd=repo, check=True, capture_output=True)
+        edge = {"source": "alpha.py", "target": "helper.py", "relation": "calls"}
+        self.stores.write_graph_edge(alpha, edge)
+        self.assertNotEqual(
+            self.stores.resolve_graph_out(alpha).resolve(),
+            self.stores.resolve_graph_out(beta).resolve(),
+        )
+        self.assertEqual([edge], self.stores.graph_edges(alpha))
+        self.assertEqual([], self.stores.graph_edges(beta))
+        bank = self.stores.serve_fact_bank()
+        self.addCleanup(bank.close)
+        self.stores.fact_save(bank, alpha, "project", "calls helper.py")
+        self.assertEqual([], self.stores.graph_edges(beta))
+        self.assertFalse((self.stores.resolve_graph_out(beta) / "graph.json").exists())
+
+
 def load_split():
     return load_split_module("corpus_split")
 

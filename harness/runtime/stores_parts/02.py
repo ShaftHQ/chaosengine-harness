@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sqlite3
+import threading
 from pathlib import Path
 
 PALACE_EMBEDDERS = frozenset(
@@ -108,3 +110,213 @@ def mempalace_config_gap(cwd: Path) -> str | None:
     if backend != PALACE_BACKEND or model != identity:
         return "disagree"
     return None
+
+
+_LOOPBACK_BINDS = frozenset({"127.0.0.1", "::1", "localhost"})
+_PUBLIC_BINDS = frozenset({"0.0.0.0", "::", "*"})
+
+
+def brain_config_path(home: Path) -> Path:
+    """User brain config. Absent means the node is off."""
+    return Path(home) / ".config" / "chaos-engine" / "brain.json"
+
+
+def _brain_word(document: object) -> str:
+    if not isinstance(document, dict):
+        return "error"
+    bind = document.get("bind")
+    if not isinstance(bind, str):
+        return "error"
+    host = bind.strip().lower()
+    if host in _LOOPBACK_BINDS:
+        return "local"
+    if not host or host in _PUBLIC_BINDS:
+        return "error"
+    return "remote"
+
+
+def brain_status(home: Path | None = None) -> str:
+    """Print ``off``, ``local``, ``remote``, or ``error``. No socket when unconfigured."""
+    root = Path.home() if home is None else Path(home)
+    path = brain_config_path(root)
+    if not path.is_file():
+        print("off")
+        return "off"
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        print("error")
+        return "error"
+    word = _brain_word(document)
+    print(word)
+    return word
+
+
+def _loopback_bind(host: str) -> str:
+    text = str(host or "").strip().lower()
+    if text == "localhost":
+        text = "127.0.0.1"
+    if text not in {"127.0.0.1", "::1"}:
+        raise ValueError("fact bank binds to localhost only")
+    return text
+
+
+class FactBank:
+    """One in-process fact bank bound to a loopback address."""
+
+    def __init__(self, host: str, port: int) -> None:
+        family = socket.AF_INET6 if host == "::1" else socket.AF_INET
+        self._server = socket.socket(family, socket.SOCK_STREAM)
+        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if host == "::1":
+            self._server.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        self._server.bind((host, port))
+        bound = self._server.getsockname()
+        self.host = bound[0]
+        self.port = int(bound[1])
+        if self.host not in {"127.0.0.1", "::1"}:
+            self._server.close()
+            raise ValueError("fact bank binds to localhost only")
+        self._facts: list[dict[str, str]] = []
+        self._closed = False
+        self._server.listen(8)
+        self._server.settimeout(0.2)
+        self._thread = threading.Thread(target=self._accept, name="fact-bank", daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self._server.close()
+        except OSError:
+            pass
+        self._thread.join(timeout=2)
+
+    def _accept(self) -> None:
+        while not self._closed:
+            try:
+                conn, _addr = self._server.accept()
+            except OSError:
+                continue
+            try:
+                self._handle(conn)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    def _handle(self, conn: socket.socket) -> None:
+        conn.settimeout(2)
+        data = b""
+        while b"\n" not in data:
+            piece = conn.recv(4096)
+            if not piece:
+                break
+            data += piece
+            if len(data) > 65536:
+                return
+        try:
+            request = json.loads(data.split(b"\n", 1)[0].decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError):
+            conn.sendall(b'{"ok":false}\n')
+            return
+        if not isinstance(request, dict):
+            conn.sendall(b'{"ok":false}\n')
+            return
+        response = self._dispatch(request)
+        conn.sendall((json.dumps(response, separators=(",", ":")) + "\n").encode("utf-8"))
+
+    def _dispatch(self, request: dict[str, object]) -> dict[str, object]:
+        project = str(request.get("project") or "")
+        if request.get("op") == "save":
+            scope = str(request.get("scope") or "")
+            if scope not in {"user", "project"}:
+                return {"ok": False}
+            self._facts.append({
+                "project": project,
+                "scope": scope,
+                "text": str(request.get("text") or ""),
+            })
+            return {"ok": True}
+        if request.get("op") == "retrieve":
+            query = str(request.get("query") or "")
+            hits = [
+                row for row in self._facts
+                if not query or query in row["text"]
+            ]
+            return {"ok": True, "hits": hits}
+        return {"ok": False}
+
+
+def serve_fact_bank(host: str = "127.0.0.1", port: int = 0) -> FactBank:
+    """Listen on loopback only. ``0.0.0.0`` and other public hosts are refused."""
+    return FactBank(_loopback_bind(host), port)
+
+
+def _fact_call(bank: FactBank, payload: dict[str, object]) -> dict[str, object]:
+    sock = socket.create_connection((bank.host, bank.port), timeout=2)
+    try:
+        sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
+        sock.shutdown(socket.SHUT_WR)
+        chunks: list[bytes] = []
+        while True:
+            piece = sock.recv(4096)
+            if not piece:
+                break
+            chunks.append(piece)
+    finally:
+        sock.close()
+    document = json.loads(b"".join(chunks).decode("utf-8"))
+    if not isinstance(document, dict):
+        raise RuntimeError("fact bank returned a non-object")
+    return document
+
+
+def fact_save(bank: FactBank, project: Path, scope: str, text: str) -> None:
+    response = _fact_call(bank, {
+        "op": "save",
+        "project": str(Path(project).resolve()),
+        "scope": scope,
+        "text": text,
+    })
+    if not response.get("ok"):
+        raise RuntimeError("fact save failed")
+
+
+def fact_retrieve(bank: FactBank, project: Path, query: str) -> list[dict[str, str]]:
+    response = _fact_call(bank, {
+        "op": "retrieve",
+        "project": str(Path(project).resolve()),
+        "query": query,
+    })
+    hits = response.get("hits")
+    if not response.get("ok") or not isinstance(hits, list):
+        raise RuntimeError("fact retrieve failed")
+    return hits
+
+
+def graph_edges(cwd: Path) -> list[dict[str, object]]:
+    """Edges in this repository's Graphify graph. Other repositories are invisible."""
+    path = resolve_graph_out(cwd) / "graph.json"
+    if path.is_symlink() or not path.is_file():
+        return []
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return []
+    edges = document.get("edges") if isinstance(document, dict) else None
+    if not isinstance(edges, list):
+        return []
+    return [edge for edge in edges if isinstance(edge, dict)]
+
+
+def write_graph_edge(cwd: Path, edge: dict[str, object]) -> None:
+    """Append one edge to this repository graph only."""
+    out = resolve_graph_out(cwd)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "graph.json"
+    if path.is_symlink():
+        raise ValueError("graph.json must not be a symlink")
+    edges = graph_edges(cwd)
+    edges.append(dict(edge))
+    path.write_text(json.dumps({"edges": edges}), encoding="utf-8")
