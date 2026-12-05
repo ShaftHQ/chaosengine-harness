@@ -598,7 +598,9 @@ def write_grok_bot_private_skill(home: Path | None = None) -> str:
         return "refused"
     if destination.is_file():
         return "present"
-    template = checkout_root() / GROK_BOT_PRIVATE_SKILL_RELATIVE
+    template = checkout_root() / "harness" / GROK_BOT_PRIVATE_SKILL_RELATIVE
+    if not template.is_file():
+        template = checkout_root() / GROK_BOT_PRIVATE_SKILL_RELATIVE
     body = template.read_text(encoding="utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(body, encoding="utf-8")

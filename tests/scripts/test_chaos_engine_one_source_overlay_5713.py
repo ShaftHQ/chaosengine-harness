@@ -16,7 +16,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry, references_root, runtime_root  # noqa: E402
 HOSTS = runtime_root(ROOT) / "hosts.py"
 INSTALL = installer_entry(ROOT, "install.py")
 INVENTORY = ROOT / "scripts/ci/skill_inventory.py"
@@ -274,7 +274,7 @@ class OneSourceOverlayTests(unittest.TestCase):
             self.assertIn(name, text)
 
     def test_kanban_is_default_method(self):
-        text = (ROOT / "references/process-owner-scrum-master.md").read_text(
+        text = (references_root(ROOT) / "process-owner-scrum-master.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("Kanban", text)

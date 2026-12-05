@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 
 def load(name: str, relative: str):
@@ -39,8 +39,8 @@ class CeBriefDoctorTest(unittest.TestCase):
             self.assertNotIn(banned, blob)
 
     def test_catalogs_document_ce_brief_and_dispatch(self):
-        level1 = (ROOT / "references/level-1-catalog.md").read_text(encoding="utf-8")
-        zero = (ROOT / "references/zero-llm-catalog.md").read_text(encoding="utf-8")
+        level1 = (references_root(ROOT) / "level-1-catalog.md").read_text(encoding="utf-8")
+        zero = (references_root(ROOT) / "zero-llm-catalog.md").read_text(encoding="utf-8")
         for text in (level1, zero):
             self.assertIn("ce_brief.py", text)
             self.assertIn("Dispatch CE brief", text)

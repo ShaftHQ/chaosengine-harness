@@ -15,3 +15,6 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
 
 if __name__ == "__main__":
     runpy.run_path(str(_TARGET), run_name="__main__")
+else:
+    globals()["__file__"] = str(_TARGET)
+    exec(compile(_TARGET.read_text(encoding="utf-8"), str(_TARGET), "exec"), globals())

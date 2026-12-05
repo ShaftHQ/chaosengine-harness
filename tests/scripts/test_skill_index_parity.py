@@ -28,12 +28,24 @@ from tests.scripts.ce_installed_fixture import (  # noqa: E402
     load_module,
     parity_hosts,
 )
-from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
+from runtime.repo_layout import manifest_path, references_root, runtime_root, skills_root, vendor_root  # noqa: E402
 
 INDEX = manifest_path(SOURCE, "harness-index.json")
 BUDGET = ROOT / "scripts/ci/agent_guidance_budget.json"
 MECHANISM = re.compile(r"^(plugin|adapter|catalog|gap:GAP-[A-Z0-9-]+)$")
 NEAR_CAP_BYTES = 512
+
+
+
+def _tree(relative: str) -> Path:
+    parts = Path(relative).parts
+    if parts and parts[0] == "skills":
+        return skills_root(SOURCE).joinpath(*parts[1:])
+    if parts and parts[0] == "references":
+        return references_root(SOURCE).joinpath(*parts[1:])
+    if parts and parts[0] == "vendor":
+        return vendor_root(SOURCE).joinpath(*parts[1:])
+    return SOURCE / relative
 
 
 def index() -> dict:
@@ -61,7 +73,7 @@ class SkillIndexParityTest(unittest.TestCase):
         for entry in payload["entries"]:
             with self.subTest(entry=entry.get("name")):
                 self.assertIn(entry["kind"], {"portable", "vendor", "role", "route"})
-                self.assertTrue((SOURCE / entry["path"]).is_file(), entry["path"])
+                self.assertTrue(_tree(entry["path"]).is_file(), entry["path"])
                 self.assertEqual(set(parity_hosts()), set(entry["hosts"]))
                 for mechanism in entry["hosts"].values():
                     self.assertRegex(mechanism, MECHANISM)
@@ -69,9 +81,12 @@ class SkillIndexParityTest(unittest.TestCase):
     def test_every_skill_file_is_indexed(self):
         indexed = {entry["path"] for entry in index()["entries"]}
         on_disk = {
-            path.relative_to(SOURCE).as_posix()
-            for pattern in ("skills/*/SKILL.md", "vendor/*/skills/*/SKILL.md")
-            for path in SOURCE.glob(pattern)
+            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
+            for path in skills_root(SOURCE).glob("*/SKILL.md")
+        }
+        on_disk |= {
+            f"vendor/{path.relative_to(vendor_root(SOURCE)).as_posix()}"
+            for path in vendor_root(SOURCE).glob("*/skills/*/SKILL.md")
         }
         self.assertEqual(set(), on_disk - indexed)
 
@@ -92,12 +107,12 @@ class SkillIndexParityTest(unittest.TestCase):
             if entry["kind"] not in {"portable", "route"}:
                 continue
             with self.subTest(entry=entry["name"]):
-                text = (SOURCE / entry["path"]).read_text(encoding="utf-8")
+                text = _tree(entry["path"]).read_text(encoding="utf-8")
                 self.assertEqual(entry["description"], frontmatter_description(text))
 
     def test_no_skill_within_512_bytes_of_its_cap(self):
         cap = json.loads(BUDGET.read_text(encoding="utf-8"))["skill_budgets"]["skills"]["max_skill_md_bytes"]
-        for path in sorted(SOURCE.glob("skills/*/SKILL.md")):
+        for path in sorted(skills_root(SOURCE).glob("*/SKILL.md")):
             with self.subTest(skill=path.parent.name):
                 self.assertLess(len(path.read_bytes()), cap - NEAR_CAP_BYTES)
 
@@ -109,7 +124,7 @@ class SkillIndexParityTest(unittest.TestCase):
         self.assertEqual(["local-runtimes"], [entry["name"] for entry in runtime])
 
     def test_gap_mechanisms_are_documented(self):
-        matrix = (SOURCE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(SOURCE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         for entry in index()["entries"]:
             for host, mechanism in entry["hosts"].items():
                 if mechanism.startswith("gap:"):
@@ -121,7 +136,7 @@ class SkillIndexParityTest(unittest.TestCase):
         documents = hosts_module.marketplace_documents("chaos-engine-project", "1.0.0")
         codex = {item["name"]: item for item in documents[".agents/plugins/marketplace.json"]["plugins"]}
         claude = {item["name"] for item in documents[".claude-plugin/marketplace.json"]["plugins"]}
-        catalog = (SOURCE / "references/catalog.md").read_text(encoding="utf-8")
+        catalog = (references_root(SOURCE) / "catalog.md").read_text(encoding="utf-8")
         for entry in index()["entries"]:
             for host, mechanism in entry["hosts"].items():
                 with self.subTest(entry=entry["name"], host=host):
@@ -153,8 +168,8 @@ class SkillIndexParityTest(unittest.TestCase):
         module = load_module("ce_harness_index_routes", runtime_root(SOURCE) / "harness_index.py")
         payload = module.build_index()
         table = module.render_route_table(payload)
-        skill = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
-        route = (SOURCE / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
+        skill = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        route = (skills_root(SOURCE) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
         descriptions = [
             entry["description"]
             for entry in payload["entries"]
@@ -194,7 +209,7 @@ class SkillIndexParityTest(unittest.TestCase):
         self.assertGreaterEqual(len(validator.skill_dirs(ROOT)), 12)
 
     def test_untangle_lesson_rejects_test_deletion(self):
-        text = (SOURCE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        text = (references_root(SOURCE) / "work-github-playbook.md").read_text(encoding="utf-8")
         for phrase in (
             "Do not remove tests",
             "Hidden links",
@@ -209,8 +224,8 @@ class SkillIndexParityTest(unittest.TestCase):
 
 _GENERATED_SNAPSHOTS = (
     manifest_path(SOURCE, "harness-index.json"),
-    SOURCE / "references/catalog.md",
-    SOURCE / "skills/chaos-engine/SKILL.md",
+    references_root(SOURCE) / "catalog.md",
+    skills_root(SOURCE) / "chaos-engine/SKILL.md",
     ROOT / "scripts/ci/agent_guidance_budget.json",
 )
 

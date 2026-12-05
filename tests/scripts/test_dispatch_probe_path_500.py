@@ -15,7 +15,10 @@ from pathlib import Path
 # Helpers
 # ---------------------------------------------------------------------------
 
-_SKILLS_ROOT = Path(__file__).resolve().parent.parent.parent / "skills"
+ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(ROOT)
+_SKILLS_ROOT = skills_root(ROOT)
 _DISPATCH_PATH = _SKILLS_ROOT / "local-agency/scripts/dispatch.py"
 
 
@@ -86,7 +89,7 @@ class TestProbeHelpersImportCleanly(unittest.TestCase):
         mod.FREETOKEN_MODELS_URL = test_url
 
         # Verify the probe file path is correct (should not raise FileNotFoundError)
-        probe_check = (Path(__file__).resolve().parents[2] / "skills/local-runtimes/scripts/freetoken/probe.py").is_file()
+        probe_check = (skills_root(ROOT) / "local-runtimes/scripts/freetoken/probe.py").is_file()
         self.assertTrue(probe_check, "local-runtimes/scripts/freetoken/probe.py must exist")
 
         # Call _probe_freetoken_state with patched URL — should return ABSENT/UNHEALTHY/READY

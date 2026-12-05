@@ -8,7 +8,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import (  # noqa: E402
+    evals_experiments_root,
+    harness_root,
+    references_root,
+    runtime_root,
+)
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import conformance  # noqa: E402
@@ -29,11 +34,11 @@ TECHNIQUES = (
 
 
 def test_test_design_card_names_each_technique():
-    text = (ROOT / "references" / "test-design.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "test-design.md").read_text(encoding="utf-8")
     for name in TECHNIQUES:
         assert name in text
     assert len(text.splitlines()) < 80
-    ew = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+    ew = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
     for heading in ("## Test plan", "## Completion report", "## Incident report"):
         assert heading in ew
     plan = ew.split("\n## Test plan\n", 1)[1].split("\n## ", 1)[0]
@@ -202,8 +207,8 @@ def test_prompt_packet_has_six_parts_and_sampling_metadata():
 
 
 def test_ai_sut_profile_and_ct_genai_metrics():
-    profile = json.loads((ROOT / "profiles" / "ai-sut" / "profile.json").read_text(encoding="utf-8"))
-    readme = (ROOT / "profiles" / "ai-sut" / "README.md").read_text(encoding="utf-8")
+    profile = json.loads((harness_root(ROOT) / "profiles" / "ai-sut" / "profile.json").read_text(encoding="utf-8"))
+    readme = (harness_root(ROOT) / "profiles" / "ai-sut" / "README.md").read_text(encoding="utf-8")
     assert profile["id"] == "ai-sut"
     assert profile["onDemand"] is True
     assert profile.get("install") is False
@@ -213,7 +218,7 @@ def test_ai_sut_profile_and_ct_genai_metrics():
     for topic in ("metamorphic", "statistical", "bias", "robustness", "calibrated"):
         assert topic in folded
     specification = importlib.util.spec_from_file_location(
-        "harness_ab_score_71", ROOT / "experiments" / "harness-ab" / "score.py"
+        "harness_ab_score_71", evals_experiments_root(ROOT) / "harness-ab" / "score.py"
     )
     if specification is None or specification.loader is None:
         raise RuntimeError("score.py")

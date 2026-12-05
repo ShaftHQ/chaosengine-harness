@@ -1074,6 +1074,8 @@ def attach_local_runtime_doctor(result: dict, project: Path) -> dict:
         return result
     budget_path = project / INSTALL_DIRECTORY / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
     if not budget_path.is_file():
+        budget_path = checkout_root() / "harness/skills/local-runtimes/scripts/local-openai-compat/budget.py"
+    if not budget_path.is_file():
         budget_path = checkout_root() / "skills/local-runtimes/scripts/local-openai-compat/budget.py"
     if not budget_path.is_file():
         budget_path = checkout_root().parent / "skills/local-runtimes/scripts/local-openai-compat/budget.py"

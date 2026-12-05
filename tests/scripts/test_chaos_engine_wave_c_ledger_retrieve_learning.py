@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry, references_root  # noqa: E402
 PHASE = runtime_root(ROOT) / "phase_ledger.py"
 WAKE = runtime_root(ROOT) / "wake_pack.py"
 RETRIEVE = runtime_root(ROOT) / "retrieve.py"
@@ -21,8 +21,8 @@ LEARN = runtime_root(ROOT) / "learning_session.py"
 GUARD = hooks_root(ROOT) / "guard.py"
 LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
 TOOL = tool_entry(ROOT)
-GATES = ROOT / "references/work-github-playbook.md"
-RETRIEVE_DOC = ROOT / "references/retrieve-first.md"
+GATES = references_root(ROOT) / "work-github-playbook.md"
+RETRIEVE_DOC = references_root(ROOT) / "retrieve-first.md"
 
 
 def load(path: Path, name: str):

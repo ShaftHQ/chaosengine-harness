@@ -15,7 +15,8 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, manifest_path, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, manifest_path, runtime_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load(path: Path, name: str):
@@ -29,7 +30,7 @@ def _load(path: Path, name: str):
 
 class ContractTestGrep486Tests(unittest.TestCase):
     def test_contract_test_grep_targets_finds_always_loaded_and_removed_ref_tests(self):
-        tip = _load(ROOT / "skills/local-agency/scripts/tip_preflight.py", "ce_tip_486")
+        tip = _load(skills_root(ROOT) / "local-agency/scripts/tip_preflight.py", "ce_tip_486")
         hits = tip.contract_test_grep_targets(
             ROOT,
             ["skills/chaos-engine/SKILL.md"],

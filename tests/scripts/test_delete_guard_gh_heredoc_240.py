@@ -15,7 +15,7 @@ from pathlib import Path
 
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import runtime_root, references_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -356,14 +356,14 @@ class DeleteGuardGhHeredoc240Test(unittest.TestCase):
 
 class DelegationCanaryStallXdistDoc240Test(unittest.TestCase):
     def test_delegation_documents_canary_stall_threshold_and_xdist_probe_vendor_neutrally(self) -> None:
-        full = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        full = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         text = full.split("\n## Delegation\n", 1)[1].split("\n## ", 1)[0]
         lowered = text.casefold()
         # FR-1: fast pre-dispatch canary + short idle-output stall threshold + failover
         self.assertIn("canary", lowered)
         self.assertRegex(lowered, r"short-timeout|readiness check")
         self.assertIn("stall", lowered)
-        decisions = (ROOT / "references" / "preserved-decisions.md").read_text(encoding="utf-8")
+        decisions = (references_root(ROOT) / "preserved-decisions.md").read_text(encoding="utf-8")
         self.assertRegex(decisions, r"3[–-]5\s*min")
         self.assertIn("fallback ladder", lowered)
         # FR-2: xdist probe and targeted local suites fallback

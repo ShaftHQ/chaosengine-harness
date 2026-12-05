@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import rules_root, runtime_root  # noqa: E402
+from runtime.repo_layout import evals_experiments_root, rules_root, runtime_root  # noqa: E402
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import dod  # noqa: E402
@@ -146,7 +146,7 @@ def test_record_unverifiable_gate_once_without_sign_off(tmp_path: Path):
 
 
 def test_ab_report_host_is_scrubbed():
-    text = (ROOT / "experiments" / "harness-ab" / "REPORT.md").read_text(encoding="utf-8")
+    text = (evals_experiments_root(ROOT) / "harness-ab" / "REPORT.md").read_text(encoding="utf-8")
     assert "TheMohie" not in text
     assert "mohab@" not in text.casefold()
     assert "<user>@<host>" in text

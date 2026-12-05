@@ -12,10 +12,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load():
-    path = ROOT / "skills" / "local-agency" / "scripts" / "dispatch.py"
+    path = skills_root(ROOT) / "local-agency" / "scripts" / "dispatch.py"
     name = "ce_dispatch_free_first_252"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:

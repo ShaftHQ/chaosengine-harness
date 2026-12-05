@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load(name: str, path: Path):
@@ -72,7 +73,7 @@ class HeadlessReviewTest(unittest.TestCase):
         self.assertTrue(any("timed-out" in item and "not passed" in item for item in findings))
 
     def test_delivery_cycle_names_the_wait_flag_and_the_budget_plus_60_rule(self) -> None:
-        text = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
+        text = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
         self.assertIn("--background-wait-timeout", text)
         self.assertIn("reviewer budget + 60 seconds is less than `--background-wait-timeout`", text)
 

@@ -24,7 +24,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import runtime_root, installer_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root  # noqa: E402
 CORE = ROOT
 
 def _module_text(path: Path) -> str:
@@ -148,7 +148,7 @@ class DeleteGuardTest(unittest.TestCase):
             "/w/bot/videos/ep1/out/final.mp4",
         )
         refused = ("/w/bot/video/src/a.mp4", "/w/bot/website", "/w/bot/video", "/w/app/src/target.py")
-        with unittest.mock.patch.object(GUARD, "DEFAULT_ALLOW", load("fresh_7251", CORE / "runtime" / "delete_guard.py").DEFAULT_ALLOW):
+        with unittest.mock.patch.object(GUARD, "DEFAULT_ALLOW", load("fresh_7251", runtime_root(CORE) / "delete_guard.py").DEFAULT_ALLOW):
             for path in allowed:
                 self.assertTrue(GUARD.allow_listed(Path(path)), path)
             for path in refused:
@@ -167,7 +167,7 @@ class DeleteGuardTest(unittest.TestCase):
             self.assertTrue(GUARD.allow_listed(path, self.repo), pattern)
         allow.write_text("**/Other.java\n", encoding="utf-8")
         self.assertFalse(GUARD.allow_listed(path, self.repo))
-        docs = (CORE / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        docs = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("forward slashes on every OS", docs)
         self.assertIn("`**/filename` is the portable form", docs)
 
@@ -648,7 +648,7 @@ class DeleteGuardTest(unittest.TestCase):
             self.assertFalse(find_dir.exists())
 
     def test_hook_blocks_and_doctor_row_passes(self):
-        guard = load("chaos_engine_guard_hook_7251", CORE / "hooks" / "guard.py")
+        guard = load("chaos_engine_guard_hook_7251", hooks_root(CORE) / "guard.py")
         (self.repo / "u.txt").write_text("u", encoding="utf-8")
         with unittest.mock.patch.object(guard, "_delete_guard", return_value=GUARD):
             self.assertIn("Delete guard", guard.delete_guard_reason((f"rm -rf {self.repo}",), self.base))
@@ -676,7 +676,7 @@ class DeleteGuardTest(unittest.TestCase):
                 self.assertNotIn("followup", text)
                 self.assertNotIn("additionalContext", text)
                 self.assertNotIn("systemMessage", text)
-        self.assertIn("_guarded_event", _module_text(CORE / "hooks" / "guard.py").split("def main()")[1])
+        self.assertIn("_guarded_event", _module_text(hooks_root(CORE) / "guard.py").split("def main()")[1])
         self.assertEqual(("pass", ""), GUARD.doctor_check(CORE))
         install = load("chaos_engine_install_7251", installer_entry(CORE, "install.py"))
         self.assertEqual(("pass",), install.delete_guard_status(CORE))
@@ -762,7 +762,7 @@ class RawFilesystemDeleteGuardTest(unittest.TestCase):
         self.assertIn("outside git", self.reason(heredoc))
 
     def test_backups_watch_self_test_and_doctor_tip_no_daemon(self):
-        watch = load("chaos_engine_backups_watch", CORE / "runtime" / "backups_watch.py")
+        watch = load("chaos_engine_backups_watch", runtime_root(CORE) / "backups_watch.py")
         with unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.base / "home" / "state")}):
             self.assertEqual(0, watch.main(["--self-test"]))
             log = watch.log_path()
@@ -790,10 +790,10 @@ class RawFilesystemDeleteGuardTest(unittest.TestCase):
         row = install.backups_watch_advisory(CORE)
         self.assertEqual("pass", row[0])
         self.assertIn("backups-watch", row[1])
-        docs = (CORE / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        docs = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("Backup dir = push to remote before parking", docs)
         self.assertIn("backups-watch", docs)
-        entry = (CORE / "references" / "bot-entry.md").read_text(encoding="utf-8")
+        entry = (references_root(CORE) / "bot-entry.md").read_text(encoding="utf-8")
         self.assertIn("backup dir = push", entry.casefold())
 
 

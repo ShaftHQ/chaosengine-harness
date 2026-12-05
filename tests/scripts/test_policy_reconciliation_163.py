@@ -12,10 +12,17 @@ ROOT = Path(__file__).resolve().parents[2]
 import sys
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, manifest_path, references_root, skills_root  # noqa: E402
 
 
 def _read(relative: str) -> str:
+    parts = Path(relative).parts
+    if parts and parts[0] == "references":
+        return (references_root(ROOT).joinpath(*parts[1:])).read_text(encoding="utf-8")
+    if parts and parts[0] == "skills":
+        return (skills_root(ROOT).joinpath(*parts[1:])).read_text(encoding="utf-8")
+    if relative == "identity.md" or (parts and parts[0] == "companions"):
+        return (harness_root(ROOT).joinpath(*parts)).read_text(encoding="utf-8")
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
@@ -162,7 +169,7 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
         cwd=ROOT,
         env=isolated,
     )
-    bot = (ROOT / "references/bot-entry.md").read_bytes()
+    bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_bytes()
     measured = len(entry) + len(bot) + len(agents)
     budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))

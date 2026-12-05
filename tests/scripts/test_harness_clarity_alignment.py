@@ -6,10 +6,21 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, harness_root, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _read(relative: str) -> str:
-    return (ROOT / relative).read_text(encoding="utf-8")
+    top, _, rest = relative.partition("/")
+    if top == "references":
+        path = references_root(ROOT) / rest
+    elif top == "skills":
+        path = skills_root(ROOT) / rest
+    elif relative == "identity.md" or top == "companions":
+        path = harness_root(ROOT) / relative
+    else:
+        path = ROOT / relative
+    return path.read_text(encoding="utf-8")
 
 
 def _rows(text: str) -> list[list[str]]:

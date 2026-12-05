@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -30,7 +30,7 @@ class RulesSourceTests(unittest.TestCase):
         cls.rules = load(runtime_root(ROOT) / "rules_source.py", "ce_rules_source_8050")
 
     def test_published_list_matches_writers_and_the_doc(self):
-        doc = ROOT / "references" / "rules-source.md"
+        doc = references_root(ROOT) / "rules-source.md"
         text = doc.read_text(encoding="utf-8")
         self.assertIn("skills/chaos-engine/SKILL.md", text)
         self.assertIn("identity.md", text)

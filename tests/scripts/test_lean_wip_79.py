@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import dod  # noqa: E402
@@ -93,8 +94,8 @@ def test_ledger_view_reports_wip_and_blocks_a_repeated_defect():
     assert "visual-inventory" in ratchet["blocked"]
     ledger["preventive_checks"] = {"visual-inventory": "spec-template-headings"}
     assert task_ledger.defect_ratchet(ledger)["ok"] is True
-    text = (ROOT / "references" / "lean-agile.md").read_text(encoding="utf-8")
-    card = (ROOT / "references" / "bot-entry.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "lean-agile.md").read_text(encoding="utf-8")
+    card = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
     assert WAIVER not in text
     assert WAIVER not in card
     assert "fixture" in text

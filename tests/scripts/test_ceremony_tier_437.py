@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, rules_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, rules_root, runtime_root, skills_root, tool_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -303,7 +303,7 @@ class CeremonyTierTest(unittest.TestCase):
         self.assertEqual([], PRE_DONE.ceremony_warnings(uncapped))
 
     def test_skill_says_not_to_read_gate_source(self) -> None:
-        text = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        text = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("# ChaosEngine", text)
         self.assertIn("## Iron laws", text)
         self.assertIn(

@@ -16,7 +16,7 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import tool_entry  # noqa: E402
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
 
 
 def load_tool():
@@ -87,7 +87,7 @@ class EntryRefreshTest(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "stores_00", Path(__file__).resolve().parents[2] / "runtime" / "stores_parts" / "00.py"
+            "stores_00", runtime_root(ROOT) / "stores_parts" / "00.py"
         )
         stores_00 = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stores_00)

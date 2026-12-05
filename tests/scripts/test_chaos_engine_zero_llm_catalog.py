@@ -10,8 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry  # noqa: E402
-CATALOG = ROOT / "references/zero-llm-catalog.md"
+from runtime.repo_layout import ensure_import_path, installer_entry, references_root  # noqa: E402
+ensure_import_path(ROOT)
+CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
 
 
 def load_install():

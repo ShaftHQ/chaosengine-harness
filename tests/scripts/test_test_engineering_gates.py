@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import runtime_root, skills_root  # noqa: E402
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import sdlc_flows  # noqa: E402
 
-SKILL = ROOT / "skills" / "test-engineering"
+SKILL = skills_root(ROOT) / "test-engineering"
 REFERENCES = SKILL / "references"
 TODAY = date(2026, 11, 24)
 BANNED = ("ShaftHQ", "SHAFT_ENGINE")

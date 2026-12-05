@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
-from runtime.repo_layout import manifest_path  # noqa: E402
+from runtime.repo_layout import ensure_import_path, harness_root, manifest_path, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 import harness_reachability as reach  # noqa: E402
 
@@ -24,11 +25,18 @@ INSTALLER_SENTENCE = (
 
 
 def _text(relative: str) -> str:
-    return (ROOT / relative).read_text(encoding="utf-8")
+    top, _, rest = relative.partition("/")
+    if top == "references":
+        path = references_root(ROOT) / rest
+    elif top == "skills":
+        path = skills_root(ROOT) / rest
+    else:
+        path = ROOT / relative
+    return path.read_text(encoding="utf-8")
 
 
 def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> None:
-    core = ROOT / CORE
+    core = skills_root(ROOT) / "chaos-engine" / "SKILL.md"
     index = json.loads((manifest_path(ROOT, "harness-index.json")).read_text(encoding="utf-8"))
     by_path = {entry["path"]: entry for entry in index["entries"]}
     core_links = set()
@@ -38,7 +46,7 @@ def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> N
             continue
         resolved = (core.parent / target).resolve()
         try:
-            core_links.add(resolved.relative_to(ROOT.resolve()).as_posix())
+            core_links.add(resolved.relative_to(harness_root(ROOT).resolve()).as_posix())
         except ValueError:
             continue
     assert "references/level-1-catalog.md" in core_links
@@ -46,8 +54,8 @@ def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> N
     l1_text = _text("references/level-1-catalog.md")
     cat_text = _text("references/catalog.md")
     skills = sorted(
-        path.relative_to(ROOT).as_posix()
-        for path in (ROOT / "skills").glob("*/SKILL.md")
+        path.relative_to(harness_root(ROOT)).as_posix()
+        for path in skills_root(ROOT).glob("*/SKILL.md")
     )
     assert skills
     for path in skills:
@@ -59,13 +67,17 @@ def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> N
         else:
             assert f"../{path}" in l1_text, f"on-demand skill missing from level-1-catalog.md: {path}"
             assert f"../{path}" in cat_text, f"on-demand skill missing from catalog.md: {path}"
-    reached, broken = reach.link_walk(ROOT, CORE)
+    entry = CORE
+    if harness_root(ROOT) != ROOT:
+        entry = f"{harness_root(ROOT).relative_to(ROOT).as_posix()}/{CORE}"
+    reached, broken = reach.link_walk(ROOT, entry)
     assert broken == []
-    assert set(skills) <= reached
+    prefix = "" if harness_root(ROOT) == ROOT else harness_root(ROOT).relative_to(ROOT).as_posix() + "/"
+    assert {f"{prefix}{path}" for path in skills} <= reached
 
 
 def test_core_card_is_trimmed_without_a_fixed_byte_cap() -> None:
-    card = (ROOT / CORE).read_text(encoding="utf-8")
+    card = _text(CORE)
     assert card.count("### Delegation ladder") == 1
     budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
     assert "not a target" in budget["note"]

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import harness_root, runtime_root  # noqa: E402
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import plan_model  # noqa: E402
@@ -41,7 +41,7 @@ def _plan(steps: list[dict], **extra) -> dict:
 
 
 def test_schema_enums_match_the_model():
-    schema = json.loads((ROOT / "schemas" / "ce-plan.v1.json").read_text(encoding="utf-8"))
+    schema = json.loads((harness_root(ROOT) / "schemas" / "ce-plan.v1.json").read_text(encoding="utf-8"))
     assert schema["$defs"]["step"]["properties"]["status"]["enum"] == list(plan_model.STATUSES)
     assert schema["$defs"]["evidence"]["properties"]["kind"]["enum"] == list(plan_model.EVIDENCE_KINDS)
     assert schema["properties"]["steps"]["maxItems"] == 100

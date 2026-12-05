@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import runtime_root, references_root  # noqa: E402
 
 
 def load_init():
@@ -30,7 +30,7 @@ class DeepResearchBudget415Test(unittest.TestCase):
         cls.mod = load_init()
 
     def test_reference_states_budget_stall_followup_and_single_fact(self):
-        text = (ROOT / "references" / "deep-research.md").read_text(encoding="utf-8")
+        text = (references_root(ROOT) / "deep-research.md").read_text(encoding="utf-8")
         self.assertIn("Not for single-fact lookups", text)
         self.assertIn("defaulting to 10", text)
         self.assertIn("findings plus its gaps and stops", text)

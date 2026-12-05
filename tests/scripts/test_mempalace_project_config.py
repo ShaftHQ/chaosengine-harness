@@ -16,14 +16,22 @@ import runpy
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
+
+
+def _runtime_path(relative: str) -> Path:
+    if relative.startswith("runtime/"):
+        return runtime_root(ROOT) / relative.split("/", 1)[1]
+    return ROOT / relative
 
 
 def _load(name: str, relative: str):
-    return runpy.run_path(str(ROOT / relative), run_name=name)
+    return runpy.run_path(str(_runtime_path(relative)), run_name=name)
 
 
 def _load_module(name: str, relative: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    spec = importlib.util.spec_from_file_location(name, _runtime_path(relative))
     if spec is None or spec.loader is None:
         raise RuntimeError(relative)
     module = importlib.util.module_from_spec(spec)

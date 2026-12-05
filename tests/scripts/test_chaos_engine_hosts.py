@@ -29,7 +29,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import hooks_root, manifest_path, plugin_adapters_root, runtime_root, tool_entry, vendor_root, skills_root  # noqa: E402
+from runtime.repo_layout import harness_root, hooks_root, manifest_path, plugin_adapters_root, runtime_root, tool_entry, vendor_root, skills_root  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
@@ -3011,7 +3011,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "patch.schema.json",
                 "relation.schema.json",
             ):
-                src = ROOT / "schemas/memory-v5" / name
+                src = harness_root(ROOT) / "schemas/memory-v5" / name
                 (memory / "schema" / name).write_bytes(src.read_bytes())
             architecture = memory / "memory/architecture.json"
             legacy_object = {

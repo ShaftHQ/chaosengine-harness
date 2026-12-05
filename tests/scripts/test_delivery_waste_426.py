@@ -19,10 +19,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import hooks_root, skills_root  # noqa: E402
 GUARD_PATH = hooks_root(ROOT) / "guard.py"
 REFLECTION_PATH = hooks_root(ROOT) / "reflection.py"
-SKILL = ROOT / "skills" / "chaos-engine" / "SKILL.md"
+SKILL = skills_root(ROOT) / "chaos-engine" / "SKILL.md"
 
 
 def _load(name: str, path: Path):

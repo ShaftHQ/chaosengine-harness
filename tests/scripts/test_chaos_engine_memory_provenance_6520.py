@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -27,7 +27,7 @@ class MemoryProvenanceTest(unittest.TestCase):
         cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_heuristics_6520")
 
     def test_reference_and_permanent_rule(self):
-        refs = ROOT / "references"
+        refs = references_root(ROOT)
         text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("quarantined", text)
         self.assertIn("AgentPoison", text)

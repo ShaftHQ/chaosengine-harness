@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
-AUDIT = ROOT / "references" / "execution-workflows.md"
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
+AUDIT = references_root(ROOT) / "execution-workflows.md"
 
 
 def load(name: str, path: Path):

@@ -27,9 +27,10 @@ from scripts.ci.chaos_engine_harness_eval_suite import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = ROOT / "references/harness-learn.md"
+from runtime.repo_layout import references_root  # noqa: E402
+DOC = references_root(ROOT) / "harness-learn.md"
 MANIFEST = ROOT / "evals/harness-suite/manifest.json"
-CATALOG = ROOT / "references/zero-llm-catalog.md"
+CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
 
 
 class HarnessEvalSuiteTests(unittest.TestCase):

@@ -18,14 +18,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+if str(ROOT / "harness") not in sys.path:
+    sys.path.insert(0, str(ROOT / "harness"))
+from runtime.repo_layout import ensure_import_path  # noqa: E402
+ensure_import_path(ROOT)
 
 import runtime.org_lessons as ol  # noqa: E402
 from runtime import explore, memory_provenance, user_overlay  # noqa: E402
 from runtime.org_lessons_parts import hub_git  # noqa: E402
 from runtime.org_lessons_parts.config import ConfigError, load_config, strip_userinfo  # noqa: E402
 from runtime.org_lessons_parts.pack import write_pack  # noqa: E402
-from runtime.repo_layout import hooks_root, install_doc, rules_root, runtime_root  # noqa: E402
+from runtime.repo_layout import harness_root, hooks_root, install_doc, rules_root, runtime_root  # noqa: E402
 from runtime.org_lessons_parts.schema import (  # noqa: E402
     emit_lesson,
     is_near_duplicate,
@@ -252,7 +255,7 @@ def test_req2_consume_false_blocks_sync(project, tmp_path):
 
 
 def test_req3_schema_file_valid_json():
-    schema = json.loads((ROOT / "schemas" / "org-lesson.v1.json").read_text(encoding="utf-8"))
+    schema = json.loads((harness_root(ROOT) / "schemas" / "org-lesson.v1.json").read_text(encoding="utf-8"))
     assert schema["type"] == "object"
     assert schema["additionalProperties"] is False
     for field in ol.LESSON_REQUIRED if hasattr(ol, "LESSON_REQUIRED") else schema["required"]:

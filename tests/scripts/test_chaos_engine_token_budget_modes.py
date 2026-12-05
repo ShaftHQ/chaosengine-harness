@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
-DOC = ROOT / "references/token-budget-modes.md"
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
+DOC = references_root(ROOT) / "token-budget-modes.md"
 
 
 def load_lifecycle():

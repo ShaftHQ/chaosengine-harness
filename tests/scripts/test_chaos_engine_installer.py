@@ -22,7 +22,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import install_doc, installer_entry, manifest_path, runtime_root  # noqa: E402
+from runtime.repo_layout import evals_experiments_root, install_doc, installer_entry, manifest_path, runtime_root  # noqa: E402
 INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
@@ -3077,7 +3077,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         self.assertNotIn("INSTALL.md", relatives)
         self.assertTrue(install_doc(SOURCE).is_file())
         self.assertFalse(any(relative.startswith("experiments/") for relative in relatives))
-        self.assertTrue((SOURCE / "experiments/harness-ab/procedure.md").is_file())
+        self.assertTrue((evals_experiments_root(SOURCE) / "harness-ab/procedure.md").is_file())
         self.assertIn("LICENSE", relatives)
 
     def test_stage_loss_fails_before_publish(self):
