@@ -173,6 +173,102 @@ class TestReflectionGateReadonly504(unittest.TestCase):
         self.assertIsNotNone(checkpoint)
         self.assertEqual(checkpoint["trigger"], "third-fix")
 
+    def test_killed_monitor_and_hook_deny_do_not_count_toward_third_fix(self) -> None:
+        """Issue 543: a killed monitor and a hook deny are not fix attempts."""
+        for index in range(3):
+            self.reflection.record_failure(
+                self.sid,
+                phase="tool-outcome",
+                target=f"kill-{index}",
+                failure_class="interrupted",
+                attempted=True,
+                command=f"python3 ce-watch-{index}.py",
+            )
+            self.reflection.record_failure(
+                self.sid,
+                phase="tool-outcome",
+                target=f"deny-{index}",
+                failure_class="hook-deny",
+                attempted=True,
+                command="hook deny delegation_gate.py record",
+            )
+        self.reflection.append_entry(
+            self.sid,
+            {
+                "schemaVersion": 1,
+                "kind": "task-failure",
+                "failureId": "failure-already-interrupted",
+                "fingerprint": "interrupted-fingerprint",
+                "attempted": True,
+                "failureClass": "interrupted",
+                "phase": "tool-outcome",
+                "target": "legacy-kill",
+                "platform": "linux",
+                "invariant": "command-outcome",
+                "head": "unknown",
+            },
+        )
+        self.assertEqual(0, self.reflection.attempted_failure_count(self.sid))
+        self.assertIsNone(self.reflection.pending_checkpoint(self.sid))
+
+    def test_session_diagnostics_stay_under_third_fix(self) -> None:
+        """12:00-12:28 shape: one real regression, diagnostics do not deny."""
+        rows = [
+            ("python3 -m pytest tests/scripts/test_rollback.py", "real", "tool-failure"),
+            (
+                "git checkout origin/main && python3 -m pytest tests/scripts/test_rollback.py",
+                "base-1",
+                "tool-failure",
+            ),
+            (
+                "python3 -m pytest tests/scripts/test_rollback.py baseline",
+                "base-2",
+                "tool-failure",
+            ),
+            (
+                "python3 -m pytest tests/scripts/test_rollback.py baseline",
+                "base-3",
+                "tool-failure",
+            ),
+            ("gh pr checks 165", "checks", "tool-failure"),
+            ("python3 ce-watch-526.py", "watch", "interrupted"),
+            ("hook deny", "deny", "hook-deny"),
+        ]
+        for command, target, failure_class in rows:
+            self.reflection.record_failure(
+                self.sid,
+                phase="tool-outcome",
+                target=target,
+                failure_class=failure_class,
+                attempted=True,
+                command=command,
+            )
+        self.assertLess(self.reflection.attempted_failure_count(self.sid), 3)
+        self.assertIsNone(self.reflection.pending_checkpoint(self.sid))
+
+    def test_deny_message_lists_counted_commands(self) -> None:
+        commands = [
+            "python3 -m pytest tests/a.py",
+            "python3 -m pytest tests/b.py",
+            "python3 -m pytest tests/c.py",
+        ]
+        for command, target in zip(commands, ("t1", "t2", "t3"), strict=True):
+            self.reflection.record_failure(
+                self.sid,
+                phase="tool-outcome",
+                target=target,
+                failure_class="tool-failure",
+                attempted=True,
+                command=command,
+            )
+        checkpoint = self.reflection.pending_checkpoint(self.sid)
+        self.assertIsNotNone(checkpoint)
+        self.assertEqual("third-fix", checkpoint["trigger"])
+        text = self.reflection.recovery_message("reflection.py", self.sid, checkpoint)
+        self.assertIn("Counted commands:", text)
+        for command in commands:
+            self.assertIn(command.split()[-1], text)
+
     # ── ChaosEngine authorship blocking (issue 521/524) ──────────────
 
     def test_chaosengine_name_blocked_when_origin_unset(self) -> None:
