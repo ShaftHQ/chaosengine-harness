@@ -31,10 +31,8 @@ param(
     [switch]$Force,
     [switch]$NoAutoAddons,
     [switch]$SkipPackPostInstall,
-    # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
-    # None is installed by default; bootstrap.py validates names against the manifests.
-    # PositionalBinding is off so a positional lifecycle word (rollback, doctor,
-    # uninstall) is not bound to -MavenToolsMode. Position 0 still collects it here.
+    # Optional add-ons: -With<Name> / -Without<Name>. None by default.
+    # PositionalBinding is off so a lifecycle word is not bound to -MavenToolsMode.
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
     [string]$MavenToolsMode = "native",
     [string]$Hosts,
@@ -403,10 +401,11 @@ function Get-ChaosEngineRepositoryDigest([string]$Repository) {
 }
 
 function Get-ChaosEngineRemoteBootstrapPath([string]$Prefix) {
+    # Public URL is the root shim. That shim forwards to installer/bootstrap.py.
     if (-not [string]::IsNullOrWhiteSpace($Prefix)) {
-        return "$Prefix/installer/bootstrap.py"
+        return "$Prefix/bootstrap.py"
     }
-    return "installer/bootstrap.py"
+    return "bootstrap.py"
 }
 
 function Get-ChaosEngineLegacyBootstrapPath([string]$Prefix) {
@@ -943,7 +942,7 @@ try {
             $response = Read-ChaosEngineUrl $bootstrapUrl
         }
         catch {
-            $fallbackUrl = [regex]::Replace($bootstrapUrl, '/installer/bootstrap\.py$', '/bootstrap.py')
+            $fallbackUrl = [regex]::Replace($bootstrapUrl, '(?<!/installer)/bootstrap\.py$', '/installer/bootstrap.py')
             if ($fallbackUrl -ne $bootstrapUrl) {
                 $response = Read-ChaosEngineUrl $fallbackUrl
             }

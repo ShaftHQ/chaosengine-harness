@@ -1275,7 +1275,8 @@ def _source_pin_version(project: Path) -> Path | None:
         return repo
     harness = project / "VERSION"
     skill = project / "skills" / "chaos-engine" / "SKILL.md"
-    if harness.is_file() and skill.is_file() and (project / "install.py").is_file():
+    harness_skill = project / "harness" / "skills" / "chaos-engine" / "SKILL.md"
+    if harness.is_file() and (skill.is_file() or harness_skill.is_file()) and (project / "install.py").is_file():
         return harness
     return None
 

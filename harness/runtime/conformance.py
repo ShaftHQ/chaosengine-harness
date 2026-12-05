@@ -407,6 +407,27 @@ NINE_HOST_LABELS = (
 )
 
 
+def _locate(root: Path, relative: str) -> Path:
+    """Prefer harness/<relative> on a source checkout, then the flat root.
+
+    A module that already lives under harness/ still finds repo-root docs.
+    """
+    preferred = root / "harness" / relative
+    if preferred.exists():
+        return preferred
+    legacy = root / relative
+    if legacy.exists():
+        return legacy
+    if root.name == "harness":
+        parent_preferred = root.parent / "harness" / relative
+        if parent_preferred.exists():
+            return parent_preferred
+        parent_legacy = root.parent / relative
+        if parent_legacy.exists():
+            return parent_legacy
+    return preferred if (root / "harness").is_dir() else legacy
+
+
 def host_parity_score(tree: Path | None = None) -> tuple[int, int]:
     """(ready, 10). Each host needs a guide and a matrix label.
 
@@ -414,8 +435,8 @@ def host_parity_score(tree: Path | None = None) -> tuple[int, int]:
     GEMINI.md, when present, must stay a single @AGENTS.md pointer.
     """
     root = Path(tree) if tree is not None else Path(__file__).resolve().parents[1]
-    guides = root / "docs" / "guides" / "tools"
-    matrix_path = root / "references" / "host-parity-matrix.md"
+    guides = _locate(root, "docs/guides/tools")
+    matrix_path = _locate(root, "references/host-parity-matrix.md")
     try:
         matrix_text = matrix_path.read_text(encoding="utf-8")
     except OSError:
@@ -451,7 +472,9 @@ def host_parity_score(tree: Path | None = None) -> tuple[int, int]:
 
 def check_host_guide_events(registry: dict[str, set[str]], guides: Path | None = None) -> list[str]:
     """Fail when a kernel-registered event name is absent from docs/guides/tools/<host>.md."""
-    guide_dir = guides if guides is not None else Path(__file__).resolve().parents[1] / "docs" / "guides" / "tools"
+    guide_dir = guides if guides is not None else _locate(
+        Path(__file__).resolve().parents[1], "docs/guides/tools"
+    )
     errors: list[str] = []
     for host, names in sorted(registry.items()):
         path = Path(guide_dir) / f"{host}.md"

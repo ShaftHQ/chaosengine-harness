@@ -85,6 +85,15 @@ def unlisted_entry_files(paths: Iterable[str]) -> list[str]:
     return sorted(path for path in paths if path not in known)
 
 
+def checkout_root() -> Path:
+    """Repo root for a flat runtime/ tree or a harness/runtime/ tree."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "AGENTS.md").is_file() and (parent / "tests").is_dir():
+            return parent
+    return here.parents[1]
+
+
 def policy_drift(files: dict[str, str] | None = None) -> list[str]:
     """Differences from the one live policy sentence.
 
@@ -99,7 +108,7 @@ def policy_drift(files: dict[str, str] | None = None) -> list[str]:
 
     supplied = files is not None
     if files is None:
-        root = Path(__file__).resolve().parents[1]
+        root = checkout_root()
         files = {}
         for relative in GENERATED_ENTRY_FILES:
             path = root / relative

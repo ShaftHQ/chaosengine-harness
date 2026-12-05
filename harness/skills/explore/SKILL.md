@@ -22,4 +22,4 @@ Commands:
 
 `overlay.commit` defaults to false. `freshness.maxAgeDays` defaults to 30. There is no live model call.
 
-Guide: [explore.md](../../../docs/guides/explore.md). Hosts: [explore-hosts.md](../../../docs/guides/explore-hosts.md).
+Guide: [explore.md](../../docs/guides/explore.md). Hosts: [explore-hosts.md](../../docs/guides/explore-hosts.md).

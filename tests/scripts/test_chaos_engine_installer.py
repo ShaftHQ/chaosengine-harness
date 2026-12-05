@@ -3073,7 +3073,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         self.assertNotIn("README.md", relatives)
         self.assertTrue((SOURCE / "README.md").is_file())
         self.assertTrue((SOURCE / "docs/standalone.md").is_file())
-        self.assertTrue(any(relative.startswith("schemas/memory-v5/") for relative in relatives))
+        self.assertTrue(any(relative.startswith("schemas/memory-v5/") or relative.startswith("harness/schemas/memory-v5/") for relative in relatives))
         self.assertNotIn("INSTALL.md", relatives)
         self.assertTrue(install_doc(SOURCE).is_file())
         self.assertFalse(any(relative.startswith("experiments/") for relative in relatives))
@@ -5085,7 +5085,7 @@ class NestedOverlayTree6225Test(unittest.TestCase):
             def ignored(directory, names):
                 skipped = set(patterns(directory, names))
                 if Path(directory).resolve() == SOURCE.resolve():
-                    skipped |= {".git", "tests", ".chaos-engine-state", "graphify-out"} & set(names)
+                    skipped |= {".git", "tests", ".chaos-engine-state", "graphify-out", ".agents", ".grok"} & set(names)
                     skipped.update(name for name in names if name.startswith("tmp"))
                 return skipped
 
@@ -5117,7 +5117,10 @@ class NestedOverlayTree6225Test(unittest.TestCase):
                 for path in MODULE.source_files(source, "repository", selected)
             }
             self.assertIn(relative.as_posix(), packaged)
-            probe = source / "references" / "identity-probe.md"
+            probe_dir = source / "references"
+            if not probe_dir.is_dir():
+                probe_dir = source / "harness" / "references"
+            probe = probe_dir / "identity-probe.md"
             probe.write_text("mohab\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "identity-probe.md"):
                 MODULE.source_files(source, "repository", selected)

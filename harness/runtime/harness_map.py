@@ -70,13 +70,42 @@ def mapped_files(root: Path = HERE) -> list[tuple[str, str]]:
         refs = root / "references"
     for name in _files_named(refs, ".md"):
         add("References", f"references/{name}")
-    for name in _files_named(root / "hooks", ".py"):
+    repo = root.parent if root.name in {"harness", "chaos-engine", ".chaos-engine"} else root
+    for name in _files_named(base / "hooks", ".py"):
         add("Hooks", f"hooks/{name}")
-    for name in _files_named(root, ".py"):
+    for name in ("bootstrap.py", "chaosengine_harness.py", "install.py", "tool.py"):
+        if _listed_source(root, name).is_file():
+            add("Tools", name)
+    for name in _files_named(base, ".py"):
         add("Tools", name)
-    for name in _files_named(root / "runtime", ".py"):
+    runtime = base / "runtime" if (base / "runtime").is_dir() else repo / "runtime"
+    for name in _files_named(runtime, ".py"):
         add("Tools", f"runtime/{name}")
     return rows
+
+
+def _listed_source(root: Path, relative: str) -> Path:
+    """Resolve a map label to the file the summary is taken from.
+
+    Entry scripts live at the repo or installer root. Runtime and hooks live
+    under the harness tree. A label stays harness-relative either way.
+    """
+    direct = root / relative
+    if direct.is_file():
+        return direct
+    repo = root.parent if root.name in {"harness", "chaos-engine", ".chaos-engine"} else root
+    if relative in {"bootstrap.py", "install.py"}:
+        for candidate in (repo / "installer" / relative, repo / relative, root / relative):
+            if candidate.is_file():
+                return candidate
+    if relative in {"chaosengine_harness.py", "tool.py"}:
+        for candidate in (repo / relative, repo / "harness" / relative, root / relative):
+            if candidate.is_file():
+                return candidate
+    under = repo / "harness" / relative
+    if under.is_file():
+        return under
+    return direct
 
 
 def summary(path: Path) -> str:
@@ -112,7 +141,7 @@ def render(root: Path = HERE) -> str:
         if name != group:
             out += ["", f"## {name}", ""] if group else [f"## {name}", ""]
             group = name
-        out.append(f"- `{relative}`: {summary(root / relative)}")
+        out.append(f"- `{relative}`: {summary(_listed_source(root, relative))}")
     return "\n".join(out) + "\n"
 
 

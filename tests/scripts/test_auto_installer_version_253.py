@@ -19,7 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, hooks_root, installer_entry, manifest_path, runtime_root, skills_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -129,9 +129,15 @@ def _minimal_source(root: Path) -> Path:
     shutil.copy2(ROOT / "VERSION", source / "VERSION")
     shutil.copy2(manifest_path(ROOT, "distributions.json"), source / "distributions.json")
     shutil.copy2(manifest_path(ROOT, "dependencies.json"), source / "dependencies.json")
-    for name in ("profiles/portable", "runtime", "hooks", "skills/chaos-engine"):
+    copies = {
+        "profiles/portable": harness_root(ROOT) / "profiles" / "portable",
+        "runtime": runtime_root(ROOT),
+        "hooks": hooks_root(ROOT),
+        "skills/chaos-engine": skills_root(ROOT) / "chaos-engine",
+    }
+    for name, origin in copies.items():
         shutil.copytree(
-            ROOT / name,
+            origin,
             source / name,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )

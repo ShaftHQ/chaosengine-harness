@@ -29,4 +29,4 @@ next decision. SessionStart is guide-only context (Grok ignores SessionStart std
 Hosts without a hook primitive cannot enforce this table; say so in the install
 receipt. Narrow matchers live in `hooks/matchers.json`. Cursor, OpenCode, and
 Antigravity are hook hosts in this table, not instruction-only. The research
-archive is [2026-11-20 hook parity](../../docs/research/2026-11-20-hook-parity/research-full.md).
+archive is [2026-11-20 hook parity](../docs/research/2026-11-20-hook-parity/research-full.md).

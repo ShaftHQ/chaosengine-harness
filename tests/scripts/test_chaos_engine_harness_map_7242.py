@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path, runtime_root, tool_entry  # noqa: E402
-CE = ROOT
+from runtime.repo_layout import harness_root, manifest_path, references_root, runtime_root, tool_entry  # noqa: E402
+CE = harness_root(ROOT)
 
 
 def load(path: Path, name: str):
@@ -31,7 +31,7 @@ class HarnessMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.map = load(runtime_root(CE) / "harness_map.py", "ce_harness_map_7242")
-        cls.text = (CE / cls.map.MAP).read_text(encoding="utf-8")
+        cls.text = (references_root(CE) / "harness-map.md").read_text(encoding="utf-8")
 
     def test_map_is_fresh(self):
         self.assertEqual(self.map.render(CE), self.text, "run python3 chaos-engine/runtime/harness_map.py --write")

@@ -214,8 +214,9 @@ def instruction_block(tree: str = INSTALLED_TREE) -> str:
     return (
         f"{START}\n"
         "Before every task, follow the canonical ChaosEngine skill at "
-        f"`{skill}`. Load `{identity}`. "
-        f"Use `{tool}` for the project-local Memory, MemPalace, and Graphify tools. "
+        f"`{skill}`. Load `harness/identity.md` here, or `{identity}` when installed. "
+        f"Use `harness/tool.py` here, or `{tool}` when installed, for the project-local "
+        "Memory, MemPalace, and Graphify tools. "
         "Prefer gh for GitHub when gh exists and is configured. "
         "CLI over MCP when both exist. "
         "Default MCP catalog never includes GitHub MCP.\n"

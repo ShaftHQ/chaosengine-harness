@@ -206,15 +206,15 @@ def _context_budget_module(installed_root: Path):
     return None
 
 
-def entry_bundle(installed_root: Path, opt_out: str = "") -> str:
+def entry_bundle(installed_root: Path, opt_out: str = "", *, full: bool = False) -> str:
     """#6377: one startup bundle for bots that auto-load nothing (Grok Bot, GPTs)."""
     mod = _context_budget_module(installed_root)
-    project = installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
+    project = installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine", "harness"} else Path.cwd()
     budget_info = mod.detect_context_budget(project) if mod is not None else {
         "enabled": False,
         "line": "context-budget: off (unknown window; set CHAOS_ENGINE_CONTEXT_WINDOW)",
     }
-    if budget_info.get("enabled") and mod is not None:
+    if budget_info.get("enabled") and mod is not None and not full:
         return mod.small_entry_bundle(installed_root, budget_info, entry_retrieve())
     parts = []
     companions = False
@@ -575,7 +575,7 @@ def _memory_save_main(arguments: list[str]) -> int | None:
 
 
 def _entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -> str:
-    bundle = entry_bundle(installed_root, opt_out)
+    bundle = entry_bundle(installed_root, opt_out, full=full)
     if installed_root.name != ".chaos-engine":
         return bundle
     import hashlib
@@ -1471,7 +1471,12 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
         print(retrieve_refusal(), file=sys.stderr)
         return 2
     relative = SCRIPT_TOOLS[tool]
-    module_path = installed_root / relative if "/" in relative else runtime_module(installed_root, relative)
+    if "/" in relative:
+        module_path = installed_root / relative
+        if not module_path.is_file():
+            module_path = installed_root.parent / relative
+    else:
+        module_path = runtime_module(installed_root, relative)
     module = _runpy(module_path, f"_chaos_engine_{tool}")
     if tool == "usage":
         return int(module["main"](["usage", *arguments]))
