@@ -504,6 +504,8 @@ def entry_output(
 
     A small fixture prints the compact tier bundle. This large repo stays on the normal bundle.
     """
+    if role == "worker":
+        return _load_runtime_file("worker_entry.py").worker_entry_text(installed_root)
     if role == "delegate":
         return delegate_entry(installed_root)
     if request or project is not None or tier:
@@ -536,6 +538,8 @@ def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str, str]:
         arg = arguments[index]
         if arg == "--full":
             full = True
+        elif arg == "--worker":
+            role = "worker"
         elif arg == "--project" and index + 1 < len(arguments):
             index += 1
             project = arguments[index]
