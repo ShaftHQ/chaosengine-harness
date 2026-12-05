@@ -92,19 +92,20 @@ class CrossOsAndClientParityTests(unittest.TestCase):
             pointer.write_text("/managed/python\n", encoding="utf-8")
             guard = base / "guard.py"
             guard.write_text("raise SystemExit(2)\n", encoding="utf-8")
-            completed = subprocess.CompletedProcess(args=[], returncode=2)
             with (
                 mock.patch.object(self.launch.os, "name", "nt"),
                 mock.patch.object(self.launch.os.path, "isfile", return_value=True),
                 mock.patch.object(self.launch.os, "execv") as execv,
-                mock.patch.object(self.launch.subprocess, "run", return_value=completed) as run,
+                mock.patch.object(self.launch, "_windows_hook_exit", return_value=2) as run,
             ):
                 with self.assertRaises(SystemExit) as caught:
                     self.launch.run_guard(base, guard, "{\"hook\": true}")
             self.assertEqual(2, caught.exception.code)
             self.assertFalse(execv.called)
-            self.assertEqual(["/managed/python", str(guard)], run.call_args.args[0])
-            self.assertEqual(b'{"hook": true}', run.call_args.kwargs["input"])
+            self.assertEqual(
+                (["/managed/python", str(guard)], b'{"hook": true}'),
+                run.call_args.args,
+            )
 
     def test_windows_terminate_tree_uses_taskkill(self):
         with (

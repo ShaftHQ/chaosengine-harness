@@ -16,7 +16,6 @@ import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import time
 
@@ -421,6 +420,19 @@ def _overlay_root(path: pathlib.Path) -> str:
     return str(path.resolve().parents[1])
 
 
+def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
+    """Windows cannot os.execv: the parent returns 0 and drops hook stdout."""
+    import importlib.util
+
+    sibling = pathlib.Path(__file__).resolve().with_name("win_hook.py")
+    spec = importlib.util.spec_from_file_location("ce_win_hook", sibling)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Windows hook handoff is missing")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return int(module.run(argv, payload))
+
+
 def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
     overlay_root = _overlay_root(path)
     ptr = base / HOOK_PYTHON_POINTER
@@ -435,13 +447,12 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
             os.environ["PYTHONPATH"] = os.pathsep.join([overlay_root, *parts])
         note_hook_time()
         if os.name == "nt":
-            # os.execv returns 0 in the Windows parent and drops hook stdout.
-            completed = subprocess.run(  # nosec B603 - argv is fixed managed python + guard path
-                [py, str(path)],
-                input=data.encode("utf-8") if data is not None else None,
-                check=False,
+            raise SystemExit(
+                _windows_hook_exit(
+                    [py, str(path)],
+                    data.encode("utf-8") if data is not None else None,
+                )
             )
-            raise SystemExit(completed.returncode)
         if data is not None:
             tmp = tempfile.TemporaryFile()
             tmp.write(data.encode("utf-8"))
