@@ -176,6 +176,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | user | str | `unset` | 1 | opt-in | Set to 1 to allow a Learning Session to file issues. | [owner](../../harness/hooks/session_scratch.py#L574) |
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | str | `unset` | path to JSON service fixture | value | Optional path to supervised local runtime service status JSON (#483). | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | url | `unset` | http://127.0.0.1:<port> or http://localhost:<port> | value | Optional loopback base URL for read-only /props n_ctx detection and KV probe (#495 REQ-1/REQ-6). | [owner](../../harness/runtime/context_budget.py#L92) |
+| `CHAOS_ENGINE_MODEL_SLOTS` | user | str | `unset` | JSON object or path | value | Defers store refresh while a local slot is processing. JSON or a path to JSON. | [owner](../../harness/runtime/stores_parts/01.py#L910) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
@@ -192,6 +193,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_UPSTREAM_REPO` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/hooks/session_scratch.py#L254) |
 | `CHAOS_ENGINE_VERBOSE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L218) |
 | `CHAOS_ENGINE_WITHOUT` | user | str | `unset` | comma-separated component ids | opt-out | Comma-separated component names to turn off. | [owner](../../harness/runtime/install_config.py#L348) |
+| `CHAOS_ENGINE_WRITER_HEALTH` | user | str | `unset` | JSON object or path | value | Skips writer launch when health is not the local rung. JSON or a path to JSON. | [owner](../../harness/skills/local-agency/scripts/dispatch.py#L1348) |
 | `CHAOS_RADIO_SILENCE` | user | str | `unset` | 1, true, full | opt-in | Blocks owner-visible status when set to 1, true, or full. | [owner](../../harness/runtime/radio_silence.py#L7) |
 | `CE_NEUTRAL_TERMS_FILE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../addons/job-search/scripts/check_abstraction.py#L24) |
 | `CE_ROG_CHECKOUT` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L23) |
@@ -228,36 +230,36 @@ The harness sets these itself. They are not owner switches.
 | Name | Effect | Why internal | Source |
 | --- | --- | --- | --- |
 | `CE_OPENCODE_IDLE_COOLDOWN_MS` | Base cooldown in milliseconds between OpenCode idle continuation prompts (#495 REQ-5). | Set by the harness, not an owner switch. | [owner](../../harness/runtime/hook_surfaces.py#L417) |
-| `CHAOS_AGENT_ID` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/backups_watch.py#L33) |
-| `CHAOS_ENGINE_ARGV_ONLY` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L8060) |
-| `CHAOS_ENGINE_BOOT_TIME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/task_ledger.py#L109) |
-| `CHAOS_ENGINE_BRAND_SHOWN` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L2692) |
-| `CHAOS_ENGINE_CONFIG_HOME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/install_config.py#L95) |
-| `CHAOS_ENGINE_COPY_PROMPT` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L7520) |
-| `CHAOS_ENGINE_DERIVED_VERSION` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L1672) |
-| `CHAOS_ENGINE_FIXTURE_ORIGIN` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L5134) |
-| `CHAOS_ENGINE_HOOK_EVENT` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L66) |
-| `CHAOS_ENGINE_HOOK_PAYLOAD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L23) |
-| `CHAOS_ENGINE_HOOK_SOURCE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/hosts.py#L5526) |
+| `CHAOS_AGENT_ID` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/backups_watch.py#L33) |
+| `CHAOS_ENGINE_ARGV_ONLY` | see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L8060) |
+| `CHAOS_ENGINE_BOOT_TIME` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/task_ledger.py#L109) |
+| `CHAOS_ENGINE_BRAND_SHOWN` | see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L2692) |
+| `CHAOS_ENGINE_CONFIG_HOME` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/install_config.py#L95) |
+| `CHAOS_ENGINE_COPY_PROMPT` | see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L7520) |
+| `CHAOS_ENGINE_DERIVED_VERSION` | see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L1672) |
+| `CHAOS_ENGINE_FIXTURE_ORIGIN` | see read site | Set by the harness, not an owner switch. | [owner](../../bootstrap.py#L5134) |
+| `CHAOS_ENGINE_HOOK_EVENT` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L66) |
+| `CHAOS_ENGINE_HOOK_PAYLOAD` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L23) |
+| `CHAOS_ENGINE_HOOK_SOURCE` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/hosts.py#L5526) |
 | `CHAOS_ENGINE_HOST_CONFIG` | Optional explicit host config path for read-only context-window detection (#495 REQ-1). | Set by the harness, not an owner switch. | [owner](../../harness/runtime/context_budget.py#L61) |
-| `CHAOS_ENGINE_JOB` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/jobs.py#L44) |
-| `CHAOS_ENGINE_JOB_RUN` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/jobs.py#L43) |
+| `CHAOS_ENGINE_JOB` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/jobs.py#L44) |
+| `CHAOS_ENGINE_JOB_RUN` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/jobs.py#L43) |
 | `CHAOS_ENGINE_LOOP_PROMPT` | Re-trigger prompt exported by `tool.py loop` to headless outer-loop workers (#495 REQ-5). | Set by the harness, not an owner switch. | [owner](../../evals/experiments/small-window-ab/run_experiment.py#L436) |
-| `CHAOS_ENGINE_PROTECTED_GROK_HOME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L459) |
-| `CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L472) |
-| `CHAOS_ENGINE_PYTHON_PROBE_ONLY` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../install.sh#L387) |
-| `CHAOS_ENGINE_RESOLVE_ONLY` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../install.ps1#L540) |
-| `CHAOS_ENGINE_RETRIEVE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../tool.py#L868) |
-| `CHAOS_ENGINE_RUN_RECEIPT` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/session_token_usage.py#L260) |
-| `CHAOS_ENGINE_SESSION_ID` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/retrieve_justification.py#L483) |
-| `CHAOS_ENGINE_SESSION_WORKTREE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/session_logs.py#L19) |
-| `CHAOS_ENGINE_STATE_DIR` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/user_paths.py#L69) |
-| `CHAOS_ENGINE_TEST_REPO_GUARD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/stores.py#L2118) |
+| `CHAOS_ENGINE_PROTECTED_GROK_HOME` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L459) |
+| `CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L472) |
+| `CHAOS_ENGINE_PYTHON_PROBE_ONLY` | see read site | Set by the harness, not an owner switch. | [owner](../../install.sh#L387) |
+| `CHAOS_ENGINE_RESOLVE_ONLY` | see read site | Set by the harness, not an owner switch. | [owner](../../install.ps1#L540) |
+| `CHAOS_ENGINE_RETRIEVE` | see read site | Set by the harness, not an owner switch. | [owner](../../tool.py#L868) |
+| `CHAOS_ENGINE_RUN_RECEIPT` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/session_token_usage.py#L260) |
+| `CHAOS_ENGINE_SESSION_ID` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/retrieve_justification.py#L483) |
+| `CHAOS_ENGINE_SESSION_WORKTREE` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/session_logs.py#L19) |
+| `CHAOS_ENGINE_STATE_DIR` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/user_paths.py#L69) |
+| `CHAOS_ENGINE_TEST_REPO_GUARD` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/stores.py#L2118) |
 | `CHAOS_ENGINE_TOKEN` | Token value scrubbed from probe stderr tails before writing failure reports. | Set by the harness, not an owner switch. | [owner](../../harness/runtime/dependencies_parts/00.py#L116) |
-| `CHAOS_ENGINE_USER_HOME` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/user_paths.py#L29) |
-| `CHAOS_ENGINE_USER_PATHS` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/packs/java/installer.py#L453) |
-| `CHAOS_ENGINE_USER_PAYLOAD` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L527) |
-| `CHAOS_SESSION_CONTAINMENT_ROOTS` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L66) |
-| `CHAOS_SESSION_CREATED_MANIFEST` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L63) |
-| `CHAOS_SESSION_MANIFEST_HMAC` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L65) |
-| `CHAOS_SESSION_WORKTREE` | unknown — see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/retrieve_justification.py#L1701) |
+| `CHAOS_ENGINE_USER_HOME` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/user_paths.py#L29) |
+| `CHAOS_ENGINE_USER_PATHS` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/packs/java/installer.py#L453) |
+| `CHAOS_ENGINE_USER_PAYLOAD` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L527) |
+| `CHAOS_SESSION_CONTAINMENT_ROOTS` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L66) |
+| `CHAOS_SESSION_CREATED_MANIFEST` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L63) |
+| `CHAOS_SESSION_MANIFEST_HMAC` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/delete_guard.py#L65) |
+| `CHAOS_SESSION_WORKTREE` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/hooks/retrieve_justification.py#L1701) |
