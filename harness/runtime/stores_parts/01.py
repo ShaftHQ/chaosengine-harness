@@ -823,7 +823,52 @@ def refresh(
         # The attempt never started. Drop the stamp so the next commit can retry.
         (common / "chaos-engine" / ATTEMPT_STAMP).unlink(missing_ok=True)
         print("stores: refresh already running in another process; skipped", file=sys.stderr)
+    except Exception:
+        if if_stale:
+            _note_if_stale_failure(common, revision)
+        raise
     return 0
+
+
+def _note_if_stale_failure(common: Path, revision: str) -> None:
+    """Record one failed --if-stale attempt. A second failure stops retries (#534)."""
+    stamp = common / "chaos-engine" / ATTEMPT_STAMP
+    try:
+        current = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
+    except OSError:
+        return
+    parts = current.split()
+    if parts and parts[0] == revision and "failed" in parts:
+        return
+    count = 1
+    if parts and parts[0] == revision and len(parts) >= 2 and parts[1].isdigit():
+        count = int(parts[1])
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(f"{revision} failed {count}\n", encoding="utf-8")
+    except OSError:
+        return
+
+
+def _spawn_blocked(text: str, requested: str) -> bool:
+    """True when this tip is in flight or its one retry already failed."""
+    parts = text.split()
+    if not parts or parts[0] != requested:
+        return False
+    if "failed" not in parts:
+        return True
+    try:
+        count = int(parts[parts.index("failed") + 1])
+    except (ValueError, IndexError):
+        count = 1
+    return count >= 2
+
+
+def _next_attempt_label(text: str, requested: str) -> str:
+    parts = text.split()
+    if parts and parts[0] == requested and "failed" in parts:
+        return f"{requested} 2\n"
+    return requested + "\n"
 
 
 def _refresh_already_running(common: Path) -> bool:
@@ -846,19 +891,30 @@ def _spawn_enabled() -> bool:
     return not any(token in argv for token in ("unittest", "pytest", "tests/scripts", "/tests/"))
 
 
+def _spawn_stores_current(cwd: Path) -> bool:
+    """Graph and palace, plus Memory when ``.memory/config.json`` exists (#534)."""
+    if not (_component_current(cwd, "graphify") and _component_current(cwd, "mempalace")):
+        return False
+    primary = resolve_primary_root(cwd)
+    if (primary / ".memory" / "config.json").is_file():
+        return _component_current(cwd, "memory")
+    return True
+
+
 def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.Popen) -> str:
     """Start one detached refresh when the shared store is behind the local tip.
 
     The stamp is the revision already attempted, not a calendar day. A later
-    default-branch commit spawns again. The same tip does not, so a failed
-    refresh does not loop. The child output is discarded. The daily timer and
-    an explicit repair ignore the stamp. Unit-test processes do not spawn
-    unless ``CHAOS_ENGINE_STORE_REFRESH=1``.
+    default-branch commit spawns again. The same tip does not spawn again while
+    that attempt is in flight. A failed ``--if-stale`` attempt may retry once.
+    shortcut: one retry, raise the stamp count when failures need more attempts.
+    The child output is discarded. The daily timer and an explicit repair ignore
+    the stamp. Unit-test processes do not spawn unless ``CHAOS_ENGINE_STORE_REFRESH=1``.
     """
     if not _spawn_enabled():
         return "skipped"
     try:
-        if _component_current(cwd, "graphify") and _component_current(cwd, "mempalace"):
+        if _spawn_stores_current(cwd):
             return "fresh"
         requested = default_branch_commit(cwd)
         common = resolve_common_dir(cwd)
@@ -868,12 +924,13 @@ def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.
         return "skipped"
     stamp = common / "chaos-engine" / ATTEMPT_STAMP
     try:
-        if stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == requested:
+        text = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
+        if _spawn_blocked(text, requested):
             return "cooldown"
         if _refresh_already_running(common):
             return "running"
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(requested + "\n", encoding="utf-8")
+        stamp.write_text(_next_attempt_label(text, requested), encoding="utf-8")
     except OSError:
         return "skipped"
     tool = Path(__file__).resolve().parents[1] / "tool.py"
