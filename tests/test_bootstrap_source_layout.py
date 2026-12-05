@@ -7,6 +7,8 @@ fails the root-tree fixture.
 
 from __future__ import annotations
 
+import sys
+
 import gzip
 import importlib.util
 import inspect
@@ -23,6 +25,12 @@ import unittest.mock as mock
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 COMMIT = "1" * 40
 REPOSITORY = "ShaftHQ/chaosengine-harness"
 
@@ -291,7 +299,7 @@ class LocalCloneTest(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
             (clone / ".git").mkdir()
-            shutil.copy2(ROOT / "bootstrap.py", clone / "bootstrap.py")
+            shutil.copy2(installer_entry(ROOT, "bootstrap.py"), clone / "bootstrap.py")
             module_spec = importlib.util.spec_from_file_location("ce_layout_clone_boot", clone / "bootstrap.py")
             module = importlib.util.module_from_spec(module_spec)
             module_spec.loader.exec_module(module)

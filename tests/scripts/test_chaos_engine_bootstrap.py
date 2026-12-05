@@ -27,7 +27,8 @@ from tests.scripts.test_chaos_engine_install_wrappers import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BOOTSTRAP = ROOT / "bootstrap.py"
+from runtime.repo_layout import install_doc, installer_root, runtime_root  # noqa: E402
+BOOTSTRAP = installer_root(ROOT) / "bootstrap.py"
 COMMIT_ONE = "1" * 40
 COMMIT_TWO = "2" * 40
 
@@ -116,7 +117,9 @@ class Response(io.BytesIO):
 class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_python_below_floor_exits_with_clear_message(self):
         # #6410: entry points and wrappers share the 3.11 floor.
-        install_spec = importlib.util.spec_from_file_location("chaos_engine_install_floor", ROOT / "install.py")
+        install_spec = importlib.util.spec_from_file_location(
+            "chaos_engine_install_floor", installer_root(ROOT) / "install.py"
+        )
         installer = importlib.util.module_from_spec(install_spec)
         install_spec.loader.exec_module(installer)
         for module in (load(), installer):
@@ -146,7 +149,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         )
         install_posix = readme_posix
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        install = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(windows, readme)
         self.assertIn(windows, install)
         self.assertIn(readme_posix, readme)
@@ -186,11 +189,11 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         self.assertIn("CHAOS_ENGINE_RESOLVE_ONLY", shell)
         after_resolve = shell.split("CHAOS_ENGINE_RESOLVE_ONLY", 1)[1]
         self.assertIn("is_chaos_engine_source_tree", after_resolve)
-        self.assertIn('cp "$script_dir/bootstrap.py"', after_resolve)
+        self.assertIn('cp "$script_dir/installer/bootstrap.py"', after_resolve)
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: origin omit-list and LF-attributes stay one paragraph."""
-        document = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        document = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(
             "into the adopter payload. The installer also merges receipt-bound LF attributes",
             document,
@@ -933,7 +936,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_public_default_path_installs_healthy_hosts_and_local_tools(self):
         module = load()
         dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency", ROOT / "runtime" / "dependencies.py"
+            "bootstrap_dependency", runtime_root(ROOT) / "dependencies.py"
         )
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
@@ -1018,7 +1021,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_public_bootstrap_upgrade_repairs_missing_mempalace(self):
         module = load()
         dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency_upgrade", ROOT / "runtime" / "dependencies.py"
+            "bootstrap_dependency_upgrade", runtime_root(ROOT) / "dependencies.py"
         )
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
@@ -1581,7 +1584,7 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
         self.assertNotIn("is spent", message)
 
     def test_dependency_resolver_shares_the_token_order(self):
-        dependencies = importlib.util.spec_from_file_location("ce_deps_6235", ROOT / "runtime" / "dependencies.py")
+        dependencies = importlib.util.spec_from_file_location("ce_deps_6235", runtime_root(ROOT) / "dependencies.py")
         module = importlib.util.module_from_spec(dependencies)
         dependencies.loader.exec_module(module)
         seen = []
@@ -1614,7 +1617,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
     def test_summary_counts_components_the_way_doctor_does(self):
         module = load()
         installer_spec = importlib.util.spec_from_file_location(
-            "ce_install_6493", ROOT / "install.py"
+            "ce_install_6493", installer_root(ROOT) / "install.py"
         )
         installer = importlib.util.module_from_spec(installer_spec)
         installer_spec.loader.exec_module(installer)

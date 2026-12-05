@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import manifest_path, runtime_root, tool_entry  # noqa: E402
 from tests.scripts.ce_installed_fixture import (
     ROOT,
     SOURCE,
@@ -48,7 +49,7 @@ class LeanBootstrapTest(unittest.TestCase):
     def test_router_core_card_is_trimmed_without_a_fixed_byte_cap(self):
         text = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(1, text.count("### Delegation ladder"))
-        budget = json.loads((SOURCE / "always-loaded-budget.json").read_text(encoding="utf-8"))
+        budget = json.loads((manifest_path(SOURCE, "always-loaded-budget.json")).read_text(encoding="utf-8"))
         self.assertIn("keep every decision", budget["note"])
 
     def test_mandated_chain_budget_holds_on_every_host(self):
@@ -119,7 +120,7 @@ class LeanBootstrapTest(unittest.TestCase):
             self.assertIn(phrase, card)
 
     def test_role_adapters_load_the_delegate_card_not_the_router(self):
-        hosts = load_module("ce_c_hosts", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_c_hosts", runtime_root(SOURCE) / "hosts.py")
         for relative in hosts.ROLE_ADAPTER_PATHS:
             body = hosts.role_adapter_desired(relative).decode("utf-8")
             with self.subTest(adapter=relative):
@@ -135,7 +136,7 @@ class LeanBootstrapTest(unittest.TestCase):
 
     def test_role_adapters_prefer_source_tree_references(self):
         """#7434: unbootstrapped worktrees get chaos-engine/references/ first."""
-        hosts = load_module("ce_c_hosts_7434", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_c_hosts_7434", runtime_root(SOURCE) / "hosts.py")
         for relative in hosts.ROLE_ADAPTER_PATHS:
             body = hosts.role_adapter_desired(relative).decode("utf-8")
             with self.subTest(adapter=relative):
@@ -173,7 +174,7 @@ class AlwaysLoadedTest(unittest.TestCase):
         self.assertIn("Read one, never both.", agents)
         self.assertNotIn("Read one of those", agents)
         self.assertIn("or `skills/chaos-engine/SKILL.md`", agents)
-        hosts = load_module("ce_e_hosts", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_e_hosts", runtime_root(SOURCE) / "hosts.py")
         self.assertEqual("@AGENTS.md\n", hosts.claude_pointer_bytes().decode("utf-8"))
 
     def test_gemini_loads_agents_md(self):
@@ -182,7 +183,7 @@ class AlwaysLoadedTest(unittest.TestCase):
         self.assertNotIn("CHAOSENGINE:START", gemini)
 
     def test_instruction_only_hosts_are_registered(self):
-        hosts = load_module("ce_e_hosts_rows", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_e_hosts_rows", runtime_root(SOURCE) / "hosts.py")
         self.assertEqual(
             {"grok-bot", "independent-bot", "openbot"},
             set(hosts.INSTRUCTION_ONLY_HOSTS),
@@ -195,7 +196,7 @@ class AlwaysLoadedTest(unittest.TestCase):
             self.assertIn(token, matrix)
 
     def test_ce_loads_from_subdirectory_session_worktree_and_fresh_clone(self):
-        overlay = load_module("ce_e_overlay", SOURCE / "runtime" / "worktree_overlay.py")
+        overlay = load_module("ce_e_overlay", runtime_root(SOURCE) / "worktree_overlay.py")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             primary = temp_repo(base / "primary")
@@ -217,7 +218,7 @@ class AlwaysLoadedTest(unittest.TestCase):
             self.assertEqual(set(parity_hosts()), set(fresh))
 
     def test_installer_refuses_linked_worktree_with_one_line_reason(self):
-        overlay = load_module("ce_e_overlay_reason", SOURCE / "runtime" / "worktree_overlay.py")
+        overlay = load_module("ce_e_overlay_reason", runtime_root(SOURCE) / "worktree_overlay.py")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             primary = temp_repo(base / "primary")
@@ -234,7 +235,7 @@ class InstallHygieneTest(unittest.TestCase):
     """#6179."""
 
     def test_hook_documents_never_embed_the_managed_interpreter(self):
-        hosts = load_module("ce_f_hosts", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_f_hosts", runtime_root(SOURCE) / "hosts.py")
         managed = Path("/home/example/.local/share/uv/python/cpython-3.14/bin/python3.14")
         for host in ("claude", "codex", "grok", "copilot"):
             with self.subTest(host=host):
@@ -249,7 +250,7 @@ class InstallHygieneTest(unittest.TestCase):
                 self.assertNotRegex(text, r"(/home/|/Users/|[A-Za-z]:\\\\Users)")
 
     def test_default_mcp_catalog_has_no_cli_equivalents(self):
-        policy = load_module("ce_f_mcp", SOURCE / "runtime" / "mcp_policy.py")
+        policy = load_module("ce_f_mcp", runtime_root(SOURCE) / "mcp_policy.py")
         self.assertEqual(set(), set(policy.default_mcp_catalog("portable")) & policy.CLI_EQUIVALENT_MCP_IDS)
         self.assertEqual(set(), set(policy.default_mcp_catalog("shaft")) & policy.CLI_EQUIVALENT_MCP_IDS)
         self.assertIn("maven-tools-mcp", policy.default_mcp_catalog("shaft"))
@@ -257,7 +258,7 @@ class InstallHygieneTest(unittest.TestCase):
         self.assertLessEqual(policy.CLI_EQUIVALENT_MCP_IDS, set(policy.default_mcp_catalog("portable", with_mcp=True)))
 
     def test_update_if_changed_is_a_noop_on_matching_bytes(self):
-        install = load_module("ce_f_install", SOURCE / "install.py")
+        install = load_module("ce_f_install", installer_entry(SOURCE, "install.py"))
         with tempfile.TemporaryDirectory() as temporary:
             project = build_installed_project(Path(temporary) / "adopter")
             self.assertTrue(install.overlay_unchanged(SOURCE, project / ".chaos-engine"))
@@ -276,13 +277,13 @@ class InstallHygieneTest(unittest.TestCase):
             self.assertEqual(["src/Foo.java"], gate.record_citations(project, "graphify", noisy))
 
     def test_retrieve_is_quiet(self):
-        tool = load_module("ce_f_tool", SOURCE / "tool.py")
+        tool = load_module("ce_f_tool", tool_entry(SOURCE))
         environment = tool.quiet_environment({})
         self.assertEqual("1", environment["TQDM_DISABLE"])
         self.assertEqual("1", environment["HF_HUB_DISABLE_PROGRESS_BARS"])
 
     def test_installer_seeds_graphify_ignore(self):
-        install = load_module("ce_f_install_ignore", SOURCE / "install.py")
+        install = load_module("ce_f_install_ignore", installer_entry(SOURCE, "install.py"))
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             install.seed_graphify_ignore(project)
@@ -294,7 +295,7 @@ class InstallHygieneTest(unittest.TestCase):
             self.assertIn("custom/", (project / ".graphifyignore").read_text(encoding="utf-8"))
 
     def test_doctor_digest_is_one_line_when_healthy(self):
-        hosts = load_module("ce_f_hosts_digest", SOURCE / "runtime" / "hosts.py")
+        hosts = load_module("ce_f_hosts_digest", runtime_root(SOURCE) / "hosts.py")
         healthy = hosts.doctor_digest({"status": "healthy", "checks": [{"id": "a", "status": "healthy"}]})
         self.assertEqual(1, len(healthy.splitlines()))
         broken = hosts.doctor_digest(
@@ -305,7 +306,7 @@ class InstallHygieneTest(unittest.TestCase):
         self.assertNotIn("a:", broken)
 
     def test_desync_notice_skips_detached_session_worktrees(self):
-        tool = load_module("ce_f_tool_desync", SOURCE / "tool.py")
+        tool = load_module("ce_f_tool_desync", tool_entry(SOURCE))
         with tempfile.TemporaryDirectory() as temporary:
             repo = temp_repo(Path(temporary) / "r")
             self.assertTrue(tool.desync_notice_applies(repo))
@@ -313,7 +314,7 @@ class InstallHygieneTest(unittest.TestCase):
             self.assertFalse(tool.desync_notice_applies(repo))
 
     def test_graphify_task_impact_matches_the_guard(self):
-        install = load_module("ce_f_install_impact", SOURCE / "install.py")
+        install = load_module("ce_f_install_impact", installer_entry(SOURCE, "install.py"))
         self.assertIn("graphify", install.RETRIEVE_GATE_COMPONENTS)
         policy, _ = install.load_capability_policy(SOURCE, "repository")
         self.assertEqual("required-when-indexed", policy["graphify"]["taskImpact"])

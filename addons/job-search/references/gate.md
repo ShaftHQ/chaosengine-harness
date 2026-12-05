@@ -27,7 +27,7 @@ Search and apply stay separate checks. One file, not two copies.
 - [ ] Payroll vendor vs end client worded correctly ("with", not "at", when the vendor only runs payroll).
 - [ ] User exclusions honoured in the body.
 - [ ] Forms (if used): all required filled; screenshot shown; explicit yes unless the standing permission names this form channel; one submit; confirmation + ID captured.
-- [ ] Exactly one email draft exists when the route is email. Default is draft only. A recorded owner standing send permission that names the channel class may send only after the shared gate passes on the exact final text. See [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
+- [ ] Exactly one email draft exists when the route is email. Default is draft only. A recorded owner standing send permission that names the channel class may send only after the shared gate passes on the exact final text. See [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send).
 - [ ] Application ledger updated, then read back. The ledger is a cache of the tracker.
 - [ ] Distinct contacts or channels are separate rows.
 - [ ] Remote ask is in the subject and the body when the role is remote.

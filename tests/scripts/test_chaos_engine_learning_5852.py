@@ -15,10 +15,11 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "runtime" / "memory_provenance.py"
+    path = runtime_root(ROOT) / "memory_provenance.py"
     spec = importlib.util.spec_from_file_location("ce_memory_provenance_5852", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
@@ -53,7 +54,7 @@ class Learning5852Test(unittest.TestCase):
             provenance.stamp_fields(origin="web", trust="trusted")
 
     def test_guard_denies_a_direct_memory_write(self) -> None:
-        path = ROOT / "hooks" / "guard.py"
+        path = hooks_root(ROOT) / "guard.py"
         spec = importlib.util.spec_from_file_location("ce_guard_memory_5852", path)
         if spec is None or spec.loader is None:
             raise RuntimeError(f"cannot load {path}")

@@ -11,6 +11,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
 
@@ -25,8 +28,8 @@ def load(path: Path, name: str):
     return module
 
 
-INSTALL = load(SOURCE / "install.py", "ce_install_verify_5703")
-BOOTSTRAP = load(SOURCE / "bootstrap.py", "ce_bootstrap_verify_5703")
+INSTALL = load(installer_entry(SOURCE, "install.py"), "ce_install_verify_5703")
+BOOTSTRAP = load(installer_entry(SOURCE, "bootstrap.py"), "ce_bootstrap_verify_5703")
 
 
 class InstallVerify5703Tests(unittest.TestCase):

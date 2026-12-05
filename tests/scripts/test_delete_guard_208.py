@@ -13,6 +13,7 @@ from pathlib import Path
 
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -22,7 +23,7 @@ def _load(name: str, path: Path):
     return module
 
 
-GUARD = _load("chaos_engine_delete_guard_208", ROOT / "runtime" / "delete_guard.py")
+GUARD = _load("chaos_engine_delete_guard_208", runtime_root(ROOT) / "delete_guard.py")
 
 
 def _git(cwd: Path, *argv: str) -> None:

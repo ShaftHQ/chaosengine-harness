@@ -15,7 +15,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-LEARNING = ROOT / "runtime" / "learning.py"
+from runtime.repo_layout import runtime_root  # noqa: E402
+LEARNING = runtime_root(ROOT) / "learning.py"
 
 
 def load():

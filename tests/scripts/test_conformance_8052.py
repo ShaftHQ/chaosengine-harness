@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import harness_root, references_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -24,8 +25,8 @@ def load(path: Path, name: str):
 class ConformanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_hosts_8052")
-        cls.conformance = load(ROOT / "runtime" / "conformance.py", "ce_conformance_8052")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hosts_8052")
+        cls.conformance = load(runtime_root(ROOT) / "conformance.py", "ce_conformance_8052")
 
     def _write_current(self, project: Path) -> None:
         (project / "AGENTS.md").write_text(self.hosts.instruction_block(), encoding="utf-8")
@@ -69,13 +70,13 @@ class ConformanceTests(unittest.TestCase):
     def test_instruction_catalog_tracks_marker_policy_files(self):
         self.assertEqual(
             [],
-            self.conformance.check_instruction_catalog(ROOT, self.hosts.MARKER_POLICY_FILES),
+            self.conformance.check_instruction_catalog(harness_root(ROOT), self.hosts.MARKER_POLICY_FILES),
         )
         inventory = json.loads(
-            (ROOT / "references" / "instruction-inventory.json").read_text(encoding="utf-8")
+            (references_root(ROOT) / "instruction-inventory.json").read_text(encoding="utf-8")
         )
         conflicts = json.loads(
-            (ROOT / "references" / "instruction-conflicts.json").read_text(encoding="utf-8")
+            (references_root(ROOT) / "instruction-conflicts.json").read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory() as temporary:
             tree = Path(temporary)

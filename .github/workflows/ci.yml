@@ -31,10 +31,16 @@ jobs:
       - name: Root layout
         run: |
           set -eu
-          for f in skills/chaos-engine/SKILL.md VERSION LICENSE THIRD_PARTY_NOTICES.md \
-                   install.sh install.ps1 bootstrap.py install.py tool.py distributions.json; do
+          test -f harness/skills/chaos-engine/SKILL.md -o -f skills/chaos-engine/SKILL.md \
+            || { echo "missing harness/skills/chaos-engine/SKILL.md or skills/chaos-engine/SKILL.md"; exit 1; }
+          for f in VERSION LICENSE THIRD_PARTY_NOTICES.md \
+                   install.sh install.ps1 bootstrap.py install.py; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
+          test -f harness/tool.py -o -f tool.py \
+            || { echo "missing harness/tool.py or tool.py"; exit 1; }
+          test -f harness/manifests/distributions.json -o -f distributions.json \
+            || { echo "missing harness/manifests/distributions.json or distributions.json"; exit 1; }
           test ! -e chaos-engine || { echo "unexpected wrapping chaos-engine/ directory"; exit 1; }
           grep -Eq '^([1-9][0-9]*\.[0-9]{8}\.[0-9]+|0\.[1-4]\.[0-9]{8}\.[0-9]+)$' VERSION || { echo "VERSION must be 1.YYYYMMDD.N or 0.Q.YYYYMMDD.n"; exit 1; }
           grep -q "$(cat VERSION)" CHANGELOG.md || { echo "CHANGELOG.md does not mention VERSION $(cat VERSION)"; exit 1; }
@@ -83,7 +89,7 @@ jobs:
           link = re.compile(r"\]\(([^)\s#]+)(#[^)]*)?\)")
           for dirpath, dirnames, filenames in os.walk("."):
               # vendor/ holds third-party trees with template placeholders; check first-party docs only.
-              dirnames[:] = [d for d in dirnames if d != ".git" and not (dirpath == "." and d == "vendor")]
+              dirnames[:] = [d for d in dirnames if d != ".git" and d != "vendor"]
               for name in filenames:
                   if not name.endswith(".md"):
                       continue
@@ -120,7 +126,7 @@ jobs:
       - name: In-tree unit tests
         run: |
           python -m pip install --quiet pytest
-          python -m pytest -q -p no:cacheprovider skills/local-agency/scripts/tests
+          python -m pytest -q -p no:cacheprovider harness/skills/local-agency/scripts/tests
 
       - name: Harness tests
         env:
@@ -140,8 +146,12 @@ jobs:
           import json
           import subprocess
           import sys
+          from pathlib import Path
 
-          spec = json.load(open("dependencies.json", encoding="utf-8"))
+          spec_path = Path("harness/manifests/dependencies.json")
+          if not spec_path.is_file():
+              spec_path = Path("dependencies.json")
+          spec = json.load(spec_path.open(encoding="utf-8"))
           tool = spec["tools"]["graphify"]
           pins = [str(tool["package"])]
           pins.extend(
@@ -169,7 +179,7 @@ jobs:
         run: python -m pytest -v -p no:cacheprovider tests/scripts/test_hook_parity.py tests/scripts/test_chaos_engine_exit2_fidelity.py tests/scripts/test_chaos_engine_kernel.py
 
       - name: Tool entrypoint smoke
-        run: python tool.py --help
+        run: python harness/tool.py --help || python tool.py --help
 
   core-cross-os:
     name: Core ${{ matrix.os }}
@@ -212,7 +222,7 @@ jobs:
           for _ in range(20):
               start = time.perf_counter()
               subprocess.run(
-                  [sys.executable, "hooks/kernel.py"],
+                  [sys.executable, "harness/hooks/kernel.py"],
                   capture_output=True,
                   text=True,
                   check=True,

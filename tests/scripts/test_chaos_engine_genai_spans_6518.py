@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -25,7 +26,7 @@ def load(path: pathlib.Path, name: str):
 class GenAISpansTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = load(ROOT / "runtime" / "genai_spans.py", "ce_genai_6518")
+        cls.mod = load(runtime_root(ROOT) / "genai_spans.py", "ce_genai_6518")
 
     def _project(self, tmp: str) -> pathlib.Path:
         project = pathlib.Path(tmp)
@@ -41,7 +42,7 @@ class GenAISpansTest(unittest.TestCase):
         return json.loads(buffer.getvalue())
 
     def test_reference_and_permanent_rule(self):
-        refs = ROOT / "references"
+        refs = references_root(ROOT)
         text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("gen-ai-agent-spans", text)
         self.assertIn("reg-genai-spans-6518", text)

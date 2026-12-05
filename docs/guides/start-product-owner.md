@@ -4,7 +4,7 @@ You do not need Java, and you do not need a SHAFT checkout. Stories and acceptan
 
 ## Start
 
-1. Install ChaosEngine into the repository that holds the stories. Follow [INSTALL.md](../../INSTALL.md). Any supported host is enough.
+1. Install ChaosEngine into the repository that holds the stories. Follow [INSTALL.md](../install.md). Any supported host is enough.
 2. Write one story. State the user-visible intent and the bounds. One problem only.
 3. Add acceptance criteria. Each criterion is a check someone can fail. "Make it nice" is not a criterion.
 4. Leave the item not ready until those criteria exist. Open questions stay open questions. Do not hide a second problem in the same item. Split it or reject it.

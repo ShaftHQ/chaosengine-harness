@@ -14,9 +14,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "hooks" / "guard.py"
-REFLECTION_PATH = ROOT / "hooks" / "reflection.py"
-PRE_DONE_PATH = ROOT / "runtime" / "pre_done_review.py"
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+GUARD_PATH = hooks_root(ROOT) / "guard.py"
+REFLECTION_PATH = hooks_root(ROOT) / "reflection.py"
+PRE_DONE_PATH = runtime_root(ROOT) / "pre_done_review.py"
 
 
 def _load(name: str, path: Path):

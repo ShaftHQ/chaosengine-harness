@@ -17,6 +17,9 @@ from types import ModuleType
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path) -> ModuleType:
@@ -30,7 +33,7 @@ def _load(name: str, path: Path) -> ModuleType:
 
 class TestIssue477BNonHttpUpgradeFailurePrintsCauseUnhealthyAndExitsNonzero(unittest.TestCase):
     def test_477_b_non_http_upgrade_failure_prints_cause_unhealthy_and_exits_nonzero(self):
-        bootstrap = _load("ce_bootstrap_477_481", ROOT / "bootstrap.py")
+        bootstrap = _load("ce_bootstrap_477_481", installer_entry(ROOT, "bootstrap.py"))
 
         td = tempfile.mkdtemp()
         try:
@@ -84,7 +87,7 @@ class TestIssue477BNonHttpUpgradeFailurePrintsCauseUnhealthyAndExitsNonzero(unit
 
 class TestIssue477CClaudeProbeUsesInstalledListAndHandlesTimeoutAndErrors(unittest.TestCase):
     def test_477_c_claude_probe_uses_installed_list_and_handles_timeout_and_errors(self):
-        hosts_mod = _load("ce_hosts_477_481", ROOT / "runtime" / "hosts.py")
+        hosts_mod = _load("ce_hosts_477_481", runtime_root(ROOT) / "hosts.py")
 
         # (a) Empty JSON [] -> call without --available
         runner_calls = []
@@ -166,7 +169,7 @@ class TestIssue477CClaudeProbeUsesInstalledListAndHandlesTimeoutAndErrors(unitte
 
 class TestIssue477CDocotorMainMapsTimeoutSubprocessAndGenericErrorToBlockedJson(unittest.TestCase):
     def test_477_c_doctor_main_maps_timeout_subprocess_and_generic_error_to_blocked_json(self):
-        install_mod = _load("ce_install_doctor", ROOT / "install.py")
+        install_mod = _load("ce_install_doctor", installer_entry(ROOT, "install.py"))
 
         for error, expected_code in [
             (subprocess.TimeoutExpired(["claude"], 30), "CE_DOCTOR_PROBE_TIMEOUT"),
@@ -199,7 +202,7 @@ class TestIssue477CDocotorMainMapsTimeoutSubprocessAndGenericErrorToBlockedJson(
 
 class TestIssue477C5ComponentFixNextNeverRecommendsOnelinerWhenCoreExists(unittest.TestCase):
     def test_477_c5_component_fix_next_never_recommends_oneliner_when_core_exists(self):
-        install_mod = _load("ce_install_fixnext", ROOT / "install.py")
+        install_mod = _load("ce_install_fixnext", installer_entry(ROOT, "install.py"))
 
         td = tempfile.mkdtemp()
         try:
@@ -231,7 +234,7 @@ class TestIssue477C5ComponentFixNextNeverRecommendsOnelinerWhenCoreExists(unitte
 
 class TestIssue481Req6Req7NoAgentInstallSucceedsWithNoAgentNextSteps(unittest.TestCase):
     def test_481_req6_req7_no_agent_install_succeeds_with_no_agent_next_steps(self):
-        bootstrap = _load("ce_bootstrap_481", ROOT / "bootstrap.py")
+        bootstrap = _load("ce_bootstrap_481", installer_entry(ROOT, "bootstrap.py"))
 
         td = tempfile.mkdtemp()
         try:
@@ -270,14 +273,14 @@ if __name__ == "__main__":
 
 class TestIssue524WslDetectionAndLongPathsEnabled(unittest.TestCase):
     def test_wsl_mnt_path_triggers_cache_hint(self):
-        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        corners = _load("ce_corners_524", runtime_root(ROOT) / "installer_ux" / "corners.py")
         self.assertTrue(corners.is_wsl_mnt_path("/mnt/c/repo"))
         self.assertTrue(corners.is_wsl_mnt_path("/mnt/z/project"))
         self.assertFalse(corners.is_wsl_mnt_path("/home/user/repo"))
         self.assertFalse(corners.is_wsl_mnt_path("/tmp/repo"))
 
     def test_long_paths_enabled_message_returns_fix_hint(self):
-        corners = _load("ce_corners_524", ROOT / "runtime" / "installer_ux" / "corners.py")
+        corners = _load("ce_corners_524", runtime_root(ROOT) / "installer_ux" / "corners.py")
         msg = corners.long_paths_enabled_message()
         self.assertIn("LongPathsEnabled", msg)
         self.assertIn("fix-next", msg)

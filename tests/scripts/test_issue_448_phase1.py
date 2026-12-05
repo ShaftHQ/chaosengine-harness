@@ -13,7 +13,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, harness_root, hooks_root, manifest_path, references_root, runtime_root, skills_root, tool_entry  # noqa: E402
+ensure_import_path(ROOT)
+HOOK = hooks_root(ROOT) / "guard.py"
 DIRECTIVE = "Rephrase → Respec → Replan → Confirm"
 ROUTES = (
     "../local-runtimes/SKILL.md",
@@ -36,7 +40,10 @@ ROUTES = (
 
 
 def _load(name: str, relative: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    path = ROOT / relative
+    if relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.split("/", 1)[1]
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -51,13 +58,15 @@ def _isolated_env(tmp: Path) -> dict[str, str]:
     env["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp / "registry")
     env["CHAOS_ENGINE_TASKS_DIR"] = str(tmp / "tasks")
     env["CHAOS_ENGINE_HOST"] = "claude"
+    env.pop("CHAOS_ENGINE_CONTEXT_WINDOW", None)
+    env.pop("CHAOS_ENGINE_HOST_CONFIG", None)
     env["TMPDIR"] = str(tmp)
     return env
 
 
 def _entry(*args: str, env: dict[str, str]) -> str:
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "entry", *args],
+        [sys.executable, str(tool_entry(ROOT)), "entry", *args],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -158,18 +167,18 @@ def _approve(env: dict[str, str], session: str) -> None:
 def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     env = _isolated_env(tmp_path)
     entry = _entry("--full", env=env).encode("utf-8")
-    bot = (ROOT / "references/bot-entry.md").read_bytes()
+    bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     measured = len(entry) + len(bot) + len(agents.encode("utf-8"))
-    budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
+    budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
     # 8000 holds the hookless bot-entry rules (merge authorization,
     # ethics receipt, checkpoint --spec, worktree overlay repair, DoD,
     # commit identity) that did not fit in the previous 131-byte headroom.
     assert measured <= 8000
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
-    assert "26635" in (ROOT / "always-loaded-budget.json").read_text(encoding="utf-8")
-    skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+    assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
+    skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
     block = re.search(
         r"<!-- HARNESS-ROUTES:START -->(.*)<!-- HARNESS-ROUTES:END -->",
         skill,
@@ -185,12 +194,12 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     assert "Read one of those" not in agents
     assert "Read one, never both." in agents
     assert ".chaos-engine/skills/chaos-engine/SKILL.md" in agents
-    assert "or `skills/chaos-engine/SKILL.md`" in agents
+    assert "or `harness/skills/chaos-engine/SKILL.md`" in agents
     assert "companions/ethics-card.md" in bot.decode("utf-8")
 
 
 def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None:
-    card = (ROOT / "companions/style-card.md").read_bytes()
+    card = (harness_root(ROOT) / "companions/style-card.md").read_bytes()
     assert len(card) <= 450
     env = _isolated_env(tmp_path)
     full = _entry("--full", env=env)

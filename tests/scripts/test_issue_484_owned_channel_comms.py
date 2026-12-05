@@ -25,6 +25,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, manifest_path, references_root, runtime_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 ADDON_ROOT = ROOT / "addons" / "owned-channel-comms"
 SOURCE = ROOT  # chaos-engine source root
 
@@ -68,7 +72,7 @@ def _load_preflight():
 
 def _load_tip_preflight():
     """Load skills/local-agency/scripts/tip_preflight.py as a module."""
-    path = ROOT / "skills" / "local-agency" / "scripts" / "tip_preflight.py"
+    path = skills_root(ROOT) / "local-agency" / "scripts" / "tip_preflight.py"
     spec = importlib.util.spec_from_file_location("ce_tip_preflight_catalog", path)
     assert spec is not None and spec.loader is not None
     return importlib.util.module_from_spec(spec)
@@ -76,7 +80,7 @@ def _load_tip_preflight():
 
 def _load_harness_index():
     """Load runtime/harness_index.py as a module."""
-    path = ROOT / "runtime" / "harness_index.py"
+    path = runtime_root(ROOT) / "harness_index.py"
     spec = importlib.util.spec_from_file_location("ce_harness_index", path)
     assert spec is not None and spec.loader is not None
     return importlib.util.module_from_spec(spec)
@@ -293,7 +297,7 @@ class TestAC5IndexParityAndCatalog(unittest.TestCase):
     def test_tip_preflight_skill_catalog_failures(self):
         """owned-channel-comms must be in the level-1 catalog."""
         mod = _load_tip_preflight()
-        code = (ROOT / "skills" / "local-agency" / "scripts" / "tip_preflight.py").read_text(encoding="utf-8")
+        code = (skills_root(ROOT) / "local-agency" / "scripts" / "tip_preflight.py").read_text(encoding="utf-8")
         ns = {}
         exec(code, ns)
         failures = ns["skill_catalog_failures"](ROOT, ["addons/owned-channel-comms/SKILL.md"])
@@ -301,13 +305,13 @@ class TestAC5IndexParityAndCatalog(unittest.TestCase):
 
     def test_harness_optimization_invariants(self):
         """The owned-channel-comms on-demand skill must be linked from level-1-catalog.md."""
-        l1_path = ROOT / "references" / "level-1-catalog.md"
+        l1_path = references_root(ROOT) / "level-1-catalog.md"
         l1_text = l1_path.read_text(encoding="utf-8")
         assert_owned_channel_catalog_predicate(l1_text)
 
     def test_owned_channel_comms_is_on_demand(self):
         """owned-channel-comms must have family 'on-demand' in harness-index.json."""
-        index_path = ROOT / "harness-index.json"
+        index_path = manifest_path(ROOT, "harness-index.json")
         index = json.loads(index_path.read_text(encoding="utf-8"))
         for entry in index["entries"]:
             if entry["name"] == "owned-channel-comms":
@@ -461,8 +465,8 @@ class TestAddonOnDemandFamily(unittest.TestCase):
     """Verify the add-on is on-demand (not in always-loaded bundle)."""
 
     def test_addon_not_in_always_loaded(self):
-        code = (ROOT / "runtime" / "harness_index.py").read_text(encoding="utf-8")
-        ns = {"__file__": str(ROOT / "runtime" / "harness_index.py")}
+        code = (runtime_root(ROOT) / "harness_index.py").read_text(encoding="utf-8")
+        ns = {"__file__": str(runtime_root(ROOT) / "harness_index.py")}
         exec(code, ns)
         SKILLS = ns["SKILLS"]
         for entry in SKILLS:

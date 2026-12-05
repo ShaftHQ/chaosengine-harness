@@ -15,6 +15,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, manifest_path, skills_root, vendor_root  # noqa: E402
 README = Path("docs/source-inventory.md")
 AGGREGATE = Path("docs/evidence/decision-quality-calibration.aggregate.json")
 EVIDENCE_MARKERS = ("omniroute-calibration",)
@@ -221,7 +227,7 @@ def _python_libraries(root: Path, include_untracked: bool = False) -> list[tuple
 
 
 def _managed_dependencies(root: Path) -> list[tuple[object, ...]]:
-    specification = json.loads((root / "dependencies.json").read_text(encoding="utf-8"))
+    specification = json.loads(manifest_path(root, "dependencies.json").read_text(encoding="utf-8"))
     rows = []
     for name, value in sorted(specification["tools"].items()):
         packages = [value["package"], *value.get("with", [])]
@@ -242,8 +248,8 @@ def _managed_dependencies(root: Path) -> list[tuple[object, ...]]:
 
 
 def _skills(root: Path) -> list[tuple[object, ...]]:
-    paths = sorted(root.glob("skills/*/SKILL.md")) + sorted(
-        (root / "vendor").glob("*/skills/*/SKILL.md")
+    paths = sorted(skills_root(root).glob("*/SKILL.md")) + sorted(
+        vendor_root(root).glob("*/skills/*/SKILL.md")
     )
     rows = []
     for path in paths:
@@ -281,8 +287,9 @@ def _literal_assignments(path: Path) -> dict[str, object]:
 
 
 def _hosts(root: Path) -> list[tuple[object, ...]]:
-    paths = [root / "hooks/kernel.py"]
-    part_dir = root / "hooks/kernel_parts"
+    hooks = hooks_root(root)
+    paths = [hooks / "kernel.py"]
+    part_dir = hooks / "kernel_parts"
     if part_dir.is_dir():
         paths.extend(sorted(part_dir.glob("*.py")))
     host_names: list[str] = []
@@ -310,7 +317,7 @@ def _hosts(root: Path) -> list[tuple[object, ...]]:
 
 
 def _events(root: Path) -> list[tuple[object, ...]]:
-    values = _literal_assignments(root / "hooks/lifecycle.py")
+    values = _literal_assignments(hooks_root(root) / "lifecycle.py")
     events = values.get("LIFECYCLE_EVENTS")
     if not isinstance(events, tuple):
         raise ValueError("lifecycle event registry could not be derived")

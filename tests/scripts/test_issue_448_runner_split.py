@@ -6,7 +6,9 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNNER = ROOT / "skills" / "local-runtimes" / "scripts" / "omniroute" / "runner.py"
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(ROOT)
+RUNNER = skills_root(ROOT) / "local-runtimes" / "scripts" / "omniroute" / "runner.py"
 PACKAGE = RUNNER.parent / "runner_pkg"
 
 

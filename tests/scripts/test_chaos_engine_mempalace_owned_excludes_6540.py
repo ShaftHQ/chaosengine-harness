@@ -12,12 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def load(name: str):
     path = ROOT / f"{name}.py"
     if not path.is_file():
-        nested = ROOT / "runtime" / f"{name}.py"
+        nested = runtime_root(ROOT) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"ce_{name}_6540", path)
@@ -78,7 +79,7 @@ class OwnedExcludesTest(unittest.TestCase):
 
     def _install(self, project: Path, command: list[str], on_run=None) -> str:
         module = self.dependencies
-        specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         commands = {"mempalace": "/tools/mempalace", "uv": "/tools/uv", "npm": "/tools/npm"}
         local = {
             name: {"healthy": True, "version": "1.0", "detail": "passed"}

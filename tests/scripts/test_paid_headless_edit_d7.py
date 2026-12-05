@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
 DENIAL = "delegation ladder: a direct host edit needs rung=direct."
 SENTENCE = (
     "After a delivery merges, remove this repository's other worktrees and "
@@ -37,7 +38,7 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_paid_headless_edit_d7", ROOT / "hooks" / "delegation_gate.py")
+GATE = load("ce_paid_headless_edit_d7", hooks_root(ROOT) / "delegation_gate.py")
 
 
 def _brief(root: Path) -> str:
@@ -119,5 +120,5 @@ class PaidHeadlessEditD7Test(unittest.TestCase):
             self.assertIn(DENIAL, result or "")
 
     def test_cleanup_at_close_keeps_one_checkout_on_origin_main(self) -> None:
-        text = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        text = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn(SENTENCE, text)

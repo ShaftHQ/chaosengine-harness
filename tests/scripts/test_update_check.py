@@ -22,6 +22,7 @@ def _module_text(path: Path) -> str:
 
 
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
 
 from runtime.update_check import session_start_update_check  # noqa: E402
 
@@ -108,11 +109,11 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertEqual(before, target.read_bytes())
 
     def test_session_start_names_the_check_in_lifecycle_and_the_guard(self):
-        text = (ROOT / "references" / "lifecycle-hooks.md").read_text(encoding="utf-8")
+        text = (references_root(ROOT) / "lifecycle-hooks.md").read_text(encoding="utf-8")
         row = next(line for line in text.splitlines() if line.startswith("| `SessionStart` |"))
         self.assertIn("session_start_update_check", row)
-        lifecycle = (ROOT / "hooks" / "lifecycle.py").read_text(encoding="utf-8")
-        guard = _module_text(ROOT / "hooks" / "guard.py")
+        lifecycle = (hooks_root(ROOT) / "lifecycle.py").read_text(encoding="utf-8")
+        guard = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertIn("session_start_update_check()", lifecycle)
         self.assertNotIn("session_start_update_check(", guard)
 
@@ -127,7 +128,7 @@ class UpdateCheckTests(unittest.TestCase):
         }
         environment.pop("CHAOS_ENGINE_APPLY_UPDATE", None)
         result = subprocess.run(  # nosec B603 - fixed interpreter and hook.
-            [sys.executable, str(ROOT / "hooks" / "guard.py")],
+            [sys.executable, str(hooks_root(ROOT) / "guard.py")],
             input=json.dumps({"hook_event_name": "SessionStart", "cwd": str(ROOT)}),
             capture_output=True,
             text=True,

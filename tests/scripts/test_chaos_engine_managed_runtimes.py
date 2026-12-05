@@ -11,12 +11,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import packs_root,  hooks_root, manifest_path, runtime_root  # noqa: E402
 
 
 def load(name: str):
     path = ROOT / f"{name}.py"
     if not path.is_file():
-        nested = ROOT / "runtime" / f"{name}.py"
+        nested = runtime_root(ROOT) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"chaos_engine_{name}_managed", path)
@@ -34,7 +35,7 @@ HOSTS = load("hosts")
 
 def _healthy_maven_probe_stdout(startup_log: str = "") -> str:
     """Full catalog plus the read-only call and the negative refusal."""
-    spec = importlib.util.spec_from_file_location("ce_mcp_policy_managed_probe", ROOT / "runtime" / "mcp_policy.py")
+    spec = importlib.util.spec_from_file_location("ce_mcp_policy_managed_probe", runtime_root(ROOT) / "mcp_policy.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("mcp_policy cannot load")
     policy = importlib.util.module_from_spec(spec)
@@ -76,7 +77,7 @@ def tearDownModule():
 class ManagedRuntimeManifestTest(TestCase):
     def setUp(self):
         self.specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
 
     def test_manifest_pins_all_supported_runtime_artifacts(self):
@@ -317,7 +318,7 @@ class ManagedRuntimeCliTest(TestCase):
         shell = (ROOT / "install.sh").read_text(encoding="utf-8")
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         specification = json.loads(
-            (ROOT / "dependencies.json").read_text(encoding="utf-8")
+            (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
         )
         minimum = specification["dependencies"]["uv"]["minimumVersion"]
         series = specification["dependencies"]["python"]["maximumSeries"]
@@ -378,7 +379,7 @@ class ManagedRuntimeCliTest(TestCase):
         self.assertNotIn(str(python), command)
         self.assertIn(
             HOSTS.HOOK_PYTHON_POINTER,
-            (ROOT / "hooks/launch.py").read_text(encoding="utf-8"),
+            (hooks_root(ROOT) / "launch.py").read_text(encoding="utf-8"),
         )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -663,7 +664,7 @@ class ManagedRuntimeCliTest(TestCase):
                     "java": {"minimumVersion": "25.0.0"},
                 },
                 "runtimes": json.loads(
-                    (ROOT / "dependencies.json").read_text(encoding="utf-8")
+                    (manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8")
                 )["runtimes"],
             }
 
@@ -833,7 +834,7 @@ class TemurinPartialTree7115Test(TestCase):
 
     def _specification(self) -> dict:
         platform_name = HOSTS._tools_host_platform()[2]
-        contract = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        contract = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         temurin = contract["runtimes"]["temurin"]
         self.assertIn(platform_name, temurin["artifacts"])
         return {"runtimes": {"temurin": temurin}}
@@ -924,7 +925,7 @@ time.sleep(30)
 
 _JAVA_INSTALLER_SPEC = importlib.util.spec_from_file_location(
     "chaos_engine_java_installer_7170",
-    Path(__file__).resolve().parents[2] / "packs/java/installer.py",
+    packs_root(Path(__file__).resolve().parents[2]) / "java/installer.py",
 )
 JAVA_INSTALLER = importlib.util.module_from_spec(_JAVA_INSTALLER_SPEC)
 if _JAVA_INSTALLER_SPEC.loader is None:

@@ -19,7 +19,12 @@ from functools import lru_cache
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+sys.path.insert(0, str(_ROOT))  # noqa: E402 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import harness_root, references_root, runtime_root  # noqa: E402
 from tests.scripts.ce_installed_fixture import (
     SOURCE,
     build_installed_project,
@@ -65,18 +70,36 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
     layout = installed_layout()
     directories = {posixpath.dirname(path) for path in layout}
     broken = []
+    staged = installer()
     for relative in markdown_files():
-        text = source_for_installed(relative).read_text(encoding="utf-8")
+        source = source_for_installed(relative)
+        text = source.read_text(encoding="utf-8")
+        try:
+            source_rel = source.resolve().relative_to(SOURCE.resolve()).as_posix()
+        except ValueError:
+            source_rel = relative
+        source_dir = posixpath.dirname(source_rel)
         for number, line in enumerate(text.splitlines(), 1):
             for target in LINK.findall(line):
                 if "://" in target or target.startswith("mailto:"):
                     continue
                 if ignored_starter_target(relative, target, layout.__contains__):
                     continue
-                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target))
-                if resolved not in layout and resolved.rstrip("/") not in directories:
-                    if installer().is_origin_only(Path(resolved)):
-                        continue  # declared source-repo-only, absent from every install by design
+                resolved = posixpath.normpath(posixpath.join(source_dir, target))
+                if resolved in layout or resolved.rstrip("/") in directories:
+                    continue
+                disk = SOURCE / resolved
+                if not disk.exists():
+                    broken.append((relative, number, target))
+                    continue
+                try:
+                    installed = staged.payload_relative(SOURCE, disk).as_posix()
+                except ValueError:
+                    broken.append((relative, number, target))
+                    continue
+                if staged.is_origin_only(Path(installed)):
+                    continue  # declared source-repo-only, absent from every install by design
+                if installed not in layout and installed.rstrip("/") not in directories:
                     broken.append((relative, number, target))
     return broken
 
@@ -176,7 +199,7 @@ class GuardReachabilityTest(unittest.TestCase):
                     self.assertTrue(self.allowed(path))
 
     def test_role_adapters_point_at_installed_allowed_paths(self):
-        hosts_module = load_module("ce_reachability_hosts", SOURCE / "runtime" / "hosts.py")
+        hosts_module = load_module("ce_reachability_hosts", runtime_root(SOURCE) / "hosts.py")
         for relative in hosts_module.ROLE_ADAPTER_PATHS:
             body = hosts_module.role_adapter_desired(relative).decode("utf-8")
             with self.subTest(adapter=relative):
@@ -192,7 +215,8 @@ class GuardReachabilityTest(unittest.TestCase):
                 for path in source_named:
                     # SOURCE is the chaos-engine/ package root.
                     relative = path.removeprefix("chaos-engine/")
-                    self.assertTrue((SOURCE / relative).is_file(), path)
+                    core = harness_root(SOURCE)
+                    self.assertTrue((core / relative).is_file() or (SOURCE / relative).is_file(), path)
                     twin = f".chaos-engine/{relative}"
                     self.assertTrue(self.allowed(twin), twin)
 
@@ -229,7 +253,7 @@ class GuardReachabilityTest(unittest.TestCase):
         This ensures the reachability LINK regex does not pick it up as a
         broken link target, and AC-5 still requires that path substring.
         """
-        l1_path = SOURCE / "references" / "level-1-catalog.md"
+        l1_path = references_root(SOURCE) / "level-1-catalog.md"
         l1_text = l1_path.read_text(encoding="utf-8")
         assert_owned_channel_catalog_predicate(l1_text)
 

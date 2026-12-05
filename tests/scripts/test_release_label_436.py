@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import json
 import os
@@ -12,6 +14,12 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -26,8 +34,8 @@ def _load(name: str, path: Path):
 class ReleaseLabel436Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.install = _load("ce_release_436_install", ROOT / "install.py")
-        cls.bootstrap = _load("ce_release_436_bootstrap", ROOT / "bootstrap.py")
+        cls.install = _load("ce_release_436_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = _load("ce_release_436_bootstrap", installer_entry(ROOT, "bootstrap.py"))
         cls.payload = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     def test_labels_follow_the_derived_version_not_a_stale_payload_pin(self) -> None:

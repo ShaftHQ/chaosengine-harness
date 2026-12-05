@@ -11,6 +11,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import vendor_root, hooks_root, runtime_root, skills_root, references_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -24,17 +30,17 @@ import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
-CANONICAL = ROOT / "skills/chaos-engine/SKILL.md"
+CANONICAL = skills_root(ROOT) / "chaos-engine/SKILL.md"
 # #6217: the lean router (#6176/#6177) moved the catalog and companion rules out
 # of SKILL.md into the generated catalog and the router contract.
-CATALOG = ROOT / "references/catalog.md"
-ROUTER_CONTRACT = ROOT / "references/router-contract.md"
-HOOK_MAP = ROOT / "references/hook-trigger-map.md"
-ROLES = ROOT / "references/roles.md"
-SKILLS_ROOT = ROOT / "skills"
+CATALOG = references_root(ROOT) / "catalog.md"
+ROUTER_CONTRACT = references_root(ROOT) / "router-contract.md"
+HOOK_MAP = references_root(ROOT) / "hook-trigger-map.md"
+ROLES = references_root(ROOT) / "roles.md"
+SKILLS_ROOT = skills_root(ROOT)
 VENDOR_SKILLS = (
-    ROOT / "vendor/caveman/skills/caveman",
-    ROOT / "vendor/ponytail/skills/ponytail",
+    vendor_root(ROOT) / "caveman/skills/caveman",
+    vendor_root(ROOT) / "ponytail/skills/ponytail",
 )
 
 # Contract markers that must not be copied into thin adapters.
@@ -81,9 +87,9 @@ def catalog_rows(skill_text: str) -> dict[str, dict[str, str]]:
 class HostParity5698Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.policy = load(ROOT / "runtime" / "mcp_policy.py", "ce_mcp_policy_5698")
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_hosts_5698")
-        cls.kernel = load(ROOT / "hooks/kernel.py", "ce_kernel_5698")
+        cls.policy = load(runtime_root(ROOT) / "mcp_policy.py", "ce_mcp_policy_5698")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hosts_5698")
+        cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_kernel_5698")
         cls.skill = CANONICAL.read_text(encoding="utf-8")
         cls.catalog = CATALOG.read_text(encoding="utf-8")
         cls.contract = ROUTER_CONTRACT.read_text(encoding="utf-8")
@@ -160,7 +166,7 @@ class HostParity5698Tests(unittest.TestCase):
         self.assertIn("chaos-engine/skills/chaos-engine/SKILL.md", pointer)
         self.assertNotIn("## Iron laws", pointer)
         # desired_content must regenerate the same class of pointer, never preserve foreign bodies
-        source = _module_text(ROOT / "runtime" / "hosts.py")
+        source = _module_text(runtime_root(ROOT) / "hosts.py")
         self.assertNotIn(
             'before.get(".agents/skills/chaos-engine/SKILL.md")',
             source,
@@ -238,8 +244,8 @@ class HostParity5698Tests(unittest.TestCase):
         self.assertIn("Default MCP catalog never includes GitHub MCP", block)
         self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", block)
         self.assertIn(
-            "Use `.chaos-engine/tool.py` for the project-local Memory, "
-            "MemPalace, and Graphify tools.",
+            "Use `harness/tool.py` here, or `.chaos-engine/tool.py` when installed, "
+            "for the project-local Memory, MemPalace, and Graphify tools.",
             block,
         )
 
@@ -278,10 +284,10 @@ class HostParity5698Tests(unittest.TestCase):
 
     def test_caveman_project_mode_skips_user_config_fallthrough(self):
         activate = (
-            ROOT / "vendor/caveman/src/hooks/caveman-activate.js"
+            vendor_root(ROOT) / "caveman/src/hooks/caveman-activate.js"
         ).read_text(encoding="utf-8")
         config = (
-            ROOT / "vendor/caveman/src/hooks/caveman-config.js"
+            vendor_root(ROOT) / "caveman/src/hooks/caveman-config.js"
         ).read_text(encoding="utf-8")
         for text in (activate, config):
             self.assertIn("ChaosEngine project mode", text)

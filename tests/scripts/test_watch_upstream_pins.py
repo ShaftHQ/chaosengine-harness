@@ -31,6 +31,7 @@ from scripts.ci.watch_upstream_pins import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 GRAPHIFY_URL = "https://pypi.org/pypi/graphifyy/json"
 MEMPALACE_URL = "https://pypi.org/pypi/mempalace/json"
 
@@ -422,7 +423,7 @@ class WatchUpstreamPinsTest(unittest.TestCase):
         self.assertEqual("", pins["extra"].overlay)
 
     def test_repository_pins_follow_the_committed_files(self) -> None:
-        self.assertTrue((ROOT / "dependencies.json").is_file())
+        self.assertTrue((manifest_path(ROOT, "dependencies.json")).is_file())
         names = {pin.name for pin in load_pins(ROOT)}
         self.assertIn("mempalace", names)
         self.assertIn("caveman", names)

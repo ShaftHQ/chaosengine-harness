@@ -9,8 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-API = ROOT / "skills" / "api-integration-testing"
-SECURITY = ROOT / "skills" / "security-audit"
+import sys
+if str(ROOT / 'harness') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'harness'))
+from runtime.repo_layout import packs_root, skills_root  # noqa: E402
+API = skills_root(ROOT) / "api-integration-testing"
+SECURITY = skills_root(ROOT) / "security-audit"
 FORBIDDEN = ("ShaftHQ", "SHAFT_ENGINE")
 PYRAMID_MAX = int(4.5 * 1024)
 
@@ -172,7 +176,7 @@ class SkillBoundaryTests(unittest.TestCase):
         api = (API / "SKILL.md").read_text(encoding="utf-8")
         security = (SECURITY / "SKILL.md").read_text(encoding="utf-8")
         pyramid = (SECURITY / "references" / "security-pyramid.md").read_text(encoding="utf-8")
-        routing = (ROOT / "packs" / "shaft" / "routing.md").read_text(encoding="utf-8")
+        routing = (packs_root(ROOT) / "shaft" / "routing.md").read_text(encoding="utf-8")
         self.assertIn("route(pack_kind, addon_present, denied)", api)
         for name in ("protocols.md", "coverage-matrix.md", "environments.md", "tooling.md"):
             self.assertIn(f"references/{name}", api)

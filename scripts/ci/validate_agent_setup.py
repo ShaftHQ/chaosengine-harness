@@ -6,6 +6,15 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
+import sys
+
+_REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import harness_root  # noqa: E402
 
 RETIRED_LEAN_SENTENCES = frozenset({
     "- One blocking CI wait per push; retry at most once.",
@@ -75,7 +84,9 @@ def _lean_implement_texts(root: Path) -> tuple[dict[str, str], dict[str, str]]:
         prior = _file_at(root, rev, relative)
         if prior is not None:
             before[relative] = prior
-        current = root / relative
+        current = harness_root(root) / relative
+        if not current.is_file():
+            current = root / relative
         if current.is_file():
             after[relative] = current.read_text(encoding="utf-8")
     return before, after

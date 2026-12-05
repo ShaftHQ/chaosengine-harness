@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -21,7 +22,7 @@ def load(name: str, path: Path):
     return module
 
 
-TURNS = load("ce_unchanged_turns_366", ROOT / "runtime" / "unchanged_turns.py")
+TURNS = load("ce_unchanged_turns_366", runtime_root(ROOT) / "unchanged_turns.py")
 
 
 def _touch(root: Path, name: str, text: str) -> str:
@@ -163,6 +164,6 @@ def test_same_brief_retry_escalates_after_three_misses() -> None:
 
 
 def test_this_module_does_not_add_a_pdca_cap() -> None:
-    source = (ROOT / "runtime" / "unchanged_turns.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "unchanged_turns.py").read_text(encoding="utf-8")
     assert "PDCA" not in source or "does not change the PDCA cap" in source
     assert "guard" not in source

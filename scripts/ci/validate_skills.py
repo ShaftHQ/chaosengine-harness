@@ -7,21 +7,36 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import harness_root  # noqa: E402
+from runtime.repo_layout import harness_root, skills_root  # noqa: E402
 
 SKILLS_ROOTS = ("skills", "vendor/*/skills", "harness/skills", "harness/vendor/*/skills")
 
 
 def skill_dirs(root: Path = ROOT) -> list[Path]:
     """Every skill directory under the configured roots (globs allowed)."""
-    _ = harness_root(root)
+    bases = [root, harness_root(root)]
     found: list[Path] = []
-    for pattern in SKILLS_ROOTS:
-        for skills_root in sorted(root.glob(pattern)):
-            if skills_root.is_dir():
-                found.extend(sorted(path for path in skills_root.iterdir() if path.is_dir()))
+    seen: set[Path] = set()
+    primary = skills_root(root)
+    if primary.is_dir():
+        for path in sorted(p for p in primary.iterdir() if p.is_dir()):
+            if path not in seen:
+                seen.add(path)
+                found.append(path)
+    for base in bases:
+        for pattern in SKILLS_ROOTS:
+            for skills_dir in sorted(base.glob(pattern)):
+                if not skills_dir.is_dir():
+                    continue
+                for path in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
+                    if path not in seen:
+                        seen.add(path)
+                        found.append(path)
     return found
 
 

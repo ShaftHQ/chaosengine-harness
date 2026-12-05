@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, references_root, skills_root  # noqa: E402
 COMMANDS = (
-    ROOT / "references/execution-workflows.md",
+    references_root(ROOT) / "execution-workflows.md",
     ROOT / "docs/guides/local-agency.md",
-    ROOT / "skills/local-agency/SKILL.md",
+    skills_root(ROOT) / "local-agency/SKILL.md",
 )
 ISSUE = "https://github.com/ShaftHQ/chaosengine-harness/issues/411"
 PULL = "https://github.com/ShaftHQ/chaosengine-harness/pull/412"
@@ -19,7 +27,7 @@ OMISSION = "Omitting `--root` writes the receipt for the process cwd"
 
 def load_installer():
     spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_receipt_root_411", ROOT / "install.py"
+        "chaos_engine_installer_receipt_root_411", installer_entry(ROOT, "install.py")
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")
@@ -63,7 +71,7 @@ class ReceiptRootLesson411Tests(unittest.TestCase):
                 self.assertIn(OMISSION, text)
 
     def test_stripping_root_from_a_published_command_fails(self):
-        text = (ROOT / "references/execution-workflows.md").read_text(encoding="utf-8")
+        text = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         published = next(line for line in text.splitlines() if "--rung paid" in line)
         self.assertTrue(each_rung_names_root(published))
         stripped = published.replace("--root <worktree> ", "", 1)

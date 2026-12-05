@@ -15,11 +15,14 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, manifest_path  # noqa: E402
 COMMIT = "1" * 40
 
 
 def load_install():
-    spec = importlib.util.spec_from_file_location("ce_install_converge_181", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location("ce_install_converge_181", installer_entry(ROOT, "install.py"))
     module = importlib.util.module_from_spec(spec)
     if spec.loader is None:
         raise RuntimeError("install.py has no loader")
@@ -59,7 +62,7 @@ class InstallConverges181Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "checkout"
             project.mkdir()
-            specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
 
             def _refuse_plugin_activation(*_args, **_kwargs):
                 raise AssertionError(
@@ -106,7 +109,7 @@ class InstallConverges181Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "checkout"
             project.mkdir()
-            specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
             real_load = INSTALL.load_installed_controller
 
             def _load_installed_controller(installed_root, name):
@@ -453,7 +456,10 @@ project, source, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 spec = importlib.util.spec_from_file_location("ce_install_child_181", source / "install.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-specification = json.loads((source / "dependencies.json").read_text(encoding="utf-8"))
+_dep = source / "harness" / "manifests" / "dependencies.json"
+if not _dep.is_file():
+    _dep = source / "dependencies.json"
+specification = json.loads(_dep.read_text(encoding="utf-8"))
 
 def install_account(target, _specification, **_kwargs):
     receipt = {

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -18,7 +19,7 @@ def _load(name: str, path: Path):
     return module
 
 
-GUARD = _load("chaos_engine_guard_254", ROOT / "hooks" / "guard.py")
+GUARD = _load("chaos_engine_guard_254", hooks_root(ROOT) / "guard.py")
 
 
 def ready(**overrides):

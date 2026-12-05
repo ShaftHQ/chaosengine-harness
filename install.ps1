@@ -1,25 +1,18 @@
 # Install or upgrade ChaosEngine into the current directory.
 # Run this from the target project folder:
 #   irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$ParseOnly,
     [switch]$ProvisionPythonShim,
     [switch]$WithMavenTools,
-    [string]$MavenToolsMode = "native",
     [switch]$Interactive,
-    [string]$Hosts,
     [switch]$WithoutMemory,
     [switch]$WithoutMempalace,
     [switch]$WithoutGraphify,
     [switch]$WithoutPonytail,
     [switch]$WithoutCaveman,
     [switch]$WithoutIcmArchitect,
-    [string]$Config,
-    [string]$Scope,
-    [string]$Mode,
-    [string]$InstructionsPlacement,
-    [string]$UserHosts,
     [switch]$IncludeLocal,
     [switch]$AllowDirty,
     [switch]$ForceReplaceSourceTree,
@@ -29,25 +22,32 @@ param(
     [switch]$Json,
     [switch]$Quiet,
     [switch]$NoColor,
-    [string]$Color,
     [switch]$Ascii,
     [switch]$NoHyperlinks,
     [switch]$CopyPrompt,
     [switch]$NoModifyPath,
     [switch]$KeepEdits,
     [switch]$Offline,
-    [string]$FromBundle,
-    [string]$CaBundle,
     [switch]$Force,
     [switch]$NoAutoAddons,
     [switch]$SkipPackPostInstall,
+    # Optional add-ons: -With<Name> / -Without<Name>. None by default.
+    # PositionalBinding is off so a lifecycle word is not bound to -MavenToolsMode.
+    [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
+    [string]$MavenToolsMode = "native",
+    [string]$Hosts,
+    [string]$Config,
+    [string]$Scope,
+    [string]$Mode,
+    [string]$InstructionsPlacement,
+    [string]$UserHosts,
+    [string]$Color,
+    [string]$FromBundle,
+    [string]$CaBundle,
     [string]$Version,
     [string]$ShaftSkillsVersion,
     [string]$Lifecycle = "",
-    [string]$Component = "",
-    # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
-    # None is installed by default; bootstrap.py validates names against the manifests.
-    [Parameter(ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches
+    [string]$Component = ""
 )
 
 Set-StrictMode -Version Latest
@@ -400,6 +400,21 @@ function Get-ChaosEngineRepositoryDigest([string]$Repository) {
     }
 }
 
+function Get-ChaosEngineRemoteBootstrapPath([string]$Prefix) {
+    # Public URL is the root shim. That shim forwards to installer/bootstrap.py.
+    if (-not [string]::IsNullOrWhiteSpace($Prefix)) {
+        return "$Prefix/bootstrap.py"
+    }
+    return "bootstrap.py"
+}
+
+function Get-ChaosEngineLegacyBootstrapPath([string]$Prefix) {
+    if (-not [string]::IsNullOrWhiteSpace($Prefix)) {
+        return "$Prefix/bootstrap.py"
+    }
+    return "bootstrap.py"
+}
+
 function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
     if ([string]::IsNullOrWhiteSpace($Text)) {
         return $null
@@ -428,10 +443,7 @@ function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
         $ref = $rest
         $prefix = ""
     }
-    $bootstrapPath = "bootstrap.py"
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) {
-        $bootstrapPath = "$prefix/bootstrap.py"
-    }
+    $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath $prefix
     $digest = Get-ChaosEngineRepositoryDigest $repository
     # Nested forwarder whose folded owner/repository matches this digest
     # installs this repository at the root. Other forks keep their own tree.
@@ -439,7 +451,7 @@ function ConvertFrom-ChaosEngineRawUrl([string]$Text) {
         $repository = $script:ChaosEngineDefaultRepository
         $ref = "main"
         $prefix = ""
-        $bootstrapPath = "bootstrap.py"
+        $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath ""
     }
     return @{
         Repository   = $repository
@@ -477,7 +489,14 @@ function Test-ChaosEngineSourceTree([string]$ScriptDirectory) {
     foreach ($part in "skills/chaos-engine/SKILL.md".Split("/")) {
         $skill = Join-Path $skill $part
     }
-    return Test-Path -LiteralPath $skill
+    if (Test-Path -LiteralPath $skill) {
+        return $true
+    }
+    $harness = $ScriptDirectory
+    foreach ($part in "harness/skills/chaos-engine/SKILL.md".Split("/")) {
+        $harness = Join-Path $harness $part
+    }
+    return Test-Path -LiteralPath $harness
 }
 
 function Test-ChaosEngineRepository([string]$Repository) {
@@ -519,14 +538,14 @@ function Resolve-ChaosEngineSource {
                 Repository   = $envRepository
                 Ref          = $ref
                 Prefix       = ""
-                BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/bootstrap.py"
+                BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/$(Get-ChaosEngineRemoteBootstrapPath '')"
             }
         }
         return @{
             Repository   = $envRepository
             Ref          = $ref
             Prefix       = "chaos-engine"
-            BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/chaos-engine/bootstrap.py"
+            BootstrapUrl = "https://raw.githubusercontent.com/$envRepository/$ref/$(Get-ChaosEngineRemoteBootstrapPath 'chaos-engine')"
         }
     }
     # Latest-from-main channel. The receipt still pins the resolved 40-hex commit.
@@ -534,7 +553,7 @@ function Resolve-ChaosEngineSource {
         Repository   = $script:ChaosEngineDefaultRepository
         Ref          = "main"
         Prefix       = ""
-        BootstrapUrl = "https://raw.githubusercontent.com/$($script:ChaosEngineDefaultRepository)/main/bootstrap.py"
+        BootstrapUrl = "https://raw.githubusercontent.com/$($script:ChaosEngineDefaultRepository)/main/$(Get-ChaosEngineRemoteBootstrapPath '')"
     }
 }
 
@@ -763,18 +782,19 @@ if ([string]::IsNullOrWhiteSpace($branch)) {
 $bootstrapUrl = [string]$source.BootstrapUrl
 if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_BRANCH)) {
     $prefix = [string]$source.Prefix
-    $bootstrapPath = "bootstrap.py"
-    if (-not [string]::IsNullOrWhiteSpace($prefix)) {
-        $bootstrapPath = "$prefix/bootstrap.py"
-    }
+    $bootstrapPath = Get-ChaosEngineRemoteBootstrapPath $prefix
     $bootstrapUrl = "https://raw.githubusercontent.com/$repository/$branch/$bootstrapPath"
 }
 $project = (Get-Location).Path
 $localBootstrap = $null
 if ((-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) -and (Test-ChaosEngineSourceTree $PSScriptRoot)) {
-    $candidate = Join-Path $PSScriptRoot "bootstrap.py"
-    if (Test-Path -LiteralPath $candidate) {
-        $localBootstrap = $candidate
+    $preferred = Join-Path $PSScriptRoot "installer/bootstrap.py"
+    $legacy = Join-Path $PSScriptRoot "bootstrap.py"
+    if (Test-Path -LiteralPath $preferred) {
+        $localBootstrap = $preferred
+    }
+    elseif (Test-Path -LiteralPath $legacy) {
+        $localBootstrap = $legacy
     }
 }
 if ($env:CHAOS_ENGINE_RESOLVE_ONLY -eq "1") {
@@ -917,7 +937,19 @@ try {
         Copy-Item -LiteralPath $localBootstrap -Destination $bootstrap
     }
     else {
-        $response = Read-ChaosEngineUrl $bootstrapUrl
+        $response = $null
+        try {
+            $response = Read-ChaosEngineUrl $bootstrapUrl
+        }
+        catch {
+            $fallbackUrl = [regex]::Replace($bootstrapUrl, '(?<!/installer)/bootstrap\.py$', '/installer/bootstrap.py')
+            if ($fallbackUrl -ne $bootstrapUrl) {
+                $response = Read-ChaosEngineUrl $fallbackUrl
+            }
+            else {
+                throw
+            }
+        }
         [System.IO.File]::WriteAllText($bootstrap, [string]$response.Content)
     }
     $arguments = @($bootstrap, "--project", $project, "--repository", $repository, "--branch", $branch)

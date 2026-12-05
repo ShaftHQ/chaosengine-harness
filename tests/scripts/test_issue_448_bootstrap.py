@@ -9,6 +9,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 GENERATOR = ROOT / "scripts" / "ci" / "build_bootstrap.py"
 
 
@@ -25,7 +28,7 @@ builder = _load()
 
 
 def test_committed_bootstrap_matches_part_bytes() -> None:
-    before = (ROOT / "bootstrap.py").read_bytes()
+    before = (installer_entry(ROOT, "bootstrap.py")).read_bytes()
     completed = subprocess.run(
         [sys.executable, "-B", str(GENERATOR), "--check"],
         cwd=ROOT,
@@ -34,7 +37,7 @@ def test_committed_bootstrap_matches_part_bytes() -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stderr
-    assert (ROOT / "bootstrap.py").read_bytes() == before
+    assert (installer_entry(ROOT, "bootstrap.py")).read_bytes() == before
     assert before == builder.bundle_bytes()
     assert builder.MARKER.encode("utf-8") in before
 

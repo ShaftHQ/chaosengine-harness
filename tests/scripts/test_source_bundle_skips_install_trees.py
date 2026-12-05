@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
-SCORE = ROOT / "experiments" / "harness-ab" / "score.py"
+from runtime.repo_layout import ensure_import_path, evals_experiments_root  # noqa: E402
+ensure_import_path(ROOT)
+SCORE = evals_experiments_root(ROOT) / "harness-ab" / "score.py"
 
 
 def _score():

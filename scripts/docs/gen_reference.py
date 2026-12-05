@@ -15,10 +15,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from runtime.harness_index import ROLES, ROUTES  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 from runtime.install_options import CATALOG  # noqa: E402
 
 SETTINGS_MD = "docs/reference/settings.md"
@@ -67,9 +71,10 @@ def _load_json(path: Path) -> dict:
 
 
 def load_env_entries(root: Path) -> list[dict]:
-    document = _load_json(root / "runtime" / "env_registry.json")
+    rt = runtime_root(root)
+    document = _load_json(rt / "env_registry.json")
     by_name = {str(row["name"]): row for row in document.get("entries", [])}
-    folder = root / "runtime" / "env_registry.d"
+    folder = rt / "env_registry.d"
     if folder.is_dir():
         for path in sorted(folder.glob("*.json")):
             extra = json.loads(path.read_text(encoding="utf-8"))
@@ -91,9 +96,10 @@ def load_env_entries(root: Path) -> list[dict]:
 
 
 def load_keywords(root: Path) -> list[dict]:
-    document = _load_json(root / "references" / "keywords.json")
+    refs = references_root(root)
+    document = _load_json(refs / "keywords.json")
     by_id = {str(row["id"]): row for row in document.get("keywords", [])}
-    folder = root / "references" / "keywords.d"
+    folder = refs / "keywords.d"
     if folder.is_dir():
         for path in sorted(folder.glob("*.json")):
             extra = json.loads(path.read_text(encoding="utf-8"))
@@ -104,13 +110,21 @@ def load_keywords(root: Path) -> list[dict]:
 
 
 def load_status_codes(root: Path) -> list[dict]:
-    document = _load_json(root / "runtime" / "status_codes.json")
+    document = _load_json(runtime_root(root) / "status_codes.json")
     rows = list(document.get("codes", []))
     return sorted(rows, key=lambda row: str(row.get("code", "")))
 
 
+def _install_options_rel(root: Path) -> str:
+    path = runtime_root(root) / "install_options.py"
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return "runtime/install_options.py"
+
+
 def _catalog_lines(root: Path) -> dict[str, int]:
-    path = root / "runtime" / "install_options.py"
+    path = runtime_root(root) / "install_options.py"
     lines: dict[str, int] = {}
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
@@ -121,7 +135,22 @@ def _catalog_lines(root: Path) -> dict[str, int]:
     return lines
 
 
+def _resolve_site_path(target: str) -> str:
+    """Map a catalog site string onto the current repo layout."""
+    if (ROOT / target).exists():
+        return target
+    harness = Path("harness") / target
+    if (ROOT / harness).exists():
+        return harness.as_posix()
+    if target == "experiments" or target.startswith("experiments/"):
+        evals = Path("evals") / target
+        if (ROOT / evals).exists():
+            return evals.as_posix()
+    return target
+
+
 def _link(from_rel: str, target: str, anchor: str = "") -> str:
+    target = _resolve_site_path(target)
     rel = Path(os.path.relpath(target, Path(from_rel).parent)).as_posix()
     if anchor:
         if not anchor.startswith("#"):
@@ -191,7 +220,7 @@ def render_settings(root: Path) -> str:
         optin = _optin(row.kind, row.default)
         env = ", ".join(f"`{name}`" for name in row.env) or ""
         flag = _cell(_flags(row))
-        source = _own(SETTINGS_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(SETTINGS_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
             f"| `{_cell(row.key)}` | {optin} | `{_default(row.default)}` | {flag} | {env} | {_cell(row.help)} | {source} |"
         )
@@ -213,7 +242,7 @@ def render_settings(root: Path) -> str:
     for row in CATALOG:
         allowed = ", ".join(row.choices)
         env = ", ".join(row.env)
-        source = _own(SETTINGS_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(SETTINGS_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
             "| `{key}` | {kind} | `{default}` | {allowed} | {levels} | {flag} | {env} | {effect} | {source} |".format(
                 key=_cell(row.key),
@@ -346,8 +375,11 @@ def render_keywords(root: Path) -> str:
 
 def _commands(root: Path) -> list[tuple[str, str, int]]:
     found: list[tuple[str, str, int]] = []
+    from runtime.repo_layout import installer_root
+
+    origin = installer_root(root)
     for rel in ("install.py", "bootstrap.py"):
-        path = root / rel
+        path = origin / rel
         if not path.is_file():
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -375,14 +407,14 @@ def render_agent(root: Path) -> str:
         "",
         "## Settings",
         "",
-        "| Key | Opt | Default | Flag or env | Source |",
-        "| --- | --- | --- | --- | --- |",
+        "| Key | Default | Flag or env | Source |",
+        "| --- | --- | --- | --- |",
     ]
     for row in CATALOG:
         flag = _flags(row) or ", ".join(row.env)
-        source = _own(AGENT_MD, [f"runtime/install_options.py:{lines_by_key.get(row.key, 1)}"])
+        source = _own(AGENT_MD, [f"{_install_options_rel(root)}:{lines_by_key.get(row.key, 1)}"])
         out.append(
-            f"| `{_cell(row.key)}` | {_optin(row.kind, row.default)} | `{_cell(_default(row.default))}` | {_cell(flag)} | {source} |"
+            f"| `{_cell(row.key)}` | `{_cell(_default(row.default))}` | {_cell(flag)} | {source} |"
         )
     out.extend([
         "",
@@ -399,7 +431,7 @@ def render_agent(root: Path) -> str:
                 cls=_cell(row.get("class", "")),
                 optin=_cell(row.get("optin", "")),
                 default=_cell(row.get("default", "unset")),
-                effect=_cell(_clip(str(row.get("effect", "")), 42)),
+                effect=_cell(_clip(str(row.get("effect", "")), 26)),
                 source=_own(AGENT_MD, sites),
             )
         )
@@ -413,7 +445,7 @@ def render_agent(root: Path) -> str:
     for row in load_keywords(root):
         phrase = f"`{_cell(row.get('phrases', [''] )[0])}`"
         out.append(
-            f"| {phrase} | {_cell(row.get('kind', ''))} | {_cell(row.get('enforced_by', ''))} | {_cell(_clip(str(row.get('effect', ''))))} | {_own(AGENT_MD, _keyword_sources(row))} |"
+            f"| {phrase} | {_cell(row.get('kind', ''))} | {_cell(row.get('enforced_by', ''))} | {_cell(_clip(str(row.get('effect', '')), 30))} | {_own(AGENT_MD, _keyword_sources(row))} |"
         )
     out.extend([
         "",
@@ -425,7 +457,7 @@ def render_agent(root: Path) -> str:
     for row in load_status_codes(root):
         sites = [str(item) for item in row.get("emitted_by") or []][:1]
         out.append(
-            f"| `{_cell(row.get('code', ''))}` | {_cell(_clip(str(row.get('meaning', '')), 42))} | {_own(AGENT_MD, sites)} |"
+            f"| `{_cell(row.get('code', ''))}` | {_cell(_clip(str(row.get('meaning', '')), 26))} | {_own(AGENT_MD, sites)} |"
         )
     out.extend([
         "",
@@ -469,7 +501,7 @@ def render_llms(root: Path) -> str:
         "",
         "## Optional",
         "",
-        "- [Install](INSTALL.md): install, upgrade, and uninstall",
+        "- [Install](docs/install.md): install, upgrade, and uninstall",
         "- [Overview](docs/guides/overview.md): operating loop",
         "",
     ])

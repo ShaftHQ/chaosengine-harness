@@ -14,7 +14,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import ensure_import_path, harness_root, installer_entry, runtime_root, tool_entry  # noqa: E402
+ensure_import_path(ROOT)
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import model_routing as mr
 import review_packet as rp
@@ -166,7 +168,7 @@ class TestRoutingCLI(unittest.TestCase):
     def test_routing_explain_execute(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "routing", "explain", "execute"],
+            [sys.executable, str(tool_entry(ROOT)), "routing", "explain", "execute"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)
@@ -324,7 +326,7 @@ class TestPromptCLI(unittest.TestCase):
     def test_prompt_prefix_hash_kind_entry(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "prompt", "prefix-hash", "--kind", "entry"],
+            [sys.executable, str(tool_entry(ROOT)), "prompt", "prefix-hash", "--kind", "entry"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)
@@ -376,7 +378,7 @@ class TestUsageReportCLI(unittest.TestCase):
     def test_usage_report_fixture(self):
         import subprocess
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "usage", "report"],
+            [sys.executable, str(tool_entry(ROOT)), "usage", "report"],
             capture_output=True, text=True, cwd=str(ROOT),
         )
         self.assertEqual(result.returncode, 0)
@@ -647,7 +649,7 @@ class TestDoctorRoutingSummary(unittest.TestCase):
 class TestFormatHealthReport(unittest.TestCase):
     def test_healthy_report_few_lines(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("install", ROOT / "install.py")
+        spec = importlib.util.spec_from_file_location("install", installer_entry(ROOT, "install.py"))
         self.assertIsNotNone(spec)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -666,7 +668,7 @@ class TestFormatHealthReport(unittest.TestCase):
 class TestAttachRoutingDoctor(unittest.TestCase):
     def test_off_no_profile(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("install", ROOT / "install.py")
+        spec = importlib.util.spec_from_file_location("install", installer_entry(ROOT, "install.py"))
         self.assertIsNotNone(spec)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -699,23 +701,23 @@ class TestNoVendorModelIds(unittest.TestCase):
 
 class TestSchemaFile(unittest.TestCase):
     def test_schema_file_exists(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         self.assertTrue(schema_path.exists(), f"Schema file missing: {schema_path}")
 
     def test_schema_file_valid_json(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         text = schema_path.read_text(encoding="utf-8")
         data = json.loads(text)
         self.assertIsInstance(data, dict)
 
     def test_schema_has_required_keys(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         data = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertIn("schema", data.get("properties", {}))
         self.assertIn("tiers", data.get("properties", {}))
 
     def test_schema_tier_candidate_required_keys(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         data = json.loads(schema_path.read_text(encoding="utf-8"))
         props = data["properties"]["tiers"]["properties"]
         for tier_name in ("plan", "review", "execute", "routine", "bulk"):

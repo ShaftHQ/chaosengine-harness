@@ -15,9 +15,12 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTROLLER = ROOT / "runtime" / "dependencies.py"
-BOOTSTRAP = ROOT / "bootstrap.py"
-SPECIFICATION = ROOT / "dependencies.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, manifest_path, runtime_root  # noqa: E402
+CONTROLLER = runtime_root(ROOT) / "dependencies.py"
+BOOTSTRAP = installer_entry(ROOT, "bootstrap.py")
+SPECIFICATION = manifest_path(ROOT, "dependencies.json")
 
 
 def _load(path: Path, name: str):
@@ -729,7 +732,7 @@ class ProbeTimeoutTest(unittest.TestCase):
         self.assertIn("<redacted>", redacted)
 
     def test_r7_hosts_allow_missing_mempalace_mcp_only_when_mempalace_disabled(self):
-        hosts = _load(ROOT / "runtime/hosts.py", "hosts_471_r7")
+        hosts = _load(runtime_root(ROOT) / "hosts.py", "hosts_471_r7")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             commands = {"memory-mcp": "/opt/bin/memory-mcp"}
@@ -771,7 +774,7 @@ class ProbeTimeoutTest(unittest.TestCase):
                 )
             )
             # Finding 3: owned_servers(with_mcp=True) and codex_content(with_mcp=True) omit mempalace when disabled
-            hosts = _load(ROOT / "runtime/hosts.py", "hosts_471_r7_omit")
+            hosts = _load(runtime_root(ROOT) / "hosts.py", "hosts_471_r7_omit")
             state = project / ".chaos-engine-state"
             state.mkdir(parents=True)
             (state / "bundle-options.json").write_text(
@@ -785,7 +788,7 @@ class ProbeTimeoutTest(unittest.TestCase):
             self.assertIn("chaosengine-memory", codex)
             self.assertNotIn("chaosengine-mempalace", codex)
             # Finding 3: _repair_dependency_component forwards disabled_components from bundle-options.json
-            inst = _load(ROOT / "install.py", "install_471_r7_repair")
+            inst = _load(installer_entry(ROOT, "install.py"), "install_471_r7_repair")
             target = project / ".chaos-engine"
             target.mkdir()
             (target / "dependencies.json").write_text("{}", encoding="utf-8")

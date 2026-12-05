@@ -15,6 +15,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_entry  # noqa: E402
+ensure_import_path(ROOT)
 VERSION_PATH = ROOT / "VERSION"
 # Commit-date scheme <major>.<YYYYMMDD>.<index> (index is 0-based on that UTC day).
 # 0.<quarter>.<YYYYMMDD>.<n> and legacy YYYY.MM.DD[.N] still parse.
@@ -126,7 +133,7 @@ def read_version(path: Path | None = None) -> str:
 def embedded_version(root: Path | None = None) -> str:
     """Return ``_EMBEDDED_VERSION`` from ``bootstrap.py``."""
     base = ROOT if root is None else Path(root)
-    text = (base / "bootstrap.py").read_text(encoding="utf-8")
+    text = installer_entry(base, "bootstrap.py").read_text(encoding="utf-8")
     match = _EMBEDDED_RE.search(text)
     if match is None:
         raise ValueError("bootstrap.py is missing _EMBEDDED_VERSION")
@@ -204,7 +211,7 @@ def sync_version_files(root: Path, version: str) -> list[str]:
     if current != rendered:
         version_path.write_text(rendered, encoding="utf-8")
         changed.append("VERSION")
-    bootstrap = base / "bootstrap.py"
+    bootstrap = installer_entry(base, "bootstrap.py")
     text = bootstrap.read_text(encoding="utf-8")
     updated, count = re.subn(
         r'^_EMBEDDED_VERSION = "[^"]*"',

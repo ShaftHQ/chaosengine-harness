@@ -19,7 +19,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 
+import sys
+
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
 POWERSHELL = ROOT / "install.ps1"
 SHELL = ROOT / "install.sh"
 RAW_URL = re.compile(
@@ -60,7 +64,9 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
         ref, prefix = rest.removesuffix("/chaos-engine"), "chaos-engine"
     else:
         ref, prefix = rest, ""
-    bootstrap_path = "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
+    bootstrap_path = (
+        "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
+    )
     folded = repository.casefold().encode()
     # Same digest install.sh / install.ps1 use for the nested forwarder.
     if (
@@ -192,7 +198,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
 
     def test_documented_one_liners_put_owner_repository_in_the_url(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        install = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(WINDOWS_ONE_LINER, readme)
         self.assertIn(WINDOWS_ONE_LINER, install)
         self.assertIn(POSIX_ONE_LINER, readme)
@@ -591,7 +597,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: do not leave a one-word `The` paragraph."""
-        document = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        document = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(
             "into the adopter payload. The installer also merges receipt-bound LF attributes",
             document,
@@ -776,7 +782,7 @@ OPENER_COMMITS = [(COMMIT_ONE, "one")]
 
 def _load_bootstrap():
     specification = importlib.util.spec_from_file_location(
-        "issue_527_bootstrap", ROOT / "bootstrap.py"
+        "issue_527_bootstrap", installer_entry(ROOT, "bootstrap.py")
     )
     if specification is None or specification.loader is None:
         raise RuntimeError("bootstrap test module could not be loaded")

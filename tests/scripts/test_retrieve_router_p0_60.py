@@ -14,10 +14,33 @@ import sys
 import unittest
 from pathlib import Path
 
+from runtime.repo_layout import evals_experiments_root, harness_root, references_root, runtime_root
+
 
 ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "experiments" / "retrieve-router" / "questions.json"
-SCORE = ROOT / "experiments" / "retrieve-router" / "score.py"
+EXPERIMENTS_ROOT = evals_experiments_root(ROOT)
+
+def _gold_file(relative: str) -> Path:
+    direct = ROOT / relative
+    if direct.is_file():
+        return direct
+    if relative.startswith("runtime/"):
+        candidate = runtime_root(ROOT) / relative.removeprefix("runtime/")
+        if candidate.is_file():
+            return candidate
+    if relative.startswith("references/"):
+        candidate = references_root(ROOT) / relative.removeprefix("references/")
+        if candidate.is_file():
+            return candidate
+    if relative == "identity.md":
+        candidate = harness_root(ROOT) / "identity.md"
+        if candidate.is_file():
+            return candidate
+    return direct
+
+
+QUESTIONS = EXPERIMENTS_ROOT / "retrieve-router" / "questions.json"
+SCORE = EXPERIMENTS_ROOT / "retrieve-router" / "score.py"
 KIND_COUNTS = {"structural": 20, "history": 15, "gotcha": 10, "conceptual": 15}
 
 
@@ -56,7 +79,7 @@ class FrozenRetrieveP0Test(unittest.TestCase):
             self.assertEqual(item["gold_route"], route["reason"], item["id"])
             gold = item["gold"][0]
             expect = gold.get("expect", item.get("expect") or "")
-            path = ROOT / gold["path"]
+            path = _gold_file(gold["path"])
             lines = path.read_text(encoding="utf-8").splitlines()
             occurrence = gold.get("occurrence", 1)
             hit = 0
@@ -127,7 +150,7 @@ class FrozenRetrieveP0Test(unittest.TestCase):
             relative = str(gold.get("path") or "")
             expect = str(gold.get("expect") or item.get("expect") or "")
             question = str(item.get("question") or "")
-            path = ROOT / relative
+            path = _gold_file(relative)
             if (
                 not relative
                 or relative.startswith(("/", "../"))

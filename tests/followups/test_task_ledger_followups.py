@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("task_ledger_followups", ROOT / "runtime" / "task_ledger.py")
+    spec = importlib.util.spec_from_file_location("task_ledger_followups", runtime_root(ROOT) / "task_ledger.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

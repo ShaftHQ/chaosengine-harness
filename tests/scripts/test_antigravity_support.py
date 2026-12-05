@@ -17,6 +17,10 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, installer_entry, references_root, rules_root, runtime_root  # noqa: E402
+
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -43,14 +47,14 @@ class AntigravitySupportTests(unittest.TestCase):
     def setUpClass(cls):
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
-        cls.surfaces = _load("ce_agy_surfaces", ROOT / "runtime" / "hook_surfaces.py")
-        cls.hosts = _load("ce_agy_hosts", ROOT / "runtime" / "hosts.py")
-        cls.kernel = _load("ce_agy_kernel", ROOT / "hooks" / "kernel.py")
-        cls.launch = _load("ce_agy_launch", ROOT / "hooks" / "launch.py")
-        cls.conformance = _load("ce_agy_conformance", ROOT / "runtime" / "conformance.py")
-        cls.install = _load("ce_agy_install", ROOT / "install.py")
-        cls.bootstrap = _load("ce_agy_bootstrap", ROOT / "bootstrap.py")
-        cls.user_layer = _load("ce_agy_user_layer", ROOT / "runtime" / "user_layer.py")
+        cls.surfaces = _load("ce_agy_surfaces", runtime_root(ROOT) / "hook_surfaces.py")
+        cls.hosts = _load("ce_agy_hosts", runtime_root(ROOT) / "hosts.py")
+        cls.kernel = _load("ce_agy_kernel", hooks_root(ROOT) / "kernel.py")
+        cls.launch = _load("ce_agy_launch", hooks_root(ROOT) / "launch.py")
+        cls.conformance = _load("ce_agy_conformance", runtime_root(ROOT) / "conformance.py")
+        cls.install = _load("ce_agy_install", installer_entry(ROOT, "install.py"))
+        cls.bootstrap = _load("ce_agy_bootstrap", installer_entry(ROOT, "bootstrap.py"))
+        cls.user_layer = _load("ce_agy_user_layer", runtime_root(ROOT) / "user_layer.py")
 
     def test_hooks_document_uses_named_hook_schema_and_migrates_legacy(self):
         document = self.surfaces.antigravity_hooks_document()
@@ -68,7 +72,7 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertEqual(1, len(spec[event]))
         self.assertEqual(set(spec["SessionStart"][0]), set(spec["PostInvocation"][0]))
         self.assertIn("PostInvocation", spec["PostInvocation"][0]["command"])
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         official = next(
             line
             for line in matrix.splitlines()
@@ -259,7 +263,7 @@ class AntigravitySupportTests(unittest.TestCase):
                 "retrieve_justification.py",
                 "session_scratch.py",
             ):
-                src = ROOT / "hooks" / name
+                src = hooks_root(ROOT) / name
                 if src.is_file():
                     dest = overlay / "hooks" / name
                     dest.write_bytes(src.read_bytes())
@@ -278,7 +282,7 @@ class AntigravitySupportTests(unittest.TestCase):
                 "significance.py",
                 "tool_output_store.py",
             ):
-                src = ROOT / "runtime" / name
+                src = runtime_root(ROOT) / name
                 if src.is_file():
                     dest = overlay / "runtime" / name
                     dest.write_bytes(src.read_bytes())
@@ -289,7 +293,7 @@ class AntigravitySupportTests(unittest.TestCase):
                         for child in part_dir.glob("*.py"):
                             (copied / child.name).write_bytes(child.read_bytes())
             for name in ("large_read_deny.py", "ethics_check.py", "operation_boundary.py"):
-                src = ROOT / "rules" / name
+                src = rules_root(ROOT) / name
                 if src.is_file():
                     (overlay / "rules" / name).write_bytes(src.read_bytes())
                     package = src.parent / f"{src.stem}_pkg"
@@ -680,8 +684,8 @@ class AntigravitySupportTests(unittest.TestCase):
         self.assertNotIn("terminationBehavior", launch_deny)
 
         # agy alias in install_config and guard._INSTALL_HOST_IDS
-        install_config = _load("ce_agy_install_config", ROOT / "runtime" / "install_config.py")
-        guard = _load("ce_agy_guard_alias", ROOT / "hooks" / "guard.py")
+        install_config = _load("ce_agy_install_config", runtime_root(ROOT) / "install_config.py")
+        guard = _load("ce_agy_guard_alias", hooks_root(ROOT) / "guard.py")
         self.assertIn("antigravity", guard._INSTALL_HOST_IDS)
         self.assertIn("agy", guard._INSTALL_HOST_IDS)
         with tempfile.TemporaryDirectory() as temporary:
@@ -706,7 +710,7 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertEqual([], self.hosts.installed_hook_drift(project))
 
         # launch.py stays free of os.chdir( (required by host preflight contract)
-        self.assertNotIn("os.chdir(", (ROOT / "hooks" / "launch.py").read_text(encoding="utf-8"))
+        self.assertNotIn("os.chdir(", (hooks_root(ROOT) / "launch.py").read_text(encoding="utf-8"))
 
     def test_windows_user_layer_command_is_cmd_and_powershell_safe(self):
         with mock.patch.object(self.user_layer.os, "name", "nt"):
@@ -767,8 +771,8 @@ class AntigravitySupportTests(unittest.TestCase):
 
     def _overlay_project(self, project: Path) -> Path:
         overlay = project / ".chaos-engine"
-        shutil.copytree(ROOT / "hooks", overlay / "hooks")
-        shutil.copytree(ROOT / "rules", overlay / "rules")
+        shutil.copytree(hooks_root(ROOT), overlay / "hooks")
+        shutil.copytree(rules_root(ROOT), overlay / "rules")
         (overlay / "runtime").mkdir()
         for name in (
             "stores.py",
@@ -780,7 +784,7 @@ class AntigravitySupportTests(unittest.TestCase):
             "tool_output_store.py",
             "retrieve.py",
         ):
-            source = ROOT / "runtime" / name
+            source = runtime_root(ROOT) / name
             if source.is_file():
                 dest = overlay / "runtime" / name
                 dest.write_bytes(source.read_bytes())
@@ -1118,8 +1122,8 @@ class AntigravitySupportTests(unittest.TestCase):
         self.assertEqual("./foreign-stop.sh", owned["Stop"][0]["command"])
 
     def test_published_install_sh_one_liner_is_allowed(self):
-        guard = _load("ce_agy_guard_published", ROOT / "hooks" / "guard.py")
-        source = _module_text(ROOT / "hooks" / "guard.py")
+        guard = _load("ce_agy_guard_published", hooks_root(ROOT) / "guard.py")
+        source = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn('"sha" + "fthq', source)
         command = (
             'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"'
@@ -1141,7 +1145,7 @@ class AntigravitySupportTests(unittest.TestCase):
             )
 
     def test_orphaned_host_receipts_matching_real_names_are_pruned(self):
-        mindset = _load("ce_agy_mindset", ROOT / "runtime" / "harness_mindset.py")
+        mindset = _load("ce_agy_mindset", runtime_root(ROOT) / "harness_mindset.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             state = project / ".chaos-engine-state"
@@ -1176,7 +1180,7 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertTrue(fresh.exists())
 
     def test_session_scratch_prune_unlinks_a_symlink_without_removing_its_target(self):
-        mindset = _load("ce_agy_mindset_symlink", ROOT / "runtime" / "harness_mindset.py")
+        mindset = _load("ce_agy_mindset_symlink", runtime_root(ROOT) / "harness_mindset.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             target = project / "live-target"
@@ -1197,7 +1201,7 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertEqual("keep\n", (target / "keep.txt").read_text(encoding="utf-8"))
 
     def test_session_scratch_prune_keeps_a_directory_with_a_fresh_file(self):
-        mindset = _load("ce_agy_mindset_fresh", ROOT / "runtime" / "harness_mindset.py")
+        mindset = _load("ce_agy_mindset_fresh", runtime_root(ROOT) / "harness_mindset.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             session = project / ".chaos-engine-state" / "session-scratch" / "active"

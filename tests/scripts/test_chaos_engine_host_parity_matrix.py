@@ -9,10 +9,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _hosts():
-    path = ROOT / "runtime" / "hosts.py"
+    path = runtime_root(ROOT) / "hosts.py"
     spec = importlib.util.spec_from_file_location("ce_hosts_parity_matrix", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")

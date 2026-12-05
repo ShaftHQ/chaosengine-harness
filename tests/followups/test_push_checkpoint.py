@@ -10,11 +10,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 
 
 def _ledger():
-    spec = importlib.util.spec_from_file_location("task_ledger_push", ROOT / "runtime" / "task_ledger.py")
+    spec = importlib.util.spec_from_file_location("task_ledger_push", runtime_root(ROOT) / "task_ledger.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

@@ -15,7 +15,11 @@ import unittest.mock as mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTALLER = ROOT / "install.py"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_entry  # noqa: E402
+ensure_import_path(ROOT)
+INSTALLER = installer_entry(ROOT, "install.py")
 POLICY = "ab" * 32
 
 

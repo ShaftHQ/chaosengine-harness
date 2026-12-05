@@ -15,15 +15,19 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, manifest_path, harness_root, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 SOURCE = ROOT
-UI = SOURCE / "references/ui-delivery.md"
-ROUTER = SOURCE / "skills/chaos-engine/route-table.md"
-LEVEL1 = SOURCE / "references/level-1-catalog.md"
-INDEX = SOURCE / "harness-index.json"
-PORTABLE_ROUTING = SOURCE / "profiles/portable/references/routing.md"
-TASK_ISOLATION = SOURCE / "references/execution-workflows.md"
-DELEGATION = SOURCE / "references/execution-workflows.md"
-HEAL = SOURCE / "references/heal-route.md"
+UI = references_root(SOURCE) / "ui-delivery.md"
+ROUTER = skills_root(SOURCE) / "chaos-engine/route-table.md"
+LEVEL1 = references_root(SOURCE) / "level-1-catalog.md"
+INDEX = manifest_path(SOURCE, "harness-index.json")
+PORTABLE_ROUTING = harness_root(SOURCE) / "profiles/portable/references/routing.md"
+TASK_ISOLATION = references_root(SOURCE) / "execution-workflows.md"
+DELEGATION = references_root(SOURCE) / "execution-workflows.md"
+HEAL = references_root(SOURCE) / "heal-route.md"
 UI_MAX_BYTES = 4096
 VIEWPORTS = ("390x844", "768x1024", "1440x900", "2560x1440", "3840x2160")
 

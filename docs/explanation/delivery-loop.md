@@ -1,6 +1,6 @@
 # Delivery loop
 
-Source of truth: [router](../../skills/chaos-engine/SKILL.md#check-and-deliver), [overview](../guides/overview.md).
+Source of truth: [router](../../harness/skills/chaos-engine/SKILL.md#check-and-deliver), [overview](../guides/overview.md).
 
 Work is researched, planned, implemented, verified, reviewed, and learned. A pending check is not done.
 

@@ -13,9 +13,12 @@ from pathlib import Path
 
 import pytest
 
+from runtime.repo_layout import ensure_import_path  # noqa: E402
+ensure_import_path(Path(__file__).resolve().parents[2])
 import runtime.explore as explore
 import runtime.user_overlay as user_overlay
 from runtime.hosts import remove_retired_receipt_files
+from runtime.repo_layout import ensure_import_path, install_doc, installer_entry, references_root, runtime_root, skills_root, tool_entry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "explore"
@@ -24,7 +27,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "explore"
 def _install_module():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_explore_install", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location("ce_explore_install", installer_entry(ROOT, "install.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -214,7 +217,7 @@ def test_injection_is_quarantined_and_entry_omits_it(tmp_path):
     assert "marker: overlay-rule-465" in entry
     assert "rm -rf" not in entry
     assert "ignore previous instructions" not in entry
-    source = (ROOT / "runtime" / "explore.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "explore.py").read_text(encoding="utf-8")
     assert "shell=True" not in source
     assert "os.system" not in source
     assert "subprocess" not in source
@@ -477,24 +480,29 @@ def test_host_table_and_docs_name_the_overlay():
     for host in ("claude", "codex", "grok", "gemini", "copilot", "opencode", "cursor", "antigravity", "grok-bot"):
         assert f"| {host} | no |" in hosts
     assert "tool.py explore" in hosts
-    install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    install = install_doc(ROOT).read_text(encoding="utf-8")
     assert ".chaos-engine-user/" in install
     assert "What is removed vs retained" in install
-    skill = (ROOT / "skills" / "explore" / "SKILL.md").read_text(encoding="utf-8")
+    skill = (skills_root(ROOT) / "explore" / "SKILL.md").read_text(encoding="utf-8")
     assert "tool.py explore" in skill
-    provenance = (ROOT / "references" / "harness-learn.md").read_text(encoding="utf-8")
+    provenance = (references_root(ROOT) / "harness-learn.md").read_text(encoding="utf-8")
     assert "[quarantined]" in provenance
 
 
 def test_tool_py_explore_and_retrieve_scope(tmp_path, monkeypatch):
-    import tool as tool_mod
+    import importlib.util
+
+    tool_path = tool_entry(ROOT)
+    spec = importlib.util.spec_from_file_location("ce_tool_explore_465", tool_path)
+    tool_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool_mod)
 
     project = tmp_path / "proj"
     project.mkdir()
     code = tool_mod._dispatch_core(ROOT, "explore", ["lint", "--project", str(project)])
     assert code == 0
     assert (project / ".chaos-engine-user" / "README.md").is_file()
-    monkeypatch.setattr(tool_mod, "runtime_module", lambda root, name: ROOT / "runtime" / name)
+    monkeypatch.setattr(tool_mod, "runtime_module", lambda root, name: runtime_root(ROOT) / name)
     # retrieve --scope overlay on an empty project is empty-scope
     from runtime.retrieve import main as retrieve_main
 

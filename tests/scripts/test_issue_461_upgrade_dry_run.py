@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tests.scripts import test_chaos_engine_bootstrap as bootstrap_tests
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root  # noqa: E402
 
 
 COMMIT = "3" * 40
@@ -531,13 +532,14 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             alone = temp / "alone"
             alone.mkdir()
             bootstrap_path = alone / "bootstrap.py"
-            bootstrap_path.write_bytes((root / "bootstrap.py").read_bytes())
+            ensure_import_path(root)
+            bootstrap_path.write_bytes(installer_entry(root, "bootstrap.py").read_bytes())
             self.assertFalse((alone / "runtime").exists())
             project = temp / "project"
             project.mkdir()
             installed = project / ".chaos-engine" / "runtime" / "hook_surfaces.py"
             installed.parent.mkdir(parents=True)
-            installed.write_bytes((root / "runtime" / "hook_surfaces.py").read_bytes())
+            installed.write_bytes((runtime_root(root) / "hook_surfaces.py").read_bytes())
             cursor = project / ".cursor" / "hooks.json"
             cursor.parent.mkdir()
             original = json.dumps({"hooks": {"SessionStart": [{"command": "hooks/launch.py"}]}}) + "\n"

@@ -14,7 +14,8 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTROLLER = ROOT / "runtime" / "dependencies.py"
+from runtime.repo_layout import runtime_root  # noqa: E402
+CONTROLLER = runtime_root(ROOT) / "dependencies.py"
 PIN = "2.106.0"
 
 

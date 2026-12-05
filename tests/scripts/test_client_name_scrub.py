@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import client_name_scrub  # noqa: E402
 

@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import references_root, runtime_root, skills_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import review_packet  # noqa: E402
 
@@ -119,7 +120,7 @@ def test_docs_only_budget_matches_floor_and_cap():
 
 
 def test_delivery_cycle_keeps_min_max_and_states_floor():
-    text = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
     assert "MAX = MIN" in text
     assert "There is no zero-review path." in text
     assert "self-review" in text
@@ -168,6 +169,6 @@ def test_reviews_run_one_after_another():
         assert "zero-review" in str(error)
     else:
         raise AssertionError("a zero-review path was accepted")
-    card = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+    card = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
     assert "review 1 with the self-accept push" in card
     assert "Do not start both reviewers in one step" in card

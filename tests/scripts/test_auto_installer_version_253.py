@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root, hooks_root, installer_entry, manifest_path, runtime_root, skills_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -27,8 +31,8 @@ def _load(name: str, path: Path):
     return module
 
 
-BOOTSTRAP = _load("ce_bootstrap_253", ROOT / "bootstrap.py")
-INSTALL = _load("ce_install_253", ROOT / "install.py")
+BOOTSTRAP = _load("ce_bootstrap_253", installer_entry(ROOT, "bootstrap.py"))
+INSTALL = _load("ce_install_253", installer_entry(ROOT, "install.py"))
 CE_VERSION = _load("ce_version_253", ROOT / "scripts/ci/ce_version.py")
 
 STALE_VERSION = "1.20261120.0"
@@ -121,11 +125,19 @@ def _api_fetcher(commit: dict[str, object], commits: list[dict[str, object]]):
 def _minimal_source(root: Path) -> Path:
     source = root / "chaos-engine"
     source.mkdir(parents=True)
-    for name in ("install.py", "VERSION", "distributions.json", "dependencies.json"):
-        shutil.copy2(ROOT / name, source / name)
-    for name in ("profiles/portable", "runtime", "hooks", "skills/chaos-engine"):
+    shutil.copy2(installer_entry(ROOT, "install.py"), source / "install.py")
+    shutil.copy2(ROOT / "VERSION", source / "VERSION")
+    shutil.copy2(manifest_path(ROOT, "distributions.json"), source / "distributions.json")
+    shutil.copy2(manifest_path(ROOT, "dependencies.json"), source / "dependencies.json")
+    copies = {
+        "profiles/portable": harness_root(ROOT) / "profiles" / "portable",
+        "runtime": runtime_root(ROOT),
+        "hooks": hooks_root(ROOT),
+        "skills/chaos-engine": skills_root(ROOT) / "chaos-engine",
+    }
+    for name, origin in copies.items():
         shutil.copytree(
-            ROOT / name,
+            origin,
             source / name,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )

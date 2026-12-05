@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import references_root, tool_entry  # noqa: E402
 MOD = ROOT / "scripts/ci/ce_version.py"
 
 
@@ -72,7 +73,7 @@ class CeVersionTest(unittest.TestCase):
     def test_check_cli_against_real_version_file(self) -> None:
         self.assertEqual(0, self.mod.main(["check"]))
         completed = subprocess.run(
-            [sys.executable, str(ROOT / "tool.py"), "ce-version", "check"],
+            [sys.executable, str(tool_entry(ROOT)), "ce-version", "check"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -108,7 +109,7 @@ class CeVersionTest(unittest.TestCase):
             self.assertEqual("1.20261126.1", self.mod.derive_commit_version(repo))
 
     def test_concurrent_bump_rule_names_next_version(self) -> None:
-        doc = (ROOT / "references/ce-upgrade-on-release.md").read_text(encoding="utf-8")
+        doc = (references_root(ROOT) / "ce-upgrade-on-release.md").read_text(encoding="utf-8")
         self.assertIn("Concurrent bumps", doc)
         self.assertIn("merges second", doc)
         self.assertIn("next_version", doc)

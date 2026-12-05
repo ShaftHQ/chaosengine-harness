@@ -1,0 +1,182 @@
+"""Dual-layout path helpers for flat and harness/ checkouts."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def harness_root(repo: Path) -> Path:
+    """Return repo/harness when identity.md lives there, else repo."""
+    repo = Path(repo)
+    candidate = repo / "harness"
+    if (candidate / "identity.md").is_file():
+        return candidate
+    return repo
+
+
+def installer_root(repo: Path) -> Path:
+    """Return repo/installer when install.py lives there, else repo."""
+    repo = Path(repo)
+    candidate = repo / "installer"
+    if (candidate / "install.py").is_file():
+        return candidate
+    return repo
+
+
+def installer_entry(repo: Path, name: str) -> Path:
+    """Prefer installer/<name> when present, else repo/<name>."""
+    repo = Path(repo)
+    preferred = repo / "installer" / name
+    if preferred.is_file():
+        return preferred
+    return repo / name
+
+
+def manifest_path(repo: Path, name: str) -> Path:
+    """Resolve a manifest under harness/manifests, then manifests/, then repo root."""
+    repo = Path(repo)
+    filename = Path(name).name
+    preferred = repo / "harness" / "manifests" / filename
+    nested = repo / "manifests" / filename
+    legacy = repo / filename
+    for candidate in (preferred, nested, legacy):
+        if candidate.is_file():
+            return candidate
+    if preferred.parent.is_dir():
+        return preferred
+    if nested.parent.is_dir():
+        return nested
+    return legacy
+
+
+def find_manifest(start: Path, name: str) -> Path:
+    """Walk parents from ``start`` until manifest_path finds a file."""
+    start = Path(start).resolve()
+    here = start if start.is_dir() else start.parent
+    for parent in (here, *here.parents):
+        path = manifest_path(parent, name)
+        if path.is_file():
+            return path
+    return manifest_path(here, name)
+
+
+def evals_experiments_root(repo: Path) -> Path:
+    """Return evals/experiments when present, else experiments."""
+    repo = Path(repo)
+    preferred = repo / "evals" / "experiments"
+    if preferred.is_dir():
+        return preferred
+    return repo / "experiments"
+
+
+def harness_suite_manifest(start: Path) -> Path:
+    """Locate evals/harness-suite/manifest.json from a file or repo root."""
+    start = Path(start).resolve()
+    here = start if start.is_dir() else start.parent
+    for parent in (here, *here.parents):
+        candidate = parent / "evals" / "harness-suite" / "manifest.json"
+        if candidate.is_file():
+            return candidate
+    return here / "evals" / "harness-suite" / "manifest.json"
+
+
+def install_doc(repo: Path) -> Path:
+    """Return docs/install.md when present, else root install markdown."""
+    repo = Path(repo)
+    preferred = repo / "docs" / "install.md"
+    if preferred.is_file():
+        return preferred
+    legacy = repo / "INSTALL.md"
+    if legacy.is_file():
+        return legacy
+    return preferred
+
+
+def brand_root(repo: Path) -> Path:
+    """Return docs/brand when present, else assets/brand."""
+    repo = Path(repo)
+    preferred = repo / "docs" / "brand"
+    if preferred.is_dir():
+        return preferred
+    return repo / "assets" / "brand"
+
+
+def skills_root(repo: Path) -> Path:
+    """Prefer harness_root/skills, else repo/skills."""
+    repo = Path(repo)
+    preferred = harness_root(repo) / "skills"
+    if preferred.is_dir():
+        return preferred
+    return repo / "skills"
+
+
+def references_root(repo: Path) -> Path:
+    """Prefer harness_root/references, else repo/references."""
+    repo = Path(repo)
+    preferred = harness_root(repo) / "references"
+    if preferred.is_dir():
+        return preferred
+    return repo / "references"
+
+
+def _prefer_dir(repo: Path, name: str) -> Path:
+    repo = Path(repo)
+    preferred = repo / "harness" / name
+    if preferred.is_dir():
+        return preferred
+    return repo / name
+
+
+def runtime_root(repo: Path) -> Path:
+    """Prefer harness/runtime when present, else repo/runtime."""
+    return _prefer_dir(repo, "runtime")
+
+
+def hooks_root(repo: Path) -> Path:
+    """Prefer harness/hooks when present, else repo/hooks."""
+    return _prefer_dir(repo, "hooks")
+
+
+def rules_root(repo: Path) -> Path:
+    """Prefer harness/rules when present, else repo/rules."""
+    return _prefer_dir(repo, "rules")
+
+
+def tool_entry(repo: Path) -> Path:
+    """Prefer harness/tool.py when present, else repo/tool.py."""
+    repo = Path(repo)
+    preferred = repo / "harness" / "tool.py"
+    if preferred.is_file():
+        return preferred
+    return repo / "tool.py"
+
+
+def packs_root(repo: Path) -> Path:
+    """Prefer harness/packs when present, else repo/packs."""
+    return _prefer_dir(repo, "packs")
+
+
+def vendor_root(repo: Path) -> Path:
+    """Prefer harness/vendor when present, else repo/vendor."""
+    return _prefer_dir(repo, "vendor")
+
+
+def plugin_adapters_root(repo: Path) -> Path:
+    """Prefer harness/plugin-adapters when present, else repo/plugin-adapters."""
+    return _prefer_dir(repo, "plugin-adapters")
+
+
+def agent_plugins_root(repo: Path) -> Path:
+    """Prefer harness/agent-plugins when present, else repo/agent-plugins."""
+    return _prefer_dir(repo, "agent-plugins")
+
+
+def ensure_import_path(repo: Path) -> None:
+    """Put harness/ then repo root on sys.path so ``import runtime`` works."""
+    import sys
+
+    repo = Path(repo)
+    for candidate in (repo / "harness", repo):
+        text = str(candidate)
+        if candidate.is_dir() and text not in sys.path:
+            sys.path.insert(0, text)

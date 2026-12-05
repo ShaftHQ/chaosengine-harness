@@ -9,13 +9,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 class InstallCommitRefTest(unittest.TestCase):
     def run_install(self, commit: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as project:
             return subprocess.run(  # nosec B603 - fixed argv
-                [sys.executable, str(ROOT / "install.py"), "install", "--project", project,
+                [sys.executable, str(installer_entry(ROOT, "install.py")), "install", "--project", project,
                  "--source", str(ROOT), "--commit", commit, "--skip-tools"],
                 capture_output=True, text=True, timeout=120, check=False)
 

@@ -7,8 +7,17 @@ import argparse
 import json
 import shutil
 import subprocess  # nosec B404 - fixed local git commands, no shell.
+import sys
 import zipfile
 from pathlib import Path
+
+_REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import agent_plugins_root, manifest_path, skills_root  # noqa: E402
 
 SCHEMA_URL = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 REPOSITORY = "https://github.com/ShaftHQ/chaosengine-harness"
@@ -42,6 +51,15 @@ ORIGIN_ONLY_ROOT_FILES = frozenset(
     }
 )
 OMITTED_ROOTS = frozenset({"tests", ".github", "scripts", "agent-plugins", "bin", "docs"})
+def _release_files(root: Path) -> tuple[tuple[Path, Path], ...]:
+    plugin = agent_plugins_root(root) / "chaos-engine"
+    return (
+        (Path("LICENSE"), Path("LICENSE")),
+        (plugin / "CHANGELOG.md", Path("CHANGELOG.md")),
+        (plugin / "COMPATIBILITY.md", Path("COMPATIBILITY.md")),
+    )
+
+
 RELEASE_FILES = (
     (Path("LICENSE"), Path("LICENSE")),
     (Path("agent-plugins/chaos-engine/CHANGELOG.md"), Path("CHANGELOG.md")),
@@ -78,6 +96,8 @@ def require_contained(root: Path, candidate: Path, label: str) -> Path:
 def include_source(relative: Path) -> bool:
     """Portable payload only. Same omit idea as bootstrap.omitted_source_relative."""
     parts = relative.parts
+    if parts[:1] == ("harness",):
+        parts = parts[1:]
     if not parts or parts[0] in OMITTED_ROOTS:
         return False
     if parts[:2] in {("assets", "brand"), ("packs", "shaft"), ("profiles", "shaft")}:
@@ -104,9 +124,20 @@ def tracked_source_files(repository_root: Path) -> set[Path]:
     }
 
 
+def _tracked_release_relative(repository_root: Path, relative: Path) -> Path:
+    """Manifest path, or harness/<manifest> when the root copy is absent."""
+    if (repository_root / relative).is_file():
+        return relative
+    harness_relative = Path("harness") / relative
+    if (repository_root / harness_relative).is_file():
+        return harness_relative
+    return relative
+
+
 def tracked_release_file(repository_root: Path, relative: Path) -> Path:
     """Return a tracked regular file without following repository links."""
-    candidate = repository_root / relative
+    tracked_relative = _tracked_release_relative(repository_root, relative)
+    candidate = repository_root / tracked_relative
     if not candidate.is_file():
         raise ValueError(f"missing source: {relative.as_posix()}")
     current = candidate
@@ -118,18 +149,18 @@ def tracked_release_file(repository_root: Path, relative: Path) -> Path:
     if not source.is_file():
         raise ValueError(f"release file must be a file: {relative.as_posix()}")
     tracked = subprocess.run(
-        [git_executable(), "ls-files", "--error-unmatch", "--", relative.as_posix()],
+        [git_executable(), "ls-files", "--error-unmatch", "--", tracked_relative.as_posix()],
         cwd=repository_root,
         capture_output=True,  # nosec B603 - fixed git command, shell disabled.
     )
     if tracked.returncode:
-        raise ValueError(f"release file must be tracked: {relative.as_posix()}")
+        raise ValueError(f"release file must be tracked: {tracked_relative.as_posix()}")
     return source
 
 
 def declared_runtime_sources(repository_root: Path) -> list[Path]:
     """tool.py plus the portable runtimeFiles list. A bad manifest names itself."""
-    manifest = repository_root / "distributions.json"
+    manifest = manifest_path(repository_root, "distributions.json")
     if not manifest.is_file():
         raise ValueError("missing runtime source: distributions.json")
     try:
@@ -156,7 +187,8 @@ def required_runtime(repository_root: Path) -> list[Path]:
     """Resolve every required runtime file or name the one that is absent."""
     ready: list[Path] = []
     for relative in declared_runtime_sources(repository_root):
-        if not (repository_root / relative).is_file():
+        located = _tracked_release_relative(repository_root, relative)
+        if not (repository_root / located).is_file():
             raise ValueError(f"missing runtime source: {relative.as_posix()}")
         ready.append(tracked_release_file(repository_root, relative))
     return ready
@@ -286,19 +318,25 @@ def copy_portable_tree(repository_root: Path, package_root: Path, allowed: set[P
     )
     for path in files:
         relative = path.relative_to(repository_root)
+        member = relative
+        if relative.parts[:1] == ("harness",) and len(relative.parts) > 1:
+            flat = Path(*relative.parts[1:])
+            if not (repository_root / flat).is_file():
+                member = flat
         if path.is_symlink():
             raise ValueError(f"canonical source must not be a symlink: {relative.as_posix()}")
         source = require_contained(repository_root, path, f"canonical source {relative.as_posix()}")
         if not source.is_file():
             continue
-        target = package_root / relative
+        target = package_root / member
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
 
 
 def copy_release_files(repository_root: Path, package_root: Path) -> None:
-    for relative, target in RELEASE_FILES:
-        shutil.copyfile(tracked_release_file(repository_root, relative), package_root / target)
+    for relative, target in _release_files(repository_root):
+        rel = relative if not relative.is_absolute() else relative.relative_to(repository_root)
+        shutil.copyfile(tracked_release_file(repository_root, rel), package_root / target)
 
 
 def build_runtime(repository_root: Path, package_root: Path) -> None:
@@ -307,7 +345,10 @@ def build_runtime(repository_root: Path, package_root: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     entries = [("__main__.py", RUNTIME_MAIN)]
     for relative in declared_runtime_sources(repository_root):
-        source = tracked_release_file(repository_root, relative)
+        source_relative = relative
+        if relative.as_posix() == "tool.py" and (repository_root / "harness" / "tool.py").is_file():
+            source_relative = Path("harness") / "tool.py"
+        source = tracked_release_file(repository_root, source_relative)
         entries.append((relative.as_posix(), source.read_bytes().replace(b"\r\n", b"\n")))
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_STORED) as archive:
         for name, content in sorted(entries):
@@ -333,11 +374,12 @@ def assemble(repository_root: Path, package_root: Path, version: str | None = No
         raise FileExistsError(f"refusing to overwrite package output: {package_root}")
     required_runtime(repository_root)
     allowed = tracked_source_files(repository_root)
-    skill = repository_root / "skills/chaos-engine/SKILL.md"
+    skill = skills_root(repository_root) / "chaos-engine" / "SKILL.md"
     if skill not in allowed:
         raise ValueError("canonical skill must be tracked: skills/chaos-engine/SKILL.md")
-    for relative, _target in RELEASE_FILES:
-        tracked_release_file(repository_root, relative)
+    for relative, _target in _release_files(repository_root):
+        rel = relative if not relative.is_absolute() else relative.relative_to(repository_root)
+        tracked_release_file(repository_root, rel)
     package_root.mkdir(parents=True)
     write_manifests(package_root, found)
     copy_portable_tree(repository_root, package_root, allowed)

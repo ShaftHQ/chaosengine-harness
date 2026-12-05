@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root, skills_root  # noqa: E402
 HOSTS = (
     "claude",
     "codex",
@@ -40,7 +41,7 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
             "ce_listing_budget_skills", ROOT / "scripts/ci/validate_skills.py"
         )
         cls.index = _load(
-            "ce_listing_budget_index", ROOT / "runtime/harness_index.py"
+            "ce_listing_budget_index", runtime_root(ROOT) / "harness_index.py"
         )
         cls.readme = _load(
             "ce_listing_budget_readme", ROOT / "scripts/ci/validate_chaos_engine_readme.py"
@@ -53,7 +54,7 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
         globs = budget["host_skill_metadata_globs"]
         self.assertEqual(set(HOSTS), set(globs))
         for host in HOSTS:
-            self.assertEqual(["skills/*/SKILL.md"], globs[host], host)
+            self.assertEqual(["skills/*/SKILL.md", "harness/skills/*/SKILL.md"], globs[host], host)
         self.assertEqual([], self.index.listing_overflows(ROOT))
         self.assertEqual([], self.skills.check_listing_budget(ROOT))
 
@@ -127,10 +128,10 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
 
     def test_l1_skill_cards_stay_within_the_byte_cap(self):
         self.assertLessEqual(
-            (ROOT / "skills/ci-cd/SKILL.md").stat().st_size, 3200
+            (skills_root(ROOT) / "ci-cd/SKILL.md").stat().st_size, 3200
         )
         self.assertLessEqual(
-            (ROOT / "skills/self-improve/SKILL.md").stat().st_size, 3200
+            (skills_root(ROOT) / "self-improve/SKILL.md").stat().st_size, 3200
         )
 
 

@@ -14,6 +14,9 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -28,8 +31,8 @@ def _load(name: str, path: Path):
 
 class InstructionDoctorTests(unittest.TestCase):
     def test_doctor_text_and_json_name_each_conflict(self):
-        install = _load("chaos_engine_installer_instruction_167", ROOT / "install.py")
-        mode = _load("chaos_engine_instruction_mode_167", ROOT / "runtime" / "instruction_mode.py")
+        install = _load("chaos_engine_installer_instruction_167", installer_entry(ROOT, "install.py"))
+        mode = _load("chaos_engine_instruction_mode_167", runtime_root(ROOT) / "instruction_mode.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "CLAUDE.md").write_text(

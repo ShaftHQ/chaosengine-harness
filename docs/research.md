@@ -49,8 +49,8 @@ Accessed: 2026-09-30. Primary source:
 
 Decision for issue 6318: **decline**. That repository is an Agent Skills
 process for designing a logo (checkpoint before a kit). It is not an identity
-system for ChaosEngine. [identity.md](../identity.md) stays the personality
-source, and [assets/brand/](../assets/brand) stays the origin identity masters.
+system for ChaosEngine. [identity.md](../harness/identity.md) stays the personality
+source, and [docs/brand/](brand) stays the origin identity masters.
 Nothing from the upstream skill is vendored: not its SVG logo library, not
 trademark assets, and not its Python audit tools. A later wording change may
 cite one named text principle from that skill. It must not copy the logo corpus.
@@ -74,10 +74,10 @@ and loads them at task start on every host; they are not optional at runtime.
 | --- | --- | --- |
 | Progressive disclosure | Adopted | Always-on router; references load when their decision is active. |
 | Just-in-time retrieval | Adopted | Query a store only when it can shorten the task; one bounded attempt. |
-| Tool-result prune and spill | Adopted as guidance | [context-economy](../references/work-github-playbook.md#context-economy) |
+| Tool-result prune and spill | Adopted as guidance | [context-economy](../harness/references/work-github-playbook.md#context-economy) |
 | Manual tool-output store | Adopted as a manual CLI | `tool_output_store.py` stores text for later search. The Context Mode plugin was not vendored. |
 | Spec Kit intent checks | Adopted as original checks | `intent_converge.py` inventories FR and SC text against the current tree. No upstream file was copied. Issue #8023. Researched commit `2ee2b1e8005905db05f5717300a469b3068b908f`. |
-| Script over long tool chains | Adopted as guidance | [script-first](../references/harness-learn.md#script-first) |
+| Script over long tool chains | Adopted as guidance | [script-first](../harness/references/harness-learn.md#script-first) |
 | Auto-load companion bodies every mutation | Rejected | SessionStart injects each vendor `SKILL.md` once. Do not re-inject on every tool. Companions stay active at ultra until off. |
 
 ## Architecture decision

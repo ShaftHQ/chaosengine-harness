@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root, tool_entry, references_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import dod  # noqa: E402
 import pre_done_review  # noqa: E402
@@ -57,7 +58,7 @@ def test_tool_py_pre_done_gate_fails_when_rule_skipped(tmp_path: Path):
     path = tmp_path / "obs.json"
     path.write_text(json.dumps(_clean(pr_create=True)), encoding="utf-8")
     completed = subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), "pre-done", "--gate", str(path)],
+        [sys.executable, str(tool_entry(ROOT)), "pre-done", "--gate", str(path)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -130,7 +131,7 @@ def test_human_pr_is_exempt():
 
 
 def test_bot_entry_catalogue_names_a_command_per_mechanical_row():
-    text = (ROOT / "references" / "bot-entry.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
     assert "## Mechanical gates" in text
     for command in (
         "tool.py pre-done --gate",
@@ -143,7 +144,7 @@ def test_bot_entry_catalogue_names_a_command_per_mechanical_row():
 
 
 def test_bot_entry_ships_hookless_sync_rules():
-    text = (ROOT / "references" / "bot-entry.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
     for phrase in (
         "Never arm `gh pr merge --auto`",
         "gh pr merge --merge",

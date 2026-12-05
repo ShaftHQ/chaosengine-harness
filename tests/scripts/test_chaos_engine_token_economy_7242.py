@@ -12,7 +12,9 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CE = ROOT
+from runtime.repo_layout import ensure_import_path, harness_root, installer_entry, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
+CE = harness_root(ROOT)
 
 
 def load(path: Path, name: str):
@@ -25,8 +27,8 @@ def load(path: Path, name: str):
 class TokenEconomyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.economy = load(CE / "runtime" / "token_economy.py", "ce_token_economy_7242")
-        cls.install = load(CE / "install.py", "ce_install_7242")
+        cls.economy = load(runtime_root(CE) / "token_economy.py", "ce_token_economy_7242")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_7242")
 
     def _root(self, tmp: Path) -> Path:
         root = tmp / ".chaos-engine"
@@ -36,8 +38,8 @@ class TokenEconomyTests(unittest.TestCase):
             shutil.copy(CE / relative, root / relative)
         runtime = root / "runtime"
         runtime.mkdir(parents=True, exist_ok=True)
-        shutil.copy(CE / "runtime" / "harness_map.py", runtime / "harness_map.py")
-        shutil.copy(CE / "runtime" / "stores.py", runtime / "stores.py")
+        shutil.copy(runtime_root(CE) / "harness_map.py", runtime / "harness_map.py")
+        shutil.copy(runtime_root(CE) / "stores.py", runtime / "stores.py")
         return root
 
     def test_mempalace_ready_requires_drawers(self):
@@ -101,7 +103,7 @@ class TokenEconomyTests(unittest.TestCase):
             root = self._root(Path(tmp))
             (root / "references").mkdir(exist_ok=True)
             (root / "references/harness-map.md").write_text(
-                (CE / "references/harness-map.md").read_text(encoding="utf-8"), encoding="utf-8")
+                (references_root(CE) / "harness-map.md").read_text(encoding="utf-8"), encoding="utf-8")
             self.assertEqual("pass", self.economy.doctor_check(root)[0])
             (root / "references/new-unlisted.md").write_text("# New\n", encoding="utf-8")
             self.assertEqual("fail", self.economy.doctor_check(root)[0])
@@ -128,7 +130,7 @@ class InstructionBudget7293Test(unittest.TestCase):
 
 
 def _load_economy_7293():
-    spec = importlib.util.spec_from_file_location("ce_economy_7293", CE / "runtime" / "token_economy.py")
+    spec = importlib.util.spec_from_file_location("ce_economy_7293", runtime_root(CE) / "token_economy.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

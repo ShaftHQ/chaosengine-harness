@@ -1,12 +1,12 @@
 # Architecture
 
-Origin-only engineering map for this repository. Adopter installs omit `docs/guides/`. Overview: [overview.md](overview.md). Project install and removal: [INSTALL.md](../../INSTALL.md). The operating-loop diagram is in that overview.
+Origin-only engineering map for this repository. Adopter installs omit `docs/guides/`. Overview: [overview.md](overview.md). Project install and removal: [INSTALL.md](../install.md). The operating-loop diagram is in that overview.
 
 ## Install
 
-**First run:** change into your project, run the one-liner below, then `python3 .chaos-engine/install.py doctor --project .` (Windows: `py -3`). Stop there unless you need advanced flags — details live in [INSTALL.md § Golden path](../../INSTALL.md#golden-path-first-run).
+**First run:** change into your project, run the one-liner below, then `python3 .chaos-engine/install.py doctor --project .` (Windows: `py -3`). Stop there unless you need advanced flags — details live in [INSTALL.md § Golden path](../install.md#golden-path-first-run).
 
-Start with the full [installation and upgrade guide](../../INSTALL.md). The safest
+Start with the full [installation and upgrade guide](../install.md). The safest
 flow resolves a configured upstream branch to an immutable commit, downloads
 only that commit's validated `chaos-engine/` subtree, and installs ChaosEngine
 inside the target project.
@@ -33,7 +33,7 @@ curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/i
 
 The command above completes a client when the environment shows exactly one
 client, or when you name the client. The full contract is
-[INSTALL.md](../../INSTALL.md#clients-this-command-can-complete).
+[INSTALL.md](../install.md#clients-this-command-can-complete).
 
 | Variable already set | Client id |
 | --- | --- |
@@ -115,7 +115,7 @@ and cached plugin.
 
 Rollback and uninstall act only on receipt-owned ChaosEngine files. Mixed or
 unknown ownership fails closed instead of deleting unrelated project content.
-See [INSTALL.md — Uninstall / rollback](../../INSTALL.md#uninstall-rollback-first-time-recovery)
+See [INSTALL.md — Uninstall / rollback](../install.md#uninstall-rollback-first-time-recovery)
 for the removed-vs-retained table and clean-reinstall steps.
 
 ## Use it
@@ -139,7 +139,7 @@ prefix, companion repositories, and routing table. The
 <a href="../profiles/README.md">profiles catalog</a> and included neutral profile
 show the complete shape. The public install path selects the neutral profile by
 default; repository-specific distributions in the
-[distribution catalog](../../distributions.json) require an explicit selection.
+[distribution catalog](../../harness/manifests/distributions.json) require an explicit selection.
 
 ## Third-party companions (probe / use — do not install)
 
@@ -151,13 +151,13 @@ companions.
 
 | Companion | Our skill / guide | Official install (vendor) | ChaosEngine role |
 | --- | --- | --- | --- |
-| OmniRoute | [skill](../../skills/local-runtimes/references/omniroute.md) | [OmniRoute docs / guides](https://github.com/diegosouzapw/OmniRoute/tree/release/v3.8.51/docs/guides) (npm: see guide § Install) | Optional cloud-quota gateway on `127.0.0.1:20128` |
-| FreeToken | [skill](../../skills/local-runtimes/references/freetoken.md) | [FreeToken install.md](https://github.com/FlashML-org/FreeToken/blob/main/docs/install.md) | Optional local MoE / weights on `127.0.0.1:1919` |
-| Colibri | [skill](../../skills/local-runtimes/references/colibri.md) | [Colibri README](https://github.com/JustVugg/colibri) | Optional frontier MoE on `127.0.0.1:8000` |
-| Ollama | [skill](../../skills/local-runtimes/references/local-openai-compat.md) | [Ollama](https://ollama.com/) · [OpenAI compatibility](https://ollama.com/blog/openai-compatibility) | Optional local OpenAI-compat on `127.0.0.1:11434` |
-| LM Studio | [skill](../../skills/local-runtimes/references/local-openai-compat.md) | [LM Studio OpenAI compat](https://lmstudio.ai/docs/developer/openai-compat) | Optional local OpenAI-compat on `127.0.0.1:1234` |
-| llama.cpp | [skill](../../skills/local-runtimes/references/local-openai-compat.md) | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Optional local OpenAI-compat on `127.0.0.1:8080` |
-| OpenCode | [skill](../../skills/local-agency/SKILL.md) · [guide](local-agency.md) | [OpenCode docs](https://opencode.ai/docs) | Optional local coding agency CLI; CE never installs it |
+| OmniRoute | [skill](../../harness/skills/local-runtimes/references/omniroute.md) | [OmniRoute docs / guides](https://github.com/diegosouzapw/OmniRoute/tree/release/v3.8.51/docs/guides) (npm: see guide § Install) | Optional cloud-quota gateway on `127.0.0.1:20128` |
+| FreeToken | [skill](../../harness/skills/local-runtimes/references/freetoken.md) | [FreeToken install.md](https://github.com/FlashML-org/FreeToken/blob/main/docs/install.md) | Optional local MoE / weights on `127.0.0.1:1919` |
+| Colibri | [skill](../../harness/skills/local-runtimes/references/colibri.md) | [Colibri README](https://github.com/JustVugg/colibri) | Optional frontier MoE on `127.0.0.1:8000` |
+| Ollama | [skill](../../harness/skills/local-runtimes/references/local-openai-compat.md) | [Ollama](https://ollama.com/) · [OpenAI compatibility](https://ollama.com/blog/openai-compatibility) | Optional local OpenAI-compat on `127.0.0.1:11434` |
+| LM Studio | [skill](../../harness/skills/local-runtimes/references/local-openai-compat.md) | [LM Studio OpenAI compat](https://lmstudio.ai/docs/developer/openai-compat) | Optional local OpenAI-compat on `127.0.0.1:1234` |
+| llama.cpp | [skill](../../harness/skills/local-runtimes/references/local-openai-compat.md) | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Optional local OpenAI-compat on `127.0.0.1:8080` |
+| OpenCode | [skill](../../harness/skills/local-agency/SKILL.md) · [guide](local-agency.md) | [OpenCode docs](https://opencode.ai/docs) | Optional local coding agency CLI; CE never installs it |
 
 Shared probe skill covers FreeToken and OpenAI-compat backends (and similar
 servers via loopback `--url`). Local OpenCode dispatch uses ephemeral
@@ -169,37 +169,37 @@ the allowlist is what keeps other providers out of that process. See epic
 
 ### Recommended add-on: OmniRoute
 
-[OmniRoute skill](../../skills/local-runtimes/references/omniroute.md) provides an optional,
+[OmniRoute skill](../../harness/skills/local-runtimes/references/omniroute.md) provides an optional,
 provider-neutral transport for a locally installed OmniRoute gateway. Operator
 setup: follow the [official OmniRoute guides](https://github.com/diegosouzapw/OmniRoute/tree/release/v3.8.51/docs/guides)
-and our [OmniRoute guide](../../skills/local-runtimes/references/omniroute.md) (account-local `npm install`
+and our [OmniRoute guide](../../harness/skills/local-runtimes/references/omniroute.md) (account-local `npm install`
 of a reviewed release). ChaosEngine selects the workflow first (`ORCHESTRATED`,
 `SOLO`, or `IMPLEMENTERS`); OmniRoute only carries qualified delegated work.
 An absent or unhealthy gateway leaves native implementers and `SOLO` valid.
 
 ### Optional local inference: FreeToken
 
-[FreeToken skill](../../skills/local-runtimes/references/freetoken.md) is an optional standalone local
+[FreeToken skill](../../harness/skills/local-runtimes/references/freetoken.md) is an optional standalone local
 MoE / local-weights companion on `127.0.0.1:1919` (not an OmniRoute dependency).
 Operator setup: follow the
 [official FreeToken install guide](https://github.com/FlashML-org/FreeToken/blob/main/docs/install.md)
-and our [FreeToken guide](../../skills/local-runtimes/references/freetoken.md). ChaosEngine never runs
+and our [FreeToken guide](../../harness/skills/local-runtimes/references/freetoken.md). ChaosEngine never runs
 `ft launch` or `ft serve`. Missing FreeToken is normal and leaves the selected
 workflow valid through OmniRoute (if READY), native implementers, `SOLO`, or
 other local runtimes when those skills exist.
 
 ### Optional local OpenAI-compat runtimes
 
-[Local OpenAI-compat skill](../../skills/local-runtimes/references/local-openai-compat.md) covers Ollama
+[Local OpenAI-compat skill](../../harness/skills/local-runtimes/references/local-openai-compat.md) covers Ollama
 (`:11434`), LM Studio (`:1234`), and llama.cpp server (`:8080`) as standalone
 peers (not OmniRoute/FreeToken plugins). Operator setup: follow vendor docs
 linked in the third-party table and our
-[local OpenAI-compat guide](../../skills/local-runtimes/references/local-openai-compat.md). ChaosEngine never
+[local OpenAI-compat guide](../../harness/skills/local-runtimes/references/local-openai-compat.md). ChaosEngine never
 installs or starts these servers. Missing them is normal.
 
 ### Optional local agency: OpenCode
 
-[Local-agency skill](../../skills/local-agency/SKILL.md) routes adopter requests for
+[Local-agency skill](../../harness/skills/local-agency/SKILL.md) routes adopter requests for
 OpenCode to a READY local runtime with ephemeral `OPENCODE_CONFIG` and
 `enabled_providers` limited to that runtime. CE refuses writes into durable
 `~/.config/opencode` paths and never runs `ft launch`. `--pure` only disables
@@ -227,37 +227,37 @@ like OmniRoute or FreeToken:
 
 | Path | Responsibility |
 | --- | --- |
-| [`skills/chaos-engine/SKILL.md`](../../skills/chaos-engine/SKILL.md) | Canonical router, lifecycle, safety rules, and completion contract |
-| [`skills/local-runtimes/references/omniroute.md`](../../skills/local-runtimes/references/omniroute.md) | Optional fail-closed transport; CE does not install OmniRoute — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
-| [`skills/local-runtimes/references/freetoken.md`](../../skills/local-runtimes/references/freetoken.md) | Optional FreeToken companion skill; not installed, not a workflow owner — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
-| [`skills/local-runtimes/references/local-openai-compat.md`](../../skills/local-runtimes/references/local-openai-compat.md) | Optional Ollama/LM Studio/llama.cpp OpenAI-compat peers; not installed — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
-| [`skills/local-agency/SKILL.md`](../../skills/local-agency/SKILL.md) | Optional OpenCode local-agency routing; not installed — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
+| [`skills/chaos-engine/SKILL.md`](../../harness/skills/chaos-engine/SKILL.md) | Canonical router, lifecycle, safety rules, and completion contract |
+| [`skills/local-runtimes/references/omniroute.md`](../../harness/skills/local-runtimes/references/omniroute.md) | Optional fail-closed transport; CE does not install OmniRoute — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
+| [`skills/local-runtimes/references/freetoken.md`](../../harness/skills/local-runtimes/references/freetoken.md) | Optional FreeToken companion skill; not installed, not a workflow owner — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
+| [`skills/local-runtimes/references/local-openai-compat.md`](../../harness/skills/local-runtimes/references/local-openai-compat.md) | Optional Ollama/LM Studio/llama.cpp OpenAI-compat peers; not installed — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
+| [`skills/local-agency/SKILL.md`](../../harness/skills/local-agency/SKILL.md) | Optional OpenCode local-agency routing; not installed — see [Third-party companions](#third-party-companions-probe--use--do-not-install) |
 | [`LICENSE`](../../LICENSE) | MIT license for this portable tree |
 | [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) | Companion pins and reimplemented-pattern attribution |
-| [`references/`](../../references) | Focused methods loaded only when their trigger fires |
-| [`profiles/`](../../profiles) | Project-specific facts, routes, and permissions |
+| [`references/`](../../harness/references) | Focused methods loaded only when their trigger fires |
+| [`profiles/`](../../harness/profiles) | Project-specific facts, routes, and permissions |
 | [`install.py`](../../install.py) | Verified install, status, rollback, and uninstall transactions |
 | [`bootstrap.py`](../../bootstrap.py) | Mutable-branch resolution to an immutable upstream commit |
 | [`install.ps1`](../../install.ps1) | Windows one-liner installer for the current working directory |
 | [`install.sh`](../../install.sh) | macOS and Linux one-liner installer for the current working directory |
-| [`hosts.py`](../../runtime/hosts.py) | Thin native host adapters and ownership receipts |
-| [`grok_lean_config.py`](../../runtime/grok_lean_config.py) | Optional Grok lean compat/skills spans for user config.toml |
-| [`identity_md.py`](../../runtime/identity_md.py) | Seed/heal `.chaos-engine/identity.md` with Truth markers |
-| [`identity.md`](../../identity.md) | Origin seed for project identity.md |
-| [`hooks/guard.py`](../../hooks/guard.py) | Portable lifecycle activation and catastrophic-scope guard |
-| [`hooks/kernel.py`](../../hooks/kernel.py) | Provider-neutral event normalization, lifecycle graph, rules, and host capability matrix |
-| [`hooks/lifecycle.py`](../../hooks/lifecycle.py) | Strict JSON protocol and compact startup context |
-| [`hooks/launch.js`](../../hooks/launch.js) | Cross-platform Gemini launcher using required Node.js runtime |
-| [`hooks/reflection.py`](../../hooks/reflection.py) | Bounded task-ledger reflection reducer and receipt validator |
-| [`dependencies.py`](../../runtime/dependencies.py) | Project-local dependency doctor, repair, and upgrade flow |
+| [`hosts.py`](../../harness/runtime/hosts.py) | Thin native host adapters and ownership receipts |
+| [`grok_lean_config.py`](../../harness/runtime/grok_lean_config.py) | Optional Grok lean compat/skills spans for user config.toml |
+| [`identity_md.py`](../../harness/runtime/identity_md.py) | Seed/heal `.chaos-engine/identity.md` with Truth markers |
+| [`identity.md`](../../harness/identity.md) | Origin seed for project identity.md |
+| [`hooks/guard.py`](../../harness/hooks/guard.py) | Portable lifecycle activation and catastrophic-scope guard |
+| [`hooks/kernel.py`](../../harness/hooks/kernel.py) | Provider-neutral event normalization, lifecycle graph, rules, and host capability matrix |
+| [`hooks/lifecycle.py`](../../harness/hooks/lifecycle.py) | Strict JSON protocol and compact startup context |
+| [`hooks/launch.js`](../../harness/hooks/launch.js) | Cross-platform Gemini launcher using required Node.js runtime |
+| [`hooks/reflection.py`](../../harness/hooks/reflection.py) | Bounded task-ledger reflection reducer and receipt validator |
+| [`dependencies.py`](../../harness/runtime/dependencies.py) | Project-local dependency doctor, repair, and upgrade flow |
 | [`tool.py`](../../tool.py) | Relocatable launcher for ChaosEngine-owned local tools |
-| [`consumer_mode.py`](../../runtime/consumer_mode.py) | `--consumer` install: no tracked-file edits; overlay hidden via `.git/info/exclude` |
-| [`session_logs.py`](../../runtime/session_logs.py) | Session-scoped install/doctor logs under `.chaos-engine-state/logs/` (self-delete) |
-| [`prerequisites.py`](../../runtime/prerequisites.py) | after install: report or provision git, mvn, gh, Node.js, winget, PowerShell 7; add-on `post-install.json` framework steps |
-| [`learning.py`](../../runtime/learning.py) | Privacy-gated queue for reusable improvement candidates |
+| [`consumer_mode.py`](../../harness/runtime/consumer_mode.py) | `--consumer` install: no tracked-file edits; overlay hidden via `.git/info/exclude` |
+| [`session_logs.py`](../../harness/runtime/session_logs.py) | Session-scoped install/doctor logs under `.chaos-engine-state/logs/` (self-delete) |
+| [`prerequisites.py`](../../harness/runtime/prerequisites.py) | after install: report or provision git, mvn, gh, Node.js, winget, PowerShell 7; add-on `post-install.json` framework steps |
+| [`learning.py`](../../harness/runtime/learning.py) | Privacy-gated queue for reusable improvement candidates |
 | [`RESEARCH.md`](../research.md) | Dated adoption decisions and their local proof owners |
 | [`STANDALONE.md`](../standalone.md) | Origin-only spec for the move to the standalone ShaftHQ/chaosengine-harness repository |
-| [`assets/brand/`](../../assets/brand) | Origin identity masters; not copied into adopter installs. External logo skills are [declined](../research.md#logo-design-skill) |
+| [`docs/brand/`](../brand) | Origin identity masters; not copied into adopter installs. External logo skills are [declined](../research.md#logo-design-skill) |
 
 The installer records provenance and per-file ownership in the consumer
 project. Host adapters redirect to the canonical skill; they do not fork its
@@ -275,12 +275,12 @@ must rewrite it, so a `--consumer` install over a committed core reports
 `consumerMode.trackedCore` and asks you to commit the upgrade or untrack the
 core with `git rm --cached -r .chaos-engine` then add `/.chaos-engine/` to `.gitignore`.
 Memory's canonical store is bootstrapped from the pinned v5
-[schema bundle](../../schemas/memory-v5/SCHEMAS.md):
-[config](../../schemas/memory-v5/config.schema.json),
-[object](../../schemas/memory-v5/object.schema.json),
-[relation](../../schemas/memory-v5/relation.schema.json),
-[event](../../schemas/memory-v5/event.schema.json), and
-[patch](../../schemas/memory-v5/patch.schema.json) schemas. The active doctor runs
+[schema bundle](../../harness/schemas/memory-v5/SCHEMAS.md):
+[config](../../harness/schemas/memory-v5/config.schema.json),
+[object](../../harness/schemas/memory-v5/object.schema.json),
+[relation](../../harness/schemas/memory-v5/relation.schema.json),
+[event](../../harness/schemas/memory-v5/event.schema.json), and
+[patch](../../harness/schemas/memory-v5/patch.schema.json) schemas. The active doctor runs
 Memory status and validation inside the adopter project instead of treating a
 launchable CLI as proof of a usable store.
 
@@ -509,12 +509,12 @@ reviewed and delivered in the same delivery campaign as behavior changes.
 ## Nine host launch path
 
 Claude, Codex, Grok, Copilot, OpenCode, Cursor, and Antigravity enter through
-[hooks/launch.py](../../hooks/launch.py). Gemini enters through
-[hooks/launch.js](../../hooks/launch.js). Both launchers call
-[hooks/guard.py](../../hooks/guard.py), which calls
-[hooks/kernel.py](../../hooks/kernel.py) and
-[hooks/lifecycle.py](../../hooks/lifecycle.py). Grok Bot does not launch a hook.
-It reads the [bot entry card](../../references/bot-entry.md).
+[hooks/launch.py](../../harness/hooks/launch.py). Gemini enters through
+[hooks/launch.js](../../harness/hooks/launch.js). Both launchers call
+[hooks/guard.py](../../harness/hooks/guard.py), which calls
+[hooks/kernel.py](../../harness/hooks/kernel.py) and
+[hooks/lifecycle.py](../../harness/hooks/lifecycle.py). Grok Bot does not launch a hook.
+It reads the [bot entry card](../../harness/references/bot-entry.md).
 
 ```mermaid
 flowchart LR
@@ -564,7 +564,7 @@ primary, monochrome, lockup, specimen, favicon, and dedicated 16-pixel masters.
 Use the files as supplied. Do not redraw, recolor, rotate, crop, add effects,
 or scale the regular favicon down for the 16-pixel case. Palette values, clear
 space, asset selection, and geometry constraints are documented in the
-[brand identity guide](../../assets/brand/BRAND.md).
+[brand identity guide](../brand/BRAND.md).
 
 ## Develop and verify
 
@@ -589,33 +589,33 @@ They move here under
 
 ## Read next
 
-- [Delivery phase gates](../../references/work-github-playbook.md#delivery-workflow-phase-gates) — hooks vs skills map + research-before-mutation.
-- [Codacy Complexity gate](../../references/complexity-gate.md) — classifier helpers; Complexity ACTION_REQUIRED == unit red.
-- [Durable jobs](../../references/durable-jobs.md) — `tool.py job start|status|resume|stop|checkpoint`; long work outlives the session, one worker per job.
+- [Delivery phase gates](../../harness/references/work-github-playbook.md#delivery-workflow-phase-gates) — hooks vs skills map + research-before-mutation.
+- [Codacy Complexity gate](../../harness/references/complexity-gate.md) — classifier helpers; Complexity ACTION_REQUIRED == unit red.
+- [Durable jobs](../../harness/references/durable-jobs.md) — `tool.py job start|status|resume|stop|checkpoint`; long work outlives the session, one worker per job.
 
-- [Zero-LLM catalog](../../references/zero-llm-catalog.md) — deterministic doctor/install/repair paths.
-- [Context firewall](../../references/context-firewall.md) — research/explore subagent isolation; distillate only.
-- [Product-track self-improve](../../skills/self-improve/references/product-track.md) — product issues/evals + ChaosGauge Learning Session playbook.
-
-
-- [Token budget modes](../../references/token-budget-modes.md) — ultra-lean | balanced | deep.
+- [Zero-LLM catalog](../../harness/references/zero-llm-catalog.md) — deterministic doctor/install/repair paths.
+- [Context firewall](../../harness/references/context-firewall.md) — research/explore subagent isolation; distillate only.
+- [Product-track self-improve](../../harness/skills/self-improve/references/product-track.md) — product issues/evals + ChaosGauge Learning Session playbook.
 
 
-- [Host Parity Matrix v0](../../references/host-parity-matrix.md) — five-host outcome matrix and measured gaps.
-- [Eval / parity fixtures](../../references/harness-learn.md#eval-parity-fixture-suite) — cross-host CE policy fixture suite + failure ratchet.
-- [Harness eval suite](../../references/harness-learn.md#harness-eval-suite) — capability + regression pass@k gate for harness PRs.
+- [Token budget modes](../../harness/references/token-budget-modes.md) — ultra-lean | balanced | deep.
+
+
+- [Host Parity Matrix v0](../../harness/references/host-parity-matrix.md) — five-host outcome matrix and measured gaps.
+- [Eval / parity fixtures](../../harness/references/harness-learn.md#eval-parity-fixture-suite) — cross-host CE policy fixture suite + failure ratchet.
+- [Harness eval suite](../../harness/references/harness-learn.md#harness-eval-suite) — capability + regression pass@k gate for harness PRs.
 
 - CE lessons 2026-11-02 (retired duplicate spec) — orchestrator/media/harness gates issue 7692–issue 7721. The surviving rules live under `rules/`.
 
 
-- [Install or upgrade ChaosEngine](../../INSTALL.md)
-- [Canonical ChaosEngine entrypoint](../../skills/chaos-engine/SKILL.md)
-- [Lifecycle hooks](../../references/lifecycle-hooks.md)
+- [Install or upgrade ChaosEngine](../install.md)
+- [Canonical ChaosEngine entrypoint](../../harness/skills/chaos-engine/SKILL.md)
+- [Lifecycle hooks](../../harness/references/lifecycle-hooks.md)
 - <a href="../profiles/README.md">Project profiles</a>
 - [Research and adoption matrix](../research.md)
 - [Standalone source-repository spec](../standalone.md)
-- [Identity and brand rules](../../assets/brand/BRAND.md)
+- [Identity and brand rules](../brand/BRAND.md)
 
 ## Entry coverage
 
-Rules, hooks, skills, and tools must stay linked from [bot entry](../../references/bot-entry.md) and from the generated host skills index `.agents/skills/README.md`. Its unit gate (`tests/scripts/test_ce_entry_coverage.py`) still lives in ShaftHQ/SHAFT_ENGINE until the test move in ShaftHQ/SHAFT_ENGINE#8057 R2.
+Rules, hooks, skills, and tools must stay linked from [bot entry](../../harness/references/bot-entry.md) and from the generated host skills index `.agents/skills/README.md`. Its unit gate (`tests/scripts/test_ce_entry_coverage.py`) still lives in ShaftHQ/SHAFT_ENGINE until the test move in ShaftHQ/SHAFT_ENGINE#8057 R2.

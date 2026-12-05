@@ -62,7 +62,34 @@ valid_repository() {
 is_chaos_engine_source_tree() {
   script_dir="$1"
   [ -n "$script_dir" ] || return 1
-  [ -f "$script_dir/skills/chaos-engine/SKILL.md" ]
+  [ -f "$script_dir/skills/chaos-engine/SKILL.md" ] || [ -f "$script_dir/harness/skills/chaos-engine/SKILL.md" ]
+}
+
+remote_bootstrap_path() {
+  # Public URL is the root shim. That shim forwards to installer/bootstrap.py.
+  prefix=$1
+  if [ -n "$prefix" ]; then
+    printf '%s\n' "${prefix}/bootstrap.py"
+  else
+    printf '%s\n' "bootstrap.py"
+  fi
+}
+
+legacy_bootstrap_path() {
+  prefix=$1
+  if [ -n "$prefix" ]; then
+    printf '%s\n' "${prefix}/bootstrap.py"
+  else
+    printf '%s\n' "bootstrap.py"
+  fi
+}
+
+remote_bootstrap_url() {
+  printf 'https://raw.githubusercontent.com/%s/%s/%s\n' "$1" "$2" "$(remote_bootstrap_path "$3")"
+}
+
+legacy_bootstrap_url() {
+  printf 'https://raw.githubusercontent.com/%s/%s/%s\n' "$1" "$2" "$(legacy_bootstrap_path "$3")"
 }
 
 parse_chaos_engine_raw_url() {
@@ -87,11 +114,7 @@ parse_chaos_engine_raw_url() {
       prefix=
       ;;
   esac
-  if [ -n "$prefix" ]; then
-    bootstrap_path="$prefix/bootstrap.py"
-  else
-    bootstrap_path="bootstrap.py"
-  fi
+  bootstrap_path=$(remote_bootstrap_path "$prefix")
   folded=$(printf '%s' "$repository" | tr '[:upper:]' '[:lower:]')
   if command -v sha256sum >/dev/null 2>&1; then
     digest=$(printf '%s' "$folded" | sha256sum | awk '{print $1}')
@@ -104,7 +127,7 @@ parse_chaos_engine_raw_url() {
     repository=$DEFAULT_REPOSITORY
     ref=$DEFAULT_REF
     prefix=
-    bootstrap_path="bootstrap.py"
+    bootstrap_path=$(remote_bootstrap_path "")
   fi
   printf '%s|%s|%s|%s\n' "$repository" "$ref" "$prefix" "https://raw.githubusercontent.com/${repository}/${ref}/${bootstrap_path}"
 }
@@ -138,13 +161,13 @@ EOF
     # The standalone repository keeps the source at its root; other repositories
     # keep the legacy nested chaos-engine/ folder. bootstrap.py re-checks the layout.
     if [ "$(printf '%s' "$env_repository" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$DEFAULT_REPOSITORY" | tr '[:upper:]' '[:lower:]')" ]; then
-      printf '%s|%s|%s|%s\n' "$env_repository" "$ref" "" "https://raw.githubusercontent.com/${env_repository}/${ref}/bootstrap.py"
+      printf '%s|%s|%s|%s\n' "$env_repository" "$ref" "" "$(remote_bootstrap_url "$env_repository" "$ref" "")"
     else
-      printf '%s|%s|%s|%s\n' "$env_repository" "$ref" "chaos-engine" "https://raw.githubusercontent.com/${env_repository}/${ref}/chaos-engine/bootstrap.py"
+      printf '%s|%s|%s|%s\n' "$env_repository" "$ref" "chaos-engine" "$(remote_bootstrap_url "$env_repository" "$ref" "chaos-engine")"
     fi
     return 0
   fi
-  printf '%s|%s|%s|%s\n' "$DEFAULT_REPOSITORY" "$DEFAULT_REF" "" "https://raw.githubusercontent.com/${DEFAULT_REPOSITORY}/${DEFAULT_REF}/bootstrap.py"
+  printf '%s|%s|%s|%s\n' "$DEFAULT_REPOSITORY" "$DEFAULT_REF" "" "$(remote_bootstrap_url "$DEFAULT_REPOSITORY" "$DEFAULT_REF" "")"
 }
 
 with_maven_tools=
@@ -677,6 +700,21 @@ fetch() {
   }
 }
 
+fetch_remote_bootstrap() {
+  dest=$1
+  preferred=$2
+  # Capture curl's status. An if/&& list reports 0 when the fetch fails.
+  _fetch_bytes "$dest" "$(fixture_url "$preferred")" && return 0
+  status=$?
+  fallback=$(printf '%s' "$preferred" | sed 's#\(/installer\)\{0,1\}/bootstrap.py$#/installer/bootstrap.py#')
+  if [ "$fallback" != "$preferred" ]; then
+    _fetch_bytes "$dest" "$(fixture_url "$fallback")" && return 0
+    status=$?
+  fi
+  note_stage0
+  exit "$status"
+}
+
 source_record=$(resolve_source "${1:-}")
 repository=$(printf '%s\n' "$source_record" | cut -d'|' -f1)
 ref=$(printf '%s\n' "$source_record" | cut -d'|' -f2)
@@ -684,11 +722,7 @@ prefix=$(printf '%s\n' "$source_record" | cut -d'|' -f3)
 bootstrap_url=$(printf '%s\n' "$source_record" | cut -d'|' -f4-)
 branch=${CHAOS_ENGINE_BRANCH:-$ref}
 if [ -n "${CHAOS_ENGINE_BRANCH:-}" ]; then
-  if [ -n "$prefix" ]; then
-    bootstrap_url="https://raw.githubusercontent.com/${repository}/${branch}/${prefix}/bootstrap.py"
-  else
-    bootstrap_url="https://raw.githubusercontent.com/${repository}/${branch}/bootstrap.py"
-  fi
+  bootstrap_url=$(remote_bootstrap_url "$repository" "$branch" "$prefix")
 fi
 project="$(pwd)"
 
@@ -922,17 +956,19 @@ case "$script_path" in
   */install.sh|install.sh)
     if [ -f "$script_path" ]; then
       script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
-      if [ -f "$script_dir/bootstrap.py" ] && is_chaos_engine_source_tree "$script_dir"; then
+      if [ -f "$script_dir/installer/bootstrap.py" ] && is_chaos_engine_source_tree "$script_dir"; then
+        cp "$script_dir/installer/bootstrap.py" "$bootstrap"
+      elif [ -f "$script_dir/bootstrap.py" ] && is_chaos_engine_source_tree "$script_dir"; then
         cp "$script_dir/bootstrap.py" "$bootstrap"
       else
-        fetch "$bootstrap" "$(fixture_url "$bootstrap_url")"
+        fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
       fi
     else
-      fetch "$bootstrap" "$(fixture_url "$bootstrap_url")"
+      fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
     fi
     ;;
   *)
-    fetch "$bootstrap" "$(fixture_url "$bootstrap_url")"
+    fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
     ;;
 esac
 if [ -n "$managed_uv" ]; then

@@ -29,6 +29,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 COMMIT = "c004ac1b8bf3ba39bd752b22bfd57f5f402eae18"
 INSTALL_SH = ROOT / "install.sh"
 INSTALL_PS1 = ROOT / "install.ps1"
@@ -473,7 +476,7 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
     import contextlib
     import unittest.mock as mock
 
-    spec = importlib.util.spec_from_file_location("ce_issue_453_install", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location("ce_issue_453_install", installer_entry(ROOT, "install.py"))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -562,7 +565,7 @@ def _assert_wsl_mnt_project_relocates_cache(tmp_path: Path, project_arg: str) ->
         git config user.email t@example.com
         git config user.name T
         set +e
-        "{sys.executable}" "{ROOT / "install.py"}" install --dry-run --project {project_arg} --source "{ROOT}" --commit "{COMMIT}" --skip-tools > "{result}.out" 2> "{stderr_path}"
+        "{sys.executable}" "{installer_entry(ROOT, "install.py")}" install --dry-run --project {project_arg} --source "{ROOT}" --commit "{COMMIT}" --skip-tools > "{result}.out" 2> "{stderr_path}"
         code=$?
         set -e
         if [ -f "/mnt/c/home/.cache/chaos-engine/{marker}" ]; then

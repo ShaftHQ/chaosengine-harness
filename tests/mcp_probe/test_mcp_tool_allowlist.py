@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import install_doc, manifest_path, packs_root, runtime_root  # noqa: E402
 
 # Tool names from maven-tools-mcp 3.3.1 (commit 42cc4d16070637d8d579226e0fd8d55c4d31cbab).
 # tools/list on that jar is this set. A later release stays out until this set moves with the pin.
@@ -28,7 +31,7 @@ MAVEN_TOOLS_PINNED = frozenset(
 
 
 def _policy():
-    spec = importlib.util.spec_from_file_location("ce_mcp_probe_policy", ROOT / "runtime" / "mcp_policy.py")
+    spec = importlib.util.spec_from_file_location("ce_mcp_probe_policy", runtime_root(ROOT) / "mcp_policy.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -91,21 +94,21 @@ def test_probe_spec_read_only_name_is_declared_and_negative_name_is_not():
 
 
 def test_reviewed_pin_matches_allowlist_release():
-    """The clone pin, the source zip, and INSTALL.md name the allowlisted release."""
+    """The clone pin, the source zip, and the install doc name the allowlisted release."""
     policy = _policy()
     assert policy.EXPECTED_MCP_TOOL_NAMES["maven-tools-mcp"] == MAVEN_TOOLS_PINNED
     spec = importlib.util.spec_from_file_location(
-        "ce_maven_tools_pin", ROOT / "packs" / "java" / "maven_tools.py"
+        "ce_maven_tools_pin", packs_root(ROOT) / "java" / "maven_tools.py"
     )
     assert spec is not None and spec.loader is not None
     tools = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tools)
-    source = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+    source = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
     pinned = source["runtimes"]["maven-tools-source"]
     assert tools.MAVEN_TOOLS_MCP_VERSION == "3.3.1"
     assert tools.MAVEN_TOOLS_MCP_COMMIT == "42cc4d16070637d8d579226e0fd8d55c4d31cbab"
     assert pinned["version"] == tools.MAVEN_TOOLS_MCP_COMMIT
     assert pinned["url"].endswith(tools.MAVEN_TOOLS_MCP_COMMIT + ".zip")
-    install = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    install = install_doc(ROOT).read_text(encoding="utf-8")
     assert "3.3.1" in install
     assert tools.MAVEN_TOOLS_MCP_COMMIT in install

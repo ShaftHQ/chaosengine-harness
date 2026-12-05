@@ -15,9 +15,12 @@ import sys
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, install_doc, manifest_path, references_root, runtime_root, skills_root  # noqa: E402
 
 NAME_RE = re.compile(r"^(?:CHAOS_ENGINE_|CHAOS_|CE_)[A-Z0-9_]+$")
 _SHELL_RE = re.compile(
@@ -60,12 +63,15 @@ def _interesting(rel: str) -> bool:
         return True
     if rel in {
         "runtime/env_registry.json",
+        "harness/runtime/env_registry.json",
         "runtime/status_codes.json",
+        "harness/runtime/status_codes.json",
         "runtime/install_options.py",
-        "references/keywords.json",
+        "harness/runtime/install_options.py",
+        "references/keywords.json", "harness/references/keywords.json",
     }:
         return True
-    return rel.startswith(("runtime/env_registry.d/", "references/keywords.d/"))
+    return rel.startswith(("runtime/env_registry.d/", "harness/runtime/env_registry.d/", "references/keywords.d/", "harness/references/keywords.d/"))
 
 
 def _receiver_ok(node: ast.AST) -> bool:
@@ -148,7 +154,7 @@ class _EnvVisitor(ast.NodeVisitor):
 
 def catalog_env_names(root: Path) -> set[str]:
     """Env names declared on installer catalog rows. Missing file means none."""
-    path = root / "runtime" / "install_options.py"
+    path = runtime_root(root) / "install_options.py"
     if not path.is_file():
         return set()
     try:
@@ -169,13 +175,13 @@ def catalog_env_names(root: Path) -> set[str]:
 
 def load_env_registry(root: Path) -> dict[str, dict]:
     """Merge ``runtime/env_registry.json`` with ``runtime/env_registry.d/*.json``."""
-    path = root / "runtime" / "env_registry.json"
+    path = runtime_root(root) / "env_registry.json"
     entries: dict[str, dict] = {}
     if path.is_file():
         document = json.loads(path.read_text(encoding="utf-8"))
         for row in document.get("entries", []):
             entries[str(row["name"])] = row
-    folder = root / "runtime" / "env_registry.d"
+    folder = runtime_root(root) / "env_registry.d"
     if folder.is_dir():
         for extra_path in sorted(folder.glob("*.json")):
             extra = json.loads(extra_path.read_text(encoding="utf-8"))
@@ -253,8 +259,9 @@ def _parse(path: Path) -> ast.AST | None:
 
 def _keyword_phrases(root: Path) -> set[str]:
     phrases: set[str] = set()
-    paths = [root / "references" / "keywords.json"]
-    folder = root / "references" / "keywords.d"
+    refs = references_root(root)
+    paths = [refs / "keywords.json"]
+    folder = refs / "keywords.d"
     if folder.is_dir():
         paths.extend(sorted(folder.glob("*.json")))
     for path in paths:
@@ -289,7 +296,7 @@ def _kw_filled(node: ast.Call, name: str) -> bool:
 
 def catalog_findings(root: Path) -> list[str]:
     """Fail when a catalog call omits optin or effect."""
-    tree = _parse(root / "runtime" / "install_options.py")
+    tree = _parse(runtime_root(root) / "install_options.py")
     if tree is None:
         return []
     findings: list[str] = []
@@ -313,7 +320,7 @@ def catalog_findings(root: Path) -> list[str]:
 
 
 def _addon_ids(root: Path) -> list[str]:
-    tree = _parse(root / "runtime" / "install_options.py")
+    tree = _parse(runtime_root(root) / "install_options.py")
     if tree is None:
         return []
     for node in ast.walk(tree):
@@ -333,11 +340,11 @@ def _addon_ids(root: Path) -> list[str]:
 
 def _addon_flags(root: Path) -> set[str]:
     flags: set[str] = set()
-    path = root / "runtime" / "env_registry.json"
+    path = runtime_root(root) / "env_registry.json"
     documents = []
     if path.is_file():
         documents.append(json.loads(path.read_text(encoding="utf-8")))
-    folder = root / "runtime" / "env_registry.d"
+    folder = runtime_root(root) / "env_registry.d"
     if folder.is_dir():
         for extra in sorted(folder.glob("*.json")):
             documents.append(json.loads(extra.read_text(encoding="utf-8")))
@@ -404,7 +411,7 @@ def _dict_keys(node: ast.AST) -> list[str]:
 def keyword_source_findings(root: Path) -> list[str]:
     """Fail when a code-enforced phrase source is missing from the glossary."""
     known = _keyword_phrases(root)
-    if not known and not (root / "references" / "keywords.json").is_file():
+    if not known and not (references_root(root) / "keywords.json").is_file():
         return []
     required: list[tuple[str, str]] = []
     kernel = _parse(root / "hooks" / "kernel.py")
@@ -434,9 +441,10 @@ def keyword_source_findings(root: Path) -> list[str]:
                     ):
                         for key in _dict_keys(child.value):
                             required.append((key, f"hooks/lifecycle.py:{child.lineno}"))
-    if (root / "skills/local-agency/scripts/worker_ce_entry.py").is_file():
+    agency = skills_root(root) / "local-agency" / "scripts"
+    if (agency / "worker_ce_entry.py").is_file():
         required.append(("ce_load: required", "skills/local-agency/scripts/worker_ce_entry.py:24"))
-    if (root / "skills/local-agency/scripts/design_turn_gate.py").is_file():
+    if (agency / "design_turn_gate.py").is_file():
         required.append(("CE_BRIEF_LOCATORS:", "skills/local-agency/scripts/design_turn_gate.py:11"))
     findings: list[str] = []
     for phrase, site in required:
@@ -482,9 +490,9 @@ _DIRECTIVE_RE = re.compile(
 
 def _doc_files(root: Path) -> list[Path]:
     found: list[Path] = []
-    for path in (root / "README.md", root / "AGENTS.md", root / "INSTALL.md", root / "llms.txt"):
-        if path.is_file():
-            found.append(path)
+    for p in (root / "README.md", root / "AGENTS.md", install_doc(root), root / "llms.txt"):
+        if p is not None and p.is_file():
+            found.append(p)
     docs = root / "docs"
     if docs.is_dir():
         found.extend(sorted(path for path in docs.rglob("*.md") if "research" not in path.parts))

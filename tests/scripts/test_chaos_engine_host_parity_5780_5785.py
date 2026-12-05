@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import references_root, runtime_root, skills_root  # noqa: E402
 
 _CLEAR_ENV = {
     "CLAUDE_CONFIG",
@@ -40,9 +41,9 @@ def _clean_env() -> dict[str, str]:
 class HostParity5780Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.policy = load(ROOT / "runtime" / "mcp_policy.py", "ce_mcp_policy_5780")
-        cls.learn = load(ROOT / "runtime" / "learn_traces.py", "ce_learn_traces_5780")
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "ce_hosts_5780")
+        cls.policy = load(runtime_root(ROOT) / "mcp_policy.py", "ce_mcp_policy_5780")
+        cls.learn = load(runtime_root(ROOT) / "learn_traces.py", "ce_learn_traces_5780")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hosts_5780")
 
     def test_heal_prompt_strips_when_gh_healthy(self):
         self.assertIn("when gh auth status succeeds", self.policy.HEAL_PROMPT)
@@ -256,7 +257,7 @@ class HostParity5780Tests(unittest.TestCase):
             self.assertIn("<redacted>", all_text)
 
     def test_overlay_never_vendors_grok_office_game_skills(self):
-        src = ROOT / "skills"
+        src = skills_root(ROOT)
         self.assertEqual([], self.policy.overlay_forbidden_bundled_skills(src))
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -275,11 +276,11 @@ class HostParity5780Tests(unittest.TestCase):
         status = self.policy.grok_host_product_status()
         self.assertEqual("documented-limit", status["status"])
         self.assertIn("GAP-GROK-BUNDLED", status["limit"])
-        docs = (ROOT / "references/prefer-cli-over-mcp.md").read_text(
+        docs = (references_root(ROOT) / "prefer-cli-over-mcp.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("GAP-GROK-BUNDLED", docs)
-        matrix = (ROOT / "references/host-parity-matrix.md").read_text(
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("GAP-GROK-BUNDLED", matrix)

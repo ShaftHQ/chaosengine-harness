@@ -14,8 +14,12 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CATALOG = ROOT / "references/zero-llm-catalog.md"
-SILENT_DOC = ROOT / "references/execution-workflows.md"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, hooks_root, installer_entry, runtime_root, references_root  # noqa: E402
+ensure_import_path(ROOT)
+CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
+SILENT_DOC = references_root(ROOT) / "execution-workflows.md"
 
 
 def load(path: Path, name: str):
@@ -29,20 +33,20 @@ def load(path: Path, name: str):
 class S0S1SelfImproveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.learning = load(ROOT / "runtime" / "learning.py", "ce_learning_s0s1")
+        cls.learning = load(runtime_root(ROOT) / "learning.py", "ce_learning_s0s1")
         cls.counters = load(
-            ROOT / "runtime" / "learning_counters.py", "ce_counters_s0s1"
+            runtime_root(ROOT) / "learning_counters.py", "ce_counters_s0s1"
         )
-        cls.heuristics = load(ROOT / "runtime" / "heuristics.py", "ce_heuristics_s0s1")
-        cls.silent = load(ROOT / "runtime" / "silent_verify.py", "ce_silent_s0s1")
+        cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_heuristics_s0s1")
+        cls.silent = load(runtime_root(ROOT) / "silent_verify.py", "ce_silent_s0s1")
         cls.lifecycle = load(
-            ROOT / "hooks/lifecycle.py", "ce_lifecycle_s0s1"
+            hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s0s1"
         )
         cls.learn_session = load(
-            ROOT / "runtime" / "learning_session.py", "ce_learn_session_s0s1"
+            runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s0s1"
         )
-        cls.retrieve = load(ROOT / "runtime" / "retrieve.py", "ce_retrieve_s0s1")
-        cls.install = load(ROOT / "install.py", "ce_install_s0s1")
+        cls.retrieve = load(runtime_root(ROOT) / "retrieve.py", "ce_retrieve_s0s1")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_s0s1")
 
     def test_learning_metrics_aggregates_queue_and_counters(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -140,7 +144,7 @@ class S0S1SelfImproveTests(unittest.TestCase):
                 completed = subprocess.run(  # nosec B603
                     [
                         sys.executable,
-                        str(ROOT / "runtime" / "learning_session.py"),
+                        str(runtime_root(ROOT) / "learning_session.py"),
                         "finalize",
                         "--session-id",
                         "s0s1-cli-silent",
@@ -236,7 +240,7 @@ class S0S1SelfImproveTests(unittest.TestCase):
 
     def test_learning_metrics_cli(self):
         completed = subprocess.run(  # nosec B603
-            [sys.executable, str(ROOT / "runtime" / "learning.py"), "metrics", "--project", str(ROOT)],
+            [sys.executable, str(runtime_root(ROOT) / "learning.py"), "metrics", "--project", str(ROOT)],
             cwd=ROOT,
             capture_output=True,
             text=True,

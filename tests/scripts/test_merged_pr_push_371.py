@@ -10,7 +10,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+GUARD_PATH = hooks_root(ROOT) / "guard.py"
 
 
 def _load(name: str, path: Path):

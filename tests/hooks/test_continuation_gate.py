@@ -7,9 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# When placed in tests/hooks/test_continuation_gate.py, resolve hooks/ cleanly:
-_HERE = Path(__file__).resolve().parent
-_HOOKS = _HERE.parents[1] / "hooks" if (_HERE.parents[1] / "hooks").is_dir() else _HERE
+# Prefer harness/hooks when present, else repo hooks/.
+_ROOT = Path(__file__).resolve().parents[2]
+_HOOKS = _ROOT / "harness" / "hooks"
+if not _HOOKS.is_dir():
+    _HOOKS = _ROOT / "hooks"
 sys.path.insert(0, str(_HOOKS))
 import continuation_gate as cg  # noqa: E402
 

@@ -26,6 +26,10 @@ from vt_screen import Screen
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import brand_root, ensure_import_path, installer_entry, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 GOLDEN = ROOT / "tests" / "scripts" / "golden" / "installer-frame"
 OPS = (
     "Resolve source",
@@ -52,8 +56,8 @@ def load(name: str, path: Path):
     return module
 
 
-BOOTSTRAP = load("ce_bootstrap_live_frame", ROOT / "bootstrap.py")
-UI = load("ce_ui_live_frame", ROOT / "runtime" / "ce_ui.py")
+BOOTSTRAP = load("ce_bootstrap_live_frame", installer_entry(ROOT, "bootstrap.py"))
+UI = load("ce_ui_live_frame", runtime_root(ROOT) / "ce_ui.py")
 MARK = load("ce_brand_mark_live_frame", ROOT / "scripts" / "ci" / "render_brand_mark.py")
 
 
@@ -388,7 +392,7 @@ def test_legacy_code_pages_use_ascii(encoding: str) -> None:
 
 
 def test_mark_aspect_is_within_ten_percent_of_the_symbol() -> None:
-    layers = MARK.load_layers((ROOT / "assets" / "brand" / "symbol-primary.svg").read_text(encoding="utf-8"))
+    layers = MARK.load_layers((brand_root(ROOT) / "symbol-primary.svg").read_text(encoding="utf-8"))
     left, top, right, bottom = MARK.ink_box(layers)
     ink = (right - left) / (bottom - top)
     assert abs(ink - 0.80) / 0.80 < 0.05
@@ -404,7 +408,7 @@ def test_mark_aspect_is_within_ten_percent_of_the_symbol() -> None:
 
 
 def test_bootstrap_has_no_return_break_or_continue_in_finally() -> None:
-    tree = ast.parse((ROOT / "bootstrap.py").read_text(encoding="utf-8"))
+    tree = ast.parse((installer_entry(ROOT, "bootstrap.py")).read_text(encoding="utf-8"))
     offenders: list[int] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Try):
@@ -452,7 +456,7 @@ def _cursor_script(body: str) -> str:
         import os, sys
         sys.path.insert(0, {str(ROOT)!r})
         import importlib.util
-        spec = importlib.util.spec_from_file_location("ce_cursor_child", {str(ROOT / "bootstrap.py")!r})
+        spec = importlib.util.spec_from_file_location("ce_cursor_child", {str(installer_entry(ROOT, "bootstrap.py"))!r})
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         os.environ["TERM"] = "xterm-256color"

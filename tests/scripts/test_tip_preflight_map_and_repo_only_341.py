@@ -1,6 +1,8 @@
 """Tip preflight map drift and repo-only command checks (Issue 341)."""
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import subprocess
 from pathlib import Path
@@ -8,6 +10,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import runtime_root, skills_root  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -20,7 +28,7 @@ def _load(path: Path, name: str):
 
 
 TIP = _load(
-    ROOT / "skills/local-agency/scripts/tip_preflight.py",
+    skills_root(ROOT) / "local-agency/scripts/tip_preflight.py",
     "ce_tip_preflight_341",
 )
 
@@ -43,7 +51,7 @@ def _make_repo(tmp_path: Path) -> Path:
     (overlay / "runtime").mkdir(parents=True)
     (overlay / "references").mkdir(parents=True)
     script = overlay / "runtime/harness_map.py"
-    script.write_text((ROOT / "runtime/harness_map.py").read_text(encoding="utf-8"), encoding="utf-8")
+    script.write_text((runtime_root(ROOT) / "harness_map.py").read_text(encoding="utf-8"), encoding="utf-8")
     harness_map = _load(script, "ce_test_harness_map_341")
     map_file = overlay / "references/harness-map.md"
     map_file.write_text(harness_map.render(overlay), encoding="utf-8")

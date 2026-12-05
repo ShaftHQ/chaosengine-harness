@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import errno
 import hashlib
@@ -21,12 +23,18 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import harness_root, hooks_root, manifest_path, plugin_adapters_root, runtime_root, tool_entry, vendor_root, skills_root  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 
 OVERLAY = session_overlay(ROOT)
-HOSTS = ROOT / "runtime" / "hosts.py"
-TOOL = ROOT / "tool.py"
+HOSTS = runtime_root(ROOT) / "hosts.py"
+TOOL = tool_entry(ROOT)
 _COPILOT_HOOK_EVENTS = {
     "sessionStart",
     "sessionEnd",
@@ -276,7 +284,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             project = home / "workspace"
             launch_dir = project / ".chaos-engine" / "hooks"
             launch_dir.mkdir(parents=True)
-            shutil.copy(ROOT / "hooks" / "launch.py", launch_dir / "launch.py")
+            shutil.copy(hooks_root(ROOT) / "launch.py", launch_dir / "launch.py")
             bare = home / "bare"
             bare.mkdir()
             with mock.patch.dict(os.environ, {}, clear=False):
@@ -322,7 +330,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             bound = home / "bound"
             guard_dir = bound / ".chaos-engine" / "hooks"
             guard_dir.mkdir(parents=True)
-            shutil.copy(ROOT / "hooks" / "launch.py", guard_dir / "launch.py")
+            shutil.copy(hooks_root(ROOT) / "launch.py", guard_dir / "launch.py")
             (bound / ".chaos-engine" / "install.py").write_text("print('project')\n", encoding="utf-8")
             log = bound / "guard-log"
             (guard_dir / "guard.py").write_text(
@@ -1341,7 +1349,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
         self.assertIn("Elicitation", module.CLAUDE_HOOK_EVENTS)
         self.assertIn("PreSkillShellCommand", module.CLAUDE_HOOK_EVENTS)
         self.assertIn("InstructionsLoaded", module.CLAUDE_HOOK_EVENTS)
-        lifecycle = load(ROOT / "hooks" / "lifecycle.py", "chaos_engine_lifecycle_events_274")
+        lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "chaos_engine_lifecycle_events_274")
         self.assertIn("PreSkillShellCommand", lifecycle.LIFECYCLE_EVENTS)
         self.assertIn("InstructionsLoaded", lifecycle.LIFECYCLE_EVENTS)
         document = json.loads(module.lifecycle_hooks_document("claude"))
@@ -1441,7 +1449,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             )
             for name in ("kernel.py", "lifecycle.py"):
                 self.assertEqual(
-                    (ROOT / "hooks" / name).read_bytes(),
+                    (hooks_root(ROOT) / name).read_bytes(),
                     (project / "plugins/chaos-engine/hooks" / name).read_bytes(),
                 )
             memory_config = json.loads(project.joinpath(".memory/config.json").read_text())
@@ -1479,15 +1487,15 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 ("icm-architect", "icm-architect"),
             ):
                 pin = json.loads(
-                    (ROOT / "vendor" / vendor / "PIN.json").read_text(
+                    (vendor_root(ROOT) / vendor / "PIN.json").read_text(
                         encoding="utf-8"
                     )
                 )
-                adapter = ROOT / "plugin-adapters" / vendor / "SKILL.md"
+                adapter = plugin_adapters_root(ROOT) / vendor / "SKILL.md"
                 for relative in pin["files"]:
                     published = project / "plugins" / name / relative
                     self.assertTrue(published.is_file(), published)
-                    expected = ROOT / "vendor" / vendor / relative
+                    expected = vendor_root(ROOT) / vendor / relative
                     if relative == f"skills/{vendor}/SKILL.md" and adapter.is_file():
                         # #6198: the listed skill is the short adapter.
                         expected = adapter
@@ -1707,7 +1715,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
         dest = Path(root) / ".chaos-engine" / "hooks"
         dest.mkdir(parents=True, exist_ok=True)
         target = dest / "launch.py"
-        source = ROOT / "hooks/launch.py"
+        source = hooks_root(ROOT) / "launch.py"
         if not target.exists():
             target.write_bytes(source.read_bytes())
 
@@ -1925,7 +1933,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
     def test_inline_launch_reports_missing_cwd_without_private_paths(self):
 
         module = load(HOSTS, "chaos_engine_hook_missing_cwd")
-        launch = str((ROOT / "hooks/launch.py").resolve())
+        launch = str((hooks_root(ROOT) / "launch.py").resolve())
         event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -2022,7 +2030,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
         ):
             self.assertTrue(module.is_cwd_unavailable_errno(code), code)
         # #7667: errno mapping lives in hooks/launch.py (short command is a pointer).
-        launch = (ROOT / "hooks/launch.py").read_text(encoding="utf-8")
+        launch = (hooks_root(ROOT) / "launch.py").read_text(encoding="utf-8")
         for token in ("ESTALE", "ENOTCONN", "ENOENT"):
             self.assertIn(token, launch)
         self.assertIn("repository working directory unavailable", launch)
@@ -2063,7 +2071,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
         self.assertEqual(preventive, gemini["BeforeTool"][0]["matcher"])
         self.assertEqual(observational, gemini["AfterTool"][0]["matcher"])
 
-        launcher = (ROOT / "hooks/launch.js").read_text(encoding="utf-8")
+        launcher = (hooks_root(ROOT) / "launch.js").read_text(encoding="utf-8")
         self.assertLess(launcher.index("matchesHook()"), launcher.index("guardPath();"))
         self.assertIn("matchers.json", launcher)
 
@@ -2164,7 +2172,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             self.assertEqual(set(module.managed_paths()), set(receipt["after"]))
             installed_hook = project / "plugins/chaos-engine/hooks/session_scratch.py"
             self.assertTrue(installed_hook.is_file())
-            self.assertEqual((ROOT / "hooks/session_scratch.py").read_bytes(), installed_hook.read_bytes())
+            self.assertEqual((hooks_root(ROOT) / "session_scratch.py").read_bytes(), installed_hook.read_bytes())
             self.assertEqual("healthy", module.verify(project, core_commit="2" * 40)["status"])
             self.assertTrue(project.joinpath(".gitignore").read_text().startswith("user-owned-rule/"))
 
@@ -3003,7 +3011,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "patch.schema.json",
                 "relation.schema.json",
             ):
-                src = ROOT / "schemas/memory-v5" / name
+                src = harness_root(ROOT) / "schemas/memory-v5" / name
                 (memory / "schema" / name).write_bytes(src.read_bytes())
             architecture = memory / "memory/architecture.json"
             legacy_object = {
@@ -3766,7 +3774,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                     tool.guard_mempalace_mcp(project / ".chaos-engine", [])
 
     def test_hosts_module_source_has_no_portable_forbidden_tokens(self):
-        catalog = json.loads((ROOT / "distributions.json").read_text(encoding="utf-8"))
+        catalog = json.loads((manifest_path(ROOT, "distributions.json")).read_text(encoding="utf-8"))
         tokens = catalog["distributions"]["portable"]["forbiddenTokens"]
         text = HOSTS.read_text(encoding="utf-8").casefold()
         for token in tokens:
@@ -5480,7 +5488,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             self.assertEqual(current[".memory/events.jsonl"], project.joinpath(".memory/events.jsonl").read_bytes())
             self.assertEqual(current["mempalace.yaml"], project.joinpath("mempalace.yaml").read_bytes())
             self.assertEqual(
-                (ROOT / "hooks/guard.py").read_bytes(),
+                (hooks_root(ROOT) / "guard.py").read_bytes(),
                 project.joinpath("plugins/chaos-engine/hooks/guard.py").read_bytes(),
             )
             self.assertEqual(
@@ -5823,9 +5831,9 @@ class HostReceiptImageTest(unittest.TestCase):
 class CompanionPinTest(unittest.TestCase):
     def test_checked_in_blobs_match_pin_digests(self) -> None:
         pins = (
-            ROOT / "vendor/caveman/PIN.json",
-            ROOT / "vendor/ponytail/PIN.json",
-            ROOT / "vendor/icm-architect/PIN.json",
+            vendor_root(ROOT) / "caveman/PIN.json",
+            vendor_root(ROOT) / "ponytail/PIN.json",
+            vendor_root(ROOT) / "icm-architect/PIN.json",
         )
         for pin_path in pins:
             with self.subTest(pin=pin_path.as_posix()):
@@ -5845,14 +5853,14 @@ class CompanionPinTest(unittest.TestCase):
                     self.assertEqual(digest, expected, relative)
 
     def test_entrypoint_does_not_restate_vendor_skill_bodies(self) -> None:
-        entrypoint = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
+        entrypoint = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         caveman = (
-            ROOT / "vendor/caveman/skills/caveman/SKILL.md"
+            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
         ).read_text(encoding="utf-8")
         ponytail = (
-            ROOT / "vendor/ponytail/skills/ponytail/SKILL.md"
+            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
         ).read_text(encoding="utf-8")
         self.assertIn("Respond terse like smart caveman", caveman)
         self.assertIn("You are a lazy senior developer", ponytail)
@@ -5886,7 +5894,7 @@ class TokenEconomyWave2HostsParityTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location("ce_hosts_wave2", ROOT / "runtime" / "hosts.py")
+        spec = importlib.util.spec_from_file_location("ce_hosts_wave2", runtime_root(ROOT) / "hosts.py")
         cls.hosts = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.hosts)
 

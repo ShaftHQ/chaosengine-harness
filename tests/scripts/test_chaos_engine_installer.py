@@ -20,7 +20,10 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTALLER = ROOT / "install.py"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import evals_experiments_root, install_doc, installer_entry, manifest_path, runtime_root  # noqa: E402
+INSTALLER = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
 
@@ -258,7 +261,7 @@ class ChaosEngineInstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -1862,7 +1865,7 @@ module.install_with_dependencies(project, source, "3" * 40)
     def test_invalid_capability_descriptor_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = copy_source(Path(temporary) / "source")
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["components"] = {
                 "core": {"owner": "nobody", "scope": "project", "lifecycle": "receipt-owned", "taskImpact": "required"}
@@ -1904,7 +1907,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -1945,7 +1948,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             root = Path(temporary)
             project = root / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -1974,7 +1977,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def provision(runtime, specification):
                 return dependency_module.repair(
@@ -2720,7 +2723,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("portable", manifest["distribution"]["id"])
             self.assertRegex(manifest["distribution"]["policySha256"], r"^[0-9a-f]{64}$")
             runtime_files = set(
-                json.loads((SOURCE / "distributions.json").read_text(encoding="utf-8"))[
+                json.loads((manifest_path(SOURCE, "distributions.json")).read_text(encoding="utf-8"))[
                     "distributions"
                 ]["portable"]["runtimeFiles"]
             )
@@ -2918,7 +2921,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             source = copy_source(root / "source")
             project = root / "consumer"
             project.mkdir()
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["profile"] = "missing"
             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
@@ -2937,7 +2940,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 outside.joinpath(name).write_text("{}", encoding="utf-8")
             project = root / "consumer"
             project.mkdir()
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["profile"] = "../../outside"
             catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
@@ -2953,7 +2956,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project = root / "consumer"
             project.mkdir()
             MODULE.install(project, source, TEST_COMMIT)
-            catalog_path = source / "distributions.json"
+            catalog_path = manifest_path(source, "distributions.json")
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             catalog["distributions"]["portable"]["forbiddenTokens"].append(
                 "never-present-marker"
@@ -3070,11 +3073,11 @@ module.install_with_dependencies(project, source, "3" * 40)
         self.assertNotIn("README.md", relatives)
         self.assertTrue((SOURCE / "README.md").is_file())
         self.assertTrue((SOURCE / "docs/standalone.md").is_file())
-        self.assertTrue(any(relative.startswith("schemas/memory-v5/") for relative in relatives))
+        self.assertTrue(any(relative.startswith("schemas/memory-v5/") or relative.startswith("harness/schemas/memory-v5/") for relative in relatives))
         self.assertNotIn("INSTALL.md", relatives)
-        self.assertTrue((SOURCE / "INSTALL.md").is_file())
+        self.assertTrue(install_doc(SOURCE).is_file())
         self.assertFalse(any(relative.startswith("experiments/") for relative in relatives))
-        self.assertTrue((SOURCE / "experiments/harness-ab/procedure.md").is_file())
+        self.assertTrue((evals_experiments_root(SOURCE) / "harness-ab/procedure.md").is_file())
         self.assertIn("LICENSE", relatives)
 
     def test_stage_loss_fails_before_publish(self):
@@ -3138,7 +3141,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertNotIn("chaosengine-memory", project.joinpath(".mcp.json").read_text())
 
     def test_public_install_repairs_a_missing_managed_tool_on_normal_upgrade(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3178,8 +3181,8 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
 
     def test_absent_core_recovery_removes_owned_links_without_following_targets(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
-        specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
+        specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
         with tempfile.TemporaryDirectory() as temporary:
             runtime = Path(temporary) / ".chaos-engine-runtime"
 
@@ -3262,7 +3265,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 path.write_text(updated, encoding="utf-8")
             self.assertNotEqual(before, "".join(after))
             legacy_module = load_module(legacy_dependencies)
-            current_module = load_module(SOURCE / "runtime" / "dependencies.py")
+            current_module = load_module(runtime_root(SOURCE) / "dependencies.py")
 
             def legacy_provision(runtime, specification):
                 return legacy_module.repair(
@@ -3366,7 +3369,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse((project / MODULE.CROSS_ROLLBACK_JOURNAL_NAME).exists())
 
     def test_status_reports_dependency_freshness_without_mutating_it(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3477,7 +3480,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.joinpath(".chaos-engine-hosts.json").write_bytes(
                 hosts.receipt_bytes(receipt, project)
             )
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             account_setup = mock.Mock(return_value={
                 "commands": {
                     name: str(Path(sys.executable).resolve())
@@ -3529,7 +3532,7 @@ module.install_with_dependencies(project, source, "3" * 40)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             project.joinpath(".agents/skills/graphify/user.txt").parent.mkdir(parents=True)
             project.joinpath(".agents/skills/graphify/user.txt").write_text(
                 "keep graphify\n", encoding="utf-8"
@@ -3688,7 +3691,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual(TEST_COMMIT, MODULE.status(project)["commit"])
 
     def test_initializer_failure_removes_only_runtime_created_by_install(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -3725,13 +3728,13 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse((project / ".chaos-engine-runtime").exists())
 
     def test_initializer_failure_preserves_preexisting_verified_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
             runtime = project / ".chaos-engine-runtime"
             specification = dependency_module.load_specification(
-                SOURCE / "dependencies.json"
+                manifest_path(SOURCE, "dependencies.json")
             )
             dependency_module.repair(
                 runtime,
@@ -4023,7 +4026,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine").exists())
 
     def test_default_uninstall_removes_an_owned_dependency_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4127,7 +4130,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine-hosts.json").exists())
 
     def test_core_uninstall_collision_is_preflighted_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4164,7 +4167,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(sentinel.exists())
 
     def test_late_core_uninstall_failure_restores_prepared_runtime(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4184,7 +4187,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine-runtime.removing").exists())
 
     def test_dependency_cancel_failure_does_not_skip_host_cancel(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -4206,11 +4209,11 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("healthy", host.verify(project, core_commit=TEST_COMMIT)["status"])
 
     def test_absent_core_retry_finishes_owned_runtime_and_tombstone(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -4224,11 +4227,11 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(removing.exists())
 
     def test_absent_core_retry_respects_the_dependency_runtime_lock(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -4241,11 +4244,11 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertTrue(runtime.exists())
 
     def test_absent_core_invalid_journal_fails_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = dependency_module.load_specification(SOURCE / "dependencies.json")
+            specification = dependency_module.load_specification(manifest_path(SOURCE, "dependencies.json"))
             runtime = project / ".chaos-engine-runtime"
             dependency_module.repair(
                 runtime, specification, runner=ChaosEngineDependenciesRunner(runtime)
@@ -4258,7 +4261,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertTrue(runtime.exists())
 
     def test_absent_core_with_unprepared_hosts_fails_before_runtime_removal(self):
-        dependency_module = load_module(SOURCE / "runtime" / "dependencies.py")
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
@@ -5082,7 +5085,7 @@ class NestedOverlayTree6225Test(unittest.TestCase):
             def ignored(directory, names):
                 skipped = set(patterns(directory, names))
                 if Path(directory).resolve() == SOURCE.resolve():
-                    skipped |= {".git", "tests", ".chaos-engine-state", "graphify-out"} & set(names)
+                    skipped |= {".git", "tests", ".chaos-engine-state", "graphify-out", ".agents", ".grok"} & set(names)
                     skipped.update(name for name in names if name.startswith("tmp"))
                 return skipped
 
@@ -5114,7 +5117,10 @@ class NestedOverlayTree6225Test(unittest.TestCase):
                 for path in MODULE.source_files(source, "repository", selected)
             }
             self.assertIn(relative.as_posix(), packaged)
-            probe = source / "references" / "identity-probe.md"
+            probe_dir = source / "references"
+            if not probe_dir.is_dir():
+                probe_dir = source / "harness" / "references"
+            probe = probe_dir / "identity-probe.md"
             probe.write_text("mohab\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "identity-probe.md"):
                 MODULE.source_files(source, "repository", selected)
@@ -5264,7 +5270,7 @@ class ReceiptShimWiring6230Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(temporary)
             (project / ".cursor").mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -5296,7 +5302,7 @@ class ReceiptShimWiring6230Test(unittest.TestCase):
     def test_codex_completion_keeps_receipt_owned_antigravity_hooks(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = self.project(temporary)
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(
@@ -5390,7 +5396,7 @@ class StaleGraphRefreshOnInstall6234Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            specification = json.loads((SOURCE / "dependencies.json").read_text(encoding="utf-8"))
+            specification = json.loads((manifest_path(SOURCE, "dependencies.json")).read_text(encoding="utf-8"))
             controller = SimpleNamespace(
                 load_specification=lambda _path: specification,
                 install_account_dependencies=mock.Mock(

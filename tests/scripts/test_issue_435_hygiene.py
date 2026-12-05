@@ -13,6 +13,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import tool_entry  # noqa: E402
 HYGIENE_PATH = ROOT / "scripts" / "ci" / "check_repo_hygiene.py"
 
 
@@ -203,7 +204,7 @@ def test_size_failures_default_omits_untracked_includes_flag(tmp_path: Path) -> 
 def test_tree_size_dead_modules_and_production_loader() -> None:
     assert hygiene.size_failures(ROOT) == []
     assert hygiene.dead_modules(ROOT) == []
-    spec = importlib.util.spec_from_file_location("ce_tool_production", ROOT / "tool.py")
+    spec = importlib.util.spec_from_file_location("ce_tool_production", tool_entry(ROOT))
     if spec is None or spec.loader is None:
         raise RuntimeError("could not load tool.py")
     module = importlib.util.module_from_spec(spec)

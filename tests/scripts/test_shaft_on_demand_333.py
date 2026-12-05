@@ -7,16 +7,24 @@ reference. This file does not install or run that installer.
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT / "references/details/automation-on-demand.md"
-SKILL = ROOT / "skills/chaos-engine/SKILL.md"
-ROUTING = ROOT / "packs/shaft/routing.md"
-HARNESS_MAP = ROOT / "references/harness-map.md"
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, packs_root, references_root, skills_root  # noqa: E402
+REFERENCE = references_root(ROOT) / "details/automation-on-demand.md"
+SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
+ROUTING = packs_root(ROOT) / "shaft/routing.md"
+HARNESS_MAP = references_root(ROOT) / "harness-map.md"
 ROUTE_START = "<!-- HARNESS-ROUTES:START -->"
 ROUTE_END = "<!-- HARNESS-ROUTES:END -->"
 RELATIVE = "references/details/automation-on-demand.md"
@@ -24,7 +32,7 @@ RELATIVE = "references/details/automation-on-demand.md"
 
 def load_installer():
     spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_shaft_on_demand_333", ROOT / "install.py"
+        "chaos_engine_installer_shaft_on_demand_333", installer_entry(ROOT, "install.py")
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")

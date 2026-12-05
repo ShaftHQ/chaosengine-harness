@@ -1,6 +1,6 @@
 # First install
 
-Source of truth: [INSTALL.md](../../INSTALL.md).
+Source of truth: [INSTALL.md](../install.md).
 
 Run the one-liner from the project root. The installer pins the commit it used. Then run doctor if you want a later health check.
 

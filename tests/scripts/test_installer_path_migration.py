@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import json
 import os
@@ -13,11 +15,17 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load_installer():
     spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_path_migration", ROOT / "install.py"
+        "chaos_engine_installer_path_migration", installer_entry(ROOT, "install.py")
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")
@@ -49,10 +57,9 @@ KEPT_CI = (
 )
 EXCLUDED_DETAILS = ()
 KEPT_DETAILS = (
-    "references/installer-program.md",
-    "references/installer-program.md",
-    "references/design-review-video-checklist.md",
-    "references/work-github-playbook.md",
+    "harness/references/installer-program.md",
+    "harness/references/design-review-video-checklist.md",
+    "harness/references/work-github-playbook.md",
 )
 
 
@@ -236,13 +243,14 @@ class ConsumerPayloadLeanTest(unittest.TestCase):
         origin_doc_prefixes = ("guides/", "docs/")
         origin_doc_files = {
             "README.md",
-            "INSTALL.md",
+            "docs/install.md",
             "CONTRIBUTING.md",
             "CHANGELOG.md",
             "ROADMAP.md",
             "SECURITY.md",
             "CODE_OF_CONDUCT.md",
             "references/harness-files.md",
+            "harness/references/harness-files.md",
         }
         broken: list[str] = []
         for relative in sorted(payload):

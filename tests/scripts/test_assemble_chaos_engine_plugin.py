@@ -14,13 +14,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import agent_plugins_root, manifest_path, references_root, skills_root  # noqa: E402
 
 from scripts.ci.assemble_chaos_engine_plugin import assemble  # noqa: E402
 from scripts.ci.check_plugin_changelog_version import defects, engine_version  # noqa: E402
 
 
 def _runtime_names() -> list[str]:
-    manifest = json.loads((ROOT / "distributions.json").read_text(encoding="utf-8"))
+    manifest = json.loads((manifest_path(ROOT, "distributions.json")).read_text(encoding="utf-8"))
     files = manifest["distributions"]["portable"]["runtimeFiles"]
     return ["__main__.py", "tool.py", *files]
 
@@ -56,21 +57,21 @@ class AssembleChaosEnginePluginTest(unittest.TestCase):
             self.assertEqual(version, manifest["version"])
             self.assertEqual("chaos-engine", manifest["name"])
         self.assertEqual(
-            (ROOT / "agent-plugins/chaos-engine/CHANGELOG.md").read_bytes(),
+            (agent_plugins_root(ROOT) / "chaos-engine/CHANGELOG.md").read_bytes(),
             (self.package / "CHANGELOG.md").read_bytes(),
         )
         self.assertEqual(
-            (ROOT / "agent-plugins/chaos-engine/COMPATIBILITY.md").read_bytes(),
+            (agent_plugins_root(ROOT) / "chaos-engine/COMPATIBILITY.md").read_bytes(),
             (self.package / "COMPATIBILITY.md").read_bytes(),
         )
         self.assertIn(f"## {version}", (self.package / "CHANGELOG.md").read_text(encoding="utf-8"))
         self.assertIn(version, (self.package / "COMPATIBILITY.md").read_text(encoding="utf-8"))
         self.assertEqual(
-            (ROOT / "references/ui-delivery.md").read_bytes(),
+            (references_root(ROOT) / "ui-delivery.md").read_bytes(),
             (self.package / "references/ui-delivery.md").read_bytes(),
         )
         self.assertEqual(
-            (ROOT / "skills/chaos-engine/SKILL.md").read_bytes(),
+            (skills_root(ROOT) / "chaos-engine/SKILL.md").read_bytes(),
             (self.package / "skills/chaos-engine/SKILL.md").read_bytes(),
         )
         self.assertTrue((self.package / "references/delegate-card.md").is_file())

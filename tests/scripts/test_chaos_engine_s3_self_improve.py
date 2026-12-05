@@ -10,10 +10,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "runtime" / "learning.py"
+    path = runtime_root(ROOT) / "learning.py"
     spec = importlib.util.spec_from_file_location("ce_learning_s3", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
