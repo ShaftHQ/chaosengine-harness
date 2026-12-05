@@ -1011,7 +1011,7 @@ def main(argv: list[str], stdin: str = "") -> int:
         mappings, command = parsed
         return exec_with_secrets(_resolve_root(), mappings, command)
 
-    root = Path(git("rev-parse", "--show-toplevel").decode().strip())
+    root = _resolve_root()
     try:
         if argv[:1] == ["--push"]:
             items: Iterable[tuple[str, bytes]] = push_contents(stdin)
