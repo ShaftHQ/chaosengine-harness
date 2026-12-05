@@ -261,11 +261,14 @@ def preflight(project: Path) -> dict[str, object]:
     before = decode_images(receipt["before"], nullable=True)
     after = decode_images(receipt["after"], nullable=True)
     current = current_images(project)
+    restored = upgrade_before_images(project, before, after, current)
+    # A retired path may still be in an older receipt. The snapshot is the live inventory.
+    restored = {relative: restored[relative] for relative in managed_paths()}
     return {
         "receipt": receipt,
         "raw": raw,
         "images": current,
-        "before": upgrade_before_images(project, before, after, current),
+        "before": restored,
     }
 
 
@@ -534,8 +537,10 @@ def _install_with_existing_receipt(
         next_receipt["after"] = encode_images(receipt_after)
         apply_hook_receipt(next_receipt, after, receipt_after)
         new_directories = created_directories(project)
+        recorded_paths = set(receipt_before) | set(receipt_after)
+        allowed_dirs = allowed_managed_directories() | directories_for_paths(recorded_paths)
         next_receipt["createdDirectories"] = sorted(
-            set(receipt_directories(receipt)) | set(new_directories),
+            (set(receipt_directories(receipt)) | set(new_directories)) & allowed_dirs,
             key=lambda item: (len(Path(item).parts), item),
         )
         next_raw = write_receipt(project, next_receipt, raw)

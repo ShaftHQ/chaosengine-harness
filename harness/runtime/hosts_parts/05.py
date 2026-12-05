@@ -27,7 +27,11 @@ def desired_content(
             raise ValueError("account Python/Node executable receipt is incomplete")
         managed_python = Path(python)
         managed_node = Path(node)
-    adapters = managed_paths()[:4]
+    adapters = (
+        ".agents/skills/chaos-engine/SKILL.md",
+        ".claude/skills/chaos-engine/SKILL.md",
+        ".github/skills/chaos-engine/SKILL.md",
+    )
     tree = INSTALLED_TREE
     profile = selected_profile_name(project, tree)
     after = {
@@ -1342,6 +1346,14 @@ def read_receipt(project: Path) -> tuple[dict[str, object], bytes]:
         raise ValueError("ChaosEngine host receipt capability policy is invalid")
     stored_hosts = value.get("hosts")
     current_hosts = host_routes()
+    if (
+        isinstance(stored_hosts, dict)
+        and stored_hosts.get("gemini") == LEGACY_GEMINI_HOST_ROUTE
+        and current_hosts.get("gemini") != LEGACY_GEMINI_HOST_ROUTE
+    ):
+        stored_hosts = dict(stored_hosts)
+        stored_hosts["gemini"] = current_hosts["gemini"]
+        value["hosts"] = stored_hosts
     if stored_hosts != current_hosts:
         # A newer installer may add a host that points at an existing entrypoint.
         # Shared routes must still match; removed or rewritten routes stay invalid.
