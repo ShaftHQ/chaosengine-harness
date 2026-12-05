@@ -273,3 +273,7 @@ jobs:
           print(f"kernel startup median: {median:.1f} ms")
           raise SystemExit(1 if median > 80 else 0)
           PY
+
+      - name: Hook path latency
+        shell: bash
+        run: python3 scripts/ci/hook_latency.py
