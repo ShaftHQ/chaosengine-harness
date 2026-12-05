@@ -1359,6 +1359,16 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
         adapted["additionalContext"] = context
         adapted["systemMessage"] = context
         return
+    if event_name == "SessionEnd":
+        existing = adapted.get("systemMessage")
+        if isinstance(existing, str) and existing:
+            adapted["systemMessage"] = existing + "\n" + context
+        else:
+            adapted["systemMessage"] = context
+        return
+    decision = str(adapted.get("decision") or "").casefold()
+    if decision not in {"block", "deny"} and not adapted.get("reason"):
+        return
     existing = adapted.get("systemMessage")
     if isinstance(existing, str) and existing:
         adapted["systemMessage"] = existing + "\n" + context
