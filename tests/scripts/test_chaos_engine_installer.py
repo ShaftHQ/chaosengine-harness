@@ -3136,7 +3136,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertEqual("healthy", MODULE.status(project)["status"])
             self.assertTrue(project.joinpath(".agents/skills/chaos-engine/SKILL.md").is_file())
             self.assertTrue(project.joinpath(".claude/skills/chaos-engine/SKILL.md").is_file())
-            self.assertTrue(project.joinpath(".gemini/skills/chaos-engine/SKILL.md").is_file())
+            self.assertFalse(project.joinpath(".gemini/skills/chaos-engine/SKILL.md").is_file())
             self.assertTrue(project.joinpath(".github/skills/chaos-engine/SKILL.md").is_file())
             self.assertNotIn("chaosengine-memory", project.joinpath(".mcp.json").read_text())
 
