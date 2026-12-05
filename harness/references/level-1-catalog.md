@@ -65,6 +65,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Model routing | Configure user-owned tier routing profiles, cache-stable prefixes, and quota-aware fallback | [`model-routing.md`](model-routing.md) |
 | No proxy | A task would install or wrap a traffic proxy; never install one | [`no-proxy.md`](no-proxy.md) |
 | OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/local-runtimes/references/omniroute.md`](../skills/local-runtimes/references/omniroute.md) |
+| OpenCode delegate | One free local OpenCode writer pass from a preflighted brief | [`../skills/opencode-delegate/SKILL.md`](../skills/opencode-delegate/SKILL.md) |
 | Org lessons hub | Propose redacted lessons to an org-owned Git hub and sync reviewed packs into the overlay | [`../docs/guides/org-lessons-hub.md`](../../docs/guides/org-lessons-hub.md) |
 | Outbound send | Draft only unless a recorded standing send permission names the channel and the shared gate passes | [`outbound-send.md`](work-github-playbook.md#outbound-send) |
 | Owned-channel communications | Writing or triaging posts, replies, or inbox threads on owned channels | repo-only `../addons/owned-channel-comms/SKILL.md` |
