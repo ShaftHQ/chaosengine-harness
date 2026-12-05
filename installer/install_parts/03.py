@@ -1311,10 +1311,11 @@ def install_with_dependencies(  # noqa: MC0001 - owned resources share one compe
                     backup_path = project / BACKUP_NAME
                     if old_commit is None and try_verify_install(backup_path) is not None:
                         rollback(project, _locked=True)
-                    elif old_commit is None and account_mode:
+                    elif old_commit is None and not generation_mode:
                         # Keep portable core after first-install dependency/provision
                         # failure so `.chaos-engine/install.py` remains for doctor/heal
-                        # (#5629/#5630). Hosts were not bound yet; re-run rematerializes.
+                        # (#5629/#5630, #564). Re-run rematerializes hosts.
+                        # Generation mode still uninstalls below.
                         if reporter is not None:
                             reporter.trace(
                                 "kept installed core after provision failure for self-heal"
