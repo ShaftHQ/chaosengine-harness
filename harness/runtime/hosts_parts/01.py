@@ -847,6 +847,12 @@ def prepare_activation_bundle(project: Path) -> tuple[Path, str, str, str]:
     try:
         for name, contract in plugins.items():
             shutil.copytree(contract["source"], building / f"plugins/{name}")
+        # Codex joins ./plugins/<name> onto the manifest directory (os error 2 if missing).
+        for manifest_dir in (building / ".codex-plugin", building / ".agents" / "plugins"):
+            for name in plugins:
+                destination = manifest_dir / "plugins" / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(building / f"plugins/{name}", destination)
         for relative, document in marketplace_documents(marketplace_name, version).items():
             path = building / relative
             path.parent.mkdir(parents=True, exist_ok=True)
