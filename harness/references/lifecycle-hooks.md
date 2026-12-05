@@ -145,9 +145,11 @@ restoration, not hook-code repair.
 
 Tool matching is owned by [`hooks/matchers.json`](../hooks/matchers.json). Preventive and observational matching include
 only surfaces that can be denied usefully: mutation-capable shell execution,
-file writes, dispatch, and memory/store writes. Read, search, web research, and
-plan/TODO tools do not start a hook process because their outcomes own no safety
-decision or durable lifecycle state. Research-first remains one compact
+file writes, dispatch, and memory/store writes. Read, search, and web research
+do not start a hook process because their outcomes own no safety decision or
+durable lifecycle state. Plan and TODO tools are observed so the plan mirror
+can run. They are not on the preventive list, so they are not denied.
+Research-first remains one compact
 SessionStart instruction; it is not reconstructed from host-specific tool
 observations or enforced on every mutation. A future rule for a read-only
 surface must restore only the lifecycle events it needs with a contract test.
