@@ -16,11 +16,11 @@ documentation edit.
 
 1. Same repository: the markdown that already shows the contract. For the
    ChaosEngine installer, that is the section directly under the one-liner in
-   [INSTALL.md](../docs/install.md#clients-this-command-can-complete). The short
+   [INSTALL.md](../../docs/install.md#clients-this-command-can-complete). The short
    README quick start links there instead of repeating it. Those pages
    ship in the same pull request as the code.
 2. Companion documentation repository: the external-services inventory row in
-   the origin [README.md](../README.md). Discover that checkout. Do not assume
+   the origin [README.md](../../README.md). Discover that checkout. Do not assume
    a sibling path, and do not edit a stale local branch. Branch from that
    repository's default branch. The installer page is
    `docs/agentic/chaos-engine.mdx`, with the same section under the one-liner.
@@ -31,8 +31,8 @@ documentation edit.
 4. Settings, keywords, and status codes: add the registry row in
    `runtime/env_registry.json`, `runtime/install_options.py`,
    `references/keywords.json`, or `runtime/status_codes.json`, then regenerate
-   [settings](../docs/reference/settings.md), [keywords](../docs/reference/keywords.md),
-   and [the agent reference](../docs/agents/reference.md) with
+   [settings](../../docs/reference/settings.md), [keywords](../../docs/reference/keywords.md),
+   and [the agent reference](../../docs/agents/reference.md) with
    `python3 scripts/docs/gen_reference.py` (repo-only). `scripts/ci/docs_drift.py` fails
    the change when a scanned read has no row.
 5. Contract-test grep before push (#486): before the first push that edits any

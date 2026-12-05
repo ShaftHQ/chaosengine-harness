@@ -43,7 +43,7 @@ opening a host chat. Companion guidance: [script-first](harness-learn.md#script-
 | CE brief | [`ce_brief.py`](../runtime/ce_brief.py) | Locator-only byte-capped system brief for local-agency design turns |
 | Design-turn gate | citation+schema zero-LLM gate for local design/spec turns | [`../skills/local-agency/scripts/design_turn_gate.py`](../skills/local-agency/scripts/design_turn_gate.py) |
 | Dispatch CE brief | [`skills/local-agency/scripts/dispatch.py`](../skills/local-agency/scripts/dispatch.py) `brief` / `--with-ce-brief` | Attach locator-only brief to OpenCode/chat paths |
-| CE brief eval fixtures | [`../evals/ce-brief-unit-fixtures.json`](../evals/ce-brief-unit-fixtures.json) | Locator-only / byte-cap / no-secret unit contracts |
+| CE brief eval fixtures | [`../evals/ce-brief-unit-fixtures.json`](../../evals/ce-brief-unit-fixtures.json) | Locator-only / byte-cap / no-secret unit contracts |
 | Silent verify | [`silent_verify.py`](../runtime/silent_verify.py) / `finalize --silent` | Success silent exit 0; failure one stderr line |
 | Heuristics retrieve | [`retrieve.py`](../runtime/retrieve.py) `heuristics --top 3` | Once-per-task ERL heuristics as a locator |
 | Heuristics CLI | [`heuristics.py`](../runtime/heuristics.py) `locator|retrieve|add` | Privacy-safe heuristic store under `.chaos-engine-state/heuristics/` |
