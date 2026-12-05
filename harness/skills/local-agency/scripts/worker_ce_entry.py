@@ -23,8 +23,10 @@ from pathlib import Path
 
 CE_LOAD = re.compile(r"(?m)^ce_load:\s*required\s*$")
 ENTRY = re.compile(
-    r"tool\.py\s+entry(?:\s+--full)?|"
-    r"python3\s+\.chaos-engine/tool\.py\s+entry",
+    r"(?:(?:python3|py(?:\s+-3)?)\s+)?"
+    r"(?:\.chaos-engine/)?"
+    r"tool\.py\s+entry"
+    r"(?:\s+--(?:full|worker)|\s+--role(?:=|\s+)(?:worker|delegate))?",
     re.I,
 )
 CURSOR_HANDOFF = re.compile(r"cursor cloud agent|cursor bot|launch a cursor", re.I)
