@@ -10,6 +10,28 @@ from __future__ import annotations
 
 import json
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 from pathlib import Path
 
 DIRECTIVE = (
@@ -24,29 +46,29 @@ DENY = (
 )
 BIG_OR_VAGUE = 5
 _BYPASS = ("skip plan", "just patch", "--fast-track")
-_BROAD_VERB = re.compile(
+_BROAD_VERB = _LazyPattern(
     r"\b(?:design|architect|build|rewrite|migrate|overhaul|integrate|"
     r"redesign|refactor|improve|optimize)(?:s|d|es|ed|ing)?\b",
     re.IGNORECASE,
 )
-_NARROW = re.compile(
+_NARROW = _LazyPattern(
     r"\bfix typo\b|\btypo\b|\brename\b|\bbump version\b", re.IGNORECASE
 )
-_DOMAIN = re.compile(
+_DOMAIN = _LazyPattern(
     r"\b(?:auth|billing|database|schema|api|security|cli|installer|ci|multi-host|os)\b",
     re.IGNORECASE,
 )
-_FILE_PATH = re.compile(
+_FILE_PATH = _LazyPattern(
     r"[\w./-]+\.(?:py|pyi|md|json|jsonc|toml|ya?ml|txt|cfg|ini|conf|rst|sh|bash|"
     r"zsh|js|jsx|ts|tsx|mjs|cjs|go|rs|java|kt|rb|php|c|h|cc|cpp|hpp|cs|swift|"
     r"html?|css|scss|sql|bat|ps1|vue|svelte|lock|env)\b",
     re.IGNORECASE,
 )
-_PATH_LINE = re.compile(r"\b[\w./-]+:\d+\b")
-_SYMBOL = re.compile(
+_PATH_LINE = _LazyPattern(r"\b[\w./-]+:\d+\b")
+_SYMBOL = _LazyPattern(
     r"`[^`]+`|\b\w+\(\)|\b\w*[a-z]\w*_[a-z0-9]+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b"
 )
-_MEASURABLE = re.compile(
+_MEASURABLE = _LazyPattern(
     r"\b(?:test|tests|pytest|unittest|spec|acceptance|returncode|exit\s*code|"
     r"exits?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|green|deliverable|"
     r"definition of done|done when)\b"
@@ -54,14 +76,14 @@ _MEASURABLE = re.compile(
     r"hours?|%|percent|x|kb|mb|gb|tb|rps|qps|fps|req/s|requests?)\b",
     re.IGNORECASE,
 )
-_SPEC_REF = re.compile(
+_SPEC_REF = _LazyPattern(
     r"\b(?:issue|spec|specification|adr|rfc)\s*#?\s*\d+"
     r"|\b(?:issue|spec|specification|adr|rfc)\b[^.\n]{0,40}\b(?:approved|reference|ref)\b"
     r"|\bapproved\s+(?:spec|specification|issue|adr|rfc|plan)\b"
     r"|#\d+\b",
     re.IGNORECASE,
 )
-_GOAL = re.compile(
+_GOAL = _LazyPattern(
     r"\b(?:goal|so that|to make|deliverable|acceptance|definition of done|done when)\b",
     re.IGNORECASE,
 )

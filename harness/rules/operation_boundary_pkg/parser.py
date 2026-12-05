@@ -4,41 +4,63 @@ from __future__ import annotations
 
 import re
 
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
+
 # `set +e` is a separate shell statement, so it is not part of the git push
 # statement. Any plus argument on the push statement is a force refspec.
 # A short option cluster that contains f counts only on that statement (#7901).
 # The cluster may end at a substitution closer or a redirect, not only at whitespace.
-_FORCE = re.compile(
+_FORCE = _LazyPattern(
     r"(--force\b|--force-with-lease\b|--force-if-includes\b"
     r"|(?:^|\s|\\_)-[A-Za-z]*f[A-Za-z]*(?=[\s)|`<>]|$|\\_)"
     r"|\s\+\S+)"
 )
-_REMOTE_ADD = re.compile(r"\bgit\s+remote\s+add\b")
-_DELETE = re.compile(r"\b(?:delete|cleanup)\b", re.I)
-_DELETE_CODE = re.compile(r"(?:--delete-code|--code)\s+\S+|DELETE_CODE=\S+", re.I)
+_REMOTE_ADD = _LazyPattern(r"\bgit\s+remote\s+add\b")
+_DELETE = _LazyPattern(r"\b(?:delete|cleanup)\b", re.I)
+_DELETE_CODE = _LazyPattern(r"(?:--delete-code|--code)\s+\S+|DELETE_CODE=\S+", re.I)
 # Documented owner-paste consumption is the check tool, not a relay (#7991).
 # Basename is exactly tool.py (not mytool.py). Subcommand is delete-check
 # plus space or end (not delete-check-extra). _UNSAFE_ARG still fails closed.
-_DELETE_CHECK_INVOCATION = re.compile(
+_DELETE_CHECK_INVOCATION = _LazyPattern(
     r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:(?:python3?|py(?:\s+-3)?)\s+)?"
     r"(?:[^\s=]+/)*tool\.py\s+delete-check(?:\s|$)"
 )
-_PUSH = re.compile(r"\bgit\s+push\b")
-_FORCE_WORD = re.compile(r"--force(?:-with-lease|-if-includes)?\b")
-_ASSIGN = re.compile(
+_PUSH = _LazyPattern(r"\bgit\s+push\b")
+_FORCE_WORD = _LazyPattern(r"--force(?:-with-lease|-if-includes)?\b")
+_ASSIGN = _LazyPattern(
     r"^(?:(?:builtin|command)(?:\s+(?:--|\-\S+))*\s+)*(?:set\s+--(?=\s|$)|"
     r"(?:(?:declare|export|local|readonly|typeset)(?:\s+(?:--|\-[A-Za-z]+))*\s+)?"
     r"[A-Za-z_][A-Za-z0-9_]*\+?=)"
 )
-_BURIED_ASSIGN = re.compile(
+_BURIED_ASSIGN = _LazyPattern(
     r"(?:declare|export|local|readonly|typeset)(?:\s+(?:--|\-[A-Za-z]+))*\s+"
     r"[A-Za-z_][A-Za-z0-9_]*\+?="
     r"|printf\s+-v\s+[A-Za-z_][A-Za-z0-9_]*\b"
 )
-_APPROVE_ONLY = re.compile(
+_APPROVE_ONLY = _LazyPattern(
     r"^(?:python3?|py(?:\s+-3)?)\s+\S*tool\.py\s+force-push-approve\s+--\s+\S"
 )
-_UNSAFE_ARG = re.compile(r"[$`\\;&|<>\n\r()]")
+_UNSAFE_ARG = _LazyPattern(r"[$`\\;&|<>\n\r()]")
 
 
 def _normalized(command: str) -> str:
@@ -232,7 +254,7 @@ _SHELL_SYNTAX = frozenset(
         "for",
     }
 )
-_SIMPLE_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+_SIMPLE_ASSIGN = _LazyPattern(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 
 
 def _command_basename(word: str) -> str:

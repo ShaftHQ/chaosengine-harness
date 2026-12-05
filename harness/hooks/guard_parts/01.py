@@ -2,6 +2,28 @@ from __future__ import annotations
 
 import re
 
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
+
 def merge_readiness_reason(snapshot: Mapping) -> str:
     """Empty when merge is allowed. A denial when checks or review threads are not ready.
 
@@ -793,6 +815,10 @@ def command_head(arguments: list[str]) -> tuple[str, list[str]]:
             index += 1
             continue
         head = re.split(r"[/\\]", item.strip("\"'"))[-1].casefold()
+        if head.endswith(".exe"):
+            stem = head[:-4]
+            if stem in SHELLS or stem in DOWNLOADERS:
+                head = stem
         if head in {"command", "env", "sudo", "timeout"}:
             index += 1
             while index < len(arguments) and (
@@ -832,7 +858,7 @@ def broad_rm(command: str) -> bool:
     return recursive and any(catastrophic_target(target) for target in targets)
 
 
-_SEGMENT = re.compile(r"[A-Za-z0-9_.-]+\Z")
+_SEGMENT = _LazyPattern(r"[A-Za-z0-9_.-]+\Z")
 _RAW_HOST = "raw.githubusercontent.com"
 _INSTALL_DIR = "chaos-engine"
 _INSTALL_SCRIPT = "install.sh"
@@ -886,8 +912,8 @@ _INSTALL_HOST_IDS = frozenset({
 })
 _STDOUT_REDIRECT_OPS = frozenset({">", ">>", "1>", "1>>", "2>", "2>>", "&>", "&>>"})
 _STDOUT_DUP = frozenset({"2>&1", "1>&2"})
-_ATTACHED_STDOUT = re.compile(r"(?:&>>?|[12]?>>?)[^$`<>()|&;\s]+\Z")
-_PLAIN_REDIRECT_TARGET = re.compile(r"[A-Za-z0-9_./~@+=,:-]+\Z")
+_ATTACHED_STDOUT = _LazyPattern(r"(?:&>>?|[12]?>>?)[^$`<>()|&;\s]+\Z")
+_PLAIN_REDIRECT_TARGET = _LazyPattern(r"[A-Za-z0-9_./~@+=,:-]+\Z")
 
 
 def _without_trailing_stdout_redirects(argv: list[str]) -> list[str]:
@@ -1050,14 +1076,14 @@ _PY_ARGV = frozenset({"run", "call", "check_call", "check_output", "Popen"})
 _PY_STRING = frozenset({"system", "popen", "getoutput", "getstatusoutput"})
 _PY_VECTOR = frozenset({"execv", "execve", "execvp", "execvpe"})
 _PY_LISTARGS = frozenset({"execl", "execle", "execlp", "execlpe"})
-_HEREDOC_START = re.compile(
+_HEREDOC_START = _LazyPattern(
     r"(?P<lang>python3|python|py|node|deno|bash|sh|zsh|pwsh|powershell)\b"
     r".*?<<-?\s*(?P<quote>['\"]?)(?P<delim>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)\s*$"
 )
-_JS_CALL = re.compile(
+_JS_CALL = _LazyPattern(
     r"\b(?:execFileSync|execSync|spawnSync|execFile|execaCommandSync|execaCommand|execaSync|execa|spawn|fork|exec)\s*\("
 )
-_DIRECT_TOOLS_CALL = re.compile(r"\s*\.\s*[A-Za-z_$][\w$]*\s*\(")
+_DIRECT_TOOLS_CALL = _LazyPattern(r"\s*\.\s*[A-Za-z_$][\w$]*\s*\(")
 
 
 def _mask_js_literals(source: str) -> str:

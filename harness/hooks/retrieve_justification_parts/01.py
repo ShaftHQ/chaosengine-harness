@@ -171,6 +171,12 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
                     project, _paths_in_segment(segment)
                 ):
                     _mark_session(project, session_id, owe=True)
+                    _head, arguments = _command_head(_tokens(segment))
+                    positionals, _globbed = _positionals(arguments)
+                    term = positionals[0] if positionals else "query"
+                    redirect = broad_grep_redirect(project, session_id, term)
+                    if redirect:
+                        return redirect
                 continue
             if _read_segment_block(project, segment):
                 return BLOCK_REASON
@@ -261,6 +267,7 @@ def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
     bases: list[Path] = []
     if scratch:
         bases.append(Path(scratch))
+    import tempfile
     bases.append(Path(tempfile.gettempdir()))
     try:
         root = Path(project).resolve()
@@ -287,7 +294,7 @@ def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
     return True
 
 
-_EXPLICIT_STALE = re.compile(
+_EXPLICIT_STALE = _LazyPattern(
     r"""(?i)(?:"status"\s*:\s*"stale"|'status'\s*:\s*'stale'|freshness\s*[:=]\s*['\"]?stale\b)"""
 )
 
@@ -483,6 +490,34 @@ def record_instruction_only_impact_line(project: Path, host: str, status: str = 
     return line
 
 
+def _search_term(tool_input: dict) -> str:
+    if not isinstance(tool_input, dict):
+        return "query"
+    for key in ("pattern", "query", "glob", "glob_pattern"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().replace('"', "")[:80]
+    return "query"
+
+
+def broad_grep_redirect(project: Path, session_id: str | None, term: str) -> str | None:
+    """One soft redirect for the first broad search. The retry is allowed."""
+    row = _live_sessions(_load_payload(project)).get(_session_key(session_id)) or {}
+    if not isinstance(row, dict):
+        row = {}
+    if row.get("retrieved") or row.get("nudgeShown"):
+        return None
+    if project_index_state(project) != "ok":
+        return None
+    _mark_session(project, session_id, owe=True, nudge_shown=True)
+    safe = str(term or "query").replace('"', "")[:80] or "query"
+    return (
+        "Brain index is ready. Run one bounded query before broad grep: "
+        f'python3 .chaos-engine/tool.py retrieve "{safe}" '
+        "(re-run your search if the index misses—your next search will pass through)."
+    )
+
+
 def file_read_block_reason(
     *,
     project: Path,
@@ -510,5 +545,9 @@ def file_read_block_reason(
             _index_allows_without_retrieve(project, paths)
         if tool_name == "Read":
             _note_cited_paths(project, [_project_relative(project, path) for path in paths])
+        if tool_name in {"Grep", "Glob"} and _tool_search_owes(project, tool_name, tool_input):
+            redirect = broad_grep_redirect(project, session_id, _search_term(tool_input))
+            if redirect:
+                return redirect
         return None
     return _shell_block(project, commands, session_id)
