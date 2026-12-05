@@ -1602,6 +1602,12 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
         fn = _runpy(runtime_module_path, "_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
         return fn(arguments)
+    if tool == "mcp":
+        path = runtime_module(installed_root, "mcp_cli.py")
+        if not path.is_file():
+            print("mcp_cli.py missing from installed core", file=sys.stderr)
+            return 1
+        return int(_runpy(path, "_chaos_engine_mcp_cli")["main"](arguments))
     return None
 
 
