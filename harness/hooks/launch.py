@@ -9,15 +9,14 @@ payload cwd), then runs it.
 
 from __future__ import annotations
 
+import atexit
 import errno
 import io
 import json
 import os
 import pathlib
 import re
-import runpy
 import sys
-import tempfile
 import time
 
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
@@ -285,15 +284,100 @@ def apply_matchers(path: pathlib.Path, data: str | None, event: str | None) -> s
     except (OSError, ValueError):
         pol = None  # matchers.json missing or invalid; do not filter tools
     if pol and not re.fullmatch("(?:" + "|".join(pol[key]) + ")", tool, re.I):
-        if (
-            key == "preventive"
-            and os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() == "antigravity"
-        ):
-            print(json.dumps({"decision": "allow"}))
-        else:
-            print("{}")
+        if key == "preventive":
+            _preventive_allow()
+        print("{}")
         raise SystemExit(0)
     return data
+
+
+def _preventive_allow() -> None:
+    """Same allow JSON an unmatched PreToolUse already prints."""
+    if os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() == "antigravity":
+        print(json.dumps({"decision": "allow"}))
+    else:
+        print("{}")
+    raise SystemExit(0)
+
+
+def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:
+    """True when fast_path allows this Read before guard parts load (#554)."""
+    if not data:
+        return False
+    path = pathlib.Path(__file__).resolve().with_name("fast_path.py")
+    if not path.is_file():
+        return False
+    namespace: dict[str, object] = {"__name__": "_ce_launch_fast_path", "__file__": str(path)}
+    try:
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)  # noqa: S102 - one sibling, not a part loader
+    except OSError:
+        return False
+    handled = namespace.get("handled")
+    return bool(callable(handled) and handled(data, cwd))
+
+
+_HOOK_NOTE = {"done": False, "event": "", "started": 0.0}
+
+
+def note_hook_time() -> None:
+    """Append one content-free timing line. A write error does not change the decision."""
+    if _HOOK_NOTE["done"]:
+        return
+    _HOOK_NOTE["done"] = True
+    started = _HOOK_NOTE["started"]
+    if not started:
+        return
+    try:
+        root = _project_root(pathlib.Path.cwd(), None)
+    except OSError:
+        return
+    if root is None:
+        return
+    record_hook_time(root, _HOOK_NOTE["event"] or "unknown", (time.perf_counter() - started) * 1000.0)
+
+
+def record_hook_time(root: pathlib.Path, event: str, elapsed_ms: float) -> None:
+    path = root / ".chaos-engine-state" / "hook-time.jsonl"
+    line = json.dumps(
+        {"event": event or "unknown", "ms": round(float(elapsed_ms), 3)},
+        separators=(",", ":"),
+    )
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    except OSError:
+        return
+
+
+def read_hook_time(root: pathlib.Path) -> dict[str, object]:
+    """Sum the session hook counter. Missing file is zero, not an error."""
+    path = root / ".chaos-engine-state" / "hook-time.jsonl"
+    total_ms = 0.0
+    count = 0
+    by_event: dict[str, dict[str, float]] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        event = str(item.get("event") or "unknown")
+        try:
+            elapsed = float(item.get("ms") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        total_ms += elapsed
+        count += 1
+        bucket = by_event.setdefault(event, {"invocations": 0, "milliseconds": 0.0})
+        bucket["invocations"] += 1
+        bucket["milliseconds"] += elapsed
+    return {"invocations": count, "milliseconds": total_ms, "by_event": by_event}
 
 
 def _overlay_root(path: pathlib.Path) -> str:
@@ -308,7 +392,10 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
         if os.name != "nt" and ptr.is_file()
         else ""
     )
+    # Already the pointer target: a second execv is another interpreter start (#550).
     if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
+        import tempfile
+
         existing_pp = os.environ.get("PYTHONPATH", "")
         parts = [item for item in existing_pp.split(os.pathsep) if item]
         if overlay_root not in parts:
@@ -319,13 +406,15 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
             tmp.flush()
             tmp.seek(0)
             os.dup2(tmp.fileno(), 0)
+        note_hook_time()
         os.execv(py, [py, str(path)])  # nosec B606 - argv is fixed managed python + guard path
     if overlay_root not in sys.path:
         sys.path.insert(0, overlay_root)
     if data is not None:
         sys.stdin = io.StringIO(data)
     try:
-        runpy.run_path(str(path), run_name="__main__")
+        main_globals = {"__name__": "__main__", "__file__": str(path), "__package__": None}
+        exec(compile(path.read_bytes(), str(path), "exec"), main_globals)  # noqa: S102 - guard entry, not a part shim
     except OSError as error:
         if error.errno in _E_CODES:
             deny(CWD_UNAVAILABLE)
@@ -565,6 +654,12 @@ def _prepend_macos_path_if_needed() -> None:
 
 def main(argv: list[str]) -> None:
     host, event, layer = _launch_options(argv)
+    _HOOK_NOTE["done"] = False
+    _HOOK_NOTE["event"] = event or ""
+    _HOOK_NOTE["started"] = time.perf_counter()
+    if not _HOOK_NOTE.get("registered"):
+        atexit.register(note_hook_time)
+        _HOOK_NOTE["registered"] = True
     os.environ["CHAOS_ENGINE_HOST"] = host
     if event is not None:
         os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
@@ -608,6 +703,8 @@ def main(argv: list[str]) -> None:
         )
     base, path = found
     data = apply_matchers(path, data, event)
+    if _fast_handled(data, start):
+        _preventive_allow()
     run_guard(base, path, data)
 
 

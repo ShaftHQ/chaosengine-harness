@@ -353,14 +353,14 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(0, ran.returncode, ran.stderr.decode(errors="replace"))
-            self.assertTrue(log.is_file())
+            # Project launcher is on disk, so the user layer defers without Python (#546).
+            self.assertFalse(log.is_file())
             project_doc = json.loads(module.lifecycle_hooks_document("grok").decode())
             start_command = project_doc["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             pre_command = project_doc["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             self.assertIn(" SessionStart", start_command)
             self.assertNotIn(" SessionStart", pre_command)
             payload = json.dumps({"session_id": "sess-276", "cwd": str(bound)}).encode()
-            log.unlink()
             started = subprocess.run(
                 ["bash", "-c", start_command],
                 cwd=bound,

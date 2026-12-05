@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import contextlib
-import inspect
 import os
 import io
 import json
@@ -552,7 +551,8 @@ def session_start_context(
     if update_note:
         parts.append(update_note)
     if token:
-        parts.append(f"Token (never track it): {token}")
+        # Nonce already lives in the session token file. Do not copy it into the transcript.
+        parts.append("Reflection nonce: read-receipt in session state, not a secret.")
     stopped = read_stopped_companions(session_id)
     cards: list[str] = []
     for name, card in COMPANION_CARDS.items():
@@ -737,13 +737,19 @@ def _native_event_name(raw_event: Mapping[str, object]) -> str:
 
 def _call_adapt(adapt_output, output: dict, event_name: str, host: str, native_event: str):
     """Pass native_event only when the adapter accepts that keyword."""
-    try:
-        parameters = inspect.signature(adapt_output).parameters
-    except (TypeError, ValueError):
-        return adapt_output(output, event_name, host)
-    accepts_native = "native_event" in parameters or any(
-        item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
-    )
+    code = getattr(adapt_output, "__code__", None)
+    if code is None:
+        import inspect
+
+        try:
+            parameters = inspect.signature(adapt_output).parameters
+        except (TypeError, ValueError):
+            return adapt_output(output, event_name, host)
+        accepts_native = "native_event" in parameters or any(
+            item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+        )
+    else:
+        accepts_native = "native_event" in code.co_varnames or bool(code.co_flags & 0x08)
     if accepts_native:
         return adapt_output(output, event_name, host, native_event=native_event)
     return adapt_output(output, event_name, host)

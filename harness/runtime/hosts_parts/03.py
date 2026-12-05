@@ -1216,8 +1216,8 @@ HOOK_PYTHON_POINTER = ".chaos-engine-state/hook-python"
 HOOK_SOURCE_ENV = "CHAOS_ENGINE_HOOK_SOURCE"
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
 
-# 1024 fits the sh/PowerShell polyglot (#7831). Hosts must not echo an inline script.
-HOOK_COMMAND_MAX_CHARS = 1024
+# The sh/PowerShell polyglot plus one hook-python exec (#550, #7831). Not an inline guard.
+HOOK_COMMAND_MAX_CHARS = 1200
 HOOK_LAUNCH_PY = ".chaos-engine/hooks/launch.py"
 
 
