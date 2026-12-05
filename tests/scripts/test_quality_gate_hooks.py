@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, rules_root, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, rules_root, runtime_root, skills_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -26,7 +26,7 @@ def _module_text(path: Path) -> str:
     return "".join(chunks)
 
 
-SKILL = ROOT / "skills" / "web-e2e-automation"
+SKILL = skills_root(ROOT) / "web-e2e-automation"
 FORBIDDEN = ("ShaftHQ", "SHAFT_ENGINE")
 GAP_HOSTS = frozenset({"copilot", "cursor", "opencode"})
 

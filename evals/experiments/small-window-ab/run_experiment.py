@@ -1,4 +1,3 @@
-from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
 #!/usr/bin/env python3
 """Falsifiable A/B/C experiment runner (#495 REQ-7).
 
@@ -28,7 +27,10 @@ from pathlib import Path
 from typing import Any
 
 EXP_DIR = Path(__file__).resolve().parent
-REPO_ROOT = EXP_DIR.parents[1]
+REPO_ROOT = EXP_DIR.parents[3]
+sys.path[:0] = [str(REPO_ROOT / "harness"), str(REPO_ROOT)]
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+
 TOOL = tool_entry(REPO_ROOT)
 FIXTURE_DIR = EXP_DIR / "fixture"
 ARTIFACTS_DIR = EXP_DIR / "artifacts"

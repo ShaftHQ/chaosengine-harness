@@ -18,7 +18,7 @@ from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -207,7 +207,7 @@ class HookParityTests(unittest.TestCase):
             self.assertTrue(pid.isdigit())
 
     def test_opencode_plugin_denies_allows_and_does_not_hang(self):
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         gap = next(line for line in matrix.splitlines() if line.startswith("| GAP-OPENCODE-HOOKS |"))
         self.assertNotIn("six V1 names", gap)
         self.assertIn(
