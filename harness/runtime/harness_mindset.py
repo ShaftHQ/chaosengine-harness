@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess  # nosec B404 - optional rg, fixed argv, no shell.
 from datetime import datetime, timezone
@@ -456,6 +455,8 @@ def prune_orphaned_host_entries(
             if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
                 child.unlink(missing_ok=True)
             else:
+                import shutil
+
                 shutil.rmtree(child)
     return {
         "dryRun": dry_run,
