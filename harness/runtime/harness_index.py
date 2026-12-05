@@ -168,6 +168,12 @@ SKILLS = (
      "Free-first writer path. Use before a host session writer whenever a free or local model can do the item, including OpenCode on a READY local runtime.", "delegation"),
     ("local-runtimes", "portable", "skills/local-runtimes/SKILL.md",
      "Use when the delegation ladder has already selected a local runtime.", "local-runtime"),
+    ("brain-retrieval", "portable", "skills/brain-retrieval/SKILL.md",
+     "Use for codebase exploration, impact analysis, caller tracing, architectural rationale, past incidents, or saving a cross-session decision.",
+     "on-demand"),
+    ("mcp-cli", "portable", "skills/mcp-cli/SKILL.md",
+     "Configure and call MCP servers through tool.py mcp. Stateless by default. A lease is opt-in and never a proxy.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",

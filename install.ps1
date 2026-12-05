@@ -368,9 +368,14 @@ os.execv(interpreter, [interpreter, *user])
 
 function Install-ChaosEngineManagedPython([string]$Uv) {
     # #7766: provision Python 3.11+ and a py shim before any lifecycle or download prompt.
-    $pyVer = if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) { "3.12" } else { $env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION }
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "ce\py"
-    & $Uv python install $pyVer --no-progress
+    if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) {
+        $pyVer = "3.14"
+        & $Uv python install 3.14 --no-progress
+    } else {
+        $pyVer = $env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION
+        & $Uv python install $pyVer --no-progress
+    }
     if ($LASTEXITCODE -ne 0) { throw "uv-managed Python installation failed" }
     $interpreter = ((& $Uv python find $pyVer) | Out-String).Trim()
     if ([string]::IsNullOrWhiteSpace($interpreter)) {
