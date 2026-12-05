@@ -1,8 +1,6 @@
 ---
 name: local-agency
-description: >-
-  Free-first writer path. Use before a host session writer whenever a free or
-  local model can do the item, including OpenCode on a READY local runtime.
+description: Free-first writer path. Use before a host session writer whenever a free or local model can do the item.
 license: MIT
 permissions:
   - bash

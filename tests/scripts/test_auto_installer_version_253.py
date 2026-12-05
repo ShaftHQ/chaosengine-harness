@@ -215,7 +215,7 @@ class RemoteCommitVersion253Test(unittest.TestCase):
             "1.20261126.2",
             BOOTSTRAP.derive_remote_commit_version("ShaftHQ/chaosengine-harness", sha, fetcher=fetcher),
         )
-        self.assertTrue(any("since=2026-11-26T00:00:00Z" in call for call in calls))
+        self.assertTrue(any("since=2026-11-25T00:00:00Z" in call for call in calls))
         self.assertTrue(any("until=2026-11-26T03:00:00Z" in call for call in calls))
         self.assertTrue(any("per_page=100" in call for call in calls))
 
