@@ -1025,7 +1025,6 @@ def managed_paths() -> tuple[str, ...]:
     return (
         ".agents/skills/chaos-engine/SKILL.md",
         ".claude/skills/chaos-engine/SKILL.md",
-        ".gemini/skills/chaos-engine/SKILL.md",
         ".github/skills/chaos-engine/SKILL.md",
         GROK_ROUTER_SKILL,
         ".agents/skills/README.md",
@@ -1127,7 +1126,6 @@ UNIVERSAL_ENTRY_PATHS = (
 _SKILL_POINTER_PATHS = frozenset({
     ".agents/skills/chaos-engine/SKILL.md",
     ".claude/skills/chaos-engine/SKILL.md",
-    ".gemini/skills/chaos-engine/SKILL.md",
     ".github/skills/chaos-engine/SKILL.md",
     GROK_ROUTER_SKILL,
     "plugins/chaos-engine/skills/chaos-engine/SKILL.md",
@@ -1148,13 +1146,17 @@ def universal_entry_paths() -> tuple[str, ...]:
     return UNIVERSAL_ENTRY_PATHS
 
 
+# Gemini CLI discovers this path and warns when a second chaos-engine skill exists.
+LEGACY_GEMINI_HOST_ROUTE = ".gemini/skills/chaos-engine/SKILL.md"
+
+
 def host_routes() -> dict[str, str]:
     return {
         "codex": ".agents/skills/chaos-engine/SKILL.md",
         "claude": ".claude/skills/chaos-engine/SKILL.md",
         "grok": "AGENTS.md",
         "antigravity": "AGENTS.md",
-        "gemini": ".gemini/skills/chaos-engine/SKILL.md",
+        "gemini": ".agents/skills/chaos-engine/SKILL.md",
         "copilot": ".github/skills/chaos-engine/SKILL.md",
     }
 

@@ -137,11 +137,11 @@ class HostParity5698Tests(unittest.TestCase):
             ROOT / ".github/copilot-instructions.md",
             OVERLAY / ".agents/skills/chaos-engine/SKILL.md",
             OVERLAY / ".claude/skills/chaos-engine/SKILL.md",
-            OVERLAY / ".gemini/skills/chaos-engine/SKILL.md",
             OVERLAY / ".github/skills/chaos-engine/SKILL.md",
         ]
         adapters.extend(sorted((OVERLAY / ".claude/agents").glob("*.md")))
         adapters.extend(sorted((OVERLAY / ".codex/agents").glob("*.toml")))
+        self.assertFalse((OVERLAY / ".gemini/skills/chaos-engine/SKILL.md").is_file())
         for path in adapters:
             text = path.read_text(encoding="utf-8")
             for marker in CONTRACT_MARKERS:
