@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Copy the entrypoint and identity into the rules directory Grok reads.
 
-Grok puts `.grok/rules/*.md` in the model prompt. SessionStart stdout is not
-model context, and the session-start locator is capped at 600 bytes, so those
-two bodies live here. Relative links are retargeted so they resolve from
-`.grok/rules`. Skill bodies stay one source at
+Grok puts `.grok/rules/*.md` in the model prompt, for the session and for a
+subagent. SessionStart stdout is not model context. SessionStart systemMessage
+is a hook annotation outside the prompt, and the session-start locator is
+capped at 600 bytes, so those two bodies live here. Relative links are
+retargeted so they resolve from `.grok/rules`. Skill bodies stay one source at
 `.chaos-engine/skills/<name>/SKILL.md`. The entrypoint, which this publisher
-puts in the prompt, routes them.
+puts in the prompt, routes them. Cursor, Claude, and Codex injected text is
+not read here.
 """
 
 from __future__ import annotations
@@ -17,6 +19,23 @@ from pathlib import Path
 
 _LINK = re.compile(r"(!?)\[([^]]*)\]\(([^)]*)\)")
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+INJECTED_RULES = ("identity.md", "entrypoint.md", "companions.md")
+COVERED_HOSTS = ("grok",)
+HOST_GAPS = {
+    "cursor": (
+        "Cursor aliases subagentStart to SessionStart hook output. "
+        "This module does not read Cursor's injected text."
+    ),
+    "claude": (
+        "Claude SessionStart and SubagentStart use hookSpecificOutput.additionalContext. "
+        "This module does not read Claude's injected text."
+    ),
+    "codex": (
+        "Codex SessionStart and SubagentStart use hookSpecificOutput.additionalContext. "
+        "This module does not read Codex's injected text."
+    ),
+}
 
 COMPANIONS = """\
 # ChaosEngine load
@@ -129,3 +148,17 @@ def publish(project: Path) -> list[str]:
     if changed:
         written.append(changed)
     return written
+
+
+def injected_prompt_bytes(project: Path, audience: str, *, host: str = "grok") -> bytes | None:
+    """Bytes Grok puts in the model prompt for this audience.
+
+    Session and subagent both read `.grok/rules`. A hook systemMessage is not
+    included. Other hosts are a named gap and return None.
+    """
+    if host != "grok":
+        return None
+    if audience not in {"session", "subagent"}:
+        raise ValueError(audience)
+    rules = Path(project) / ".grok" / "rules"
+    return b"\n".join((rules / name).read_bytes() for name in INJECTED_RULES)
