@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shlex
@@ -37,6 +38,9 @@ _PRIOR_OUTCOME = re.compile(r"^outcome:(\d+)$")
 _EVIDENCE = re.compile(r"^[^:\s]+:[^:\s].*$")
 REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
 REVIEW_ROUNDS_LOG = ".chaos-engine-state/review-rounds.jsonl"
+DIRECT_EDITS_NAME = ".chaos-engine-state/direct-edits.jsonl"
+WRITER_ATTRIBUTION_NAME = ".chaos-engine-state/writer-attributions.jsonl"
+DIFF_SNAPSHOT_NAME = ".chaos-engine-state/diff-snapshot.json"
 REVIEW_CHAIN_CAP = 2
 REVIEW_CAP_LIFT_ENV = "CHAOS_ENGINE_REVIEW_CAP_LIFT"
 TTL_SECONDS = 2 * 60 * 60
@@ -1054,34 +1058,372 @@ def _script_product_paths(source: str, cwd: Path) -> list[str]:
     return found
 
 
-def _orchestrate_script_denial(
-    tool_name: str,
-    tool_input: object,
-    commands: tuple[str, ...],
-    cwd: Path,
-) -> str | None:
-    """In orchestrate-only, a Python write into the worktree names that path.
+def _redirect_targets(statement: str) -> list[str]:
+    found: list[str] = []
+    index = 0
+    length = len(statement)
+    while index < length:
+        if statement[index] == ">" and (index == 0 or statement[index - 1] not in "0123456789&"):
+            index += 2 if index + 1 < length and statement[index + 1] == ">" else 1
+            while index < length and statement[index].isspace():
+                index += 1
+            if index >= length or statement[index] == "&":
+                continue
+            if statement[index] in {"'", '"'}:
+                quote = statement[index]
+                index += 1
+                start = index
+                while index < length and statement[index] != quote:
+                    index += 1
+                found.append(statement[start:index])
+                if index < length:
+                    index += 1
+                continue
+            start = index
+            while index < length and statement[index] not in " \t|&;<>":
+                index += 1
+            token = statement[start:index]
+            if token:
+                found.append(token)
+            continue
+        index += 1
+    return found
 
-    A write whose path is outside the worktree, including /tmp, is not a product edit.
-    """
-    if _SHELL_TOOL.search(tool_name or "") is None:
+
+def _shell_path(raw: str, cwd: Path) -> str | None:
+    text = raw.strip().strip("\"'")
+    if not text or text.startswith(("-", "&")):
         return None
-    root = project_root(cwd)
-    if not _orchestrate_only(root):
+    probe = text if ("/" in text or "\\" in text) else (Path(cwd) / text).as_posix()
+    return _product_edit_path(probe, cwd)
+
+
+def _shell_product_paths(command: str, cwd: Path) -> list[str]:
+    found: list[str] = []
+    for statement in re.split(r"&&|\|\||;", command):
+        try:
+            words = shlex.split(statement)
+        except ValueError:
+            words = statement.split()
+        if not words:
+            continue
+        head = Path(words[0]).name
+        if head == "mkdir":
+            for word in words[1:]:
+                if word.startswith("-"):
+                    continue
+                named = _shell_path(word, cwd)
+                if named and named not in found:
+                    found.append(named)
+        if head != "printf":
+            continue
+        for raw in _redirect_targets(statement):
+            named = _shell_path(raw, cwd)
+            if named and named not in found:
+                found.append(named)
+    return found
+
+
+def _append_jsonl(path: Path, row: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return None
-    blobs = [item for item in commands if isinstance(item, str)]
+    return payload if isinstance(payload, dict) else None
+
+
+def _write_snapshot(root: Path, payload: dict) -> None:
+    path = root / DIFF_SNAPSHOT_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+
+
+def _mark_logged(root: Path, paths: list[str]) -> None:
+    snap_root = _diff_root(root)
+    path = snap_root / DIFF_SNAPSHOT_NAME
+    payload = _read_json(path)
+    if payload is None:
+        return
+    logged = payload.get("logged")
+    if not isinstance(logged, list):
+        logged = []
+    logged.extend(paths)
+    payload["logged"] = logged
+    try:
+        _write_snapshot(snap_root, payload)
+    except OSError:
+        return
+
+
+def _log_direct(root: Path, paths: list[str]) -> None:
+    if not paths:
+        return
+    moment = time.time()
+    for item in paths:
+        _append_jsonl(
+            root / DIRECT_EDITS_NAME,
+            {
+                "rung": "direct",
+                "line": f"rung=direct {item}",
+                "paths": [item],
+                "root": root.resolve().as_posix(),
+                "recorded_at": moment,
+                "free": "not-applicable",
+                "why": "script write outside a writer",
+            },
+        )
+    _mark_logged(root, paths)
+
+
+def _command_text(tool_input: object, commands: tuple[str, ...]) -> str:
+    chunks = [item for item in commands if isinstance(item, str)]
     if isinstance(tool_input, dict):
         for key in ("command", "cmd"):
             value = tool_input.get(key)
-            if isinstance(value, str) and value not in blobs:
-                blobs.append(value)
+            if isinstance(value, str) and value not in chunks:
+                chunks.append(value)
+    return "\n".join(chunks)
+
+
+def _writer_name(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> str:
+    text = _command_text(tool_input, commands)
+    if "dispatch.py" in text and re.search(r"\bargv\b", text):
+        return "dispatch.py"
+    kind = classify(tool_name, tool_input, commands)
+    if kind in {"free-writer", "host-writer"}:
+        return kind
+    return ""
+
+
+def _diff_root(start: Path) -> Path:
+    current = start.resolve()
+    for candidate in (current, *current.parents):
+        if (candidate / ".git").exists():
+            return candidate
+        if (candidate / ".chaos-engine").is_dir() or (
+            candidate / "skills" / "chaos-engine" / "SKILL.md"
+        ).is_file():
+            return candidate
+    return current
+
+
+_TRACKED: dict[str, tuple[int, tuple[str, ...]]] = {}
+
+
+def _index_stamp(root: Path) -> int:
+    git = root / ".git"
+    if git.is_file():
+        try:
+            line = git.read_text(encoding="utf-8").strip()
+        except OSError:
+            return 0
+        if line.startswith("gitdir:"):
+            linked = Path(line.split(":", 1)[1].strip())
+            git = linked if linked.is_absolute() else (root / linked).resolve()
+    try:
+        return (git / "index").stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _tracked_names(root: Path) -> tuple[str, ...]:
+    # shortcut: misses mode-only and untracked edits, upgrade when porcelain fits the 30 ms p95
+    key = root.resolve().as_posix()
+    stamp = _index_stamp(root)
+    cached = _TRACKED.get(key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    names: tuple[str, ...] = ()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", key, "ls-files", "-z"],
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        names = tuple(
+            item for item in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if item
+        )
+    _TRACKED[key] = (stamp, names)
+    return names
+
+
+def _stat_map(root: Path, names: tuple[str, ...]) -> dict[str, str]:
+    base = str(root.resolve())
+    found: dict[str, str] = {}
+    join = os.path.join
+    stat = os.stat
+    for name in names:
+        try:
+            found[name] = str(stat(join(base, name)).st_mtime_ns)
+        except OSError:
+            found[name] = "-1"
+    return found
+
+
+def begin_diff(
+    cwd: Path,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+) -> None:
+    root = _diff_root(cwd)
+    names = _tracked_names(root)
+    path = root / DIFF_SNAPSHOT_NAME
+    if not names:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        return
+    _write_snapshot(
+        root,
+        {
+            "writer": _writer_name(tool_name, tool_input, commands),
+            "times": _stat_map(root, names),
+            "logged": [],
+        },
+    )
+
+
+def finish_diff(
+    cwd: Path,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+) -> list[str]:
+    root = _diff_root(cwd)
+    payload = _read_json(root / DIFF_SNAPSHOT_NAME)
+    if payload is None:
+        return []
+    times = payload.get("times")
+    if not isinstance(times, dict):
+        return []
+    names = tuple(name for name in times if isinstance(name, str))
+    after = _stat_map(root, names)
+    logged = {str(item) for item in payload.get("logged") or [] if isinstance(item, str)}
+    changed: list[str] = []
+    for name, stamp in after.items():
+        if str(times.get(name)) == stamp:
+            continue
+        resolved = (root / name).resolve().as_posix()
+        if resolved in logged or name in logged:
+            continue
+        changed.append(resolved)
+    if not changed:
+        return []
+    writer = str(payload.get("writer") or "") or _writer_name(tool_name, tool_input, commands)
+    project = project_root(cwd)
+    if writer:
+        _append_jsonl(project / WRITER_ATTRIBUTION_NAME, {"writer": writer, "paths": changed})
+        return []
+    _log_direct(project, changed)
+    return changed
+
+
+def diff_budget_p95_ms(cwd: Path, samples: int = 20) -> float:
+    if samples < 1:
+        return 0.0
+    begin_diff(cwd, "run_terminal_command", {}, ("true",))
+    finish_diff(cwd, "run_terminal_command", {}, ("true",))
+    timings: list[float] = []
+    for _ in range(samples):
+        started = time.perf_counter()
+        begin_diff(cwd, "run_terminal_command", {}, ("true",))
+        finish_diff(cwd, "run_terminal_command", {}, ("true",))
+        timings.append((time.perf_counter() - started) * 1000.0)
+    timings.sort()
+    rank = math.ceil(0.95 * len(timings))
+    return timings[rank - 1]
+
+
+def session_mode_line(cwd: Path) -> str:
+    if _orchestrate_only(project_root(cwd)):
+        return "mode: orchestrate-only"
+    return ""
+
+
+def _direct_rows(root: Path) -> list[dict]:
+    path = root / DIRECT_EDITS_NAME
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def stop_summary(cwd: Path) -> str:
+    root = project_root(cwd)
+    rows = _direct_rows(root)
+    if not rows and not _orchestrate_only(root):
+        return ""
+    lines: list[str] = []
+    if _orchestrate_only(root):
+        lines.append("mode: orchestrate-only")
+    lines.append(f"direct edits: {len(rows)}")
+    for row in rows:
+        line = str(row.get("line") or "")
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _script_targets(blobs: list[str], cwd: Path) -> list[str]:
     targets: list[str] = []
     for blob in blobs:
         for source in _python_sources(blob, cwd):
             for path in _script_product_paths(source, cwd):
                 if path not in targets:
                     targets.append(path)
+        for path in _shell_product_paths(blob, cwd):
+            if path not in targets:
+                targets.append(path)
+    return targets
+
+
+def _orchestrate_script_denial(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+) -> str | None:
+    """In orchestrate-only, a script or mkdir/printf write into the worktree names that path.
+
+    Outside that mode the same write is allowed and logged as rung=direct.
+    A write whose path is outside the worktree, including /tmp, is not a product edit.
+    """
+    if _SHELL_TOOL.search(tool_name or "") is None:
+        return None
+    root = project_root(cwd)
+    blobs = [item for item in commands if isinstance(item, str)]
+    if isinstance(tool_input, dict):
+        for key in ("command", "cmd"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value not in blobs:
+                blobs.append(value)
+    targets = _script_targets(blobs, cwd)
     if not targets:
+        return None
+    if not _orchestrate_only(root):
+        _log_direct(root, targets)
         return None
     return (
         "delegation ladder: orchestrate-only denies a script write to "
