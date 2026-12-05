@@ -58,7 +58,7 @@ def _isolated_env(tmp: Path) -> dict[str, str]:
     env["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp / "registry")
     env["CHAOS_ENGINE_TASKS_DIR"] = str(tmp / "tasks")
     env["CHAOS_ENGINE_HOST"] = "claude"
-    env["CHAOS_ENGINE_CONTEXT_WINDOW"] = "300000"
+    env.pop("CHAOS_ENGINE_CONTEXT_WINDOW", None)
     env.pop("CHAOS_ENGINE_HOST_CONFIG", None)
     env["TMPDIR"] = str(tmp)
     return env

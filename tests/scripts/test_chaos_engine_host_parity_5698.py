@@ -244,8 +244,8 @@ class HostParity5698Tests(unittest.TestCase):
         self.assertIn("Default MCP catalog never includes GitHub MCP", block)
         self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", block)
         self.assertIn(
-            "Use `.chaos-engine/tool.py` for the project-local Memory, "
-            "MemPalace, and Graphify tools.",
+            "Use `harness/tool.py` here, or `.chaos-engine/tool.py` when installed, "
+            "for the project-local Memory, MemPalace, and Graphify tools.",
             block,
         )
 
