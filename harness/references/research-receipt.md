@@ -69,7 +69,7 @@ scoped cleanup. Do not ask the user for implementation clarifications; dispatch
 a consultant agent. HALT only when merge authority was never granted or a new
 request contradicts the approved plan, not for approval already granted.
 
-Install and learning contracts live in [dependencies.json](../manifests/dependencies.json)
+Install and learning contracts live in [dependencies.json](../dependencies.json)
 and are enforced by `tests/scripts/test_chaos_engine_installer.py`,
 `tests/scripts/test_chaos_engine_bootstrap.py`,
 `tests/scripts/test_chaos_engine_dependencies.py`,

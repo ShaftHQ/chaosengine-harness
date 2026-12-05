@@ -58,6 +58,8 @@ def _isolated_env(tmp: Path) -> dict[str, str]:
     env["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp / "registry")
     env["CHAOS_ENGINE_TASKS_DIR"] = str(tmp / "tasks")
     env["CHAOS_ENGINE_HOST"] = "claude"
+    env["CHAOS_ENGINE_CONTEXT_WINDOW"] = "300000"
+    env.pop("CHAOS_ENGINE_HOST_CONFIG", None)
     env["TMPDIR"] = str(tmp)
     return env
 
@@ -192,7 +194,7 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     assert "Read one of those" not in agents
     assert "Read one, never both." in agents
     assert ".chaos-engine/skills/chaos-engine/SKILL.md" in agents
-    assert "or `skills/chaos-engine/SKILL.md`" in agents
+    assert "or `harness/skills/chaos-engine/SKILL.md`" in agents
     assert "companions/ethics-card.md" in bot.decode("utf-8")
 
 

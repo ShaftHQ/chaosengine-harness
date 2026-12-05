@@ -22,8 +22,17 @@ def _parts(value: str) -> tuple[int, ...] | None:
     return tuple(int(part) for part in match.group(1).split("."))
 
 
+def _version_file() -> Path:
+    """VERSION stays at the package root. A harness/ checkout is one level deeper."""
+    tree = Path(__file__).resolve().parents[1]
+    direct = tree / "VERSION"
+    if direct.is_file() or tree.name != "harness":
+        return direct
+    return tree.parent / "VERSION"
+
+
 def _installed_text(version_file: Path | None) -> str:
-    path = version_file or Path(__file__).resolve().parents[1] / "VERSION"
+    path = version_file or _version_file()
     try:
         return path.read_text(encoding="utf-8").strip()
     except OSError:

@@ -13,11 +13,18 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative == "tool.py":
+        path = tool_entry(ROOT)
+    elif relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.removeprefix("runtime/")
+    elif relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.removeprefix("hooks/")
+    else:
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {relative}")

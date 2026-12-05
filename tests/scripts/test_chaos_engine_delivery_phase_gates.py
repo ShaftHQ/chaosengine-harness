@@ -13,12 +13,15 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
-DOC = ROOT / "references/work-github-playbook.md"
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
+DOC = references_root(ROOT) / "work-github-playbook.md"
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.removeprefix("hooks/")
+    else:
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

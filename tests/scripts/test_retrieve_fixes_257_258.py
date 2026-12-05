@@ -11,10 +11,24 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+from runtime.repo_layout import installer_entry, runtime_root, tool_entry  # noqa: E402
+
+
+def _repo_path(relative: str) -> Path:
+    if relative == "tool.py":
+        return tool_entry(ROOT)
+    if relative == "install.py":
+        return installer_entry(ROOT, "install.py")
+    if relative.startswith("runtime/"):
+        return runtime_root(ROOT) / relative.removeprefix("runtime/")
+    return ROOT / relative
 
 
 def _load(name: str, relative: str):
-    path = ROOT / relative
+    path = _repo_path(relative)
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"unable to load {path}")

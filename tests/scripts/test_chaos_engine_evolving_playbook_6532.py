@@ -9,7 +9,7 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import installer_entry, references_root, runtime_root  # noqa: E402
 
 
 def load(path: pathlib.Path, name: str):
@@ -34,7 +34,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
         return project
 
     def test_reference_and_permanent_rule(self):
-        refs = ROOT / "references"
+        refs = references_root(ROOT)
         text = (refs / "harness-learn.md").read_text(encoding="utf-8")
         self.assertIn("helpful", text)
         self.assertIn("harmful", text)

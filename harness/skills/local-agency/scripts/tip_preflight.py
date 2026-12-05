@@ -294,9 +294,24 @@ def _added_markdown_lines(root: Path, relatives: list[str]) -> dict[str, list[tu
     return merged
 
 
+def _install_script(root: Path) -> Path | None:
+    for candidate in (root / "install.py", root / "installer" / "install.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _checkout_root() -> Path | None:
+    """Repo root that owns install.py and the chaos-engine skill.
+
+    The skill lives at harness/skills/chaos-engine/SKILL.md in this tree, and
+    install.py may be the repo shim or installer/install.py.
+    """
     for parent in Path(__file__).resolve().parents:
-        if (parent / "install.py").is_file() and (parent / "skills/chaos-engine/SKILL.md").is_file():
+        skill = parent / "skills" / "chaos-engine" / "SKILL.md"
+        if not skill.is_file():
+            skill = parent / "harness" / "skills" / "chaos-engine" / "SKILL.md"
+        if _install_script(parent) is not None and skill.is_file():
             return parent
     return None
 
@@ -310,17 +325,22 @@ def _installed_py_paths(root: Path) -> frozenset[str] | None:
     if checkout is not None and checkout not in layouts:
         layouts.append(checkout)
     for layout in layouts:
-        script = layout / "install.py"
+        script = _install_script(layout)
+        if script is None:
+            continue
         try:
             spec = importlib.util.spec_from_file_location("ce_tip_install", script)
             if spec is None or spec.loader is None:
                 continue
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            return frozenset(
-                path.relative_to(layout).as_posix()
-                for path in module.source_files(layout, "portable")
-            )
+            installed: set[str] = set()
+            for path in module.source_files(layout, "portable"):
+                relative = path.relative_to(layout).as_posix()
+                if relative.startswith("harness/"):
+                    relative = relative[len("harness/") :]
+                installed.add(relative)
+            return frozenset(installed)
         except (OSError, ValueError, AttributeError, SyntaxError):
             continue
     return None

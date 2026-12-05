@@ -130,13 +130,30 @@ def _project() -> Path:
     return root
 
 
+def _gold_file(relative: str) -> Path:
+    """Gold paths are harness-relative after the overlay move."""
+    direct = ROOT / relative
+    if direct.is_file():
+        return direct
+    under = ROOT / "harness" / relative
+    if under.is_file():
+        return under
+    return direct
+
+
+def _same_path(hit_path: str, gold_path: str) -> bool:
+    if hit_path == gold_path:
+        return True
+    return hit_path.removeprefix("harness/") == gold_path.removeprefix("harness/")
+
+
 def _resolve_gold_line_number(gold: dict) -> int | None:
     gold_line = gold.get("line")
     if gold_line is not None:
         return gold_line
     expect = gold.get("expect", "")
     occurrence = gold.get("occurrence", 1)
-    path = ROOT / gold["path"]
+    path = _gold_file(str(gold.get("path") or ""))
     if not path.is_file():
         return None
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -150,7 +167,7 @@ def _resolve_gold_line_number(gold: dict) -> int | None:
 
 
 def _hit_matches(hit: dict, gold: dict) -> bool:
-    if str(hit.get("path") or "") != gold["path"]:
+    if not _same_path(str(hit.get("path") or ""), str(gold.get("path") or "")):
         return False
     expected_line = _resolve_gold_line_number(gold)
     if expected_line is None:

@@ -57,10 +57,9 @@ KEPT_CI = (
 )
 EXCLUDED_DETAILS = ()
 KEPT_DETAILS = (
-    "references/installer-program.md",
-    "references/installer-program.md",
-    "references/design-review-video-checklist.md",
-    "references/work-github-playbook.md",
+    "harness/references/installer-program.md",
+    "harness/references/design-review-video-checklist.md",
+    "harness/references/work-github-playbook.md",
 )
 
 
@@ -251,6 +250,7 @@ class ConsumerPayloadLeanTest(unittest.TestCase):
             "SECURITY.md",
             "CODE_OF_CONDUCT.md",
             "references/harness-files.md",
+            "harness/references/harness-files.md",
         }
         broken: list[str] = []
         for relative in sorted(payload):

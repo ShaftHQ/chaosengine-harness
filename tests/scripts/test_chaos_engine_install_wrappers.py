@@ -65,7 +65,7 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
     else:
         ref, prefix = rest, ""
     bootstrap_path = (
-        "installer/bootstrap.py" if not prefix else f"{prefix}/installer/bootstrap.py"
+        "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
     )
     folded = repository.casefold().encode()
     # Same digest install.sh / install.ps1 use for the nested forwarder.
@@ -77,7 +77,7 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
         repository = "ShaftHQ/chaosengine-harness"
         ref = "main"
         prefix = ""
-        bootstrap_path = "installer/bootstrap.py"
+        bootstrap_path = "bootstrap.py"
     return {
         "repository": repository,
         "ref": ref,
@@ -120,7 +120,7 @@ SLASH_REF_CASES = (
 
 def _expected_resolution(url: str, ref: str, prefix: str) -> str:
     repository = "/".join(url.split("/")[3:5])
-    bootstrap = f"{prefix}/installer/bootstrap.py" if prefix else "installer/bootstrap.py"
+    bootstrap = f"{prefix}/bootstrap.py" if prefix else "bootstrap.py"
     return (
         f"{repository}|{ref}|{prefix}|"
         f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}"
@@ -138,7 +138,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
                 "script": "install.ps1",
                 "bootstrap_url": (
                     "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/"
-                    "main/installer/bootstrap.py"
+                    "main/bootstrap.py"
                 ),
             },
             nested,
@@ -151,7 +151,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
         self.assertEqual("Example/chaos-engine", root["repository"])
         self.assertEqual("", root["prefix"])
         self.assertEqual(
-            "https://raw.githubusercontent.com/Example/chaos-engine/main/installer/bootstrap.py",
+            "https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py",
             root["bootstrap_url"],
         )
         self.assertIsNone(
@@ -291,11 +291,11 @@ foreach ($sample in $samples) {
         self.assertEqual(
             [
                 "ShaftHQ/chaosengine-harness|main||"
-                + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
+                + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
                 "Other/SHAFT_ENGINE|main|chaos-engine|"
-                + "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/installer/bootstrap.py",
+                + "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/bootstrap.py",
                 "Example/chaos-engine|main||"
-                + "https://raw.githubusercontent.com/Example/chaos-engine/main/installer/bootstrap.py",
+                + "https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py",
                 "NONE",
             ],
             lines,
@@ -355,7 +355,7 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertIn(
             "ShaftHQ/chaosengine-harness|main|remote|"
-            "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
+            "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
             completed.stdout,
         )
         self.assertNotIn("Evil/Repo", completed.stdout)
@@ -501,7 +501,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertEqual(
             "ShaftHQ/chaosengine-harness|main||"
-            + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
+            + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
             completed.stdout.strip().splitlines()[-1],
         )
 

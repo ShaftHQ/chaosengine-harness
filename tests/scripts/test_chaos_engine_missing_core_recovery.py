@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from runtime.repo_layout import hooks_root, runtime_root, installer_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, runtime_root, installer_entry, tool_entry  # noqa: E402
 import json
 import shutil
 import sys
@@ -254,7 +254,7 @@ class MissingCoreRecoveryTest(unittest.TestCase):
             runtime = project / ".chaos-engine"
             runtime.mkdir()
             for name in ("tool.py", "dependencies.py", "hosts.py"):
-                source = SOURCE / name
+                source = tool_entry(SOURCE) if name == "tool.py" else SOURCE / name
                 if not source.is_file():
                     source = runtime_root(SOURCE) / name
                 (runtime / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")

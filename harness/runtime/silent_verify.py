@@ -106,7 +106,7 @@ def verify_learning_session_finalize(session_id: str, *, disposition: str = "iss
 def verify_eval_parity(fixtures: Path | None = None) -> int:
     core_root = Path(__file__).resolve().parents[1]
     candidate_roots = [core_root]
-    if core_root.name in {"chaos-engine", ".chaos-engine"}:
+    if core_root.name in {"chaos-engine", ".chaos-engine", "harness"}:
         candidate_roots.append(core_root.parent)
     for root in candidate_roots:
         parity = root / "scripts" / "ci" / "chaos_engine_eval_parity.py"
@@ -120,9 +120,10 @@ def verify_eval_parity(fixtures: Path | None = None) -> int:
             False,
             failure_message="eval-parity runner missing for --fixtures",
         )
-    validator = core_root / "scripts" / "ci" / "validate_skills.py"
-    if validator.is_file():
-        return run_argv([sys.executable, str(validator), "--check"], cwd=core_root)
+    for root in candidate_roots:
+        validator = root / "scripts" / "ci" / "validate_skills.py"
+        if validator.is_file():
+            return run_argv([sys.executable, str(validator), "--check"], cwd=root)
     if os.environ.get("CHAOS_ENGINE_ALLOW_MISSING_EVAL") == "1":
         return SUCCESS_EXIT
     return silent_result(

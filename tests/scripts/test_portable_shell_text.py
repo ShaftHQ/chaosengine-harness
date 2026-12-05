@@ -120,5 +120,5 @@ class PortableShellTextTest(unittest.TestCase):
         self.assertIn("Read one, never both.", text)
         self.assertNotIn("Read one of those", text)
         self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", text)
-        self.assertIn("or `skills/chaos-engine/SKILL.md`", text)
+        self.assertIn("or `harness/skills/chaos-engine/SKILL.md`", text)
         self.assertIn(".chaos-engine/identity.md", text)

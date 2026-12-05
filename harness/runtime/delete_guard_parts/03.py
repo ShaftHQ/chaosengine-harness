@@ -1277,10 +1277,18 @@ def block_reason(command: str, cwd: Path | None = None, project: Path | None = N
     return denial_with_tool_repair(check(command, cwd, project)[0], project or cwd)
 
 
+def _checkout_file(root: Path, relative: str) -> Path:
+    """Prefer harness/<relative> on a source checkout, then the flat package root."""
+    preferred = root / "harness" / relative
+    if preferred.is_file():
+        return preferred
+    return root / relative
+
+
 def doctor_check(root: Path) -> tuple[str, str]:
     """`delete-guard` row: the hook calls this module and tool.py exposes delete-check."""
-    hook = root / "hooks" / "guard.py"
-    tool = root / "tool.py"
+    hook = _checkout_file(root, "hooks/guard.py")
+    tool = _checkout_file(root, "tool.py")
     hook_text = hook.read_text(encoding="utf-8") if hook.is_file() else ""
     part_dir = hook.parent / "guard_parts"
     if part_dir.is_dir():

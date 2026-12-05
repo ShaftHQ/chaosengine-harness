@@ -23,7 +23,7 @@ MISSING = "missing-fresh-install"
 # Doctor fails when a shipped ethics or identity card does not match.
 ETHICS_TEXT_SHA256 = {
     "companions/ethics-card.md": "a84dc2ac02ad3a377b20fdca2cbb1943a24bbdacc58985d6c8036c25aa6ba397",
-    "references/ethical-conduct.md": "948cb242c73af42075251b3b4c0bdde84ada67328e690fe37dbdc5ce0730ff6d",
+    "references/ethical-conduct.md": "1724c77f9f9997bbb441eff471538bf135be369450a91bcc8ec1e1ffcb2fbc75",
     "identity.md": "f5ee5777e5683ee9152099c282f5a58d33830e27e55110989281503ac22b605d",
 }
 
@@ -207,8 +207,17 @@ def ethics_text_status(root: Path = HERE) -> tuple[str, str]:
     return "pass", "ethics texts match"
 
 
+def _content_root(root: Path) -> Path:
+    """Source checkouts keep cards under harness/; a flat install keeps them at root."""
+    nested = root / "harness"
+    if (nested / "identity.md").is_file():
+        return nested
+    return root
+
+
 def doctor_check(root: Path = HERE) -> tuple[str, str]:
     """Return (`pass`|`fail`, reason)."""
+    root = _content_root(root)
     for name, rel in CORE_CARDS.items():
         if not (root / rel).is_file():
             return "fail", f"{name} card missing: {rel}"

@@ -168,13 +168,21 @@ def _store(
     path.write_bytes(data)
 
 
+def _checkout_path(source: Path, relative: str) -> Path:
+    """Prefer harness/<relative> on a source checkout, then the flat package root."""
+    preferred = source / "harness" / relative
+    if preferred.exists():
+        return preferred
+    return source / relative
+
+
 def _copy_payload(source: Path, payload: Path) -> None:
     payload.mkdir(parents=True, exist_ok=True)
-    hooks = source / "hooks"
+    hooks = _checkout_path(source, "hooks")
     if hooks.is_dir():
         shutil.copytree(hooks, payload / "hooks", dirs_exist_ok=True)
     for relative in ("skills/chaos-engine/SKILL.md", "install.py"):
-        origin = source / relative
+        origin = _checkout_path(source, relative)
         if not origin.is_file():
             continue
         target = payload / relative

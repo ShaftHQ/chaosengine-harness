@@ -144,7 +144,7 @@ class CliInstall8058Tests(unittest.TestCase):
             grok_home = home / ".grok"
             grok_home.mkdir(parents=True, exist_ok=True)
             node_help = subprocess.run(
-                [node, str(ROOT / "bin" / "chaosengine-harness.js"), "init", "--help"],
+                [node, str(ROOT / "installer" / "bin" / "chaosengine-harness.js"), "init", "--help"],
                 cwd=ROOT,
                 env=_env(home),
                 capture_output=True,

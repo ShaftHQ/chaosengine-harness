@@ -47,7 +47,7 @@ portable entrypoint on purpose; read the selected entrypoint. A 404 on the
 portable link is not a skipped load. The
 [profiles catalog](../profiles/README.md) owns selection.
 
-The repository-local [installer](../../install.py), [bootstrap](../../bootstrap.py),
+The repository-local [installer](../install.py), [bootstrap](../bootstrap.py),
 [dependency doctor](../runtime/dependencies.py), and [host adapters](../runtime/hosts.py)
 own install, status, rollback, and uninstall;
 `tests/scripts/test_chaos_engine_bootstrap.py` runs the clean/update/failure
@@ -147,7 +147,7 @@ the CI matrix supplies the broader confirmation.
 
 Caveman, Ponytail, and TDD adaptations retain their MIT notices under
 `references/*.LICENSE`. The portable tree is MIT:
-[LICENSE](../../LICENSE) and [third-party notices](../../THIRD_PARTY_NOTICES.md).
+[LICENSE](../LICENSE) and [third-party notices](../THIRD_PARTY_NOTICES.md).
 
 ## Route notes
 

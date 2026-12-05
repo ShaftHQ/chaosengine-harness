@@ -66,11 +66,12 @@ is_chaos_engine_source_tree() {
 }
 
 remote_bootstrap_path() {
+  # Public URL is the root shim. That shim forwards to installer/bootstrap.py.
   prefix=$1
   if [ -n "$prefix" ]; then
-    printf '%s\n' "${prefix}/installer/bootstrap.py"
+    printf '%s\n' "${prefix}/bootstrap.py"
   else
-    printf '%s\n' "installer/bootstrap.py"
+    printf '%s\n' "bootstrap.py"
   fi
 }
 
@@ -702,14 +703,14 @@ fetch() {
 fetch_remote_bootstrap() {
   dest=$1
   preferred=$2
-  if _fetch_bytes "$dest" "$(fixture_url "$preferred")"; then
-    return 0
-  fi
-  fallback=$(printf '%s' "$preferred" | sed 's#/installer/bootstrap.py$#/bootstrap.py#')
-  if [ "$fallback" != "$preferred" ] && _fetch_bytes "$dest" "$(fixture_url "$fallback")"; then
-    return 0
-  fi
+  # Capture curl's status. An if/&& list reports 0 when the fetch fails.
+  _fetch_bytes "$dest" "$(fixture_url "$preferred")" && return 0
   status=$?
+  fallback=$(printf '%s' "$preferred" | sed 's#\(/installer\)\{0,1\}/bootstrap.py$#/installer/bootstrap.py#')
+  if [ "$fallback" != "$preferred" ]; then
+    _fetch_bytes "$dest" "$(fixture_url "$fallback")" && return 0
+    status=$?
+  fi
   note_stage0
   exit "$status"
 }

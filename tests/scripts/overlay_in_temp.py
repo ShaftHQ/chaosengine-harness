@@ -47,9 +47,14 @@ def materialize_overlay(origin: Path, *, copy_pom: bool = False) -> Path:
 
 def ensure_overlay(root: Path) -> Path:
     """Return a generated overlay tree. Never mutates origin."""
-    if not (root / "install.py").is_file():
-        return root
-    return materialize_overlay(root, copy_pom=False)
+    source = root
+    if not installer_entry(source, "install.py").is_file():
+        nested = root / "chaos-engine"
+        if installer_entry(nested, "install.py").is_file():
+            source = nested
+        else:
+            return root
+    return materialize_overlay(source, copy_pom=False)
 
 
 _session_overlay: Path | None = None
