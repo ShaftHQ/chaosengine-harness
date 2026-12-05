@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
 
 
 def load(name: str, path: Path):
@@ -25,7 +26,7 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_delegation_outcome_373", ROOT / "hooks" / "delegation_gate.py")
+GATE = load("ce_delegation_outcome_373", hooks_root(ROOT) / "delegation_gate.py")
 
 BRIEF = "\n".join(
     [
@@ -326,7 +327,7 @@ def test_outcome_class_is_closed_and_other_needs_a_note(tmp_path: Path) -> None:
 
 
 def test_class_table_maps_each_class_to_a_brief_fix() -> None:
-    text = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
     for name in (
         "skipped-step",
         "misread-step",

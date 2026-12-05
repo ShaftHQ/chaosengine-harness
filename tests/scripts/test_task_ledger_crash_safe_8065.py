@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("task_ledger_8065", ROOT / "runtime" / "task_ledger.py")
+    spec = importlib.util.spec_from_file_location("task_ledger_8065", runtime_root(ROOT) / "task_ledger.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -153,7 +154,7 @@ def test_tool_entry_prints_unfinished_tasks(ledger, tmp_path, monkeypatch):
     work = _durable(tmp_path)
     ledger.record("t1", "pr", workdir=str(work), next_action="merge PR 5")
     monkeypatch.chdir(work)
-    out = subprocess.run([sys.executable, str(ROOT / "tool.py"), "entry"], capture_output=True, text=True,
+    out = subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry"], capture_output=True, text=True,
                          cwd=work, env={**__import__("os").environ})
     assert "Unfinished tasks" in out.stdout and "Resume at: merge PR 5" in out.stdout
 

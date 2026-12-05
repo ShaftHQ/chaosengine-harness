@@ -13,7 +13,14 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Load hooks/guard.py dynamically (never hard-code paths).
 # ---------------------------------------------------------------------------
-_GUARD_PATH = Path(__file__).resolve().parent.parent.parent / "hooks" / "guard.py"
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from runtime.repo_layout import hooks_root  # noqa: E402
+_GUARD_PATH = hooks_root(_ROOT) / "guard.py"
 _spec = importlib.util.spec_from_file_location("guard", _GUARD_PATH)
 _guard_mod = importlib.util.module_from_spec(_spec)
 sys.modules["guard"] = _guard_mod

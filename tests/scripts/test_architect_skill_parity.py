@@ -8,11 +8,22 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 
 import harness_reachability as reach  # noqa: E402
+from runtime.repo_layout import references_root  # noqa: E402
 
 SKILL = "skills/architect/SKILL.md"
+
+
+def _tracked(relative: str) -> str:
+    if (ROOT / "harness" / relative).is_file():
+        return f"harness/{relative}"
+    return relative
+
 CARDS = [
     f"skills/architect/references/{name}.md"
     for name in (
@@ -38,7 +49,10 @@ HOST_CONTEXTS = {
     "cursor": ["docs/guides/tools/cursor.md"],
     "copilot": ["docs/guides/tools/copilot.md"],
     "opencode": ["docs/guides/tools/opencode.md"],
-    "grok-bot": ["docs/guides/tools/grok-bot.md", "references/bot-entry.md"],
+    "grok-bot": [
+        "docs/guides/tools/grok-bot.md",
+        (references_root(ROOT) / "bot-entry.md").relative_to(ROOT).as_posix(),
+    ],
     "openbot": ["docs/guides/tools/openbot.md"],
     "antigravity": ["docs/guides/overview.md"],
 }
@@ -53,14 +67,14 @@ class ArchitectParityTest(unittest.TestCase):
             for context in contexts:
                 reached |= reach.link_walk(ROOT, context)[0]
             with self.subTest(host=host):
-                self.assertEqual([], [path for path in [SKILL, *CARDS] if path not in reached])
+                self.assertEqual([], [path for path in [_tracked(SKILL), *map(_tracked, CARDS)] if path not in reached])
 
     def test_one_source_no_host_copies(self) -> None:
         copies = [
             path for path in ROOT.glob("**/architect/SKILL.md")
             if ".chaos-engine" not in path.parts and ".git" not in path.parts
         ]
-        self.assertEqual([ROOT / SKILL], copies)
+        self.assertEqual([ROOT / _tracked(SKILL)], copies)
 
     def test_parity_row_covers_every_host(self) -> None:
         data = json.loads((ROOT / "scripts/ci/agent_harness_parity.json").read_text(encoding="utf-8"))
@@ -68,7 +82,7 @@ class ArchitectParityTest(unittest.TestCase):
         self.assertEqual({SKILL}, {path for host in data["hosts"] for path in row[host]})
 
     def test_skill_opens_with_both_retrieves(self) -> None:
-        body = (ROOT / SKILL).read_text(encoding="utf-8").split("## Tier", 1)[0]
+        body = (ROOT / _tracked(SKILL)).read_text(encoding="utf-8").split("## Tier", 1)[0]
         self.assertIn("--store graphify", body)
         self.assertIn("--store mempalace", body)
 

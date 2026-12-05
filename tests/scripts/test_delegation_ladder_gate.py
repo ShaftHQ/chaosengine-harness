@@ -14,6 +14,16 @@ from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, references_root, skills_root  # noqa: E402
+
+
+def _layout_file(relative: str) -> Path:
+    top, _, rest = relative.partition("/")
+    if top == "references":
+        return references_root(ROOT) / rest
+    if top == "skills":
+        return skills_root(ROOT) / rest
+    return ROOT / relative
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -36,8 +46,8 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_delegation_gate_test", ROOT / "hooks" / "delegation_gate.py")
-KERNEL = load("ce_kernel_delegation_test", ROOT / "hooks" / "kernel.py")
+GATE = load("ce_delegation_gate_test", hooks_root(ROOT) / "delegation_gate.py")
+KERNEL = load("ce_kernel_delegation_test", hooks_root(ROOT) / "kernel.py")
 
 BRIEF = "\n".join(
     [
@@ -396,7 +406,7 @@ class DelegationReceiptTest(unittest.TestCase):
     def test_dispatch_carries_the_receipt_brief(self) -> None:
         dispatch = load(
             "ce_dispatch_brief_test",
-            ROOT / "skills" / "local-agency" / "scripts" / "dispatch.py",
+            skills_root(ROOT) / "local-agency" / "scripts" / "dispatch.py",
         )
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -596,31 +606,31 @@ class AllHostsShareTheGateTest(unittest.TestCase):
                 self.assertIn("PreToolUse", capability.supported_events)
 
     def test_shared_guard_and_matchers_cover_writer_tools(self) -> None:
-        guard = _module_text(ROOT / "hooks" / "guard.py")
+        guard = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertIn("def _delegation_block", guard)
         self.assertIn("delegation_gate", guard)
         self.assertIn(
             'is_subagent=bool(event.get("agent_id") or event.get("agentId"))',
             guard,
         )
-        matchers = json.loads((ROOT / "hooks" / "matchers.json").read_text(encoding="utf-8"))
+        matchers = json.loads((hooks_root(ROOT) / "matchers.json").read_text(encoding="utf-8"))
         preventive = " ".join(matchers["preventive"])
         for tool in ("spawn_subagent", "spawn_agent", "Task", "run_terminal_command", "Bash", "search_replace"):
             with self.subTest(tool=tool):
                 self.assertIn(tool, preventive)
 
     def test_hookless_clients_receive_the_same_ladder(self) -> None:
-        entry = (ROOT / "references" / "bot-entry.md").read_text(encoding="utf-8")
+        entry = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
         self.assertIn("Grok Bot", entry)
         self.assertIn("OpenBot", entry)
         self.assertIn("delegation ladder", entry.casefold())
-        lifecycle = (ROOT / "hooks" / "lifecycle.py").read_text(encoding="utf-8")
+        lifecycle = (hooks_root(ROOT) / "lifecycle.py").read_text(encoding="utf-8")
         self.assertIn("Delegation ladder:", lifecycle)
-        dispatch = (ROOT / "skills" / "local-agency" / "scripts" / "dispatch.py").read_text(encoding="utf-8")
+        dispatch = (skills_root(ROOT) / "local-agency" / "scripts" / "dispatch.py").read_text(encoding="utf-8")
         self.assertIn("_free_writer_block", dispatch)
 
     def test_ladder_prose_has_one_source(self) -> None:
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(1, skill.count("### Delegation ladder"))
         self.assertIn("highest available reasoning effort", skill)
         for relative in (
@@ -630,7 +640,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             "skills/local-runtimes/SKILL.md",
             "docs/guides/local-agency.md",
         ):
-            body = (ROOT / relative).read_text(encoding="utf-8")
+            body = _layout_file(relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
                 self.assertNotIn("highest available reasoning effort", body)
                 self.assertIn("delegation ladder", body.casefold())
@@ -643,7 +653,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             "skills/local-agency/scripts/dispatch.py",
         )
         for relative in paths:
-            body = (ROOT / relative).read_text(encoding="utf-8")
+            body = _layout_file(relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
                 self.assertNotIn("native implementer", body)
                 self.assertNotIn("session agents", body)
@@ -709,9 +719,9 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             self.assertIn("ChaosEngine/sample", denied or "")
 
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        delegation = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)
@@ -774,7 +784,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             self.assertIn("ChaosEngine/sample", denied or "")
 
     def test_downstream_pretooluse_denial_does_not_consume_review_round(self) -> None:
-        guard = load("ce_guard_review_chain_test", ROOT / "hooks" / "guard.py")
+        guard = load("ce_guard_review_chain_test", hooks_root(ROOT) / "guard.py")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "skills" / "chaos-engine").mkdir(parents=True)
@@ -856,9 +866,9 @@ class AllHostsShareTheGateTest(unittest.TestCase):
                 self.assertIn("3 adversarial reviews", denied_env or "")
 
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        delegation = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)

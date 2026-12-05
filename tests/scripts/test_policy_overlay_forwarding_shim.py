@@ -8,12 +8,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(name: str):
     path = ROOT / name
     if not path.is_file() and "/" not in name:
-        nested = ROOT / "runtime" / name
+        nested = runtime_root(ROOT) / name
         if nested.is_file():
             path = nested
     specification = importlib.util.spec_from_file_location(name.replace(".", "_"), path)

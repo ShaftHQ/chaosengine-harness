@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDIT = ROOT / "references" / "execution-workflows.md"
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
+AUDIT = references_root(ROOT) / "execution-workflows.md"
 
 
 def load(name: str, path: Path):
@@ -25,11 +26,11 @@ def load(name: str, path: Path):
     return module
 
 
-GATE = load("ce_state_file_audit_367", ROOT / "hooks" / "delegation_gate.py")
-GUARD = load("ce_state_file_audit_367_guard", ROOT / "hooks" / "guard.py")
-PHASE = load("ce_state_file_audit_367_phase", ROOT / "runtime" / "phase_ledger.py")
+GATE = load("ce_state_file_audit_367", hooks_root(ROOT) / "delegation_gate.py")
+GUARD = load("ce_state_file_audit_367_guard", hooks_root(ROOT) / "guard.py")
+PHASE = load("ce_state_file_audit_367_phase", runtime_root(ROOT) / "phase_ledger.py")
 RETRIEVE = load(
-    "ce_state_file_audit_367_retrieve", ROOT / "hooks" / "retrieve_justification.py"
+    "ce_state_file_audit_367_retrieve", hooks_root(ROOT) / "retrieve_justification.py"
 )
 
 RECOVERY = "Remove the corrupt file so the harness can write a fresh one."

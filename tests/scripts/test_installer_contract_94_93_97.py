@@ -23,14 +23,18 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_root, references_root, runtime_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 COMMIT = "a" * 40
 WORKFLOW = ROOT / ".github/workflows" / "installer-contract.yml"
 UPSTREAM = ROOT / ".github" / "workflows" / "upstream-watch.yml"
 WINDOWS = ROOT / ".github" / "workflows" / "install-windows.yml"
 CELL = ROOT / "scripts" / "ci" / "installer_contract_cell.py"
-CI_SKILL = ROOT / "skills" / "ci-cd" / "SKILL.md"
-ARCHITECT = ROOT / "skills" / "architect" / "SKILL.md"
-RECEIPT = ROOT / "references" / "research-receipt.md"
+CI_SKILL = skills_root(ROOT) / "ci-cd" / "SKILL.md"
+ARCHITECT = skills_root(ROOT) / "architect" / "SKILL.md"
+RECEIPT = references_root(ROOT) / "research-receipt.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 DOC_URLS = (
@@ -64,15 +68,15 @@ def _load(name: str, path: Path):
 
 
 def _installer():
-    return _load("chaos_engine_installer_contract_949397", ROOT / "install.py")
+    return _load("chaos_engine_installer_contract_949397", installer_root(ROOT) / "install.py")
 
 
 def _stores():
-    return _load("chaos_engine_stores_contract_949397", ROOT / "runtime" / "stores.py")
+    return _load("chaos_engine_stores_contract_949397", runtime_root(ROOT) / "stores.py")
 
 
 def _dependencies():
-    return _load("chaos_engine_dependencies_contract_949397", ROOT / "runtime" / "dependencies.py")
+    return _load("chaos_engine_dependencies_contract_949397", runtime_root(ROOT) / "dependencies.py")
 
 
 def _doctor(blocked: tuple[str, ...] = ()) -> dict:

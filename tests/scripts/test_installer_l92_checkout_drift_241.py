@@ -12,10 +12,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load_install():
-    spec = importlib.util.spec_from_file_location("ce_install_241", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location("ce_install_241", installer_entry(ROOT, "install.py"))
     module = importlib.util.module_from_spec(spec)
     if spec.loader is None:
         raise RuntimeError("install.py has no loader")

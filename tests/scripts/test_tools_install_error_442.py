@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -15,11 +16,14 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "ce_tools_install_442", ROOT / "runtime" / "dependencies.py"
+        "ce_tools_install_442", runtime_root(ROOT) / "dependencies.py"
     )
     if spec is None or spec.loader is None:
         raise RuntimeError("unable to load dependencies")
@@ -32,7 +36,7 @@ class ToolsInstallError442Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.module = _load()
-        cls.specification = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        cls.specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
 
     def test_timeout_default_is_longer_than_300_and_configurable(self) -> None:
         module = self.module

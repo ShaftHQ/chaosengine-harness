@@ -9,11 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import rules_root  # noqa: E402
 CREDENTIAL = 'password = "p@ssw0rd-value"'  # nosec B105 - synthetic test value
 
 
 def _load(name: str):
-    path = ROOT / "rules" / f"{name}.py"
+    path = rules_root(ROOT) / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"ce_{name}_138", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
@@ -73,7 +74,7 @@ class SecretAssignmentTest(unittest.TestCase):
             self.assertNotIn("password-in-commit", result["hits"], line)
 
     def test_the_rule_source_does_not_contain_a_secret_assignment(self):
-        source = (ROOT / "rules" / "delegation_cycle.py").read_text(encoding="utf-8")
+        source = (rules_root(ROOT) / "delegation_cycle.py").read_text(encoding="utf-8")
         result = self.rules.evaluate_secrets_text(source, kind="commit")
         self.assertNotIn("password-in-commit", result["hits"])
 

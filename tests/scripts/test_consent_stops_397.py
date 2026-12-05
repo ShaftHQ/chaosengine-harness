@@ -8,9 +8,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD_PATH = ROOT / "hooks" / "guard.py"
-CONSENT_PATH = ROOT / "rules" / "consent_stops.py"
-CONDUCT_PATH = ROOT / "references" / "ethical-conduct.md"
+from runtime.repo_layout import hooks_root, rules_root, references_root  # noqa: E402
+GUARD_PATH = hooks_root(ROOT) / "guard.py"
+CONSENT_PATH = rules_root(ROOT) / "consent_stops.py"
+CONDUCT_PATH = references_root(ROOT) / "ethical-conduct.md"
 
 
 def _load(name: str, path: Path):

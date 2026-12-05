@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from runtime.repo_layout import installer_entry  # noqa: E402
 from runtime.conformance import (  # noqa: E402
     check_hook_event_registry,
     load_fixture,
@@ -29,7 +30,9 @@ from runtime.hosts import (  # noqa: E402
 def _install():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_install_hook_parity", ROOT / "install.py")
+    spec = importlib.util.spec_from_file_location(
+        "ce_install_hook_parity", installer_entry(ROOT, "install.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

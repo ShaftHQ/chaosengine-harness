@@ -14,7 +14,11 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTALL = ROOT / "install.py"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_entry  # noqa: E402
+ensure_import_path(ROOT)
+INSTALL = installer_entry(ROOT, "install.py")
 SOURCE = ROOT
 
 
@@ -22,6 +26,7 @@ def _ignore_checkout(directory, names):
     skipped = set(shutil.ignore_patterns("__pycache__", "*.pyc")(directory, names))
     if Path(directory).resolve() == SOURCE.resolve():
         skipped.update(name for name in names if name.startswith("tmp"))
+        skipped.update({".agents", ".grok", ".git"} & set(names))
     return skipped
 
 
@@ -481,7 +486,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 return {
                     name
                     for name in names
-                    if name in {"__pycache__", "graphify-out"}
+                    if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"}
                     or name.startswith(".chaos-engine")
                     or name.startswith("tmp")
                     or name.endswith(".pyc")
@@ -553,7 +558,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 return {
                     name
                     for name in names
-                    if name in {"__pycache__", "graphify-out"}
+                    if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"}
                     or name.startswith(".chaos-engine")
                     or name.startswith("tmp")
                     or name.endswith(".pyc")

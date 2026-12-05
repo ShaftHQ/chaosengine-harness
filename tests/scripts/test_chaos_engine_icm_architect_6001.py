@@ -9,7 +9,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-VENDOR = ROOT / "vendor/icm-architect"
+import sys
+if str(ROOT / 'harness') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'harness'))
+from runtime.repo_layout import vendor_root  # noqa: E402
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
+VENDOR = vendor_root(ROOT) / "icm-architect"
 
 
 def load(path: Path, name: str):
@@ -43,7 +50,7 @@ class IcmArchitectVendorTests(unittest.TestCase):
 class IcmArchitectHostsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.hosts = load(ROOT / "runtime" / "hosts.py", "hosts_icm_6001")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_icm_6001")
 
     def test_companion_constants(self):
         self.assertIn(self.hosts.ICM_ARCHITECT_PLUGIN_NAME, self.hosts.COMPANION_PLUGIN_NAMES)
@@ -74,7 +81,7 @@ class IcmArchitectHostsTests(unittest.TestCase):
 class IcmArchitectInstallTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load(ROOT / "install.py", "install_icm_6001")
+        cls.install = load(installer_entry(ROOT, "install.py"), "install_icm_6001")
 
     def test_bundle_default_and_without_flag(self):
         self.assertIn("icm-architect", self.install.DEFAULT_BUNDLE_COMPONENTS)
@@ -93,7 +100,7 @@ class IcmArchitectInstallTests(unittest.TestCase):
 class IcmArchitectLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.life = load(ROOT / "hooks/lifecycle.py", "life_icm_6001")
+        cls.life = load(hooks_root(ROOT) / "lifecycle.py", "life_icm_6001")
 
     def test_advisory_not_required_intensity(self):
         self.assertEqual(self.life.COMPANION_NAMES, ("caveman", "ponytail"))

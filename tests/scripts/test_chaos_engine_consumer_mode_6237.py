@@ -11,10 +11,13 @@ import unittest
 import unittest.mock as mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
+sys.path.insert(0, str(ROOT))  # noqa: E402 - self-locating under python3 -I (#7197)
 from tests.scripts.test_chaos_engine_installer import MODULE, SOURCE, AccountDependencyController
 
-CONSUMER = SOURCE / "runtime" / "consumer_mode.py"
+CONSUMER = runtime_root(SOURCE) / "consumer_mode.py"
 
 
 def git(cwd: Path, *arguments: str) -> str:
@@ -176,7 +179,7 @@ class ConsumerModeInstallTest(ConsumerFixture):
             ["install", "--project", ".", "--source", ".", "--commit", "1" * 40, "--consumer"]
         )
         self.assertTrue(args.consumer)
-        bootstrap = load(SOURCE / "bootstrap.py", "ce_bootstrap_consumer")
+        bootstrap = load(installer_entry(SOURCE, "bootstrap.py"), "ce_bootstrap_consumer")
         self.assertTrue(bootstrap.parser().parse_args(["--repository", "a/b", "--consumer"]).consumer)
 
 
@@ -191,7 +194,7 @@ class ConsumerModeCliTest(ConsumerFixture):
         environment = {key: value for key, value in os.environ.items() if key not in ("CHAOS_ENGINE_CONSUMER", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE")}
         completed = subprocess.run(  # nosec B603 - fixed interpreter and installer.
             [
-                sys.executable, str(SOURCE / "install.py"), "install", "--project", str(self.project),
+                sys.executable, str(installer_entry(SOURCE, "install.py")), "install", "--project", str(self.project),
                 "--source", str(SOURCE), "--commit", "1" * 40, "--skip-tools", "--consumer",
             ],
             capture_output=True, text=True, check=False, env=environment, timeout=300, stdin=subprocess.DEVNULL,

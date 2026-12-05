@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
+HOOK = hooks_root(ROOT) / "guard.py"
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -48,7 +49,7 @@ class BenignMvAndComputedHeadTest(unittest.TestCase):
         spec_root = ROOT
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("ce_delete_guard_237", spec_root / "runtime" / "delete_guard.py")
+        spec = importlib.util.spec_from_file_location("ce_delete_guard_237", runtime_root(ROOT) / "delete_guard.py")
         self.guard = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.guard)
         self.allow = mock.patch.object(self.guard, "DEFAULT_ALLOW", ())
@@ -173,7 +174,7 @@ class StopBackgroundJobTest(unittest.TestCase):
 
 class WindowsMobileDocTest(unittest.TestCase):
     def test_windows_mobile_start_doc(self):
-        path = ROOT / "references" / "execution-workflows.md"
+        path = references_root(ROOT) / "execution-workflows.md"
         self.assertTrue(path.is_file())
         text = path.read_text(encoding="utf-8")
         self.assertIn("description:", text)
@@ -183,9 +184,9 @@ class WindowsMobileDocTest(unittest.TestCase):
         self.assertIn("never", text.casefold())
         self.assertIn("unsupported OS", text)
         self.assertIn("getent", text)
-        catalog = (ROOT / "references" / "level-1-catalog.md").read_text(encoding="utf-8")
+        catalog = (references_root(ROOT) / "level-1-catalog.md").read_text(encoding="utf-8")
         self.assertIn("windows-mobile-start.md", catalog)
-        durable = (ROOT / "references" / "durable-jobs.md").read_text(encoding="utf-8")
+        durable = (references_root(ROOT) / "durable-jobs.md").read_text(encoding="utf-8")
         self.assertIn("bounded timeout", durable)
         self.assertIn("windows-mobile-start.md", durable)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import os
 import shutil
@@ -12,6 +14,12 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load(name: str, path: Path):
@@ -29,9 +37,9 @@ class VersionFollowsCommit475Test(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"CHAOS_ENGINE_DERIVED_VERSION": ""})
         env.start()
         self.addCleanup(env.stop)
-        self.install = _load("ce_475_install", ROOT / "install.py")
+        self.install = _load("ce_475_install", installer_entry(ROOT, "install.py"))
         (self.tmp / "lone").mkdir()
-        shutil.copy2(ROOT / "bootstrap.py", self.tmp / "lone" / "bootstrap.py")
+        shutil.copy2(installer_entry(ROOT, "bootstrap.py"), self.tmp / "lone" / "bootstrap.py")
         self.boot = _load(f"ce_475_lone_{id(self)}", self.tmp / "lone" / "bootstrap.py")
 
     def _repo(self) -> tuple[Path, list[str]]:

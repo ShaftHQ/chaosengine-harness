@@ -9,8 +9,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MEASURE = ROOT / "experiments" / "installer-url-cap" / "measure.py"
-RESULTS = ROOT / "experiments" / "installer-url-cap" / "results.json"
+from runtime.repo_layout import evals_experiments_root  # noqa: E402
+_EXPERIMENTS = evals_experiments_root(ROOT)
+MEASURE = _EXPERIMENTS / "installer-url-cap" / "measure.py"
+RESULTS = _EXPERIMENTS / "installer-url-cap" / "results.json"
 
 
 def load_measure():

@@ -12,9 +12,12 @@ import sys
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root, manifest_path  # noqa: E402
+from runtime.repo_layout import harness_root, manifest_path, references_root, skills_root  # noqa: E402
 
 _BLOCK_SCALAR_HEADER = re.compile(r"^[|>][+-]?\d*$")
 
@@ -105,10 +108,10 @@ _OWNED_REFERENCES = (
 def owned_guidance_markdown(root: Path) -> list[Path]:
     """Markdown this policy stream can fix. Other references stay out of the gate."""
     paths: list[Path] = []
-    skills = root / "skills"
+    skills = skills_root(root)
     if skills.is_dir():
         paths.extend(skills.rglob("*.md"))
-    refs = root / "references"
+    refs = references_root(root)
     for name in _OWNED_REFERENCES:
         path = refs / name
         if path.is_file():
@@ -124,7 +127,9 @@ def owned_guidance_markdown(root: Path) -> list[Path]:
         tools = guides / "tools"
         if tools.is_dir():
             paths.extend(tools.glob("*.md"))
-    companions = root / "companions"
+    companions = harness_root(root) / "companions"
+    if not companions.is_dir():
+        companions = root / "companions"
     if companions.is_dir():
         paths.extend(companions.glob("*.md"))
     for name in (
@@ -141,9 +146,19 @@ def owned_guidance_markdown(root: Path) -> list[Path]:
 
 def _token_exists(root: Path, token: str) -> bool:
     token = token.rstrip(".,:;)")
-    if token.startswith("chaos-engine/"):
-        return (root / token[len("chaos-engine/"):]).exists()
-    return (root / token).exists()
+    rest = token[len("chaos-engine/"):] if token.startswith("chaos-engine/") else token
+    for candidate in (root / token, root / rest, harness_root(root) / rest):
+        if candidate.exists():
+            return True
+    name = Path(token).name
+    if name in {
+        "always-loaded-budget.json",
+        "dependencies.json",
+        "distributions.json",
+        "harness-index.json",
+    }:
+        return manifest_path(root, name).is_file()
+    return False
 
 
 def ghost_findings(root: Path) -> list[str]:
@@ -174,7 +189,11 @@ def mandated_chain_bytes(root: Path, budget: dict, host: str) -> int:
     del budget, host
     total = 0
     for relative in ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md"):
-        path = root / relative
+        path = harness_root(root) / relative
+        if not path.is_file():
+            path = root / relative
+        if relative.endswith("SKILL.md") and not path.is_file():
+            path = skills_root(root) / "chaos-engine" / "SKILL.md"
         if path.is_file():
             total += path.stat().st_size
     return total

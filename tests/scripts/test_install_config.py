@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, installer_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -29,9 +30,9 @@ def load(path: Path, name: str):
     return module
 
 
-INSTALL = load(ROOT / "install.py", "install_config_install")
-BOOTSTRAP = load(ROOT / "bootstrap.py", "install_config_bootstrap")
-CONFIG = load(ROOT / "runtime" / "install_config.py", "install_config_runtime")
+INSTALL = load(installer_entry(ROOT, "install.py"), "install_config_install")
+BOOTSTRAP = load(installer_entry(ROOT, "bootstrap.py"), "install_config_bootstrap")
+CONFIG = load(runtime_root(ROOT) / "install_config.py", "install_config_runtime")
 
 
 def _flags(parser) -> set[str]:
@@ -87,7 +88,7 @@ class FlagParityTests(unittest.TestCase):
     def test_copied_bootstrap_parses_without_icm_architect(self):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "bootstrap.py"
-            target.write_bytes((ROOT / "bootstrap.py").read_bytes())
+            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
             copied = load(target, "copied_bootstrap_config")
             args = copied.parser().parse_args(
                 ["--repository", "ShaftHQ/chaosengine-harness", "--without-icm-architect"]
@@ -181,7 +182,7 @@ class PrecedenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             target = root / "bootstrap.py"
-            target.write_bytes((ROOT / "bootstrap.py").read_bytes())
+            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
             copied = load(target, "copied_bootstrap_flag_beats_env")
             project = root / "project"
             project.mkdir()
@@ -447,50 +448,54 @@ class PrecedenceTests(unittest.TestCase):
 class PathAllowlistTests(unittest.TestCase):
     def test_no_new_path_home_outside_user_paths(self):
         allow = {
-            "runtime/backups_watch.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\"",
-            "runtime/delete_guard.py:for root in {project, Path.home()} - {None}:",
-            "runtime/delete_guard.py:Path(os.environ.get(\"XDG_CONFIG_HOME\") or Path.home() / \".config\")",
-            "runtime/delete_guard.py:home = _realpath_root(Path.home())",
-            "runtime/delete_guard.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\" / \"delete-acks.json\"",
-            "runtime/dependencies.py:return Path.home() / \".local/share/uv/tools\"",
-            "runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\")",
-            "runtime/dependencies.py:base = Path.home() / \"Library/Application Support\"",
-            "runtime/dependencies.py:base = Path(os.environ.get(\"XDG_DATA_HOME\") or Path.home() / \".local/share\")",
-            "runtime/dependencies.py:legacy = Path.home() / \".local\" / \"share\" / \"chaos-engine\" / kind",
-            "runtime/dependencies.py:lexical_home = home or Path.home()",
-            "runtime/dependencies.py:root = bin_dir if bin_dir is not None else Path.home() / \".local/bin\"",
-            "runtime/dependencies.py:tools = tools_root if tools_root is not None else Path.home() / \".local/share/uv/tools\"",
-            "runtime/dependencies.py:root = Path(tool_dir) if tool_dir else Path.home() / \".local\" / \"share\" / \"uv\" / \"tools\"",
-            "runtime/dependencies.py:return Path.home() / \".local\" / \"bin\"",
-            "runtime/dependencies.py:home = Path.home()",
-            "runtime/dependencies.py:return Path.home() / \".mempalace\" / \"palace\"",
-            "runtime/dependencies.py:prefix = Path.home() / \".local\"",
-            "runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\") / \"chaos-engine\"",
-            "runtime/dependencies.py:base = Path.home() / \"Library/Caches/chaos-engine\"",
-            "runtime/dependencies.py:base = Path(os.environ.get(\"XDG_CACHE_HOME\") or Path.home() / \".cache\") / \"chaos-engine\"",
-            "runtime/grok_lean_config.py:root = Path.home() if home is None else home",
-            "runtime/harness_mindset.py:candidates.append(Path.home() / \".cache\")",
-            "runtime/learning_session.py:root = Path(xdg) if xdg else Path.home() / \".config\"",
-            "runtime/learn_traces.py:collect_p.add_argument(\"--home\", type=Path, default=Path.home())",
-            "runtime/learn_traces.py:learn_p.add_argument(\"--home\", type=Path, default=Path.home())",
-            "runtime/learn_traces_mrv.py:collect_fn(home or Path.home(), run_dir)",
-            "runtime/mcp_policy.py:root = home or Path.home()",
-            "runtime/stores.py:base = Path(xdg).expanduser() if xdg else Path.home() / \".local\" / \"share\"",
-            "runtime/stores.py:chroma = Path.home() / \".mempalace\" / \"palace\" / \"chroma.sqlite3\"",
-            "runtime/stores.py:root = (home or Path.home()).resolve()",
-            "runtime/task_ledger.py:base = os.environ.get(\"XDG_STATE_HOME\") or str(Path.home() / \".local\" / \"state\")",
+            "harness/runtime/backups_watch.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\"",
+            "harness/runtime/delete_guard.py:for root in {project, Path.home()} - {None}:",
+            "harness/runtime/delete_guard.py:Path(os.environ.get(\"XDG_CONFIG_HOME\") or Path.home() / \".config\")",
+            "harness/runtime/delete_guard.py:home = _realpath_root(Path.home())",
+            "harness/runtime/delete_guard.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\" / \"delete-acks.json\"",
+            "harness/runtime/dependencies.py:return Path.home() / \".local/share/uv/tools\"",
+            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\")",
+            "harness/runtime/dependencies.py:base = Path.home() / \"Library/Application Support\"",
+            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"XDG_DATA_HOME\") or Path.home() / \".local/share\")",
+            "harness/runtime/dependencies.py:legacy = Path.home() / \".local\" / \"share\" / \"chaos-engine\" / kind",
+            "harness/runtime/dependencies.py:lexical_home = home or Path.home()",
+            "harness/runtime/dependencies.py:root = bin_dir if bin_dir is not None else Path.home() / \".local/bin\"",
+            "harness/runtime/dependencies.py:tools = tools_root if tools_root is not None else Path.home() / \".local/share/uv/tools\"",
+            "harness/runtime/dependencies.py:root = Path(tool_dir) if tool_dir else Path.home() / \".local\" / \"share\" / \"uv\" / \"tools\"",
+            "harness/runtime/dependencies.py:return Path.home() / \".local\" / \"bin\"",
+            "harness/runtime/dependencies.py:home = Path.home()",
+            "harness/runtime/dependencies.py:return Path.home() / \".mempalace\" / \"palace\"",
+            "harness/runtime/dependencies.py:prefix = Path.home() / \".local\"",
+            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\") / \"chaos-engine\"",
+            "harness/runtime/dependencies.py:base = Path.home() / \"Library/Caches/chaos-engine\"",
+            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"XDG_CACHE_HOME\") or Path.home() / \".cache\") / \"chaos-engine\"",
+            "harness/runtime/grok_lean_config.py:root = Path.home() if home is None else home",
+            "harness/runtime/harness_mindset.py:candidates.append(Path.home() / \".cache\")",
+            "harness/runtime/learning_session.py:root = Path(xdg) if xdg else Path.home() / \".config\"",
+            "harness/runtime/learn_traces.py:collect_p.add_argument(\"--home\", type=Path, default=Path.home())",
+            "harness/runtime/learn_traces.py:learn_p.add_argument(\"--home\", type=Path, default=Path.home())",
+            "harness/runtime/learn_traces_mrv.py:collect_fn(home or Path.home(), run_dir)",
+            "harness/runtime/mcp_policy.py:root = home or Path.home()",
+            "harness/runtime/stores.py:base = Path(xdg).expanduser() if xdg else Path.home() / \".local\" / \"share\"",
+            "harness/runtime/stores.py:chroma = Path.home() / \".mempalace\" / \"palace\" / \"chroma.sqlite3\"",
+            "harness/runtime/stores.py:root = (home or Path.home()).resolve()",
+            "harness/runtime/task_ledger.py:base = os.environ.get(\"XDG_STATE_HOME\") or str(Path.home() / \".local\" / \"state\")",
             "install.py:candidates.append((Path(home) if home else Path.home() / \".codex\") / \"config.toml\")",
             "install.py:replacements = ((str(project.resolve()), \"<project>\"), (str(Path.home()), \"<home>\"))",
             "install.py:home = Path.home()",
         }
         hits = set()
-        paths = [item for item in (ROOT / "runtime").rglob("*.py") if item.name != "user_paths.py"]
-        paths.append(ROOT / "install.py")
-        install_parts = ROOT / "install_parts"
+        paths = [item for item in (runtime_root(ROOT)).rglob("*.py") if item.name != "user_paths.py"]
+        paths.append(installer_entry(ROOT, "install.py"))
+        install_parts = installer_root(ROOT) / "install_parts"
         if install_parts.is_dir():
             paths.extend(sorted(install_parts.glob("*.py")))
+        layout_root = installer_root(ROOT)
         for path in paths:
-            rel = path.relative_to(ROOT)
+            try:
+                rel = path.relative_to(layout_root)
+            except ValueError:
+                rel = path.relative_to(ROOT)
             if rel.parent.name.endswith("_parts"):
                 module = rel.parent.name.removesuffix("_parts") + ".py"
                 parent = rel.parent.parent.as_posix()

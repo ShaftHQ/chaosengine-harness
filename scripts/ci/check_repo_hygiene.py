@@ -19,15 +19,18 @@ import tempfile
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
+_HARNESS = _REPO / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from runtime.repo_layout import harness_root  # noqa: E402
+from runtime.repo_layout import harness_root, references_root, skills_root, tool_entry  # noqa: E402
 
 
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
-# Issue #528 Phase 2 headroom for dual-layout + install proofs; retighten in W7.1.
-FILE_CAP = 1405
+# Issue #528: dual-layout shims stay required, and chaosengine_harness.py is tracked again.
+FILE_CAP = 1407
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
@@ -204,7 +207,12 @@ def bundle_bytes(root: Path) -> int:
     root = Path(root)
     total = _entry_stdout_bytes(root)
     for relative in ("references/bot-entry.md", "AGENTS.md"):
-        path = root / relative
+        if relative.startswith("references/"):
+            path = references_root(root) / Path(relative).name
+        else:
+            path = root / relative
+        if not path.is_file():
+            path = root / relative
         try:
             if path.is_file():
                 total += path.stat().st_size
@@ -227,7 +235,7 @@ def _entry_stdout_bytes(root: Path) -> int:
                 directory.mkdir()
                 env[variable] = str(directory)
             completed = subprocess.run(
-                [sys.executable, str(root / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(root)), "entry", "--full"],
                 cwd=root,
                 env=env,
                 capture_output=True,
@@ -540,7 +548,7 @@ def purity_failures(root: Path) -> list[str]:
     root = Path(root)
     failing: list[str] = []
     for name in FORBIDDEN_SKILL_DIRS:
-        if (root / "skills" / name).is_dir():
+        if (skills_root(root) / name).is_dir() or (root / "skills" / name).is_dir():
             failing.append(f"skills/{name}")
     rules = root / "rules"
     if rules.is_dir():

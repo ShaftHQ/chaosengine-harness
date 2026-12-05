@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root, skills_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -20,7 +28,7 @@ def load(path: Path, name: str):
 
 class IdentityMdTests(unittest.TestCase):
     def test_seed_and_truth_protection(self):
-        mod = load(ROOT / "runtime" / "identity_md.py", "identity_md_5803")
+        mod = load(runtime_root(ROOT) / "identity_md.py", "identity_md_5803")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             overlay = project / ".chaos-engine"
@@ -48,13 +56,13 @@ class IdentityMdTests(unittest.TestCase):
             self.assertIn("slightly warmer tone", kept)
 
     def test_instruction_block_points_at_identity(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_identity_5803")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_identity_5803")
         block = hosts.instruction_block()
         self.assertIn("identity.md", block)
         self.assertIn("CHAOSENGINE:START", block)
 
     def test_session_start_mentions_identity(self):
-        life = load(ROOT / "hooks/lifecycle.py", "life_identity_5803")
+        life = load(hooks_root(ROOT) / "lifecycle.py", "life_identity_5803")
         # session_start_context should mention identity even without file
         with tempfile.TemporaryDirectory() as tmp:
             # Force search roots empty-ish by cwd
@@ -64,7 +72,7 @@ class IdentityMdTests(unittest.TestCase):
 
 class CompanionPolicyTests(unittest.TestCase):
     def test_skill_requires_companions_on_implement(self):
-        contract = (ROOT / "references/router-contract.md").read_text(
+        contract = (references_root(ROOT) / "router-contract.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("companions/style-card.md", contract)
@@ -72,14 +80,14 @@ class CompanionPolicyTests(unittest.TestCase):
         self.assertIn("Ponytail", contract)
         self.assertIn("loaded before the first edit", contract)
         self.assertIn("--without-caveman", contract)
-        skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
+        skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("router-contract.md", skill)
         self.assertIn("companions/style-card.md", skill)
 
     def test_implementer_role_mentions_companions(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_impl_5803")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_impl_5803")
         body = hosts.role_adapter_desired(
             ".claude/agents/chaos-engine-implementer.md"
         ).decode()
@@ -93,7 +101,7 @@ if __name__ == "__main__":
 
 class CompanionHealTests(unittest.TestCase):
     def test_rematerialize_companions_from_vendor(self):
-        hosts = load(ROOT / "runtime" / "hosts.py", "hosts_heal_5806")
+        hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_heal_5806")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             result = hosts.rematerialize_companions(project)
@@ -109,7 +117,7 @@ class CompanionHealTests(unittest.TestCase):
             )
 
     def test_doctor_self_heals_missing_companion(self):
-        install = load(ROOT / "install.py", "install_heal_5806")
+        install = load(installer_entry(ROOT, "install.py"), "install_heal_5806")
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             # Minimal bundle options default-on

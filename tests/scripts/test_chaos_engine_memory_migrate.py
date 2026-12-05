@@ -10,7 +10,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HOSTS = ROOT / "runtime" / "hosts.py"
+from runtime.repo_layout import harness_root, runtime_root  # noqa: E402
+HOSTS = runtime_root(ROOT) / "hosts.py"
 
 
 def load():
@@ -41,7 +42,7 @@ def _write_minimal_store(project: Path, obj: dict) -> Path:
         encoding="utf-8",
     )
     for name in ("config.schema.json", "event.schema.json", "object.schema.json", "patch.schema.json", "relation.schema.json"):
-        src = ROOT / "schemas/memory-v5" / name
+        src = harness_root(ROOT) / "schemas/memory-v5" / name
         (memory / "schema" / name).write_bytes(src.read_bytes())
     path = memory / "memory" / "architecture.json"
     path.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")

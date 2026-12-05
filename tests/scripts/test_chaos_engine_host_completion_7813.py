@@ -17,6 +17,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import hooks_root, install_doc, references_root, runtime_root, skills_root  # noqa: E402
 CE = ROOT
 HOST_IDS = (
     "claude",
@@ -67,19 +70,19 @@ def quiet_host_env() -> dict[str, str]:
 
 class MatrixContractTests(unittest.TestCase):
     def test_gap_exit2_and_instruction_only_rows_stay_bound(self):
-        matrix = (CE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(CE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         self.assertIn("GAP-EXIT2", matrix)
         self.assertIn("hosts.INSTRUCTION_ONLY_HOSTS", matrix)
         for gap in ("GAP-OPENCODE-HOOKS", "GAP-CURSOR-HOOKS", "GAP-GROKBOT-HOOKS"):
             self.assertIn(gap, matrix)
-        kernel = load("ce_kernel_7814", CE / "hooks/kernel.py")
+        kernel = load("ce_kernel_7814", hooks_root(CE) / "kernel.py")
         self.assertTrue(kernel.HOST_CAPABILITIES["grok"].process_exit2_honored)
         self.assertFalse(kernel.HOST_CAPABILITIES["copilot"].process_exit2_honored)
         self.assertNotIn("grok-bot", kernel.HOST_CAPABILITIES)
         for host in ("opencode", "cursor"):
             self.assertIn(host, kernel.HOST_CAPABILITIES)
             self.assertFalse(kernel.HOST_CAPABILITIES[host].process_exit2_honored)
-        hosts = load("ce_hosts_7814", CE / "runtime" / "hosts.py")
+        hosts = load("ce_hosts_7814", runtime_root(CE) / "hosts.py")
         self.assertEqual(
             {
                 "grok-bot": "GAP-GROKBOT-HOOKS",
@@ -254,7 +257,7 @@ class InteractiveSelectionTests(unittest.TestCase):
     def test_install_docs_and_wrappers_keep_the_question_off_the_one_liner(self):
         shell = (CE / "install.sh").read_text(encoding="utf-8")
         powershell = (CE / "install.ps1").read_text(encoding="utf-8")
-        docs = (CE / "INSTALL.md").read_text(encoding="utf-8")
+        docs = install_doc(CE).read_text(encoding="utf-8")
         interactive_if = shell.index('if [ -n "$interactive" ]; then')
         self.assertLess(interactive_if, shell.index("controlling_tty"))
         self.assertIn("pending_hosts", shell)
@@ -348,7 +351,7 @@ class ActivationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.install = load("ce_install_7817", CE / "install.py")
-        cls.shim = load("ce_receipt_7817", CE / "hooks/receipt_shim.py")
+        cls.shim = load("ce_receipt_7817", hooks_root(CE) / "receipt_shim.py")
         cls.bootstrap = load("ce_bootstrap_7817", CE / "bootstrap.py")
 
     def test_cursor_and_opencode_use_the_existing_shim_commands(self):
@@ -629,7 +632,7 @@ class ActivationTests(unittest.TestCase):
 
     def _grok_selection_leaves_lean_to_the_predicate(self):
         # Shipped should_apply_grok_lean. A replacement stays green if the real predicate is forced False.
-        lean = load("ce_grok_lean_7817", CE / "runtime" / "grok_lean_config.py")
+        lean = load("ce_grok_lean_7817", runtime_root(CE) / "grok_lean_config.py")
         compat = "# CHAOSENGINE-GROK-LEAN:START"
         skills = "# CHAOSENGINE-GROK-SKILLS:START"
 
@@ -684,7 +687,7 @@ class ActivationTests(unittest.TestCase):
             project.mkdir()
             home = root / "home-install"
             self.install.install(project, CE, "1" * 40)
-            hosts = load("ce_hosts_7817_lean", CE / "runtime" / "hosts.py")
+            hosts = load("ce_hosts_7817_lean", runtime_root(CE) / "hosts.py")
             env = quiet_host_env()
             env["PATH"] = path_without_grok()
             env["GROK_HOME"] = str(home)
@@ -928,8 +931,8 @@ class InstallScriptHostTests(unittest.TestCase):
 class AddonSeparationTests(unittest.TestCase):
     def test_default_install_does_not_select_optional_packs(self):
         install = load("ce_install_7818", CE / "install.py")
-        catalog = load("ce_catalog_7818", CE / "runtime" / "addon_catalog.py")
-        prerequisites = load("ce_prerequisites_7818", CE / "runtime" / "prerequisites.py")
+        catalog = load("ce_catalog_7818", runtime_root(CE) / "addon_catalog.py")
+        prerequisites = load("ce_prerequisites_7818", runtime_root(CE) / "prerequisites.py")
         found = catalog.discover(CE)
         self.assertEqual([], catalog.resolve(found, set(), set(), set()))
         for host in INSTALL_HOST_IDS:
@@ -947,7 +950,7 @@ class AddonSeparationTests(unittest.TestCase):
         self.assertFalse(args.with_mcp)
         self.assertIsNone(args.hosts)
         self.assertIn("node", prerequisites.required(ROOT, windows=False))
-        self.assertIn('tools.append("node")', (CE / "runtime" / "prerequisites.py").read_text(encoding="utf-8"))
+        self.assertIn('tools.append("node")', (runtime_root(CE) / "prerequisites.py").read_text(encoding="utf-8"))
 
 
 class InstallCommandDocsTests(unittest.TestCase):
@@ -982,14 +985,14 @@ class InstallCommandDocsTests(unittest.TestCase):
         return rest[:next_heading]
 
     def test_install_command_documents_clients_under_the_one_liner(self):
-        for relative in ("INSTALL.md",):
+        for relative in (install_doc(CE).relative_to(ROOT).as_posix(),):
             section = self._section(relative)
             for token in self.REQUIRED:
                 self.assertIn(token, section, f"{relative} missing {token}")
 
     def test_harness_routes_docs_follow_the_change(self):
-        skill = (CE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
-        reference = (CE / "references/docs-follow-change.md").read_text(encoding="utf-8")
+        skill = (skills_root(CE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        reference = (references_root(CE) / "docs-follow-change.md").read_text(encoding="utf-8")
         self.assertIn("references/docs-follow-change.md", skill)
         self.assertIn("Docs follow the change", skill)
         self.assertIn("external-services inventory", reference)

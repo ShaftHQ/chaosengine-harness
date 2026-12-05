@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import pre_done_review  # noqa: E402
 

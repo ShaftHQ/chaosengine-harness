@@ -16,9 +16,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root, references_root, runtime_root, skills_root  # noqa: E402
 SOURCE = ROOT
 BOT_ENTRY = "chaos-engine/references/bot-entry.md"
-CORE = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+CORE = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
 
 
 def module_source(path: Path) -> str:
@@ -33,7 +39,7 @@ def module_source(path: Path) -> str:
 def _load(name: str):
     path = SOURCE / f"{name}.py"
     if not path.is_file():
-        nested = SOURCE / "runtime" / f"{name}.py"
+        nested = runtime_root(SOURCE) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"_t6377_{name}", path)
@@ -66,7 +72,7 @@ class GrokBotTest(unittest.TestCase):
         self.assertEqual((BOT_ENTRY,), overlay.HOST_FILES["grok-bot"])
 
     def test_bot_entry_names_every_startup_step(self):
-        body = (ROOT / "references/bot-entry.md").read_text(encoding="utf-8")
+        body = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
         for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "companions/style-card.md",
                         "retrieve-first.md", "Grok Bot", "GPT"):
             self.assertIn(needle, body)
@@ -133,9 +139,9 @@ class GrokBotTest(unittest.TestCase):
         tool = _load("tool")
         with tempfile.TemporaryDirectory() as tmp:
             installed = Path(tmp) / ".chaos-engine"
-            shutil.copytree(SOURCE / "skills", installed / "skills")
-            shutil.copytree(SOURCE / "companions", installed / "companions")
-            shutil.copy(SOURCE / "identity.md", installed / "identity.md")
+            shutil.copytree(skills_root(SOURCE), installed / "skills")
+            shutil.copytree(harness_root(SOURCE) / "companions", installed / "companions")
+            shutil.copy(harness_root(SOURCE) / "identity.md", installed / "identity.md")
             first = tool.entry_output(installed)
             self.assertIn("# ChaosEngine", first)
             again = tool.entry_output(installed)
@@ -152,7 +158,7 @@ class GrokBotTest(unittest.TestCase):
         self.assertIn("# ChaosEngine", tool.entry_output(SOURCE))
 
     def test_matrix_row_does_not_claim_agents_md(self):
-        matrix = (SOURCE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(SOURCE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         row = next(line for line in matrix.splitlines() if line.startswith("| GAP-GROKBOT-HOOKS"))
         self.assertNotIn("reads `AGENTS.md`", row)
         self.assertIn("core card", row)
@@ -165,7 +171,7 @@ class StallWatchdogTest(unittest.TestCase):
         self.stores = _load("stores")
 
     def test_retrieve_has_no_fixed_store_timeout(self):
-        retrieve = module_source(SOURCE / "runtime" / "retrieve.py")
+        retrieve = module_source(runtime_root(SOURCE) / "retrieve.py")
         self.assertNotIn("timeout=store_timeout", retrieve)
         self.assertIn("run_until_stalled", retrieve)
 
@@ -204,7 +210,7 @@ class StallWatchdogTest(unittest.TestCase):
         bot = hosts.INSTRUCTION_ONLY_HOSTS["independent-bot"]["instructions"]
         self.assertEqual(hosts.INSTRUCTION_ONLY_HOSTS["grok-bot"]["instructions"], bot)
         self.assertEqual((bot,), overlay.HOST_FILES["grok-bot"])
-        matrix = (SOURCE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(SOURCE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         self.assertIn("GAP-BOT-ENTRY", matrix)
         self.assertIn("bot-entry.md", matrix)
         parity = (ROOT / "scripts/ci/agent_harness_parity.json").read_text(encoding="utf-8")
@@ -217,7 +223,7 @@ class StallWatchdogTest(unittest.TestCase):
             self.assertEqual(self.stores.DEFAULT_STALL_SECONDS, self.stores.stall_seconds())
 
     def test_mine_paths_use_the_watchdog(self):
-        dependencies = module_source(SOURCE / "runtime" / "dependencies.py")
+        dependencies = module_source(runtime_root(SOURCE) / "dependencies.py")
         self.assertNotIn("BACKGROUND_MINE_TIMEOUT_SECONDS", dependencies)
         self.assertIn("run_until_stalled", dependencies)
 
@@ -555,5 +561,5 @@ class MaintainTest(unittest.TestCase):
         self.assertIn("job status stores-refresh", err.getvalue())
 
     def test_kanban_dod_runs_maintain(self):
-        kanban = (SOURCE / "skills/kanban/SKILL.md").read_text(encoding="utf-8")
+        kanban = (skills_root(SOURCE) / "kanban/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("tool.py maintain", kanban)

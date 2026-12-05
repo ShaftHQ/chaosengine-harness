@@ -10,10 +10,11 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "runtime" / "owner_gate.py"
+    path = runtime_root(ROOT) / "owner_gate.py"
     spec = importlib.util.spec_from_file_location("ce_owner_gate_153", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
@@ -78,7 +79,7 @@ class OwnerGateTest(unittest.TestCase):
         self.assertNotIn("sign", folded)
         self.assertNotIn("approve", folded)
         self.assertNotIn("visually accept", folded)
-        source = (ROOT / "runtime" / "owner_gate.py").read_text(encoding="utf-8")
+        source = (runtime_root(ROOT) / "owner_gate.py").read_text(encoding="utf-8")
         self.assertNotIn("while ", source)
 
     def test_apply_persists_the_blocker_once(self):
@@ -111,13 +112,13 @@ class OwnerGateTest(unittest.TestCase):
             "references/work-github-playbook.md",
             "references/bot-entry.md",
         ):
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            text = (references_root(ROOT) / relative.split("/", 1)[1]).read_text(encoding="utf-8")
             self.assertIn("blocking: unverifiable", text)
             self.assertIn("runtime/owner_gate.py", text)
 
 
 def _load_guard():
-    path = ROOT / "hooks" / "guard.py"
+    path = hooks_root(ROOT) / "guard.py"
     spec = importlib.util.spec_from_file_location("ce_guard_stop_153", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")

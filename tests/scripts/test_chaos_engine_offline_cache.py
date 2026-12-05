@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import hashlib
 import importlib.util
 import io
@@ -14,6 +16,12 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
 SOURCE = ROOT
 COMMIT = "1" * 40
 
@@ -25,8 +33,8 @@ def load(path: Path, name: str):
     return module
 
 
-INSTALL = load(SOURCE / "install.py", "ce_install_offline_6415")
-DEPENDENCIES = load(SOURCE / "runtime" / "dependencies.py", "ce_dependencies_cache_6416")
+INSTALL = load(installer_entry(SOURCE, "install.py"), "ce_install_offline_6415")
+DEPENDENCIES = load(runtime_root(SOURCE) / "dependencies.py", "ce_dependencies_cache_6416")
 
 
 def _no_network(*_args, **_kwargs):

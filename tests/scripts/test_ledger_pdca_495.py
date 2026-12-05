@@ -11,8 +11,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = ROOT / "tool.py"
-GUARD = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root, tool_entry  # noqa: E402
+TOOL = tool_entry(ROOT)
+GUARD = hooks_root(ROOT) / "guard.py"
 
 
 class LedgerPDCA495Test(unittest.TestCase):
@@ -62,7 +63,7 @@ class LedgerPDCA495Test(unittest.TestCase):
             receipt = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "hooks" / "delegation_gate.py"),
+                    str(hooks_root(ROOT) / "delegation_gate.py"),
                     "record",
                     "--root", str(repo),
                     "--rung", "direct",

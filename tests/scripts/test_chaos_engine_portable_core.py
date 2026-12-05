@@ -6,28 +6,35 @@ import re
 import unittest
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root, installer_entry, references_root, skills_root, vendor_root  # noqa: E402
 CORE = ROOT
 INSTALLER_SPEC = importlib.util.spec_from_file_location(
-    "chaos_engine_installer_portable_core", CORE / "install.py"
+    "chaos_engine_installer_portable_core", installer_entry(CORE, "install.py")
 )
 if INSTALLER_SPEC is None or INSTALLER_SPEC.loader is None:
     raise RuntimeError("portable core tests could not load install.py")
 INSTALLER = importlib.util.module_from_spec(INSTALLER_SPEC)
 INSTALLER_SPEC.loader.exec_module(INSTALLER)
-CANONICAL_SKILL = CORE / "skills/chaos-engine/SKILL.md"
+CANONICAL_SKILL = skills_root(CORE) / "chaos-engine/SKILL.md"
 # #6176: the router card links the router contract that owns every moved section.
-ROUTER_CONTRACT = CORE / "references/router-contract.md"
+ROUTER_CONTRACT = references_root(CORE) / "router-contract.md"
 
 
 def router_text() -> str:
     """The router card plus the contract it always links, as one corpus."""
     return CANONICAL_SKILL.read_text(encoding="utf-8") + "\n\n" + ROUTER_CONTRACT.read_text(encoding="utf-8")
 
-CLEANUP_SCOPES = CORE / "references/execution-workflows.md"
-TASK_ISOLATION = CORE / "references/execution-workflows.md"
+CLEANUP_SCOPES = references_root(CORE) / "execution-workflows.md"
+TASK_ISOLATION = references_root(CORE) / "execution-workflows.md"
 
 
 def _cleanup_scopes_section() -> str:
@@ -39,16 +46,17 @@ def _task_isolation_section() -> str:
     text = TASK_ISOLATION.read_text(encoding="utf-8")
     return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
+from runtime.repo_layout import brand_root, skills_root, installer_entry  # noqa: E402
 from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
 from tests.scripts.ce_host_files import installed_overlay_text  # noqa: E402  (#6197)
 
+BRAND_ASSETS = brand_root(CORE)
 OVERLAY = session_overlay(ROOT)
 REPOSITORY_ADAPTER = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 COMPATIBILITY_ALIAS = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 SHAFT_PACK = ROOT / "shaft-skills/ce-pack"
 SHAFT_PROFILE = SHAFT_PACK / "profile.json"
 PORTABLE_README = CORE / "README.md"
-BRAND_ASSETS = CORE / "assets/brand"
 _POSIX_PATH_CANDIDATE = re.compile(
     r"(?:^|[\s`\"'(=])(/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~*{}-]+)+)",
     re.MULTILINE,
@@ -90,10 +98,11 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
         ):
             self.assertIn(relative, guidance.replace("\\", "/"))
-            self.assertTrue((CORE / disk_path).is_file(), disk_path)
+            located = references_root(CORE) / disk_path.removeprefix("references/") if disk_path.startswith("references/") else CORE / disk_path
+            self.assertTrue(located.is_file(), disk_path)
 
     def test_portable_graphify_retrieval_is_read_only_and_ordered(self):
-        guidance = (CORE / "references/graphify.md").read_text(encoding="utf-8")
+        guidance = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8")
         retrieval = guidance.split("## Refresh", 1)[0]
         query = retrieval.find('graphify query "<bounded structural question>"')
         diagnostic = retrieval.find("graphify diagnose multigraph")
@@ -120,7 +129,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
     def test_graphify_refresh_is_primary_ff_only_then_mempalace(self):
         # #6216: refresh now indexes a detached default-branch snapshot via the
         # stores owner; it never fetches or moves a checkout (no hard-coded branch).
-        guidance = (CORE / "references/graphify.md").read_text(encoding="utf-8")
+        guidance = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8")
         refresh = " ".join(guidance.split("## Refresh", 1)[1].split())
         self.assertIn("detached snapshot of the local default-branch tip", refresh)
         self.assertIn("does not fetch, reset, or clean a checkout", refresh)
@@ -131,15 +140,15 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertNotRegex(refresh, r"origin/main")
 
     def test_portable_profile_owns_a_real_routing_surface(self):
-        profile = ROOT / "profiles/portable/entrypoint.md"
-        routing = ROOT / "profiles/portable/references/routing.md"
+        profile = harness_root(ROOT) / "profiles/portable/entrypoint.md"
+        routing = harness_root(ROOT) / "profiles/portable/references/routing.md"
 
         self.assertTrue(routing.is_file())
         self.assertIn("references/routing.md", profile.read_text(encoding="utf-8"))
 
     def test_router_reads_selected_profile_when_portable_entrypoint_is_omitted(self):
         skill = " ".join(router_text().split())
-        identity = " ".join((CORE / "identity.md").read_text(encoding="utf-8").split())
+        identity = " ".join((harness_root(CORE) / "identity.md").read_text(encoding="utf-8").split())
         self.assertIn("profiles/<id>/entrypoint.md", skill)
         self.assertIn("portable entrypoint on purpose", skill)
         self.assertIn("A 404 on the portable link is not a skipped load.", skill)
@@ -154,8 +163,8 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         targets.extend(re.findall(r"(?m)^\s{0,3}\[[^]]+\]:\s*(\S+)", readme))
         targets.extend(re.findall(r'(?:href|src|srcset)="([^"]+)"', readme))
 
-        self.assertIn("assets/brand/lockup-light.svg", targets)
-        self.assertIn("assets/brand/lockup-dark.svg", targets)
+        self.assertIn("docs/brand/lockup-light.svg", targets)
+        self.assertIn("docs/brand/lockup-dark.svg", targets)
         for target in targets:
             if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.IGNORECASE) or target.startswith("#"):
                 continue
@@ -404,7 +413,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
     def test_vendor_companions_are_pinned_trees_outside_owned_core_policy(self):
         for name in ("caveman", "ponytail"):
-            vendor = CORE / "vendor" / name
+            vendor = vendor_root(CORE) / name
             pin = json.loads((vendor / "PIN.json").read_text(encoding="utf-8"))
             self.assertTrue((vendor / "skills" / name / "SKILL.md").is_file())
             self.assertGreaterEqual(len(pin["files"]), 3)
@@ -413,7 +422,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
     def test_companions_are_always_on_ultra_and_beat_host_prose(self):
         skill = router_text()
-        hooks = (CORE / "references/lifecycle-hooks.md").read_text(encoding="utf-8")
+        hooks = (references_root(CORE) / "lifecycle-hooks.md").read_text(encoding="utf-8")
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         lowered = skill.casefold()
 
@@ -584,9 +593,9 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
     def test_ordinary_tasks_do_not_maintain_or_wait_for_knowledge_stores(self):
         canonical = router_text()
         task_isolation = _task_isolation_section()
-        retrieval = (CORE / "references/retrieve-first.md").read_text(encoding="utf-8")
-        graphify = (CORE / "references/graphify.md").read_text(encoding="utf-8")
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        retrieval = (references_root(CORE) / "retrieve-first.md").read_text(encoding="utf-8")
+        graphify = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8")
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
         combined = " ".join((canonical, task_isolation, retrieval, graphify, planning)).lower()
 
         self.assertNotIn(
@@ -605,7 +614,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertIn("status", retrieval.lower())
         self.assertIn("doctor", retrieval.lower())
         self.assertIn("strict", retrieval.lower())
-        receipt = (CORE / "references/research-receipt.md").read_text(encoding="utf-8").lower()
+        receipt = (references_root(CORE) / "research-receipt.md").read_text(encoding="utf-8").lower()
         self.assertIn("after a plan is approved", receipt)
         self.assertIn("first implementation mutation", receipt)
         self.assertIn("after a plan is approved", retrieval.lower())
@@ -613,7 +622,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertIn("maintenance owner", planning.lower())
 
     def test_planning_grounds_issue_state_before_first_commit(self):
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
 
         for phrase in (
             "First grounding table",
@@ -655,7 +664,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertEqual([], offenders)
 
     def test_graphify_cache_is_only_an_untrusted_positive_lead(self):
-        graphify = (CORE / "references/graphify.md").read_text(encoding="utf-8").lower()
+        graphify = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8").lower()
         for phrase in (
             "any available cache",
             "untrusted lead",
@@ -845,10 +854,10 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
                 )
 
     def test_portable_local_coding_delegate_is_optional_and_routed(self):
-        skill = CORE / "skills/local-runtimes/references/local-coding-delegate.md"
-        probe = CORE / "skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
-        portable_entry = CORE / "profiles/portable/entrypoint.md"
-        portable_routing = CORE / "profiles/portable/references/routing.md"
+        skill = skills_root(CORE) / "local-runtimes/references/local-coding-delegate.md"
+        probe = skills_root(CORE) / "local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
+        portable_entry = harness_root(CORE) / "profiles/portable/entrypoint.md"
+        portable_routing = harness_root(CORE) / "profiles/portable/references/routing.md"
         budget = json.loads(
             (ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8")
         )
@@ -856,7 +865,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertTrue(skill.is_file())
         self.assertTrue(probe.is_file())
         # #6216: body folded into local-runtimes (#6200); SKILL.md is a pointer.
-        folded = CORE / "skills/local-runtimes/references/local-coding-delegate.md"
+        folded = skills_root(CORE) / "local-runtimes/references/local-coding-delegate.md"
         self.assertIn("local-runtimes/references/local-coding-delegate.md", portable_entry.read_text(encoding="utf-8"))
         self.assertIn("local-runtimes/references/local-coding-delegate.md", portable_routing.read_text(encoding="utf-8"))
         self.assertIn(
@@ -884,8 +893,8 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             )
 
     def test_portable_local_coding_delegate_and_routing_do_not_leak_shaft_facts(self):
-        skill_root = CORE / "skills/local-runtimes/scripts/local-coding-delegate"
-        portable_routing = CORE / "profiles/portable/references/routing.md"
+        skill_root = skills_root(CORE) / "local-runtimes/scripts/local-coding-delegate"
+        portable_routing = harness_root(CORE) / "profiles/portable/references/routing.md"
         leaks = (
             r"D:\AI",
             "shaft-java-agent",
@@ -935,7 +944,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         import ast
         import importlib.util
 
-        probe = CORE / "skills/local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
+        probe = skills_root(CORE) / "local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
         self.assertTrue(probe.is_file())
         tree = ast.parse(probe.read_text(encoding="utf-8"))
         imported = {
@@ -1003,9 +1012,9 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
 
     def test_planning_keeps_asking_follow_ups_then_runs_unattended(self):
         """#5248: ask-once-then-unattended cannot silently return."""
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        receipt = (CORE / "references/research-receipt.md").read_text(encoding="utf-8")
-        consult = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
+        receipt = (references_root(CORE) / "research-receipt.md").read_text(encoding="utf-8")
+        consult = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
         skill = router_text()
         forbidden = "Ask once, at the start, then go unattended"
         for text, name in (
@@ -1040,21 +1049,21 @@ class OrchestratorModeContractTest(unittest.TestCase):
         return re.sub(
             r"\s+",
             " ",
-            (CORE / "references/execution-workflows.md").read_text(encoding="utf-8"),
+            (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8"),
         )
 
     def _combined(self) -> str:
         texts = [
             router_text(),
-            (CORE / "references/execution-workflows.md").read_text(encoding="utf-8"),
-            (CORE / "references/roles.md").read_text(encoding="utf-8"),
+            (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8"),
+            (references_root(CORE) / "roles.md").read_text(encoding="utf-8"),
         ]
         return re.sub(r"\s+", " ", "\n".join(texts))
 
     def test_planning_asks_attendance_mode_default_unattended(self):
         """Attendance mode sits with review/PR planning; default fully unattended."""
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
+        identity = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         skill = router_text()
         self.assertIn("Attendance mode", planning)
         self.assertIn("Fully unattended", planning)
@@ -1064,10 +1073,10 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("unattended", skill.lower())
 
     def test_unattended_persistence_survives_compaction_in_overlay(self):
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        playbook = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
-        process = (CORE / "references/process-owner-scrum-master.md").read_text(
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
+        playbook = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
+        identity = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        process = (references_root(CORE) / "process-owner-scrum-master.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("Compaction is not stop", planning)
@@ -1078,7 +1087,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("Compaction is not stop", process)
 
     def test_worktree_unittest_uses_worktree_pythonpath(self):
-        planning = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("worktree_unittest.py", planning)
         self.assertIn("PYTHONPATH alone is not sufficient", planning)
         self.assertIn("python3 <worktree>/tests/scripts/<file>.py", planning)
@@ -1086,11 +1095,11 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("PYTHONPATH=<worktree>", planning)
 
     def test_host_model_reviews_even_when_implementation_is_local(self):
-        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         agency = (
-            CORE / "skills/local-agency/references/mechanical-dispatch.md"
+            skills_root(CORE) / "local-agency/references/mechanical-dispatch.md"
         ).read_text(encoding="utf-8")
-        identity = (CORE / "identity.md").read_text(encoding="utf-8")
+        identity = (harness_root(CORE) / "identity.md").read_text(encoding="utf-8")
         self.assertIn("same host model", delegation)
         self.assertIn("Never assign that review to", delegation)
         self.assertIn("Never use it for independent adversarial review", agency)
@@ -1099,7 +1108,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
 
 
     def test_orchestrator_follow_through_is_inspect_and_adapt_not_waiting(self):
-        follow_through = CORE / "references/execution-workflows.md"
+        follow_through = references_root(CORE) / "execution-workflows.md"
         self.assertTrue(follow_through.is_file())
         policy = re.sub(r"\s+", " ", follow_through.read_text(encoding="utf-8"))
         self.assertIn("5 minutes for short or high-risk work", policy)
@@ -1133,7 +1142,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("Compaction is not stop", policy)
 
     def test_harness_merge_reinstalls_overlay_from_main(self):
-        playbook = (CORE / "references/work-github-playbook.md").read_text(encoding="utf-8")
+        playbook = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("python3 .chaos-engine/bootstrap.py --project . --repository <configured-upstream> --branch <default>", playbook)
         self.assertIn("python3 .chaos-engine/install.py doctor --project .", playbook)
         self.assertIn("git merge --ff-only origin/<default>", playbook)  # #6216
@@ -1142,7 +1151,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("ShaftHQ/", playbook)
 
     def test_orchestrator_does_not_implement_when_local_ready(self):
-        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("When FreeToken is READY", delegation)
         self.assertIn("orchestrator must not implement", delegation)
         self.assertIn("context_length_exceeded", delegation)
@@ -1152,7 +1161,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("Select exactly one mode from [execution workflows]", skill)
         self.assertIn("sole owner of workflow names, selection, switching, capacity fallback, and writer limits", skill)
         self.assertIn("A missing peer does not weaken the workflow", skill)  # #6216 wording
-        workflows = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        workflows = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn(
             "`ORCHESTRATOR + SINGLE IMPLEMENTER` stays valid when there is only one unit",
             workflows,
@@ -1191,17 +1200,17 @@ class OrchestratorModeContractTest(unittest.TestCase):
                 self.assertIn(status, delegation)
         self.assertIn("durable-learning candidates for the root session", delegation)
         self.assertNotIn("delegate never runs the terminal Learning Session", delegation)
-        workflows = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        workflows = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
         compact_workflows = re.sub(r"\s+", " ", workflows)
         self.assertIn("cap writers at four", compact_workflows)
         self.assertIn("independent, file-disjoint implementation units", compact_workflows)
         self.assertNotIn("Reduce parallel work to one implementer", compact_workflows)
 
     def test_portable_delegation_sentences_live_in_their_owning_files(self):
-        delegation = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
-        cleanup = (CORE / "references/execution-workflows.md").read_text(encoding="utf-8")
-        contract = (CORE / "references/router-contract.md").read_text(encoding="utf-8")
-        streams = (CORE / "references/parallel-streams.md").read_text(encoding="utf-8")
+        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        cleanup = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        contract = (references_root(CORE) / "router-contract.md").read_text(encoding="utf-8")
+        streams = (references_root(CORE) / "parallel-streams.md").read_text(encoding="utf-8")
         self.assertIn("same entry path as the main agent", delegation)
         self.assertIn("end-of-stream retrospective", delegation)
         self.assertIn(

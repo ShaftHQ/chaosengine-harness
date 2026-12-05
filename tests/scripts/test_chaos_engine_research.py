@@ -10,6 +10,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+if str(ROOT / "harness") not in sys.path:
+    sys.path.insert(0, str(ROOT / "harness"))
+from runtime.repo_layout import agent_plugins_root  # noqa: E402
 MATRIX = ROOT / "docs/research.md"
 
 
@@ -67,7 +71,7 @@ class ChaosEngineResearchTest(unittest.TestCase):
 
     def test_versioned_release_keeps_shaft_skills_but_retires_act_as_mohab(self):
         release = json.loads(
-            (ROOT / "agent-plugins/release.json").read_text(encoding="utf-8")
+            (agent_plugins_root(ROOT) / "release.json").read_text(encoding="utf-8")
         )
         self.assertEqual(["shaft-skills"], [item["name"] for item in release["packages"]])
         builder = importlib.import_module("scripts.ci.agent_plugin_release")

@@ -14,7 +14,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SVG = ROOT / "assets" / "brand" / "symbol-primary.svg"
+from runtime.repo_layout import brand_root, runtime_root  # noqa: E402
+SVG = brand_root(ROOT) / "symbol-primary.svg"
 # UL, UR, LL, LR. Matches render_brand_mark.QUADS.
 _BITS = (0x1, 0x2, 0x4, 0x8)
 
@@ -201,7 +202,7 @@ def test_symbol_paths_are_in_both_lockups() -> None:
     paths = re.findall(r'\sd="([^"]+)"', primary)
     assert paths
     for name in ("lockup-light.svg", "lockup-dark.svg"):
-        lockup = (ROOT / "assets" / "brand" / name).read_text(encoding="utf-8")
+        lockup = (brand_root(ROOT) / name).read_text(encoding="utf-8")
         for path in paths:
             assert path in lockup, name
 
@@ -209,20 +210,20 @@ def test_symbol_paths_are_in_both_lockups() -> None:
 def test_wide_wordmark_is_the_scanner_and_not_red() -> None:
     """The wide wordmark table is generated armour. Check mode fails if it drifts."""
     symbol = MARK.load_layers(SVG.read_text(encoding="utf-8"))
-    light = (ROOT / "assets" / "brand" / "lockup-light.svg").read_text(encoding="utf-8")
+    light = (brand_root(ROOT) / "lockup-light.svg").read_text(encoding="utf-8")
     table, row = MARK.scan_wordmark(symbol, light)
     assert row > 0
     assert any(glyph != " " for glyphs, _mask in table for glyph in glyphs)
     for _glyphs, mask in table:
         assert "c" not in mask
-    ui = load("ce_ui_wordmark", ROOT / "runtime" / "ce_ui.py")
+    ui = load("ce_ui_wordmark", runtime_root(ROOT) / "ce_ui.py")
     assert ui.BRAND_WORDMARK_WIDE == table
     assert ui.BRAND_WORDMARK_ROW == row
     assert MARK.main(["--check"]) == 0
 
 
 def test_check_fails_when_the_checked_in_wordmark_drifts(tmp_path, monkeypatch) -> None:
-    source = (ROOT / "runtime" / "ce_ui.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "ce_ui.py").read_text(encoding="utf-8")
     assert "BRAND_WORDMARK_WIDE = (" in source
     mutated = source.replace("BRAND_WORDMARK_WIDE = (", "BRAND_WORDMARK_WIDE = (\n    ('x', ' '),", 1)
     target = tmp_path / "ce_ui.py"

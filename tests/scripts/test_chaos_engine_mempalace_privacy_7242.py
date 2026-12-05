@@ -13,6 +13,7 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 CE = ROOT
 
 
@@ -26,7 +27,7 @@ def load(path: Path, name: str):
 class MempalacePrivacyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.privacy = load(CE / "runtime" / "mempalace_privacy.py", "ce_privacy_7242")
+        cls.privacy = load(runtime_root(CE) / "mempalace_privacy.py", "ce_privacy_7242")
 
     def _palace(self, tmp: Path, documents: list[str]) -> Path:
         palace = tmp / "palace"

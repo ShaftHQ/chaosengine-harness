@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import json
 import os
 import subprocess
@@ -10,6 +12,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_entry, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load(name: str, path: Path):
@@ -23,14 +32,14 @@ def _load(name: str, path: Path):
     return module
 
 
-HOSTS = _load("instruction_mode_hosts", ROOT / "runtime" / "hosts.py")
-MODE = _load("instruction_mode_runtime", ROOT / "runtime" / "instruction_mode.py")
+HOSTS = _load("instruction_mode_hosts", runtime_root(ROOT) / "hosts.py")
+MODE = _load("instruction_mode_runtime", runtime_root(ROOT) / "instruction_mode.py")
 
 
 class InventoryDriftTests(unittest.TestCase):
     def test_inventory_and_conflict_ids_stay_in_the_reference_files(self):
-        inventory = json.loads((ROOT / "references" / "instruction-inventory.json").read_text(encoding="utf-8"))
-        conflicts = json.loads((ROOT / "references" / "instruction-conflicts.json").read_text(encoding="utf-8"))
+        inventory = json.loads((references_root(ROOT) / "instruction-inventory.json").read_text(encoding="utf-8"))
+        conflicts = json.loads((references_root(ROOT) / "instruction-conflicts.json").read_text(encoding="utf-8"))
         globs = [row["glob"] for row in inventory["class_i"]]
         self.assertIn("AGENTS.md", globs)
         self.assertIn(".claude/settings.json", globs)
@@ -245,7 +254,7 @@ class CliTests(unittest.TestCase):
             completed = subprocess.run(
                 [
                     "python3",
-                    str(ROOT / "install.py"),
+                    str(installer_entry(ROOT, "install.py")),
                     "install",
                     "--project",
                     str(project),
@@ -267,7 +276,7 @@ class CliTests(unittest.TestCase):
             self.assertIn("CE_MODE_REPLACE_NEEDS_YES", completed.stderr)
             self.assertEqual("stay\n", (project / "AGENTS.md").read_text(encoding="utf-8"))
             help_text = subprocess.run(
-                ["python3", str(ROOT / "install.py"), "install", "--help"],
+                ["python3", str(installer_entry(ROOT, "install.py")), "install", "--help"],
                 capture_output=True,
                 text=True,
                 check=False,

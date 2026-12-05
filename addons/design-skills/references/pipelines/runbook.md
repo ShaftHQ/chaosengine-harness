@@ -26,11 +26,11 @@ work. Five stages, in order; one CPU-heavy job at a time.
 
 ## 1. Detached build
 
-- Launch every render as a core [durable job](../../../../references/durable-jobs.md),
+- Launch every render as a core [durable job](../../../../harness/references/durable-jobs.md),
   never inside one long agent turn and never as a bare background command:
   `python3 .chaos-engine/tool.py job start build --part-dir cache --part-dir out -- nice -n 19 python build.py --only master`.
   A second worker is refused while the lease is live. Stop the session at
-  35 minutes ([session cap](../../../../references/bot-entry.md#caps));
+  35 minutes ([session cap](../../../../harness/references/bot-entry.md#caps));
   the job keeps running.
 - The build records each finished step with
   `python3 .chaos-engine/tool.py job checkpoint build <step>` and skips a step
@@ -120,7 +120,7 @@ moderate or worse.
 
 Upload when full QC passes and `findings` says `deliver` (or `owner` at the
 cap), with the QC report and review log beside the files. A complex video or audio edit follows
-[design-review-video-checklist.md](../../../../references/design-review-video-checklist.md)
+[design-review-video-checklist.md](../../../../harness/references/design-review-video-checklist.md)
 and is not uploaded while a cycle of that rule is failed. A file sent
 earlier is named and labelled DRAFT with its open failures; superseded
 drafts move to an archive folder.
@@ -132,7 +132,7 @@ notes, clean and pushed state). List anything ambiguous instead of deleting it.
 
 Learning Session after every final delivery: when the owner approves the cut,
 the publish completes, or the final PR merges, run it at once without being
-asked ([router contract](../../../../references/router-contract.md#learning-session)).
+asked ([router contract](../../../../harness/references/router-contract.md#learning-session)).
 Diff the STATUS log, review log and failures against these cards. File one spec
 issue for what is new, then open ONE PR (`skip-release-notes`) and babysit it
 to merged. Never run `gh pr merge --auto`. If the base ruleset has `merge_queue`,

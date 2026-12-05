@@ -12,6 +12,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import manifest_path, references_root, tool_entry  # noqa: E402
 
 
 class EntryCoverageTest(unittest.TestCase):
@@ -28,7 +31,7 @@ class EntryCoverageTest(unittest.TestCase):
             env["HOME"] = str(root / "home")
             env["USERPROFILE"] = str(root / "home")
             completed = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=env,
                 capture_output=True,
@@ -38,9 +41,9 @@ class EntryCoverageTest(unittest.TestCase):
         stdout = completed.stdout
         self.assertTrue(stdout)
         self.assertIn(b"## Truth", stdout)
-        bot = (ROOT / "references" / "bot-entry.md").read_bytes()
+        bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
         agents = (ROOT / "AGENTS.md").read_bytes()
-        budget = json.loads((ROOT / "always-loaded-budget.json").read_text(encoding="utf-8"))
+        budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
         # The budget field is UTF-8 bytes. Character len() is short where the bundle is not ASCII.
         measured = len(stdout) + len(bot) + len(agents)
         self.assertEqual(budget["bytes"], measured)

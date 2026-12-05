@@ -9,8 +9,16 @@ not empty or the real ``config.toml`` bytes change.
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 import pytest
 

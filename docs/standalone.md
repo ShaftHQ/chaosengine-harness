@@ -1,7 +1,7 @@
 # Spec: migrate ChaosEngine to ShaftHQ/chaos-engine
 
 2026-11-14: repository created at ShaftHQ/chaosengine-harness with filtered history; remaining cutover steps tracked in ShaftHQ/SHAFT_ENGINE#8057.
-The target name below (`ShaftHQ/chaos-engine`) was superseded by `ShaftHQ/chaosengine-harness` (ShaftHQ/SHAFT_ENGINE#8057). The one-liners in this spec are planned, not working yet; use [INSTALL.md](../INSTALL.md).
+The target name below (`ShaftHQ/chaos-engine`) was superseded by `ShaftHQ/chaosengine-harness` (ShaftHQ/SHAFT_ENGINE#8057). The one-liners in this spec are planned, not working yet; use [INSTALL.md](install.md).
 
 Status: in progress (the repository exists; the remaining steps are in the sections below and in ShaftHQ/SHAFT_ENGINE#8057). This file is origin-only and is not
 copied into adopter payloads. Tracker: ShaftHQ/SHAFT_ENGINE#5225 (parent #5223).
@@ -34,7 +34,7 @@ GitHub tree entries whose first path part is `chaos-engine/`.
 | `profiles/portable/` | Public default distribution |
 | `profiles/shaft/` | SHAFT-only profile, selected via `installWhen.mavenArtifactIds` |
 | `tests/scripts/test_chaos_engine_*.py` | Proof in SHAFT_ENGINE |
-| `assets/brand/`, `docs/` | Origin-only; omitted from adopter payload |
+| `docs/brand/`, `docs/` | Origin-only; omitted from adopter payload |
 
 ## Key decisions
 
@@ -63,7 +63,7 @@ Change:
   nested filter (SHAFT_ENGINE shim and any remaining nested hosts).
 - Else fail closed: unexpected layout.
 - Raw file URLs must use the same prefix the filter selected.
-- Origin-only omit list includes `assets/brand/**` and `docs/**`.
+- Origin-only omit list includes `docs/brand/**` and `docs/**`.
 - Proof: existing nested-tree bootstrap tests stay green; new tests feed a
   root-tree fixture and assert `skills/chaos-engine/SKILL.md` is installed and
   `chaos-engine/` is not required. A mutation that only understands nested

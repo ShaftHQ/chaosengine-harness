@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 CATALOG = ROOT / "references/zero-llm-catalog.md"
 SIG_DOC = ROOT / "references/significance-capture.md"
 COMPRESS_DOC = ROOT / "references/skill-compress-audit.md"
@@ -29,18 +30,18 @@ class S2SelfImproveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.significance = load(
-            ROOT / "runtime" / "significance.py", "ce_significance_s2"
+            runtime_root(ROOT) / "significance.py", "ce_significance_s2"
         )
         cls.compress = load(
-            ROOT / "runtime" / "skill_compress_audit.py", "ce_skill_compress_s2"
+            runtime_root(ROOT) / "skill_compress_audit.py", "ce_skill_compress_s2"
         )
         cls.lifecycle = load(
-            ROOT / "hooks/lifecycle.py", "ce_lifecycle_s2"
+            hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s2"
         )
         cls.learn_session = load(
-            ROOT / "runtime" / "learning_session.py", "ce_learn_session_s2"
+            runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s2"
         )
-        cls.guard = load(ROOT / "hooks/guard.py", "ce_guard_s2")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_s2")
 
     def test_filter_rejects_happy_path_accepts_fail_deny(self):
         self.assertFalse(
@@ -197,7 +198,7 @@ class S2SelfImproveTests(unittest.TestCase):
         completed = subprocess.run(  # nosec B603
             [
                 sys.executable,
-                str(ROOT / "runtime" / "skill_compress_audit.py"),
+                str(runtime_root(ROOT) / "skill_compress_audit.py"),
                 "audit",
                 "--skill",
                 "self-improve",
@@ -221,7 +222,7 @@ class S2SelfImproveTests(unittest.TestCase):
             completed = subprocess.run(  # nosec B603
                 [
                     sys.executable,
-                    str(ROOT / "runtime" / "significance.py"),
+                    str(runtime_root(ROOT) / "significance.py"),
                     "mark",
                     "--kind",
                     "correction",

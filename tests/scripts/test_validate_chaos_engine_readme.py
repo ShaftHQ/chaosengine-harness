@@ -15,6 +15,7 @@ from scripts.ci.validate_chaos_engine_readme import inventory_sections, validate
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path  # noqa: E402
 
 
 def _ignore_repo_copy(directory, contents):
@@ -31,6 +32,12 @@ def _ignore_repo_copy(directory, contents):
     )
     if Path(directory).resolve() == ROOT.resolve():
         ignored.update(name for name in contents if name.startswith("tmp"))
+    folder = Path(directory)
+    ignored.update(
+        name
+        for name in contents
+        if (folder / name).is_symlink() and not (folder / name).exists()
+    )
     return ignored
 
 
@@ -87,7 +94,7 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         self.assertEqual([], validate(ROOT))
         sections = inventory_sections(ROOT)
 
-        uv_pin = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))["tools"]["uv"]["package"]
+        uv_pin = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))["tools"]["uv"]["package"]
         self.assertIn(uv_pin, sections["managed-dependencies"])
         self.assertIn("tree-sitter-sql==0.3.13", sections["managed-dependencies"])
         for skill in (
@@ -118,7 +125,10 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _copy_repo(root)
-            extra = root / "skills/untracked-capability/SKILL.md"
+            skills = root / "harness" / "skills"
+            if not skills.is_dir():
+                skills = root / "skills"
+            extra = skills / "untracked-capability/SKILL.md"
             extra.parent.mkdir(parents=True)
             extra.write_text(
                 "---\nname: untracked-capability\ndescription: Newly declared skill.\n---\n",
@@ -238,6 +248,10 @@ class ChaosEngineReadmeInventoryTest(unittest.TestCase):
                 "hooks/acceptance_new_import.py",
             ):
                 planted = root / relative
+                if not planted.parent.is_dir():
+                    moved = root / "harness" / relative
+                    if moved.parent.is_dir():
+                        planted = moved
                 planted.write_text("import graphlib\n", encoding="utf-8")
                 subprocess.run(
                     ["git", "-C", str(root), "add", str(planted)],
@@ -275,17 +289,18 @@ class UntrackedPythonInventoryTest(unittest.TestCase):
                 check=True, capture_output=True,
             )
 
-            # Create an untracked Python file in runtime/
-            extra = root / "runtime/untracked_module.py"
+            runtime = root / "harness" / "runtime"
+            if not runtime.is_dir():
+                runtime = root / "runtime"
+            extra = runtime / "untracked_module.py"
             extra.write_text("import collections\n", encoding="utf-8")
+            relative = extra.relative_to(root).as_posix()
 
-            # Default: untracked module should NOT appear in the files row
             sections_default = inventory_sections(root)
-            self.assertNotIn("runtime/untracked_module.py", sections_default["python-libraries"])
+            self.assertNotIn(relative, sections_default["python-libraries"])
 
-            # With include_untracked=True: untracked module SHOULD appear in the files row
             sections_untracked = inventory_sections(root, include_untracked=True)
-            self.assertIn("runtime/untracked_module.py", sections_untracked["python-libraries"])
+            self.assertIn(relative, sections_untracked["python-libraries"])
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -309,14 +324,18 @@ class UntrackedPythonInventoryTest(unittest.TestCase):
 
             # Add a .gitignore that ignores a specific file
             (root / ".gitignore").write_text("ignored_module.py\n", encoding="utf-8")
-            ignored = root / "runtime/ignored_module.py"
+            runtime = root / "harness" / "runtime"
+            if not runtime.is_dir():
+                runtime = root / "runtime"
+            ignored = runtime / "ignored_module.py"
             ignored.write_text("import itertools\n", encoding="utf-8")
+            relative = ignored.relative_to(root).as_posix()
 
             sections_default = inventory_sections(root)
-            self.assertNotIn("runtime/ignored_module.py", sections_default["python-libraries"])
+            self.assertNotIn(relative, sections_default["python-libraries"])
 
             sections_untracked = inventory_sections(root, include_untracked=True)
-            self.assertNotIn("runtime/ignored_module.py", sections_untracked["python-libraries"])
+            self.assertNotIn(relative, sections_untracked["python-libraries"])
         finally:
             shutil.rmtree(root, ignore_errors=True)
 

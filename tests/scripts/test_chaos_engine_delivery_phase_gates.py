@@ -13,11 +13,15 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DOC = ROOT / "references/work-github-playbook.md"
+from runtime.repo_layout import hooks_root, references_root  # noqa: E402
+DOC = references_root(ROOT) / "work-github-playbook.md"
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.removeprefix("hooks/")
+    else:
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -94,7 +98,7 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
 
     def test_hook_copies_match_the_source_controllers(self):
         for name in ("reflection.py", "guard.py"):
-            source = (ROOT / "hooks" / name).read_bytes()
+            source = (hooks_root(ROOT) / name).read_bytes()
             for copy in (
                 ROOT / "plugins/chaos-engine/hooks" / name,
                 ROOT / ".chaos-engine/hooks" / name,
@@ -104,8 +108,8 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
                 self.assertEqual(source, copy.read_bytes(), str(copy))
 
     def test_pure_receipt_is_not_blocked_by_proof_words(self):
-        hook = ROOT / "hooks/guard.py"
-        controller = ROOT / "hooks/reflection.py"
+        hook = hooks_root(ROOT) / "guard.py"
+        controller = hooks_root(ROOT) / "reflection.py"
         session = "receipt-route"
         with tempfile.TemporaryDirectory() as temporary:
             environment = {

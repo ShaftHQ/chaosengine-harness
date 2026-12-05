@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from runtime.repo_layout import hooks_root, runtime_root, installer_entry, tool_entry  # noqa: E402
 import json
 import shutil
 import sys
@@ -9,9 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 
-INSTALL = Path(__file__).resolve().parents[2] / "install.py"
-SOURCE = INSTALL.parent
-DEPENDENCIES = SOURCE / "runtime" / "dependencies.py"
+SOURCE = Path(__file__).resolve().parents[2]
+INSTALL = installer_entry(SOURCE, "install.py")
+DEPENDENCIES = runtime_root(SOURCE) / "dependencies.py"
 TEST_COMMIT = "1" * 40
 OTHER_COMMIT = "2" * 40
 
@@ -253,9 +254,9 @@ class MissingCoreRecoveryTest(unittest.TestCase):
             runtime = project / ".chaos-engine"
             runtime.mkdir()
             for name in ("tool.py", "dependencies.py", "hosts.py"):
-                source = SOURCE / name
+                source = tool_entry(SOURCE) if name == "tool.py" else SOURCE / name
                 if not source.is_file():
-                    source = SOURCE / "runtime" / name
+                    source = runtime_root(SOURCE) / name
                 (runtime / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
                 part_dir = source.parent / f"{source.stem}_parts"
                 if part_dir.is_dir():
@@ -265,7 +266,7 @@ class MissingCoreRecoveryTest(unittest.TestCase):
                         (destination / child.name).write_bytes(child.read_bytes())
             helper_dir = project / "hooks"
             helper_dir.mkdir(exist_ok=True)
-            shutil.copy2(SOURCE / "hooks" / "_part_loader.py", helper_dir / "_part_loader.py")
+            shutil.copy2(hooks_root(SOURCE) / "_part_loader.py", helper_dir / "_part_loader.py")
             spec = importlib.util.spec_from_file_location(
                 "chaos_engine_tool_heal", runtime / "tool.py"
             )

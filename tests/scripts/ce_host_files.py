@@ -14,12 +14,13 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import packs_root, runtime_root  # noqa: E402
 
 
 @lru_cache(maxsize=1)
 def _rendered() -> dict[str, bytes]:
     name = "ce_host_files_hosts"
-    spec = importlib.util.spec_from_file_location(name, ROOT / "runtime" / "hosts.py")
+    spec = importlib.util.spec_from_file_location(name, runtime_root(ROOT) / "hosts.py")
     if spec is None or spec.loader is None:
         raise ImportError("chaos-engine/runtime/hosts.py")
     hosts = importlib.util.module_from_spec(spec)
@@ -72,7 +73,7 @@ def _source_pack_path(relative: Path) -> Path:
     for profile in sorted(ROOT.glob("*/ce-pack/profile.json")):
         if json.loads(profile.read_text(encoding="utf-8")).get("name") == name:
             return profile.parent.joinpath(*rest)
-    return ROOT / "packs" / relative
+    return packs_root(ROOT) / relative
 
 
 def host_link_targets(relative: str) -> list[Path]:

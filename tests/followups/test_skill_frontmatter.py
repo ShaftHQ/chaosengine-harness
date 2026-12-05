@@ -6,10 +6,11 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("skill_frontmatter", ROOT / "runtime" / "skill_compress_audit.py")
+    spec = importlib.util.spec_from_file_location("skill_frontmatter", runtime_root(ROOT) / "skill_compress_audit.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

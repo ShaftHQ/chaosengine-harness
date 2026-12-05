@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import skills_root  # noqa: E402
 
 
 def _load():
-    path = ROOT / "skills/local-agency/scripts/tip_preflight.py"
+    path = skills_root(ROOT) / "local-agency/scripts/tip_preflight.py"
     spec = importlib.util.spec_from_file_location("ce_tip_preflight_catalog", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

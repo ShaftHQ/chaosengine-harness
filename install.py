@@ -1,20 +1,15 @@
-"""Ordered parts of this module. Edit the part files, not this loader."""
+#!/usr/bin/env python3
+"""Root forwarder for installer/install.py (SHIM_POLICY)."""
+
 from __future__ import annotations
 
-import importlib.util
+import runpy
 from pathlib import Path
 
-_PARTS = Path(__file__).resolve().parent / "install_parts"
-_HELPER = Path(__file__).resolve().parents[0] / "hooks" / "_part_loader.py"
+_TARGET = Path(__file__).resolve().parent / "installer" / "install.py"
 
-
-def _load_parts() -> None:
-    spec = importlib.util.spec_from_file_location("_ce_part_loader", _HELPER)
-    if spec is None or spec.loader is None:
-        raise ImportError(_HELPER)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.load_parts(globals(), _PARTS, __name__)
-
-
-_load_parts()
+if __name__ == "__main__":
+    runpy.run_path(str(_TARGET), run_name="__main__")
+else:
+    globals()["__file__"] = str(_TARGET)
+    exec(compile(_TARGET.read_text(encoding="utf-8"), str(_TARGET), "exec"), globals())

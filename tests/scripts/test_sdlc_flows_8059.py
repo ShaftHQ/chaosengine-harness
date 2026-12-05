@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import capability_profile  # noqa: E402
 import sdlc_flows  # noqa: E402
@@ -159,7 +160,7 @@ class SdlcFlowsTest(unittest.TestCase):
         self.assertEqual(unknown["mode"], "triage-defaults")
 
     def test_shipped_profile_numbers_are_cited_or_unknown(self):
-        full = (ROOT / "references" / "installer-program.md").read_text(
+        full = (references_root(ROOT) / "installer-program.md").read_text(
             encoding="utf-8"
         )
         text = full.split("\n## Capability profiles\n", 1)[1].split("\n## ", 1)[0]

@@ -17,14 +17,16 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I
+from runtime.repo_layout import ensure_import_path, references_root, skills_root  # noqa: E402
+ensure_import_path(_Path(__file__).resolve().parents[2])
 from scripts.ci import env_doctor as mod  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
 BANNED_TOKENS = ("ShaftHQ", "SHAFT_ENGINE")
 SKILL_DIRS = (
-    ROOT / "skills" / "test-env-setup",
-    ROOT / "skills" / "mobile-testing",
+    skills_root(ROOT) / "test-env-setup",
+    skills_root(ROOT) / "mobile-testing",
 )
 
 
@@ -607,7 +609,7 @@ class EnvDoctorTest(unittest.TestCase):
                     for token in BANNED_TOKENS:
                         self.assertNotIn(token, text, path)
         for name in ("test-env-setup", "mobile-testing"):
-            raw = (ROOT / "skills" / name / "SKILL.md").read_bytes()
+            raw = (skills_root(ROOT) / name / "SKILL.md").read_bytes()
             self.assertLessEqual(len(raw), 2048, name)
             self.assertLessEqual(len(raw), 2000, name)
             text = raw.decode("utf-8")
@@ -618,10 +620,10 @@ class EnvDoctorTest(unittest.TestCase):
             self.assertGreaterEqual(len(description), 90, description)
             self.assertLessEqual(len(description), 150, description)
             self.assertIn("scripts/ci/env_doctor.py", text)
-        setup = (ROOT / "skills" / "test-env-setup" / "SKILL.md").read_text(encoding="utf-8")
+        setup = (skills_root(ROOT) / "test-env-setup" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Iron Law 7", setup)
         self.assertIn("references/env-matrix.md", setup)
-        mobile = (ROOT / "skills" / "mobile-testing" / "SKILL.md").read_text(encoding="utf-8")
+        mobile = (skills_root(ROOT) / "mobile-testing" / "SKILL.md").read_text(encoding="utf-8")
         for needle in (
             "references/execution-workflows.md",
             "references/mobile-retro-harness.md",
@@ -630,9 +632,9 @@ class EnvDoctorTest(unittest.TestCase):
             "test-env-setup",
         ):
             self.assertIn(needle, mobile)
-        doctor = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8").split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
-        matrix = (ROOT / "skills" / "test-env-setup" / "references" / "env-matrix.md").read_bytes()
-        patterns = (ROOT / "skills" / "mobile-testing" / "references" / "mobile-automation-patterns.md").read_bytes()
+        doctor = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8").split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
+        matrix = (skills_root(ROOT) / "test-env-setup" / "references" / "env-matrix.md").read_bytes()
+        patterns = (skills_root(ROOT) / "mobile-testing" / "references" / "mobile-automation-patterns.md").read_bytes()
         self.assertLessEqual(len(doctor), int(2.5 * 1024))
         self.assertLessEqual(len(matrix), int(5.0 * 1024))
         self.assertLessEqual(len(patterns), int(3.8 * 1024))

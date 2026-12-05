@@ -17,8 +17,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(ROOT)
+
 # Import exit constants for use in tests
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "skills" / "local-agency" / "scripts"))
+sys.path.insert(0, str(skills_root(ROOT) / "local-agency" / "scripts"))
 import delegate as _delegate_mod
 EXIT_PASS = _delegate_mod.EXIT_PASS
 EXIT_RUNTIME_DOWN = _delegate_mod.EXIT_RUNTIME_DOWN
@@ -31,8 +40,7 @@ EXIT_AGENT_TIMEOUT = _delegate_mod.EXIT_AGENT_TIMEOUT
 # Helpers to load modules from the skills tree
 # ---------------------------------------------------------------------------
 
-ROOT = Path(__file__).resolve().parents[2]
-_SKILLS_ROOT = ROOT / "skills"
+_SKILLS_ROOT = skills_root(ROOT)
 _DISPATCH_PATH = _SKILLS_ROOT / "local-agency/scripts/dispatch.py"
 _DELEGATE_PATH = _SKILLS_ROOT / "local-agency/scripts/delegate.py"
 
@@ -574,7 +582,7 @@ class TestGrokTeachingSurfaceAndLiveSkip(unittest.TestCase):
     """Verify the Grok CLI teaching surface, config hygiene, and live-skip guard."""
 
     def _delegate_md(self) -> Path:
-        return ROOT / "skills" / "local-agency" / "references" / "grok-opencode-delegate.md"
+        return skills_root(ROOT) / "local-agency" / "references" / "grok-opencode-delegate.md"
 
     def test_delegate_md_exists(self):
         path = self._delegate_md()
@@ -602,7 +610,7 @@ class TestGrokTeachingSurfaceAndLiveSkip(unittest.TestCase):
         )
 
     def test_delegate_md_linked_from_skill(self):
-        skill_md = ROOT / "skills" / "local-agency" / "SKILL.md"
+        skill_md = skills_root(ROOT) / "local-agency" / "SKILL.md"
         content = skill_md.read_text(encoding="utf-8")
         self.assertIn("grok-opencode-delegate", content)
 
@@ -841,7 +849,7 @@ class TestBriefCheck(unittest.TestCase):
     def test_small_context_brief_rejects_long_file_without_range(self):
         dispatch = _load_dispatch()
         text = (
-            "FILES skills/local-agency/scripts/dispatch.py\n"
+            "FILES harness/skills/local-agency/scripts/dispatch.py\n"
             "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
         )
         result = dispatch.validate_small_context_brief(text, 65536, root=ROOT)

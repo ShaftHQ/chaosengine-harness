@@ -14,7 +14,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CE = ROOT
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root, manifest_path, references_root, runtime_root, tool_entry  # noqa: E402
+CE = harness_root(ROOT)
 
 
 def load(path: Path, name: str):
@@ -27,8 +30,8 @@ def load(path: Path, name: str):
 class HarnessMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.map = load(CE / "runtime" / "harness_map.py", "ce_harness_map_7242")
-        cls.text = (CE / cls.map.MAP).read_text(encoding="utf-8")
+        cls.map = load(runtime_root(CE) / "harness_map.py", "ce_harness_map_7242")
+        cls.text = (references_root(CE) / "harness-map.md").read_text(encoding="utf-8")
 
     def test_map_is_fresh(self):
         self.assertEqual(self.map.render(CE), self.text, "run python3 chaos-engine/runtime/harness_map.py --write")
@@ -44,14 +47,14 @@ class HarnessMapTests(unittest.TestCase):
 
     def test_every_index_skill_inside_the_overlay_is_listed(self):
         import json
-        index = json.loads((CE / "harness-index.json").read_text(encoding="utf-8"))
+        index = json.loads((manifest_path(CE, "harness-index.json")).read_text(encoding="utf-8"))
         for entry in index["entries"]:
             path = entry["path"]
             if path.startswith("skills/") and path.count("/") == 2 and (CE / path).is_file():
                 self.assertIn(f"`{path}`:", self.text)
 
     def test_entry_prints_one_pointer_line_not_the_map(self):
-        out = subprocess.run([sys.executable, str(CE / "tool.py"), "entry", "--full"],  # nosec B603
+        out = subprocess.run([sys.executable, str(tool_entry(CE)), "entry", "--full"],  # nosec B603
                              cwd=ROOT, capture_output=True, text=True, timeout=60, check=True).stdout
         lines = [line for line in out.splitlines() if line.startswith("entry: ")]
         self.assertEqual(1, len(lines))

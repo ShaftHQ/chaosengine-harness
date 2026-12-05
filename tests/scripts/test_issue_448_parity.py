@@ -12,7 +12,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = ROOT / "schemas" / "host-adapter.v1.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import harness_root, hooks_root, installer_root, runtime_root, tool_entry  # noqa: E402
+MANIFEST_PATH = harness_root(ROOT) / "schemas" / "host-adapter.v1.json"
 PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 CONTRACT_PATH = ROOT / ".github" / "workflows" / "installer-contract.yml"
@@ -56,7 +59,7 @@ def load_module(path: Path, name: str):
 
 def run_tool(*arguments: str, cwd: Path | None = None, env: dict[str, str] | None = None):
     return subprocess.run(
-        [sys.executable, str(ROOT / "tool.py"), *arguments],
+        [sys.executable, str(tool_entry(ROOT)), *arguments],
         cwd=str(cwd or ROOT),
         env=env,
         capture_output=True,
@@ -74,6 +77,28 @@ def proof_path(proof: str) -> str:
     return parts[1].strip() if parts[0] == "control" else proof
 
 
+def layout_file(rel: str) -> Path:
+    """Resolve install_parts via installer_root; skills/references/runtime/hooks via layout roots."""
+    rel = rel.lstrip("./")
+    if rel.startswith(("install_parts/", "bootstrap_parts/")):
+        path = installer_root(ROOT) / rel
+        if path.exists():
+            return path
+    if rel.startswith(("skills/", "references/")):
+        path = harness_root(ROOT) / rel
+        if path.exists():
+            return path
+    if rel.startswith("runtime/"):
+        path = runtime_root(ROOT) / rel[len("runtime/") :]
+        if path.exists():
+            return path
+    if rel.startswith("hooks/"):
+        path = hooks_root(ROOT) / rel[len("hooks/") :]
+        if path.exists():
+            return path
+    return ROOT / rel
+
+
 def test_manifest_lists_every_host_with_real_fields() -> None:
     manifest = read_json(MANIFEST_PATH)
     hosts = manifest["hosts"]
@@ -84,10 +109,10 @@ def test_manifest_lists_every_host_with_real_fields() -> None:
         assert isinstance(item["hooks"], list)
         if item["id"] not in {"grok-bot", "openbot"}:
             assert item["hooks"], item["id"]
-        assert (ROOT / item["entry_point"]).is_file(), item["id"]
-        assert (ROOT / item["skill_projection"]).is_file(), item["id"]
-        assert (ROOT / item["plugin_packaging"]).is_file(), item["id"]
-        assert (ROOT / item["mcp"]["path"]).is_file(), item["id"]
+        assert layout_file(item["entry_point"]).is_file(), item["id"]
+        assert layout_file(item["skill_projection"]).is_file(), item["id"]
+        assert layout_file(item["plugin_packaging"]).is_file(), item["id"]
+        assert layout_file(item["mcp"]["path"]).is_file(), item["id"]
         assert item["mcp"]["github_mcp"] is False, item["id"]
         assert "github" not in " ".join(item["mcp"]["servers"]).casefold(), item["id"]
         assert set(item["hooks"]) <= {
@@ -112,7 +137,8 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
             assert proofs, (capability, host)
             for proof in proofs:
                 assert proof.strip(), (capability, host)
-                path = ROOT / proof_path(proof)
+                rel = proof_path(proof)
+                path = layout_file(rel)
                 assert path.exists(), (capability, host, proof)
                 if proof.startswith("control:"):
                     assert len(proof.split(":", 1)[1].strip()) > len(proof_path(proof))
@@ -123,7 +149,7 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
 
 
 def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
-    git_hooks = load_module(ROOT / "runtime" / "git_hooks.py", "ce_git_hooks_448")
+    git_hooks = load_module(runtime_root(ROOT) / "git_hooks.py", "ce_git_hooks_448")
     for name in ("pre-commit", "pre-push"):
         plain = git_hooks.hook_text(name)
         backstop = git_hooks.hook_text(name, backstop=True)
@@ -142,7 +168,7 @@ def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
     )
     hooks = tmp_path / "chaos-engine-hooks"
     hooks.mkdir()
-    (hooks / "secret_guard.py").write_bytes((ROOT / "runtime" / "secret_guard.py").read_bytes())
+    (hooks / "secret_guard.py").write_bytes((runtime_root(ROOT) / "secret_guard.py").read_bytes())
     installed = git_hooks.install_backstop(tmp_path, ["copilot", "cursor", "opencode", "antigravity"])
     assert installed["status"] == "installed"
     assert git_hooks.doctor_line(tmp_path) == "git-hooks: active"
@@ -204,18 +230,18 @@ def test_shipped_checks_still_have_their_source_proofs() -> None:
         "hooks/kernel_parts/01.py": ("fcntl", "msvcrt"),
         "scripts/ci/env_doctor.py": ("xcode-select", "-p"),
     }.items():
-        text = (ROOT / relative).read_text(encoding="utf-8")
+        text = layout_file(relative).read_text(encoding="utf-8")
         for phrase in phrases:
             assert phrase in text, (relative, phrase)
     for relative in ("hooks/launch.js", "hooks/launch.py"):
-        text = (ROOT / relative).read_text(encoding="utf-8")
+        text = layout_file(relative).read_text(encoding="utf-8")
         assert text.encode("utf-8").decode("utf-8") == text
         assert "SessionStart" in text or "PostToolUse" in text
-    assert "hooks/launch.js" in (ROOT / "install_parts" / "04.py").read_text(encoding="utf-8")
+    assert "hooks/launch.js" in (installer_root(ROOT) / "install_parts" / "04.py").read_text(encoding="utf-8")
 
 
 def test_posix_stale_lock_timeout_is_pure() -> None:
-    git_hooks = load_module(ROOT / "runtime" / "git_hooks.py", "ce_git_hooks_lock_448")
+    git_hooks = load_module(runtime_root(ROOT) / "git_hooks.py", "ce_git_hooks_lock_448")
     assert git_hooks.lock_is_stale(31, limit=30)
     assert not git_hooks.lock_is_stale(29, limit=30)
     assert not git_hooks.lock_is_stale(31, limit=None)
@@ -238,7 +264,7 @@ def test_line_endings_rule_is_not_a_new_untracked_file() -> None:
 
 
 def test_noisy_tool_output_uses_existing_store_and_returns_a_handle(tmp_path: Path, capsys) -> None:
-    store = load_module(ROOT / "runtime" / "tool_output_store.py", "ce_tool_output_store_448")
+    store = load_module(runtime_root(ROOT) / "tool_output_store.py", "ce_tool_output_store_448")
     for name in ("pytest.log", "mvn.log", "npm.log", "gh-run-view.log"):
         body = "".join(f"line {index}: failure detail with a long tail\n" for index in range(300))
         preview = store.replacement_preview(body, name=name, project=tmp_path)

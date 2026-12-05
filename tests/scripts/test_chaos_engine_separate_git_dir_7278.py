@@ -10,11 +10,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 GIT = shutil.which("git") or "git"
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_stores_7278", ROOT / "runtime" / "stores.py")
+    spec = importlib.util.spec_from_file_location("ce_stores_7278", runtime_root(ROOT) / "stores.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import io
 import json
@@ -17,8 +19,14 @@ from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPENDENCIES = ROOT / "runtime" / "dependencies.py"
-INSTALLER = ROOT / "install.py"
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+DEPENDENCIES = runtime_root(ROOT) / "dependencies.py"
+INSTALLER = installer_entry(ROOT, "install.py")
 
 
 def load_dependencies():

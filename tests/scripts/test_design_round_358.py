@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import runtime_root, references_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 sys.path.insert(0, str(ROOT / "addons" / "design-skills" / "scripts"))
 
 import design_round  # noqa: E402
@@ -111,7 +112,7 @@ def test_missing_tool_stays_unchecked_and_is_not_a_pass():
 
 
 def test_design_loop_names_four_labels_and_keeps_the_round_cap():
-    text = (ROOT / "references" / "design-loop.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "design-loop.md").read_text(encoding="utf-8")
     assert "cap **2 fix rounds**" in text
     for name in ("rejected", "unverified", "improved", "cycle"):
         assert name in text

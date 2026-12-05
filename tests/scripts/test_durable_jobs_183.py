@@ -13,10 +13,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load_jobs():
-    spec = importlib.util.spec_from_file_location("ce_runtime_jobs_183", ROOT / "runtime" / "jobs.py")
+    spec = importlib.util.spec_from_file_location("ce_runtime_jobs_183", runtime_root(ROOT) / "jobs.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -115,7 +116,7 @@ class DurableJobsIdleStallTest(unittest.TestCase):
             # 2) Periodic job checkpoints keep a silent-stdout child alive past idle_timeout.
             ckpt_script = (
                 "import subprocess, sys, time\n"
-                f"jobs_py = {str(ROOT / 'runtime' / 'jobs.py')!r}\n"
+                f"jobs_py = {str(runtime_root(ROOT) / 'jobs.py')!r}\n"
                 f"root_dir = {str(root)!r}\n"
                 "for i in range(6):\n"
                 "    time.sleep(0.15)\n"

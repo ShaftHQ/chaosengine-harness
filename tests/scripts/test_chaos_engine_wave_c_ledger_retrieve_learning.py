@@ -13,15 +13,16 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-PHASE = ROOT / "runtime" / "phase_ledger.py"
-WAKE = ROOT / "runtime" / "wake_pack.py"
-RETRIEVE = ROOT / "runtime" / "retrieve.py"
-LEARN = ROOT / "runtime" / "learning_session.py"
-GUARD = ROOT / "hooks/guard.py"
-LIFECYCLE = ROOT / "hooks/lifecycle.py"
-TOOL = ROOT / "tool.py"
-GATES = ROOT / "references/work-github-playbook.md"
-RETRIEVE_DOC = ROOT / "references/retrieve-first.md"
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry, references_root  # noqa: E402
+PHASE = runtime_root(ROOT) / "phase_ledger.py"
+WAKE = runtime_root(ROOT) / "wake_pack.py"
+RETRIEVE = runtime_root(ROOT) / "retrieve.py"
+LEARN = runtime_root(ROOT) / "learning_session.py"
+GUARD = hooks_root(ROOT) / "guard.py"
+LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
+TOOL = tool_entry(ROOT)
+GATES = references_root(ROOT) / "work-github-playbook.md"
+RETRIEVE_DOC = references_root(ROOT) / "retrieve-first.md"
 
 
 def load(path: Path, name: str):
@@ -169,7 +170,7 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
         completed = mock.Mock(returncode=0, stdout=body, stderr="")
         with (
             mock.patch.object(self.retrieve.subprocess, "run", return_value=completed),
-            mock.patch.object(self.retrieve, "_tool_py", return_value=ROOT / "tool.py"),
+            mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)),
             mock.patch.object(self.retrieve, "_record_store_outcome"),
         ):
             receipt = self.retrieve._run_store(ROOT, "graphify", "what calls guard")
@@ -188,7 +189,7 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
         completed = mock.Mock(returncode=0, stdout="# Memory\n1 matched", stderr="")
         with (
             mock.patch.object(self.retrieve.subprocess, "run", return_value=completed) as run,
-            mock.patch.object(self.retrieve, "_tool_py", return_value=ROOT / "tool.py"),
+            mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)),
             mock.patch.object(self.retrieve, "_record_store_outcome"),
         ):
             receipt = self.retrieve._run_store(ROOT, "memory", "project lock collision")

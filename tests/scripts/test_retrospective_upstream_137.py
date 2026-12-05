@@ -10,13 +10,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 REPO = "ShaftHQ/chaosengine-harness"
 PROOF = "https://github.com/ShaftHQ/SHAFT_ENGINE/pull/8107"
 TEXT = "scan the surviving tip text for committed secrets"
 
 
 def _load(name: str):
-    path = ROOT / "runtime" / f"{name}.py"
+    path = runtime_root(ROOT) / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"ce_{name}_137", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")

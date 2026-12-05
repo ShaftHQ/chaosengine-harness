@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("ce_grok_lean_config_8070", ROOT / "runtime" / "grok_lean_config.py")
+from runtime.repo_layout import runtime_root  # noqa: E402
+_spec = importlib.util.spec_from_file_location("ce_grok_lean_config_8070", runtime_root(ROOT) / "grok_lean_config.py")
 glc = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = glc
 _spec.loader.exec_module(glc)

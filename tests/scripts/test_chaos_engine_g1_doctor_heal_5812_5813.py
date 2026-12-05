@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import tempfile
 import unittest
@@ -9,8 +11,15 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTALL = ROOT / "install.py"
-HEAL = ROOT / "runtime" / "official_self_heal.py"
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
+INSTALL = installer_entry(ROOT, "install.py")
+HEAL = runtime_root(ROOT) / "official_self_heal.py"
 
 
 def load(path: Path, name: str):

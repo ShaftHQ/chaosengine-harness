@@ -7,10 +7,12 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load(name: str, relative: str):
-    path = ROOT / relative
+    path = runtime_root(ROOT) / relative.split("/", 1)[1] if relative.startswith("runtime/") else ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")
@@ -123,7 +125,7 @@ def test_evidence_tree_from_sha_omits_parent_only_files(tmp_path: Path):
     accepted = evidence.accept_pass(worktree, commit=sha)
     assert accepted["ok"] is True
     assert accepted["commit"] == sha
-    source = (ROOT / "runtime" / "clean_evidence.py").read_text(encoding="utf-8")
+    source = (runtime_root(ROOT) / "clean_evidence.py").read_text(encoding="utf-8")
     assert "copytree" not in source
     assert "shutil" not in source
 

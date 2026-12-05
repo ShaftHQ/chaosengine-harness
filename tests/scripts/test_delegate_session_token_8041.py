@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -25,18 +26,18 @@ def load(path: Path, name: str):
 
 class DelegateSessionTokenTests(unittest.TestCase):
     def test_adopt_copies_session_token_usage_and_pretool_does_not_crash(self):
-        overlay = load(ROOT / "runtime" / "worktree_overlay.py", "ce_delegate_overlay_token")
+        overlay = load(runtime_root(ROOT) / "worktree_overlay.py", "ce_delegate_overlay_token")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             primary = base / "primary"
             hooks = primary / ".chaos-engine" / "hooks"
             hooks.mkdir(parents=True)
-            for path in (ROOT / "hooks").iterdir():
+            for path in (hooks_root(ROOT)).iterdir():
                 if path.is_file():
                     shutil.copy2(path, hooks / path.name)
                 elif path.is_dir() and path.name.endswith("_parts"):
                     shutil.copytree(path, hooks / path.name)
-            source = ROOT / "runtime" / "session_token_usage.py"
+            source = runtime_root(ROOT) / "session_token_usage.py"
             shutil.copy2(source, primary / ".chaos-engine" / "session_token_usage.py")
             session = base / "session"
             session.mkdir()
@@ -62,13 +63,13 @@ class DelegateSessionTokenTests(unittest.TestCase):
         self.assertNotIn("invalid JSON", rendered)
 
     def test_adopt_rejects_a_symlinked_session_token_usage(self):
-        overlay = load(ROOT / "runtime" / "worktree_overlay.py", "ce_delegate_overlay_symlink")
+        overlay = load(runtime_root(ROOT) / "worktree_overlay.py", "ce_delegate_overlay_symlink")
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             primary = base / "primary"
             hooks = primary / ".chaos-engine" / "hooks"
             hooks.mkdir(parents=True)
-            for path in (ROOT / "hooks").iterdir():
+            for path in (hooks_root(ROOT)).iterdir():
                 if path.is_file():
                     shutil.copy2(path, hooks / path.name)
             outside = base / "outside.py"
@@ -83,7 +84,7 @@ class DelegateSessionTokenTests(unittest.TestCase):
             self.assertFalse((session / ".chaos-engine" / "session_token_usage.py").exists())
 
     def test_flat_copy_resolves_hooks_inside_the_overlay(self):
-        module = load(ROOT / "runtime" / "session_token_usage.py", "ce_token_tree_root")
+        module = load(runtime_root(ROOT) / "session_token_usage.py", "ce_token_tree_root")
         overlay = Path("/overlay")
         self.assertEqual(module._tree_root(overlay / "session_token_usage.py"), overlay)
         self.assertEqual(

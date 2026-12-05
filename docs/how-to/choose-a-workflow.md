@@ -1,6 +1,6 @@
 # Choose a workflow
 
-Source of truth: [execution workflows](../../references/execution-workflows.md).
+Source of truth: [execution workflows](../../harness/references/execution-workflows.md).
 
 Say the phrase that matches the shape of the work. The glossary owns the words. This page only helps you pick.
 

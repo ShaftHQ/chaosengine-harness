@@ -8,13 +8,13 @@ permissions: [bash, read, write, env, network]
 
 Optional add-on at `.chaos-engine/addons/design-skills/`, installed
 only with `--with-design-skills`. Without it, use core
-[ui-delivery](../../references/ui-delivery.md) for UI work.
+[ui-delivery](../../harness/references/ui-delivery.md) for UI work.
 
 ## Iron rules
 
 1. Load **one** card for the current step, never the whole set. Return here
    for the next step.
-2. Web work loads core [ui-delivery](../../references/ui-delivery.md) first.
+2. Web work loads core [ui-delivery](../../harness/references/ui-delivery.md) first.
    Cards add judgment; they never replace red-then-green tests or the
    viewport x theme matrix.
 3. Every deliverable ends with its card's **Verify** list run through
@@ -26,7 +26,7 @@ only with `--with-design-skills`. Without it, use core
    source in the asset manifest before using it.
 6. Deliver after QC and an independent review pass; earlier files are DRAFT.
 7. A design document (brief, storyboard, visual direction) runs the core
-   [design loop](../../references/design-loop.md) when the owner asks for review.
+   [design loop](../../harness/references/design-loop.md) when the owner asks for review.
 
 ## Cards
 
@@ -38,7 +38,7 @@ only with `--with-design-skills`. Without it, use core
 | Launch | [D22 launch video](references/launch-video.md) | showcase, poster, share copy |
 | Brand | [D02 brand system](references/brand-system.md) | tokens, logo, voice |
 | Web | [D03 visual direction](references/web-visual-direction.md) | a surface needs an aesthetic |
-| Landing | [Public landing](../../references/public-landing.md) | landing page for humans, search, agents |
+| Landing | [Public landing](../../harness/references/public-landing.md) | landing page for humans, search, agents |
 | Web | [D04 interface audit](references/web-interface-audit.md) | rule-by-rule UI audit |
 | Type | [D05 typography and layout](references/typography-layout.md) | scale, measure, grid |
 | Color | [D06 color and contrast](references/color-contrast.md) | palettes, contrast, overlays |

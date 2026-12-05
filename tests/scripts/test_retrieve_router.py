@@ -11,13 +11,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from runtime.repo_layout import evals_experiments_root, harness_root, references_root, runtime_root  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "experiments" / "retrieve-router" / "questions.json"
+EXPERIMENTS_ROOT = evals_experiments_root(ROOT)
+QUESTIONS = EXPERIMENTS_ROOT / "retrieve-router" / "questions.json"
 
 
 def _load(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.split("/", 1)[1]
+    else:
+        path = ROOT / relative
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"unable to load {path}")
@@ -61,7 +67,15 @@ class RetrieveRouterTest(unittest.TestCase):
             route = self.retrieve.classify_scope(item["question"])
             self.assertEqual(item["gold_route"], route["reason"], item["id"])
             gold = item["gold"][0]
-            file_path = ROOT / gold["path"]
+            gold_path = gold["path"]
+            if gold_path.startswith("runtime/"):
+                file_path = runtime_root(ROOT) / gold_path.split("/", 1)[1]
+            elif gold_path.startswith("references/"):
+                file_path = references_root(ROOT) / gold_path.split("/", 1)[1]
+            elif gold_path == "identity.md":
+                file_path = harness_root(ROOT) / "identity.md"
+            else:
+                file_path = ROOT / gold_path
             lines = file_path.read_text(encoding="utf-8").splitlines()
             expect = gold.get("expect", item["expect"])
             occurrence = gold.get("occurrence", 1)
@@ -490,7 +504,7 @@ class RetrieveRouterTest(unittest.TestCase):
     def test_comment_shift_still_finds_occurrence(self):
         import shutil
 
-        source = ROOT / "runtime" / "stores_parts" / "00.py"
+        source = runtime_root(ROOT) / "stores_parts" / "00.py"
         expect_text = "def inject_graphify_arguments"
 
         with tempfile.TemporaryDirectory() as temporary:

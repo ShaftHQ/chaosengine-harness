@@ -20,7 +20,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD = ROOT / "hooks" / "guard.py"
+from runtime.repo_layout import hooks_root  # noqa: E402
+GUARD = hooks_root(ROOT) / "guard.py"
 PUBLISHED = (
     'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"'
     " | bash -s -- "

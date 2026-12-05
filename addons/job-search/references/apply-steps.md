@@ -1,6 +1,6 @@
 # Job apply steps
 
-The 13-step procedure for [Apply](../SKILL.md#apply). Send authority stays in [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
+The 13-step procedure for [Apply](../SKILL.md#apply). Send authority stays in [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send).
 
 Before drafting, run:
 
@@ -86,14 +86,14 @@ Detail cards: [research](research.md),
 - A recorded standing order changes which drafts are produced, inside the scope that order names. The scope text stays in the private store. A draft-scope order is not a send permission.
 - Distinct contacts or channels are separate drafts.
 - The remote ask goes in the subject and in the body.
-- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../references/work-github-playbook.md#outbound-send).
+- Two independent reviewers must each record PASS on the exact final text, and neither reviewer is the writer. If the text changes, re-review. A review sign-off is not a send license. Read the Sent folder back after a send. The checklist is [outbound-send.md](../../../harness/references/work-github-playbook.md#outbound-send).
 - Public-by-link happens through the browser share dialog and is confirmed this turn. The agent does not publish.
 - After two identical ATS verification errors, stop and draft the next channel. Do not submit it.
 - The ledger is a cache. Read the tracker back after every write. The sheet location stays in the private store.
 - Search the Sent folder before any resend.
 - Cover letters and emails do not use founder or CEO titles, client names, or tool claims that are not in the CV or a project README.
 - Default is draft only. A recorded owner standing send permission that names the channel class may send only after the shared gate passes on the exact final text. A form submit the permission did not name still needs an explicit yes.
-- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../companions/ethics-card.md)).
+- Application forms stay allowed. A hiring quiz or answer-on-your-own assessment is person-only: do not sit it and do not feed answers live ([ethics card](../../../harness/companions/ethics-card.md)).
 - Never invent achievements, features, or metrics.
 - Never put applicant names, emails, phones, employers, or personal stats into
   this skill tree; keep them in the private per-user applicant profile / live

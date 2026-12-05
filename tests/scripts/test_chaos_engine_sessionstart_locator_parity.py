@@ -15,13 +15,26 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MATRIX = ROOT / "references/host-parity-matrix.md"
+from runtime.repo_layout import (  # noqa: E402
+    harness_root,
+    hooks_root,
+    references_root,
+    runtime_root,
+    skills_root,
+    vendor_root,
+)
+MATRIX = references_root(ROOT) / "host-parity-matrix.md"
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.split("/", 1)[1]
+    elif relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.split("/", 1)[1]
+    else:
+        path = ROOT / relative
     if not path.is_file() and "/" not in relative:
-        nested = ROOT / "runtime" / relative
+        nested = runtime_root(ROOT) / relative
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(name, path)
@@ -57,10 +70,10 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         cls.kernel = load_module("ce_kernel_ss", "hooks/kernel.py")
         cls.lifecycle = load_module("ce_lifecycle_ss", "hooks/lifecycle.py")
         cls.caveman = (
-            ROOT / "vendor/caveman/skills/caveman/SKILL.md"
+            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
         ).read_text(encoding="utf-8")
         cls.ponytail = (
-            ROOT / "vendor/ponytail/skills/ponytail/SKILL.md"
+            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
         ).read_text(encoding="utf-8")
 
     def test_builder_stays_under_byte_budget_and_omits_skill_bodies(self):
@@ -228,7 +241,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
                 self.assertEqual(payload["systemMessage"], context)
 
     def test_guard_injects_entry_for_a_grok_subagent_and_once_for_prompt_hosts(self):
-        guard = ROOT / "hooks/guard.py"
+        guard = hooks_root(ROOT) / "guard.py"
         before = {
             path.relative_to(ROOT)
             for path in (ROOT / ".grok").rglob("*")
@@ -291,9 +304,9 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             canonical = project / "chaos-engine"
             skill = canonical / "skills" / "chaos-engine"
             skill.mkdir(parents=True)
-            (canonical / "identity.md").write_bytes((ROOT / "identity.md").read_bytes())
+            (canonical / "identity.md").write_bytes((harness_root(ROOT) / "identity.md").read_bytes())
             (skill / "SKILL.md").write_bytes(
-                (ROOT / "skills/chaos-engine/SKILL.md").read_bytes()
+                (skills_root(ROOT) / "chaos-engine/SKILL.md").read_bytes()
             )
             publisher.publish(project)
             rules_dir = project / ".grok" / "rules"

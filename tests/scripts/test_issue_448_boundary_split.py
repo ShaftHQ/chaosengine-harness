@@ -6,7 +6,8 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RULES = ROOT / "rules"
+from runtime.repo_layout import rules_root  # noqa: E402
+RULES = rules_root(ROOT)
 FACADE = RULES / "operation_boundary.py"
 PACKAGE = RULES / "operation_boundary_pkg"
 PUBLIC = (

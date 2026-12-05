@@ -7,13 +7,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "runtime"))
+from runtime.repo_layout import evals_experiments_root, rules_root, runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(ROOT)))
 
 import dod  # noqa: E402
 import owner_gate  # noqa: E402
 import pre_done_review  # noqa: E402
 
-BRIDGE = ROOT / "rules" / "pre_done_bridge.py"
+BRIDGE = rules_root(ROOT) / "pre_done_bridge.py"
 
 # Known-bad inputs for the shipped function. Needles are hit substrings, not copies of the rule.
 CASES = (
@@ -59,7 +60,7 @@ def _bridge():
 def test_every_rule_module_is_wired_or_retired(tmp_path: Path):
     names = sorted(
         path.stem
-        for path in (ROOT / "rules").glob("*.py")
+        for path in (rules_root(ROOT)).glob("*.py")
         if path.stem != "pre_done_bridge"
     )
     bridge = _bridge()
@@ -67,8 +68,8 @@ def test_every_rule_module_is_wired_or_retired(tmp_path: Path):
     assert not (set(bridge.WIRED) & set(bridge.RETIRED))
     for name, reason in bridge.RETIRED.items():
         assert str(reason).strip()
-    pre = (ROOT / "runtime" / "pre_done_review.py").read_text(encoding="utf-8")
-    done = (ROOT / "runtime" / "dod.py").read_text(encoding="utf-8")
+    pre = (runtime_root(ROOT) / "pre_done_review.py").read_text(encoding="utf-8")
+    done = (runtime_root(ROOT) / "dod.py").read_text(encoding="utf-8")
     assert "apply_wired_rules" in pre
     assert "apply_wired_rules" in done
     dump = tmp_path / "dump.log"
@@ -145,7 +146,7 @@ def test_record_unverifiable_gate_once_without_sign_off(tmp_path: Path):
 
 
 def test_ab_report_host_is_scrubbed():
-    text = (ROOT / "experiments" / "harness-ab" / "REPORT.md").read_text(encoding="utf-8")
+    text = (evals_experiments_root(ROOT) / "harness-ab" / "REPORT.md").read_text(encoding="utf-8")
     assert "TheMohie" not in text
     assert "mohab@" not in text.casefold()
     assert "<user>@<host>" in text

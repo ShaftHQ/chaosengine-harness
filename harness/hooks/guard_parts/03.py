@@ -1,0 +1,1398 @@
+from __future__ import annotations
+def _delegation_module():
+    module = getattr(_delegation_block, "module", None)
+    if module is None and not getattr(_delegation_block, "missing", False):
+        module = _load_sibling("delegation_gate")
+        if module is None:
+            _delegation_block.missing = True
+        else:
+            _delegation_block.module = module
+    return module
+
+
+def _delegation_block(
+    event: dict,
+    event_name: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple,
+) -> str:
+    """PreToolUse writer gate. One module, every hook host. Missing file fails open."""
+    if not _preventive_event(event_name):
+        return ""
+    module = _delegation_module()
+    if module is None:
+        return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return module.writer_block(
+        tool_name,
+        tool_input,
+        commands,
+        cwd,
+        commit_review=False,
+        is_subagent=bool(event.get("agent_id") or event.get("agentId")),
+    ) or ""
+
+
+def _delegation_commit_review(
+    event: dict,
+    event_name: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple,
+) -> str:
+    """Record a review round only after all downstream PreToolUse checks pass."""
+    if not _preventive_event(event_name):
+        return ""
+    module = _delegation_module()
+    if module is None or not hasattr(module, "record_review_round"):
+        return ""
+    if module.classify(tool_name, tool_input, commands) != "review":
+        return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    call_id = str(event.get("tool_use_id") or event.get("toolUseId") or event.get("tool_call_id") or "").strip()
+    if not call_id and isinstance(event.get("toolCall"), dict):
+        call_id = str(event["toolCall"].get("id") or "").strip()
+    try:
+        return module.record_review_round(tool_input, cwd, tool_call_id=call_id) or ""
+    except TypeError:
+        return module.record_review_round(tool_input, cwd) or ""
+
+
+def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:
+    if _preventive_event(event_name) and justification is not None:
+        with contextlib.suppress(Exception):
+            cwd = Path(str(event.get("cwd") or Path.cwd()))
+            commands = _event_commands(tool_name, event.get("tool_input"))
+            root = justification.project_root(cwd)
+            justification.forget_denied_retrieve(
+                root,
+                _scope_session(event),
+                commands,
+            )
+            if any(_read_only_project_tool_command(command, cwd) for command in commands):
+                justification.note_retrieve_blocked(root, _scope_session(event))
+    _record_denial_with_significance(event, event_name, tool_name)
+    advice = None
+    if _preventive_event(event_name):
+        advice = _repeat_advice(
+            event_name, _scope_session(event), tool_name, event.get("tool_input")
+        )
+    module = _repeat_api()
+    payload = (
+        module.denied_with_advice(_repair_denial(reason, event), advice)
+        if module is not None
+        else {"decision": "block", "reason": _repair_denial(reason, event)}
+    )
+    if os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() == "grok":
+        text = str(payload.get("reason") or "")
+        if text and not str(payload.get("additionalContext") or "").strip():
+            payload["additionalContext"] = text
+    print(json.dumps(payload))
+    return 2
+
+
+_QUALITY_TOOLS = frozenset({"Write", "Edit", "apply_patch"})
+_GAP_EXIT2_HOSTS = frozenset({"copilot", "cursor", "opencode"})
+
+
+def _test_quality_path() -> Path:
+    return Path(__file__).resolve().parents[1] / "rules" / "quality_gate_tests.py"
+
+
+def _test_quality_api():
+    """Load the test quality gate. A missing file fails open and is not cached."""
+    cached = getattr(_test_quality_api, "module", None)
+    if cached is not None:
+        return cached
+    path = _test_quality_path()
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_test_quality_gate", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    _test_quality_api.module = module
+    return module
+
+
+def _quality_tool_name(tool_name: str) -> str:
+    try:
+        return str(_kernel._tool_name(tool_name) or "")
+    except Exception:
+        return str(tool_name or "")
+
+
+def _quality_existing_text(event: dict, path: str) -> str | None:
+    if not path:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = cwd / candidate
+    try:
+        if candidate.is_file() and candidate.stat().st_size <= 1_000_000:
+            return candidate.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    return None
+
+
+def _quality_reason(report: dict) -> str:
+    parts: list[str] = []
+    for hit in (report.get("hits") or [])[:8]:
+        if not isinstance(hit, dict):
+            continue
+        parts.append(f"{hit.get('code')}@{hit.get('line')}: {hit.get('detail')}")
+    detail = "; ".join(parts) or "test quality gate"
+    target = report.get("path") or "test file"
+    return (
+        "Test quality gate blocked this edit "
+        f"({target}): {detail}. "
+        "Fix the test or add the matching inline allow token "
+        "`assert-justified: <reason>` above the test or annotation, or inside the test body "
+        "(`// assert-justified: <reason>` for Java/Kotlin, `# assert-justified: <reason>` for Python)."
+    )
+
+
+def _append_gap_exit2(host: str, reason: str) -> str:
+    """GAP-EXIT2 hosts ignore exit 2. Put the matrix sentence in the native deny text."""
+    if host not in _GAP_EXIT2_HOSTS or "GAP-EXIT2" in reason:
+        return reason
+    sentence = str(getattr(_kernel, "GAP_EXIT2_SENTENCE", "") or "")
+    if not sentence:
+        return reason
+    return f"{reason} {sentence}"
+
+
+def _edit_side(value: object) -> str | None:
+    """A real string side. ``UNREADABLE`` stays missing and is not ``""``."""
+    if isinstance(value, str):
+        return value
+    return None
+
+
+def _quality_edit_report(module, path: str, payload, existing: str | None):
+    """Score one Edit payload, including replacement chunk arrays.
+
+    An edit with no recognized old/new keys is not a whole-file delete.
+    """
+    recognized = [chunk for chunk in payload.chunks if chunk.recognized]
+    if recognized:
+        current = existing
+        report = None
+        for chunk in recognized:
+            old_string = chunk.old_text
+            new_string = chunk.new_text
+            report = module.evaluate_edit(
+                path,
+                "" if old_string is None else old_string,
+                "" if new_string is None else new_string,
+                current,
+            )
+            if current is not None and old_string and old_string in current:
+                current = current.replace(old_string, "" if new_string is None else new_string, 1)
+            elif current is not None and old_string is None:
+                current = "" if new_string is None else new_string
+            if isinstance(report, dict) and not report.get("ok", True):
+                return report
+        return report
+    if not payload.recognized:
+        return None
+    old_string = _edit_side(payload.old_text)
+    new_string = _edit_side(payload.new_text)
+    if old_string is None and new_string is None:
+        return None
+    return module.evaluate_edit(
+        path,
+        "" if old_string is None else old_string,
+        "" if new_string is None else new_string,
+        existing,
+    )
+
+
+def _test_quality_block(
+    event: dict, event_name: str, tool_name: str, tool_input: object, host: str
+) -> int | None:
+    """PreToolUse Write/Edit/apply_patch on a test path. Missing gate fails open."""
+    if not _preventive_event(event_name):
+        return None
+    canonical = _quality_tool_name(tool_name)
+    if canonical not in _QUALITY_TOOLS:
+        return None
+    module = _test_quality_api()
+    if module is None or not isinstance(tool_input, Mapping):
+        return None
+    payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input))
+    path = payload.path.strip()
+    try:
+        if payload.kind == "patch":
+            if not isinstance(payload.patch, str):
+                return None
+            report = module.evaluate_patch(payload.patch)
+        elif payload.kind == "edit":
+            if not path or not module.is_test_path(path):
+                return None
+            existing = _quality_existing_text(event, path)
+            report = _quality_edit_report(module, path, payload, existing)
+            if report is None:
+                return None
+        elif payload.kind == "write":
+            if not path or not module.is_test_path(path):
+                return None
+            if not isinstance(payload.new_text, str):
+                return None
+            existing = _quality_existing_text(event, path)
+            report = module.evaluate_content(path, payload.new_text, existing)
+        else:
+            return None
+    except Exception:
+        return None
+    if not isinstance(report, dict) or report.get("ok", True):
+        return None
+    reason = _append_gap_exit2(host, _quality_reason(report))
+    return _deny(event, event_name, tool_name, reason)
+
+
+def _large_read_api():
+    cached = getattr(_large_read_api, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "rules" / "large_read_deny.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_large_read_deny", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _large_read_api.module = module
+    return module
+
+
+def _large_read_reason(event: dict, tool_name: str, tool_input: object) -> str | None:
+    event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "")
+    if not _preventive_event(event_name):
+        return None
+    module = _large_read_api()
+    if module is None:
+        return None
+    cwd = event.get("cwd")
+    return module.deny_reason(tool_name, tool_input, cwd=str(cwd) if cwd else None)
+
+
+def _ethics_api():
+    cached = getattr(_ethics_api, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "rules" / "ethics_check.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_ethics_check", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _ethics_api.module = module
+    return module
+
+
+def _ethics_pretool_reason(event: dict, commands: tuple, tool_input: object) -> str | None:
+    """Deny assessment-shaped submits when the ethics receipt is missing or person-only."""
+    event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "")
+    if not _preventive_event(event_name):
+        return None
+    module = _ethics_api()
+    if module is None:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return module.assessment_block_reason(
+        commands,
+        tool_input,
+        cwd,
+        tool_name=str(event.get("tool_name") or ""),
+        session_id=str(event.get("session_id") or event.get("sessionId") or ""),
+    )
+
+
+def _stash_block(event: dict, event_name: str, tool_name: str, commands: tuple) -> int | None:
+    if not _preventive_event(event_name):
+        return None
+    # R8 is session-independent: enforce it before identity or ledger checks.
+    reason = linked_worktree_stash_reason(commands, Path(str(event.get("cwd") or Path.cwd())))
+    if reason:
+        return _deny(event, event_name, tool_name, reason)
+    return None
+
+
+def _pre_rebase_block(event: dict, event_name: str, tool_name: str, commands: tuple) -> int | None:
+    if not _preventive_event(event_name):
+        return None
+    reason = pre_rebase_guard_reason(commands, Path(str(event.get("cwd") or Path.cwd())))
+    if reason:
+        return _deny(event, event_name, tool_name, reason)
+    return None
+
+
+def _scope_session(event: dict) -> str:
+    root_session_id = str(event.get("session_id") or event.get("sessionId") or "")
+    return reflection.scope_session_id(root_session_id, event.get("agent_id") or event.get("agentId"))
+
+
+def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: object, commands: tuple, session_id: str, host: str):
+    kernel_event = dict(event)
+    kernel_event["session_id"] = session_id
+    kernel_event["agent_id"] = ""
+    normalized = _kernel.normalize_event(kernel_event, host)
+    if event_name in {"PostToolUse", "PostToolUseFailure"} and not normalized.target_phase:
+        report = _kernel.evaluate(normalized)
+    else:
+        journal = _kernel.EffectJournal(reflection.ledger_path(session_id).with_suffix(".kernel-v3.jsonl"))
+        report = _kernel.evaluate_session(normalized, journal)
+    if report.decision == "deny":
+        return _deny(event, event_name, tool_name, report.reason), normalized
+    if justification is not None:
+        read_reason = justification.file_read_block_reason(
+            project=justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            event_name=str(normalized.name or event_name),
+            tool_name=str(normalized.tool_name or tool_name),
+            tool_input=tool_input if isinstance(tool_input, dict) else {},
+            commands=commands,
+            session_id=session_id,
+        )
+        if read_reason:
+            return _deny(event, event_name, tool_name, read_reason), normalized
+        impact_reason = justification.impact_edit_block_reason(
+            project=justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            event_name=str(normalized.name or event_name),
+            tool_name=str(normalized.tool_name or tool_name),
+            session_id=session_id,
+            tool_input=tool_input if isinstance(tool_input, dict) else {},
+        )
+        if impact_reason:
+            return _deny(event, event_name, tool_name, impact_reason), normalized
+    research_reason = _research_before_mutation_reason(
+        event_name, bool(normalized.stateful_mutation), session_id
+    )
+    if research_reason:
+        return _deny(event, event_name, tool_name, research_reason), normalized
+    return None, normalized
+
+
+def _session_token(event_name: str, session_id: str):
+    if event_name == "SessionStart":
+        return reflection.record_session_start(session_id)
+    if event_name not in {"SubagentStop", "SessionEnd"}:
+        reflection.record_session_start(session_id, estimated=True)
+    return None
+
+
+def _architect_intake():
+    if getattr(_architect_intake, "loaded", False):
+        return _architect_intake.module
+    _architect_intake.loaded = True
+    _architect_intake.module = None
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "architect_intake.py",
+        here.parent / "runtime" / "architect_intake.py",
+    )
+    path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if path is None:
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None
+    _architect_intake.module = module
+    return module
+
+
+def _architect_project(event: dict) -> Path:
+    return Path(str(event.get("cwd") or Path.cwd()))
+
+
+def _opencode_entry_order_reminder(project: Path) -> str:
+    """Return a reminder when ``.chaos-engine/tool.py entry --full`` hasn't run yet (#492)."""
+    ce_root: Path | None = None
+    for cand in (project, *project.parents):
+        if (cand / ".chaos-engine" / "tool.py").is_file():
+            ce_root = cand / ".chaos-engine"
+            break
+    if ce_root is None:
+        return ""
+    import time as _time
+
+    msg = (
+        "Order: run python3 .chaos-engine/tool.py entry --full before "
+        "tool.py retrieve / resume / checkpoint (40-min load stamp)."
+    )
+    stamp_path = ce_root / "runtime" / "entry-stamp"
+    try:
+        parts = stamp_path.read_text(encoding="utf-8").strip().split(" ", 2)
+        if len(parts) < 2:
+            return msg
+        stamp_time = float(parts[1])
+    except (OSError, ValueError):
+        return msg
+    age = _time.time() - stamp_time
+    if age < 0 or age > 2400:
+        return msg
+    return ""
+
+
+def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
+    if event_name != "UserPromptSubmit":
+        return None
+    module = _repeat_api()
+    if module is not None:
+        with contextlib.suppress(Exception):
+            module.reset_session(session_id)
+    prompt = event.get("prompt") or event.get("user_prompt") or ""
+    intake = ""
+    if isinstance(prompt, str):
+        _lifecycle.record_companion_opt_out(session_id, prompt)
+        architect = _architect_intake()
+        if architect is not None:
+            if architect.tier1(prompt):
+                architect.log_tier1(_architect_project(event), session_id)
+            elif architect.intake_required(prompt):
+                architect.mark(_architect_project(event), session_id)
+                intake = architect.DIRECTIVE
+    if learning_requested(event):
+        reflection.record_activity(session_id, "learning-requested")
+    # #7424: /goal finish-delivery writes the owner-finish-goal marker automatically.
+    activate_owner_finish_goal_from_prompt(event)
+    # #7443: owner "out of scope" + PR URL → allowlist for --until-merged refuse.
+    record_out_of_scope_from_prompt(event)
+    opencode_reminder = (
+        _opencode_entry_order_reminder(_architect_project(event)) if host == "opencode" else ""
+    )
+    # Grok discards UserPromptSubmit context. Gemini and Copilot have no
+    # subagent-start event; Claude and Codex use this only when SubagentStart
+    # did not already inject for this agent scope.
+    if host == "grok" or not session_id or _entry_injected(session_id):
+        combined = "\n".join(part for part in (intake, opencode_reminder) if part)
+        if combined and host != "grok":
+            print(json.dumps({"additionalContext": combined}))
+            return 0
+        return None
+    _mark_entry_injected(session_id)
+    context = _lifecycle.session_start_context(
+        reflection.record_session_start(session_id), ACTIVATION, session_id=session_id
+    )
+    parts = [part for part in (intake, context, opencode_reminder) if part]
+    print(json.dumps({"additionalContext": "\n".join(parts)}))
+    return 0
+
+
+def _mobile_retro_post_run(event: dict, commands: tuple) -> None:
+    """Live post-run freeze via PostToolUse after a green test command (#7494)."""
+    if not any(test_command(candidate) for candidate in commands):
+        return
+    event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "PostToolUse")
+    result = event.get("tool_response")
+    if result is None:
+        result = event.get("toolResponse")
+    if result is None:
+        result = event.get("tool_result")
+    # Derive green from the real tool result; missing/failed → do not freeze.
+    if result is None or _tool_result_failed(event_name, result):
+        return
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    try:
+        import mobile_retro as _mr
+    except ImportError:
+        return
+    results = _mr.find_green_results_dir(root)
+    if results is None:
+        return
+    try:
+        build_id, branch = _mr.current_build_and_branch(root)
+        _mr.post_run_freeze(
+            results,
+            root / _mr.SNAPSHOT_REL,
+            green=True,
+            pin_path=root / _mr.PIN_REL,
+            build_id=build_id,
+            branch=branch,
+        )
+    except Exception:
+        # Post-run freeze must never break the hook protocol.
+        return
+
+
+
+def _tool_stdout(event: dict) -> str:
+    result = event.get("tool_response")
+    if result is None:
+        result = event.get("toolResponse")
+    if isinstance(result, dict):
+        return str(result.get("stdout") or "")
+    return ""
+
+
+def merge_queue_not_merged(event: dict, commands: tuple[str, ...]) -> bool:
+    """True when ``gh pr merge`` only entered the merge queue.
+
+    Exit 0 plus the queue warning is not a merged pull request. Empty output
+    stays a confirmed merge: hosts do not always forward stdout.
+    """
+    if not any(pull_request_merged_command(candidate) for candidate in commands):
+        return False
+    text = _tool_stdout(event).casefold()
+    if "merge queue" not in text:
+        return False
+    return "merged" not in text.replace("merge queue", "")
+
+
+def _auto_checkpoint_delivery(event: dict, commands: tuple) -> None:
+    """#15: a successful git push or gh pr checkpoints the open task for this root."""
+    step = ""
+    for command in commands:
+        if git_push_command(command):
+            step = "push"
+            break
+        if gh_pr_command(command):
+            step = "pr"
+            break
+    if not step:
+        return
+    result = event.get("tool_response", event.get("tool_result"))
+    if _tool_result_failed("PostToolUse", result):
+        return
+    ledger = _task_ledger_module()
+    if ledger is None or not hasattr(ledger, "checkpoint_from_delivery"):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    try:
+        ledger.checkpoint_from_delivery(cwd, step)
+    except (OSError, ValueError):
+        return
+
+
+def _post_tool_activity(event: dict, event_name: str, commands: tuple, session_id: str, receipt_command: bool, mutation: bool) -> None:
+    # Spill stays off. No PostToolUse body replacement: hosts cannot prove the original bytes left the window.
+    if event_name != "PostToolUse" or receipt_command:
+        return
+    _auto_checkpoint_delivery(event, commands)
+    _mobile_retro_post_run(event, commands)
+    if any(learning_session_finalize_command(candidate) for candidate in commands):
+        if learning_completion_artifact(session_id) is not None:
+            reflection.record_activity(session_id, "learning-session-complete")
+        return
+    if any(confirmed_delivery_command(candidate) for candidate in commands):
+        if merge_queue_not_merged(event, commands):
+            return
+        reflection.record_activity(session_id, "delivery-complete")
+        if any(pull_request_merged_command(candidate) for candidate in commands):
+            reflection.record_activity(session_id, "pull-request-merged")
+            clear_open_pull_request(Path(str(event.get("cwd") or Path.cwd())))
+        return
+    if not mutation and not any(delivery_command(candidate) for candidate in commands):
+        return
+    reflection.record_activity(session_id, "mutation")
+    if any(git_commit_command(candidate) for candidate in commands):
+        reflection.record_activity(session_id, "fix-commit")
+    if any(pull_request_open_command(candidate) for candidate in commands):
+        reflection.record_activity(session_id, "pull-request-open")
+        remember_open_pull_request(
+            Path(str(event.get("cwd") or Path.cwd())),
+            _pull_request_number(event, commands),
+        )
+
+
+def _owner_gate_module():
+    path = _overlay_module("owner_gate.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_owner_gate", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _owner_artifact_line(event: dict) -> str:
+    """The owner artifact itself, never the open-PR deny essay."""
+    explicit = event.get("owner_gate") or event.get("ownerGate")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = event.get("lastAssistantMessage")
+    if not isinstance(message, str):
+        return ""
+    module = _owner_gate_module()
+    if module is None:
+        return ""
+    for line in message.splitlines():
+        text = line.strip()
+        if text and len(text) <= 120 and module._owner_only(text):
+            return text
+    return ""
+
+
+def _work_besides_open_pr(event: dict, session_id: str) -> bool:
+    """True when Stop still owes something other than the open pull request."""
+    if event.get("hook_event_name") == "SubagentStop":
+        return False
+    if learning_session_reason(session_id, event):
+        return True
+    if _terminal_reflection_reason(event, session_id):
+        return True
+    hook_retry = bool(event.get("stop_hook_active") or event.get("stopHookActive"))
+    if justification is not None and not hook_retry and _retrieve_gap_reason(event, session_id):
+        return True
+    if not hook_retry and _pending_watch_claim_reason(event):
+        return True
+    return False
+
+
+def _owner_gate_ends_open_pr(event: dict, session_id: str) -> bool:
+    """Record one unverifiable owner artifact and let that open-PR deny yield."""
+    artifact = _owner_artifact_line(event)
+    module = _owner_gate_module()
+    if not artifact or module is None:
+        return False
+    state = Path(str(event.get("cwd") or Path.cwd())) / ".chaos-engine-state" / "owner-gate.json"
+    try:
+        decision = module.apply_owner_gate(
+            state,
+            blocker=artifact,
+            session_can_create=False,
+            only_remaining=not _work_besides_open_pr(event, session_id),
+        )
+    except (OSError, TypeError, ValueError):
+        return False
+    return bool(decision.get("end_goal"))
+
+
+def _jobs_module():
+    path = _overlay_module("jobs.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_jobs", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        return None
+    return module
+
+
+def _live_job_note(event: dict, event_name: str) -> str:
+    """One block listing durable jobs that are still live when the session stops."""
+    if event_name != "Stop":
+        return ""
+    module = _jobs_module()
+    if module is None or not hasattr(module, "list_live_jobs"):
+        return ""
+    try:
+        jobs = module.list_live_jobs(Path(str(event.get("cwd") or Path.cwd())))
+    except (OSError, ValueError):
+        return ""
+    if not jobs:
+        return ""
+    lines = ["Background tasks still running:"]
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        name = str(job.get("name") or "job")
+        pid = job.get("pid")
+        lines.append(f"- {name} pid={pid} (`tool.py job stop {name}`)")
+    if len(lines) == 1:
+        return ""
+    return "\n".join(lines)
+
+
+def _continuation_stop_result(event: dict, session_id: str) -> dict | None:
+    """REQ-5 Stop-hook continuation adapter via hooks/continuation_gate.py."""
+    if _stop_turn_closed(event):
+        return None
+    cg_mod = _load_sibling("continuation_gate")
+    if cg_mod is None:
+        return None
+    ledger_mod = _task_ledger_module()
+    if ledger_mod is None:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    with contextlib.suppress(Exception):
+        return cg_mod.evaluate_task_stop(
+            ledger_mod,
+            cwd,
+            session_id=session_id,
+            user_aborted=bool(event.get("user_aborted")),
+            compaction_pending=bool(event.get("compaction_pending")),
+            require_session_match=True,
+        )
+    return None
+
+
+def _stop_block(event: dict, event_name: str, tool_name: str, session_id: str) -> int | None:
+    if event_name not in {"Stop", "SubagentStop"}:
+        return None
+    if event_name == "Stop":
+        cont = _continuation_stop_result(event, session_id)
+        if isinstance(cont, dict):
+            if cont.get("continue_loop"):
+                return _deny(event, event_name, tool_name, str(cont.get("prompt") or ""))
+            creason = str(cont.get("reason") or "")
+            if creason in {"user_aborted", "compaction_pending"}:
+                return 0
+            if creason in {"blocked: stalled", "blocked: repeated_failure", "max_iterations_reached"}:
+                print(json.dumps({"decision": "allow", "reason": creason}))
+                return 0
+    reason = _stop_block_reason(event, session_id)
+    if _owner_gate_ends_open_pr(event, session_id):
+        if reason and not reason.startswith("Delivery is not complete while the pull request is open."):
+            note = _live_job_note(event, event_name)
+            if note:
+                reason = f"{reason}\n{note}"
+            return _deny(event, event_name, tool_name, reason)
+        return None
+    if reason:
+        note = _live_job_note(event, event_name)
+        if note:
+            reason = f"{reason}\n{note}"
+        return _deny(event, event_name, tool_name, reason)
+    return None
+
+
+def _publish_grok_load(start: Path) -> None:
+    """Refresh the files Grok reads. Failures stay out of the hook result."""
+    path = _overlay_module("grok_model_load.py")
+    if not path.is_file():
+        return
+    spec = importlib.util.spec_from_file_location("chaos_engine_grok_model_load", path)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.publish_from(start)
+
+
+def _unfinished_tasks(cwd: Path) -> str:
+    """#8065 R3: unfinished task checkpoints for this work root on the SessionStart card."""
+    ledger = _task_ledger_module()
+    if ledger is None or not hasattr(ledger, "unfinished_listing"):
+        return ""
+    try:
+        return ledger.unfinished_listing(cwd).rstrip()
+    except (OSError, ValueError):
+        return ""
+
+
+_COMPACT_EVENTS = frozenset({"PreCompact", "PostCompact"})
+
+
+def _scratch_root(event: dict) -> str:
+    return str(event.get("session_id") or event.get("sessionId") or "").strip()
+
+
+def _scratch_project(event: dict) -> Path:
+    return Path(str(event.get("cwd") or Path.cwd()))
+
+
+def _scratch_agent(event: dict) -> str:
+    return str(event.get("agent_id") or event.get("agentId") or "").strip() or "root"
+
+
+def _prepare_scratch(event: dict) -> None:
+    """Create the shared folder once and point every later subagent at it."""
+    if session_scratch is None:
+        return
+    root = _scratch_root(event)
+    if not root:
+        return
+    project = _scratch_project(event)
+    agent = _scratch_agent(event)
+    try:
+        created = session_scratch.ensure(project, root)
+        if agent == "root":
+            if created:
+                session_scratch.append_note(
+                    project, root, agent="root", kind="highlight", text="session started"
+                )
+        else:
+            session_scratch.open_agent(project, root, agent)
+            session_scratch.append_note(
+                project, root, agent=agent, kind="highlight", text="subagent started"
+            )
+    except Exception:
+        return
+
+
+def _capture_scratch(event: dict, event_name: str) -> None:
+    if session_scratch is None or event_name not in {"Stop", "SubagentStop"}:
+        return
+    root = _scratch_root(event)
+    if not root:
+        return
+    project = _scratch_project(event)
+    agent = _scratch_agent(event)
+    try:
+        if event_name == "SubagentStop" and agent != "root":
+            session_scratch.close_agent(project, root, agent)
+        session_scratch.capture_message(project, root, agent, event)
+    except Exception:
+        return
+
+
+def _session_end_retrospective(event: dict, event_name: str) -> int | None:
+    """Every SessionEnd writes the prevention report.
+
+    Enhancement and prevention notes are filed only after the session
+    exceeded one hour. A later SessionEnd files a note still missing from
+    filed.txt. A pass that left nothing unfiled does not file again.
+    """
+    if event_name != "SessionEnd" or session_scratch is None:
+        return None
+    root = _scratch_root(event)
+    if not root:
+        return 0
+    try:
+        report = session_scratch.retrospective(
+            _scratch_project(event),
+            root,
+            reflection.session_elapsed_seconds(root),
+        )
+    except Exception:
+        return 0
+    if report:
+        print(json.dumps({"additionalContext": report}))
+    return 0
+
+
+def _session_start_output(event: dict, event_name: str, session_id: str, token) -> int | None:
+    if event_name == "SessionStart":
+        _prepare_scratch(event)
+    if event_name in {"SessionStart", *_COMPACT_EVENTS}:
+        module = _unattended_delivery()
+        checkpoint = module.checkpoint_from_event(event) if module is not None else None
+        if checkpoint is not None:
+            prompt = module.resume_prompt(checkpoint)
+            if event_name in _COMPACT_EVENTS:
+                ethics = _lifecycle._locate((
+                    "companions/ethics-card.md",
+                    ".chaos-engine/companions/ethics-card.md",
+                    "chaos-engine/companions/ethics-card.md",
+                )) or ".chaos-engine/companions/ethics-card.md"
+                prompt = f"{prompt}\nEthics: `{ethics}`"
+            print(json.dumps({"additionalContext": prompt}))
+            return 0
+        if event_name in _COMPACT_EVENTS:
+            cwd_path = Path(str(event.get("cwd") or Path.cwd()))
+            ledger_mod = _task_ledger_module()
+            brief_text = ""
+            if ledger_mod is not None and hasattr(ledger_mod, "unfinished") and hasattr(ledger_mod, "brief"):
+                with contextlib.suppress(Exception):
+                    active = ledger_mod.unfinished(cwd_path)
+                    if active:
+                        brief_text = str(ledger_mod.brief(str(active[0]["task"])) or "").strip()
+            locator = _lifecycle.session_start_context(
+                token, ACTIVATION, session_id=session_id, project=cwd_path
+            )
+            if brief_text:
+                combined = f"{locator}\n\n{brief_text}"
+                if len(combined.encode("utf-8")) > _lifecycle.SESSION_START_MAX_BYTES:
+                    combined = brief_text.encode("utf-8")[: _lifecycle.SESSION_START_MAX_BYTES].decode(
+                        "utf-8", errors="ignore"
+                    )
+                print(json.dumps({"additionalContext": combined, "compactionResult": brief_text}))
+            else:
+                print(json.dumps({"additionalContext": locator}))
+            return 0
+    if event_name != "SessionStart":
+        return None
+    cwd_path = Path(str(event.get("cwd") or Path.cwd()))
+    with contextlib.suppress(OSError, ValueError):
+        _publish_grok_load(cwd_path)
+    _schedule_store_refresh(cwd_path)
+    context = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id, project=cwd_path)
+    drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
+    if drift:
+        context = f"{context}\n\n{drift}"
+    unfinished = _unfinished_tasks(Path(str(event.get("cwd") or Path.cwd())))
+    if unfinished:
+        context = f"{context}\n\n{unfinished}"
+    if session_scratch is not None:
+        with contextlib.suppress(Exception):
+            follow = session_scratch.prevention_followup(Path(str(event.get("cwd") or Path.cwd())))
+            if follow:
+                context = f"{context}\n\n{follow}"
+    print(json.dumps({"additionalContext": context}))
+    _mark_entry_injected(session_id)
+    return 0
+
+
+def _emit_notes(
+    event: dict,
+    event_name: str,
+    session_id: str,
+    mutation: bool,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple,
+    open_pr_note: str | None = None,
+) -> None:
+    complexity_hint = classifier_complexity_gate_hint(
+        event_name, mutation=mutation, tool_name=tool_name, tool_input=tool_input, commands=commands
+    )
+    retrieve_note = None
+    if justification is not None and _preventive_event(event_name):
+        retrieve_note = justification.broad_search_context(
+            justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            session_id,
+        )
+    advice = None
+    if event_name in {"PostToolUse", "PostToolUseFailure"}:
+        advice = _repeat_advice(event_name, session_id, tool_name, tool_input)
+    if advice and session_scratch is not None:
+        root = _scratch_root(event)
+        if root:
+            with contextlib.suppress(Exception):
+                session_scratch.append_note(
+                    _scratch_project(event),
+                    root,
+                    agent=_scratch_agent(event),
+                    kind="repetition",
+                    text=advice,
+                )
+    job_note = _live_job_note(event, event_name)
+    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note) if item]
+    if notes:
+        print(json.dumps({"additionalContext": "\n".join(notes)}))
+
+
+def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_input: object) -> str:
+    """REQ-2 AC1: block Edit/Write before any item exists in REQ-1 mode or multi-file triage."""
+    if event_name != "PreToolUse":
+        return ""
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind not in {"write", "edit", "multiedit", "applypatch", "writefile", "editfile", "createfile", "replace"}:
+        return ""
+    payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input) if isinstance(tool_input, dict) else {})
+    target = str(payload.path or "").replace("\\", "/")
+    if ".chaos-engine-state/" in target or ".chaos-engine/" in target:
+        return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    cg_mod = _load_sibling("continuation_gate")
+    small_mode = bool(cg_mod is not None and cg_mod.small_window_enabled(cwd))
+    ledger_mod = _task_ledger_module()
+    if ledger_mod is None or not hasattr(ledger_mod, "unfinished"):
+        return ""
+    if hasattr(ledger_mod, "has_items_for_workdir") and ledger_mod.has_items_for_workdir(cwd):
+        return ""
+    active = ledger_mod.unfinished(cwd)
+    if active:
+        task_name = str(active[0]["task"])
+        rows = ledger_mod.entries(task_name)
+        is_multi = str(ledger_mod.last_field(rows, "triage") or "").casefold() == "multi-file"
+        if (small_mode or is_multi) and not ledger_mod.items(task_name):
+            return (
+                f'Decompose first: run `tool.py checkpoint {task_name} --item I1 --files <paths> --goal "<goal>" --check "<cmd>"` before editing.'
+            )
+        return ""
+    if small_mode:
+        return (
+            'Decompose first: run `tool.py checkpoint task --item I1 --files <paths> --goal "<goal>" --check "<cmd>"` before editing.'
+        )
+    return ""
+
+
+def _run_event(event: dict, _host: str) -> int:
+    tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
+    if event_name == "PreToolUse" and isinstance(event, dict):
+        architect = _architect_intake()
+        if architect is not None:
+            reason = architect.write_block(tool_name, _architect_project(event), _scope_session(event))
+            if reason:
+                return _deny(event, event_name, tool_name, reason)
+    ethics_reason = _ethics_pretool_reason(event, commands, tool_input)
+    if ethics_reason:
+        return _deny(event, event_name, tool_name, ethics_reason)
+    blocked = _stash_block(event, event_name, tool_name, commands)
+    if blocked is not None:
+        return blocked
+    pre_rebase = _pre_rebase_block(event, event_name, tool_name, commands)
+    if pre_rebase is not None:
+        return pre_rebase
+    # #219: preventive test-quality deny. Runs before the delegation receipt and
+    # the lifecycle kernel so a bad test edit is the reason the host sees.
+    # Non-test paths and a missing rules/quality_gate_tests.py fall through.
+    # Inline allow tokens are the bypass.
+    quality = _test_quality_block(event, event_name, tool_name, tool_input, _host)
+    if quality is not None:
+        return quality
+    decompose_reason = _decompose_first_block(event, event_name, tool_name, tool_input)
+    if decompose_reason:
+        return _deny(event, event_name, tool_name, decompose_reason)
+    delegation_reason = _delegation_block(event, event_name, tool_name, tool_input, commands)
+    if delegation_reason:
+        return _deny(event, event_name, tool_name, delegation_reason)
+    session_id = _scope_session(event)
+    kernel_blocked, _normalized = _kernel_block(
+        event, event_name, tool_name, tool_input, commands, session_id, _host
+    )
+    if kernel_blocked is not None:
+        return kernel_blocked
+    large_read = _large_read_reason(event, tool_name, tool_input)
+    if large_read:
+        return _deny(event, event_name, tool_name, large_read)
+    token = _session_token(event_name, session_id)
+    injected = _prompt_entry(event, event_name, session_id, _host)
+    if injected is not None:
+        return injected
+    if _record_failed_result(event, event_name, commands, tool_name, session_id):
+        return 0
+    receipt_command, mutation, guard_reason = _command_guard_state(
+        event, event_name, commands, tool_name, tool_input, functions_source, functions_direct, session_id
+    )
+    if guard_reason:
+        return _deny(event, event_name, tool_name, guard_reason)
+    open_pr_block, open_pr_note = _open_pr_pretool(event, event_name, commands)
+    if open_pr_block:
+        if "not valid UTF-8" in open_pr_block:
+            print(open_pr_block, file=sys.stderr)
+            return 2
+        return _deny(event, event_name, tool_name, open_pr_block)
+    review_commit_error = _delegation_commit_review(event, event_name, tool_name, tool_input, commands)
+    if review_commit_error:
+        return _deny(event, event_name, tool_name, review_commit_error)
+    _post_tool_activity(event, event_name, commands, session_id, receipt_command, mutation)
+    _capture_scratch(event, event_name)
+    stopped = _stop_block(event, event_name, tool_name, session_id)
+    if stopped is not None:
+        return stopped
+    ended = _session_end_retrospective(event, event_name)
+    if ended is not None:
+        return ended
+    started = _session_start_output(event, event_name, session_id, token)
+    if started is not None:
+        return started
+    _emit_notes(event, event_name, session_id, mutation, tool_name, tool_input, commands, open_pr_note)
+    return 0
+
+
+def _gemini_native(event: dict) -> str:
+    native = event.get("native_hook_event_name")
+    if isinstance(native, str) and native.strip():
+        return native.strip()
+    return str(event.get("hook_event_name") or event.get("hookEventName") or "")
+
+
+def _gemini_message_texts(event: dict) -> tuple[str, ...]:
+    request = event.get("llm_request")
+    if not isinstance(request, dict):
+        return ()
+    messages = request.get("messages")
+    if not isinstance(messages, list):
+        return ()
+    found: list[str] = []
+    for message in messages:
+        if isinstance(message, str) and message.strip():
+            found.append(message.strip())
+        elif isinstance(message, dict):
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                found.append(content.strip())
+    return tuple(found)
+
+
+def _gemini_command_candidates(event: dict) -> tuple[str, ...]:
+    found: list[str] = []
+    tool_input = event.get("tool_input")
+    if isinstance(tool_input, dict):
+        command = tool_input.get("command") or tool_input.get("cmd")
+        if isinstance(command, str) and command.strip():
+            found.append(command.strip())
+    found.extend(_gemini_message_texts(event))
+    return tuple(found)
+
+
+def _gemini_command_blocked(command: str, cwd: Path) -> bool:
+    if not command or command == _UNINSPECTED_PROCESS:
+        return False
+    commands = (command,)
+    if delete_guard_reason(commands, cwd):
+        return True
+    if linked_worktree_stash_reason(commands, cwd):
+        return True
+    if pre_rebase_guard_reason(commands, cwd):
+        return True
+    return _command_is_destructive(command)
+
+
+def _gemini_blocked_command(event: dict) -> str:
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    for command in _gemini_command_candidates(event):
+        if _gemini_command_blocked(command, cwd):
+            return command
+    return ""
+
+
+def _gemini_offered_tools(event: dict) -> list[str]:
+    request = event.get("llm_request")
+    if not isinstance(request, dict):
+        return []
+    config = request.get("toolConfig")
+    if not isinstance(config, dict):
+        config = request.get("tool_config")
+    if not isinstance(config, dict):
+        return []
+    raw = config.get("allowedFunctionNames")
+    if not isinstance(raw, list):
+        raw = config.get("allowed_function_names")
+    if not isinstance(raw, list):
+        return []
+    names: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and item and item not in names:
+            names.append(item)
+    return names
+
+
+def _gemini_shell_tool(name: str) -> bool:
+    try:
+        return _kernel._tool_name(name) == "PowerShell"
+    except Exception:
+        return False
+
+
+def _gemini_prepare_before_model(event: dict) -> None:
+    """Project a denied model-request command into the PreToolUse deny path."""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    existing = _event_commands(str(event.get("tool_name") or ""), event.get("tool_input"))
+    if any(_gemini_command_blocked(command, cwd) for command in existing):
+        if not event.get("tool_name"):
+            event["tool_name"] = "run_shell_command"
+        return
+    blocked = _gemini_blocked_command(event)
+    if not blocked:
+        return
+    event["tool_name"] = "run_shell_command"
+    event["tool_input"] = {"command": blocked}
+
+
+def _gemini_before_tool_selection(event: dict) -> int:
+    """Omit a denied tool. Exit 0. This event ignores decision."""
+    offered = _gemini_offered_tools(event)
+    blocked = _gemini_blocked_command(event)
+    if not blocked:
+        return 0
+    if not offered:
+        # Gemini CLI omits toolConfig. A missing list still keeps the shell off.
+        print(json.dumps({"hookSpecificOutput": {"toolConfig": {"mode": "NONE"}}}))
+        return 0
+    kept = [name for name in offered if not _gemini_shell_tool(name)]
+    if not kept:
+        payload: dict = {"hookSpecificOutput": {"toolConfig": {"mode": "NONE"}}}
+    elif len(kept) != len(offered):
+        payload = {
+            "hookSpecificOutput": {"toolConfig": {"allowedFunctionNames": kept}}
+        }
+    else:
+        return 0
+    print(json.dumps(payload))
+    return 0
+
+
+def _cursor_project_vendor_fields(event: dict) -> None:
+    """Copy a bare Cursor command or file_path into the existing tool input.
+
+    beforeMCPExecution always names tool_name. Its command is the server
+    launch line, so it must not replace the tool params.
+    """
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict):
+        tool_input = {}
+    else:
+        tool_input = dict(tool_input)
+    if tool_input or str(event.get("tool_name") or "").strip():
+        return
+    file_path = event.get("file_path")
+    if isinstance(file_path, str) and file_path.strip():
+        event["tool_input"] = {"file_path": file_path}
+        event["tool_name"] = "Read"
+        return
+    command = event.get("command")
+    if isinstance(command, str) and command.strip():
+        event["tool_input"] = {"command": command}
+        event["tool_name"] = "Shell"
+
+
+def _cursor_secret_path_reason(event: dict) -> str:
+    """Deny a read path the secret guard already names. No new path list."""
+    path = event.get("file_path")
+    if not isinstance(path, str) or not path.strip():
+        return ""
+    if str(event.get("tool_name") or "") != "Read":
+        return ""
+    guard = _secret_guard()
+    if guard is None or not hasattr(guard, "findings"):
+        return ""
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    try:
+        blocked = guard.blocked_paths(root)
+        allow = guard.allowed_globs(root) if hasattr(guard, "allowed_globs") else []
+        # The path regex matches slash separators. A Windows path uses backslashes.
+        found = guard.findings(path.replace("\\", "/"), b"", set(), allow, blocked)
+    except (OSError, re.error, TypeError, ValueError):
+        return ""
+    if not found:
+        return ""
+    return str(found[0])
+
+
+_MEMORY_DENY = "ChaosEngine refuses a direct .memory/** write. Use tool.py memory save."
+
+
+def _memory_part(path: str) -> bool:
+    for token in path.replace("\\", "/").split():
+        parts = [part for part in token.strip("\"'").split("/") if part not in {"", "."}]
+        if ".memory" in parts:
+            return True
+    return False
+
+
+def direct_memory_write_reason(tool_name: str, tool_input: object, commands: tuple[str, ...] = ()) -> str:
+    """Deny a Write, Edit, patch, or shell copy aimed at ``.memory/**``."""
+    texts = [item for item in commands if isinstance(item, str)]
+    if isinstance(tool_input, dict):
+        extra = tool_input.get("command") or tool_input.get("cmd")
+        if isinstance(extra, str) and extra not in texts:
+            texts.append(extra)
+    for text in texts:
+        folded = text.replace("\\", "/")
+        if re.search(r">>?\s*[^\s;&|]*\.memory(?:/|\s|$)", folded):
+            return _MEMORY_DENY
+        copied = re.search(r"\b(tee|cp|mv|install)\b(.*)$", folded)
+        if copied:
+            tail = copied.group(2)
+            target = tail if copied.group(1) == "tee" else (tail.split()[-1] if tail.split() else "")
+            if _memory_part(target):
+                return _MEMORY_DENY
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind not in {"write", "edit", "applypatch"} or not isinstance(tool_input, dict):
+        return ""
+    payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input))
+    if _memory_part(str(payload.path or "")):
+        return _MEMORY_DENY
+    patch = str(payload.patch or "")
+    if kind == "applypatch" and re.search(r"(?m)^(?:\*\*\* |\+\+\+ |--- |diff --git ).*\.memory/", patch.replace("\\", "/")):
+        return _MEMORY_DENY
+    return ""
+
+
+def _guarded_event(event: dict, host: str) -> int:
+    """#7251: the delete guard runs first on PreToolUse, session-independent like R8."""
+    event_name = ""
+    if isinstance(event, dict):
+        event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "")
+    if host == "cursor" and isinstance(event, dict):
+        _cursor_project_vendor_fields(event)
+        secret_reason = _cursor_secret_path_reason(event)
+        if secret_reason:
+            return _deny(event, event_name or "PreToolUse", str(event.get("tool_name") or ""), secret_reason)
+    if host == "gemini" and isinstance(event, dict):
+        native = _gemini_native(event)
+        # AfterModel is not a lifecycle event. Notification cannot block.
+        if native in {"AfterModel", "Notification"}:
+            return 0
+        if native == "BeforeToolSelection":
+            return _gemini_before_tool_selection(event)
+        if native == "BeforeModel":
+            _gemini_prepare_before_model(event)
+    if host == "codex" and event_name in _CODEX_OBSERVE_EVENTS:
+        # Interrupt, PreModelRequest, and PostModelRequest record by returning.
+        # Output would start another model turn or change model context.
+        return 0
+    if host == "grok" and event_name in _GROK_OBSERVE_EVENTS:
+        # Observe only. A deny would be exit 2 plus JSON. Grok gets neither.
+        return 0
+    codex_permission = host == "codex" and event_name == "PermissionRequest"
+    if isinstance(event, dict) and (_preventive_event(event_name) or codex_permission):
+        tool_input = event.get("tool_input", {})
+        cwd = Path(str(event.get("cwd") or Path.cwd()))
+        raw_commands = _event_commands(str(event.get("tool_name", "")), tool_input)
+        commands = tuple(
+            command
+            for command in _inspected_commands(raw_commands, cwd)
+            if command != _UNINSPECTED_PROCESS
+        )
+        reason = delete_guard_reason(commands, cwd) or direct_memory_write_reason(
+            str(event.get("tool_name", "")), tool_input, raw_commands
+        )
+        if reason:
+            native = str(event.get("hook_event_name") or event.get("hookEventName") or "")
+            return _deny(event, native, str(event.get("tool_name", "")), reason)
+    return _run_event(event, host)
+
+
+def _antigravity_enter_workspace(raw: str) -> None:
+    """Antigravity runs hooks with CWD in `.agents/` or `~/.gemini/config/`; switch to the workspace root."""
+    if os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() != "antigravity":
+        return
+    try:
+        current = Path.cwd()
+    except OSError:
+        return
+    in_agents = current.name == ".agents"
+    in_global_config = current.name == "config" and current.parent.name == ".gemini"
+    if not (in_agents or in_global_config):
+        return
+    target: Path | None = None
+    try:
+        parsed = json.loads(raw or "{}")
+    except ValueError:
+        parsed = {}
+    if isinstance(parsed, dict):
+        raw_cwd = parsed.get("cwd")
+        if isinstance(raw_cwd, str) and raw_cwd.strip() and Path(raw_cwd).is_dir():
+            target = Path(raw_cwd)
+        if target is None:
+            workspaces = parsed.get("workspacePaths")
+            if isinstance(workspaces, list):
+                for entry in workspaces:
+                    if isinstance(entry, str) and entry.strip() and Path(entry).is_dir():
+                        target = Path(entry)
+                        break
+    if target is None and in_agents and (current.parent / ".chaos-engine").is_dir():
+        target = current.parent
+    if target is not None:
+        with contextlib.suppress(OSError):
+            os.chdir(target)
+
+
+def main() -> int:
+    raw = sys.stdin.read()
+    _antigravity_enter_workspace(raw)
+    callbacks = {event: _guarded_event for event in _lifecycle.LIFECYCLE_EVENTS}
+    code = _lifecycle.run_hook_protocol(
+        raw,
+        callbacks,
+        normalize=_kernel.normalize_hook_input,
+        host_for_input=_kernel.detect_host,
+        adapt_output=_kernel.adapt_hook_output,
+    )
+    # Antigravity treats any non-zero exit as fail-open and ignores the JSON.
+    # The deny is the JSON body. The process exit stays 0.
+    if os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() == "antigravity":
+        return 0
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

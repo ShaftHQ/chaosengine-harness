@@ -22,7 +22,11 @@ import unittest.mock as mock
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'harness'))
+from runtime.repo_layout import packs_root  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
 from tests.scripts.test_chaos_engine_installer import (
     MODULE,
     REAL_REPAIR_COMPONENT,
@@ -77,7 +81,7 @@ class SelectedMavenToolsStatus6336Test(unittest.TestCase):
     """Doctor must judge the version the installer selects, not a pinned 3.2.0."""
 
     def setUp(self):
-        self.hosts = _load("ce_hosts_6336", SOURCE / "runtime" / "hosts.py")
+        self.hosts = _load("ce_hosts_6336", runtime_root(SOURCE) / "hosts.py")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "cache"
@@ -127,7 +131,7 @@ class SelectedMavenToolsStatus6336Test(unittest.TestCase):
         self.assertEqual("3.3.0", status["version"])
 
     def test_doctor_row_has_no_hardcoded_version(self):
-        source = module_source(SOURCE / "install.py")
+        source = module_source(installer_entry(SOURCE, "install.py"))
         self.assertIn("selected_maven_tools_cache_status", source)
         self.assertNotIn(
             "cache_state = host_controller.maven_tools_cache_status()", source
@@ -143,7 +147,7 @@ class DoctorRowUsesSelectedVersion6336Test(unittest.TestCase):
             data = root / "data"
             publish(data / "ChaosEngine/tools/maven-tools-mcp", "3.2.2")
             variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
-            dependency_module = _load("ce_dependencies_6336", SOURCE / "runtime" / "dependencies.py")
+            dependency_module = _load("ce_dependencies_6336", runtime_root(SOURCE) / "dependencies.py")
             from tests.scripts.test_chaos_engine_installer import (
                 ChaosEngineDependenciesRunner,
             )
@@ -166,7 +170,7 @@ class DoctorRowUsesSelectedVersion6336Test(unittest.TestCase):
 
 class MavenToolsRepair6337Test(unittest.TestCase):
     def setUp(self):
-        self.hosts = _load("ce_hosts_6337", SOURCE / "runtime" / "hosts.py")
+        self.hosts = _load("ce_hosts_6337", runtime_root(SOURCE) / "hosts.py")
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "cache"
@@ -257,12 +261,12 @@ class MavenToolsRepair6337Test(unittest.TestCase):
                 (state / name).unlink()
 
     def test_doctor_row_for_a_corrupt_cache_carries_the_repair_fix_next(self):
-        source = module_source(SOURCE / "install.py")
+        source = module_source(installer_entry(SOURCE, "install.py"))
         self.assertIn("maven_tools_repair_fix_next()", source)
         self.assertIn(REPAIR, MODULE.maven_tools_repair_fix_next())
 
     def test_install_failure_checksum_hint_names_the_repair(self):
-        bootstrap = _load("ce_bootstrap_6337", SOURCE / "bootstrap.py")
+        bootstrap = _load("ce_bootstrap_6337", installer_entry(SOURCE, "bootstrap.py"))
         for cause in (
             "Maven Tools MCP JAR checksum mismatch",
             "Maven Tools MCP probe failed: invalid CRC in maven-tools-mcp-3.2.0.jar",
@@ -284,7 +288,7 @@ class MavenToolsRepair6337Test(unittest.TestCase):
 
 class RollbackTruth6338Test(unittest.TestCase):
     def setUp(self):
-        self.bootstrap = _load("ce_bootstrap_6338", SOURCE / "bootstrap.py")
+        self.bootstrap = _load("ce_bootstrap_6338", installer_entry(SOURCE, "bootstrap.py"))
 
     @staticmethod
     def manifest(tree: Path, commit: str) -> None:
@@ -409,9 +413,9 @@ class RollbackTruth6338Test(unittest.TestCase):
 
 class UpstreamSourceBuild6339Test(unittest.TestCase):
     def test_source_build_skips_upstream_tests(self):
-        source = (SOURCE / "packs" / "java" / "installer.py").read_text(encoding="utf-8")
+        source = (packs_root(SOURCE) / "java" / "installer.py").read_text(encoding="utf-8")
         self.assertIn('"-B", "clean", "package", "-Pci", "-DskipTests"', source)
-        guide = (SOURCE / "INSTALL.md").read_text(encoding="utf-8")
+        guide = install_doc(SOURCE).read_text(encoding="utf-8")
         self.assertIn("./mvnw -B clean package -Pci -DskipTests", guide)
 
 

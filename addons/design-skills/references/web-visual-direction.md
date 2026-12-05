@@ -8,7 +8,7 @@ description: Use when a web page or component needs a deliberate aesthetic direc
 ## Use when
 
 A surface (landing page, docs page, dashboard, component) needs a point of
-view. Load core [ui-delivery](../../../references/ui-delivery.md) first; this
+view. Load core [ui-delivery](../../../harness/references/ui-delivery.md) first; this
 card adds judgment, ui-delivery keeps the test discipline.
 
 ## Inputs

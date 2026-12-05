@@ -19,7 +19,7 @@ description: Use when writing or triaging posts, replies, or inbox threads on ow
 
 Run `scripts/preflight.py` on the exact final text before any send or schedule:
 
-1. Owner confirmation hold per [`outbound-send.md`](../../references/work-github-playbook.md#outbound-send).
+1. Owner confirmation hold per [`outbound-send.md`](../../harness/references/work-github-playbook.md#outbound-send).
 2. Platform character caps — check against built-in limits.
 3. Mixed RTL/LTR script and direction sanity check.
 4. UTF-8 mojibake detection (double-encoded or mis-decoded text).
@@ -38,7 +38,7 @@ Always verify rendered post text after paste before scheduling or publishing.
 ## Inbox triage
 
 - Load `[inbox-triage](references/inbox-triage.md)` for inbox classification and response drafting.
-- Never auto-send without explicit owner authority — see [`outbound-send.md`](../../references/work-github-playbook.md#outbound-send).
+- Never auto-send without explicit owner authority — see [`outbound-send.md`](../../harness/references/work-github-playbook.md#outbound-send).
 
 ## Privacy
 

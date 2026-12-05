@@ -13,6 +13,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, hooks_root, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -25,7 +27,7 @@ def _module_text(path: Path) -> str:
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("ce_merge_gate", ROOT / "hooks" / "guard.py")
+    spec = importlib.util.spec_from_file_location("ce_merge_gate", hooks_root(ROOT) / "guard.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -208,7 +210,7 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("has not finished", self.reason("gh pr merge 86 --merge --auto", snapshot))
 
     def test_guard_merge_instruction_uses_merge_and_the_required_set(self):
-        text = _module_text(ROOT / "hooks" / "guard.py")
+        text = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn("every CI check", text)
         self.assertIn("gh pr merge --merge only", text)
         self.assertNotIn("Never squash", text)
@@ -219,9 +221,9 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("An empty check list is not success", text)
 
     def test_standard_text_keeps_sequential_reviews_and_forbids_early_merge(self):
-        cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        planning = (ROOT / "references" / "work-github-playbook.md").read_text(encoding="utf-8")
+        cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        planning = (references_root(ROOT) / "work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("Do not run the two reviews in parallel", cycle)
         self.assertIn("Adversarial review 1", cycle)
         self.assertIn("adversarial review 2", cycle)

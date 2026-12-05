@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import json
 import os
@@ -14,7 +16,13 @@ from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTROLLER = ROOT / "runtime" / "dependencies.py"
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+CONTROLLER = runtime_root(ROOT) / "dependencies.py"
 
 
 def load_controller():
@@ -179,7 +187,7 @@ class GraphifyNestedIgnoreTest(NoGitEnvironment):
     def test_seed_graphify_ignore_adds_nested_repos_once(self):
         import runpy
 
-        install = runpy.run_path(str(ROOT / "install.py"), run_name="_ce_install_nested")
+        install = runpy.run_path(str(installer_entry(ROOT, "install.py")), run_name="_ce_install_nested")
         (self.project / "site/.git").mkdir(parents=True)
         with redirect_stderr(StringIO()):
             install["seed_graphify_ignore"](self.project)

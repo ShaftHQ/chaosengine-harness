@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import runtime_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -21,7 +22,7 @@ def load(path: Path, name: str):
 class CeBriefTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = load(ROOT / "runtime" / "ce_brief.py", "ce_brief_p0")
+        cls.mod = load(runtime_root(ROOT) / "ce_brief.py", "ce_brief_p0")
 
     def test_under_budget_includes_skill_locator(self):
         brief = self.mod.build_brief(project=ROOT, max_bytes=4096)

@@ -12,12 +12,13 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def _load(name: str):
     path = ROOT / f"{name}.py"
     if not path.is_file():
-        nested = ROOT / "runtime" / f"{name}.py"
+        nested = runtime_root(ROOT) / f"{name}.py"
         if nested.is_file():
             path = nested
     spec = importlib.util.spec_from_file_location(f"ce_{name}", path)
@@ -138,7 +139,7 @@ class FastMineTest(unittest.TestCase):
         import os
         import subprocess
 
-        script = ROOT / "runtime" / "mempalace_fast_mine.py"
+        script = runtime_root(ROOT) / "mempalace_fast_mine.py"
         probe = """
 import importlib.util, os, sys
 from pathlib import Path
@@ -181,7 +182,7 @@ class FastMinePinTest(unittest.TestCase):
         import json
 
         shim = _load("mempalace_fast_mine")
-        pin = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        pin = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         package = json.dumps(pin)
         version = package.split("mempalace==", 1)[1].split('"', 1)[0]
         self.assertIn(version, shim.SUPPORTED_VERSIONS)
@@ -207,7 +208,7 @@ class ShimRetirementTripwire6912Test(unittest.TestCase):
         import json
         import re
 
-        deps = json.loads((ROOT / "dependencies.json").read_text(encoding="utf-8"))
+        deps = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         pins = set(re.findall(r"mempalace==([0-9][0-9.]*)", json.dumps(deps)))
         self.assertTrue(pins, "mempalace pin not found")
         shim = _load("mempalace_fast_mine")

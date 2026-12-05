@@ -14,8 +14,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTEXT_BUDGET = ROOT / "runtime" / "context_budget.py"
-LIFECYCLE = ROOT / "hooks" / "lifecycle.py"
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry, harness_root  # noqa: E402
+CONTEXT_BUDGET = runtime_root(ROOT) / "context_budget.py"
+LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
 
 
 def _load(path: Path, name: str):
@@ -59,7 +60,7 @@ class ContextBudget495Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             r60 = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=self._isolated_env(root, CHAOS_ENGINE_CONTEXT_WINDOW="60000"),
                 capture_output=True,
@@ -69,7 +70,7 @@ class ContextBudget495Test(unittest.TestCase):
             self.assertIn("context-budget: on (window 60000, source env)", r60.stdout)
 
             r300 = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=self._isolated_env(root, CHAOS_ENGINE_CONTEXT_WINDOW="300000"),
                 capture_output=True,
@@ -79,7 +80,7 @@ class ContextBudget495Test(unittest.TestCase):
             self.assertIn("context-budget: off (window 300000, source env)", r300.stdout)
 
             r_thresh = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=self._isolated_env(
                     root,
@@ -105,7 +106,7 @@ class ContextBudget495Test(unittest.TestCase):
             )
             self.assertEqual("deep", self.lc.resolve_token_budget_mode(env_deep, root))
             r_deep = subprocess.run(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=env_deep,
                 capture_output=True,
@@ -176,7 +177,7 @@ class ContextBudget495Test(unittest.TestCase):
                 encoding="utf-8",
             )
             small_out = subprocess.check_output(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=env,
                 text=True,
@@ -197,16 +198,16 @@ class ContextBudget495Test(unittest.TestCase):
             )
 
             # AC5: protected safety blocks byte-identical between lean and default profiles.
-            identity = (ROOT / "identity.md").read_text(encoding="utf-8")
+            identity = (harness_root(ROOT) / "identity.md").read_text(encoding="utf-8")
             start = identity.index("<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->")
             end = identity.index("<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->") + len(
                 "<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->"
             )
             truth_block = identity[start:end]
-            ethics_block = (ROOT / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
+            ethics_block = (harness_root(ROOT) / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
 
             default_out = subprocess.check_output(
-                [sys.executable, str(ROOT / "tool.py"), "entry", "--full"],
+                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
                 cwd=ROOT,
                 env=self._isolated_env(root),
                 text=True,

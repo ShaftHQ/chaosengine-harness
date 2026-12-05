@@ -1,0 +1,1429 @@
+#!/usr/bin/env python3
+"""Delegation ladder receipt and the PreToolUse writer gate.
+
+The ladder text lives in the router. This module refuses a writer dispatch
+that does not match a receipt for that rule.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path, PurePosixPath
+
+RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
+OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
+VERDICTS = ("match", "close", "miss", "broken", "env-broken")
+OUTCOME_CLASSES = (
+    "skipped-step",
+    "misread-step",
+    "tool-misuse",
+    "hard-part",
+    "declared-done-unchecked",
+    "lost-thread",
+    "env-broken",
+    "other",
+)
+_FREE_TEXT_LIMIT = 200
+_PRIOR_OUTCOME = re.compile(r"^outcome:(\d+)$")
+_EVIDENCE = re.compile(r"^[^:\s]+:[^:\s].*$")
+REVIEW_ROUNDS_NAME = ".chaos-engine-state/review-rounds.json"
+REVIEW_ROUNDS_LOG = ".chaos-engine-state/review-rounds.jsonl"
+REVIEW_CHAIN_CAP = 2
+REVIEW_CAP_LIFT_ENV = "CHAOS_ENGINE_REVIEW_CAP_LIFT"
+TTL_SECONDS = 2 * 60 * 60
+BRIEF_MARKERS = ("goal", "file scope", "preserve", "acceptance", "test command", "stop")
+RUNGS = ("free", "ask", "paid", "direct")
+EFFORTS = ("low", "medium", "high", "max")
+FREE_STATES = ("selected", "unreachable-declined", "too-complex", "owner-approved", "not-applicable")
+TIERS = ("cheapest", "standard", "premium")
+
+_WRITER_TOOL = re.compile(
+    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$",
+    re.IGNORECASE,
+)
+_SHELL_TOOL = re.compile(
+    r"bash|shell|powershell|exec_command|execcommand|run_command|runcommand|run_terminal_command|runterminalcommand",
+    re.IGNORECASE,
+)
+_REVIEW_TYPE = re.compile(r"reviewer", re.IGNORECASE)
+_FREE_COMMAND = re.compile(
+    r"\bopencode\b[^\n]{0,160}\brun\b|\bdispatch\.py\b[^\n]{0,160}\bargv\b",
+    re.IGNORECASE,
+)
+_REVIEW_TEXT = re.compile(r"adversarial review", re.IGNORECASE)
+_NEGATED_EDIT = re.compile(
+    r"\b(?:do not|don't|does not|never)\s+"
+    r"(?:implement|edit|fix|change|write|update|add|modify|refactor|create)\b",
+    re.IGNORECASE,
+)
+_EDIT_VERB = re.compile(
+    r"\b(?:implement|edit|fix|change|write|update|add|modify|refactor|create)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_END = frozenset(".!?\n;:")
+_CLAUSE_QUOTE = frozenset("\"`")
+_INTRODUCER = frozenset(
+    {
+        "and",
+        "or",
+        "then",
+        "please",
+        "just",
+        "also",
+        "now",
+        "instead",
+        "still",
+        "must",
+        "should",
+        "shall",
+    }
+)
+_OBJECT_AFTER = re.compile(
+    r"\s+(?:the|a|an|this|that|these|those|unrelated|all|every|some|my|our|your|its|their|it|them)\b"
+    r"|\s+\S*(?:/|\\)\S*"
+    r"|\s+\S+\.\w+\b",
+    re.IGNORECASE,
+)
+_FOLLOW_OBJECT = re.compile(
+    r"\s+(?!is\b|are\b|was\b|were\b|be\b|of\b)[A-Za-z0-9_./\\-]+",
+    re.IGNORECASE,
+)
+_PREV_WORD = re.compile(r"([A-Za-z]+)\W*$")
+# "to edit" / "help me edit" are imperatives. "the impact edit" stays a noun.
+_IMPERATIVE_PREVIOUS = frozenset({"to", "me", "you", "us"})
+_COMMA_OBJECT = re.compile(
+    r"\s*,\s+(?!is\b|are\b|was\b|were\b|be\b|of\b)[A-Za-z0-9_./\\-]+",
+    re.IGNORECASE,
+)
+_DIRECT_TOOL = re.compile(
+    r"^(?:write|edit|strreplace|multiedit|apply_?patch|notebookedit|search_replace|"
+    r"write_file|writefile|write_to_file|writetofile|create_file|createfile|"
+    r"edit_file|editfile|replace|replace_string_in_file|replacestringinfile|"
+    r"multi_replace_string_in_file|multireplacestringinfile|"
+    r"replace_file_content|replacefilecontent|"
+    r"multi_replace_file_content|multireplacefilecontent)$",
+    re.IGNORECASE,
+)
+_VARIANT = re.compile(r"--variant(?:=|\s+)(low|medium|high|max)\b", re.IGNORECASE)
+_VARIANT_RANK = {"low": 0, "medium": 1, "high": 2, "max": 3}
+_REVIEW_SUBJECT = re.compile(r"review-subject:\s*([A-Za-z0-9._/@-]+)", re.IGNORECASE)
+_WIN_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+_ABS_PATH = re.compile(
+    r"(?<![A-Za-z0-9])("
+    r"/(?:[\w.+@=-]+/)+[\w.+@=-]+"
+    r"|[A-Za-z]:(?:\\\\|\\|/)+(?:[\w.+@=-]+(?:\\\\|\\|/))+[\w.+@=-]+"
+    r")"
+)
+_ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def project_root(start: Path) -> Path:
+    current = start.resolve()
+    for candidate in (current, *current.parents):
+        if (candidate / ".chaos-engine").is_dir() or (candidate / "skills" / "chaos-engine" / "SKILL.md").is_file():
+            return candidate
+    return current
+
+
+def receipt_path(root: Path) -> Path:
+    return root / RECEIPT_NAME
+
+
+def brief_ok(text: str) -> bool:
+    folded = text.casefold()
+    return all(marker in folded for marker in BRIEF_MARKERS)
+
+
+def load_receipt(root: Path, now: float | None = None) -> dict | None:
+    path = receipt_path(root)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    recorded = payload.get("recorded_at")
+    if not isinstance(recorded, (int, float)):
+        return None
+    moment = time.time() if now is None else now
+    if moment - float(recorded) > TTL_SECONDS:
+        return None
+    if payload.get("root") != root.resolve().as_posix():
+        return None
+    return payload
+
+
+def validate(payload: dict) -> str | None:
+    rung = payload.get("rung")
+    effort = payload.get("effort")
+    free = payload.get("free")
+    why = str(payload.get("why") or "").strip()
+    if rung not in RUNGS:
+        return "rung must be free, ask, paid, or direct"
+    if effort not in EFFORTS:
+        return "effort must be low, medium, high, or max"
+    if free not in FREE_STATES:
+        return "free must be selected, unreachable-declined, too-complex, owner-approved, or not-applicable"
+    if not why:
+        return "why is required"
+    if rung == "free":
+        if free != "selected":
+            return "a free writer records free=selected"
+        if payload.get("mechanical"):
+            if effort not in EFFORTS:
+                return "a mechanical free writer uses low, medium, high, or max"
+        elif effort not in {"high", "max"}:
+            return "a free writer uses high or max"
+        if not payload.get("brief_ok"):
+            return "the brief is missing goal, file scope, preserve, acceptance, test command, or stop"
+    if rung == "paid":
+        if free not in {"unreachable-declined", "too-complex", "owner-approved"}:
+            return "paid fallback records free=unreachable-declined, free=too-complex, or owner-approved"
+        if effort == "max":
+            return "paid effort stops at high"
+        if effort != "low" and not payload.get("escalated"):
+            return "paid effort starts at low; set escalated only after that effort failed"
+        if payload.get("escalated") and not str(payload.get("prior") or "").strip():
+            return "escalated paid fallback records the prior failure"
+        tier = payload.get("tier") or "cheapest"
+        if tier not in TIERS:
+            return "tier must be cheapest, standard, or premium"
+        if tier != "cheapest" and not payload.get("escalated"):
+            return "a higher paid tier requires escalated"
+        if not payload.get("brief_ok"):
+            return "the brief is missing goal, file scope, preserve, acceptance, test command, or stop"
+    if rung in {"ask", "direct"} and free != "not-applicable":
+        return "ask and direct record free=not-applicable"
+    review_cap = payload.get("review_cap")
+    if review_cap is not None:
+        if isinstance(review_cap, bool) or not isinstance(review_cap, int) or review_cap < REVIEW_CHAIN_CAP:
+            return f"review_cap must be an integer >= {REVIEW_CHAIN_CAP}"
+    return None
+
+
+def _blob(tool_input: object) -> str:
+    if isinstance(tool_input, dict):
+        return json.dumps(tool_input, ensure_ascii=False)
+    return str(tool_input or "")
+
+
+def _subagent_type(tool_input: object) -> str:
+    if not isinstance(tool_input, dict):
+        return ""
+    for key in ("subagent_type", "subagentType", "agent_type", "agentType"):
+        value = tool_input.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def _unquoted(text: str) -> str:
+    """Drop quoted spans so a mention inside a string is not a dispatch."""
+    out: list[str] = []
+    quote = ""
+    for char in text:
+        if quote:
+            if char == quote:
+                quote = ""
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            continue
+        out.append(char)
+    return "".join(out)
+
+
+def _editing(text: str) -> bool:
+    """True when a change verb remains after a negated instruction is removed."""
+    return _EDIT_VERB.search(_NEGATED_EDIT.sub(" ", text)) is not None
+
+
+def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
+    """True when the verb tells the spawn to change something, not a title or noun."""
+    # Keep the newline. rstrip() would glue the verb to the previous field.
+    before = text[: match.start()].rstrip(" \t")
+    if not before or before[-1] in _CLAUSE_END or before[-1] in _CLAUSE_QUOTE:
+        return True
+    previous = _PREV_WORD.search(before)
+    if previous is not None and previous.group(1).casefold() in _INTRODUCER:
+        return True
+    if previous is not None and previous.group(1).casefold().endswith("ly"):
+        return True
+    if previous is not None and previous.group(1).casefold() in _IMPERATIVE_PREVIOUS:
+        return True
+    after = text[match.end() :]
+    if _OBJECT_AFTER.match(after) is not None:
+        return True
+    if _COMMA_OBJECT.match(after) is not None:
+        return True
+    return _FOLLOW_OBJECT.match(after) is not None
+
+
+def _prompt_only(tool_input: object, text: str) -> str:
+    """Reviewer titles live in description. Instructions are the other fields."""
+    if not isinstance(tool_input, dict):
+        return text
+    parts: list[str] = []
+    for key, value in tool_input.items():
+        if key in {"description", "title"}:
+            continue
+        if isinstance(value, str):
+            parts.append(value)
+    return "\n".join(parts)
+
+
+def _review_instruction(text: str) -> bool:
+    """True when a reviewer prompt still contains a change instruction."""
+    cleaned = _NEGATED_EDIT.sub(" ", text)
+    return any(_verb_is_instruction(cleaned, match) for match in _EDIT_VERB.finditer(cleaned))
+
+
+def _split_statements(text: str) -> list[str]:
+    """Split shell command text on unquoted ``&&``, ``||``, ``;``, ``|``, and newlines."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            buf.append(char)
+            if char == quote and text[index - 1] != "\\":
+                quote = ""
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            buf.append(char)
+            index += 1
+            continue
+        if text.startswith("&&", index) or text.startswith("||", index):
+            parts.append("".join(buf))
+            buf = []
+            index += 2
+            continue
+        if char in {";", "|", "\n", "\r"}:
+            parts.append("".join(buf))
+            buf = []
+            index += 1
+            continue
+        buf.append(char)
+        index += 1
+    parts.append("".join(buf))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _is_opencode_help(statement: str) -> bool:
+    """True only when the command head is ``opencode`` and that run is help."""
+    if "$(" in statement or "`" in statement:
+        return False
+    if any(mark in statement for mark in (";", "&&", "||")):
+        return False
+    try:
+        parts = shlex.split(statement, posix=True)
+    except ValueError:
+        parts = statement.split()
+    cleaned: list[str] = []
+    skip_next = False
+    for token in parts:
+        if skip_next:
+            skip_next = False
+            continue
+        if token in {">", ">>", "<", "2>", "&>", "1>", "2>>"}:
+            skip_next = True
+            continue
+        if re.match(r"^(?:\d*>&\d+|\d*>>?\S+|<\S+)$", token):
+            continue
+        cleaned.append(token)
+    index = 0
+    while index < len(cleaned) and _ENV_ASSIGN.match(cleaned[index]):
+        index += 1
+    if index >= len(cleaned):
+        return False
+    head = cleaned[index].rsplit("/", 1)[-1].casefold()
+    if head != "opencode":
+        return False
+    rest = cleaned[index + 1 :]
+    for run_idx, tok in enumerate(rest):
+        if not tok.startswith("-") and tok.casefold() != "run":
+            return False
+        if tok.casefold() != "run":
+            continue
+        tail = rest[run_idx + 1 :]
+        return bool(tail) and tail[0] in {"--help", "-h"} and all(
+            item in {"--help", "-h"} for item in tail
+        )
+    return False
+
+
+def _has_real_free_command(raw_text: str) -> bool:
+    """True when at least one unquoted statement is a non-help free-writer dispatch."""
+    matched = False
+    for statement in _split_statements(raw_text):
+        if not _FREE_COMMAND.search(_unquoted(statement)):
+            continue
+        if _is_opencode_help(statement):
+            continue
+        matched = True
+        break
+    return matched
+
+
+def classify(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> str | None:
+    raw_commands = "\n".join(commands)
+    command_text = _unquoted(raw_commands)
+    if _FREE_COMMAND.search(command_text) and _has_real_free_command(raw_commands):
+        return "free-writer"
+    if _SHELL_TOOL.search(tool_name or "") and _FREE_COMMAND.search(_unquoted(_blob(tool_input))):
+        raw_input = (
+            str(tool_input.get("command") or "")
+            if isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
+            else _blob(tool_input)
+        )
+        if _has_real_free_command(raw_input):
+            return "free-writer"
+    if _WRITER_TOOL.match(tool_name or ""):
+        kind = _subagent_type(tool_input)
+        text = _blob(tool_input)
+        reviewer = _REVIEW_TYPE.search(kind) is not None
+        adversarial = _REVIEW_TEXT.search(text) is not None
+        # A title or a noun keeps an edit verb. Ignore that only for a reviewer
+        # whose prompt is an adversarial review, and only when no instruction remains.
+        if reviewer and adversarial and not _review_instruction(_prompt_only(tool_input, text)):
+            return "review"
+        if reviewer and not _editing(text):
+            return "review"
+        if adversarial and not _editing(text):
+            return "review"
+        if not _editing(text):
+            return None
+        return "host-writer"
+    if _DIRECT_TOOL.match(tool_name or ""):
+        return "direct-edit"
+    return None
+
+
+def _brief_text(receipt: dict) -> str:
+    path = str(receipt.get("brief") or "")
+    if not path:
+        return ""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _brief_named(receipt: dict, command_text: str) -> bool:
+    brief_path = str(receipt.get("brief") or "").strip()
+    if not brief_path:
+        return False
+    normalized_cmd = command_text.replace("\\", "/")
+    brief_posix = brief_path.replace("\\", "/")
+    if brief_posix in normalized_cmd:
+        return True
+    try:
+        brief_resolved = Path(brief_path).expanduser().resolve()
+    except OSError:
+        brief_resolved = None
+    root_str = str(receipt.get("root") or "").strip()
+    root_resolved = Path(root_str).expanduser().resolve() if root_str else None
+    for token in normalized_cmd.split():
+        cand = token.strip("\"'`,;()[]")
+        if "=" in cand:
+            cand = cand.split("=", 1)[1].strip("\"'`,;()[]")
+        if not cand:
+            continue
+        if "/" not in cand and not cand.endswith(".md"):
+            continue
+        p = Path(cand).expanduser()
+        if p.is_absolute():
+            resolved = p.resolve()
+        elif root_resolved is not None:
+            resolved = (root_resolved / cand).resolve()
+        else:
+            resolved = None
+        if resolved is not None and brief_resolved is not None and resolved == brief_resolved:
+            return True
+    return False
+
+
+def _free_problem(receipt: dict, command_text: str) -> str | None:
+    brief = _brief_text(receipt)
+    if not _brief_named(receipt, command_text) or not brief_ok(brief):
+        return "delegation ladder: the free writer command must name the brief file."
+    mechanical = bool(receipt.get("mechanical"))
+    if mechanical and "mechanical" not in brief.casefold():
+        return "delegation ladder: a mechanical receipt needs the word mechanical in the brief."
+    found = _VARIANT.findall(command_text)
+    variant = found[-1].lower() if found else None
+    if variant is None and re.search(r"\bopencode\b", command_text, re.IGNORECASE) and re.search(
+        r"\brun\b", command_text, re.IGNORECASE
+    ):
+        return "delegation ladder: free opencode dispatch must pass --variant high or max."
+    if variant is None:
+        variant = "high"
+    effort = str(receipt.get("effort") or "high")
+    floor = effort if (mechanical and effort in {"low", "medium"}) else "high"
+    if _VARIANT_RANK[variant] < _VARIANT_RANK[floor]:
+        return "delegation ladder: free opencode dispatch must pass --variant high or max."
+    return None
+
+
+def _git_branch(path: Path) -> str:
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    try:
+        completed = subprocess.run(  # nosec B603 B607
+            ["git", "-C", os.fspath(path), "symbolic-ref", "--short", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    return completed.stdout.strip()
+
+
+def _explicit_cwd(tool_input: object) -> Path | None:
+    if not isinstance(tool_input, dict):
+        return None
+    for key in ("cwd", "directory", "dir", "workdir"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and (value.startswith("/") or _WIN_DRIVE.match(value)):
+            path = Path(value)
+            if path.is_dir():
+                return path
+    return None
+
+
+_EDIT_PATH_KEYS = (
+    "file_path",
+    "filePath",
+    "path",
+    "Path",
+    "AbsolutePath",
+    "target_file",
+    "targetFile",
+    "TargetFile",
+    "notebook_path",
+    "notebookPath",
+)
+
+
+def _edit_targets(tool_input: object) -> list[str]:
+    """Paths a direct-edit tool names. Unknown shapes fail closed."""
+    found: list[str] = []
+    if not isinstance(tool_input, dict):
+        return found
+    for key in _EDIT_PATH_KEYS:
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            found.append(value.strip())
+    for key in ("edits", "changes", "files"):
+        items = tool_input.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            found.extend(_edit_targets(item))
+    return found
+
+
+def _same_path(left: str, right: str) -> bool:
+    if left.replace("\\", "/") == right.replace("\\", "/"):
+        return True
+    try:
+        return Path(left).expanduser().resolve() == Path(right).expanduser().resolve()
+    except OSError:
+        return False
+
+
+def _brief_path(raw: str, receipt: dict | None) -> bool:
+    """True for an orchestrator brief, not for a product file that mentions one.
+
+    The path is normalized first. ``.chaos-engine-state/../docs/api-brief.md``
+    is ``docs/api-brief.md`` and stays a product edit.
+    """
+    text = raw.strip().replace("\\", "/")
+    if not text or text.endswith("/"):
+        return False
+    text = PurePosixPath(text).as_posix()
+    if text in {".", ""}:
+        return False
+    name = text.rsplit("/", 1)[-1]
+    if name == ".ce-brief.md":
+        return True
+    parts = text.split("/")
+    in_state = ".chaos-engine-state" in parts[:-1]
+    if in_state and ".." not in parts and name.endswith(".md") and "brief" in name.casefold():
+        return True
+    brief = str((receipt or {}).get("brief") or "")
+    return bool(brief) and _same_path(text, brief)
+
+
+def _brief_only_edit(tool_input: object, receipt: dict | None) -> bool:
+    """An edit whose every target is a brief. A missing path is not a brief."""
+    targets = _edit_targets(tool_input)
+    return bool(targets) and all(_brief_path(item, receipt) for item in targets)
+
+
+def _anchored_edit_path(raw: str, cwd: Path) -> Path:
+    """Relative edit paths are relative to the hook cwd, not the process cwd."""
+    path = Path(raw.strip())
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _repair_files_allow(edit_path: str, receipt: dict) -> bool:
+    """Return True when the receipt is a path-scoped repair for *edit_path*."""
+    files = receipt.get("files")
+    if not isinstance(files, list) or not files:
+        return False
+    normalized = edit_path.replace("\\", "/").strip("/")
+    for entry in files:
+        if not isinstance(entry, str):
+            continue
+        normalized_entry = entry.replace("\\", "/").strip("/")
+        if normalized == normalized_entry or _same_path(edit_path, entry):
+            return True
+    return False
+
+
+def _direct_edit_denial(
+    receipt: dict | None,
+    edit_path: str | None = None,
+) -> str | None:
+    paid_brief = (
+        receipt is not None
+        and receipt.get("rung") == "paid"
+        and bool(receipt.get("brief_ok"))
+    )
+    if receipt is None or (receipt.get("rung") != "direct" and not paid_brief):
+        return "delegation ladder: a direct host edit needs rung=direct."
+    problem = validate(receipt)
+    if problem:
+        return f"delegation ladder: receipt is not valid ({problem})."
+    if isinstance(edit_path, str):
+        files = receipt.get("files")
+        if isinstance(files, list) and files:
+            repair_files = _repair_files_allow(edit_path, receipt)
+            if not repair_files:
+                return f"delegation ladder: rung=direct repair allows only paths in files ({', '.join(str(f) for f in files)})."
+    return None
+
+
+def _path_in_repo(anchored: Path, session_root: Path) -> bool:
+    """Return True if *anchored* lives inside the session repo."""
+    if anchored == session_root or session_root in anchored.parents:
+        return True
+    for cand in (anchored, *anchored.parents):
+        if (cand / ".git").exists() or (cand / ".chaos-engine").is_dir():
+            return True
+        try:
+            if (cand / "skills" / "chaos-engine" / "SKILL.md").is_file():
+                return True
+        except (ValueError, OSError):
+            pass
+    return False
+
+
+def _direct_edit_block(
+    tool_input: object,
+    cwd: Path,
+    session_root: Path,
+    session_receipt: dict | None,
+    now: float | None,
+) -> str | None:
+    """Allow a product edit only when that file's project root receipt is direct.
+
+    The session cwd receipt is a different tree when ``record --root`` wrote
+    the worktree. A direct receipt does not authorize an edit in another root.
+    A repair receipt with rung=direct and files permits only paths in that list.
+    """
+    targets = _edit_targets(tool_input)
+    if not targets:
+        return _direct_edit_denial(session_receipt)
+    for raw in targets:
+        anchored = _anchored_edit_path(raw, cwd)
+        if not _path_in_repo(anchored, session_root):
+            continue
+        edit_root = project_root(anchored)
+        file_receipt = (
+            session_receipt if edit_root == session_root else load_receipt(edit_root, now)
+        )
+        if _brief_path(raw, file_receipt) or _brief_path(raw, session_receipt):
+            continue
+        denied = _direct_edit_denial(file_receipt, raw)
+        if denied:
+            return denied
+    return None
+
+
+def review_subject(tool_input: object, cwd: Path) -> str:
+    """Branch key for one review chain. The session checkout is not a subject."""
+    blob = _blob(tool_input)
+    marker = _REVIEW_SUBJECT.search(blob)
+    if marker:
+        # `.` is a legal subject character; a trailing sentence period is not the key.
+        subject = marker.group(1).rstrip(".")
+        if subject:
+            return subject
+    explicit = _explicit_cwd(tool_input)
+    if explicit is not None:
+        branch = _git_branch(explicit)
+        if branch:
+            return branch
+    root = project_root(cwd).resolve()
+    for raw in _ABS_PATH.findall(blob)[:8]:
+        path = Path(raw)
+        if not path.is_dir() or not (path / ".git").exists():
+            continue
+        if path.resolve() == root:
+            continue
+        branch = _git_branch(path)
+        if branch:
+            return branch
+    return "unscoped"
+
+
+def _review_cap(root: Path, now: float | None = None) -> int:
+    """Default 2; explicit owner lift via receipt ``review_cap`` or ``CHAOS_ENGINE_REVIEW_CAP_LIFT``."""
+    cap = REVIEW_CHAIN_CAP
+    receipt = load_receipt(root, now)
+    if receipt is not None:
+        lifted = receipt.get("review_cap")
+        if isinstance(lifted, int) and not isinstance(lifted, bool) and lifted > cap:
+            cap = lifted
+    raw_env = os.environ.get(REVIEW_CAP_LIFT_ENV, "").strip()
+    if raw_env.isdigit():
+        env_cap = int(raw_env)
+        if env_cap > cap:
+            cap = env_cap
+    return cap
+
+
+def _review_rounds_denial(reason: str) -> str:
+    """Name the counter file and the append-only recovery step."""
+    return (
+        "delegation ladder: "
+        f"{REVIEW_ROUNDS_NAME} {reason}. "
+        f"Restore each subject count to the number of lines for that subject in {REVIEW_ROUNDS_LOG}. "
+        "One JSON object per recorded round. Do not lower a count."
+    )
+
+
+def _review_log_counts(path: Path) -> dict[str, int] | str:
+    """Count append-only review rounds. Missing log is zero. A bad line denies."""
+    if not path.is_file():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return _review_rounds_denial(f"cannot read {REVIEW_ROUNDS_LOG}")
+    counts: dict[str, int] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            return _review_rounds_denial(f"{REVIEW_ROUNDS_LOG} has a corrupt line")
+        subject = row.get("subject") if isinstance(row, dict) else None
+        if not isinstance(subject, str) or not subject:
+            return _review_rounds_denial(f"{REVIEW_ROUNDS_LOG} has a foreign line")
+        counts[subject] = counts.get(subject, 0) + 1
+    return counts
+
+
+def _review_json_counts(path: Path) -> dict[str, int] | str | None:
+    """Load the counter. ``None`` means the file is absent. A bad file denies."""
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return _review_rounds_denial("is corrupt")
+    subjects = payload.get("subjects") if isinstance(payload, dict) else None
+    if not isinstance(subjects, dict):
+        return _review_rounds_denial("is foreign")
+    counts: dict[str, int] = {}
+    for key, value in subjects.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return _review_rounds_denial("is foreign")
+        counts[str(key)] = value
+    return counts
+
+
+def _review_subjects(root: Path) -> dict[str, int] | str:
+    """Counter checked against the append-only log. A lowered count denies."""
+    json_counts = _review_json_counts(root / REVIEW_ROUNDS_NAME)
+    if isinstance(json_counts, str):
+        return json_counts
+    log_counts = _review_log_counts(root / REVIEW_ROUNDS_LOG)
+    if isinstance(log_counts, str):
+        return log_counts
+    recorded = json_counts or {}
+    for subject, logged in log_counts.items():
+        if recorded.get(subject, 0) < logged:
+            return _review_rounds_denial(
+                f"lowered {subject} below {REVIEW_ROUNDS_LOG}"
+            )
+    used = dict(recorded)
+    for subject, logged in log_counts.items():
+        used[subject] = max(used.get(subject, 0), logged)
+    return used
+
+
+def check_review_chain(tool_input: object, cwd: Path, now: float | None = None) -> str | None:
+    """Check the review chain cap without incrementing ``review-rounds.json``."""
+    root = project_root(cwd)
+    subject = review_subject(tool_input, cwd)
+    cap = _review_cap(root, now)
+    subjects = _review_subjects(root)
+    if isinstance(subjects, str):
+        return subjects
+    used = subjects.get(subject, 0)
+    if used >= cap:
+        count_label = "two" if cap == 2 else str(cap)
+        return (
+            "delegation ladder: subject "
+            f"{subject} used its {count_label} adversarial reviews. "
+            "Name review-subject for a different change. "
+            "Close the class in the edit and prove that class with the test. "
+            "Do not open another reviewer for a further example."
+        )
+    return None
+
+
+def record_review_round(tool_input: object, cwd: Path, *, tool_call_id: str = "") -> str | None:
+    """Increment ``review-rounds.json`` for the review subject after all PreToolUse gates pass."""
+    root = project_root(cwd)
+    subject = review_subject(tool_input, cwd)
+    call_id = str(tool_call_id or "").strip()
+    log_path = root / REVIEW_ROUNDS_LOG
+    if call_id and log_path.is_file():
+        for _line in log_path.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if not _line:
+                continue
+            try:
+                row = json.loads(_line)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if str(row.get("subject") or "") == subject and str(row.get("tool_call_id") or "") == call_id:
+                return None
+    subjects = _review_subjects(root)
+    if isinstance(subjects, str):
+        return subjects
+    path = root / REVIEW_ROUNDS_NAME
+    subjects[subject] = subjects.get(subject, 0) + 1
+    row: dict = {"subject": subject}
+    if call_id:
+        row["tool_call_id"] = call_id
+    line = json.dumps(row, separators=(",", ":")) + "\n"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+        path.write_text(json.dumps({"subjects": subjects}, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        return "delegation ladder: cannot record the review round."
+    return None
+
+
+def _review_chain_block(
+    tool_input: object,
+    cwd: Path,
+    *,
+    commit: bool = True,
+    now: float | None = None,
+) -> str | None:
+    """Refuse a review past the cap. Count only when ``commit`` is true."""
+    denied = check_review_chain(tool_input, cwd, now=now)
+    if denied is not None:
+        return denied
+    if not commit:
+        return None
+    return record_review_round(tool_input, cwd)
+
+
+_SMALL_REVIEWER_EDIT = (
+    "delegation ladder: a reviewer prompt that changes product files needs a paid receipt. "
+    "Fields: rung, free, effort, brief, why. "
+    "Command: python3 .chaos-engine/hooks/delegation_gate.py record "
+    "--rung paid --free too-complex --effort low --brief BRIEF.md "
+    '--why "reviewer edits product files".'
+)
+
+
+def _recorded_tier(cwd: Path) -> str:
+    path = project_root(cwd) / ".chaos-engine-state" / "tier.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    tier = str(payload.get("tier") or "")
+    return tier if tier in {"small", "normal", "high-risk"} else ""
+
+
+def _reviewer_changes_product(tool_input: object) -> bool:
+    """Reviewer subagent whose prompt instructs a product-file change."""
+    if _REVIEW_TYPE.search(_subagent_type(tool_input) or "") is None:
+        return False
+    return _review_instruction(_prompt_only(tool_input, _blob(tool_input)))
+
+
+def _readonly_same_host_reviewer(tool_input: object) -> bool:
+    """Subagent type contains reviewer, the text is an adversarial review, and nothing edits a product file."""
+    if _REVIEW_TYPE.search(_subagent_type(tool_input) or "") is None:
+        return False
+    if _REVIEW_TEXT.search(_blob(tool_input)) is None:
+        return False
+    return not _reviewer_changes_product(tool_input)
+
+
+def _small_product_reviewer_denial(tool_input: object, cwd: Path) -> str | None:
+    if _recorded_tier(cwd) != "small" or not _reviewer_changes_product(tool_input):
+        return None
+    return _SMALL_REVIEWER_EDIT
+
+
+def writer_block(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+    now: float | None = None,
+    *,
+    commit_review: bool = True,
+    is_subagent: bool = False,
+) -> str | None:
+    kind = classify(tool_name, tool_input, commands)
+    if kind is None:
+        return None
+    if kind == "review" or (
+        kind == "host-writer"
+        and _recorded_tier(cwd) == "small"
+        and _readonly_same_host_reviewer(tool_input)
+    ):
+        return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
+    root = project_root(cwd)
+    receipt = load_receipt(root, now)
+    # Briefs are written before a free receipt exists, and again while it is active.
+    # A product path in the same call still needs rung=direct on its own root.
+    if kind == "direct-edit" and _brief_only_edit(tool_input, receipt):
+        return None
+    if kind == "direct-edit":
+        return _direct_edit_block(tool_input, cwd, root, receipt, now)
+    if receipt is None:
+        denied = _small_product_reviewer_denial(tool_input, cwd)
+        if denied:
+            return denied
+        return (
+            "delegation ladder: record a receipt before this writer "
+            "(python3 .chaos-engine/hooks/delegation_gate.py record)."
+        )
+    problem = validate(receipt)
+    if problem:
+        return f"delegation ladder: receipt is not valid ({problem})."
+    if kind == "host-writer" and receipt.get("rung") != "paid":
+        denied = _small_product_reviewer_denial(tool_input, cwd)
+        if denied:
+            return denied
+        return "delegation ladder: a host writer is the paid fallback. The receipt rung is not paid."
+    if kind == "free-writer" and receipt.get("rung") != "free":
+        return "delegation ladder: a free writer needs rung=free."
+    if kind == "free-writer":
+        command_text = "\n".join(commands) or _blob(tool_input)
+        return _free_problem(receipt, command_text)
+    return None
+
+
+def _load_runtime(relative: str):
+    path = Path(__file__).resolve().parents[1] / relative
+    spec = importlib.util.spec_from_file_location(
+        "ce_" + relative.replace("/", "_").removesuffix(".py"),
+        path,
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
+    brief_text = ""
+    brief = ""
+    if args.brief:
+        brief_path = Path(args.brief)
+        try:
+            brief_text = brief_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SystemExit(f"delegation ladder: cannot read brief ({exc})") from exc
+        brief = brief_path.resolve().as_posix()
+    if args.rung in {"free", "paid"} and not args.brief:
+        raise SystemExit("delegation ladder: --brief is required for free and paid")
+    payload: dict[str, object] = {
+        "rung": args.rung,
+        "effort": args.effort,
+        "free": args.free,
+        "why": args.why,
+        "mechanical": bool(args.mechanical),
+        "escalated": bool(args.escalated),
+        "prior": args.prior or "",
+        "tier": args.tier,
+        "brief_ok": brief_ok(brief_text) if args.rung in {"free", "paid"} else True,
+        "brief": brief,
+        "root": root.resolve().as_posix(),
+        "recorded_at": time.time(),
+    }
+    if args.review_cap is not None:
+        payload["review_cap"] = args.review_cap
+    text = brief_text or str(args.why or "")
+    fits = _load_runtime("runtime/capability_profile.py").brief_fits(
+        text, "delegate", len(text.encode("utf-8"))
+    )
+    if fits.get("fits") is False:
+        payload["cap_fits"] = False
+    plan = _load_runtime("runtime/raise_the_bar.py").consider({"asked": str(args.why or "")})
+    if plan.get("taken"):
+        payload["raise_stop"] = bool(plan.get("stop_for_yes"))
+    return payload
+
+
+def outcomes_path(root: Path) -> Path:
+    return root / OUTCOMES_NAME
+
+
+def load_outcome_rows(root: Path) -> list[dict]:
+    path = outcomes_path(root)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows: list[dict] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _receipt_for_outcome(root: Path) -> tuple[dict | None, str]:
+    path = receipt_path(root)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, "no receipt"
+    loaded = load_receipt(root)
+    if loaded is not None:
+        return loaded, ""
+    recorded = raw.get("recorded_at") if isinstance(raw, dict) else None
+    if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
+        if time.time() - float(recorded) > TTL_SECONDS:
+            return None, "receipt is older than TTL"
+    return None, "no receipt"
+
+
+def resolve_prior(root: Path, prior: str) -> tuple[str, str | None]:
+    """Map outcome:N to that ledger row. Any other prior text is kept."""
+    match = _PRIOR_OUTCOME.fullmatch(prior.strip())
+    if match is None:
+        return prior, None
+    index = int(match.group(1))
+    rows = load_outcome_rows(root)
+    if index < 1 or index > len(rows):
+        return "", f"outcome row {index} does not exist"
+    row = rows[index - 1]
+    resolved = f"outcome:{index} verdict={row.get('verdict')} rung={row.get('rung')}"
+    return resolved[:_FREE_TEXT_LIMIT], None
+
+
+def _bounded_text(value: str, label: str) -> str | None:
+    if len(value) > _FREE_TEXT_LIMIT:
+        return f"{label} is longer than {_FREE_TEXT_LIMIT} characters"
+    return None
+
+
+def _brief_sha256(brief: str) -> str:
+    path = Path(brief)
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest()
+
+
+def _eval_suite():
+    """Load pass^k and flakiness from the harness eval suite. Do not copy the math."""
+    here = Path(__file__).resolve()
+    # This file is harness/hooks/delegation_gate.py. The suite stays at the repo root.
+    base = here.parents[2] if here.parents[1].name == "harness" else here.parents[1]
+    path = base / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    spec = importlib.util.spec_from_file_location("chaos_engine_harness_eval_suite", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _format_metric(value: float) -> str:
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return str(number)
+
+
+def qualify_report(rows: list[dict], task_class: str) -> str:
+    """A set qualifies at three matches on one brief hash, with no env-broken row."""
+    selected = [
+        row
+        for row in rows
+        if str(row.get("task_class") or row.get("task") or "") == task_class
+    ]
+    broken = [row for row in selected if row.get("verdict") == "env-broken"]
+    scored = [row for row in selected if row.get("verdict") != "env-broken"]
+    flags = [row.get("verdict") == "match" for row in scored]
+    suite = _eval_suite()
+    pass_pow = suite.pass_pow_k(flags)
+    flake = suite.flakiness(flags)
+    lines: list[str] = []
+    if len(scored) < 3:
+        lines.append("insufficient-trials")
+        for index, row in enumerate(selected, start=1):
+            if row.get("verdict") == "env-broken":
+                lines.append(f"env-broken row={index} trial={row.get('trial') or ''}")
+    else:
+        hashes = {str(row.get("brief_sha256") or "") for row in scored}
+        if len(hashes) != 1:
+            lines.append("not-qualified")
+            lines.append("reason=brief-changed")
+        elif flags and all(flags) and not broken:
+            lines.append("qualified")
+            lines.append("qualified at k=3")
+        else:
+            lines.append("not-qualified")
+    lines.append(f"k={len(scored)}")
+    lines.append(f"pass_pow_k={_format_metric(pass_pow)}")
+    lines.append(f"flakiness={_format_metric(flake)}")
+    return "\n".join(lines)
+
+
+def _summary_text(rows: list[dict]) -> str:
+    groups: dict[tuple[str, str, bool], int] = {}
+    verdicts: dict[str, int] = {}
+    for row in rows:
+        key = (str(row.get("rung")), str(row.get("effort")), bool(row.get("mechanical")))
+        groups[key] = groups.get(key, 0) + 1
+        verdict = str(row.get("verdict"))
+        verdicts[verdict] = verdicts.get(verdict, 0) + 1
+    lines: list[str] = []
+    for (rung, effort, mechanical), count in sorted(groups.items()):
+        flag = "true" if mechanical else "false"
+        lines.append(f"rung={rung} effort={effort} mechanical={flag} count={count}")
+    for verdict, count in sorted(verdicts.items()):
+        lines.append(f"verdict={verdict} count={count}")
+    if not rows or any(row.get("tokens") is None for row in rows):
+        lines.append("tokens: unknown")
+    else:
+        lines.append(f"tokens: {sum(int(row['tokens']) for row in rows)}")
+    return "\n".join(lines)
+
+
+def outcome(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    if args.summary:
+        print(_summary_text(load_outcome_rows(root)))
+        return 0
+    verdict = str(args.verdict or "").strip()
+    if verdict not in VERDICTS:
+        print(f"delegation outcome: unknown verdict {verdict!r}", file=sys.stderr)
+        return 2
+    failure_class = str(args.outcome_class or "").strip()
+    if failure_class and failure_class not in OUTCOME_CLASSES:
+        print(
+            "delegation outcome: --class must be "
+            + ", ".join(OUTCOME_CLASSES),
+            file=sys.stderr,
+        )
+        return 2
+    note = str(args.note or "")
+    if failure_class == "other" and not note.strip():
+        print("delegation outcome: class other needs a note", file=sys.stderr)
+        return 2
+    evidence = str(args.evidence or "").strip()
+    if verdict == "match" and not evidence:
+        print(
+            "delegation outcome: the delegate's own report is not evidence",
+            file=sys.stderr,
+        )
+        return 2
+    if evidence and _EVIDENCE.fullmatch(evidence) is None:
+        print("delegation outcome: --evidence must be KIND:REF", file=sys.stderr)
+        return 2
+    task = str(args.task or "").strip()
+    if not task:
+        print("delegation outcome: --task is required", file=sys.stderr)
+        return 2
+    divergence = str(args.divergence or "")
+    head = str(args.head or "")
+    task_class = str(getattr(args, "task_class", "") or "").strip() or task
+    trial_set = str(getattr(args, "trial_set", "") or "")
+    trial = str(getattr(args, "trial", "") or "")
+    for label, value in (
+        ("task", task),
+        ("divergence", divergence),
+        ("evidence", evidence),
+        ("head", head),
+        ("note", note),
+        ("class", failure_class),
+        ("task-class", task_class),
+        ("trial-set", trial_set),
+        ("trial", trial),
+    ):
+        problem = _bounded_text(value, label)
+        if problem:
+            print(f"delegation outcome: {problem}", file=sys.stderr)
+            return 2
+    receipt, reason = _receipt_for_outcome(root)
+    if receipt is None:
+        print(f"delegation outcome: {reason}", file=sys.stderr)
+        return 2
+    brief = str(receipt.get("brief") or "")
+    try:
+        brief_sha = _brief_sha256(brief) if brief else hashlib.sha256(b"").hexdigest()
+    except OSError as exc:
+        print(f"delegation outcome: cannot read brief ({exc})", file=sys.stderr)
+        return 2
+    row = {
+        "task": task,
+        "verdict": verdict,
+        "evidence": evidence or None,
+        "divergence": divergence,
+        "head": head,
+        "wall_s": args.wall_s,
+        "tokens": args.tokens,
+        "prior_outcome": args.prior_outcome,
+        "class": failure_class,
+        "note": note,
+        "task_class": task_class,
+        "trial_set": trial_set,
+        "trial": trial,
+        "rung": receipt.get("rung"),
+        "effort": receipt.get("effort"),
+        "free": receipt.get("free"),
+        "mechanical": bool(receipt.get("mechanical")),
+        "tier": receipt.get("tier"),
+        "brief": brief,
+        "brief_sha256": brief_sha,
+        "recorded_at": time.time(),
+    }
+    row["report_status"] = _load_runtime("runtime/delegate_return.py").check_report(
+        note or divergence or evidence
+    )["status"]
+    for key, value in row.items():
+        if isinstance(value, str) and key not in {"brief", "brief_sha256"} and len(value) > _FREE_TEXT_LIMIT:
+            print(
+                f"delegation outcome: {key} is longer than {_FREE_TEXT_LIMIT} characters",
+                file=sys.stderr,
+            )
+            return 2
+    path = outcomes_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(path.as_posix())
+    return 0
+
+
+def record(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    prior, prior_problem = resolve_prior(root, str(args.prior or ""))
+    if prior_problem:
+        print(f"delegation ladder: {prior_problem}", file=sys.stderr)
+        return 2
+    args.prior = prior
+    try:
+        payload = _payload_from_args(args, root)
+    except SystemExit as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    problem = validate(payload)
+    if problem:
+        print(f"delegation ladder: {problem}", file=sys.stderr)
+        return 2
+    task_class = str(getattr(args, "task_class", "") or "").strip()
+    if task_class:
+        status = qualify_report(load_outcome_rows(root), task_class).splitlines()[0]
+        if status != "qualified":
+            print(f"unqualified rung for task class {task_class}", file=sys.stderr)
+    path = receipt_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(path.as_posix())
+    return 0
+
+
+_LINT_HEADING = "no heading containing don't, traps, or known failure"
+_LINT_EXPECT = "fenced command with no expect, should see, or exit 0 within the next 3 lines"
+_LINT_BACKGROUND = (
+    "serve, dev server, watch, or npm start mentioned with no background instruction"
+)
+_LINT_VERIFY = "no verify-before-done block naming a command"
+_FENCE = re.compile(r"(?ms)^```[^\n]*\n.*?^```[^\n]*$")
+_HEADING_LINE = re.compile(r"(?m)^#{1,6}\s+(.+)$")
+_SERVER_MENTION = re.compile(r"\bserve\b|dev server|\bwatch\b|npm start", re.IGNORECASE)
+_EXPECT_NEAR = re.compile(r"expect|should see|exit 0", re.IGNORECASE)
+_VERIFY_HEADING = re.compile(r"^#{1,6}\s+.*verify-before-done\b", re.IGNORECASE)
+_NAMED_COMMAND = re.compile(r"`[^`\n]+`")
+
+
+def lint_brief_warnings(text: str) -> list[str]:
+    """Advisory brief checks. None of these change brief_ok."""
+    warnings: list[str] = []
+    headings = _HEADING_LINE.findall(text)
+    if not any(re.search(r"don't|traps|known failure", heading, re.IGNORECASE) for heading in headings):
+        warnings.append(_LINT_HEADING)
+    for match in _FENCE.finditer(text):
+        window = "\n".join(text[match.end() :].splitlines()[:3])
+        if _EXPECT_NEAR.search(window) is None:
+            warnings.append(_LINT_EXPECT)
+            break
+    if _SERVER_MENTION.search(text) and "background" not in text.casefold():
+        warnings.append(_LINT_BACKGROUND)
+    if not _verify_block_names_command(text):
+        warnings.append(_LINT_VERIFY)
+    return warnings
+
+
+def _verify_block_names_command(text: str) -> bool:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if _VERIFY_HEADING.match(line):
+            start = index + 1
+            break
+    if start is None:
+        return False
+    body: list[str] = []
+    for line in lines[start:]:
+        if re.match(r"^#{1,6}\s+", line):
+            break
+        body.append(line)
+    return _NAMED_COMMAND.search("\n".join(body)) is not None
+
+
+def lint_brief(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read brief ({exc})")
+        return 0
+    for warning in lint_brief_warnings(text):
+        print(warning)
+    return 0
+
+
+def qualify(args: argparse.Namespace) -> int:
+    root = project_root(Path(args.root).resolve())
+    task_class = str(args.task_class or "").strip()
+    if not task_class:
+        print("delegation qualify: --task-class is required", file=sys.stderr)
+        return 2
+    print(qualify_report(load_outcome_rows(root), task_class))
+    return 0
+
+
+def _record_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("record")
+    parser.add_argument("--rung", required=True, choices=RUNGS)
+    parser.add_argument("--effort", required=True, choices=EFFORTS)
+    parser.add_argument("--free", required=True, choices=FREE_STATES)
+    parser.add_argument("--why", required=True)
+    parser.add_argument("--brief", default="")
+    parser.add_argument("--prior", default="")
+    parser.add_argument("--tier", default="cheapest", choices=TIERS)
+    parser.add_argument("--mechanical", action="store_true")
+    parser.add_argument("--escalated", action="store_true")
+    parser.add_argument("--review-cap", type=int, default=None)
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--root", default=".")
+
+
+def _outcome_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("outcome")
+    parser.add_argument("--task", default="")
+    parser.add_argument("--verdict", default="")
+    parser.add_argument("--evidence", default="")
+    parser.add_argument("--divergence", default="")
+    parser.add_argument("--head", default="")
+    parser.add_argument("--wall-s", dest="wall_s", type=float, default=None)
+    parser.add_argument("--tokens", type=int, default=None)
+    parser.add_argument("--prior-outcome", dest="prior_outcome", type=int, default=None)
+    parser.add_argument("--class", dest="outcome_class", default="")
+    parser.add_argument("--note", default="")
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--trial-set", dest="trial_set", default="")
+    parser.add_argument("--trial", default="")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--root", default=".")
+
+
+def _lint_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("lint-brief")
+    parser.add_argument("path")
+
+
+def _qualify_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("qualify")
+    parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--root", default=".")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
+    sub = parser.add_subparsers(dest="command", required=True)
+    _record_parser(sub)
+    _outcome_parser(sub)
+    _qualify_parser(sub)
+    _lint_parser(sub)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    if args.command == "outcome":
+        return outcome(args)
+    if args.command == "qualify":
+        return qualify(args)
+    if args.command == "lint-brief":
+        return lint_brief(args)
+    return record(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

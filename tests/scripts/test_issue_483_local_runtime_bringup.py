@@ -24,7 +24,15 @@ from unittest.mock import patch
 # ---------------------------------------------------------------------------
 
 import sys
-_script_dir = Path(__file__).resolve().parent.parent.parent / "skills" / "local-runtimes" / "scripts" / "local-openai-compat"
+_ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = _ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(_ROOT)
+_script_dir = skills_root(_ROOT) / "local-runtimes" / "scripts" / "local-openai-compat"
 sys.path.insert(0, str(_script_dir))
 
 from budget import (
@@ -465,7 +473,12 @@ def _load_07_module():
     from pathlib import Path  # noqa: F811
     from typing import Any  # noqa: F811
 
-    _p = Path(__file__).resolve().parent.parent.parent / "install_parts" / "07.py"
+    _repo = Path(__file__).resolve().parent.parent.parent
+    if str(_repo) not in sys.path:
+        sys.path.insert(0, str(_repo))
+    from runtime.repo_layout import installer_root, skills_root  # noqa: E402
+
+    _p = installer_root(_repo) / "install_parts" / "07.py"
 
     # Provide the stubs that the concatenated installer normally provides
     MANIFEST_NAME = "chaos-engine-manifest.json"
@@ -496,6 +509,7 @@ def _load_07_module():
             install_parts=_stub_install_parts,
             MANIFEST_NAME=MANIFEST_NAME, INSTALL_DIRECTORY=INSTALL_DIRECTORY,
             _ENGINE_PACK=_ENGINE_PACK,
+            checkout_root=lambda: _repo,
         )
     )
 
@@ -529,7 +543,7 @@ class TestAC1AbsentLocalRuntime(unittest.TestCase):
 
     def test_dispatch_resolve_local_abient_mock(self):
         """dispatch.py resolve_local() with probe mocked ABSENT returns cleanly."""
-        _dispatch_path = Path(__file__).resolve().parent.parent.parent / "skills" / "local-agency" / "scripts" / "dispatch.py"
+        _dispatch_path = skills_root(Path(__file__).resolve().parents[2]) / "local-agency" / "scripts" / "dispatch.py"
         spec = importlib.util.spec_from_file_location("dispatch_test", _dispatch_path)
         dispatch_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dispatch_mod)
@@ -591,7 +605,7 @@ class TestAC5StoppedService(unittest.TestCase):
 class TestAC7OwnerApprovalMarker(unittest.TestCase):
     """AC-7: every install/download/build/start/service section in local-runtime-bringup.md contains 'Owner approval required'."""
 
-    _BRINGUP_PATH = Path(__file__).resolve().parent.parent.parent / "skills" / "local-runtimes" / "references" / "local-runtime-bringup.md"
+    _BRINGUP_PATH = skills_root(_ROOT) / "local-runtimes" / "references" / "local-runtime-bringup.md"
 
     @classmethod
     def setUpClass(cls):

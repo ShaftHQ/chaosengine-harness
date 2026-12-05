@@ -6,7 +6,7 @@ license: MIT
 
 # Job search
 
-Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../references/work-github-playbook.md#outbound-send).
+Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../harness/references/work-github-playbook.md#outbound-send).
 
 **Applicant profile (private):** identity, education, experience, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority, excluded regions, currency, tracker paths stay in a **private per-user store**. Never copy them into this skill tree.
 
@@ -45,4 +45,4 @@ Route via [channels](references/channels.md). Email: CV attached to an address o
 - Never invent achievements, features, or metrics.
 - Tracker is a cache; read back after every write.
 - Run [check_abstraction.py](scripts/check_abstraction.py) before claiming the tree is clean.
-- Live exams and form-fill-as-the-applicant work: [ethics card](../../companions/ethics-card.md).
+- Live exams and form-fill-as-the-applicant work: [ethics card](../../harness/companions/ethics-card.md).

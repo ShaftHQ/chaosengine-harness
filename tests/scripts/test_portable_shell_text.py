@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import importlib.util
 import inspect
 import tempfile
@@ -11,6 +13,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -25,8 +33,8 @@ def load(path: Path, name: str):
 class PortableShellTextTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.install = load(ROOT / "install.py", "ce_portable_shell_install")
-        cls.bootstrap = load(ROOT / "bootstrap.py", "ce_portable_shell_bootstrap")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_portable_shell_install")
+        cls.bootstrap = load(installer_entry(ROOT, "bootstrap.py"), "ce_portable_shell_bootstrap")
 
     def test_desync_fix_next_fallback_is_two_git_lines(self):
         text = self.install.DESYNC_FIX_NEXT_FALLBACK
@@ -112,5 +120,5 @@ class PortableShellTextTest(unittest.TestCase):
         self.assertIn("Read one, never both.", text)
         self.assertNotIn("Read one of those", text)
         self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", text)
-        self.assertIn("or `skills/chaos-engine/SKILL.md`", text)
+        self.assertIn("or `harness/skills/chaos-engine/SKILL.md`", text)
         self.assertIn(".chaos-engine/identity.md", text)

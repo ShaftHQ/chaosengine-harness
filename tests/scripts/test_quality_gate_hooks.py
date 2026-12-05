@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import hooks_root, rules_root, runtime_root, skills_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -25,7 +26,7 @@ def _module_text(path: Path) -> str:
     return "".join(chunks)
 
 
-SKILL = ROOT / "skills" / "web-e2e-automation"
+SKILL = skills_root(ROOT) / "web-e2e-automation"
 FORBIDDEN = ("ShaftHQ", "SHAFT_ENGINE")
 GAP_HOSTS = frozenset({"copilot", "cursor", "opencode"})
 
@@ -112,9 +113,9 @@ def fn_with(*lines: str) -> str:
 class QualityGateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.gate = load(ROOT / "rules" / "quality_gate_tests.py", "ce_test_quality_gate_219")
-        cls.guard = load(ROOT / "hooks" / "guard.py", "ce_guard_quality_219")
-        cls.pre_done = load(ROOT / "runtime" / "pre_done_review.py", "ce_pre_done_quality_219")
+        cls.gate = load(rules_root(ROOT) / "quality_gate_tests.py", "ce_test_quality_gate_219")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_quality_219")
+        cls.pre_done = load(runtime_root(ROOT) / "pre_done_review.py", "ce_pre_done_quality_219")
 
     def test_path_matrix(self):
         gate = self.gate
@@ -634,8 +635,8 @@ class QualityGateTests(unittest.TestCase):
 class GuardParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.guard = load(ROOT / "hooks" / "guard.py", "ce_guard_quality_219")
-        cls.kernel = load(ROOT / "hooks" / "kernel.py", "ce_kernel_quality_231")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_quality_219")
+        cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_kernel_quality_231")
 
     def _block(self, event_name: str, tool_name: str, tool_input: dict, host: str = "claude"):
         event = {"hook_event_name": event_name, "cwd": str(ROOT), "session_id": "ws3"}
@@ -706,7 +707,7 @@ class GuardParityTests(unittest.TestCase):
         env["CHAOS_ENGINE_HOST"] = host
         env.pop("GROK_HOOK_EVENT", None)
         return subprocess.run(
-            [sys.executable, str(ROOT / "hooks" / "guard.py")],
+            [sys.executable, str(hooks_root(ROOT) / "guard.py")],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
@@ -1088,7 +1089,7 @@ class GuardParityTests(unittest.TestCase):
 class PreDoneParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pre_done = load(ROOT / "runtime" / "pre_done_review.py", "ce_pre_done_quality_219")
+        cls.pre_done = load(runtime_root(ROOT) / "pre_done_review.py", "ce_pre_done_quality_219")
 
     def _diff(self, path: str, line: str) -> str:
         return "\n".join(
@@ -1130,7 +1131,7 @@ class PreDoneParityTests(unittest.TestCase):
             path = Path(temporary) / "obs.json"
             path.write_text(json.dumps({"proof_required": False, "diff": bad}), encoding="utf-8")
             completed = subprocess.run(
-                [sys.executable, str(ROOT / "runtime" / "pre_done_review.py"), "--gate", str(path)],
+                [sys.executable, str(runtime_root(ROOT) / "pre_done_review.py"), "--gate", str(path)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -1156,7 +1157,7 @@ _MISS = object()
 class FilePayloadParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.kernel = load(ROOT / "hooks" / "kernel.py", "ce_kernel_payload_231")
+        cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_kernel_payload_231")
 
     def _check(
         self,
@@ -1339,7 +1340,7 @@ class FilePayloadParityTests(unittest.TestCase):
         self.assertEqual("Edit", multi.tool_name)
 
     def test_guard_source_has_no_duplicate_quality_key_tables(self):
-        text = _module_text(ROOT / "hooks" / "guard.py")
+        text = _module_text(hooks_root(ROOT) / "guard.py")
         for name in (
             "_QUALITY_PATH_KEYS",
             "_QUALITY_WRITE_KEYS",
