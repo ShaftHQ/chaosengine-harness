@@ -258,7 +258,11 @@ def _git(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def source_tree_kind(project: Path) -> str | None:
-    if (project / "runtime" / "hosts.py").is_file() and (project / "install.py").is_file():
+    hosts = (project / "runtime" / "hosts.py").is_file() or (
+        project / "harness" / "runtime" / "hosts.py"
+    ).is_file()
+    install = (project / "install.py").is_file() or (project / "installer" / "install.py").is_file()
+    if hosts and install:
         return "harness"
     nested = project / "chaos-engine"
     if (nested / "runtime" / "hosts.py").is_file() or (nested / "hosts.py").is_file():

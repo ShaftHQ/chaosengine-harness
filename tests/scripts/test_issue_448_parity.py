@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import harness_root, installer_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import harness_root, hooks_root, installer_root, runtime_root, tool_entry  # noqa: E402
 MANIFEST_PATH = harness_root(ROOT) / "schemas" / "host-adapter.v1.json"
 PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
@@ -78,7 +78,7 @@ def proof_path(proof: str) -> str:
 
 
 def layout_file(rel: str) -> Path:
-    """Resolve install_parts via installer_root; skills/references via harness_root."""
+    """Resolve install_parts via installer_root; skills/references/runtime/hooks via layout roots."""
     rel = rel.lstrip("./")
     if rel.startswith(("install_parts/", "bootstrap_parts/")):
         path = installer_root(ROOT) / rel
@@ -86,6 +86,14 @@ def layout_file(rel: str) -> Path:
             return path
     if rel.startswith(("skills/", "references/")):
         path = harness_root(ROOT) / rel
+        if path.exists():
+            return path
+    if rel.startswith("runtime/"):
+        path = runtime_root(ROOT) / rel[len("runtime/") :]
+        if path.exists():
+            return path
+    if rel.startswith("hooks/"):
+        path = hooks_root(ROOT) / rel[len("hooks/") :]
         if path.exists():
             return path
     return ROOT / rel
@@ -222,12 +230,11 @@ def test_shipped_checks_still_have_their_source_proofs() -> None:
         "hooks/kernel_parts/01.py": ("fcntl", "msvcrt"),
         "scripts/ci/env_doctor.py": ("xcode-select", "-p"),
     }.items():
-        proof = installer_root(ROOT) / relative
-        text = (proof if proof.is_file() else ROOT / relative).read_text(encoding="utf-8")
+        text = layout_file(relative).read_text(encoding="utf-8")
         for phrase in phrases:
             assert phrase in text, (relative, phrase)
     for relative in ("hooks/launch.js", "hooks/launch.py"):
-        text = (ROOT / relative).read_text(encoding="utf-8")
+        text = layout_file(relative).read_text(encoding="utf-8")
         assert text.encode("utf-8").decode("utf-8") == text
         assert "SessionStart" in text or "PostToolUse" in text
     assert "hooks/launch.js" in (installer_root(ROOT) / "install_parts" / "04.py").read_text(encoding="utf-8")
