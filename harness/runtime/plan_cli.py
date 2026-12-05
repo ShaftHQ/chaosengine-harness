@@ -24,7 +24,7 @@ import plan_sticky  # noqa: E402
 
 USAGE = """\
 usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT] [--triage TEXT]
-       tool.py plan show TASK [--format term|md|mermaid|html|json] [--out PATH] [--pr-section]
+       tool.py plan show TASK [--format term|md|mermaid|html|json|compact] [--out PATH] [--pr-section]
        tool.py plan step TASK STEP --status STATUS [--evidence KIND:REF]... [--note TEXT]
        tool.py plan edit TASK (--add TITLE [--after ID] | --remove ID | --move ID --after ID | --retitle ID TEXT)
        tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT]
@@ -32,6 +32,7 @@ usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal
        tool.py plan stop TASK
        tool.py plan gate TASK
        tool.py plan watch TASK
+       tool.py plan watch --latest
        tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 
 exit 0 ok, 1 validation, 2 usage, 4 awaiting, 5 stopped, 6 no plan
@@ -97,6 +98,79 @@ def _comments(specs: list[str], plan: dict) -> list[dict]:
     return comments
 
 
+def _scope_tier(triage: str) -> str:
+    label = " ".join(triage.strip().casefold().replace("_", " ").replace("-", " ").replace("/", " ").split())
+    words = set(label.split())
+    if not label or words <= {"trivial", "one", "file", "reversible"} or label.startswith("trivial"):
+        return "trivial"
+    if "scoped" in words:
+        return "scoped"
+    if words & {"big", "vague", "contract"}:
+        return "big"
+    return ""
+
+
+def materialize_after_scope(
+    task: str,
+    steps: list,
+    *,
+    triage: str,
+    files: list[str] | None = None,
+    goal: str = "",
+) -> int:
+    """Write a scoped or big plan through plan new. A trivial one-file task writes nothing."""
+    tier = _scope_tier(triage)
+    one_file = files is not None and len(files) <= 1
+    if tier == "trivial" or (one_file and tier not in {"scoped", "big"}):
+        return 0
+    if tier not in {"scoped", "big"} or len(steps) < 2:
+        return 0
+    titles: list[str] = []
+    for step in steps:
+        if isinstance(step, dict):
+            titles.append(str(step.get("title") or step.get("content") or ""))
+        else:
+            titles.append(str(step))
+    import tempfile
+
+    handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
+    path = Path(handle.name)
+    try:
+        handle.write("".join(f"- [ ] {title}\n" for title in titles))
+        handle.close()
+        argv = ["new", task, "--from-md", str(path)]
+        if goal:
+            argv.extend(["--goal", goal])
+        if triage:
+            argv.extend(["--triage", triage])
+        return main(argv)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def latest_active_task() -> str | None:
+    """Newest plan that still has an open step, else the newest plan."""
+    root = plan_model.task_ledger.tasks_root()
+    if not root.is_dir():
+        return None
+    paths = [path for path in root.glob("*.plan.json") if path.is_file()]
+    paths.sort(key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
+    fallback = None
+    for path in paths:
+        task = path.name[: -len(".plan.json")]
+        if not plan_model.task_ledger.NAME_RE.match(task):
+            continue
+        if fallback is None:
+            fallback = task
+        try:
+            plan = plan_model.load(task)
+        except (OSError, plan_model.PlanError):
+            continue
+        if plan and any(step.get("status") not in plan_model.TERMINAL_STATUSES for step in plan.get("steps") or []):
+            return task
+    return fallback
+
+
 def watch_task(
     task: str,
     *,
@@ -107,33 +181,47 @@ def watch_task(
     on_wait=None,
     max_loops: int | None = None,
     caps=None,
+    latest: bool = False,
 ) -> int:
     sink = out if out is not None else sys.stdout
     chosen = caps or plan_render.fixed_caps(unicode=False, width=80, tty=is_tty)
     previous = None
     loops = 0
+    announced = False
+    current = task
     while True:
-        plan = plan_model.load(task)
+        if latest:
+            found = latest_active_task()
+            if found != current:
+                previous = None
+            current = found or ""
+        plan = plan_model.load(current) if current else None
         if plan is None:
-            print("plan: no plan", file=sys.stderr)
-            return 6
-        signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
-        if signature != previous:
-            done, total = plan_model.progress(plan)
-            if is_tty:
-                sink.write("\033[2J\033[H")
-                sink.write(plan_render.render_term(plan, chosen))
-            elif previous is None:
-                sink.write(f"{done}/{total} done\n")
-            else:
-                prior = {item[0]: item for item in previous}
-                for item in signature:
-                    if prior.get(item[0]) != item:
-                        sink.write(f"{item[0]} {item[1]} {done}/{total} done\n")
-            sink.flush()
-            previous = signature
-        if all(step["status"] in plan_model.TERMINAL_STATUSES for step in plan["steps"]):
-            return 0
+            if not latest:
+                print("plan: no plan", file=sys.stderr)
+                return 6
+            if not announced:
+                sink.write("Waiting for active ChaosEngine plan...\n")
+                sink.flush()
+                announced = True
+        else:
+            signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
+            if signature != previous:
+                done, total = plan_model.progress(plan)
+                if is_tty:
+                    sink.write("\033[2J\033[H")
+                    sink.write(plan_render.render_term(plan, chosen))
+                elif previous is None:
+                    sink.write(f"{done}/{total} done\n")
+                else:
+                    prior = {item[0]: item for item in previous}
+                    for item in signature:
+                        if prior.get(item[0]) != item:
+                            sink.write(f"{item[0]} {item[1]} {done}/{total} done\n")
+                sink.flush()
+                previous = signature
+            if not latest and all(step["status"] in plan_model.TERMINAL_STATUSES for step in plan["steps"]):
+                return 0
         if max_loops is not None and loops >= max_loops:
             return 0
         loops += 1
@@ -241,8 +329,17 @@ def _cmd_gate(ns: argparse.Namespace) -> int:
 
 
 def _cmd_watch(ns: argparse.Namespace) -> int:
+    if not ns.latest and not ns.task:
+        print(USAGE, end="", file=sys.stderr)
+        return 2
     tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
-    return watch_task(ns.task, is_tty=tty, caps=plan_render.caps_for(sys.stdout), poll_s=1.0)
+    return watch_task(
+        ns.task or "",
+        latest=bool(ns.latest),
+        is_tty=tty,
+        caps=plan_render.caps_for(sys.stdout),
+        poll_s=1.0,
+    )
 
 
 def _cmd_walk(ns: argparse.Namespace) -> int:
@@ -275,7 +372,7 @@ def _parser() -> argparse.ArgumentParser:
     new.set_defaults(func=_cmd_new)
     show = sub.add_parser("show")
     show.add_argument("task")
-    show.add_argument("--format", default="term", choices=("term", "md", "mermaid", "html", "json"))
+    show.add_argument("--format", default="term", choices=("term", "md", "mermaid", "html", "json", "compact"))
     show.add_argument("--out")
     show.add_argument("--pr-section", action="store_true")
     show.set_defaults(func=_cmd_show)
@@ -308,7 +405,8 @@ def _parser() -> argparse.ArgumentParser:
     gate.add_argument("task")
     gate.set_defaults(func=_cmd_gate)
     watch = sub.add_parser("watch")
-    watch.add_argument("task")
+    watch.add_argument("task", nargs="?")
+    watch.add_argument("--latest", action="store_true")
     watch.set_defaults(func=_cmd_watch)
     walk = sub.add_parser("walkthrough")
     walk.add_argument("task")

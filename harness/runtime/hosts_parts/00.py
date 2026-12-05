@@ -198,7 +198,6 @@ CHROMA_SCHEMA = {
 LEGACY_MANAGED_PATHS = (
     ".agents/skills/chaos-engine/SKILL.md",
     ".claude/skills/chaos-engine/SKILL.md",
-    ".gemini/skills/chaos-engine/SKILL.md",
     ".github/skills/chaos-engine/SKILL.md",
     "AGENTS.md",
     "CLAUDE.md",

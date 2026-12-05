@@ -1470,3 +1470,28 @@ RULES = (
         predicate_code="stop_without_target",
     ),
 )
+
+
+def _testing_prompt_hook_point() -> None:
+    """UserPromptSubmit advisory when this kernel is the hook process. Never exits 2."""
+    if __name__ != "__main__":
+        return
+    import importlib.util
+    import sys
+
+    try:
+        raw = sys.stdin.read()
+    except Exception:
+        return
+    router = Path(__file__).resolve().parent / "test_router.py"
+    if not router.is_file():
+        return
+    spec = importlib.util.spec_from_file_location("ce_test_router", router)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        module.hook_main(raw)
+    except Exception:
+        return

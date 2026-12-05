@@ -8,7 +8,7 @@ license: MIT
 
 # API integration testing
 
-On-demand router. Do not paste this body into the always-loaded card. Load ONE reference per turn.
+On-demand router. The hub is [test-engineering](../test-engineering/SKILL.md). Do not paste this body into the always-loaded card. Load ONE reference per turn.
 
 ## Pack routing
 

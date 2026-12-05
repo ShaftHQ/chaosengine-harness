@@ -395,6 +395,14 @@ def format_agent_summary(document: dict[str, object]) -> str:
     hook_advisory = _hooks_instruction_advisory(document)
     if hook_advisory:
         lines.append(hook_advisory)
+    path_warnings = []
+    components = document.get("components")
+    if isinstance(components, dict):
+        hooks = components.get("hooks")
+        if isinstance(hooks, dict) and isinstance(hooks.get("hookPathWarnings"), list):
+            path_warnings = [str(item) for item in hooks["hookPathWarnings"] if item]
+    if path_warnings:
+        lines.append("hooks-path: warn " + "; ".join(path_warnings))
     lines.extend(
         [
             "token-economy: " + " ".join(token_economy_status()),

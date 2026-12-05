@@ -697,3 +697,175 @@ def test_f9_templates_and_midline_comments(body, ok, status, reasons):
         "status": status,
         "reasons": reasons,
     }
+
+
+def _load_module(name: str, relative: str):
+    import importlib.util
+
+    path = ROOT / relative
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_router_names_unit_db_web_api_and_ignores_other_prompts():
+    router = _load_module("ce_test_router_565", "harness/hooks/test_router.py")
+    unit = router.route_testing_skills("add a unit test for the component")
+    assert unit == "Load skills/unit-and-component-testing/SKILL.md"
+    db = router.route_testing_skills("check the migration", ["db/schema.sql"])
+    assert "database-testing" in db
+    web_api = router.route_testing_skills("playwright e2e for the openapi checkout")
+    assert "web-e2e-automation" in web_api
+    assert "api-integration-testing" in web_api
+    assert router.route_testing_skills("refactor the parser and rename helpers") == ""
+    assert "sys.exit(2)" not in (ROOT / "harness/hooks/test_router.py").read_text(encoding="utf-8")
+
+
+def test_router_hook_returns_zero_and_empty_text_for_non_testing(capsys):
+    import json
+
+    router = _load_module("ce_test_router_hook_565", "harness/hooks/test_router.py")
+    raw = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "rename the helper"})
+    assert router.hook_main(raw) == 0
+    assert capsys.readouterr().out == ""
+    hinted = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "write a unit test"})
+    assert router.hook_main(hinted) == 0
+    assert "unit-and-component-testing" in capsys.readouterr().out
+    assert router.hook_main(json.dumps({"hook_event_name": "PreToolUse", "prompt": "unit test"})) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_kernel_prompt_hook_point_calls_router_and_does_not_exit_2():
+    text = (ROOT / "harness/hooks/kernel_parts/00.py").read_text(encoding="utf-8")
+    assert "_testing_prompt_hook_point" in text
+    assert "hook_main" in text
+    assert "sys.exit(2)" not in text[text.rfind("_testing_prompt_hook_point") :]
+    code = [line.strip() for line in text.splitlines() if line.strip()]
+    assert code[-1] != "_testing_prompt_hook_point()"
+
+
+def test_quality_gate_flags_sleep_assert_and_pii_only_on_tests():
+    gate = _load_module("ce_quality_gate_565", "harness/rules/quality_gate_tests.py")
+    sleep = "def test_pay():\n    time.sleep(1)\n"
+    report = gate.evaluate_content("tests/test_pay.py", sleep, None)
+    codes = {hit["code"] for hit in report["hits"]}
+    assert "TQ-SLEEP" in codes
+    assert "sleep" in codes
+    assert any("[TQ-SLEEP]" in hit["detail"] for hit in report["hits"])
+    allowed = "def test_pay():\n    time.sleep(1)  # allow-sleep: clock\n    assert paid\n"
+    assert "TQ-SLEEP" not in {hit["code"] for hit in gate.evaluate_content("tests/test_pay.py", allowed, None)["hits"]}
+    bare = "def test_pay():\n    paid = True\n"
+    assert "TQ-ASSERT" in {hit["code"] for hit in gate.evaluate_content("tests/test_pay.py", bare, None)["hits"]}
+    tautology = "def test_pay():\n    assert True\n"
+    assert "TQ-ASSERT" in {hit["code"] for hit in gate.evaluate_content("tests/test_pay.py", tautology, None)["hits"]}
+    prod = 'def test_pay():\n    url = "https://shop.prod.internal/checkout"\n    user = "ada@prod.internal"\n    assert url\n'
+    e2e = gate.evaluate_content("e2e/test_pay.py", prod, None)
+    assert "TQ-PII-PROD" in {hit["code"] for hit in e2e["hits"]}
+    unit = gate.evaluate_content("tests/test_pay.py", prod, None)
+    assert "TQ-PII-PROD" not in {hit["code"] for hit in unit["hits"]}
+    untouched = gate.evaluate_content("src/pay.py", sleep + prod, None)
+    assert untouched["hits"] == []
+    assert untouched["ok"] is True
+
+
+def test_recorder_parses_ctrf_junit_and_stdout(tmp_path: Path, monkeypatch):
+    import json
+
+    recorder = _load_module("ce_test_run_recorder_565", "harness/hooks/test_run_recorder.py")
+    assert recorder.is_test_command("python3 -m pytest -q tests/unit") is True
+    assert recorder.is_test_command("mvn -q compile") is False
+    assert recorder.is_test_command("npm test") is True
+    assert recorder.infer_test_level("npx playwright test e2e") == "web-e2e"
+    assert recorder.infer_test_level("pytest tests/unit") == "unit"
+    ctrf = {
+        "results": {
+            "summary": {"passed": 3, "failed": 1, "skipped": 0},
+            "tests": [{"name": "keeps", "status": "failed", "message": "boom"}],
+        }
+    }
+    (tmp_path / "ctrf.json").write_text(json.dumps(ctrf), encoding="utf-8")
+    (tmp_path / "junit.xml").write_text(
+        '<testsuite tests="4" failures="0" errors="1" skipped="1" time="1.5">'
+        '<testcase name="a"><error message="disk"/></testcase></testsuite>',
+        encoding="utf-8",
+    )
+    parsed = recorder.parse_test_results("pytest tests/unit", "", "", 1, tmp_path, 0)
+    assert parsed["passed"] == 3
+    assert parsed["failed"] == 1
+    assert parsed["first_failure"] == "boom"
+    assert parsed["level"] == "unit"
+    junit_dir = tmp_path / "reports"
+    junit_dir.mkdir()
+    (junit_dir / "suite.xml").write_text(
+        '<testsuite tests="4" failures="1" errors="0" skipped="1" time="2.0">'
+        '<testcase name="b"><failure message="nope"/></testcase></testsuite>',
+        encoding="utf-8",
+    )
+    # CTRF in the workdir root still wins over JUnit.
+    assert recorder.parse_test_results("pytest", "", "", 1, tmp_path, 0)["passed"] == 3
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    pytest_row = recorder.parse_test_results(
+        "pytest tests/unit",
+        "FAILED tests/test_pay.py::test_pay\n======= 2 failed, 32 passed, 1 skipped in 1.40s =======\n",
+        "",
+        1,
+        empty,
+        0,
+    )
+    assert pytest_row["passed"] == 32
+    assert pytest_row["failed"] == 2
+    assert pytest_row["skipped"] == 1
+    assert pytest_row["duration_s"] == 1.4
+    unit_row = recorder.parse_test_results(
+        "python -m unittest",
+        "Ran 5 tests in 0.20s\nFAILED (failures=1, errors=1)\n",
+        "",
+        1,
+        empty,
+        0,
+    )
+    assert unit_row["passed"] == 3
+    assert unit_row["failed"] == 1
+    assert unit_row["errors"] == 1
+    surefire = recorder.parse_test_results(
+        "mvn test",
+        "Tests run: 11, Failures: 0, Errors: 0, Skipped: 1\n",
+        "",
+        0,
+        empty,
+        0,
+    )
+    assert (surefire["passed"], surefire["skipped"], surefire["failed"]) == (10, 1, 0)
+    web = recorder.parse_test_results(
+        "npx playwright test",
+        "5 passed (18.2s)\n",
+        "",
+        0,
+        empty,
+        0,
+    )
+    assert web["passed"] == 5
+    assert web["level"] == "web-e2e"
+    assert web["duration_s"] == 18.2
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    entry = dict(pytest_row)
+    entry["commit_sha"] = "abc"
+    entry["fingerprint"] = "fp-1"
+    path = recorder.record_test_run("qa-565", entry)
+    assert path.name == "qa-565.test-runs.jsonl"
+    report = recorder.render_session_report("qa-565", unmeasured=["Mobile E2E (no mobile files changed)"])
+    assert "Executed Tests Summary" in report
+    assert "Not executed / Not measured" in report
+    assert "Mobile E2E" in report
+    assert "| Unit |" in report
+    import pre_done_review
+
+    fresh = {"task": "qa-565", "fingerprint": "fp-1", "proof_required": False}
+    assert "stale-test-evidence" not in pre_done_review.mechanical_problems(fresh)
+    stale = pre_done_review.mechanical_problems(
+        {"task": "qa-565", "fingerprint": "fp-2", "proof_required": False}
+    )
+    assert "stale-test-evidence" in stale

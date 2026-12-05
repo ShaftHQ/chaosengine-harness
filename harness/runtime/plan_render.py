@@ -199,6 +199,46 @@ def render_html(plan: dict) -> str:
     return _html_shell(title, "\n".join(chunks))
 
 
+def render_compact(plan: dict, *, unicode: bool = True) -> str:
+    """One Tier-3 line, at most 160 characters, with no trailing newline."""
+    marks = _UNI if unicode else _ASCII
+    dash = "–" if unicode else "-"
+    steps = [step for step in (plan.get("steps") or []) if isinstance(step, dict)]
+    done, total = plan_model.progress(plan)
+    done_ids: list[str] = []
+    for step in steps:
+        if step.get("status") != "done":
+            break
+        done_ids.append(str(step.get("id") or ""))
+    if not done_ids:
+        span = ""
+    elif len(done_ids) == 1:
+        span = done_ids[0]
+    else:
+        span = f"{done_ids[0]}{dash}{done_ids[-1]}"
+    current = next((step for step in steps if step.get("status") == "in_progress"), None)
+    nxt = next((step for step in steps if step.get("status") == "pending"), None)
+
+    def build(title: str) -> str:
+        parts = [f"Plan [{done}/{total}]:"]
+        if span:
+            parts.append(f" {marks['done']} {span}")
+        if current is not None:
+            shown = f" ({title})" if title else ""
+            parts.append(f" | {marks['in_progress']} Now: {current.get('id') or ''}{shown}")
+        if nxt is not None:
+            parts.append(f" | {marks['pending']} Next: {nxt.get('id') or ''}")
+        return "".join(parts)
+
+    title = str((current or {}).get("title") or "")
+    line = build(title)
+    if len(line) > 160 and title:
+        line = build(title[: max(0, len(title) - (len(line) - 160))].rstrip())
+    if len(line) > 160:
+        line = line[:160]
+    return line
+
+
 def render_json(plan: dict) -> str:
     import json
 
@@ -217,6 +257,9 @@ def render(plan: dict, fmt: str, *, caps: ce_ui.Capabilities | None = None, pr_s
         return render_html(plan)
     if chosen == "json":
         return render_json(plan)
+    if chosen == "compact":
+        use_unicode = True if caps is None else bool(caps.unicode)
+        return render_compact(plan, unicode=use_unicode) + "\n"
     raise plan_model.PlanError([f"unknown format: {fmt}"])
 
 

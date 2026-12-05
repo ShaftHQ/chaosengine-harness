@@ -611,6 +611,19 @@
 "since": "unknown"
 },
 {
+"name": "CHAOS_ENGINE_HOOK_LATENCY_N",
+"class": "maint",
+"type": "str",
+"default": "30",
+"values": "",
+"optin": "value",
+"effect": "Sample count for scripts/ci/hook_latency.py.",
+"read_at": [
+"scripts/ci/hook_latency.py:209"
+],
+"since": "2026-12-05"
+},
+{
 "name": "CHAOS_ENGINE_HYPERLINKS",
 "class": "user",
 "type": "str",
@@ -693,6 +706,19 @@
 "runtime/ce_ui.py:224"
 ],
 "since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_LEARNING_PREAUTHORIZED",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "1",
+"optin": "opt-in",
+"effect": "Set to 1 to allow a Learning Session to file issues.",
+"read_at": [
+"harness/hooks/session_scratch.py:574"
+],
+"since": "2026-12-05"
 },
 {
 "name": "CHAOS_ENGINE_LOCAL_CLONE",

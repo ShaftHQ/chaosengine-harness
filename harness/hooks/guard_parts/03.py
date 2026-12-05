@@ -96,6 +96,9 @@ def _delegation_block(
     if module is None:
         return ""
     cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if hasattr(module, "begin_diff"):
+        with contextlib.suppress(Exception):
+            module.begin_diff(cwd, tool_name, tool_input, commands)
     return module.writer_block(
         tool_name,
         tool_input,
@@ -131,7 +134,89 @@ def _delegation_commit_review(
         return module.record_review_round(tool_input, cwd) or ""
 
 
+def _finish_delegation_diff(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    module = _delegation_module()
+    if module is None or not hasattr(module, "finish_diff"):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    with contextlib.suppress(Exception):
+        module.finish_diff(cwd, tool_name, tool_input, commands)
+
+
+_DENY_NOT_ENFORCED = "deny not enforced: PostToolUse arrived for a tool call the guard denied"
+
+
+def _safe_call_token(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.:-]", "", value)[:80]
+
+
+def _tool_call_id(event: dict) -> str:
+    value = event.get("tool_use_id") or event.get("toolUseId") or event.get("tool_call_id") or ""
+    if not value and isinstance(event.get("toolCall"), dict):
+        value = event["toolCall"].get("id") or ""
+    return _safe_call_token(str(value).strip())
+
+
+def _denial_record_path(event: dict) -> Path | None:
+    session = _safe_call_token(_scope_session(event))
+    if not session:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return cwd / ".chaos-engine-state" / "sessions" / f"{session}.denied-calls"
+
+
+def _remember_pretool_denial(event: dict, event_name: str) -> None:
+    if not _preventive_event(event_name):
+        return
+    call_id = _tool_call_id(event)
+    path = _denial_record_path(event)
+    if not call_id or path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        if call_id in lines:
+            return
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(call_id + "\n")
+    except OSError:
+        return
+
+
+def _bump_deny_not_enforced(state_dir: Path) -> None:
+    counter = state_dir / "deny-not-enforced.count"
+    try:
+        current = int(counter.read_text(encoding="utf-8").strip() or "0")
+    except (OSError, ValueError):
+        current = 0
+    try:
+        counter.parent.mkdir(parents=True, exist_ok=True)
+        counter.write_text(f"{current + 1}\n", encoding="utf-8")
+    except OSError:
+        return
+
+
+def _note_unforced_denial(event: dict, event_name: str) -> str:
+    """Warn when PostToolUse arrives for a call PreToolUse already denied. Do not block."""
+    if event_name not in {"PostToolUse", "PostToolUseFailure"}:
+        return ""
+    call_id = _tool_call_id(event)
+    path = _denial_record_path(event)
+    if not call_id or path is None or not path.is_file():
+        return ""
+    try:
+        recorded = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    if call_id not in recorded:
+        return ""
+    _bump_deny_not_enforced(path.parent.parent)
+    print(_DENY_NOT_ENFORCED, file=sys.stderr)
+    return _DENY_NOT_ENFORCED
+
+
 def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:
+    _remember_pretool_denial(event, event_name)
     if _preventive_event(event_name) and justification is not None:
         with contextlib.suppress(Exception):
             cwd = Path(str(event.get("cwd") or Path.cwd()))
@@ -346,15 +431,63 @@ def _large_read_api():
     return module
 
 
+def _product_read_module():
+    cached = getattr(_product_read_module, "module", None)
+    if cached is not None:
+        return cached
+    path = _overlay_module("context_budget.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_product_read_budget", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _product_read_module.module = module
+    return module
+
+
+def _product_read_block(event: dict, tool_name: str, tool_input: object) -> str | None:
+    """Same read gate as the large-file deny. Retrieve never counts or denies."""
+    module = _product_read_module()
+    if module is None:
+        return None
+    reason = module.product_read_block_reason(
+        _scope_session(event),
+        str(tool_name or ""),
+        tool_input,
+        _event_commands(str(tool_name or ""), tool_input),
+    )
+    return reason or None
+
+
+def _with_memory_titles(context: str, cwd: Path) -> str:
+    """Append topic titles. Does not add a second constitution."""
+    module = _product_read_module()
+    if module is None:
+        return context
+    note = module.memory_session_note(cwd)
+    text = str(note.get("text") or "").strip()
+    if not text:
+        return context
+    cap = int(getattr(_lifecycle, "SESSION_START_MAX_BYTES", 4096))
+    combined = f"{context}\n\n{text}"
+    if len(json.dumps({"additionalContext": combined}).encode("utf-8")) <= cap:
+        return combined
+    return context
+
+
 def _large_read_reason(event: dict, tool_name: str, tool_input: object) -> str | None:
     event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "")
     if not _preventive_event(event_name):
         return None
     module = _large_read_api()
-    if module is None:
-        return None
-    cwd = event.get("cwd")
-    return module.deny_reason(tool_name, tool_input, cwd=str(cwd) if cwd else None)
+    if module is not None:
+        cwd = event.get("cwd")
+        reason = module.deny_reason(tool_name, tool_input, cwd=str(cwd) if cwd else None)
+        if reason:
+            return reason
+    return _product_read_block(event, tool_name, tool_input)
 
 
 def _ethics_api():
@@ -996,6 +1129,11 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"
+    if hasattr(reflection, "overlay_origin_drift"):
+        with contextlib.suppress(Exception):
+            overlay_drift = reflection.overlay_origin_drift(cwd_path)
+            if overlay_drift:
+                context = f"{context}\n\n{overlay_drift}"
     unfinished = _unfinished_tasks(Path(str(event.get("cwd") or Path.cwd())))
     if unfinished:
         context = f"{context}\n\n{unfinished}"
@@ -1004,6 +1142,15 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
             follow = session_scratch.prevention_followup(Path(str(event.get("cwd") or Path.cwd())))
             if follow:
                 context = f"{context}\n\n{follow}"
+    context = _with_memory_titles(context, cwd_path)
+    gate = _delegation_module()
+    if gate is not None and hasattr(gate, "session_mode_line"):
+        with contextlib.suppress(Exception):
+            mode_line = gate.session_mode_line(cwd_path) or ""
+            if mode_line:
+                candidate = f"{context}\n{mode_line}"
+                if len(candidate.encode("utf-8")) <= _lifecycle.SESSION_START_MAX_BYTES:
+                    context = candidate
     print(json.dumps({"additionalContext": context}))
     _mark_entry_injected(session_id)
     return 0
@@ -1043,7 +1190,37 @@ def _emit_notes(
                     text=advice,
                 )
     job_note = _live_job_note(event, event_name)
-    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note) if item]
+    denied_ran = _note_unforced_denial(event, event_name)
+    stop_note = ""
+    if event_name == "Stop":
+        gate = _delegation_module()
+        if gate is not None and hasattr(gate, "stop_summary"):
+            with contextlib.suppress(Exception):
+                stop_note = gate.stop_summary(Path(str(event.get("cwd") or Path.cwd()))) or ""
+    budget_note = ""
+    if event_name == "PostToolUse":
+        module = _product_read_module()
+        if module is not None:
+            budget_note = module.product_read_post_note(
+                session_id,
+                tool_name,
+                tool_input,
+                commands,
+            )
+    notes = [
+        item
+        for item in (
+            retrieve_note,
+            complexity_hint,
+            advice,
+            open_pr_note,
+            job_note,
+            denied_ran,
+            stop_note,
+            budget_note,
+        )
+        if item
+    ]
     if notes:
         print(json.dumps({"additionalContext": "\n".join(notes)}))
 
@@ -1086,6 +1263,8 @@ def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_in
 
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
+    if event_name == "PostToolUse":
+        _finish_delegation_diff(event, tool_name, tool_input, commands)
     if event_name == "PreToolUse" and isinstance(event, dict):
         architect = _architect_intake()
         if architect is not None:

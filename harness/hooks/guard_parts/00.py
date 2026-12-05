@@ -7,7 +7,6 @@ repository guard stays outside the core and shares no code with it.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import io
 import json
@@ -16,15 +15,29 @@ import hashlib
 import importlib.util
 import posixpath
 import re
-import shutil
 import subprocess  # nosec B404 - fixed git argv for toplevel.
 import shlex
 import sys
-import tempfile
 import time
-import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
+
+
+class _LazyModule:
+    """Import a stdlib module on first attribute use (#552)."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __getattr__(self, attr: str):
+        import importlib
+
+        module = importlib.import_module(self._name)
+        globals()[self._name.split(".")[-1]] = module
+        return getattr(module, attr)
+
+
+ast = _LazyModule("ast")
 
 # PreToolUse plus the Claude events that share its deny policy.
 _PREVENTIVE_EVENTS = frozenset({
@@ -377,6 +390,18 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         return None
     if learning_completion_artifact(session_id) is not None:
         return None
+    if _learning_paid_by_note(event):
+        return None
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    if session_scratch is not None:
+        with contextlib.suppress(Exception):
+            session_scratch.run_learning_session(project, session_id, "lesson", run=None)
+    merged = ""
+    if hasattr(reflection, "preferred_stop_text"):
+        with contextlib.suppress(Exception):
+            merged = reflection.preferred_stop_text(project)
+    if merged:
+        return merged
     question = (
         session_scratch.PREVENTION_QUESTION
         if session_scratch is not None
@@ -387,15 +412,27 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         "every final delivery is owed. "
         "Diff the session lessons against the skills and references; a lesson "
         "already shipped in this pull request or already in a skill is not new. "
-        "File one spec issue and open ONE pull request (skip-release-notes, "
-        "auto-merge MERGE) for the new lessons, or finalize with nothing durable. "
         "Do not write them to a local queue or into chat. Product lessons may queue. "
+        "With no owner pre-authorization, do not run gh issue create or gh pr create. "
+        "Write one draft bullet `awaiting approval:`. "
         "Answer this question with ## Prevention bullets: "
         f"{question} "
         "Each bullet is `tracked: https://github.com/...` (an issue or pull that "
         "records the recommendation), or the section is the single line "
         "`nothing actionable`."
     )
+
+
+def _learning_paid_by_note(event: dict) -> bool:
+    """An awaiting-approval draft pays the Learning Session. No issue and no pull request."""
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = event.get("lastAssistantMessage")
+    if not isinstance(message, str) or "awaiting approval:" not in message.casefold():
+        return False
+    if session_scratch is None:
+        return False
+    return session_scratch.note_has_valid_close(message)
 
 
 def outcome_target(command: str, tool_name: str, explicit: object = None) -> str:
@@ -508,7 +545,7 @@ def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
     inject = getattr(read_pull_request_state, "inject", None)
     if inject is not None:
         return inject(branch)
-    gh = shutil.which("gh")
+    gh = _which("gh")
     if not gh:
         return "unavailable"
     try:
@@ -533,11 +570,77 @@ def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
     return "unavailable"
 
 
+def _which(name: str) -> str:
+    """PATH lookup. Windows keeps shutil; other platforms do not import it (#552)."""
+    if os.name == "nt":
+        import shutil
+
+        return shutil.which(name) or ""
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not directory:
+            continue
+        candidate = Path(directory) / name
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return ""
+
+
+def _branch_cache_paths(cwd: Path) -> tuple[Path, Path] | None:
+    for candidate in (cwd, *cwd.parents):
+        head = candidate / ".git" / "HEAD"
+        if head.is_file() and (candidate / ".git").is_dir():
+            state = candidate / ".chaos-engine-state"
+            if not state.is_dir():
+                return None
+            return state / "session-branch", head
+        if (candidate / ".git").exists():
+            return None
+    return None
+
+
+def _read_cached_branch(cwd: Path) -> str | None:
+    found = _branch_cache_paths(cwd)
+    if found is None:
+        return None
+    state, head = found
+    if not state.is_file():
+        return None
+    try:
+        name, _, stamp = state.read_text(encoding="utf-8").partition("\n")
+        if stamp.strip() != head.read_text(encoding="utf-8").strip():
+            return None
+    except OSError:
+        return None
+    name = name.strip()
+    return "" if name == "HEAD" else name or None
+
+
+def _write_cached_branch(cwd: Path, name: str) -> None:
+    if not name or name == "HEAD":
+        return
+    found = _branch_cache_paths(cwd)
+    if found is None:
+        return
+    state, head = found
+    try:
+        stamp = head.read_text(encoding="utf-8").strip()
+        state.write_text(name + "\n" + stamp + "\n", encoding="utf-8")
+    except OSError:
+        return
+
+
 def _push_head_branch(cwd: Path | None = None) -> str:
     inject = getattr(_push_head_branch, "inject", None)
     if callable(inject):
         return str(inject())
-    git = shutil.which("git")
+    root = cwd or Path.cwd()
+    cached = _read_cached_branch(root)
+    if cached is not None:
+        return cached
+    git = _which("git")
     if not git:
         return ""
     try:
@@ -554,7 +657,10 @@ def _push_head_branch(cwd: Path | None = None) -> str:
     if completed.returncode != 0:
         return ""
     name = completed.stdout.strip()
-    return "" if name == "HEAD" else name
+    if name == "HEAD":
+        return ""
+    _write_cached_branch(root, name)
+    return name
 
 
 def merged_pr_push_reason(commands: tuple[str, ...], *, lookup, head_branch: str) -> str:
@@ -767,8 +873,11 @@ def _pr_head_argument(arguments: list[str]) -> str | None:
 
 def _checkout_branch() -> str:
     """Current checkout branch. Empty when git cannot name it."""
-    git = shutil.which("git")
-    if git is None:
+    cached = _read_cached_branch(Path.cwd())
+    if cached is not None:
+        return cached
+    git = _which("git")
+    if not git:
         return ""
     try:
         completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
@@ -781,7 +890,9 @@ def _checkout_branch() -> str:
         return ""
     if completed.returncode != 0:
         return ""
-    return completed.stdout.strip()
+    name = completed.stdout.strip()
+    _write_cached_branch(Path.cwd(), name)
+    return name
 
 
 def _pr_create_branch(arguments: list[str]) -> str:
@@ -943,7 +1054,7 @@ def _open_pr_numbers(cwd: Path) -> list[int] | None:
 
     Closed and merged rows are ignored. Drafts stay in ``open``. None means do not advise.
     """
-    gh = shutil.which("gh")
+    gh = _which("gh")
     if not gh:
         _open_pr_skip("gh missing")
         return None
@@ -1128,7 +1239,7 @@ def _named_directory(prefix: list[str], flag: str) -> str | None:
 def _pushed_repository(prefix: list[str], work_tree: str | None) -> Path:
     """Repository the push acts on. ``-C`` and ``--git-dir`` beat the process cwd."""
     project = Path.cwd()
-    git = shutil.which("git")
+    git = _which("git")
     if git is not None:
         try:
             completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
