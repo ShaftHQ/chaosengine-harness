@@ -721,6 +721,14 @@ def component_fix_next(
     if status == "absent" and item.get("intentionalSkip") is True:
         return None
     fix_next = item.get("fixNext")
+    # Plugins and tools errors need a repair command. A heal-handoff path,
+    # including one that is not on disk, is not that command.
+    if (
+        name in {"plugins", "tools"}
+        and _is_install_failure_heal_handoff_fix_next(fix_next)
+        and not (isinstance(fix_next, str) and "--component" in fix_next)
+    ):
+        fix_next = None
     if isinstance(fix_next, str) and fix_next.strip():
         return fix_next.strip()
     detail = item.get("detail")
