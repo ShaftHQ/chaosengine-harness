@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, install_doc, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, install_doc, references_root, runtime_root, skills_root  # noqa: E402
 CE = ROOT
 HOST_IDS = (
     "claude",
@@ -70,7 +70,7 @@ def quiet_host_env() -> dict[str, str]:
 
 class MatrixContractTests(unittest.TestCase):
     def test_gap_exit2_and_instruction_only_rows_stay_bound(self):
-        matrix = (CE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(CE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         self.assertIn("GAP-EXIT2", matrix)
         self.assertIn("hosts.INSTRUCTION_ONLY_HOSTS", matrix)
         for gap in ("GAP-OPENCODE-HOOKS", "GAP-CURSOR-HOOKS", "GAP-GROKBOT-HOOKS"):
@@ -991,8 +991,8 @@ class InstallCommandDocsTests(unittest.TestCase):
                 self.assertIn(token, section, f"{relative} missing {token}")
 
     def test_harness_routes_docs_follow_the_change(self):
-        skill = (CE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
-        reference = (CE / "references/docs-follow-change.md").read_text(encoding="utf-8")
+        skill = (skills_root(CE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        reference = (references_root(CE) / "docs-follow-change.md").read_text(encoding="utf-8")
         self.assertIn("references/docs-follow-change.md", skill)
         self.assertIn("Docs follow the change", skill)
         self.assertIn("external-services inventory", reference)

@@ -15,7 +15,10 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _ROOT = _Path(__file__).resolve().parents[2]
-_sys.path.insert(0, str(_ROOT))  # noqa: E402
+if str(_ROOT / "harness") not in _sys.path:
+    _sys.path.insert(0, str(_ROOT / "harness"))
+from runtime.repo_layout import ensure_import_path  # noqa: E402
+ensure_import_path(_ROOT)
 _sys.path.insert(0, str(_ROOT / "evals"))  # noqa: E402
 
 import code_evaluators  # noqa: E402
@@ -31,7 +34,7 @@ def _planted_secret() -> str:
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import evals_experiments_root, hooks_root, references_root, runtime_root  # noqa: E402
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -45,7 +48,7 @@ TASKS = ROOT / "evals" / "live-tasks"
 
 
 def _source_bundle():
-    path = ROOT / "experiments" / "harness-uplift-55" / "bundle.py"
+    path = evals_experiments_root(ROOT) / "harness-uplift-55" / "bundle.py"
     spec = importlib.util.spec_from_file_location("uplift55_bundle", path)
     if spec is None or spec.loader is None:
         raise ImportError(path)
@@ -497,12 +500,12 @@ class UpliftAndLspTests(unittest.TestCase):
         self.assertIn("pom.xml", bundle)
         self.assertLess(bundle.index("pom.xml"), bundle.index("src/App.java"))
         self.assertLess(bundle.index("src/App.java"), bundle.index("notes.txt"))
-        protocol = (ROOT / "experiments" / "harness-uplift-55" / "PROTOCOL.md").read_text(encoding="utf-8")
+        protocol = (evals_experiments_root(ROOT) / "harness-uplift-55" / "PROTOCOL.md").read_text(encoding="utf-8")
         self.assertIn("blocked", protocol.casefold())
         self.assertIn("null", protocol)
 
     def test_lsp_lite_stays_off(self):
-        proof = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        proof = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         self.assertIn("no host proved", proof.casefold())
         guard = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn("lsp-lite", guard)

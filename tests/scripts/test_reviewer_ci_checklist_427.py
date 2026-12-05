@@ -9,10 +9,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import sys
+
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-ROLES = ROOT / "references/roles.md"
+from runtime.repo_layout import ensure_import_path, references_root  # noqa: E402
+ensure_import_path(ROOT)
+ROLES = references_root(ROOT) / "roles.md"
 WORKFLOWS = ROOT / ".github/workflows"
 REQUIRED_JOB = "Offline structure and syntax checks"
 PR_WORKFLOWS = (

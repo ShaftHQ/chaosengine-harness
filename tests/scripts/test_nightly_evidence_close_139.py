@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 SHA = "a40ede0b368ddff9d2fda803968708ecb7322a28"
 RUN = "https://github.com/example/widgets/actions/runs/44833666425"
 
@@ -130,7 +131,7 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         text = re.sub(
             r"\s+",
             " ",
-            (ROOT / "references/installer-program.md").read_text(encoding="utf-8"),
+            (references_root(ROOT) / "installer-program.md").read_text(encoding="utf-8"),
         )
         self.assertIn("jobs=all", text)
         self.assertIn("Related to #N", text)

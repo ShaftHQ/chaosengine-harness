@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+from runtime.repo_layout import ensure_import_path, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 
 import harness_reachability as reach  # noqa: E402
@@ -18,7 +20,7 @@ CARDS = [
     f"{BASE}/references/{name}.md"
     for name in ("plan", "slide", "technical", "teach", "review", "sources")
 ]
-ROUTER = ROOT / "skills/chaos-engine/SKILL.md"
+ROUTER = skills_root(ROOT) / "chaos-engine/SKILL.md"
 HOST_CONTEXTS = {
     "claude": ["docs/guides/tools/claude.md"],
     "codex": ["docs/guides/tools/codex.md"],
@@ -33,7 +35,22 @@ HOST_CONTEXTS = {
 }
 
 
+
+def _reached(path: str) -> str:
+    parts = Path(path).parts
+    if parts and parts[0] == "skills":
+        return skills_root(ROOT).joinpath(*parts[1:]).relative_to(ROOT).as_posix()
+    if parts and parts[0] == "references":
+        return references_root(ROOT).joinpath(*parts[1:]).relative_to(ROOT).as_posix()
+    return path
+
+
 def _text(path: str) -> str:
+    parts = Path(path).parts
+    if parts and parts[0] == "skills":
+        return (skills_root(ROOT).joinpath(*parts[1:])).read_text(encoding="utf-8")
+    if parts and parts[0] == "references":
+        return (references_root(ROOT).joinpath(*parts[1:])).read_text(encoding="utf-8")
     return (ROOT / path).read_text(encoding="utf-8")
 
 
@@ -46,14 +63,15 @@ class TechnicalPresentationsParityTest(unittest.TestCase):
             for context in contexts:
                 reached |= reach.link_walk(ROOT, context)[0]
             with self.subTest(host=host):
-                self.assertEqual([], [path for path in [SKILL, *CARDS] if path not in reached])
+                expected = [_reached(path) for path in [SKILL, *CARDS]]
+                self.assertEqual([], [path for path in expected if path not in reached])
 
     def test_one_source_no_host_copies(self) -> None:
         copies = [
             path for path in ROOT.glob("**/technical-presentations/SKILL.md")
             if ".chaos-engine" not in path.parts and ".git" not in path.parts
         ]
-        self.assertEqual([ROOT / SKILL], copies)
+        self.assertEqual([skills_root(ROOT) / "technical-presentations" / "SKILL.md"], copies)
 
     def test_parity_row_covers_every_host(self) -> None:
         data = json.loads(_text("scripts/ci/agent_harness_parity.json"))

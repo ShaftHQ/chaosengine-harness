@@ -5,9 +5,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from runtime.repo_layout import skills_root
 from runtime import architect_intake
 
 ROOT = Path(__file__).resolve().parents[2]
+SKILLS = skills_root(ROOT)
 
 
 class ClassifyTierTests(unittest.TestCase):
@@ -50,6 +52,8 @@ class WriteBlockTests(unittest.TestCase):
 
 class SkillByteCapTests(unittest.TestCase):
     def _size(self, rel):
+        if rel.startswith("skills/"):
+            return (SKILLS / rel.removeprefix("skills/")).stat().st_size
         return (ROOT / rel).stat().st_size
 
     def test_architect_skill_cap(self):
@@ -70,14 +74,14 @@ class SkillByteCapTests(unittest.TestCase):
             "data-and-ai-systems",
         )
         for skill in target_skills:
-            refs = ROOT / "skills" / skill / "references"
+            refs = SKILLS / skill / "references"
             self.assertTrue(refs.is_dir(), msg=f"missing references dir for {skill}")
             for card in refs.glob("*.md"):
                 self.assertLessEqual(card.stat().st_size, 2500, msg=str(card))
 
     def test_relative_links_exist(self):
         import re
-        for skill_dir in (ROOT / "skills").iterdir():
+        for skill_dir in (SKILLS).iterdir():
             if not skill_dir.is_dir():
                 continue
             skill_md = skill_dir / "SKILL.md"
@@ -92,7 +96,7 @@ class SkillByteCapTests(unittest.TestCase):
                 self.assertTrue(target.is_file(), msg=f"broken link {link} in {skill_md}")
 
     def test_architect_has_ten_cards(self):
-        refs = sorted((ROOT / "skills/architect/references").glob("*.md"))
+        refs = sorted((SKILLS / "architect/references").glob("*.md"))
         self.assertEqual(10, len(refs))
 
     def test_new_skills_card_counts(self):
@@ -105,7 +109,7 @@ class SkillByteCapTests(unittest.TestCase):
             "data-and-ai-systems": 2,
         }
         for skill, count in expected.items():
-            refs = list((ROOT / "skills" / skill / "references").glob("*.md"))
+            refs = list((SKILLS / skill / "references").glob("*.md"))
             self.assertEqual(count, len(refs), msg=skill)
 
 

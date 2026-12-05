@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
 
 
 def _load():
@@ -112,7 +112,7 @@ class OwnerGateTest(unittest.TestCase):
             "references/work-github-playbook.md",
             "references/bot-entry.md",
         ):
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            text = (references_root(ROOT) / relative.split("/", 1)[1]).read_text(encoding="utf-8")
             self.assertIn("blocking: unverifiable", text)
             self.assertIn("runtime/owner_gate.py", text)
 

@@ -9,7 +9,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, runtime_root, references_root, skills_root  # noqa: E402
+
+
+def _layout_file(relative: str) -> Path:
+    top, _, rest = relative.partition("/")
+    if top == "references":
+        return references_root(ROOT) / rest
+    if top == "skills":
+        return skills_root(ROOT) / rest
+    return ROOT / relative
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -19,12 +28,12 @@ def _module_text(path: Path) -> str:
     return "".join(chunks)
 
 
-SKILL = ROOT / "skills/self-improve/SKILL.md"
-RESEARCH = ROOT / "skills/self-improve/references/research-adopt-reject.md"
-TAXONOMY = ROOT / "skills/self-improve/references/observation-taxonomy.md"
-ACTIVATION = ROOT / "skills/self-improve/references/activation.md"
-UPSTREAM = ROOT / "skills/self-improve/UPSTREAM.md"
-LICENSE = ROOT / "skills/self-improve/LICENSE"
+SKILL = skills_root(ROOT) / "self-improve/SKILL.md"
+RESEARCH = skills_root(ROOT) / "self-improve/references/research-adopt-reject.md"
+TAXONOMY = skills_root(ROOT) / "self-improve/references/observation-taxonomy.md"
+ACTIVATION = skills_root(ROOT) / "self-improve/references/activation.md"
+UPSTREAM = skills_root(ROOT) / "self-improve/UPSTREAM.md"
+LICENSE = skills_root(ROOT) / "self-improve/LICENSE"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
 LEARNING = runtime_root(ROOT) / "learning.py"
 
@@ -47,10 +56,10 @@ class SelfImproveSkillTests(unittest.TestCase):
         skill = SKILL.read_text(encoding="utf-8")
         activation = ACTIVATION.read_text(encoding="utf-8")
         checkpoints = (
-            ROOT / "references/harness-learn.md"
+            references_root(ROOT) / "harness-learn.md"
         ).read_text(encoding="utf-8")
         owner = (
-            ROOT / "references/process-owner-scrum-master.md"
+            references_root(ROOT) / "process-owner-scrum-master.md"
         ).read_text(encoding="utf-8")
         for text in (skill, activation, checkpoints, owner):
             flat = " ".join(text.split())
@@ -121,7 +130,7 @@ class SelfImproveSkillTests(unittest.TestCase):
             self.assertNotIn("password", raw.casefold())
 
     def test_router_skill_points_at_self_improve(self):
-        router = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
+        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("self-improve", router)
@@ -132,14 +141,14 @@ class SelfImproveSkillTests(unittest.TestCase):
         self.assertIn("harness parity", activation.casefold())
         self.assertIn("hooks own", activation.casefold())
         self.assertIn("learning session", activation.casefold())
-        router = (ROOT / "skills/chaos-engine/SKILL.md").read_text(
+        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("learning session after every final delivery", router.casefold())
         self.assertNotIn("only on trigger", router.casefold())
-        decisions = (ROOT / "references/preserved-decisions.md").read_text(encoding="utf-8")
+        decisions = (references_root(ROOT) / "preserved-decisions.md").read_text(encoding="utf-8")
         self.assertIn("never local queues", decisions.casefold())
-        life = (ROOT / "references/lifecycle-hooks.md").read_text(
+        life = (references_root(ROOT) / "lifecycle-hooks.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("gh pr merge", life)
@@ -178,12 +187,12 @@ class SelfImproveSkillTests(unittest.TestCase):
                  "skills/self-improve/SKILL.md", "skills/self-improve/references/activation.md",
                  "addons/design-skills/references/pipelines/runbook.md")
         for home in homes:
-            text = " ".join((ce / home).read_text(encoding="utf-8").split())
+            text = " ".join(_layout_file(home).read_text(encoding="utf-8").split())
             with self.subTest(home=home):
                 self.assertIn("Learning Session after every final delivery", text)
                 self.assertNotIn("only when a trigger fired", text)
                 self.assertNotIn("only on trigger", text)
-        router = " ".join((ce / "references/router-contract.md").read_text(encoding="utf-8").split())
+        router = " ".join((references_root(ROOT) / "router-contract.md").read_text(encoding="utf-8").split())
         for rule in ("the owner approves a deliverable", "a publish (release, deploy, upload) completes",
                      "the final pull request of a task merges", "without the owner asking",
                      "File one spec issue", "Open ONE pull request", "`skip-release-notes`",
@@ -194,7 +203,7 @@ class SelfImproveSkillTests(unittest.TestCase):
 
 def test_awaiting_approval_non_empty_draft_no_errors():
     """A ## Enhancements block whose only bullet is awaiting approval: plus a draft returns no errors."""
-    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _PATH = runtime_root(ROOT) / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
@@ -205,7 +214,7 @@ def test_awaiting_approval_non_empty_draft_no_errors():
 
 def test_awaiting_approval_empty_draft_error_names_draft():
     """awaiting approval: with an empty draft returns an error that names the draft."""
-    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _PATH = runtime_root(ROOT) / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
@@ -218,7 +227,7 @@ def test_awaiting_approval_empty_draft_error_names_draft():
 
 def test_nothing_actionable_with_draft_bullet_error():
     """nothing actionable together with that draft bullet returns an error."""
-    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _PATH = runtime_root(ROOT) / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
@@ -231,7 +240,7 @@ def test_nothing_actionable_with_draft_bullet_error():
 
 def test_nothing_actionable_inside_awaiting_approval_draft_no_errors():
     """A ## Enhancements block whose only bullet is awaiting approval: say nothing actionable in the draft returns no errors."""
-    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _PATH = runtime_root(ROOT) / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
@@ -242,7 +251,7 @@ def test_nothing_actionable_inside_awaiting_approval_draft_no_errors():
 
 def test_tracked_without_url_error():
     """tracked: without a GitHub URL returns an error."""
-    _PATH = Path(__file__).resolve().parents[2] / "runtime" / "enhancement_disposition.py"
+    _PATH = runtime_root(ROOT) / "enhancement_disposition.py"
     _spec = importlib.util.spec_from_file_location("enhancement_disposition", _PATH)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)

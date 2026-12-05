@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, hooks_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def load(path: Path, name: str):
@@ -99,7 +100,7 @@ class OpenPrAdvisoryTests(unittest.TestCase):
             raised, raised_problem = self.guard._open_pr_cap(root)
         self.assertEqual("", raised_problem)
         self.assertEqual(4, raised)
-        kanban = (ROOT / "skills" / "kanban" / "SKILL.md").read_text(encoding="utf-8")
+        kanban = (skills_root(ROOT) / "kanban" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("default stays one stream", kanban)
 
 

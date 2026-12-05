@@ -14,7 +14,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-from runtime.repo_layout import runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import ensure_import_path, harness_root, installer_entry, runtime_root, tool_entry  # noqa: E402
+ensure_import_path(ROOT)
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import model_routing as mr
@@ -700,23 +701,23 @@ class TestNoVendorModelIds(unittest.TestCase):
 
 class TestSchemaFile(unittest.TestCase):
     def test_schema_file_exists(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         self.assertTrue(schema_path.exists(), f"Schema file missing: {schema_path}")
 
     def test_schema_file_valid_json(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         text = schema_path.read_text(encoding="utf-8")
         data = json.loads(text)
         self.assertIsInstance(data, dict)
 
     def test_schema_has_required_keys(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         data = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertIn("schema", data.get("properties", {}))
         self.assertIn("tiers", data.get("properties", {}))
 
     def test_schema_tier_candidate_required_keys(self):
-        schema_path = ROOT / "schemas" / "model-routing.v1.json"
+        schema_path = harness_root(ROOT) / "schemas" / "model-routing.v1.json"
         data = json.loads(schema_path.read_text(encoding="utf-8"))
         props = data["properties"]["tiers"]["properties"]
         for tier_name in ("plan", "review", "execute", "routine", "bulk"):

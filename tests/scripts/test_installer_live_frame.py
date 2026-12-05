@@ -28,7 +28,8 @@ from vt_screen import Screen
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import brand_root, ensure_import_path, installer_entry, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 GOLDEN = ROOT / "tests" / "scripts" / "golden" / "installer-frame"
 OPS = (
     "Resolve source",
@@ -391,7 +392,7 @@ def test_legacy_code_pages_use_ascii(encoding: str) -> None:
 
 
 def test_mark_aspect_is_within_ten_percent_of_the_symbol() -> None:
-    layers = MARK.load_layers((ROOT / "assets" / "brand" / "symbol-primary.svg").read_text(encoding="utf-8"))
+    layers = MARK.load_layers((brand_root(ROOT) / "symbol-primary.svg").read_text(encoding="utf-8"))
     left, top, right, bottom = MARK.ink_box(layers)
     ink = (right - left) / (bottom - top)
     assert abs(ink - 0.80) / 0.80 < 0.05

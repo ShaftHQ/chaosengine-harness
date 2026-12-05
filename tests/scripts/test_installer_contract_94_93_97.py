@@ -25,15 +25,16 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_root, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_root, references_root, runtime_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 COMMIT = "a" * 40
 WORKFLOW = ROOT / ".github/workflows" / "installer-contract.yml"
 UPSTREAM = ROOT / ".github" / "workflows" / "upstream-watch.yml"
 WINDOWS = ROOT / ".github" / "workflows" / "install-windows.yml"
 CELL = ROOT / "scripts" / "ci" / "installer_contract_cell.py"
-CI_SKILL = ROOT / "skills" / "ci-cd" / "SKILL.md"
-ARCHITECT = ROOT / "skills" / "architect" / "SKILL.md"
-RECEIPT = ROOT / "references" / "research-receipt.md"
+CI_SKILL = skills_root(ROOT) / "ci-cd" / "SKILL.md"
+ARCHITECT = skills_root(ROOT) / "architect" / "SKILL.md"
+RECEIPT = references_root(ROOT) / "research-receipt.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 DOC_URLS = (

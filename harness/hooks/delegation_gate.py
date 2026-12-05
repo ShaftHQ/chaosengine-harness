@@ -1078,7 +1078,10 @@ def _brief_sha256(brief: str) -> str:
 
 def _eval_suite():
     """Load pass^k and flakiness from the harness eval suite. Do not copy the math."""
-    path = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    here = Path(__file__).resolve()
+    # This file is harness/hooks/delegation_gate.py. The suite stays at the repo root.
+    base = here.parents[2] if here.parents[1].name == "harness" else here.parents[1]
+    path = base / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
     spec = importlib.util.spec_from_file_location("chaos_engine_harness_eval_suite", path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {path}")

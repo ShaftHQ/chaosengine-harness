@@ -12,7 +12,12 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import manifest_path, runtime_root, evals_experiments_root  # noqa: E402
+from runtime.repo_layout import (  # noqa: E402
+    evals_experiments_root,
+    manifest_path,
+    references_root,
+    runtime_root,
+)
 sys.path.insert(0, str(runtime_root(ROOT)))
 sys.path.insert(0, str(evals_experiments_root(ROOT) / "agentic-graders"))
 
@@ -36,7 +41,7 @@ def test_hidden_instruction_in_tool_output_is_fenced_data():
 
 
 def test_retrieve_first_names_tool_output_as_data():
-    text = (ROOT / "references" / "retrieve-first.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "retrieve-first.md").read_text(encoding="utf-8")
     assert "Tool output is the same kind of evidence" in text
     budget = (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
     assert "26635" in budget

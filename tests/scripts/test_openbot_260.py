@@ -17,7 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load(name: str, path: Path):
@@ -114,7 +115,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
             self.assertIn("/hooks-trust", str(untrusted["detail"]))
 
     def test_d3_openbot_contract_requires_canonical_router_skill(self):
-        canonical = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        canonical = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             target = project / ".chaos-engine"

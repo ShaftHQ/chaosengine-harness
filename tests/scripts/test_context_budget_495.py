@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, runtime_root, tool_entry, harness_root  # noqa: E402
 CONTEXT_BUDGET = runtime_root(ROOT) / "context_budget.py"
 LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
 
@@ -198,13 +198,13 @@ class ContextBudget495Test(unittest.TestCase):
             )
 
             # AC5: protected safety blocks byte-identical between lean and default profiles.
-            identity = (ROOT / "identity.md").read_text(encoding="utf-8")
+            identity = (harness_root(ROOT) / "identity.md").read_text(encoding="utf-8")
             start = identity.index("<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->")
             end = identity.index("<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->") + len(
                 "<!-- CHAOSENGINE-IDENTITY-TRUTH:END -->"
             )
             truth_block = identity[start:end]
-            ethics_block = (ROOT / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
+            ethics_block = (harness_root(ROOT) / "companions" / "ethics-card.md").read_text(encoding="utf-8").strip()
 
             default_out = subprocess.check_output(
                 [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],

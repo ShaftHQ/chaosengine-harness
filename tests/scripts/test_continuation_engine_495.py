@@ -14,10 +14,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import hooks_root, rules_root, runtime_root, skills_root, tool_entry  # noqa: E402
 TOOL = tool_entry(ROOT)
 GUARD = hooks_root(ROOT) / "guard.py"
-DISPATCH = ROOT / "skills" / "local-agency" / "scripts" / "dispatch.py"
+DISPATCH = skills_root(ROOT) / "local-agency" / "scripts" / "dispatch.py"
 
 
 def _load(name: str, path: Path):
@@ -209,8 +209,11 @@ class ContinuationEngine495Test(unittest.TestCase):
             hooks_dir = ce_dir / "hooks"
             hooks_dir.mkdir(parents=True, exist_ok=True)
             # Symlink source hooks/runtime/rules so launch.py works inside isolated repo.
-            for sub in ("hooks", "runtime", "rules"):
-                target = ROOT / sub
+            for sub, target in (
+                ("hooks", hooks_root(ROOT)),
+                ("runtime", runtime_root(ROOT)),
+                ("rules", rules_root(ROOT)),
+            ):
                 link = ce_dir / sub
                 if sub == "hooks":
                     shutil.rmtree(hooks_dir)

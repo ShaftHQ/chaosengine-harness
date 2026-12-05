@@ -12,8 +12,9 @@ import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
-CE = ROOT
+from runtime.repo_layout import ensure_import_path, harness_root, installer_entry, references_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
+CE = harness_root(ROOT)
 
 
 def load(path: Path, name: str):
@@ -27,7 +28,7 @@ class TokenEconomyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.economy = load(runtime_root(CE) / "token_economy.py", "ce_token_economy_7242")
-        cls.install = load(CE / "install.py", "ce_install_7242")
+        cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_7242")
 
     def _root(self, tmp: Path) -> Path:
         root = tmp / ".chaos-engine"
@@ -102,7 +103,7 @@ class TokenEconomyTests(unittest.TestCase):
             root = self._root(Path(tmp))
             (root / "references").mkdir(exist_ok=True)
             (root / "references/harness-map.md").write_text(
-                (CE / "references/harness-map.md").read_text(encoding="utf-8"), encoding="utf-8")
+                (references_root(CE) / "harness-map.md").read_text(encoding="utf-8"), encoding="utf-8")
             self.assertEqual("pass", self.economy.doctor_check(root)[0])
             (root / "references/new-unlisted.md").write_text("# New\n", encoding="utf-8")
             self.assertEqual("fail", self.economy.doctor_check(root)[0])

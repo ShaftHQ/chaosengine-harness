@@ -14,8 +14,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
-SVG = ROOT / "assets" / "brand" / "symbol-primary.svg"
+from runtime.repo_layout import brand_root, runtime_root  # noqa: E402
+SVG = brand_root(ROOT) / "symbol-primary.svg"
 # UL, UR, LL, LR. Matches render_brand_mark.QUADS.
 _BITS = (0x1, 0x2, 0x4, 0x8)
 
@@ -202,7 +202,7 @@ def test_symbol_paths_are_in_both_lockups() -> None:
     paths = re.findall(r'\sd="([^"]+)"', primary)
     assert paths
     for name in ("lockup-light.svg", "lockup-dark.svg"):
-        lockup = (ROOT / "assets" / "brand" / name).read_text(encoding="utf-8")
+        lockup = (brand_root(ROOT) / name).read_text(encoding="utf-8")
         for path in paths:
             assert path in lockup, name
 
@@ -210,7 +210,7 @@ def test_symbol_paths_are_in_both_lockups() -> None:
 def test_wide_wordmark_is_the_scanner_and_not_red() -> None:
     """The wide wordmark table is generated armour. Check mode fails if it drifts."""
     symbol = MARK.load_layers(SVG.read_text(encoding="utf-8"))
-    light = (ROOT / "assets" / "brand" / "lockup-light.svg").read_text(encoding="utf-8")
+    light = (brand_root(ROOT) / "lockup-light.svg").read_text(encoding="utf-8")
     table, row = MARK.scan_wordmark(symbol, light)
     assert row > 0
     assert any(glyph != " " for glyphs, _mask in table for glyph in glyphs)

@@ -20,7 +20,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from runtime.repo_layout import manifest_path  # noqa: E402
 
 INDEX_NAME = "harness-index.json"
 CATALOG = "references/catalog.md"
@@ -231,7 +230,7 @@ _USER_OVERLAY_SECTION = (
     "<!-- USER-OVERLAY:START -->\n"
     "Promoted overlay skills are listed by path in `.chaos-engine-state/user-overlay-pointer.md`. "
     "The pointer is CE-owned. Deleting it does not change the user overlay. "
-    "Uninstall removes the pointer. Host fallback: [explore-hosts.md](../../docs/guides/explore-hosts.md).\n"
+    "Uninstall removes the pointer. Host fallback: [explore-hosts.md](../../../docs/guides/explore-hosts.md).\n"
     "<!-- USER-OVERLAY:END -->\n"
 )
 
@@ -493,6 +492,8 @@ def _source_tree(root: Path) -> Path:
 
 
 def generated(root: Path) -> dict[Path, str]:
+    from runtime.repo_layout import manifest_path
+
     index = build_index()
     source = _source_tree(root)
     targets = {manifest_path(source, INDEX_NAME): render_index(index), source / CATALOG: render_catalog(index)}
@@ -598,16 +599,39 @@ def route_surface_findings(root: Path | None = None) -> list[str]:
     return findings
 
 
+def _relative_inside(path: Path, root: Path) -> str | None:
+    """POSIX path of ``path`` under ``root``, or None when it is outside that root."""
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _index_entry_present(source: Path, relative: str) -> bool:
+    """True when the indexed file exists under the harness source or the repo root.
+
+    Addon skills stay at ``<repo>/addons/``. Skills stay under ``harness/skills``.
+    """
+    if (source / relative).is_file():
+        return True
+    if source.name != "harness":
+        return False
+    return (source.parent / relative).is_file()
+
+
 def check(root: Path) -> list[str]:
     """Return drift findings; empty when every generated artifact matches."""
     findings: list[str] = []
     source = _source_tree(root)
     for path, expected in generated(root).items():
+        relative = _relative_inside(path, root)
+        if relative is None:
+            continue
         current = path.read_text(encoding="utf-8") if path.is_file() else None
         if current != expected:
-            findings.append(f"stale generated artifact: {path.relative_to(root).as_posix()}")
+            findings.append(f"stale generated artifact: {relative}")
     for entry in build_index()["entries"]:
-        if not (source / entry["path"]).is_file():
+        if not _index_entry_present(source, entry["path"]):
             findings.append(f"index entry without a file: {entry['path']}")
     findings.extend(listing_overflows(root))
     if source == root or source == HERE:
@@ -620,15 +644,20 @@ def write(root: Path) -> list[str]:
         return []
     written: list[str] = []
     for path, expected in generated(root).items():
+        relative = _relative_inside(path, root)
+        if relative is None:
+            continue
         if not path.is_file() or path.read_text(encoding="utf-8") != expected:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(expected, encoding="utf-8")
-            written.append(path.relative_to(root).as_posix())
+            written.append(relative)
     return written
 
 
 def load_index(tree: Path | None = None) -> dict:
     """Read the generated index beside this file; fall back to the built one."""
+    from runtime.repo_layout import manifest_path
+
     path = manifest_path(tree or HERE, INDEX_NAME)
     try:
         return json.loads(path.read_text(encoding="utf-8"))

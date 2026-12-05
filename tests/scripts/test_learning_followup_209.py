@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 import sys
 if str(ROOT / 'harness') not in sys.path:
     sys.path.insert(0, str(ROOT / 'harness'))
-from runtime.repo_layout import packs_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, packs_root, references_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load_module(name: str, relative: str):
@@ -890,7 +891,7 @@ class LegacyMigrationSafety209Test(unittest.TestCase):
 
 class Followup209DocAlignmentTest(unittest.TestCase):
     def test_static_analysis_gate_never_arms_auto_merge(self):
-        full = (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
+        full = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
         text = full.split("\n## Static-analysis ACTION_REQUIRED gate\n", 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("--disable-auto", text)
         self.assertNotIn("already armed", text)
@@ -898,7 +899,7 @@ class Followup209DocAlignmentTest(unittest.TestCase):
         self.assertIn("gh pr merge --auto", text)
 
     def test_delivery_cycle_notes_truncated_pr_file_list_fails_closed(self):
-        lines = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8").splitlines()
+        lines = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8").splitlines()
         line31 = lines[30]
         self.assertIn("installer-contract", line31)
         self.assertIn("truncated", line31.casefold())

@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAYBOOK = ROOT / "references/work-github-playbook.md"
+from runtime.repo_layout import references_root  # noqa: E402
+PLAYBOOK = references_root(ROOT) / "work-github-playbook.md"
 GOTCHA = (
     ROOT
     / ".memory/memory/gotchas/"

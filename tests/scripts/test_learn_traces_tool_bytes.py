@@ -11,7 +11,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, evals_experiments_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 
 
 def _load():
@@ -169,7 +170,7 @@ class LearnTracesToolBytesTest(unittest.TestCase):
         rendered = self.learn.format_step0(report)
         self.assertIn("transcripts=15", rendered)
         self.assertIn("llm_calls=0", rendered)
-        summary = (ROOT / "experiments" / "harness-ab" / "step0-summary.md").read_text(encoding="utf-8")
+        summary = (evals_experiments_root(ROOT) / "harness-ab" / "step0-summary.md").read_text(encoding="utf-8")
         self.assertIn("chained tool-output share", summary)
         self.assertIn("intermediate tool-result share", summary)
         self.assertIn("transcripts=15", summary)

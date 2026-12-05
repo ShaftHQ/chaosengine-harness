@@ -16,9 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
-CATALOG = ROOT / "references/zero-llm-catalog.md"
-SILENT_DOC = ROOT / "references/execution-workflows.md"
+from runtime.repo_layout import ensure_import_path, hooks_root, installer_entry, runtime_root, references_root  # noqa: E402
+ensure_import_path(ROOT)
+CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
+SILENT_DOC = references_root(ROOT) / "execution-workflows.md"
 
 
 def load(path: Path, name: str):

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import review_packet  # noqa: E402
@@ -66,5 +66,5 @@ def test_old_floor_holds_when_nothing_sensitive_matches():
     assert review_packet.required_reviews(public_contract=True) == 2
     small = review_packet.budget(files=1, lines=12)
     assert small["min"] == 1 and small["max"] == 1
-    text = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
+    text = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
     assert "money" in text and "auth" in text and "secrets" in text

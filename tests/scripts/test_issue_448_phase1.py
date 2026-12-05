@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, manifest_path, tool_entry  # noqa: E402
+from runtime.repo_layout import ensure_import_path, harness_root, hooks_root, manifest_path, references_root, runtime_root, skills_root, tool_entry  # noqa: E402
+ensure_import_path(ROOT)
 HOOK = hooks_root(ROOT) / "guard.py"
 DIRECTIVE = "Rephrase → Respec → Replan → Confirm"
 ROUTES = (
@@ -39,7 +40,10 @@ ROUTES = (
 
 
 def _load(name: str, relative: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    path = ROOT / relative
+    if relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.split("/", 1)[1]
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -161,7 +165,7 @@ def _approve(env: dict[str, str], session: str) -> None:
 def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     env = _isolated_env(tmp_path)
     entry = _entry("--full", env=env).encode("utf-8")
-    bot = (ROOT / "references/bot-entry.md").read_bytes()
+    bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     measured = len(entry) + len(bot) + len(agents.encode("utf-8"))
     budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
@@ -172,7 +176,7 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
     assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
-    skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+    skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
     block = re.search(
         r"<!-- HARNESS-ROUTES:START -->(.*)<!-- HARNESS-ROUTES:END -->",
         skill,
@@ -193,7 +197,7 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
 
 
 def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None:
-    card = (ROOT / "companions/style-card.md").read_bytes()
+    card = (harness_root(ROOT) / "companions/style-card.md").read_bytes()
     assert len(card) <= 450
     env = _isolated_env(tmp_path)
     full = _entry("--full", env=env)

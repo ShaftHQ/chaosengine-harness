@@ -1479,7 +1479,14 @@ def _bootstrap_helpers():
         return cached
     import importlib.util
 
-    path = Path(__file__).resolve().parents[1] / "bootstrap.py"
+    here = Path(__file__).resolve()
+    # Parts execute with __file__ set to harness/runtime/dependencies.py.
+    if here.parent.name == "runtime" and here.parents[1].name == "harness":
+        repo = here.parents[2]
+        installer = repo / "installer" / "bootstrap.py"
+        path = installer if installer.is_file() else repo / "bootstrap.py"
+    else:
+        path = here.parents[1] / "bootstrap.py"
     spec = importlib.util.spec_from_file_location("ce_dependency_bootstrap", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"unable to load bootstrap helpers: {path}")

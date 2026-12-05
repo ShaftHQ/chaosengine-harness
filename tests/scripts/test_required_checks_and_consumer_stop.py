@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import hooks_root, references_root, skills_root  # noqa: E402
 
 import runtime.hosts as hosts  # noqa: E402
 
@@ -542,10 +542,10 @@ class UnixHookLauncherArgTests(unittest.TestCase):
 
 class DeliveryGuidanceTests(unittest.TestCase):
     def test_delivery_and_retrospective_text(self):
-        cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        reflection = (ROOT / "references" / "harness-learn.md").read_text(encoding="utf-8")
-        lifecycle = (ROOT / "references" / "lifecycle-hooks.md").read_text(encoding="utf-8")
-        skill = (ROOT / "skills" / "self-improve" / "SKILL.md").read_text(encoding="utf-8")
+        cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        reflection = (references_root(ROOT) / "harness-learn.md").read_text(encoding="utf-8")
+        lifecycle = (references_root(ROOT) / "lifecycle-hooks.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "self-improve" / "SKILL.md").read_text(encoding="utf-8")
         retrospective = (
             "Write the learning retrospective only after the merge SHA exists "
             "and after subagents and monitors have exited. A non-required check "

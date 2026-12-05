@@ -19,7 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, rules_root, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, references_root, rules_root, runtime_root  # noqa: E402
 
 
 def _module_text(path: Path) -> str:
@@ -72,7 +72,7 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertEqual(1, len(spec[event]))
         self.assertEqual(set(spec["SessionStart"][0]), set(spec["PostInvocation"][0]))
         self.assertIn("PostInvocation", spec["PostInvocation"][0]["command"])
-        matrix = (ROOT / "references" / "host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(ROOT) / "host-parity-matrix.md").read_text(encoding="utf-8")
         official = next(
             line
             for line in matrix.splitlines()

@@ -12,7 +12,8 @@ from unittest import TestCase, mock
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root, references_root  # noqa: E402
+ensure_import_path(ROOT)
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -350,13 +351,13 @@ class TokenMaxTests(TestCase):
 
     def test_matrix_closes_grok_caveman_without_duplicating_bodies(self):
         matrix = (
-            ROOT / "references/host-parity-matrix.md"
+            references_root(ROOT) / "host-parity-matrix.md"
         ).read_text(encoding="utf-8")
         self.assertIn("GAP-GROK-CAVEMAN", matrix)
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertNotIn("caveman=ultra", agents)
 
     def test_no_proxy_rule_forbids_wrap_as_health(self):
-        rule = (ROOT / "references/no-proxy.md").read_text(encoding="utf-8")
+        rule = (references_root(ROOT) / "no-proxy.md").read_text(encoding="utf-8")
         self.assertIn("Never `ft launch`", rule)
         self.assertIn("Do not treat wrap/proxy as install health", rule)

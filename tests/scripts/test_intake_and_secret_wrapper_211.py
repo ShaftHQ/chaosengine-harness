@@ -14,11 +14,12 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import rules_root, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, references_root, rules_root, runtime_root  # noqa: E402
+ensure_import_path(ROOT)
 GUARD_PATH = runtime_root(ROOT) / "secret_guard.py"
 BOUNDARY_PATH = rules_root(ROOT) / "operation_boundary.py"
-BIGGER_PICTURE_PATH = ROOT / "references" / "work-github-playbook.md"
-CONSULT_FIRST_PATH = ROOT / "references" / "work-github-playbook.md"
+BIGGER_PICTURE_PATH = references_root(ROOT) / "work-github-playbook.md"
+CONSULT_FIRST_PATH = references_root(ROOT) / "work-github-playbook.md"
 
 APP_ID = "bs://cloudapp998877665544"  # nosec B105 - synthetic test fixture
 ACCESS_KEY = "Synthetic" "AccessKey2119988"  # nosec B105 - synthetic test fixture

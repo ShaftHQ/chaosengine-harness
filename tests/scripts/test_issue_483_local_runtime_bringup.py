@@ -30,7 +30,8 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-from runtime.repo_layout import skills_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, skills_root  # noqa: E402
+ensure_import_path(_ROOT)
 _script_dir = skills_root(_ROOT) / "local-runtimes" / "scripts" / "local-openai-compat"
 sys.path.insert(0, str(_script_dir))
 
@@ -508,6 +509,7 @@ def _load_07_module():
             install_parts=_stub_install_parts,
             MANIFEST_NAME=MANIFEST_NAME, INSTALL_DIRECTORY=INSTALL_DIRECTORY,
             _ENGINE_PACK=_ENGINE_PACK,
+            checkout_root=lambda: _repo,
         )
     )
 
@@ -603,7 +605,7 @@ class TestAC5StoppedService(unittest.TestCase):
 class TestAC7OwnerApprovalMarker(unittest.TestCase):
     """AC-7: every install/download/build/start/service section in local-runtime-bringup.md contains 'Owner approval required'."""
 
-    _BRINGUP_PATH = Path(__file__).resolve().parent.parent.parent / "skills" / "local-runtimes" / "references" / "local-runtime-bringup.md"
+    _BRINGUP_PATH = skills_root(_ROOT) / "local-runtimes" / "references" / "local-runtime-bringup.md"
 
     @classmethod
     def setUpClass(cls):

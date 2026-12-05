@@ -12,11 +12,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
-GATE = ROOT / "references/complexity-gate.md"
-LEVEL1 = ROOT / "references/level-1-catalog.md"
-SKILL = ROOT / "skills/chaos-engine/SKILL.md"
-PLAYBOOK = ROOT / "references/work-github-playbook.md"
+from runtime.repo_layout import hooks_root, references_root, skills_root  # noqa: E402
+GATE = references_root(ROOT) / "complexity-gate.md"
+LEVEL1 = references_root(ROOT) / "level-1-catalog.md"
+SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
+PLAYBOOK = references_root(ROOT) / "work-github-playbook.md"
 GUARD = hooks_root(ROOT) / "guard.py"
 
 
@@ -44,7 +44,7 @@ class CodacyComplexityGate5747Tests(unittest.TestCase):
         level1 = LEVEL1.read_text(encoding="utf-8")
         skill = SKILL.read_text(encoding="utf-8")
         playbook = PLAYBOOK.read_text(encoding="utf-8")
-        route = (ROOT / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
+        route = (skills_root(ROOT) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
         self.assertIn("complexity-gate.md", level1)
         self.assertIn("Complexity gate", level1)
         self.assertIn("route-table.md", skill)

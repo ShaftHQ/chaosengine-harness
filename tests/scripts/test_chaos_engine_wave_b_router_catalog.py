@@ -8,14 +8,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import hooks_root, references_root, skills_root  # noqa: E402
 LIFECYCLE = hooks_root(ROOT) / "lifecycle.py"
-ZERO = ROOT / "references/zero-llm-catalog.md"
-TOKEN = ROOT / "references/token-budget-modes.md"
-LEVEL1 = ROOT / "references/level-1-catalog.md"
-HEAL = ROOT / "references/heal-route.md"
-SKILL = ROOT / "skills/chaos-engine/SKILL.md"
-MATRIX = ROOT / "references/host-parity-matrix.md"
+ZERO = references_root(ROOT) / "zero-llm-catalog.md"
+TOKEN = references_root(ROOT) / "token-budget-modes.md"
+LEVEL1 = references_root(ROOT) / "level-1-catalog.md"
+HEAL = references_root(ROOT) / "heal-route.md"
+SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
+MATRIX = references_root(ROOT) / "host-parity-matrix.md"
 
 
 def load(path: Path, name: str):
@@ -67,7 +67,7 @@ class WaveBRouterCatalogTests(unittest.TestCase):
         text = HEAL.read_text(encoding="utf-8")
         self.assertIn("repair --project", text)
         self.assertIn("marketplace plugin is absent", text.casefold())
-        route = (ROOT / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
+        route = (skills_root(ROOT) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
         self.assertIn("heal-route.md", route)
         self.assertIn("| Heal |", route)
         self.assertIn("route-table.md", SKILL.read_text(encoding="utf-8"))
@@ -83,7 +83,7 @@ class WaveBRouterCatalogTests(unittest.TestCase):
         encoded = context.encode("utf-8")
         self.assertLessEqual(len(encoded), self.lifecycle.SESSION_START_MAX_BYTES)
         # Epic #6342: locators moved from SessionStart to the router route table.
-        router = (ROOT / "skills/chaos-engine/route-table.md").read_text(encoding="utf-8")
+        router = (skills_root(ROOT) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
         for locator in ("zero-llm-catalog.md", "level-1-catalog.md", "heal-route.md"):
             self.assertNotIn(locator, context.casefold())
             self.assertIn(locator, router)

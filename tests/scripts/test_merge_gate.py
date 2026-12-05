@@ -13,7 +13,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, hooks_root, references_root, skills_root  # noqa: E402
+ensure_import_path(ROOT)
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -220,9 +221,9 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("An empty check list is not success", text)
 
     def test_standard_text_keeps_sequential_reviews_and_forbids_early_merge(self):
-        cycle = (ROOT / "references" / "delivery-cycle.md").read_text(encoding="utf-8")
-        skill = (ROOT / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
-        planning = (ROOT / "references" / "work-github-playbook.md").read_text(encoding="utf-8")
+        cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+        planning = (references_root(ROOT) / "work-github-playbook.md").read_text(encoding="utf-8")
         self.assertIn("Do not run the two reviews in parallel", cycle)
         self.assertIn("Adversarial review 1", cycle)
         self.assertIn("adversarial review 2", cycle)

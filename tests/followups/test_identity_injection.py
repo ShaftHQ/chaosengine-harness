@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import harness_root, hooks_root, references_root  # noqa: E402
 HOOK = hooks_root(ROOT) / "guard.py"
 TRUTH = """<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->
 ## Truth
@@ -196,13 +196,13 @@ def test_adopter_project_resolves_installed_identity_path(tmp_path, monkeypatch)
 
 
 def test_identity_keeps_the_truth_block_and_adds_step_back():
-    text = (ROOT / "identity.md").read_text(encoding="utf-8")
+    text = (harness_root(ROOT) / "identity.md").read_text(encoding="utf-8")
     assert TRUTH in text
     assert STEP_BACK in text
     lean = text.index("Lean engineer:")
     step = text.index("Step back:")
     peer = text.index("- Peer:")
     assert lean < step < peer
-    assert "## Identity: step back before patching" in (ROOT / "references" / "execution-workflows.md").read_text(encoding="utf-8")
-    harness_map = (ROOT / "references" / "harness-map.md").read_text(encoding="utf-8")
+    assert "## Identity: step back before patching" in (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+    harness_map = (references_root(ROOT) / "harness-map.md").read_text(encoding="utf-8")
     assert "`references/execution-workflows.md`" in harness_map
