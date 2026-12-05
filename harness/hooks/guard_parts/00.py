@@ -484,12 +484,16 @@ def tracker_command(command: str) -> bool:
 
 
 def git_push_command(command: str) -> bool:
-    """True for one ``git push``, not a compound shell that hides it."""
+    """True for one ``git push``, including ``git -C`` and ``--work-tree``.
+
+    A compound shell that hides the push is not one push. Global git options
+    use the same prefix scan as ``delivery_command``.
+    """
     parsed = shell_tokens(command)
     if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
         return False
     head, arguments = command_head(parsed)
-    return head == "git" and arguments[:1] == ["push"]
+    return head == "git" and _git_push_context(arguments) is not None
 
 
 _PUSH_VALUE_FLAGS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
@@ -506,13 +510,25 @@ def _push_ref_branch(refspec: str, head_branch: str) -> str:
 
 
 def push_target_branch(command: str, head_branch: str) -> str | None:
-    """Branch a single ``git push`` updates, or None when the command is not that push."""
+    """Branch a single ``git push`` updates, or None when the command is not that push.
+
+    ``git -C <wt> push`` keeps the same refspec branch as ``git push``.
+    """
     if not git_push_command(command):
         return None
     _head, arguments = command_head(shell_tokens(command))
-    if arguments[:1] != ["push"]:
+    found = _git_push_context(arguments)
+    if found is None:
         return None
-    arguments = arguments[1:]
+    prefix, _work_tree = found
+    arguments = arguments[len(prefix) + 1 :]
+    positionals = _push_positionals(arguments)
+    if len(positionals) >= 2:
+        return _push_ref_branch(positionals[1], head_branch)
+    return head_branch
+
+
+def _push_positionals(arguments: list[str]) -> list[str]:
     index = 0
     positionals: list[str] = []
     while index < len(arguments):
@@ -531,9 +547,7 @@ def push_target_branch(command: str, head_branch: str) -> str | None:
             continue
         positionals.append(item)
         index += 1
-    if len(positionals) >= 2:
-        return _push_ref_branch(positionals[1], head_branch)
-    return head_branch
+    return positionals
 
 
 def read_pull_request_state(branch: str, cwd: Path | None = None) -> str | None:
@@ -695,13 +709,36 @@ def merged_pr_push_reason(commands: tuple[str, ...], *, lookup, head_branch: str
     return ""
 
 
+def _push_command_root(command: str, cwd: Path) -> Path:
+    """Repository named by ``git -C`` or ``--work-tree``. Otherwise the hook cwd."""
+    parsed = shell_tokens(command)
+    if not parsed:
+        return cwd
+    head, arguments = command_head(parsed)
+    found = _git_push_context(arguments) if head == "git" else None
+    if found is None:
+        return cwd
+    prefix, work_tree = found
+    named = work_tree or _named_directory(prefix, "-C")
+    if not named:
+        return cwd
+    path = Path(named)
+    return path if path.is_absolute() else cwd / path
+
+
 def merged_pr_push_block(commands: tuple[str, ...], cwd: Path) -> str:
-    head = _push_head_branch(cwd) or "HEAD"
-
-    def lookup(branch: str) -> str | None:
-        return read_pull_request_state(branch, cwd)
-
-    return merged_pr_push_reason(commands, lookup=lookup, head_branch=head)
+    """Deny a merged pull request for the repository the push command names."""
+    for command in commands:
+        repo = _push_command_root(command, cwd)
+        head = _push_head_branch(repo) or "HEAD"
+        reason = merged_pr_push_reason(
+            (command,),
+            lookup=lambda branch, repo=repo: read_pull_request_state(branch, repo),
+            head_branch=head,
+        )
+        if reason:
+            return reason
+    return ""
 
 
 def _consent_stops_module():
@@ -1119,6 +1156,15 @@ def _open_pr_numbers(cwd: Path) -> list[int] | None:
 
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
+    if _preventive_event(event_name):
+        bundle = generated_bundle_edit_reason(
+            str(event.get("tool_name") or ""),
+            event.get("tool_input"),
+            commands,
+            root=Path(str(event.get("cwd") or Path.cwd())),
+        )
+        if bundle:
+            return bundle, None
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))
@@ -1136,8 +1182,107 @@ def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) ->
     return "", note
 
 
+_GENERATED_BOOTSTRAP = frozenset({"installer/bootstrap.py"})
+_BUNDLE_EDIT_DENIAL = (
+    "direct edit of generated bootstrap.py denied: "
+    "edit installer/bootstrap_parts and run python3 scripts/ci/build_bootstrap.py"
+)
+_EDIT_TOOL_KINDS = frozenset({
+    "write", "edit", "applypatch", "multiedit", "strreplace", "searchreplace",
+    "writefile", "editfile", "createfile", "replace",
+})
+_PATH_KEYS = (
+    "file_path", "filePath", "path", "Path", "AbsolutePath", "target_file", "targetFile",
+)
+
+
+def _generated_bootstrap_path(path: str, root: Path | None = None) -> bool:
+    """True for ``installer/bootstrap.py`` only, not the root forwarder or ``bootstrap_parts``."""
+    text = path.strip().strip("\"'").replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if text in _GENERATED_BOOTSTRAP or text.endswith("/installer/bootstrap.py"):
+        return True
+    if root is None or not text.startswith("/"):
+        return False
+    try:
+        relative = Path(text).resolve().relative_to(Path(root).resolve()).as_posix()
+    except (OSError, ValueError):
+        return False
+    return relative in _GENERATED_BOOTSTRAP
+
+
+def _command_writes_generated_bootstrap(command: str, root: Path | None = None) -> bool:
+    tokens = shell_tokens(command)
+    for index, token in enumerate(tokens):
+        if token in {">", ">>"} and index + 1 < len(tokens):
+            if _generated_bootstrap_path(tokens[index + 1], root):
+                return True
+        if token.startswith(">>") and _generated_bootstrap_path(token[2:], root):
+            return True
+        if token.startswith(">") and not token.startswith(">>") and _generated_bootstrap_path(token[1:], root):
+            return True
+        if token == "tee" and any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+            return True
+        if token in {"cp", "mv", "install"}:
+            operands = [item for item in tokens[index + 1 :] if item != "--" and not item.startswith("-")]
+            if operands and _generated_bootstrap_path(operands[-1], root):
+                return True
+        if token == "sed" and "-i" in tokens[index + 1 : index + 4]:
+            if any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+                return True
+    return False
+
+
+def _patch_writes_generated_bootstrap(text: str, root: Path | None = None) -> bool:
+    for line in text.splitlines():
+        if not line.startswith(("+++ ", "--- ", "*** ")):
+            continue
+        chunk = line.split(None, 1)[-1].split("\t", 1)[0]
+        for prefix in ("b/", "a/"):
+            if chunk.startswith(prefix):
+                chunk = chunk[len(prefix) :]
+        if _generated_bootstrap_path(chunk, root):
+            return True
+    return False
+
+
+def generated_bundle_edit_reason(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+    root: Path | None = None,
+) -> str:
+    """Deny a direct edit of the generated bootstrap bundle. Name ``bootstrap_parts``."""
+    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
+    paths: list[str] = []
+    patch = ""
+    if isinstance(tool_input, dict):
+        for key in _PATH_KEYS:
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip():
+                paths.append(value)
+        for key in ("patch", "diff", "input"):
+            value = tool_input.get(key)
+            if isinstance(value, str):
+                patch = value
+                break
+    if kind in _EDIT_TOOL_KINDS and any(_generated_bootstrap_path(path, root) for path in paths):
+        return _BUNDLE_EDIT_DENIAL
+    if kind in _EDIT_TOOL_KINDS and patch and _patch_writes_generated_bootstrap(patch, root):
+        return _BUNDLE_EDIT_DENIAL
+    for command in commands:
+        if isinstance(command, str) and _command_writes_generated_bootstrap(command, root):
+            return _BUNDLE_EDIT_DENIAL
+    return ""
+
+
 def _operation_boundary_block(commands: tuple[str, ...], project: Path) -> str:
     """Force-push, private-remote, relayed-delete, and secret checks on the real command."""
+    for command in commands:
+        bundle = generated_bundle_edit_reason("", None, (command,), root=project)
+        if bundle:
+            return bundle
     script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
     if not script.is_file():
         return ""
@@ -1257,7 +1402,103 @@ def _pushed_repository(prefix: list[str], work_tree: str | None) -> Path:
     return Path(named) if named else project
 
 
-def _overlay_one_push(prefix: list[str], work_tree: str | None) -> str:
+def _git_text_lines(prefix: list[str], args: list[str]) -> list[str] | None:
+    git = _which("git")
+    if not git:
+        return None
+    try:
+        completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
+            [git, *prefix, *args],
+            cwd=str(Path.cwd()),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    return [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+
+
+def _push_remote_specs(positionals: list[str]) -> tuple[str, list[str]]:
+    if not positionals:
+        return "origin", []
+    first = positionals[0]
+    body = first[1:] if first.startswith("+") else first
+    if ":" in body or body == "HEAD" or body.startswith("refs/"):
+        return "origin", list(positionals)
+    return first, list(positionals[1:])
+
+
+def _refspec_sides(spec: str) -> tuple[str, str] | None:
+    body = spec[1:] if spec.startswith("+") else spec
+    if not body or body.startswith(":"):
+        return None
+    if ":" not in body:
+        return body, body
+    local, remote = body.split(":", 1)
+    if not local:
+        return None
+    return local, remote
+
+
+def _dest_branch_name(local: str, remote_side: str, head_name: str) -> str:
+    side = remote_side[len("refs/heads/") :] if remote_side.startswith("refs/heads/") else remote_side
+    if side in {"", "HEAD"}:
+        return head_name if local in {"", "HEAD"} else local
+    return side
+
+
+def _tracking_commit(prefix: list[str], remote: str, branch: str) -> str | None:
+    if not branch or branch == "HEAD":
+        return None
+    for rev in (f"{remote}/{branch}", f"refs/remotes/{remote}/{branch}"):
+        if _git_text_lines(prefix, ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"]) is not None:
+            return rev
+    return None
+
+
+def _published_push_paths(prefix: list[str], push_args: list[str]) -> list[str]:
+    """Paths the push updates on the remote.
+
+    shortcut: ``--all`` and ``--mirror`` stay on the default refspec, upgrade when those pushes must list every branch.
+    """
+    remote, specs = _push_remote_specs(_push_positionals(push_args))
+    head_lines = _git_text_lines(prefix, ["rev-parse", "--abbrev-ref", "HEAD"])
+    head_name = head_lines[0] if head_lines else "HEAD"
+    if not specs:
+        specs = ["HEAD"]
+    paths: list[str] = []
+    seen: set[str] = set()
+    for spec in specs:
+        sides = _refspec_sides(spec)
+        if sides is None:
+            continue
+        local, remote_side = sides
+        src = "HEAD" if local in {"", "HEAD"} else local
+        base = _tracking_commit(prefix, remote, _dest_branch_name(local, remote_side, head_name))
+        listed: list[str] | None = None
+        if base is not None:
+            listed = _git_text_lines(prefix, ["diff", "--name-only", f"{base}...{src}"])
+            if listed is None:
+                listed = _git_text_lines(prefix, ["diff", "--name-only", base, src])
+        if listed is None:
+            listed = _git_text_lines(prefix, ["ls-tree", "-r", "--name-only", src]) or []
+        for item in listed:
+            normal = item.replace("\\", "/").removeprefix("./")
+            if normal and normal not in seen:
+                seen.add(normal)
+                paths.append(normal)
+    return paths
+
+
+def _overlay_one_push(
+    prefix: list[str],
+    work_tree: str | None,
+    push_args: list[str] | None = None,
+) -> str:
     project = _pushed_repository(prefix, work_tree)
     script = project / "scripts/ci/overlay_pre_push.py"
     if not script.is_file():
@@ -1270,7 +1511,14 @@ def _overlay_one_push(prefix: list[str], work_tree: str | None) -> str:
     try:
         with contextlib.redirect_stdout(captured):
             spec.loader.exec_module(module)
-            failures = module.overlay_pre_push_failures(project)
+            # No path list: offline checks stay, and ce-version-bump does not see the diff.
+            failures = list(module.overlay_pre_push_failures(project))
+            published = _published_push_paths(prefix, push_args or [])
+            bundle_names = getattr(module, "_GENERATED_BUNDLE", ())
+            bundle = [item for item in published if item in bundle_names]
+            bundle_check = getattr(module, "_generated_bundle_failures", None)
+            if bundle and callable(bundle_check):
+                failures.extend(bundle_check(project, bundle))
     except Exception as error:
         # A checker crash is a contract failure. Leaving it uncaught makes the
         # hook protocol report invalid JSON, and the same push is retried.
@@ -1296,7 +1544,7 @@ def _overlay_push_block(commands: tuple[str, ...]) -> str:
         if current:
             statements.append(current)
         if not statements and re.search(r"\bgit\s+push\b", command):
-            reason = _overlay_one_push([], None)
+            reason = _overlay_one_push([], None, [])
             if reason:
                 return reason
             continue
@@ -1307,7 +1555,8 @@ def _overlay_push_block(commands: tuple[str, ...]) -> str:
             found = _git_push_context(arguments)
             if found is None:
                 continue
-            reason = _overlay_one_push(*found)
+            prefix, work_tree = found
+            reason = _overlay_one_push(prefix, work_tree, arguments[len(prefix) + 1 :])
             if reason:
                 return reason
     return ""
