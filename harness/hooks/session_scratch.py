@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess  # nosec B404 - fixed gh argv for the session-end filing.
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -564,6 +565,102 @@ def render_report(
     lines.append(prevention_section(notes, prevention_tracked).rstrip("\n"))
     lines.append("")
     return "\n".join(lines)
+
+
+_SOURCE_REPO = Path(__file__).resolve().parents[2]
+
+
+def owner_learning_authorized(project: Path, session_id: str) -> bool:
+    """True only when this session's owner pre-authorized filing."""
+    if os.environ.get("CHAOS_ENGINE_LEARNING_PREAUTHORIZED", "").strip() == "1":
+        return True
+    return (folder(project, session_id) / "owner-authorized").is_file()
+
+
+def run_learning_session(project: Path, session_id: str, text: str, run=None) -> Path:
+    """Write one awaiting-approval draft. gh issue/pr create only if pre-authorized."""
+    target = folder(project, session_id)
+    target.mkdir(parents=True, exist_ok=True)
+    draft = target / "learning-draft.md"
+    if not draft.is_file():
+        body = "- awaiting approval: " + (str(text or "").strip() or "draft")
+        draft.write_text(body + "\n", encoding="utf-8")
+    if owner_learning_authorized(project, session_id) and run is not None:
+        run(["gh", "issue", "create", "--title", "lesson", "--body-file", str(draft)])
+        run(["gh", "pr", "create", "--title", "lesson", "--body-file", str(draft)])
+    return draft
+
+
+def stream_worktree_count(repo: Path) -> int:
+    """Linked worktrees plus the main worktree. Zero when repo is not a checkout."""
+    completed = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return 0
+    return sum(1 for line in completed.stdout.splitlines() if line.startswith("worktree "))
+
+
+def _worktree_paths(repo: Path) -> list[Path]:
+    completed = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return []
+    found: list[Path] = []
+    for line in completed.stdout.splitlines():
+        if line.startswith("worktree "):
+            found.append(Path(line.split(" ", 1)[1].strip()))
+    return found
+
+
+def _protected_worktree(path: Path) -> bool:
+    """Never remove the source checkout or a worktree outside a temp directory."""
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return True
+    source = _SOURCE_REPO.resolve()
+    if resolved == source or source in resolved.parents:
+        return True
+    if resolved.as_posix().startswith("/media/mohab/Data/"):
+        temporary = Path(tempfile.gettempdir()).resolve()
+        if resolved != temporary and temporary not in resolved.parents:
+            return True
+    return False
+
+
+def delivery_merge_cleanup(repo: Path, paths: list[Path]) -> int:
+    """Remove session stream worktrees and return the count.
+
+    Only paths this call names, and only when git lists them as linked
+    worktrees. The main worktree and any protected checkout stay.
+    """
+    listed = _worktree_paths(repo)
+    if not listed:
+        return 0
+    main = listed[0].resolve()
+    known = {item.resolve() for item in listed}
+    for path in paths:
+        try:
+            resolved = Path(path).resolve()
+        except OSError:
+            continue
+        if resolved == main or resolved not in known or _protected_worktree(resolved):
+            continue
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(resolved)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    return stream_worktree_count(repo)
 
 
 def retrospective(project: Path, session_id: str, elapsed: float | None, *, run=None) -> str | None:

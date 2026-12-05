@@ -1069,6 +1069,11 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"
+    if hasattr(reflection, "overlay_origin_drift"):
+        with contextlib.suppress(Exception):
+            overlay_drift = reflection.overlay_origin_drift(cwd_path)
+            if overlay_drift:
+                context = f"{context}\n\n{overlay_drift}"
     unfinished = _unfinished_tasks(Path(str(event.get("cwd") or Path.cwd())))
     if unfinished:
         context = f"{context}\n\n{unfinished}"

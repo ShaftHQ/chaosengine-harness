@@ -5,7 +5,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -204,6 +207,281 @@ class TestReflectionGateReadonly504(unittest.TestCase):
             remote_url="",
         )
         self.assertEqual(failures, [])
+
+
+def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    completed = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if check and completed.returncode != 0:
+        raise AssertionError(completed.stderr or completed.stdout)
+    return completed
+
+
+def _init_repo(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init")
+    _git(path, "config", "user.email", "issue544@example.com")
+    _git(path, "config", "user.name", "Issue 544")
+    _git(path, "config", "commit.gpgsign", "false")
+
+
+def _make_writable(path: Path) -> None:
+    if not path.exists():
+        return
+    for root, dirs, files in os.walk(path):
+        current = Path(root)
+        current.chmod(current.stat().st_mode | stat.S_IWRITE | stat.S_IEXEC)
+        for name in dirs + files:
+            item = current / name
+            item.chmod(item.stat().st_mode | stat.S_IWRITE)
+
+
+class TestIssue544Closeout(TestReflectionGateReadonly504):
+    """Issue 544 close-out loop. Temporary directories only."""
+
+    def test_session_start_names_overlay_gap_and_doctor_lists_hook_files(self) -> None:
+        repo = Path(self.td.name) / "overlay-repo"
+        _init_repo(repo)
+        hooks = repo / "harness" / "hooks"
+        hooks.mkdir(parents=True)
+        (hooks / "same_hook.py").write_text("same\n", encoding="utf-8")
+        (hooks / "drifted_hook.py").write_text("old\n", encoding="utf-8")
+        _git(repo, "add", "harness/hooks/same_hook.py", "harness/hooks/drifted_hook.py")
+        _git(repo, "commit", "-m", "old hooks")
+        old = _git(repo, "rev-parse", "HEAD").stdout.strip()
+        installed = repo / ".chaos-engine" / "hooks"
+        installed.mkdir(parents=True)
+        (installed / "same_hook.py").write_text("same\n", encoding="utf-8")
+        (installed / "drifted_hook.py").write_text("old\n", encoding="utf-8")
+        (repo / ".chaos-engine-hosts.json").write_text(
+            json.dumps({"coreCommit": old}), encoding="utf-8"
+        )
+        (hooks / "drifted_hook.py").write_text("new\n", encoding="utf-8")
+        _git(repo, "add", "harness/hooks/drifted_hook.py")
+        _git(repo, "commit", "-m", "new hooks")
+        origin = _git(repo, "rev-parse", "HEAD").stdout.strip()
+        _git(repo, "update-ref", "refs/remotes/origin/main", origin)
+        listed = self.reflection.doctor_overlay_hook_files(repo)
+        self.assertTrue(any(item.endswith("drifted_hook.py") for item in listed))
+        self.assertFalse(any(item.endswith("same_hook.py") for item in listed))
+        buffer = StringIO()
+        with redirect_stdout(buffer):
+            code = self.guard._session_start_output(
+                {
+                    "hook_event_name": "SessionStart",
+                    "cwd": str(repo),
+                    "session_id": self.sid,
+                },
+                "SessionStart",
+                self.sid,
+                None,
+            )
+        self.assertEqual(0, code)
+        context = json.loads(buffer.getvalue())["additionalContext"]
+        self.assertIn("1 commits behind", context)
+        self.assertIn(old, context)
+        self.assertIn(origin, context)
+
+    def test_delivery_merge_cleanup_restores_stream_worktree_count(self) -> None:
+        repo = Path(self.td.name) / "wt-repo"
+        _init_repo(repo)
+        (repo / "keep.txt").write_text("keep\n", encoding="utf-8")
+        _git(repo, "add", "keep.txt")
+        _git(repo, "commit", "-m", "init")
+        pre = Path(self.td.name) / "pre-existing"
+        _git(repo, "worktree", "add", "--detach", str(pre), "HEAD")
+        scratch = _load("scratch_544", hooks_root(ROOT) / "session_scratch.py")
+        before = scratch.stream_worktree_count(repo)
+        session = Path(self.td.name) / "session-stream"
+        _git(repo, "worktree", "add", "--detach", str(session), "HEAD")
+        self.assertEqual(before + 1, scratch.stream_worktree_count(repo))
+        after = scratch.delivery_merge_cleanup(repo, [session])
+        self.assertEqual(before, after)
+        self.assertFalse(session.exists())
+        self.assertTrue(pre.exists())
+        self.assertTrue((repo / "keep.txt").is_file())
+
+    def test_one_turn_emits_one_stop_block(self) -> None:
+        project = Path(self.td.name) / "one-block"
+        project.mkdir()
+        self.reflection.record_session_start(self.sid, "2020-01-01T00:00:00+00:00")
+        self.reflection.record_activity(self.sid, "delivery-complete")
+        event = {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
+        first = self.guard._stop_block_reason(event, self.sid)
+        second = self.guard._stop_block_reason({**event, "stop_hook_active": True}, self.sid)
+        self.assertEqual(first, second)
+        self.assertTrue(first.strip())
+        self.assertEqual(1, len(re.findall(r"(?m)^## ", first)))
+        self.assertIn("awaiting approval:", first.casefold())
+
+    def test_learning_session_drafts_without_issue_or_pull_request(self) -> None:
+        project = Path(self.td.name) / "learn"
+        project.mkdir()
+        scratch = _load("scratch_544_learn", hooks_root(ROOT) / "session_scratch.py")
+        calls: list[list[str]] = []
+
+        def run(args: list[str]) -> tuple[int, str]:
+            calls.append(list(args))
+            return 0, ""
+
+        draft = scratch.run_learning_session(project, self.sid, "lesson from the stop", run=run)
+        self.assertTrue(draft.is_file())
+        self.assertIn("awaiting approval:", draft.read_text(encoding="utf-8"))
+        self.assertEqual([], calls)
+        self.guard.reflection.record_activity(self.sid, "delivery-complete")
+        reason = self.guard.learning_session_reason(
+            self.sid, {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
+        )
+        self.assertTrue(reason)
+        drafts = list(scratch.folder(project, self.sid).glob("learning-draft.md"))
+        self.assertEqual(1, len(drafts))
+        self.assertIn("awaiting approval:", drafts[0].read_text(encoding="utf-8"))
+
+    def test_stop_after_fixture_merge_uses_merged_text(self) -> None:
+        repo = Path(self.td.name) / "merge-repo"
+        _init_repo(repo)
+        source = repo / "harness" / "hooks" / "stop_message.txt"
+        source.parent.mkdir(parents=True)
+        source.write_text("OLD_STOP_MESSAGE\n", encoding="utf-8")
+        installed = repo / ".chaos-engine" / "hooks" / "stop_message.txt"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("OLD_STOP_MESSAGE\n", encoding="utf-8")
+        _git(repo, "add", "harness/hooks/stop_message.txt")
+        _git(repo, "commit", "-m", "old stop")
+        trunk = _git(repo, "branch", "--show-current").stdout.strip()
+        _git(repo, "checkout", "-b", "change-stop")
+        source.write_text("MERGED_STOP_MESSAGE\n", encoding="utf-8")
+        _git(repo, "add", "harness/hooks/stop_message.txt")
+        _git(repo, "commit", "-m", "new stop")
+        _git(repo, "checkout", trunk)
+        _git(repo, "merge", "--no-ff", "-m", "merge stop text", "change-stop")
+        self.assertEqual("OLD_STOP_MESSAGE", installed.read_text(encoding="utf-8").strip())
+        self.reflection.record_activity(self.sid, "delivery-complete")
+        reason = self.guard._stop_block_reason(
+            {"hook_event_name": "Stop", "cwd": str(repo), "session_id": self.sid},
+            self.sid,
+        )
+        self.assertIn("MERGED_STOP_MESSAGE", reason)
+        self.assertNotIn("OLD_STOP_MESSAGE", reason)
+
+    def test_reviewer_snapshot_keeps_head_while_writer_commits(self) -> None:
+        repo = Path(self.td.name) / "review-repo"
+        try:
+            _init_repo(repo)
+            (repo / "file.txt").write_text("one\n", encoding="utf-8")
+            _git(repo, "add", "file.txt")
+            _git(repo, "commit", "-m", "one")
+            sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            packet = _load("review_packet_544", runtime_root(ROOT) / "review_packet.py")
+            snap = Path(self.td.name) / "reviewer-snap"
+            packet.pin_reviewer_snapshot(repo, sha, snap)
+            (repo / "file.txt").write_text("two\n", encoding="utf-8")
+            _git(repo, "add", "file.txt")
+            _git(repo, "commit", "-m", "writer moves stream")
+            self.assertNotEqual(sha, _git(repo, "rev-parse", "HEAD").stdout.strip())
+            self.assertEqual(sha, packet.reviewer_head(snap))
+            with self.assertRaises(PermissionError):
+                (snap / "file.txt").write_text("writer edit\n", encoding="utf-8")
+            denied = _git(snap, "commit", "-am", "writer on snapshot", check=False)
+            self.assertNotEqual(0, denied.returncode)
+            self.assertEqual(sha, packet.reviewer_head(snap))
+        finally:
+            _make_writable(Path(self.td.name) / "reviewer-snap")
+
+    def test_pr_merge_residual_gate(self) -> None:
+        project = Path(self.td.name) / "residual"
+        project.mkdir()
+        verdict = project / ".chaos-engine-state" / "review-verdict.txt"
+        verdict.parent.mkdir(parents=True)
+        verdict.write_text("residual: awaiting-approval draft\n", encoding="utf-8")
+        ready = {
+            "mergeStateStatus": "CLEAN",
+            "unresolved": 0,
+            "hasStrategyFlag": True,
+            "checks": [
+                {
+                    "name": "ci",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "isRequired": True,
+                }
+            ],
+        }
+        self.guard.live_merge_probe = lambda *_args, **_kwargs: ready
+        event = {"cwd": str(project), "hook_event_name": "PreToolUse"}
+        _receipt, _mutation, reason = self.guard._command_guard_state(
+            event,
+            "PreToolUse",
+            ("gh pr merge 544 --merge",),
+            "Bash",
+            {"command": "gh pr merge 544 --merge"},
+            "",
+            "",
+            self.sid,
+        )
+        self.assertIn("residual", reason.casefold())
+        self.assertIn("refused gh pr merge", reason.casefold())
+        verdict.write_text(
+            "residual: awaiting-approval draft\n"
+            "filed: https://github.com/ShaftHQ/chaosengine-harness/issues/544\n",
+            encoding="utf-8",
+        )
+        _receipt, _mutation, allowed = self.guard._command_guard_state(
+            event,
+            "PreToolUse",
+            ("gh pr merge 544 --merge",),
+            "Bash",
+            {"command": "gh pr merge 544 --merge"},
+            "",
+            "",
+            self.sid,
+        )
+        self.assertNotIn("residual", allowed.casefold())
+        verdict.write_text(
+            "residual: known limit\naccepted-by-owner: owner accepted the limit\n",
+            encoding="utf-8",
+        )
+        _receipt, _mutation, accepted = self.guard._command_guard_state(
+            event,
+            "PreToolUse",
+            ("gh pr merge 544 --merge",),
+            "Bash",
+            {"command": "gh pr merge 544 --merge"},
+            "",
+            "",
+            self.sid,
+        )
+        self.assertNotIn("residual", accepted.casefold())
+
+    def test_next_action_merge_without_wake_is_rejected(self) -> None:
+        project = Path(self.td.name) / "next-action"
+        project.mkdir()
+        event = {
+            "hook_event_name": "Stop",
+            "cwd": str(project),
+            "session_id": self.sid,
+            "last_assistant_message": "Next action: merge PR 539\n",
+        }
+        reason = self.guard._stop_block_reason(event, self.sid)
+        self.assertIn("539", reason)
+        self.assertIn("Hint:", reason)
+        watching = {
+            **event,
+            "backgroundTasks": [
+                {
+                    "command": "python3 scripts/agents/watch_pr_checks.py --pr 539 --until-merged",
+                }
+            ],
+        }
+        self.assertNotIn("Hint:", self.guard._stop_block_reason(watching, self.sid))
+        armed = project / ".chaos-engine-state" / "auto-merge.json"
+        armed.parent.mkdir(parents=True)
+        armed.write_text(json.dumps({"pullRequest": 539, "armed": True}), encoding="utf-8")
+        self.assertNotIn("Hint:", self.guard._stop_block_reason(event, self.sid))
 
 
 if __name__ == "__main__":
