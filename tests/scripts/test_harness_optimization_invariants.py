@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -128,3 +130,18 @@ def test_work_github_playbook_matches_merge_policy() -> None:
     for text in (planning, router):
         assert "pr-merger-workflow-arm-watch-fix-confirm" not in text
         assert "pr-merger-workflow-watch-fix-confirm" in text
+
+
+def test_opencode_delegate_example_brief_passes_dispatch_validators() -> None:
+    skill = _text("skills/opencode-delegate/SKILL.md")
+    fenced = re.findall(r"```[^\n]*\n(.*?)```", skill, re.DOTALL)
+    brief = next(block for block in fenced if "frozen_files" in block)
+    dispatch_path = skills_root(ROOT) / "local-agency" / "scripts" / "dispatch.py"
+    spec = importlib.util.spec_from_file_location("opencode_delegate_dispatch", dispatch_path)
+    assert spec is not None and spec.loader is not None
+    dispatch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dispatch)
+    brief_check = dispatch.validate_brief_check(brief, 65536, project=ROOT)
+    small_check = dispatch.validate_small_context_brief(brief, 65536, root=ROOT)
+    assert brief_check.get("ok") is True, brief_check
+    assert small_check.get("ok") is True, small_check
