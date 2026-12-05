@@ -388,6 +388,8 @@ _SIMPLE_VAR_HEAD = re.compile(r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0
 _ASSIGNMENT_WORD = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<append>\+?=)(?P<value>.*)$")
 _EVAL_WORD = re.compile(r"(?:^|[^\w.-])eval\b")
 _DELETE_STEM = re.compile(r"rm|del|unlink|shred|clean|wipe|purge|erase|remove", re.IGNORECASE)
+# PowerShell delete verbs. Literal rmdir stays off this hint.
+_PS_DELETE_HINT = re.compile(r"(?:^|[^\w.-])(?:remove-item|ri|del)\b", re.IGNORECASE)
 _DELETE_STYLE_FLAG = re.compile(r"^-(?:[A-Za-z]*[rR]|[A-Za-z]*f[A-Za-z]*)$|^--(?:recursive|force)$|^-delete$")
 _INDIRECT_LAUNCHERS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "mksh", "python", "python3", "perl", "ruby", "node", "eval"})
 _SPAN: contextvars.ContextVar[str] = contextvars.ContextVar("ce_delete_span", default="")
@@ -412,6 +414,7 @@ def _command_has_delete_hint(command: str) -> bool:
         or PATHLIB_DELETE.search(command)
         or PY_DELETE_HINT.search(command)
         or _EVAL_WORD.search(command)
+        or _PS_DELETE_HINT.search(command)
     )
 
 
@@ -485,6 +488,51 @@ def _computed_head_assignment_safe(command: str, name: str) -> bool:
     return True
 
 
+def _command_sub_piece(inner: str) -> str | None:
+    """Literal text printed by one ``echo`` or ``printf %s`` inside a joined head."""
+    try:
+        parts = shlex.split(inner.strip())
+    except ValueError:
+        return None
+    if len(parts) == 2 and parts[0] == "echo":
+        return parts[1]
+    if parts[0:1] != ["printf"] or len(parts) < 2:
+        return None
+    fmt = parts[1]
+    if "%" not in fmt:
+        return fmt if len(parts) == 2 else None
+    if fmt.replace("%s", "") == "" and fmt.count("%s") == len(parts[2:]):
+        return "".join(parts[2:])
+    return None
+
+
+def _joined_expansion_is_delete(head: str, command: str) -> bool:
+    """True when $A$B or $(printf) pieces spell a delete, including Remove-Item."""
+    if not re.fullmatch(
+        r"(?:\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)|\$\([^()]*\)){2,}",
+        head,
+    ):
+        return False
+    pieces: list[str] = []
+    for brace, bare, inner in re.findall(
+        r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)|\$\(([^()]*)\)",
+        head,
+    ):
+        if inner:
+            printed = _command_sub_piece(inner)
+            if printed is None:
+                return False
+            pieces.append(printed)
+            continue
+        name = brace or bare
+        match = re.search(rf"(?:^|[;\n])\s*{name}=([^\s;]*)", command)
+        if match is None or not match.group(1) or any(ch in match.group(1) for ch in "$`"):
+            return False
+        pieces.append(match.group(1).strip("'\""))
+    folded = "".join(pieces).casefold()
+    return bool(_DELETE_STEM.fullmatch(folded) or folded == "remove-item")
+
+
 def _refuse_computed_head(head: str, words: list[str]) -> None:
     """Refuse a head this parser cannot see, except a plain ``$VAR`` with no delete hint.
 
@@ -511,6 +559,16 @@ def _refuse_computed_head(head: str, words: list[str]) -> None:
         and not _DELETE_STEM.search(identifier)
         and not has_delete_flag
         and _computed_head_assignment_safe(command, identifier)
+    ):
+        return
+    # A substitution or property expansion is a delete only when the command
+    # names one. echo "$($lines.Count)" and $(echo ls) stay allowed.
+    # $(echo rm), $rm_bin -rf, and a head assembled into rm do not.
+    if (
+        identifier is None
+        and not _command_has_delete_hint(command)
+        and not has_delete_flag
+        and not _joined_expansion_is_delete(head, command)
     ):
         return
     _note_span(words)

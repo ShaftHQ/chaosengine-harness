@@ -279,15 +279,19 @@ def path_reason(path: Path, project: Path | None = None, rev: str | None = None)
         return ""
     if session_created_allows(path):
         return ""
-    if not path.exists() and not path.is_symlink():
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
         return ""
-    if path.is_symlink():
-        # Link-only deletes (plain rm/unlink/mv of the symlink inode). Tree ops
-        # that follow links resolve via command_targets before path_reason runs.
-        return ""
-    probe = _existing(path)
+    link = stat.S_ISLNK(mode)
+    # lstat the leaf. stat/exists would follow the link and miss an untracked
+    # symlink whose target is gone or is another directory. Git then sees the
+    # link inode. A link outside any repository stays a link-only delete.
+    probe = path.parent if link else _existing(path)
     top = _git(probe, "rev-parse", "--show-toplevel")
     if top.returncode != 0:
+        if link:
+            return ""
         return "outside git and not on the delete allow-list"
     return _git_reason(path, Path(top.stdout.strip()).resolve(), rev)
 

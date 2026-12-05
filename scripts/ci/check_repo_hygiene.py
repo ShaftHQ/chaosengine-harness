@@ -30,7 +30,8 @@ from runtime.repo_layout import harness_root, references_root, skills_root, tool
 LINE_CEILING = 1700
 BUNDLE_CAP = 8500
 # Issue #528: dual-layout shims stay required, and chaosengine_harness.py is tracked again.
-FILE_CAP = 1407
+# Issue #540: the guard-inspection fidelity test is one more tracked file.
+FILE_CAP = 1408
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)

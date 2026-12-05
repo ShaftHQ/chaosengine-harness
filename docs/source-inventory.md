@@ -78,7 +78,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | array | stdlib | 13 | required | all | python | runtime | fails closed |
 | ast | stdlib | 48,82,107,126,237 | required | all | python | runtime | fails closed |
 | atexit | stdlib | 256,257,263 | required | all | python | runtime | fails closed |
-| base64 | stdlib | 133,203,222,235,256,257,263 | required | all | python | runtime | fails closed |
+| base64 | stdlib | 50,133,203,222,235,256,257,263 | required | all | python | runtime | fails closed |
 | binascii | stdlib | 203 | required | all | python | runtime | fails closed |
 | bisect | stdlib | 253 | required | all | python | runtime | fails closed |
 | calendar | stdlib | 185 | required | all | python | runtime | fails closed |
