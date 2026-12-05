@@ -1,8 +1,6 @@
 # ChaosEngine agent reference
 
-Version 1.20261129.26. Generator `73c8ecd179fb`. Fetch on demand. Not always loaded.
-
-One fact per row. The owner link is the normative file.
+Version 1.20261129.26.
 
 ## Settings
 
@@ -130,6 +128,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | user | opt-in | `unset` | Set to 1 to treat the Hom… | [owner](../../harness/hooks/launch.js#L190) |
 | `CHAOS_ENGINE_GRAPHIFY_OUT` | maint | value | `unset` | unknown — see read site | [owner](../../harness/hooks/retrieve_justification.py#L229) |
 | `CHAOS_ENGINE_HOOK_EVENT` | internal | value | `unset` | unknown — see read site | [owner](../../harness/hooks/launch.py#L66) |
+| `CHAOS_ENGINE_HOOK_LATENCY_N` | maint | value | `30` | Sample count for scripts/… | [owner](../../scripts/ci/hook_latency.py#L209) |
 | `CHAOS_ENGINE_HOOK_PAYLOAD` | internal | value | `unset` | unknown — see read site | [owner](../../harness/hooks/launch.py#L23) |
 | `CHAOS_ENGINE_HOOK_SOURCE` | internal | value | `unset` | unknown — see read site | [owner](../../harness/runtime/hosts.py#L5526) |
 | `CHAOS_ENGINE_HOST_CONFIG` | internal | value | `unset` | Optional explicit host co… | [owner](../../harness/runtime/context_budget.py#L61) |
@@ -139,6 +138,7 @@ One fact per row. The owner link is the normative file.
 | `CHAOS_ENGINE_JOBS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/jobs.py#L45) |
 | `CHAOS_ENGINE_JOB_RUN` | internal | value | `unset` | unknown — see read site | [owner](../../harness/runtime/jobs.py#L43) |
 | `CHAOS_ENGINE_JSON` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L790) |
+| `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | user | opt-in | `unset` | Set to 1 to allow a Learn… | [owner](../../harness/hooks/session_scratch.py#L574) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervis… | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base UR… | [owner](../../harness/runtime/context_budget.py#L92) |
@@ -288,7 +288,7 @@ One fact per row. The owner link is the normative file.
 
 ## Commands
 
-Subcommands below. Routes stay in the keywords glossary, which is generated from `runtime/harness_index.py`.
+Subcommands. Routes stay in the keywords glossary.
 
 | Command | Source |
 | --- | --- | --- |
