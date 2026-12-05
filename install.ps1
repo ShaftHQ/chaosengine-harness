@@ -1,7 +1,7 @@
 # Install or upgrade ChaosEngine into the current directory.
 # Run this from the target project folder:
 #   irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$ParseOnly,
     [switch]$ProvisionPythonShim,
@@ -33,9 +33,9 @@ param(
     [switch]$SkipPackPostInstall,
     # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
     # None is installed by default; bootstrap.py validates names against the manifests.
-    # Declared before every [string] so a positional lifecycle word (rollback, doctor,
-    # uninstall) is not bound to -MavenToolsMode. Later strings are named-only.
-    [Parameter(ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
+    # PositionalBinding is off so a positional lifecycle word (rollback, doctor,
+    # uninstall) is not bound to -MavenToolsMode. Position 0 still collects it here.
+    [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
     [string]$MavenToolsMode = "native",
     [string]$Hosts,
     [string]$Config,
