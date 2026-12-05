@@ -30,10 +30,16 @@ BACKEND_MISMATCH_FIX = (
     "rerun retrieve with `--recheck` after repair (#6212)"
 )
 
-_GRAPHIFY_HINT = re.compile(r"\b(call(s|er|ees?)?|depend|graph|import|edge)\b", re.I)
-_MEMPALACE_HINT = re.compile(r"\b(history|palace|session|timeline|before)\b", re.I)
+_GRAPHIFY_HINT = re.compile(
+    r"\b(call(s|er|ees?)?|depend|graph|import|edge|blast|affected|inherits?|symbol|class|function|module)\b|::",
+    re.I,
+)
+_MEMPALACE_HINT = re.compile(
+    r"\b(history|palace|session|timeline|before|why|decision|rationale|incident|trade-?off|architecture)\b",
+    re.I,
+)
 # Native memory answers only a gotcha question. It is not a justifying store (#7407).
-_MEMORY_HINT = re.compile(r"\b(gotcha|bitten|constraint)\b", re.I)
+_MEMORY_HINT = re.compile(r"\b(gotcha|bitten|constraint|invariant|forbidden|rule)\b", re.I)
 
 
 
@@ -84,19 +90,31 @@ def project_root(start: Path | None = None) -> Path:
     return here
 
 
+def route_intent(query: str) -> str:
+    """graphify, mempalace, memory, or dual when structure and history both match."""
+    structural = _GRAPHIFY_HINT.search(query) is not None
+    conceptual = _MEMPALACE_HINT.search(query) is not None
+    if structural and conceptual:
+        return "dual"
+    if structural:
+        return "graphify"
+    if conceptual:
+        return "mempalace"
+    if _MEMORY_HINT.search(query):
+        return "memory"
+    return "graphify"
+
+
 def pick_store(query: str, store: str | None = None) -> str:
     if store:
         chosen = str(store).strip().casefold()
         if chosen not in STORES:
             raise ValueError(f"unknown-store: {store}")
         return chosen
-    if _GRAPHIFY_HINT.search(query):
+    intent = route_intent(query)
+    if intent == "dual":
         return "graphify"
-    if _MEMPALACE_HINT.search(query):
-        return "mempalace"
-    if _MEMORY_HINT.search(query):
-        return "memory"
-    return "graphify"
+    return intent
 
 
 # First match wins. A second backend runs only after a miss, never after an error.
@@ -231,6 +249,98 @@ def _live_hit(project: Path, hit: dict[str, Any]) -> bool:
     except ValueError:
         return False
     return path.is_file()
+
+
+def _tag_mode(hits: list[dict[str, Any]], mode: str) -> list[dict[str, Any]]:
+    tagged: list[dict[str, Any]] = []
+    for hit in hits:
+        item = dict(hit)
+        item["retrieval_mode"] = mode
+        tagged.append(item)
+    return tagged
+
+
+def _run_mempalace_hybrid(
+    project: Path,
+    query: str,
+    wing: str | None = None,
+    room: str | None = None,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Fuse chromadb and sqlite_exact ranks. A semantic miss keeps lexical hits."""
+    try:
+        import runtime.stores as stores
+    except ImportError:
+        stores = None
+    backend = "sqlite_exact"
+    palace = project / ".chaos-engine-state" / "mempalace"
+    if stores is not None:
+        backend = stores.resolve_palace_backend(project)
+        palace = stores.resolve_palace(project)
+    semantic: list[dict[str, Any]] = []
+    lexical: list[dict[str, Any]] = []
+    semantic_failed = False
+    if backend in {"hybrid", "chromadb"}:
+        try:
+            semantic = _mempalace_search(project, query, "chromadb", wing, room, limit)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            semantic_failed = True
+            print("mempalace semantic search degraded; using lexical hits", file=sys.stderr)
+    lexical_db = palace / "sqlite_exact.sqlite3"
+    if backend == "sqlite_exact" or lexical_db.is_file():
+        try:
+            lexical = _mempalace_search(project, query, "sqlite_exact", wing, room, limit)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            if semantic_failed or not semantic:
+                return []
+    if semantic and lexical:
+        fused = reciprocal_rank_fusion([semantic, lexical])[:limit]
+        return _tag_mode(fused, "hybrid")
+    if semantic:
+        return _tag_mode(semantic[:limit], "semantic")
+    return _tag_mode(lexical[:limit], "lexical")
+
+
+def _mempalace_search(
+    project: Path,
+    query: str,
+    backend: str,
+    wing: str | None,
+    room: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    tool = _tool_py(project)
+    if tool is None:
+        raise RuntimeError("tool.py-absent")
+    args = [sys.executable, str(tool), "mempalace", "search", query, "--results", str(limit)]
+    if wing:
+        args.extend(["--wing", wing])
+    if room:
+        args.extend(["--room", room])
+    env = _retrieve_env(project)
+    env["MEMPALACE_BACKEND"] = "chromadb" if backend == "chromadb" else PALACE_BACKEND
+    runner = run_until_stalled if subprocess.run is _REAL_RUN else subprocess.run
+    completed = runner(
+        args,
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if getattr(completed, "returncode", 1) != 0:
+        raise RuntimeError((getattr(completed, "stderr", "") or "mempalace-search-failed").strip())
+    body = getattr(completed, "stdout", "") or ""
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        payload = None
+    rows = payload if isinstance(payload, list) else []
+    hits: list[dict[str, Any]] = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("path"):
+            hits.append(row)
+    return hits
 
 
 def reciprocal_rank_fusion(groups: list[list[dict[str, Any]]], *, k: int = _RRF_K) -> list[dict[str, Any]]:
@@ -807,6 +917,8 @@ def _run_store(
         args = [sys.executable, str(tool), "mempalace", "search", query]
         if scoped.get("wing"):
             args.extend(["--wing", str(scoped["wing"])])
+        if scoped.get("room"):
+            args.extend(["--room", str(scoped["room"])])
         if scoped.get("results"):
             args.extend(["--results", str(scoped["results"])])
         if scoped.get("since"):

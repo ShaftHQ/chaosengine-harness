@@ -106,3 +106,5 @@ python3 .chaos-engine/tool.py graphify explain "<symbol>" --graph graphify-out/g
 python3 .chaos-engine/tool.py graphify affected "<symbol>" --depth 2 --graph graphify-out/graph.json
 python3 .chaos-engine/tool.py graphify path "<source>" "<target>" --graph graphify-out/graph.json
 ```
+
+A full extract clusters unless `CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER=1`. Incremental extracts stay `--code-only`. The compact card is `.chaos-engine-state/brain-map.md`. `tool.py brain explain <symbol>` joins that structure with MemPalace triples. See [brain-retrieval](../skills/brain-retrieval/SKILL.md).

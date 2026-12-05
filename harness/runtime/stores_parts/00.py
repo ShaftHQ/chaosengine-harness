@@ -26,7 +26,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, TypeGuard
 
 
-PALACE_BACKEND = "sqlite_exact"
+DEFAULT_PALACE_BACKEND = "hybrid"
+FALLBACK_PALACE_BACKEND = "sqlite_exact"
+PALACE_BACKEND = FALLBACK_PALACE_BACKEND
+_PALACE_CHOICES = frozenset({"hybrid", "chromadb", "sqlite_exact"})
 GENERIC_MARKER = ".chaos-engine-source-revision.json"
 LEGACY_MARKER = ".sha" + "ft-source-revision.json"
 LOCK_NAME = "stores.lock"
@@ -188,6 +191,38 @@ def resolve_palace(cwd: Path) -> Path:
     return _shared_or_local(cwd, _local_palace(cwd), "palace")
 
 
+def _env_palace_backend() -> str | None:
+    chosen = os.environ.get("CHAOS_ENGINE_MEMPALACE_BACKEND", "").strip().lower()
+    if chosen in _PALACE_CHOICES:
+        return chosen
+    return None
+
+
+def _chroma_ready(palace: Path) -> bool:
+    database = palace / "chroma.sqlite3"
+    return database.is_file() and not database.is_symlink()
+
+
+def resolve_palace_backend(cwd: Path) -> str:
+    """``hybrid`` when pinned or a Chroma store exists, else ``sqlite_exact``."""
+    chosen = _env_palace_backend()
+    if chosen:
+        return chosen
+    if _chroma_ready(resolve_palace(cwd)):
+        return DEFAULT_PALACE_BACKEND
+    return FALLBACK_PALACE_BACKEND
+
+
+def mempalace_backend_flag(palace: Path) -> str:
+    """CLI backend. Semantic modes ask MemPalace for chromadb."""
+    chosen = _env_palace_backend()
+    if chosen is None:
+        chosen = DEFAULT_PALACE_BACKEND if _chroma_ready(palace) else FALLBACK_PALACE_BACKEND
+    if chosen in {"hybrid", "chromadb"}:
+        return "chromadb"
+    return FALLBACK_PALACE_BACKEND
+
+
 NESTED_REPOSITORY_PRUNE = frozenset({".git", "node_modules", ".chaos-engine", ".chaos-engine-state",
                                       ".chaos-engine-runtime", "graphify-out", ".memory", "target"})
 
@@ -320,9 +355,10 @@ def _write_record(origin: str, record: dict[str, Any]) -> None:
 
 
 def _store_populated(kind: str, path: Path) -> bool:
-    name = "sqlite_exact.sqlite3" if kind == "palace" else "graph.json"
-    candidate = path / name
-    return candidate.is_file() and not candidate.is_symlink()
+    names = ("sqlite_exact.sqlite3", "chroma.sqlite3") if kind == "palace" else ("graph.json",)
+    return any(
+        (candidate := path / name).is_file() and not candidate.is_symlink() for name in names
+    )
 
 
 def _remember_receipt(cwd: Path, record: dict[str, Any], origin: str) -> None:
@@ -477,14 +513,14 @@ def inject_mempalace_arguments(arguments: list[str], palace: Path) -> list[str]:
     if "--backend" in arguments:
         return list(arguments)
     if "--palace" in arguments:
-        return ["--backend", PALACE_BACKEND, *arguments]
+        return ["--backend", mempalace_backend_flag(palace), *arguments]
     if arguments and arguments[0].startswith("-"):
         return list(arguments)
     return [
         "--palace",
         str(palace),
         "--backend",
-        PALACE_BACKEND,
+        mempalace_backend_flag(palace),
         *arguments,
     ]
 

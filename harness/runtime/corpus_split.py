@@ -9,6 +9,7 @@ or another embedding model.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import subprocess  # nosec B404 - checkout git ls-files and git grep only.
@@ -16,6 +17,8 @@ from pathlib import Path
 
 HARNESS_COLLECTION = "chaos-engine-harness"
 PRODUCT_COLLECTION = "mempalace_drawers"
+REASONING_EXTENSIONS = frozenset({".md", ".mdx", ".txt", ".rst", ".adr"})
+CODE_MINE_ENV = "CHAOS_ENGINE_MEMPALACE_MINE_CODE"
 COLLECTION_ENV = "CHAOS_ENGINE_MEMPALACE_COLLECTION"
 GENERIC_SEEDS = frozenset({"harness", "test", "contract", "gate", "engine"})
 ALWAYS_LOADED = frozenset(
@@ -74,12 +77,26 @@ def collection_for_path(path: str) -> str:
     return HARNESS_COLLECTION if is_harness_path(path) else PRODUCT_COLLECTION
 
 
+def _mine_code() -> bool:
+    """Code stays in Graphify when the caller sets the mine-code env to 0."""
+    raw = os.environ.get(CODE_MINE_ENV)
+    if raw is None or not str(raw).strip():
+        return True
+    return str(raw).strip() != "0"
+
+
+def _reasoning_path(path: str) -> bool:
+    return Path(path).suffix.casefold() in REASONING_EXTENSIONS
+
+
 def mempalace_mine_groups(
     paths: list[str] | None,
 ) -> list[tuple[str | None, list[str] | None]]:
     """``None`` collection is the drawers default. ``None`` paths is a full mine."""
     if paths is None:
         return [(None, None)]
+    if not _mine_code():
+        paths = [path for path in paths if _reasoning_path(path)]
     harness = [path for path in paths if is_harness_path(path)]
     product = [path for path in paths if not is_harness_path(path)]
     groups: list[tuple[str | None, list[str] | None]] = []
