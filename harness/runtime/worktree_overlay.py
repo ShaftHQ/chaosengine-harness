@@ -660,6 +660,8 @@ def _host_skill_pointers(
             continue
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(_HOST_SKILL_POINTER)
+        # Same key and sha256 _sync_file records, so a later primary file can replace this.
+        manifest[_rel_key(session, destination)] = _file_sha256(destination)
         copied.append(relative)
 
 

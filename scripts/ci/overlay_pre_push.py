@@ -6,6 +6,8 @@
 list does not invent a version-bump diff. The same call still runs the offline
 ``run:`` steps that precede ``Harness eval suite``. An explicit file count and
 cap still report ``file cap N > M``. There is no absolute tracked-file ceiling.
+``bootstrap.py`` and ``installer/bootstrap.py`` fail only when their bytes
+differ from a fresh ``build_bootstrap.py`` run.
 """
 from __future__ import annotations
 
@@ -510,6 +512,38 @@ def _offline_cached(root: Path) -> list[str]:
     return found
 
 
+def _fresh_bundle_bytes(root: Path) -> bytes | None:
+    """Bytes ``build_bootstrap.py`` would write, or None when it cannot run."""
+    script = root / "scripts" / "ci" / "build_bootstrap.py"
+    if not script.is_file():
+        return None
+    try:
+        module = _load(root, "scripts/ci/build_bootstrap.py", "ce_build_bootstrap_pre_push")
+        payload = module.bundle_bytes()
+    except (OSError, ImportError, SystemExit, AttributeError, RuntimeError, TypeError):
+        return None
+    if isinstance(payload, str):
+        return payload.encode("utf-8")
+    if isinstance(payload, bytes):
+        return payload
+    return None
+
+
+def _generated_bundle_failures(root: Path, paths: list[str]) -> list[str]:
+    touched = [item for item in paths if item in _GENERATED_BUNDLE]
+    if not touched:
+        return []
+    expected = _fresh_bundle_bytes(root)
+    for relative in touched:
+        try:
+            current = (root / relative).read_bytes()
+        except OSError:
+            current = None
+        if expected is None or current != expected:
+            return [_GENERATED_BUNDLE_DENIAL]
+    return []
+
+
 def overlay_pre_push_failures(
     root: Path,
     paths: list[str] | None = None,
@@ -526,8 +560,7 @@ def overlay_pre_push_failures(
     failures.extend(ce_version_bump_failures(root, normalized))
     if not normalized:
         return failures
-    if any(item in _GENERATED_BUNDLE for item in normalized):
-        failures.append(_GENERATED_BUNDLE_DENIAL)
+    failures.extend(_generated_bundle_failures(root, normalized))
     if any(item in _CE_UI_PATHS for item in normalized):
         failures.extend(ce_ui_sync_failures(root))
     if any(item in _RETRIEVE_PATHS for item in normalized):
