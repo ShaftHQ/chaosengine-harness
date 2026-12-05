@@ -240,10 +240,21 @@ class FactBank:
             return {"ok": True}
         if request.get("op") == "retrieve":
             query = str(request.get("query") or "")
-            hits = [
-                row for row in self._facts
-                if not query or query in row["text"]
-            ]
+            if "scope" in request:
+                want = request.get("scope")
+                if want not in {"user", "project"}:
+                    return {"ok": False}
+            else:
+                want = None
+            hits = []
+            for row in self._facts:
+                if query and query not in row["text"]:
+                    continue
+                if want == "project" and (row["scope"] != "project" or row["project"] != project):
+                    continue
+                if want == "user" and row["scope"] != "user":
+                    continue
+                hits.append(row)
             return {"ok": True, "hits": hits}
         return {"ok": False}
 
@@ -283,12 +294,18 @@ def fact_save(bank: FactBank, project: Path, scope: str, text: str) -> None:
         raise RuntimeError("fact save failed")
 
 
-def fact_retrieve(bank: FactBank, project: Path, query: str) -> list[dict[str, str]]:
-    response = _fact_call(bank, {
+def fact_retrieve(
+    bank: FactBank, project: Path, query: str, scope: str | None = None,
+) -> list[dict[str, str]]:
+    """Labelled hits. ``scope="project"`` returns only that project's facts."""
+    payload: dict[str, object] = {
         "op": "retrieve",
         "project": str(Path(project).resolve()),
         "query": query,
-    })
+    }
+    if scope is not None:
+        payload["scope"] = scope
+    response = _fact_call(bank, payload)
     hits = response.get("hits")
     if not response.get("ok") or not isinstance(hits, list):
         raise RuntimeError("fact retrieve failed")
