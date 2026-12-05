@@ -106,3 +106,104 @@ class ShiftLeftPush541Test(unittest.TestCase):
             recorded = Path(sentinel.read_text(encoding="utf-8"))
             self.assertEqual(recorded, work.resolve())
             self.assertNotEqual(recorded, ROOT.resolve())
+
+
+def _offline_run_steps(workflow: str) -> list[str]:
+    """``run:`` step names in job offline-checks before Harness eval suite."""
+    lines = workflow.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.startswith("  offline-checks:"))
+    names: list[str] = []
+    current: str | None = None
+    saw_run = False
+    for line in lines[start + 1 :]:
+        if line.startswith("  ") and not line.startswith("   "):
+            break
+        if line.startswith("      - name:"):
+            if current and saw_run:
+                names.append(current)
+            current = line.split(":", 1)[1].strip()
+            saw_run = False
+            if current == "Harness eval suite":
+                return names
+        elif line.startswith("      - uses:"):
+            if current and saw_run:
+                names.append(current)
+            current = None
+            saw_run = False
+        elif current and line.startswith("        run:"):
+            saw_run = True
+    if current and saw_run:
+        names.append(current)
+    return names
+
+
+def load_overlay():
+    spec = importlib.util.spec_from_file_location(
+        "ce_overlay_shift_left_541",
+        ROOT / "scripts" / "ci" / "overlay_pre_push.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ShiftLeftOffline541Test(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.overlay = load_overlay()
+
+    def test_file_cap_arguments_and_empty_path_list(self) -> None:
+        over = self.overlay.overlay_pre_push_failures(ROOT, file_count=1402, file_cap=1400)
+        self.assertIn("file cap 1402 > 1400", over)
+        at_cap = self.overlay.overlay_pre_push_failures(ROOT, file_count=1400, file_cap=1400)
+        self.assertFalse(any(item.startswith("file cap ") for item in at_cap))
+        self.assertFalse(any(item.startswith("ce-version-bump:") for item in at_cap))
+        hygiene = (ROOT / "scripts" / "ci" / "check_repo_hygiene.py").read_text(encoding="utf-8")
+        self.assertIn("FILE_CAP = 1409", hygiene)
+        calls: list[tuple[int | None, int | None]] = []
+        original = self.overlay._file_cap_failures
+
+        def wrapped(root, count=None, cap=None):
+            calls.append((count, cap))
+            return original(root, count, cap)
+
+        self.overlay._file_cap_failures = wrapped
+        try:
+            self.overlay.overlay_pre_push_failures(ROOT)
+        finally:
+            self.overlay._file_cap_failures = original
+        self.assertEqual(calls, [(None, None)])
+
+    def test_offline_registry_matches_workflow_and_caches_hygiene(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        names = _offline_run_steps(workflow)
+        self.assertGreaterEqual(len(names), 8)
+        missing = [name for name in names if name not in self.overlay.OFFLINE_RUN_REGISTRY]
+        self.assertEqual(missing, [])
+        for name, check in self.overlay.OFFLINE_RUN_REGISTRY.items():
+            self.assertTrue(callable(check), name)
+        self.overlay._OFFLINE_CACHE.clear()
+        calls: list[Path] = []
+
+        def fake_hygiene(root):
+            calls.append(root)
+            return ["hygiene broke"]
+
+        original = self.overlay._hygiene_failures
+        self.overlay._hygiene_failures = fake_hygiene
+        self.overlay.OFFLINE_RUN_REGISTRY["Repo hygiene"] = fake_hygiene
+        try:
+            first = self.overlay.overlay_pre_push_failures(ROOT)
+            second = self.overlay.overlay_pre_push_failures(ROOT)
+            tree = subprocess.check_output(
+                ["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"],
+                text=True,
+            ).strip()
+            self.assertIn(tree, self.overlay._OFFLINE_CACHE)
+        finally:
+            self.overlay._hygiene_failures = original
+            self.overlay.OFFLINE_RUN_REGISTRY["Repo hygiene"] = original
+            self.overlay._OFFLINE_CACHE.clear()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(first[0], "hygiene broke")
+        self.assertEqual(second[0], "hygiene broke")
