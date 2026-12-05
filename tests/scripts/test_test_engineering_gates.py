@@ -869,3 +869,34 @@ def test_recorder_parses_ctrf_junit_and_stdout(tmp_path: Path, monkeypatch):
         {"task": "qa-565", "fingerprint": "fp-2", "proof_required": False}
     )
     assert "stale-test-evidence" in stale
+
+
+def test_tool_test_report_prints_the_summary(tmp_path: Path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    recorder = _load_module("ce_test_run_recorder_cli_565", "harness/hooks/test_run_recorder.py")
+    recorder.record_test_run(
+        "qa-report",
+        {
+            "command": "pytest tests/unit",
+            "level": "unit",
+            "exit_code": 0,
+            "passed": 1,
+            "failed": 0,
+            "errors": 0,
+            "skipped": 0,
+            "duration_s": 1.0,
+            "commit_sha": "abc",
+            "fingerprint": "fp",
+        },
+    )
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "harness/tool.py"), "test-report", "qa-report"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0
+    assert "Executed Tests Summary" in completed.stdout

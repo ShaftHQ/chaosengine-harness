@@ -479,6 +479,9 @@ def _guard_protected_home(path: Path) -> None:
         )
 
 
+CONFIG_LOCK_TIMEOUT_SECONDS = 10.0
+
+
 def lock_retry_delay(attempt: int) -> float:
     """Backoff for a contended msvcrt byte-range lock. ``attempt`` is 0-based."""
     return min(0.5, 0.01 * (2 ** min(max(attempt, 0), 8)))
@@ -490,6 +493,7 @@ def _config_lock(path: Path):
     lock_path = path.with_name(f".{path.name}.chaosengine.lock")
     handle = open(lock_path, "a+b")
     try:
+        windows_lock = False
         try:
             import fcntl
 
@@ -497,17 +501,27 @@ def _config_lock(path: Path):
         except ImportError:  # pragma: no cover - Windows
             import msvcrt
 
+            windows_lock = True
             handle.seek(0)
             attempt = 0
+            deadline = time.monotonic() + CONFIG_LOCK_TIMEOUT_SECONDS
             while True:
                 try:
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
                     break
                 except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            f"ChaosEngine config lock timed out after {CONFIG_LOCK_TIMEOUT_SECONDS}s"
+                        )
                     time.sleep(lock_retry_delay(attempt))
                     attempt += 1
         yield
     finally:
+        if windows_lock:
+            with contextlib.suppress(OSError):
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         handle.close()
 
 

@@ -44,9 +44,9 @@ class ShiftLeftPush541Test(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.guard = load_guard()
 
-    def reason(self, command: str) -> str:
+    def reason(self, command: str, cwd: Path | None = None) -> str:
         _receipt, _mutation, reason = self.guard._command_guard_state(
-            {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
+            {"cwd": str(cwd or ROOT), "hook_event_name": "PreToolUse"},
             "PreToolUse",
             (command,),
             "Bash",
@@ -73,7 +73,7 @@ class ShiftLeftPush541Test(unittest.TestCase):
             script.write_text(STUB.format(sentinel=str(sentinel)), encoding="utf-8")
             try:
                 os.chdir(work)
-                plain = self.reason("git push")
+                plain = self.reason("git push", work)
             finally:
                 os.chdir(previous)
             self.assertIn(DENIAL, plain)

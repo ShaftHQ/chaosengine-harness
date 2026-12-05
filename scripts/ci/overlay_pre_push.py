@@ -31,16 +31,24 @@ _GENERATED_BUNDLE_DENIAL = (
 )
 
 
+def _is_harness_path(item: str) -> bool:
+    """A path under ``tests/`` or ``docs/`` is not a harness path."""
+    return item not in {"tests", "docs"} and not item.startswith(("tests/", "docs/"))
+
+
 def ce_version_bump_failures(root: Path, paths: list[str]) -> list[str]:
     """Require VERSION when harness paths change.
 
     A path list that already contains ``VERSION`` passes. ``.chaos-engine-state/no-version-bump``
-    waives the check for a local run. An empty list is not a diff.
+    waives the check for a local run. An empty list is not a diff. Paths under
+    ``tests/`` or ``docs/`` are not harness paths.
     """
     normalized = [item.replace("\\", "/").removeprefix("./") for item in paths if item]
     if not normalized or VERSION_FILE in normalized:
         return []
     if (root / ".chaos-engine-state" / "no-version-bump").is_file():
+        return []
+    if not any(_is_harness_path(item) for item in normalized):
         return []
     return [
         "ce-version-bump: harness paths changed without VERSION; "
@@ -438,6 +446,13 @@ def _committed_text(root: Path, relative: str) -> str | None:
     return completed.stdout
 
 
+def _dead_reference_failures(root: Path) -> list[str]:
+    if not (root / "scripts" / "ci" / "dead_reference.py").is_file():
+        return []
+    module = _load(root, "scripts/ci/dead_reference.py", "ce_dead_reference_offline")
+    return list(module.dangling_references(root))
+
+
 def _reference_failures(root: Path) -> list[str]:
     if not (root / "scripts" / "docs" / "gen_reference.py").is_file():
         return []
@@ -470,6 +485,7 @@ OfflineCheck = Callable[[Path], list[str]]
 OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Ceiling ratchet": _ceiling_failures,
     "Repo hygiene": _hygiene_failures,
+    "Dead references": _dead_reference_failures,
     "Root layout": _root_layout_failures,
     "Python syntax": _python_syntax_failures,
     "JSON syntax": _json_syntax_failures,

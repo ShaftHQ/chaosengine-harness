@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Use when building or refreshing a cited project knowledge base from repos, OpenAPI, docs, and connectors. Run tool.py explore. Output stays in the user-owned overlay.
+description: Use when refreshing a project knowledge base. Run tool.py explore.
 ---
 
 # Explore

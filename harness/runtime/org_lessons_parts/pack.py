@@ -13,6 +13,14 @@ HARNESS_ROOT = Path(__file__).resolve().parents[2]
 
 
 def harness_version() -> str:
+    try:
+        from runtime.version_resolver import resolve_version
+
+        resolved = resolve_version(HARNESS_ROOT.parent, allow_remote=True)
+        if resolved.version:
+            return resolved.version
+    except Exception:
+        pass
     path = HARNESS_ROOT / "VERSION"
     if path.is_file():
         try:

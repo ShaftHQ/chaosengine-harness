@@ -94,6 +94,7 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     install_command.add_argument("--project", type=Path, default=Path("."), help="Project root (default: current working directory)")
+    install_command.add_argument("--preflight", action="store_true", help="Run stage-0 checks and exit.")
     import runtime.install_options as install_options
 
     install_options.add_install_flags(install_command, entry="install")

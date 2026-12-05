@@ -9,13 +9,14 @@ from pathlib import Path
 def main(argv: list[str] | None = None, *, home: Path | None = None) -> int:
     """Print ``off``, ``local``, ``remote``, or ``error``. No socket when unconfigured."""
     args = list(sys.argv[1:] if argv is None else argv)
-    if args not in ([], ["status"]):
-        print("usage: brain status", file=sys.stderr)
-        return 2
-    from runtime.stores import brain_status
+    if args in ([], ["status"]):
+        from runtime.stores import brain_status
 
-    word = brain_status(home=home)
-    return 1 if word == "error" else 0
+        word = brain_status(home=home)
+        return 1 if word == "error" else 0
+    from runtime.brain_bridge import main as bridge_main
+
+    return bridge_main(args)
 
 
 def entry_command(installed_root, arguments, runpy, runtime_module, load_stores, entry_cli, entry_output) -> int:

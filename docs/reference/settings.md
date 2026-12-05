@@ -33,15 +33,17 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `ui.ascii` | opt-in | `false` | --ascii | `CHAOS_ENGINE_ASCII` | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../harness/runtime/install_options.py#L801) |
 | `overlay.commit` | opt-in | `false` |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L825) |
 | `plan.sticky_comment` | opt-in | `false` |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L843) |
-| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L852) |
-| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L853) |
-| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L854) |
-| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L855) |
-| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L856) |
-| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L857) |
-| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L858) |
-| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L859) |
-| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L860) |
+| `plan.sticky_checklist` | opt-out | `true` |  | `CHAOS_ENGINE_STICKY_CHECKLIST` | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L853) |
+| `plan.auto_pane` | opt-out | `true` |  | `CHAOS_ENGINE_PLAN_AUTO_PANE` | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L865) |
+| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L876) |
+| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L877) |
+| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L878) |
+| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L879) |
+| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L880) |
+| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L881) |
+| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L882) |
+| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L883) |
+| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L884) |
 | `CE_ALLOW_BOX_LOCAL_AGENCY` | opt-in | `unset` |  | `CE_ALLOW_BOX_LOCAL_AGENCY` | Set to 1 to allow the local-agency box path. | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | opt-in | `unset` |  | `CE_HOOK_DAEMON` | Set to 1 to answer hook payloads from the session worker. | [owner](../../harness/hooks/hook_daemon.py#L116) |
 | `CHAOS_ALLOW_MAIN_PUSH` | opt-in | `unset` |  | `CHAOS_ALLOW_MAIN_PUSH` | Allows a direct push to main or master while secret scanning still runs. | [owner](../../harness/runtime/secret_guard.py#L876) |
@@ -50,10 +52,13 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | opt-in | `0` |  | `CHAOS_ENGINE_ENFORCE_PLAN_APPROVAL` | When 1, true, yes, or on, a stateful write is denied until the current plan revision is approved with a one-use owner code. Default stays off. | [owner](../../harness/runtime/plan_gate.py#L21) |
 | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | opt-in | `unset` |  | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | Set to a truthy value to require a research receipt before mutation. | [owner](../../harness/hooks/guard.py#L3873) |
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | opt-in | `unset` |  | `CHAOS_ENGINE_FORCE_PATH_DIRS` | Set to 1 to treat the Homebrew and ~/.local/bin directories as present for the macOS PATH prepend. | [owner](../../harness/hooks/launch.js#L190) |
+| `CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER` | opt-in | `unset` |  | `CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER` | Set to 1 to extract Graphify without clustering. | [owner](../../harness/runtime/stores_parts/01.py#L260) |
 | `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | opt-in | `unset` |  | `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | Set to 1 to allow a Learning Session to file issues. | [owner](../../harness/hooks/session_scratch.py#L574) |
+| `CHAOS_ENGINE_MEMPALACE_MINE_CODE` | opt-in | `unset` |  | `CHAOS_ENGINE_MEMPALACE_MINE_CODE` | Set to 0 to keep raw source out of MemPalace. | [owner](../../harness/runtime/corpus_split.py#L21) |
 | `CHAOS_ENGINE_ORG_HUB` | opt-out | `unset` |  | `CHAOS_ENGINE_ORG_HUB` | Set to off to disable organization lessons hub sync and proposals. | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | opt-in | `unset` |  | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | Owner lift of the two-review cap. | [owner](../../harness/hooks/delegation_gate.py#L23) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | opt-in | `unset` |  | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | Set to 1 to capture significance. | [owner](../../harness/runtime/significance.py#L241) |
+| `CHAOS_ENGINE_SKIP_WORKER_ENTRY` | opt-in | `unset` |  | `CHAOS_ENGINE_SKIP_WORKER_ENTRY` | Set to 1 to skip the compact worker entry. | [owner](../../harness/hooks/delegation_gate.py#L1524) |
 | `CHAOS_ENGINE_WITHOUT` | opt-out | `unset` |  | `CHAOS_ENGINE_WITHOUT` | Comma-separated component names to turn off. | [owner](../../harness/runtime/install_config.py#L348) |
 | `CHAOS_RADIO_SILENCE` | opt-in | `unset` |  | `CHAOS_RADIO_SILENCE` | Blocks owner-visible status when set to 1, true, or full. | [owner](../../harness/runtime/radio_silence.py#L7) |
 
@@ -122,16 +127,18 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `overlay.commit` | bool | `false` |  | UP |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L825) |
 | `freshness.maxAgeDays` | int | `30` |  | UP |  |  | Days before an explore fact is stale. Default 30. | [owner](../../harness/runtime/install_options.py#L834) |
 | `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L843) |
-| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L852) |
-| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L853) |
-| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L854) |
-| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L855) |
-| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L856) |
-| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L857) |
-| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L858) |
-| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L859) |
-| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L860) |
-| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../harness/runtime/install_options.py#L861) |
+| `plan.sticky_checklist` | bool | `true` |  | P |  | CHAOS_ENGINE_STICKY_CHECKLIST | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L853) |
+| `plan.auto_pane` | bool | `true` |  | P |  | CHAOS_ENGINE_PLAN_AUTO_PANE | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L865) |
+| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L876) |
+| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L877) |
+| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L878) |
+| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L879) |
+| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L880) |
+| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L881) |
+| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L882) |
+| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L883) |
+| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L884) |
+| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../harness/runtime/install_options.py#L885) |
 
 ## Dynamic add-on flags
 
@@ -171,22 +178,28 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT` | user | str | `unset` |  | opt-in | Set to a truthy value to require a research receipt before mutation. | [owner](../../harness/hooks/guard.py#L3873) |
 | `CHAOS_ENGINE_FILE_ISSUE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L1174) |
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | user | str | `unset` | 1 | opt-in | Set to 1 to treat the Homebrew and ~/.local/bin directories as present for the macOS PATH prepend. | [owner](../../harness/hooks/launch.js#L190) |
+| `CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER` | user | str | `unset` | 1 | opt-in | Set to 1 to extract Graphify without clustering. | [owner](../../harness/runtime/stores_parts/01.py#L260) |
 | `CHAOS_ENGINE_HYPERLINKS` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L845) |
 | `CHAOS_ENGINE_JSON` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L790) |
 | `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | user | str | `unset` | 1 | opt-in | Set to 1 to allow a Learning Session to file issues. | [owner](../../harness/hooks/session_scratch.py#L574) |
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | str | `unset` | path to JSON service fixture | value | Optional path to supervised local runtime service status JSON (#483). | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | url | `unset` | http://127.0.0.1:<port> or http://localhost:<port> | value | Optional loopback base URL for read-only /props n_ctx detection and KV probe (#495 REQ-1/REQ-6). | [owner](../../harness/runtime/context_budget.py#L92) |
+| `CHAOS_ENGINE_MANAGED_PYTHON_VERSION` | user | str | `unset` |  | value | Python version uv installs on Windows. Default 3.12. | [owner](../../install.ps1#L371) |
+| `CHAOS_ENGINE_MEMPALACE_BACKEND` | user | str | `unset` | hybrid, chromadb, sqlite_exact | value | Palace backend. hybrid, chromadb, or sqlite_exact. | [owner](../../harness/runtime/stores_parts/00.py#L195) |
+| `CHAOS_ENGINE_MEMPALACE_MINE_CODE` | user | str | `unset` | 0 | opt-in | Set to 0 to keep raw source out of MemPalace. | [owner](../../harness/runtime/corpus_split.py#L21) |
 | `CHAOS_ENGINE_MODEL_SLOTS` | user | str | `unset` | JSON object or path | value | Defers store refresh while a local slot is processing. JSON or a path to JSON. | [owner](../../harness/runtime/stores_parts/01.py#L910) |
 | `CHAOS_ENGINE_NO_INPUT` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | str | `unset` | off | opt-out | Set to off to disable organization lessons hub sync and proposals. | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
 | `CHAOS_ENGINE_PLATFORM` | user | str | `unset` |  | value | Overrides process.platform for the macOS PATH prepend. | [owner](../../harness/hooks/launch.js#L188) |
+| `CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION` | user | str | `unset` |  | value | Playwright MCP package version. Default 0.0.28. | [owner](../../harness/runtime/mcp_cli_config.py#L23) |
 | `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | str | `30` | positive seconds | value | Timeout in seconds for account dependency probes before one retry. | [owner](../../harness/runtime/dependencies_parts/00.py#L76) |
 | `CHAOS_ENGINE_QUIET` | user | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L172) |
 | `CHAOS_ENGINE_RELEASE_FEED` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/hooks/lifecycle.py#L434) |
 | `CHAOS_ENGINE_RELEASE_VERSION` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/hooks/lifecycle.py#L435) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | user | str | `unset` |  | opt-in | Owner lift of the two-review cap. | [owner](../../harness/hooks/delegation_gate.py#L23) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | user | str | `unset` |  | opt-in | Set to 1 to capture significance. | [owner](../../harness/runtime/significance.py#L241) |
+| `CHAOS_ENGINE_SKIP_WORKER_ENTRY` | user | str | `unset` | 1 | opt-in | Set to 1 to skip the compact worker entry. | [owner](../../harness/hooks/delegation_gate.py#L1524) |
 | `CHAOS_ENGINE_SMALL_WINDOW_THRESHOLD` | user | int | `256000` | positive integer tokens | value | Threshold below which small-window context-budget mode turns on automatically (#495 REQ-1). | [owner](../../harness/runtime/context_budget.py#L34) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | choice | `balanced` | ultra-lean, lean, balanced, deep | value | Selects ultra-lean (alias lean), balanced (default), or deep. | [owner](../../harness/hooks/lifecycle.py#L69) |
 | `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | int | `900` | positive seconds | value | Seconds allowed for an npm or tool install. Default is 900. A positive integer overrides it. | [owner](../../harness/runtime/dependencies_parts/04.py#L1014) |

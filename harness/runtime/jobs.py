@@ -229,6 +229,24 @@ def _signal(pid: int, sig: int) -> None:
         os.kill(pid, sig)
 
 
+def _terminate_tree(pid: int, *, pgid: int | None = None, force: bool = False) -> None:
+    """Stop a job process tree. Windows has no killpg or SIGKILL."""
+    if os.name == "nt":
+        taskkill = shutil.which("taskkill") or "taskkill"
+        argv = [taskkill, "/PID", str(pid), "/T", *(["/F"] if force else [])]
+        try:
+            subprocess.run(argv, capture_output=True, check=False, timeout=10)  # nosec B603
+        except (OSError, subprocess.TimeoutExpired):
+            with contextlib.suppress(OSError, ProcessLookupError):
+                os.kill(pid, getattr(signal, "SIGTERM", 15))
+        return
+    sig = signal.SIGKILL if force else signal.SIGTERM
+    if pgid and pgid > 1:
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(pgid, sig)
+    _signal(pid, sig)
+
+
 def kill_run(lease: dict, grace: float = 5.0) -> list[int]:
     """Terminate every surviving process of the lease's run. Returns the PIDs hit."""
     run_id = str(lease.get("run_id") or "")
@@ -246,10 +264,9 @@ def kill_run(lease: dict, grace: float = 5.0) -> list[int]:
     if not targets and not group_alive:
         return []
     if group_alive:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(group, signal.SIGTERM)
+        _terminate_tree(group, pgid=group, force=False)
     for pid in targets:
-        _signal(pid, signal.SIGTERM)
+        _terminate_tree(pid, force=False)
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
         if not [pid for pid in targets if pid_alive(pid)] and not (
@@ -259,10 +276,9 @@ def kill_run(lease: dict, grace: float = 5.0) -> list[int]:
         time.sleep(0.1)
     for pid in targets:
         if pid_alive(pid):
-            _signal(pid, signal.SIGKILL)
+            _terminate_tree(pid, force=True)
     if group_alive:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(group, signal.SIGKILL)
+        _terminate_tree(group, pgid=group, force=True)
     return sorted(targets | ({group} if group_alive else set()))
 
 
@@ -661,13 +677,14 @@ def supervise(root: Path, name: str) -> int:
 
     def on_term(_signum, _frame):
         stopping["flag"] = True
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            if os.name == "nt":  # pragma: no cover
-                child.terminate()
-            else:
-                os.killpg(child.pid, signal.SIGTERM)
+        _terminate_tree(
+            child.pid,
+            pgid=None if os.name == "nt" else child.pid,
+            force=False,
+        )
 
-    signal.signal(signal.SIGTERM, on_term)
+    with contextlib.suppress(ValueError, OSError):
+        signal.signal(getattr(signal, "SIGTERM", 15), on_term)
     update_lease(directory, pid=os.getpid(), child_pid=child.pid, pgid=child.pid, heartbeat_at=time.time())
     heartbeat = float(lease.get("heartbeat_s") or DEFAULT_HEARTBEAT)
     idle_timeout_raw = lease.get("idle_timeout_s")
@@ -703,7 +720,7 @@ def supervise(root: Path, name: str) -> int:
                     pass
                 update_lease(
                     directory, state="stalled",
-                    exit_code=child.returncode if child.returncode is not None else -signal.SIGTERM,
+                    exit_code=child.returncode if child.returncode is not None else -int(getattr(signal, "SIGTERM", 15)),
                     ended_at=time.time(), heartbeat_at=time.time(), last_activity_at=last_activity_wall,
                     stall_reason=reason, stalled_tree=tree, stalled_tail=tail,
                 )

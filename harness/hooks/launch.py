@@ -420,14 +420,23 @@ def _overlay_root(path: pathlib.Path) -> str:
     return str(path.resolve().parents[1])
 
 
+def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
+    """Windows cannot os.execv: the parent returns 0 and drops hook stdout."""
+    import importlib.util
+
+    sibling = pathlib.Path(__file__).resolve().with_name("win_hook.py")
+    spec = importlib.util.spec_from_file_location("ce_win_hook", sibling)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Windows hook handoff is missing")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return int(module.run(argv, payload))
+
+
 def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
     overlay_root = _overlay_root(path)
     ptr = base / HOOK_PYTHON_POINTER
-    py = (
-        ptr.read_text(encoding="utf-8").strip()
-        if os.name != "nt" and ptr.is_file()
-        else ""
-    )
+    py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
     # Already the pointer target: a second execv is another interpreter start (#550).
     if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
         import tempfile
@@ -436,13 +445,20 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
         parts = [item for item in existing_pp.split(os.pathsep) if item]
         if overlay_root not in parts:
             os.environ["PYTHONPATH"] = os.pathsep.join([overlay_root, *parts])
+        note_hook_time()
+        if os.name == "nt":
+            raise SystemExit(
+                _windows_hook_exit(
+                    [py, str(path)],
+                    data.encode("utf-8") if data is not None else None,
+                )
+            )
         if data is not None:
             tmp = tempfile.TemporaryFile()
             tmp.write(data.encode("utf-8"))
             tmp.flush()
             tmp.seek(0)
             os.dup2(tmp.fileno(), 0)
-        note_hook_time()
         os.execv(py, [py, str(path)])  # nosec B606 - argv is fixed managed python + guard path
     if overlay_root not in sys.path:
         sys.path.insert(0, overlay_root)

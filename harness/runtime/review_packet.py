@@ -8,6 +8,28 @@ from __future__ import annotations
 
 import os
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import stat
 import subprocess
 from pathlib import Path
@@ -21,9 +43,9 @@ CHECKLIST = (
     "reader-cost",
     "safety",
 )
-_PLAN = re.compile(r"(?m)^##\s+Plan\b")
-_REASONING = re.compile(r"(?i)author reasoning|chain of thought|inner monologue|tool transcript")
-_DIFF = re.compile(r"(?m)^(diff --git|## Diff\b)")
+_PLAN = _LazyPattern(r"(?m)^##\s+Plan\b")
+_REASONING = _LazyPattern(r"(?i)author reasoning|chain of thought|inner monologue|tool transcript")
+_DIFF = _LazyPattern(r"(?m)^(diff --git|## Diff\b)")
 _BLOCK = ("wrong", "unsafe", "untruthful")
 
 # A token matches a path segment or a filename stem, case-insensitively.

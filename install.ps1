@@ -52,6 +52,27 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+
+function Update-ChaosEngineProcessPath {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $merged = @()
+    foreach ($entry in (($env:Path + ";" + $machine + ";" + $user) -split ";")) {
+        $item = $entry.Trim()
+        if ([string]::IsNullOrWhiteSpace($item)) { continue }
+        if ($merged -notcontains $item) { $merged += $item }
+    }
+    $env:Path = ($merged -join ";")
+}
+
+function Write-ChaosEngineUtf8([string]$Path, [string]$Text) {
+    [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
+}
 # ValidateSet on -Color breaks `Get-Content install.ps1 | iex`: an unset value is
 # empty, and empty is not in the set. A normal -File invocation never hit that.
 if (-not [string]::IsNullOrWhiteSpace($Color) -and $Color -notin @("auto", "always", "never")) {
@@ -263,6 +284,15 @@ function Get-ChaosEnginePython {
 }
 
 function Install-ChaosEngineUv([string]$Work) {
+    foreach ($candidate in @(
+        (Get-Command uv.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+        (Join-Path $env:USERPROFILE ".local\bin\uv.exe"),
+        (Join-Path $env:LOCALAPPDATA "ce\bin\uv.exe")
+    )) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return $candidate
+        }
+    }
     $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
     if ($architecture -eq "X64") {
         $target = "x86_64-pc-windows-msvc"
@@ -280,7 +310,7 @@ function Install-ChaosEngineUv([string]$Work) {
         if (-not [string]::IsNullOrWhiteSpace($proxy)) {
             Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $archive -Proxy $proxy -TimeoutSec 30
         } else {
-            Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $archive
+            Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $archive -TimeoutSec 60
         }
     }
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
@@ -288,6 +318,17 @@ function Install-ChaosEngineUv([string]$Work) {
     Expand-Archive -LiteralPath $archive -DestinationPath $Work
     $uv = Join-Path $Work "uv.exe"
     if (-not (Test-Path -LiteralPath $uv -PathType Leaf)) { throw "uv archive is missing its executable" }
+    Unblock-File -LiteralPath $uv -ErrorAction SilentlyContinue
+    try {
+        & $uv --version | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "uv --version failed" }
+    } catch {
+        $detail = "$_"
+        if ($detail -match "4551|0x800711C7|Application Control") {
+            throw "Smart App Control blocked uv.exe (WinError 4551). fix-next: winget install --id astral-sh.uv or install system Python 3.12"
+        }
+        throw
+    }
     return $uv
 }
 
@@ -319,26 +360,32 @@ if os.name == "nt":
 os.execv(interpreter, [interpreter, *user])
 '@
     # SHIM-PY-END
-    Set-Content -LiteralPath $shimPy -Value $shimSource -Encoding ascii
+    Write-ChaosEngineUtf8 $shimPy $shimSource
     # %* stays the original argument list. -3 is an argument of the shim, not of CPython.
-    @"
-@echo off
-"$quoted" "$shimQuoted" "$quoted" %*
-"@ | Set-Content -LiteralPath (Join-Path $ShimDir "py.cmd") -Encoding ascii
-    @"
-@echo off
-"$quoted" %*
-"@ | Set-Content -LiteralPath (Join-Path $ShimDir "python.cmd") -Encoding ascii
+    Write-ChaosEngineUtf8 (Join-Path $ShimDir "py.cmd") "@echo off`r`nchcp 65001 >nul`r`n`"$quoted`" `"$shimQuoted`" `"$quoted`" %*`r`n"
+    Write-ChaosEngineUtf8 (Join-Path $ShimDir "python.cmd") "@echo off`r`nchcp 65001 >nul`r`n`"$quoted`" %*`r`n"
 }
 
 function Install-ChaosEngineManagedPython([string]$Uv) {
     # #7766: provision Python 3.11+ and a py shim before any lifecycle or download prompt.
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "chaos-engine\python"
-    & $Uv python install 3.14 --no-progress
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "ce\py"
+    if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) {
+        $pyVer = "3.14"
+        & $Uv python install 3.14 --no-progress
+    } else {
+        $pyVer = $env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION
+        & $Uv python install $pyVer --no-progress
+    }
     if ($LASTEXITCODE -ne 0) { throw "uv-managed Python installation failed" }
-    $interpreter = ((& $Uv python find 3.14) | Out-String).Trim()
+    $interpreter = ((& $Uv python find $pyVer) | Out-String).Trim()
+    if ([string]::IsNullOrWhiteSpace($interpreter)) {
+        $legacy = Join-Path $env:LOCALAPPDATA "chaos-engine\python"
+        if (Test-Path -LiteralPath $legacy) { $interpreter = ((& $Uv python find $pyVer --python-preference only-managed) | Out-String).Trim() }
+    }
     if ([string]::IsNullOrWhiteSpace($interpreter)) { throw "uv-managed Python was installed but not found" }
-    $shimDir = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    $shimDir = Join-Path $env:LOCALAPPDATA "ce\bin"
+    $legacyBin = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    if ((-not (Test-Path -LiteralPath $shimDir)) -and (Test-Path -LiteralPath $legacyBin)) { $shimDir = $legacyBin }
     Install-ChaosEnginePyShim $interpreter $shimDir
     if ($env:Path -notlike "*${shimDir}*") { $env:Path = "$shimDir;" + $env:Path }
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -350,7 +397,7 @@ function Install-ChaosEngineManagedPython([string]$Uv) {
     }
     $pointerDir = Join-Path $project ".chaos-engine-state"
     New-Item -ItemType Directory -Force -Path $pointerDir | Out-Null
-    Set-Content -LiteralPath (Join-Path $pointerDir "hook-python") -Value $interpreter -Encoding ascii
+    Write-ChaosEngineUtf8 (Join-Path $pointerDir "hook-python") $interpreter
 }
 
 function Get-ChaosEngineHeader([object]$Headers, [string]$Name) {
@@ -860,6 +907,7 @@ $snapReady = $false
 $done = $false
 $bootstrapExit = 0
 try {
+    Update-ChaosEngineProcessPath
     $python = Get-ChaosEnginePython
     $lifecycleWords = @("verify", "uninstall", "restore-edits", "rollback", "repair", "doctor")
     if ([string]::IsNullOrWhiteSpace($Lifecycle) -and $AddOnSwitches -and ($lifecycleWords -contains $AddOnSwitches[0])) {
@@ -896,6 +944,9 @@ try {
         $lpVal = Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LongPathsEnabled -ErrorAction SilentlyContinue
         if ($null -eq $lpVal -or [int]$lpVal -eq 0) {
             Write-Warning "Windows LongPathsEnabled is off; long .chaos-engine paths may truncate. fix-next: Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1; restart PowerShell; rerun install."
+        }
+        if ($project -match '(?i)\\OneDrive(\s*-|\\)') {
+            Write-Warning "This project is under OneDrive. Real-time sync can lock .chaos-engine-state/. Exclude .chaos-engine-state/ or use a local dev folder."
         }
     } catch {
         # Missing registry key must not crash the script.

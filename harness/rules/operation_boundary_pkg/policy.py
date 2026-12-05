@@ -5,6 +5,28 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import sys
 import time
 from pathlib import Path
@@ -456,6 +478,8 @@ def _exemption_is_unsafe(text: str) -> bool:
 def relayed_delete_block(command: str) -> str | None:
     """A delete code inside the agent command was relayed, not typed by the human.
 
+    A command with neither delete nor cleanup skips this group's patterns.
+
     ``tool.py delete-check`` after an owner paste is the check tool, not a
     relay. ``cleanup --delete-code`` and other non-check statements stay
     refused. A check prefix with substitutions, process-subs, or a
@@ -463,6 +487,9 @@ def relayed_delete_block(command: str) -> str | None:
     on its line, so a later line in the same group stays visible.
     """
     text = command or ""
+    folded = text.casefold()
+    if "delete" not in folded and "cleanup" not in folded:
+        return None
     statements = _command_pieces(text) or [text]
     for statement in statements:
         stripped = _strip_unquoted_comment(statement)
@@ -476,13 +503,13 @@ def relayed_delete_block(command: str) -> str | None:
     return None
 
 
-_CREDENTIAL_HELPER_CMD = re.compile(
+_CREDENTIAL_HELPER_CMD = _LazyPattern(
     r"\bgit\b[^\n;|&]*\bcredential\s+fill\b"
     r"|'git'\s*,\s*'credential'\s*,\s*'fill'"
     r'|"git"\s*,\s*"credential"\s*,\s*"fill"',
     re.I,
 )
-_PRINTS_OR_LOGS = re.compile(
+_PRINTS_OR_LOGS = _LazyPattern(
     r"\b(?:print|echo|printf|console\.log|logging\.\w+|sys\.std(?:out|err)\.write)\b[^\n;]*(?:password|token|cred|secret|pass\b)"
     r"|\b(?:print|echo|printf|console\.log|logging\.\w+|sys\.std(?:out|err)\.write)\b"
     r"|--password[=\s]",
@@ -505,8 +532,8 @@ def secret_failures(text: str, *, kind: str = "output") -> list[str]:
     return list(result.get("hits") or [])
 
 
-_STAGE = re.compile(r"\b(?:pytest|unittest)\b|\bmvn\b[^\n]*\btest\b|\bnpm\b[^\n]*\btest\b")
-_STAGE_FLAG = re.compile(r"--stage(?:=|\s+)([A-Za-z0-9_.-]+)")
+_STAGE = _LazyPattern(r"\b(?:pytest|unittest)\b|\bmvn\b[^\n]*\btest\b|\bnpm\b[^\n]*\btest\b")
+_STAGE_FLAG = _LazyPattern(r"--stage(?:=|\s+)([A-Za-z0-9_.-]+)")
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # #6216: origin/HEAD is the configured default. These names are only a fallback
 # when that symref was never written, which a fetch-only checkout often skips.
@@ -570,7 +597,7 @@ def observe_commands(root: Path, commands: list[str] | tuple[str, ...], *, faile
 
 # Base64 alphabet plus wrapping whitespace. A character outside this class ends
 # the run, so punctuation keeps unrelated prose tokens from being joined.
-_B64_WS_RUN = re.compile(r"[A-Za-z0-9+/=_-]+(?:[ \t\r\n\f\v]+[A-Za-z0-9+/=_-]+)*")
+_B64_WS_RUN = _LazyPattern(r"[A-Za-z0-9+/=_-]+(?:[ \t\r\n\f\v]+[A-Za-z0-9+/=_-]+)*")
 
 
 def _base64_whitespace_blobs(text: str) -> list[bytes]:

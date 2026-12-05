@@ -532,6 +532,24 @@ def _core_commit_drift_line() -> str:
     return f"coreCommit drift: manifest {pinned} receipt {recorded}"
 
 
+def _brain_map_card(project: Path | None) -> str:
+    """Precomputed brain map plus a three-line cheat sheet. No subprocess."""
+    root = project if project is not None else Path.cwd()
+    path = Path(root) / ".chaos-engine-state" / "brain-map.md"
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+    if not text:
+        return ""
+    return (
+        text
+        + "\nQuery: tool.py brain explain <symbol>"
+        + "\nWhy: tool.py retrieve --store mempalace \"<question>\""
+        + "\nRule: tool.py memory query \"<constraint>\""
+    )
+
+
 def session_start_context(
     token: str | None,
     activation: str,
@@ -664,6 +682,11 @@ def session_start_context(
     within_soft = len(candidate.encode("utf-8")) // 4 <= _SESSION_START_SOFT_TOKENS
     if within_hard and within_soft:
         rendered = candidate
+    brain_card = _brain_map_card(project)
+    if brain_card:
+        candidate = f"{rendered}\n{brain_card}"
+        if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:
+            rendered = candidate
     with contextlib.suppress(Exception):
         counters_path = _overlay_module("learning_counters.py")
         if counters_path.is_file():

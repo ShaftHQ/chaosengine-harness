@@ -875,6 +875,30 @@ def overlay_release_version(overlay: Path | None = None) -> str:
     return _read_installed_version(root)
 
 
+def overlay_release_display(overlay: Path | None = None) -> str:
+    """Doctor label. A static pin with no derivation is marked offline-fallback."""
+    root = Path(overlay) if overlay is not None else checkout_root()
+    version = overlay_release_version(root)
+    if not version:
+        return version
+    static = _version_file_text(root)
+    if static and not valid_commit_version(static):
+        return version
+    if _local_git_version(root):
+        return version
+    try:
+        manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
+        manifest = None
+    source = manifest.get("source") if isinstance(manifest, dict) else None
+    stamped = source.get("version") if isinstance(source, dict) else None
+    if isinstance(stamped, str) and valid_commit_version(stamped) and version == stamped.strip():
+        return version
+    if valid_commit_version(version):
+        return f"{version} (offline-fallback)"
+    return version
+
+
 def _hooks_instruction_advisory(document: dict[str, object]) -> str | None:
     """One agent-summary line when completion targets include an instruction-only host."""
     components = document.get("components")
@@ -908,7 +932,7 @@ def _hooks_instruction_advisory(document: dict[str, object]) -> str | None:
 
 def _release_commit_advisory(commit: str, note: str = "") -> tuple[str, ...]:
     body = commit if not note else f"{commit} {note}"
-    release = overlay_release_version()
+    release = overlay_release_display()
     if release:
         return ("release:", release, "commit:", body)
     return ("commit:", body)
@@ -946,7 +970,7 @@ def format_health_report(
         f"ChaosEngine {label}: {status}",
         f"commit: {commit_text}",
     ]
-    release = overlay_release_version(release_root) if release_root is not None else overlay_release_version()
+    release = overlay_release_display(release_root) if release_root is not None else overlay_release_display()
     if release:
         lines.append(f"release: {release}")
     config_row = document.get("config")

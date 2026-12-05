@@ -27,9 +27,30 @@ import importlib.util
 import json
 import os
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import subprocess  # nosec B404 - fixed git argv for worktree scope
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -57,8 +78,8 @@ BLOCK_REASON = (
     "or `--component graphify`. Do not auto-migrate ~/.mempalace."
 )
 
-_PATH = re.compile(r"(?<![\w@])((?:[\w.-]+/)+[\w.-]+\.[\w.]+)")
-_SOURCE_LINE = re.compile(r"(?m)^[ \t]*Source:\s*(\S+)")
+_PATH = _LazyPattern(r"(?<![\w@])((?:[\w.-]+/)+[\w.-]+\.[\w.]+)")
+_SOURCE_LINE = _LazyPattern(r"(?m)^[ \t]*Source:\s*(\S+)")
 _READ_TOOLS = frozenset({"Read", "Grep", "Glob"})
 _FILE_HEADS = frozenset(
     {
@@ -100,13 +121,13 @@ _STORE_HEADS = frozenset({"mempalace", "graphify"})
 # Bounded graph reads that pay retrieveOwed. diagnose and cluster-only do not.
 _GRAPH_CLEAR_COMMANDS = frozenset({"query", "explain", "affected", "path", "god-nodes"})
 _PY = frozenset({"py", "python", "python3"})
-_SHELL_PATH = re.compile(r"(?<![\w@])(/?\.?[\w.-]+(?:/[\w.-]+)+\.[\w.]+)")
-_JOB_LOG_DOWNLOAD = re.compile(
+_SHELL_PATH = _LazyPattern(r"(?<![\w@])(/?\.?[\w.-]+(?:/[\w.-]+)+\.[\w.]+)")
+_JOB_LOG_DOWNLOAD = _LazyPattern(
     r"actions/jobs/\d+/logs\b|gh(?:\.exe)?\s+run\s+view\b[^\n;&|]*--log(?:-failed)?\b",
     re.IGNORECASE,
 )
 _STDIN_FILTERS = frozenset({"sed", "head", "tail", "cat", "tr", "cut", "awk"})
-_SED_PROGRAM = re.compile(r"^[sSyY]([^\w\s])")
+_SED_PROGRAM = _LazyPattern(r"^[sSyY]([^\w\s])")
 _RUNNERS = frozenset(
     {"node", "bash", "sh", "zsh", "pwsh", "powershell", "npx", "deno", "bun", "uv", "java", "mvn", "gradle", "make"}
 )
@@ -120,8 +141,8 @@ _FALLBACK_FILES = (
     "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".mcp.json",
     "mempalace.yaml", ".graphifyignore",
 )
-_LOCATOR = re.compile(r"`([^`\s]+\.md)`")
-_RECEIPT_FIELD = re.compile(
+_LOCATOR = _LazyPattern(r"`([^`\s]+\.md)`")
+_RECEIPT_FIELD = _LazyPattern(
     r"(?mi)^\s*(?:[-*]\s*)?retrieve:\s*(used|skipped\([^)\n]+\)|exempt\(harness\))\s*$"
 )
 NO_PROJECT_INDEX = "no-project-index"
@@ -214,7 +235,7 @@ def session_start_locators(text: str) -> list[str]:
     return found
 
 
-_OVERLAY_EXCUSE = re.compile(
+_OVERLAY_EXCUSE = _LazyPattern(
     r"no\s+\.chaos-engine overlay|no installed \.chaos-engine/tool\.py",
     re.IGNORECASE,
 )
@@ -415,6 +436,8 @@ def _write_payload(project: Path, payload: dict) -> None:
         return
     destination = receipt_path(project)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    import tempfile
+
     descriptor, temporary = tempfile.mkstemp(
         dir=destination.parent,
         prefix=".retrieve-justification.",
@@ -596,7 +619,14 @@ def _mark_awaiting_receipt(project: Path, session_id: str | None) -> None:
     _write_payload(project, payload)
 
 
-def _mark_session(project: Path, session_id: str | None, *, owe: bool = False, retrieved: bool = False) -> None:
+def _mark_session(
+    project: Path,
+    session_id: str | None,
+    *,
+    owe: bool = False,
+    retrieved: bool = False,
+    nudge_shown: bool = False,
+) -> None:
     """Record retrieveOwed or clear it. A retrieved session does not owe again."""
     now = time.time()
     payload = _load_payload(project)
@@ -611,8 +641,10 @@ def _mark_session(project: Path, session_id: str | None, *, owe: bool = False, r
         if not row.get("retrieveOwed"):
             row["announce"] = True
         row["retrieveOwed"] = True
-    else:
+    elif not nudge_shown:
         return
+    if nudge_shown:
+        row["nudgeShown"] = True
     row["updated"] = now
     sessions[key] = row
     payload["sessions"] = sessions
@@ -1377,10 +1409,10 @@ def _read_segment_block(project: Path, segment: str) -> bool:
 
 # Path-qualified interpreters (`venv/bin/python - <<`) are the same program.
 # A newline in the body is not a shell split; `tail = ...` is not `tail`.
-_PY_HEREDOC = re.compile(
+_PY_HEREDOC = _LazyPattern(
     r"(?:^|[\s;&|(/\\])(?:py3?|python\d*(?:\.\d+)*)(?:\.exe)?\s+-\s*<<"
 )
-_HEREDOC_DELIM = re.compile(r"\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|([A-Za-z_]\w*))")
+_HEREDOC_DELIM = _LazyPattern(r"\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|([A-Za-z_]\w*))")
 
 
 _GLOB_FLAGS = frozenset({"-g", "--glob", "--include", "-G"})
@@ -1388,7 +1420,7 @@ _FIND_ARG_FLAGS = frozenset({
     "-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-wholename", "-iwholename",
     "-lname", "-ilname",
 })
-_FIND_OPEN = re.compile(r"(?:^|\s)-(?:execdir|exec|okdir|ok)\b")
+_FIND_OPEN = _LazyPattern(r"(?:^|\s)-(?:execdir|exec|okdir|ok)\b")
 
 
 def _looks_like_file(project: Path, raw: str) -> bool:

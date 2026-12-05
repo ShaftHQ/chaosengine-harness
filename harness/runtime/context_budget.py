@@ -14,15 +14,36 @@ import hashlib
 import json
 import os
 import re
-import tempfile
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 DEFAULT_SMALL_WINDOW_THRESHOLD = 256000
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_JSONC_LINE_COMMENT = re.compile(r"(?m)(^|[^:\\])//[^\n]*")
-_JSONC_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_JSONC_LINE_COMMENT = _LazyPattern(r"(?m)(^|[^:\\])//[^\n]*")
+_JSONC_BLOCK_COMMENT = _LazyPattern(r"/\*.*?\*/", re.DOTALL)
 
 
 def _positive_int(value: object) -> int | None:
@@ -178,6 +199,25 @@ def _detect_from_loopback_props(environ: Mapping[str, str]) -> int | None:
     return None
 
 
+def delegate_context_limit(server_n_ctx: int, budget: int) -> int:
+    """OpenCode ``limit.context`` is the smaller of the server ``n_ctx`` and the delegate budget."""
+    return min(int(server_n_ctx), int(budget))
+
+
+def n_ctx_doctor(server_n_ctx: int, delegate_limit: int) -> str:
+    """Warn when unused server context is more than 1.5 times the delegate limit.
+
+    A matching pair, or a server context at or under that multiple, returns no warning.
+    """
+    limit = int(delegate_limit)
+    n_ctx = int(server_n_ctx)
+    if limit > 0 and n_ctx > limit * 1.5:
+        return (
+            f"server n_ctx {n_ctx} is more than 1.5 times the delegate limit {limit}"
+        )
+    return ""
+
+
 def detect_context_budget(
     project: Path | None = None,
     *,
@@ -291,20 +331,20 @@ SOFT_PRODUCT_READS = 25
 HARD_PRODUCT_READS = 50
 TOPIC_LOAD_CAP = 5
 _READ_TOOLS = frozenset({"read", "readfile", "readmanyfiles", "view", "grep", "ripgrep", "rg"})
-_DISPATCH_TOOL = re.compile(
+_DISPATCH_TOOL = _LazyPattern(
     r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$",
     re.IGNORECASE,
 )
-_FREE_DISPATCH = re.compile(
+_FREE_DISPATCH = _LazyPattern(
     r"\bopencode(?:\.exe)?\b[^\n]{0,160}\brun\b|\bdispatch\.py\b",
     re.IGNORECASE,
 )
-_HELP_ONLY = re.compile(r"\brun\s+(?:--help|-h)\b", re.IGNORECASE)
-_RETRIEVE = re.compile(
+_HELP_ONLY = _LazyPattern(r"\brun\s+(?:--help|-h)\b", re.IGNORECASE)
+_RETRIEVE = _LazyPattern(
     r"(?:^|[\s;&|])[\w./\\-]*tool\.py\s+retrieve\b",
     re.IGNORECASE,
 )
-_SHELL_READ = re.compile(r"(?:^|[;&|]\s*)(?:rg|grep)\b", re.IGNORECASE)
+_SHELL_READ = _LazyPattern(r"(?:^|[;&|]\s*)(?:rg|grep)\b", re.IGNORECASE)
 
 
 def _compact_tool(name: str) -> str:
@@ -351,7 +391,7 @@ def product_read_state_path(session_id: str) -> Path:
     key = hashlib.sha256(str(session_id or "").strip().encode("utf-8")).hexdigest()[:32]
     base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isabs(base):
-        base = tempfile.gettempdir()
+        base = os.environ.get("TEMP", ".") if os.name == "nt" else "/tmp"
     return Path(base) / "agent-session-ledger" / f"{key}.product-reads.json"
 
 
@@ -489,5 +529,42 @@ def memory_session_note(root: Path) -> dict[str, object]:
         titles.append(_topic_title(path, load))
     text = "Memory titles: " + ", ".join(titles) if titles else ""
     return {"text": text, "loaded": loaded, "listed": len(titles)}
+
+
+TOPIC_CARD_CAP = 5
+_COVERING_TEST = _LazyPattern(
+    r"(?:^|[\s`'\"(])((?:[\w.-]+/)*test_[\w.-]+\.py)\b",
+)
+
+
+def session_memory_card(root: Path) -> dict[str, object]:
+    """Session-start card: at most five topic titles, and no topic bodies."""
+    files = _topic_files(root)[:TOPIC_CARD_CAP]
+    titles = [_topic_title(path, True) for path in files]
+    text = "Memory titles: " + ", ".join(titles) if titles else ""
+    return {"text": text, "titles": titles, "listed": len(titles)}
+
+
+def consultant_decision_rejection(decision: str, tests_root: Path | None = None) -> str | None:
+    """Reject a consultant decision that does not name an existing covering test."""
+    named = []
+    seen: set[str] = set()
+    for match in _COVERING_TEST.finditer(str(decision or "")):
+        token = match.group(1).replace("\\", "/")
+        if token not in seen:
+            seen.add(token)
+            named.append(token)
+    if not named:
+        return "consultant decision omitted covering tests"
+    if tests_root is None:
+        return None
+    root = Path(tests_root)
+    for token in named:
+        path = root / token
+        if not path.is_file():
+            path = root / "tests" / token
+        if not path.is_file():
+            return f"consultant decision names a missing covering test: {token}"
+    return None
 
 

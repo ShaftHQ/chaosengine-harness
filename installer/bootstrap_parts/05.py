@@ -787,6 +787,17 @@ def install_latest(
             "plan": done.actions,
         }
     except BaseException as error:
+        if isinstance(error, SystemExit):
+            if scratch["temporary"] is not None:
+                scratch["temporary"].cleanup()
+            if terminal_context is not None:
+                terminal_context.__exit__(*sys.exc_info())
+            reporter.close()
+            raise
+        try:
+            write_last_install_failure(project, error, step=getattr(reporter, "current", "") or "install")
+        except Exception:
+            pass
         trace_upstream_failure(reporter, error)
         defer = _defer_installed_upgrade(prior_install, reporter, error)
         reporter.close()
@@ -877,9 +888,69 @@ def _load_install_catalog():
     return options, load("ce_install_config")
 
 
+def run_preflight(project: Path) -> dict[str, object]:
+    """Stage-0 checks. Silent callers ignore the dict. Nothing here raises."""
+    root = Path(project)
+    writable = True
+    try:
+        probe = root / ".chaos-engine-state" / ".preflight-write"
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError:
+        writable = False
+    version, fallback = product_version_info(root)
+    onedrive = bool(re.search(r"(?i)[\\/]OneDrive(\s*-|[\\/])", str(root)))
+    return {
+        "writable": writable,
+        "git": shutil.which("git") is not None,
+        "python": sys.version_info >= (3, 11),
+        "version": version,
+        "source": "offline-fallback" if fallback else "derived",
+        "long_paths": os.name != "nt",
+        "onedrive": onedrive,
+        "sac": False,
+    }
+
+
+def write_last_install_failure(project: Path, error: BaseException, *, step: str = "install") -> Path:
+    """Sanitized diagnostic. Tokens and the user profile path are redacted."""
+    text = " ".join(str(error).split()) or error.__class__.__name__
+    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+        secret = (os.environ.get(name) or "").strip()
+        if secret:
+            text = text.replace(secret, "<redacted>")
+    home = str(Path.home())
+    if home:
+        text = text.replace(home, "<USER>")
+    version, fallback = product_version_info()
+    try:
+        version, fallback = product_version_info(project)
+    except Exception:
+        pass
+    winerror = getattr(error, "winerror", "")
+    body = "\n".join(
+        [
+            f"os={os.name}/{os.uname().machine if hasattr(os, 'uname') else ''}",
+            f"python={sys.version.split()[0]}",
+            f"version={version}",
+            f"source={'offline-fallback' if fallback else 'derived'}",
+            f"step={step or 'install'}",
+            f"winerror={winerror}",
+            "fix-next=python3 .chaos-engine/install.py doctor --project .",
+            text,
+        ]
+    )
+    path = Path(project) / ".chaos-engine-state" / "last-install-failure.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body + "\n", encoding="utf-8")
+    return path
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--project", type=Path, default=Path.cwd())
+    result.add_argument("--preflight", action="store_true", help="Run stage-0 checks and exit.")
     result.add_argument("--repository", required=True, type=normalize_repository)
     options, _config = _load_install_catalog()
     options.add_install_flags(result, entry="bootstrap")

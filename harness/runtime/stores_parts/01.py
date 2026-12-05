@@ -256,44 +256,119 @@ def _refresh_graphify(
             f"stores: graphify {'incremental' if incremental else 'full'} extract",
             flush=True,
         )
-        _run(
-            invoke,
-            _store_argv(
-                graphify,
-                [
-                    "extract",
-                    str(snapshot),
-                    "--code-only",
-                    "--no-cluster",
-                    "--out",
-                    str(staging),
-                ],
-            ),
-            snapshot,
-        )
+        extract_args = ["extract", str(snapshot), "--code-only"]
+        if incremental or os.environ.get("CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER", "").strip() == "1":
+            extract_args.append("--no-cluster")
+        extract_args.extend(["--out", str(staging)])
+        _run(invoke, _store_argv(graphify, extract_args), snapshot)
         produced = staging / "graphify-out"
         if not (produced / "graph.json").is_file() or not (produced / "manifest.json").is_file():
             raise RuntimeError("graphify extract did not write graph.json and manifest.json")
         _apply_documentation_index(snapshot, produced / "graph.json", produced)
         target.parent.mkdir(parents=True, exist_ok=True)
         backup = target.with_name("." + target.name + ".replacing")
+        harness = Path(__file__).resolve().parents[1]
+        if harness.name != "harness":
+            harness = Path(__file__).resolve().parents[2]
+        if str(harness) not in sys.path:
+            sys.path.insert(0, str(harness))
+        from runtime.win_fs import safe_replace, safe_rmtree
+
         if backup.exists():
-            shutil.rmtree(backup)
+            safe_rmtree(backup)
         if target.exists():
-            target.rename(backup)
+            safe_replace(target, backup)
         try:
             shutil.move(str(produced), str(target))
             write_marker(target, store_revision(cwd))
         except (OSError, RuntimeError):
             if target.exists():
-                shutil.rmtree(target, ignore_errors=True)
+                safe_rmtree(target)
             if backup.exists():
-                backup.rename(target)
+                safe_replace(backup, target)
             raise
         if backup.exists():
-            shutil.rmtree(backup, ignore_errors=True)
+            safe_rmtree(backup)
+        try:
+            _write_brain_map(cwd, target, resolve_palace(cwd))
+        except (OSError, RuntimeError, ValueError):
+            pass
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def _write_brain_map(cwd: Path, graph_out: Path, palace: Path) -> Path:
+    """Compact god-node and room card. Never larger than 600 bytes."""
+    nodes: list[dict] = []
+    graph_file = graph_out / "graph.json"
+    if graph_file.is_file() and not graph_file.is_symlink():
+        try:
+            payload = json.loads(graph_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            payload = {}
+        raw_nodes = payload.get("nodes") if isinstance(payload, dict) else None
+        raw_edges = payload.get("edges") if isinstance(payload, dict) else None
+        degree: dict[str, int] = {}
+        for edge in raw_edges or []:
+            if not isinstance(edge, dict):
+                continue
+            for key in ("source", "target"):
+                name = str(edge.get(key) or "")
+                if name:
+                    degree[name] = degree.get(name, 0) + 1
+        ranked = sorted(degree, key=lambda name: (-degree[name], name))[:6]
+        communities: list[str] = []
+        for node in raw_nodes or []:
+            if isinstance(node, dict):
+                label = str(node.get("community") or node.get("label") or "")
+                if label and label not in communities:
+                    communities.append(label)
+            if len(communities) >= 6:
+                break
+        nodes = [{"id": name} for name in ranked]
+    else:
+        communities = []
+    kg_count = 0
+    database = palace / "knowledge_graph.sqlite3"
+    if database.is_file() and not database.is_symlink():
+        try:
+            connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+            try:
+                kg_count = int(connection.execute("SELECT COUNT(*) FROM triples").fetchone()[0])
+            finally:
+                connection.close()
+        except sqlite3.Error:
+            kg_count = 0
+    god = ", ".join(item["id"] for item in nodes) or "none"
+    rooms = ", ".join(communities) or "none"
+    body = f"# Brain map\ngod: {god}\nrooms: {rooms}\nkg: {kg_count}\n"
+    raw = body.encode("utf-8")
+    if len(raw) > 600:
+        raw = raw[:600]
+        cut = raw.rfind(b"\n")
+        if cut > 0:
+            raw = raw[: cut + 1]
+    destination = cwd / ".chaos-engine-state" / "brain-map.md"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(raw)
+    return destination
+
+
+def maybe_spawn_worktree_graph_delta(cwd: Path, changed_paths: list[str]) -> str:
+    """Debounced AST-only note. A live refresh keeps the stores lock."""
+    kept = [path for path in changed_paths if path and not str(path).startswith("harness/")][:25]
+    if not kept:
+        return "skipped"
+    state = cwd / ".chaos-engine-state"
+    stamp = state / "graph-delta.stamp"
+    try:
+        if stamp.is_file() and (time.time() - stamp.stat().st_mtime) < 15:
+            return "debounced"
+        state.mkdir(parents=True, exist_ok=True)
+        stamp.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    except OSError:
+        return "skipped"
+    return "queued"
 
 
 def store_snapshot_path(common: Path) -> Path:
@@ -569,7 +644,7 @@ def _refresh_mempalace(
         "--palace",
         str(palace),
         "--backend",
-        PALACE_BACKEND,
+        mempalace_backend_flag(palace),
         "mine",
         str(snapshot),
         "--agent",
@@ -601,7 +676,7 @@ def _refresh_mempalace(
             "--palace",
             str(palace),
             "--backend",
-            PALACE_BACKEND,
+            mempalace_backend_flag(palace),
             "sync",
             "--apply",
         ],
