@@ -556,6 +556,19 @@
 "since": "unknown"
 },
 {
+"name": "CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "1",
+"optin": "opt-in",
+"effect": "Set to 1 to extract Graphify without clustering.",
+"read_at": [
+"runtime/stores_parts/01.py:260"
+],
+"since": "unknown"
+},
+{
 "name": "CHAOS_ENGINE_GRAPHIFY_OUT",
 "class": "maint",
 "type": "str",
@@ -747,6 +760,19 @@
 "since": "1.20261202.0"
 },
 {
+"name": "CHAOS_ENGINE_MANAGED_PYTHON_VERSION",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "",
+"optin": "value",
+"effect": "Python version uv installs on Windows. Default 3.12.",
+"read_at": [
+"install.ps1:371"
+],
+"since": "unknown"
+},
+{
 "name": "CHAOS_ENGINE_MEMPALACE",
 "class": "maint",
 "type": "str",
@@ -757,6 +783,32 @@
 "read_at": [
 "runtime/hosts.py:1043",
 "runtime/stores.py:134"
+],
+"since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_MEMPALACE_BACKEND",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "hybrid, chromadb, sqlite_exact",
+"optin": "value",
+"effect": "Palace backend. hybrid, chromadb, or sqlite_exact.",
+"read_at": [
+"runtime/stores_parts/00.py:195"
+],
+"since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_MEMPALACE_MINE_CODE",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "0",
+"optin": "opt-in",
+"effect": "Set to 0 to keep raw source out of MemPalace.",
+"read_at": [
+"runtime/corpus_split.py:21"
 ],
 "since": "unknown"
 },
@@ -823,6 +875,19 @@
 "effect": "unknown — see read site",
 "read_at": [
 "runtime/task_ledger.py:101"
+],
+"since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "",
+"optin": "value",
+"effect": "Playwright MCP package version. Default 0.0.28.",
+"read_at": [
+"runtime/mcp_cli_config.py:23"
 ],
 "since": "unknown"
 },
@@ -1078,6 +1143,19 @@
 "effect": "Set to 1 to capture significance.",
 "read_at": [
 "runtime/significance.py:241"
+],
+"since": "unknown"
+},
+{
+"name": "CHAOS_ENGINE_SKIP_WORKER_ENTRY",
+"class": "user",
+"type": "str",
+"default": "unset",
+"values": "1",
+"optin": "opt-in",
+"effect": "Set to 1 to skip the compact worker entry.",
+"read_at": [
+"hooks/delegation_gate.py:1524"
 ],
 "since": "unknown"
 },
