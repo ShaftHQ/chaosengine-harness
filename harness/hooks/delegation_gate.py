@@ -144,7 +144,10 @@ def brief_ok(text: str) -> bool:
 
 
 def load_receipt(root: Path, now: float | None = None) -> dict | None:
-    path = receipt_path(root)
+    return _read_receipt_file(receipt_path(root), root, now)
+
+
+def _read_receipt_file(path: Path, root: Path, now: float | None) -> dict | None:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -160,6 +163,33 @@ def load_receipt(root: Path, now: float | None = None) -> dict | None:
     if payload.get("root") != root.resolve().as_posix():
         return None
     return payload
+
+
+RECEIPTS_DIR = ".chaos-engine-state/delegation-receipts"
+
+
+def delegate_receipt_path(root: Path, rung: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "-", str(rung))[:64] or "unknown"
+    return root / RECEIPTS_DIR / f"{safe}.json"
+
+
+def live_receipts(root: Path, now: float | None = None) -> list[dict]:
+    """One live receipt per delegate rung.
+
+    Delegate files win. The legacy primary file is read only when none exist,
+    so an expired delegate file cannot be revived by that shared copy.
+    """
+    directory = root / RECEIPTS_DIR
+    paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
+    if not paths:
+        primary = load_receipt(root, now)
+        return [primary] if primary is not None else []
+    found: list[dict] = []
+    for path in paths:
+        item = _read_receipt_file(path, root, now)
+        if item is not None:
+            found.append(item)
+    return found
 
 
 def validate(payload: dict) -> str | None:
@@ -580,6 +610,15 @@ def _brief_only_edit(tool_input: object, receipt: dict | None) -> bool:
     return bool(targets) and all(_brief_path(item, receipt) for item in targets)
 
 
+def _briefs_only(tool_input: object, receipts: list[dict]) -> bool:
+    if not receipts:
+        return _brief_only_edit(tool_input, None)
+    targets = _edit_targets(tool_input)
+    if not targets:
+        return False
+    return all(any(_brief_path(item, receipt) for receipt in receipts) for item in targets)
+
+
 def _anchored_edit_path(raw: str, cwd: Path) -> Path:
     """Relative edit paths are relative to the hook cwd, not the process cwd."""
     path = Path(raw.strip())
@@ -644,11 +683,26 @@ def _path_in_repo(anchored: Path, session_root: Path) -> bool:
     return False
 
 
+def _edit_denial(receipts: list[dict], edit_path: str | None) -> str | None:
+    """Allow the edit when any live receipt on that root allows it."""
+    if not receipts:
+        return _direct_edit_denial(None, edit_path)
+    denials: list[str] = []
+    for receipt in receipts:
+        denied = _direct_edit_denial(receipt, edit_path)
+        if denied is None:
+            return None
+        denials.append(denied)
+    for denial in denials:
+        if "allows only paths" in denial:
+            return denial
+    return denials[0]
+
+
 def _direct_edit_block(
     tool_input: object,
     cwd: Path,
     session_root: Path,
-    session_receipt: dict | None,
     now: float | None,
 ) -> str | None:
     """Allow a product edit only when that file's project root receipt is direct.
@@ -657,20 +711,23 @@ def _direct_edit_block(
     the worktree. A direct receipt does not authorize an edit in another root.
     A repair receipt with rung=direct and files permits only paths in that list.
     """
+    session_receipts = live_receipts(session_root, now)
     targets = _edit_targets(tool_input)
     if not targets:
-        return _direct_edit_denial(session_receipt)
+        return _edit_denial(session_receipts, None)
     for raw in targets:
         anchored = _anchored_edit_path(raw, cwd)
         if not _path_in_repo(anchored, session_root):
             continue
         edit_root = project_root(anchored)
-        file_receipt = (
-            session_receipt if edit_root == session_root else load_receipt(edit_root, now)
+        file_receipts = (
+            session_receipts if edit_root == session_root else live_receipts(edit_root, now)
         )
-        if _brief_path(raw, file_receipt) or _brief_path(raw, session_receipt):
+        if _brief_path(raw, None) or any(
+            _brief_path(raw, item) for item in (*file_receipts, *session_receipts)
+        ):
             continue
-        denied = _direct_edit_denial(file_receipt, raw)
+        denied = _edit_denial(file_receipts, raw)
         if denied:
             return denied
     return None
@@ -907,6 +964,164 @@ def _small_product_reviewer_denial(tool_input: object, cwd: Path) -> str | None:
     return _SMALL_REVIEWER_EDIT
 
 
+_SCRIPT_READ_MAX = 262144
+_PY_BIN = re.compile(r"^python(?:3(?:\.\d+)?)?$")
+_SCRIPT_MUTATION = re.compile(
+    r"write_text|write_bytes|\bos\.remove\b|\bunlink\b|\brmtree\b|shutil\.move|"
+    r"""open\s*\([^)\n]{0,240}["'](?:a|w|ab|wb|a\+|w\+)"""
+)
+_QUOTED_PATH = re.compile(r"""(?P<q>['"])(?P<path>(?:\\.|(?!\1).){1,500})\1""")
+
+
+def _orchestrate_only(root: Path) -> bool:
+    path = root / ".chaos-engine-state" / "session-mode.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(payload, dict) and payload.get("mode") == "orchestrate-only"
+
+
+def _python_sources(command: str, cwd: Path) -> list[str]:
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return []
+    sources: list[str] = []
+    index = 0
+    while index < len(words):
+        if _PY_BIN.fullmatch(Path(words[index]).name) is None:
+            index += 1
+            continue
+        index += 1
+        if index < len(words) and words[index] == "-c":
+            index += 1
+            if index < len(words):
+                sources.append(words[index])
+                index += 1
+            continue
+        while index < len(words) and words[index].startswith("-") and words[index] != "-":
+            flag = words[index]
+            index += 1
+            if flag in {"-m", "-W", "-X", "-c"} and index < len(words):
+                if flag == "-c":
+                    sources.append(words[index])
+                index += 1
+        if index < len(words) and not words[index].startswith("-"):
+            script = Path(words[index])
+            if not script.is_absolute():
+                script = Path(cwd) / script
+            try:
+                sources.append(script.read_text(encoding="utf-8")[:_SCRIPT_READ_MAX])
+            except (OSError, UnicodeError):
+                pass
+            index += 1
+    return sources
+
+
+def _product_edit_path(raw: str, cwd: Path) -> str | None:
+    text = raw.strip()
+    if not text or text.startswith(("http://", "https://")):
+        return None
+    if "/" not in text and "\\" not in text:
+        return None
+    path = Path(text)
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    try:
+        resolved = path.resolve()
+        root = project_root(cwd).resolve()
+    except OSError:
+        return None
+    if resolved == root or root in resolved.parents:
+        return resolved.as_posix()
+    for cand in (resolved, *resolved.parents):
+        if cand == cand.parent:
+            break
+        if (cand / ".git").exists():
+            return resolved.as_posix()
+    return None
+
+
+def _script_product_paths(source: str, cwd: Path) -> list[str]:
+    if _SCRIPT_MUTATION.search(source) is None:
+        return []
+    found: list[str] = []
+    for match in _QUOTED_PATH.finditer(source):
+        named = _product_edit_path(match.group("path"), cwd)
+        if named and named not in found:
+            found.append(named)
+    return found
+
+
+def _orchestrate_script_denial(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+) -> str | None:
+    """In orchestrate-only, a Python write into the worktree names that path.
+
+    A write whose path is outside the worktree, including /tmp, is not a product edit.
+    """
+    if _SHELL_TOOL.search(tool_name or "") is None:
+        return None
+    root = project_root(cwd)
+    if not _orchestrate_only(root):
+        return None
+    blobs = [item for item in commands if isinstance(item, str)]
+    if isinstance(tool_input, dict):
+        for key in ("command", "cmd"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value not in blobs:
+                blobs.append(value)
+    targets: list[str] = []
+    for blob in blobs:
+        for source in _python_sources(blob, cwd):
+            for path in _script_product_paths(source, cwd):
+                if path not in targets:
+                    targets.append(path)
+    if not targets:
+        return None
+    return (
+        "delegation ladder: orchestrate-only denies a script write to "
+        + ", ".join(targets)
+        + ". Hand that path to a writer."
+    )
+
+
+def _matched_writer_block(
+    kind: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+    receipts: list[dict],
+) -> str | None:
+    """Check a writer against the live receipt of its own rung."""
+    rung = "paid" if kind == "host-writer" else "free"
+    matches = [item for item in receipts if item.get("rung") == rung]
+    if not matches:
+        if kind == "host-writer":
+            denied = _small_product_reviewer_denial(tool_input, cwd)
+            if denied:
+                return denied
+            return "delegation ladder: a host writer is the paid fallback. The receipt rung is not paid."
+        return "delegation ladder: a free writer needs rung=free."
+    valid = [item for item in matches if validate(item) is None]
+    if not valid:
+        problem = validate(matches[0])
+        return f"delegation ladder: receipt is not valid ({problem})."
+    if kind != "free-writer":
+        return None
+    command_text = "\n".join(commands) or _blob(tool_input)
+    failure = None
+    for item in valid:
+        failure = _free_problem(item, command_text)
+        if failure is None:
+            return None
+    return failure
+
+
 def writer_block(
     tool_name: str,
     tool_input: object,
@@ -917,6 +1132,9 @@ def writer_block(
     commit_review: bool = True,
     is_subagent: bool = False,
 ) -> str | None:
+    script_denial = _orchestrate_script_denial(tool_name, tool_input, commands, cwd)
+    if script_denial:
+        return script_denial
     kind = classify(tool_name, tool_input, commands)
     if kind is None:
         return None
@@ -927,13 +1145,16 @@ def writer_block(
     ):
         return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
     root = project_root(cwd)
-    receipt = load_receipt(root, now)
+    receipts = live_receipts(root, now)
     # Briefs are written before a free receipt exists, and again while it is active.
     # A product path in the same call still needs rung=direct on its own root.
-    if kind == "direct-edit" and _brief_only_edit(tool_input, receipt):
+    if kind == "direct-edit" and _briefs_only(tool_input, receipts):
         return None
     if kind == "direct-edit":
-        return _direct_edit_block(tool_input, cwd, root, receipt, now)
+        return _direct_edit_block(tool_input, cwd, root, now)
+    if len(receipts) > 1:
+        return _matched_writer_block(kind, tool_input, commands, cwd, receipts)
+    receipt = receipts[0] if receipts else None
     if receipt is None:
         denied = _small_product_reviewer_denial(tool_input, cwd)
         if denied:
@@ -1280,9 +1501,13 @@ def record(args: argparse.Namespace) -> int:
         status = qualify_report(load_outcome_rows(root), task_class).splitlines()[0]
         if status != "qualified":
             print(f"unqualified rung for task class {task_class}", file=sys.stderr)
+    text = json.dumps(payload, indent=2) + "\n"
     path = receipt_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
+    delegate = delegate_receipt_path(root, str(payload["rung"]))
+    delegate.parent.mkdir(parents=True, exist_ok=True)
+    delegate.write_text(text, encoding="utf-8")
     print(path.as_posix())
     return 0
 

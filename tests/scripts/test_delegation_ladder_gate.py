@@ -1038,5 +1038,159 @@ class RepairReceiptPathScopeTest(unittest.TestCase):
             self.assertIsNotNone(denied)
 
 
+def _mark_project(root: Path) -> None:
+    skill = root / "skills" / "chaos-engine"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x", encoding="utf-8")
+
+
+def _delegate_rows(root: Path) -> list[tuple[Path, dict]]:
+    directory = root / ".chaos-engine-state" / "delegation-receipts"
+    rows: list[tuple[Path, dict]] = []
+    if not directory.is_dir():
+        return rows
+    for path in sorted(directory.glob("*.json")):
+        rows.append((path, json.loads(path.read_text(encoding="utf-8"))))
+    return rows
+
+
+class DelegateReceiptsTest(unittest.TestCase):
+    def test_free_and_paid_receipts_stay_live_on_one_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _mark_project(root)
+            free_brief = root / "free-brief.md"
+            paid_brief = root / "paid-brief.md"
+            free_brief.write_text(BRIEF, encoding="utf-8")
+            paid_brief.write_text(BRIEF, encoding="utf-8")
+            moment = time.time()
+            self.assertEqual(
+                0,
+                GATE.main(
+                    [
+                        "record",
+                        "--root",
+                        str(root),
+                        "--rung",
+                        "free",
+                        "--free",
+                        "selected",
+                        "--effort",
+                        "high",
+                        "--brief",
+                        str(free_brief),
+                        "--why",
+                        "free delegate",
+                    ]
+                ),
+            )
+            self.assertEqual(
+                0,
+                GATE.main(
+                    [
+                        "record",
+                        "--root",
+                        str(root),
+                        "--rung",
+                        "paid",
+                        "--free",
+                        "too-complex",
+                        "--effort",
+                        "low",
+                        "--brief",
+                        str(paid_brief),
+                        "--why",
+                        "paid delegate",
+                    ]
+                ),
+            )
+            rows = _delegate_rows(root)
+            free_rows = [(path, payload) for path, payload in rows if payload.get("rung") == "free"]
+            paid_rows = [(path, payload) for path, payload in rows if payload.get("rung") == "paid"]
+            self.assertEqual(1, len(free_rows))
+            self.assertEqual(1, len(paid_rows))
+            self.assertNotEqual(free_rows[0][0], GATE.receipt_path(root))
+            self.assertNotEqual(paid_rows[0][0], GATE.receipt_path(root))
+            free_command = f"opencode run --variant high {free_brief.resolve().as_posix()}"
+            paid_prompt = {"prompt": "implement the fix"}
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (free_command,), root, now=moment)
+            )
+            self.assertIsNone(GATE.writer_block("Task", paid_prompt, (), root, now=moment))
+            paid_bytes = paid_rows[0][0].read_bytes()
+            self.assertEqual(
+                0,
+                GATE.main(
+                    [
+                        "record",
+                        "--root",
+                        str(root),
+                        "--rung",
+                        "free",
+                        "--free",
+                        "selected",
+                        "--effort",
+                        "high",
+                        "--brief",
+                        str(free_brief),
+                        "--why",
+                        "replaced free delegate",
+                    ]
+                ),
+            )
+            self.assertEqual(paid_bytes, paid_rows[0][0].read_bytes())
+            self.assertEqual("paid", json.loads(paid_rows[0][0].read_text(encoding="utf-8"))["rung"])
+            expired = json.loads(free_rows[0][0].read_text(encoding="utf-8"))
+            expired["recorded_at"] = moment - GATE.TTL_SECONDS - 5
+            free_rows[0][0].write_text(json.dumps(expired), encoding="utf-8")
+            self.assertEqual("paid", json.loads(paid_rows[0][0].read_text(encoding="utf-8"))["rung"])
+            denied_free = GATE.writer_block(
+                "run_terminal_command", {}, (free_command,), root, now=moment
+            )
+            self.assertIsNotNone(denied_free)
+            self.assertIsNone(GATE.writer_block("Task", paid_prompt, (), root, now=moment))
+            paid_rows[0][0].unlink()
+            denied_paid = GATE.writer_block("Task", paid_prompt, (), root, now=moment)
+            self.assertIsNotNone(denied_paid)
+
+
+class OrchestrateOnlyScriptWriteTest(unittest.TestCase):
+    def test_script_write_under_the_worktree_is_denied_and_tmp_is_not(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / "repo"
+            outside = base / "outside"
+            _mark_project(root)
+            outside.mkdir()
+            target = root / "bootstrap.py"
+            target.write_text("x\n", encoding="utf-8")
+            script = outside / "swap.py"
+            script.write_text(
+                "from pathlib import Path\n"
+                f"Path({target.resolve().as_posix()!r}).write_text('y')\n",
+                encoding="utf-8",
+            )
+            command = f"python3 {script.as_posix()}"
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (command,), root, now=1_000.0)
+            )
+            mode = root / ".chaos-engine-state" / "session-mode.json"
+            mode.parent.mkdir(parents=True, exist_ok=True)
+            mode.write_text(json.dumps({"mode": "orchestrate-only"}) + "\n", encoding="utf-8")
+            denied = GATE.writer_block("run_terminal_command", {}, (command,), root, now=1_000.0)
+            self.assertIn(target.resolve().as_posix(), denied or "")
+            remove = "python3 -c " + json.dumps(
+                f"import os; os.remove({target.resolve().as_posix()!r})"
+            )
+            removed = GATE.writer_block("run_terminal_command", {}, (remove,), root, now=1_000.0)
+            self.assertIn(target.resolve().as_posix(), removed or "")
+            scratch = "python3 -c " + json.dumps(
+                "from pathlib import Path; Path('/tmp/ce-542-not-product.txt').write_text('x')"
+            )
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (scratch,), root, now=1_000.0)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
