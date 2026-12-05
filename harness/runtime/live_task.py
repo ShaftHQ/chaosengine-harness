@@ -170,6 +170,18 @@ def _read_reward(path: Path) -> tuple[str, float | None]:
         return "verifier-error", None
 
 
+def _resolve_bash() -> str:
+    """Return a bash executable, or a Windows remediation error instead of FileNotFoundError."""
+    found = shutil.which("bash")
+    if found:
+        return found
+    if os.name == "nt":
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if git_bash.is_file():
+            return str(git_bash)
+    raise RuntimeError("live_task requires bash (install Git for Windows or WSL on Windows)")
+
+
 def grade(task: Path, handed_back: Path, *, env: dict[str, str] | None = None) -> dict[str, Any]:
     """Clone the handed-back tree, then copy tests/ in, then read reward.txt."""
     with tempfile.TemporaryDirectory(prefix="ce-live-grade-") as tmp:
@@ -180,7 +192,7 @@ def grade(task: Path, handed_back: Path, *, env: dict[str, str] | None = None) -
             shutil.rmtree(leaked)
         shutil.copytree(task / "tests", clone / "tests")
         completed = subprocess.run(  # nosec B603 - fixed bash argv.
-            ["bash", str(clone / "tests" / "test.sh")],
+            [_resolve_bash(), str(clone / "tests" / "test.sh")],
             cwd=clone,
             capture_output=True,
             text=True,
@@ -203,7 +215,7 @@ def _prepare(task: Path, *, solve: bool, env: dict[str, str] | None = None) -> d
         agent_workspace(task, work)
         if solve:
             subprocess.run(  # nosec B603 - fixed bash argv.
-                ["bash", str(task / "solution" / "solve.sh")],
+                [_resolve_bash(), str(task / "solution" / "solve.sh")],
                 cwd=work,
                 capture_output=True,
                 text=True,
@@ -295,7 +307,7 @@ def run_trial(task: Path, mode: str = "nop") -> dict[str, Any]:
         agent_workspace(task, work)
         if mode == "oracle":
             subprocess.run(  # nosec B603
-                ["bash", str(task / "solution" / "solve.sh")],
+                [_resolve_bash(), str(task / "solution" / "solve.sh")],
                 cwd=work,
                 capture_output=True,
                 text=True,

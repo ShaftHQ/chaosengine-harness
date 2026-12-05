@@ -190,8 +190,8 @@ def learning_completion_artifact(session_id: str) -> dict | None:
 ACTIVATION = "Follow .chaos-engine/skills/chaos-engine/SKILL.md before continuing."
 ROOT_DRIVE = _LazyPattern(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
 ENV_ASSIGNMENT = _LazyPattern(r"^[A-Za-z_][A-Za-z0-9_]*=")
-SHELLS = {"bash", "sh", "zsh"}
-DOWNLOADERS = {"curl", "fetch", "wget"}
+SHELLS = {"bash", "sh", "zsh", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"}
+DOWNLOADERS = {"curl", "fetch", "wget", "irm", "iwr", "invoke-webrequest", "invoke-restmethod"}
 TERMINAL_LABELS = (
     "what happened",
     "why it happened",

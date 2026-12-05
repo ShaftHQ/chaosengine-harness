@@ -815,6 +815,10 @@ def command_head(arguments: list[str]) -> tuple[str, list[str]]:
             index += 1
             continue
         head = re.split(r"[/\\]", item.strip("\"'"))[-1].casefold()
+        if head.endswith(".exe"):
+            stem = head[:-4]
+            if stem in SHELLS or stem in DOWNLOADERS:
+                head = stem
         if head in {"command", "env", "sudo", "timeout"}:
             index += 1
             while index < len(arguments) and (
