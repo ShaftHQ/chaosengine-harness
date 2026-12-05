@@ -306,3 +306,187 @@ class TestIssue524FirstRunCardStructure(unittest.TestCase):
         """Verify install.ps1 contains LongPathsEnabled registry check."""
         ps1 = (ROOT / "install.ps1").read_text(encoding="utf-8")
         self.assertIn("LongPathsEnabled", ps1)
+
+
+_INSTALLER_HOST_FILES = (
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    ".grok/hooks/lifecycle.json",
+)
+_HEAL_HANDOFF_ONLY = (
+    "Complete the agent heal using .chaos-engine-state/heal-handoff.md, "
+    "then rerun doctor. Do not rerun the install one-liner."
+)
+
+
+def _oversized_instruction(lines: int = 201) -> str:
+    return "\n".join("x" for _ in range(lines)) + "\n"
+
+
+class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCase):
+    def test_installer_host_ic08_and_absent_stores_are_not_recovery_required(self):
+        install = _load("ce_install_547_advisory", installer_entry(ROOT, "install.py"))
+        mode = _load("ce_instruction_mode_547", runtime_root(ROOT) / "instruction_mode.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            for relative in _INSTALLER_HOST_FILES:
+                path = project / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(_oversized_instruction(), encoding="utf-8")
+            (project / "CLAUDE.md").write_text(_oversized_instruction(), encoding="utf-8")
+            owned = {
+                item["path"]: item
+                for item in mode.conflicts(project)
+                if item["id"] == "IC-08" and item["path"] in _INSTALLER_HOST_FILES
+            }
+            self.assertEqual(set(_INSTALLER_HOST_FILES), set(owned))
+            for item in owned.values():
+                self.assertNotEqual("Shorten the file.", item["fix"])
+                self.assertNotIn("Shorten the file.", item["fix"])
+            claude = next(
+                item for item in mode.conflicts(project)
+                if item["id"] == "IC-08" and item["path"] == "CLAUDE.md"
+            )
+            self.assertEqual("Shorten the file.", claude["fix"])
+
+            base = {
+                "status": "recovery-required",
+                "commit": "a" * 40,
+                "components": {
+                    "plugins": {"status": "healthy", "taskImpact": "required"},
+                    "tools": {"status": "healthy", "taskImpact": "required"},
+                    "graphify": {"status": "absent", "taskImpact": "required-when-indexed"},
+                    "memory": {"status": "absent", "taskImpact": "advisory"},
+                    "mempalace": {"status": "absent", "taskImpact": "advisory"},
+                },
+                "hosts": {"status": "healthy"},
+            }
+            install.reconcile_doctor_overall_status(base)
+            self.assertEqual("healthy", base["status"])
+            for name in ("graphify", "memory", "mempalace"):
+                self.assertNotEqual("recovery-required", base["components"][name]["status"])
+            args = install.parser().parse_args(["doctor", "--project", str(project)])
+            with mock.patch.object(install, "_doctor_result", return_value=base):
+                result = install._command_result(args, [])
+            self.assertEqual("healthy", result["status"])
+            self.assertEqual("warn", result["instructions_merge"]["status"])
+            stdout = io.StringIO()
+            with mock.patch.object(sys, "stdout", stdout):
+                install._emit_result(args, result)
+            text = stdout.getvalue()
+            self.assertNotIn("ChaosEngine doctor: recovery-required", text)
+            self.assertIn("ChaosEngine doctor: healthy", text)
+            for relative in _INSTALLER_HOST_FILES:
+                self.assertIn(f"IC-08 {relative}:", text)
+                self.assertNotIn(f"IC-08 {relative}: Context budget -> Shorten the file.", text)
+            self.assertIn("[warning] graphify — absent (required-when-indexed)", text)
+            self.assertIn("[warning] memory — absent (advisory)", text)
+            self.assertIn("[warning] mempalace — absent (advisory)", text)
+            self.assertNotIn("[error] graphify", text)
+            self.assertNotIn("[error] memory", text)
+            self.assertNotIn("[error] mempalace", text)
+
+    def test_plugins_absent_prints_repair_without_missing_heal_handoff(self):
+        install = _load("ce_install_547_plugins", installer_entry(ROOT, "install.py"))
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            self.assertFalse((project / ".chaos-engine-state" / "heal-handoff.md").exists())
+            document = {
+                "status": "healthy",
+                "kind": "doctor",
+                "commit": "b" * 40,
+                "components": {
+                    "plugins": {
+                        "status": "absent",
+                        "taskImpact": "required",
+                        "fixNext": _HEAL_HANDOFF_ONLY,
+                    },
+                    "tools": {"status": "healthy", "taskImpact": "required"},
+                    "graphify": {"status": "absent", "taskImpact": "required-when-indexed"},
+                    "memory": {"status": "absent", "taskImpact": "advisory"},
+                    "mempalace": {"status": "absent", "taskImpact": "advisory"},
+                },
+            }
+            rendered = install.format_health_report(document)
+            self.assertIn("ChaosEngine doctor: recovery-required", rendered)
+            self.assertIn("[error] plugins — absent", rendered)
+            self.assertIn("repair --project . --component plugins", rendered)
+            self.assertNotIn("heal-handoff.md", rendered)
+            plugins_fix = install.component_fix_next(
+                "plugins", document["components"]["plugins"], project=project
+            )
+            self.assertIn("repair --project . --component plugins", plugins_fix)
+            self.assertNotIn("heal-handoff.md", plugins_fix)
+
+    def test_tools_absent_stays_error_unless_skip_and_repair_ignores_missing_handoff(self):
+        install = _load("ce_install_547_tools", installer_entry(ROOT, "install.py"))
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            absent = {
+                "status": "healthy",
+                "kind": "doctor",
+                "commit": "c" * 40,
+                "components": {
+                    "plugins": {"status": "healthy", "taskImpact": "required"},
+                    "tools": {
+                        "status": "absent",
+                        "taskImpact": "required",
+                        "fixNext": _HEAL_HANDOFF_ONLY,
+                    },
+                    "memory": {"status": "absent", "taskImpact": "advisory"},
+                },
+            }
+            rendered = install.format_health_report(absent)
+            self.assertIn("ChaosEngine doctor: recovery-required", rendered)
+            self.assertIn("[error] tools — absent", rendered)
+            self.assertIn("repair --project . --component tools", rendered)
+            self.assertNotIn("heal-handoff.md", rendered)
+            tools_fix = install.component_fix_next(
+                "tools", absent["components"]["tools"], project=project
+            )
+            self.assertIn("--component tools", tools_fix)
+            self.assertNotIn("heal-handoff.md", tools_fix)
+
+            skipped = {
+                "status": "recovery-required",
+                "commit": "d" * 40,
+                "components": {
+                    "plugins": {"status": "healthy", "taskImpact": "required"},
+                    "tools": {
+                        "status": "absent",
+                        "taskImpact": "optional",
+                        "intentionalSkip": True,
+                    },
+                    "graphify": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
+                    "memory": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
+                    "mempalace": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
+                },
+                "hosts": {"status": "healthy"},
+            }
+            install.reconcile_doctor_overall_status(skipped)
+            self.assertEqual("healthy", skipped["status"])
+            self.assertNotIn(
+                "ChaosEngine doctor: recovery-required",
+                install.format_health_report(skipped),
+            )
+
+    def test_memory_cli_miss_on_absent_runtime_is_not_recovery_required(self):
+        install = _load("ce_install_547_memory", installer_entry(ROOT, "install.py"))
+        self.assertTrue(
+            install.memory_cli_miss_is_absent_store(
+                "absent",
+                {"status": "recovery-required", "code": "memory-status-exit"},
+            )
+        )
+        self.assertFalse(
+            install.memory_cli_miss_is_absent_store(
+                "healthy",
+                {"status": "recovery-required", "code": "memory-status-exit"},
+            )
+        )
+        self.assertFalse(
+            install.memory_cli_miss_is_absent_store(
+                "absent",
+                {"status": "recovery-required", "code": "memory-check-invalid-store"},
+            )
+        )

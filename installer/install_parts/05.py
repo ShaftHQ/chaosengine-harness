@@ -434,6 +434,20 @@ def _codex_hook_config_texts(project: Path) -> tuple[str, ...]:
     return tuple(texts)
 
 
+def memory_cli_miss_is_absent_store(dependency_status: object, retrieval: object) -> bool:
+    """True when a missing runtime's memory CLI failure is absence, not recovery.
+
+    A present store that fails schema checks still returns False so doctor
+    keeps recovery-required. A healthy dependency that exits is a real failure.
+    """
+    if dependency_status != "absent" or not isinstance(retrieval, dict):
+        return False
+    if str(retrieval.get("status") or "") != "recovery-required":
+        return False
+    code = str(retrieval.get("code") or "")
+    return code not in {"memory-store-schema-invalid", "memory-check-invalid-store"}
+
+
 def doctor_with_dependencies(
     project: Path, *, verify_clients: bool = True, probe_retrieve: bool = False
 ) -> dict[str, object]:
@@ -465,12 +479,14 @@ def doctor_with_dependencies(
     dependency_status = dependency.get("status") if isinstance(dependency, dict) else None
     # Skip-tools never creates a runtime. Probing memory then reports
     # recovery-required for a store this install did not create. A wiped runtime
-    # still has an absent dependency record, and that case still probes. A
-    # provisioned runtime still probes. A missing interpreter still fails closed below.
+    # still probes, but a CLI miss stays an advisory absence. A provisioned
+    # runtime still probes. A missing interpreter still fails closed below.
     if not (dependency_status == "absent" and tools_were_skipped(target)):
         retrieval = host_controller.retrieval_runtime_status(project.resolve(), account_commands)
         retrieval_status = str(retrieval.get("status") or "recovery-required")
         if retrieval_status != "healthy":
+            if memory_cli_miss_is_absent_store(dependency_status, retrieval):
+                retrieval_status = "absent"
             if isinstance(components, dict) and isinstance(components.get("memory"), dict):
                 components["memory"]["status"] = retrieval_status
                 if retrieval.get("reason"):
@@ -478,8 +494,9 @@ def doctor_with_dependencies(
                 code = retrieval.get("code")
                 if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,63}", code):
                     components["memory"]["code"] = code
-            # compatible-legacy / sync-advisory / degraded must not flip overall (#G1).
-            if retrieval_status not in DOCTOR_NON_ESCALATING_STATUSES:
+            # compatible-legacy / sync-advisory / degraded, and an absent CLI
+            # on a missing runtime, must not flip overall (#G1, #547).
+            if retrieval_status not in DOCTOR_NON_ESCALATING_STATUSES | {"absent"}:
                 result["status"] = "recovery-required"
     managed_python = resolve_managed_python(generation_path, account_commands)
     if managed_python is None:
