@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_PYTHON = {
     name
-    for name in ("tool.py", "bootstrap.py", "install.py")
+    for name in ("tool.py", "bootstrap.py", "install.py", "chaosengine_harness.py")
     if (ROOT / name).is_file()
 }
 

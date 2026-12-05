@@ -214,7 +214,7 @@ def entry_bundle(installed_root: Path, opt_out: str = "", *, full: bool = False)
         "enabled": False,
         "line": "context-budget: off (unknown window; set CHAOS_ENGINE_CONTEXT_WINDOW)",
     }
-    if budget_info.get("enabled") and mod is not None and not full:
+    if budget_info.get("enabled") and mod is not None:
         return mod.small_entry_bundle(installed_root, budget_info, entry_retrieve())
     parts = []
     companions = False

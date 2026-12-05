@@ -459,7 +459,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
     assert shaft.returncode == 0
     assert shaft.stdout.strip() == (
         "ShaftHQ/chaosengine-harness|main||"
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py"
+        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py"
     )
     other = subprocess.run(
         [
@@ -509,7 +509,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
         "ShaftHQ/chaosengine-harness",
         "main",
         "",
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/installer/bootstrap.py",
+        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
     )
     assert _powershell_switch("-WithDesignSkills") == "--with-designskills"
     assert _powershell_switch("-WithoutShaftEngineUsers") == "--without-shaftengineusers"
@@ -536,7 +536,7 @@ def _powershell_rewrite(text: str):
         repository = "ShaftHQ/chaosengine-harness"
         ref = "main"
         prefix = ""
-    bootstrap = "installer/bootstrap.py" if not prefix else f"{prefix}/installer/bootstrap.py"
+    bootstrap = "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
     return repository, ref, prefix, f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}"
 
 
