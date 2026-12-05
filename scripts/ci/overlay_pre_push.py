@@ -6,8 +6,8 @@
 list does not invent a version-bump diff. The same call still runs the offline
 ``run:`` steps that precede ``Harness eval suite``. An explicit file count and
 cap still report ``file cap N > M``. There is no absolute tracked-file ceiling.
-``bootstrap.py`` and ``installer/bootstrap.py`` fail only when their bytes
-differ from a fresh ``build_bootstrap.py`` run.
+``installer/bootstrap.py`` fails only when its bytes differ from a fresh
+``build_bootstrap.py`` run. The root ``bootstrap.py`` forwarder is not that bundle.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from pathlib import Path
 VERSION_FILE = "VERSION"
 _CE_UI_PATHS = frozenset({"bootstrap.py", "installer/bootstrap.py", "runtime/ce_ui.py"})
 _RETRIEVE_PATHS = frozenset({"bootstrap.py", "installer/bootstrap.py", "runtime/retrieve.py"})
-_GENERATED_BUNDLE = frozenset({"bootstrap.py", "installer/bootstrap.py"})
+_GENERATED_BUNDLE = frozenset({"installer/bootstrap.py"})
 _GENERATED_BUNDLE_DENIAL = (
     "generated bundle denied: edit installer/bootstrap_parts and run "
     "python3 scripts/ci/build_bootstrap.py"
