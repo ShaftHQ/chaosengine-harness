@@ -15,6 +15,28 @@ import hashlib
 import importlib.util
 import posixpath
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import subprocess  # nosec B404 - fixed git argv for toplevel.
 import shlex
 import sys
@@ -166,8 +188,8 @@ def learning_completion_artifact(session_id: str) -> dict | None:
 
 
 ACTIVATION = "Follow .chaos-engine/skills/chaos-engine/SKILL.md before continuing."
-ROOT_DRIVE = re.compile(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
-ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ROOT_DRIVE = _LazyPattern(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
+ENV_ASSIGNMENT = _LazyPattern(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHELLS = {"bash", "sh", "zsh"}
 DOWNLOADERS = {"curl", "fetch", "wget"}
 TERMINAL_LABELS = (
@@ -182,17 +204,17 @@ TERMINAL_LABELS = (
 # above still count. "what happened" and "next action" already match the
 # colon form the model writes.
 _SHORT_TERMINAL_HEADINGS = {
-    "why it happened": re.compile(r"(?im)^[ \t>*_-]*why\s*:"),
-    "continue doing": re.compile(r"(?im)^[ \t>*_-]*continue\s*:"),
-    "stop doing": re.compile(r"(?im)^[ \t>*_-]*stop\s*:"),
-    "start doing": re.compile(r"(?im)^[ \t>*_-]*start\s*:"),
+    "why it happened": _LazyPattern(r"(?im)^[ \t>*_-]*why\s*:"),
+    "continue doing": _LazyPattern(r"(?im)^[ \t>*_-]*continue\s*:"),
+    "stop doing": _LazyPattern(r"(?im)^[ \t>*_-]*stop\s*:"),
+    "start doing": _LazyPattern(r"(?im)^[ \t>*_-]*start\s*:"),
 }
 _SCOPE_DENIAL = "ChaosEngine rejected destructive broad scope."
 # An actionable retrospective line is a GitHub issue. Up to approval it is not yet filed;
 # awaiting approval: plus a draft is a close with no URL. Upstream is the ChaosEngine
 # repository. Private is the repository of the project using ChaosEngine.
 _TRACKING_ATTESTATION = "nothing actionable"
-_ISSUE_URL = re.compile(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
+_ISSUE_URL = _LazyPattern(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
 _TRACKING_DEMAND = (
     "Track every actionable item remotely before this note: "
     "a ChaosEngine change is an issue on the configured upstream repository; "
@@ -203,7 +225,7 @@ _TRACKING_DEMAND = (
 
 
 
-LEARNING_REQUEST = re.compile(r"(?i)\b(?:learning session|self-improve|run a retro(?:spective)?)\b")
+LEARNING_REQUEST = _LazyPattern(r"(?i)\b(?:learning session|self-improve|run a retro(?:spective)?)\b")
 
 
 def learning_requested(event: dict) -> bool:
@@ -213,23 +235,23 @@ def learning_requested(event: dict) -> bool:
 
 
 # #7424: owner ``/goal`` (finish-delivery) → write owner-finish-goal marker.
-OWNER_GOAL_FINISH = re.compile(
+OWNER_GOAL_FINISH = _LazyPattern(
     r"(?i)(?:^|\s)/goal\b|"
     r"\bfinish(?:ing)?\s+(?:the\s+)?(?:delivery|multi[- ]?pr)\b"
 )
 # #7443: owner names a pull request as out of scope (do not babysit / until-merged).
-_OUT_OF_SCOPE_PR_URL = re.compile(
+_OUT_OF_SCOPE_PR_URL = _LazyPattern(
     r"https://github\.com/([^\s/]+/[^\s/]+)/pull/(\d+)",
     re.IGNORECASE,
 )
-_OUT_OF_SCOPE_CUE = re.compile(
+_OUT_OF_SCOPE_CUE = _LazyPattern(
     r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit|merge)|don'?t\s+watch)\b"
 )
 # #7797: these are owner decisions even inside a dispatch brief. "do not merge" is not.
-_OWNER_SCOPE_DECISION = re.compile(
+_OWNER_SCOPE_DECISION = _LazyPattern(
     r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit)|don'?t\s+watch)\b"
 )
-_DELEGATED_BRIEF = re.compile(r"(?i)\b(?:implementer|writer|dispatch|subagent)\b")
+_DELEGATED_BRIEF = _LazyPattern(r"(?i)\b(?:implementer|writer|dispatch|subagent)\b")
 _OUT_OF_SCOPE_STATE = "out-of-scope-pull-requests.json"
 
 
@@ -1651,8 +1673,8 @@ _MERGE_VALUE_FLAGS = frozenset({
 _MERGE_STRATEGY_FLAGS = frozenset({"--squash", "--merge", "--rebase"})
 _MERGE_VALUE_SHORT = frozenset({"R", "b", "t", "F", "A"})
 _MERGE_STRATEGY_SHORT = frozenset({"s", "m", "r"})
-_PR_URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
-_GITHUB_NAME = re.compile(r"^[A-Za-z0-9_.-]+\Z")
+_PR_URL = _LazyPattern(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
+_GITHUB_NAME = _LazyPattern(r"^[A-Za-z0-9_.-]+\Z")
 
 
 def _gh_repo_value(token: str, following: str | None) -> tuple[str | object, int]:
@@ -1925,7 +1947,7 @@ _INSTALLER_CONTRACT_PATHS = (
     "install.sh",
     "install.ps1",
 )
-_INSTALLER_CONTRACT_CELL = re.compile(
+_INSTALLER_CONTRACT_CELL = _LazyPattern(
     r"^(ubuntu-latest|macos-latest|windows-latest)\s+(fresh|upgrade)\s+\S+",
     re.IGNORECASE,
 )
