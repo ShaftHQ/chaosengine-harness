@@ -31,16 +31,24 @@ _GENERATED_BUNDLE_DENIAL = (
 )
 
 
+def _is_harness_path(item: str) -> bool:
+    """A path under ``tests/`` or ``docs/`` is not a harness path."""
+    return item not in {"tests", "docs"} and not item.startswith(("tests/", "docs/"))
+
+
 def ce_version_bump_failures(root: Path, paths: list[str]) -> list[str]:
     """Require VERSION when harness paths change.
 
     A path list that already contains ``VERSION`` passes. ``.chaos-engine-state/no-version-bump``
-    waives the check for a local run. An empty list is not a diff.
+    waives the check for a local run. An empty list is not a diff. Paths under
+    ``tests/`` or ``docs/`` are not harness paths.
     """
     normalized = [item.replace("\\", "/").removeprefix("./") for item in paths if item]
     if not normalized or VERSION_FILE in normalized:
         return []
     if (root / ".chaos-engine-state" / "no-version-bump").is_file():
+        return []
+    if not any(_is_harness_path(item) for item in normalized):
         return []
     return [
         "ce-version-bump: harness paths changed without VERSION; "
