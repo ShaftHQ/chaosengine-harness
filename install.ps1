@@ -952,6 +952,19 @@ try {
         }
         [System.IO.File]::WriteAllText($bootstrap, [string]$response.Content)
     }
+    # The root shim runpy-loads installer/bootstrap.py beside it. Fetch that
+    # sibling into the same temp dir so the shim resolves before Python starts.
+    $shimBody = [System.IO.File]::ReadAllText($bootstrap)
+    if ($shimBody.Contains("runpy") -and $shimBody.Contains("installer/bootstrap.py")) {
+        $siblingUrl = [regex]::Replace($bootstrapUrl, '(?<!/installer)/bootstrap\.py$', '/installer/bootstrap.py')
+        if ($siblingUrl -ne $bootstrapUrl) {
+            $siblingResponse = Read-ChaosEngineUrl $siblingUrl
+            $siblingDir = Join-Path $work "installer"
+            New-Item -ItemType Directory -Path $siblingDir -Force | Out-Null
+            $siblingPath = Join-Path $siblingDir "bootstrap.py"
+            [System.IO.File]::WriteAllText($siblingPath, [string]$siblingResponse.Content)
+        }
+    }
     $arguments = @($bootstrap, "--project", $project, "--repository", $repository, "--branch", $branch)
     if ($WithMavenTools) { $arguments += "--with-maven-tools" }
     if ($MavenToolsMode -eq "docker") { $arguments += @("--maven-tools-mode", "docker") }
