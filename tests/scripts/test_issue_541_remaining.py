@@ -57,20 +57,32 @@ class Remaining541Test(unittest.TestCase):
     def test_direct_bootstrap_edit_names_bootstrap_parts(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
-            for relative in ("bootstrap.py", "installer/bootstrap.py"):
-                reason, _note = self.guard._open_pr_pretool(
-                    {
-                        "cwd": str(root),
-                        "hook_event_name": "PreToolUse",
-                        "tool_name": "Write",
-                        "tool_input": {"path": relative},
-                    },
-                    "PreToolUse",
-                    (),
-                )
-                self.assertIn("bootstrap_parts", reason)
-                failures = self.overlay.overlay_pre_push_failures(root, [relative])
-                self.assertTrue(any("bootstrap_parts" in item for item in failures))
+            reason, _note = self.guard._open_pr_pretool(
+                {
+                    "cwd": str(root),
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"path": "installer/bootstrap.py"},
+                },
+                "PreToolUse",
+                (),
+            )
+            self.assertIn("bootstrap_parts", reason)
+            failures = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
+            self.assertTrue(any("bootstrap_parts" in item for item in failures))
+            forwarder_reason, _note = self.guard._open_pr_pretool(
+                {
+                    "cwd": str(root),
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"path": "bootstrap.py"},
+                },
+                "PreToolUse",
+                (),
+            )
+            self.assertNotIn("bootstrap_parts", forwarder_reason)
+            forwarder = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py"])
+            self.assertFalse(any("bootstrap_parts" in item for item in forwarder))
             parts = self.overlay.overlay_pre_push_failures(
                 root, ["installer/bootstrap_parts/05.py"]
             )
@@ -86,6 +98,17 @@ class Remaining541Test(unittest.TestCase):
             "s541b",
         )
         self.assertIn("bootstrap_parts", shell)
+        _receipt, _mutation, forwarder_shell = self.guard._command_guard_state(
+            {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
+            "PreToolUse",
+            ("tee bootstrap.py",),
+            "Bash",
+            {"command": "tee bootstrap.py"},
+            "",
+            "",
+            "s541b2",
+        )
+        self.assertNotIn("bootstrap_parts", forwarder_shell)
         _receipt, _mutation, read = self.guard._command_guard_state(
             {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
             "PreToolUse",
@@ -107,7 +130,10 @@ class Remaining541Test(unittest.TestCase):
                 "def bundle_bytes():\n    return b'generated\\n'\n",
                 encoding="utf-8",
             )
-            (root / "bootstrap.py").write_bytes(b"generated\n")
+            (root / "bootstrap.py").write_text(
+                '"""Root forwarder for installer/bootstrap.py (SHIM_POLICY)."""\n',
+                encoding="utf-8",
+            )
             installer = root / "installer"
             installer.mkdir()
             (installer / "bootstrap.py").write_bytes(b"generated\n")
@@ -115,11 +141,17 @@ class Remaining541Test(unittest.TestCase):
                 root, ["bootstrap.py", "installer/bootstrap.py"]
             )
             self.assertFalse(any("bootstrap_parts" in item for item in matched))
-            (root / "bootstrap.py").write_bytes(b"edited\n")
-            drifted = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py"])
+            (installer / "bootstrap.py").write_bytes(b"edited\n")
+            drifted = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
             self.assertTrue(any("bootstrap_parts" in item for item in drifted))
-            kept = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
-            self.assertFalse(any("bootstrap_parts" in item for item in kept))
+            forwarder = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py"])
+            self.assertFalse(any("bootstrap_parts" in item for item in forwarder))
+
+    def test_real_root_forwarder_is_not_a_bundle_denial(self) -> None:
+        self.assertEqual(self.overlay._GENERATED_BUNDLE, frozenset({"installer/bootstrap.py"}))
+        self.assertEqual(self.guard._GENERATED_BOOTSTRAP, frozenset({"installer/bootstrap.py"}))
+        failures = self.overlay.overlay_pre_push_failures(ROOT, ["bootstrap.py"])
+        self.assertFalse(any("bootstrap_parts" in item for item in failures))
 
     def test_merged_pr_push_reads_the_named_repository(self) -> None:
         def git(repo: Path, *args: str) -> None:

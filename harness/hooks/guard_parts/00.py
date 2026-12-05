@@ -1182,7 +1182,7 @@ def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) ->
     return "", note
 
 
-_GENERATED_BOOTSTRAP = frozenset({"bootstrap.py", "installer/bootstrap.py"})
+_GENERATED_BOOTSTRAP = frozenset({"installer/bootstrap.py"})
 _BUNDLE_EDIT_DENIAL = (
     "direct edit of generated bootstrap.py denied: "
     "edit installer/bootstrap_parts and run python3 scripts/ci/build_bootstrap.py"
@@ -1197,7 +1197,7 @@ _PATH_KEYS = (
 
 
 def _generated_bootstrap_path(path: str, root: Path | None = None) -> bool:
-    """True for ``bootstrap.py`` or ``installer/bootstrap.py``, not ``bootstrap_parts``."""
+    """True for ``installer/bootstrap.py`` only, not the root forwarder or ``bootstrap_parts``."""
     text = path.strip().strip("\"'").replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
