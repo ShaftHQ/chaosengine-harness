@@ -419,15 +419,63 @@ def _large_read_api():
     return module
 
 
+def _product_read_module():
+    cached = getattr(_product_read_module, "module", None)
+    if cached is not None:
+        return cached
+    path = _overlay_module("context_budget.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("chaos_engine_product_read_budget", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _product_read_module.module = module
+    return module
+
+
+def _product_read_block(event: dict, tool_name: str, tool_input: object) -> str | None:
+    """Same read gate as the large-file deny. Retrieve never counts or denies."""
+    module = _product_read_module()
+    if module is None:
+        return None
+    reason = module.product_read_block_reason(
+        _scope_session(event),
+        str(tool_name or ""),
+        tool_input,
+        _event_commands(str(tool_name or ""), tool_input),
+    )
+    return reason or None
+
+
+def _with_memory_titles(context: str, cwd: Path) -> str:
+    """Append topic titles. Does not add a second constitution."""
+    module = _product_read_module()
+    if module is None:
+        return context
+    note = module.memory_session_note(cwd)
+    text = str(note.get("text") or "").strip()
+    if not text:
+        return context
+    cap = int(getattr(_lifecycle, "SESSION_START_MAX_BYTES", 4096))
+    combined = f"{context}\n\n{text}"
+    if len(json.dumps({"additionalContext": combined}).encode("utf-8")) <= cap:
+        return combined
+    return context
+
+
 def _large_read_reason(event: dict, tool_name: str, tool_input: object) -> str | None:
     event_name = str(event.get("hook_event_name") or event.get("hookEventName") or "")
     if not _preventive_event(event_name):
         return None
     module = _large_read_api()
-    if module is None:
-        return None
-    cwd = event.get("cwd")
-    return module.deny_reason(tool_name, tool_input, cwd=str(cwd) if cwd else None)
+    if module is not None:
+        cwd = event.get("cwd")
+        reason = module.deny_reason(tool_name, tool_input, cwd=str(cwd) if cwd else None)
+        if reason:
+            return reason
+    return _product_read_block(event, tool_name, tool_input)
 
 
 def _ethics_api():
@@ -1082,6 +1130,7 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
             follow = session_scratch.prevention_followup(Path(str(event.get("cwd") or Path.cwd())))
             if follow:
                 context = f"{context}\n\n{follow}"
+    context = _with_memory_titles(context, cwd_path)
     print(json.dumps({"additionalContext": context}))
     _mark_entry_injected(session_id)
     return 0
@@ -1122,7 +1171,21 @@ def _emit_notes(
                 )
     job_note = _live_job_note(event, event_name)
     denied_ran = _note_unforced_denial(event, event_name)
-    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note, denied_ran) if item]
+    budget_note = ""
+    if event_name == "PostToolUse":
+        module = _product_read_module()
+        if module is not None:
+            budget_note = module.product_read_post_note(
+                session_id,
+                tool_name,
+                tool_input,
+                commands,
+            )
+    notes = [
+        item
+        for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note, denied_ran, budget_note)
+        if item
+    ]
     if notes:
         print(json.dumps({"additionalContext": "\n".join(notes)}))
 

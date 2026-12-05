@@ -218,5 +218,221 @@ class ContextBudget495Test(unittest.TestCase):
             self.assertIn(ethics_block, default_out)
 
 
+class ProductReadBudget545Test(unittest.TestCase):
+    """Issue 545: warn at 25 product reads, deny at 50, exempt retrieve."""
+
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._saved = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")}
+        for key in self._saved:
+            os.environ[key] = self._tmpdir.name
+        self.cb = _load(CONTEXT_BUDGET, "ce_context_budget_545")
+        self.session = "issue-545-budget"
+
+    def tearDown(self) -> None:
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self._tmpdir.cleanup()
+
+    def _read(self, name: str = "Read") -> None:
+        note = self.cb.product_read_post_note(
+            self.session, name, {"file_path": "harness/identity.md"}, ()
+        )
+        self.notes.append(note)
+
+    def test_soft_warning_at_25_and_hard_deny_at_50(self) -> None:
+        self.notes: list[str] = []
+        for _ in range(24):
+            self._read()
+        self.assertTrue(all(note == "" for note in self.notes))
+        self.assertIsNone(
+            self.cb.product_read_block_reason(
+                self.session, "Read", {"file_path": "harness/identity.md"}, ()
+            )
+        )
+        warning = self.cb.product_read_post_note(
+            self.session, "Read", {"file_path": "harness/identity.md"}, ()
+        )
+        self.assertIn("25", warning)
+        self.assertIn("dispatch a scoped writer or consultant", warning.casefold())
+        self.assertEqual(
+            "",
+            self.cb.product_read_post_note(
+                self.session, "Grep", {"pattern": "budget"}, ()
+            ),
+        )
+        for _ in range(23):
+            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+        denied = self.cb.product_read_block_reason(
+            self.session, "Read", {"file_path": "README.md"}, ()
+        )
+        self.assertIsNotNone(denied)
+        assert denied is not None
+        self.assertIn("50", denied)
+        self.assertIn("dispatch a scoped writer or consultant", denied.casefold())
+
+    def test_retrieve_is_exempt_and_does_not_consume_the_deny(self) -> None:
+        for _ in range(49):
+            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+        command = ("python3 harness/tool.py retrieve --store graphify",)
+        self.assertIsNone(
+            self.cb.product_read_block_reason(self.session, "Shell", {"command": command[0]}, command)
+        )
+        self.assertEqual(
+            "",
+            self.cb.product_read_post_note(self.session, "Shell", {"command": command[0]}, command),
+        )
+        denied = self.cb.product_read_block_reason(
+            self.session, "Read", {"file_path": "README.md"}, ()
+        )
+        self.assertIsNotNone(denied)
+
+    def test_dispatch_stops_the_budget(self) -> None:
+        for _ in range(49):
+            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+        self.assertIsNone(self.cb.product_read_block_reason(self.session, "Task", {}, ()))
+        self.assertIsNone(
+            self.cb.product_read_block_reason(self.session, "Read", {"file_path": "README.md"}, ())
+        )
+
+    def test_session_card_lists_titles_and_loads_at_most_five_topics(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            topics = Path(td) / ".memory" / "topics"
+            topics.mkdir(parents=True)
+            for index in range(1, 8):
+                title = f"Loaded {index}" if index <= 5 else f"SECRET-{index}"
+                (topics / f"{index:02d}-topic.md").write_text(f"# {title}\nbody\n", encoding="utf-8")
+            note = self.cb.memory_session_note(Path(td))
+        self.assertLessEqual(note["loaded"], 5)
+        self.assertEqual(5, note["loaded"])
+        self.assertEqual(7, note["listed"])
+        self.assertIn("Loaded 1", note["text"])
+        self.assertIn("Loaded 5", note["text"])
+        self.assertIn("06-topic", note["text"])
+        self.assertNotIn("SECRET-6", note["text"])
+        self.assertNotIn("SECRET-7", note["text"])
+
+    def _hook_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env["TMPDIR"] = self._tmpdir.name
+        env["TEMP"] = self._tmpdir.name
+        env["TMP"] = self._tmpdir.name
+        env["CHAOS_ENGINE_STORE_REFRESH"] = "0"
+        env["CHAOS_ENGINE_PROTECTED_CHECKOUTS"] = str(ROOT)
+        env.pop("CHAOS_ENGINE_HOST", None)
+        return env
+
+    def _run_hook(self, event: dict) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(hooks_root(ROOT) / "guard.py")],
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self._hook_env(),
+            cwd=str(ROOT),
+        )
+
+    def test_hook_warns_at_25_denies_at_50_and_allows_retrieve(self) -> None:
+        for _ in range(24):
+            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+        warned = self._run_hook(
+            {
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Read",
+                "tool_input": {"file_path": "README.md"},
+                "session_id": self.session,
+                "cwd": str(ROOT),
+            }
+        )
+        self.assertEqual(0, warned.returncode, warned.stderr)
+        self.assertIn("25", warned.stdout)
+        self.assertIn("dispatch a scoped writer or consultant", warned.stdout.casefold())
+        for _ in range(24):
+            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+        denied = self._run_hook(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Read",
+                "tool_input": {"file_path": "README.md"},
+                "session_id": self.session,
+                "cwd": str(ROOT),
+            }
+        )
+        self.assertEqual(2, denied.returncode, denied.stdout + denied.stderr)
+        self.assertIn("50", denied.stdout)
+        retrieve = self._run_hook(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Shell",
+                "tool_input": {"command": "python3 harness/tool.py retrieve --store graphify"},
+                "session_id": self.session,
+                "cwd": str(ROOT),
+            }
+        )
+        self.assertEqual(0, retrieve.returncode, retrieve.stdout + retrieve.stderr)
+        self.assertNotIn("product read budget", retrieve.stdout.casefold())
+
+    def test_hook_session_start_lists_memory_titles(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            topics = project / ".memory" / "topics"
+            topics.mkdir(parents=True)
+            (topics / "01-alpha.md").write_text("# Loaded Alpha\n", encoding="utf-8")
+            for index in range(2, 6):
+                (topics / f"{index:02d}-topic.md").write_text(f"# Loaded {index}\n", encoding="utf-8")
+            (topics / "06-topic.md").write_text("# SECRET-6\n", encoding="utf-8")
+            result = self._run_hook(
+                {
+                    "hook_event_name": "SessionStart",
+                    "session_id": self.session,
+                    "cwd": str(project),
+                }
+            )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertLessEqual(len(result.stdout.encode("utf-8")), 4096)
+        self.assertIn("Memory titles:", result.stdout)
+        self.assertIn("Loaded Alpha", result.stdout)
+        self.assertIn("06-topic", result.stdout)
+        self.assertNotIn("SECRET-6", result.stdout)
+
+    def test_dead_reference_fails_until_the_path_is_removed(self) -> None:
+        script = ROOT / "scripts" / "ci" / "dead_reference.py"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            skill_dir = root / "harness" / "skills" / "demo"
+            skill_dir.mkdir(parents=True)
+            skill = skill_dir / "SKILL.md"
+            skill.write_text("See [missing](references/missing.md).\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+            failed = subprocess.run(
+                [sys.executable, str(script), str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(0, failed.returncode)
+            self.assertIn("references/missing.md", failed.stderr)
+            skill.write_text("See the local [skill](SKILL.md).\n", encoding="utf-8")
+            passed = subprocess.run(
+                [sys.executable, str(script), str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(0, passed.returncode, passed.stderr)
+        live = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=str(ROOT),
+        )
+        self.assertEqual(0, live.returncode, live.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
