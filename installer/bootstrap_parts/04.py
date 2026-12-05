@@ -643,9 +643,11 @@ def _root_tree_has_layout_hint(root: list) -> bool:
 
 
 def _has_root_skill(entries: list) -> bool:
+    """Flat ``skills/`` or ``harness/skills/`` portable skill (#528)."""
+    accepted = {ROOT_SKILL_PATH, f"harness/{ROOT_SKILL_PATH}"}
     return any(
         isinstance(entry, dict)
-        and entry.get("path") == ROOT_SKILL_PATH
+        and entry.get("path") in accepted
         and entry.get("type") == "blob"
         for entry in entries
     )
