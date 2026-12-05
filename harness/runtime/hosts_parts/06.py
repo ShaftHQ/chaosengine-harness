@@ -782,25 +782,30 @@ def grok_user_launch_path(project: Path) -> Path | None:
 
 
 def grok_user_hook_command(launch: Path, *, windows: bool) -> str:
-    """PreToolUse command that allows when the launcher file is gone.
+    """One interpreter, or none when this workspace already has a project launcher.
 
-    The project locator exits 2 when ``.chaos-engine/hooks/launch.py`` is not
-    in a parent. Grok loads ``~/.grok/hooks`` in every workspace, so that miss
-    would deny unrelated directories. ``--layer user`` defers when the project
-    hook already ran.
+    A parent ``.chaos-engine/hooks/launch.py`` means the project hook will run.
+    The user layer then exits in the shell and does not start Python (#546).
+    No ``-c`` wrapper and no encoded path. A missing pinned launcher exits 0
+    so an unrelated directory is not denied.
     """
-    payload = base64.b64encode(str(launch).encode()).decode("ascii")
-    script = (
-        "import base64,pathlib,subprocess,sys;"
-        "s='.chaos-engine/hooks/launch.py';"
-        f"p=pathlib.Path(base64.b64decode('{payload}').decode());"
-        "sys.exit(0 if not p.is_file() else subprocess.call("
-        "[sys.executable,str(p),'grok','PreToolUse','--layer','user']))"
+    text = str(launch)
+    if any(char in text for char in ("\n", "\r", '"', "'", "$")):
+        raise ValueError("grok user hook path must stay quote-safe")
+    if windows:
+        # cmd builtin `if` is not a CreateProcess target. One `py -3` starts launch.py.
+        return f'py -3 "{text}" grok PreToolUse --layer user'
+    quoted = shlex.quote(text)
+    command = (
+        'd=$(pwd); while [ -n "$d" ] && [ ! -f "$d/.chaos-engine/hooks/launch.py" ]; do '
+        'n=${d%/*}; [ "$n" = "$d" ] && break; d=$n; done; '
+        '[ -n "$d" ] && [ -f "$d/.chaos-engine/hooks/launch.py" ] && exit 0; '
+        f"[ -f {quoted} ] || exit 0; exec python3 {quoted} grok PreToolUse --layer user"
     )
-    if "$" in script or "\n" in script or '"' in script:
-        raise ValueError("grok user hook command must stay $-free")
-    exe = "py -3" if windows else "python3"
-    return f'{exe} -c "{script}"'
+    unresolved = grok_unresolved_env_refs(command)
+    if unresolved:
+        raise ValueError("grok user hook command still requires env vars: " + ", ".join(unresolved))
+    return command
 
 
 def grok_user_hooks_document(launch: Path, managed_python: Path | None = None) -> bytes:

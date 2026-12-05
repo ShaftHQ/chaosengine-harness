@@ -600,6 +600,66 @@ def _require_compatible_distribution(
     )
 
 
+def _source_hook(source: Path, name: str) -> Path | None:
+    for relative in (Path("harness") / "hooks" / name, Path("hooks") / name):
+        candidate = source / relative
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
+
+
+def ensure_cached_part_loader(target: Path, source: Path) -> list[str]:
+    """Copy the cached part loader when an overlay still compiles part text (#551)."""
+    dest_dir = target / "hooks"
+    loader = _source_hook(source, "_part_loader.py")
+    if loader is None or not dest_dir.is_dir():
+        return []
+    copied: list[str] = []
+    dest = dest_dir / "_part_loader.py"
+    try:
+        stale_loader = not dest.is_file() or dest.read_bytes() != loader.read_bytes()
+    except OSError:
+        stale_loader = True
+    if stale_loader:
+        dest.write_bytes(loader.read_bytes())
+        copied.append("hooks/_part_loader.py")
+    for name in ("guard.py", "kernel.py"):
+        installed = dest_dir / name
+        if not installed.is_file():
+            continue
+        try:
+            text = installed.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "compile(" not in text or "read_text" not in text:
+            continue
+        origin = _source_hook(source, name)
+        if origin is None:
+            continue
+        installed.write_bytes(origin.read_bytes())
+        copied.append(f"hooks/{name}")
+    if not copied:
+        return []
+    manifest_path = target / MANIFEST_NAME
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return copied
+    files = document.get("files") if isinstance(document, dict) else None
+    if not isinstance(files, dict):
+        return copied
+    for relative in copied:
+        path = target / relative
+        try:
+            files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+    temporary = manifest_path.with_name(manifest_path.name + ".loader")
+    temporary.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(manifest_path)
+    return copied
+
+
 def _upgrade_same_commit_in_place(
     project: Path,
     source: Path,
@@ -616,6 +676,10 @@ def _upgrade_same_commit_in_place(
     migrating_distribution: bool,
 ) -> Path | None:
     """Return target when same-commit install is a no-op/in-place upgrade; else None."""
+    if ensure_cached_part_loader(target, source):
+        reloaded = inspect_current_install(target)
+        if isinstance(reloaded, dict):
+            current = reloaded
     current_distribution = current.get("distribution")
     if not isinstance(current_distribution, dict):
         return None
@@ -662,6 +726,7 @@ def _upgrade_same_commit_in_place(
                 temporary_manifest.unlink()
     sync_repository_overlay_from_source(project, commit)
     migrate_legacy_paths(project)
+    precompile_hook_bytecode(project)
     return target
 
 
@@ -767,6 +832,8 @@ def install(  # noqa: MC0001 - publication and compensation form one transaction
                 shutil.rmtree(stage)
     sync_repository_overlay_from_source(project, commit)
     migrate_legacy_paths(project)
+    ensure_cached_part_loader(target, source)
+    precompile_hook_bytecode(project)
     _settle_user_overlay(project)
     return target
 

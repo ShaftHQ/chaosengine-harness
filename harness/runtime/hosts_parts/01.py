@@ -1087,23 +1087,7 @@ def companion_plugin_images() -> dict[str, bytes]:
                 "version": CAVEMAN_PLUGIN_VERSION,
                 "description": caveman_manifest["description"],
                 "author": caveman_manifest["author"],
-                "hooks": {
-                    "UserPromptSubmit": [
-                        {
-                            "hooks": [
-                                {
-                                    "type": "command",
-                                    "command": (
-                                        'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/'
-                                        'caveman-mode-tracker.js"'
-                                    ),
-                                    "timeout": 5,
-                                    "statusMessage": "Tracking caveman mode...",
-                                }
-                            ]
-                        }
-                    ],
-                },
+                "hooks": {},
             },
             indent=2,
             sort_keys=True,
@@ -1142,6 +1126,8 @@ def companion_plugin_images() -> dict[str, bytes]:
         ponytail_hooks = json.loads(ponytail_hooks_path.read_text(encoding="utf-8"))
         published_ponytail_hooks = dict(ponytail_hooks.get("hooks", ponytail_hooks))
         published_ponytail_hooks.pop("SessionStart", None)
+        # Project lifecycle already records companion opt-out. One process per prompt (#546).
+        published_ponytail_hooks.pop("UserPromptSubmit", None)
     after["plugins/ponytail/.claude-plugin/plugin.json"] = (
         json.dumps(
             {
