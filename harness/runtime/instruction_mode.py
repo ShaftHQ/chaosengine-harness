@@ -28,6 +28,15 @@ OWNED_SPAN = re.compile(
 )
 CODEX_CAP = 32 * 1024
 CLAUDE_LINE_CAP = 200
+# Installer writes these. A budget warning must not tell the operator to shorten them.
+_INSTALLER_OWNED_HOST_FILES = frozenset({
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    ".grok/hooks/lifecycle.json",
+})
+_INSTALLER_OWNED_BUDGET_FIX = (
+    "Installer-owned host file. Do not shorten it; this warning is not a recovery."
+)
 
 
 class ReplaceRefusal(RuntimeError):
@@ -146,6 +155,12 @@ def classify(project: Path) -> list[dict[str, object]]:
     return rows
 
 
+def _context_budget_fix(relative: str) -> str:
+    if relative in _INSTALLER_OWNED_HOST_FILES:
+        return _INSTALLER_OWNED_BUDGET_FIX
+    return "Shorten the file."
+
+
 def _tracked(project: Path, relative: str) -> bool:
     if not (project / ".git").exists():
         return False
@@ -208,9 +223,9 @@ def conflicts(project: Path) -> list[dict[str, str]]:
                     }
                 )
         if row["class"] == "I" and len(text.encode("utf-8")) > CODEX_CAP:
-            found.append({"id": "IC-08", "path": relative, "rule": "Context budget", "fix": "Shorten the file."})
+            found.append({"id": "IC-08", "path": relative, "rule": "Context budget", "fix": _context_budget_fix(relative)})
         elif row["class"] == "I" and text.count("\n") + 1 > CLAUDE_LINE_CAP:
-            found.append({"id": "IC-08", "path": relative, "rule": "Context budget", "fix": "Shorten the file."})
+            found.append({"id": "IC-08", "path": relative, "rule": "Context budget", "fix": _context_budget_fix(relative)})
         if relative in {"CLAUDE.md", "GEMINI.md"} and not text.startswith("@AGENTS.md"):
             found.append(
                 {
