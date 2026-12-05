@@ -2,14 +2,20 @@
 """Harness pre-push helpers that live in this repo.
 
 ``ce_version_bump_failures`` is the VERSION gate. The push hook calls
-``overlay_pre_push_failures(project)`` with no changed-path list; an empty
-list does not invent a diff, so a push is not blocked until a caller passes
-paths. Full SHAFT overlay checks are not in this tree.
+``overlay_pre_push_failures(project)`` with no changed-path list. An empty
+list does not invent a version-bump diff. The same call still runs the file-cap
+check and the offline ``run:`` steps that precede ``Harness eval suite``.
 """
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 VERSION_FILE = "VERSION"
@@ -98,10 +104,305 @@ def _normalized_paths(paths: list[str] | None) -> list[str]:
     return [item.replace("\\", "/").removeprefix("./") for item in (paths or []) if item]
 
 
-def overlay_pre_push_failures(root: Path, paths: list[str] | None = None) -> list[str]:
-    """Hook entry. No path list means the caller did not supply a diff."""
+_MODULE_CACHE: dict[Path, object] = {}
+_OFFLINE_CACHE: dict[str, list[str]] = {}
+_VERSION_RE = re.compile(r"^([1-9][0-9]*\.[0-9]{8}\.[0-9]+|0\.[1-4]\.[0-9]{8}\.[0-9]+)$")
+_MD_LINK = re.compile(r"\]\(([^)\s#]+)(#[^)]*)?\)")
+_LAYOUT_FILES = (
+    "VERSION",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "install.sh",
+    "install.ps1",
+    "bootstrap.py",
+    "install.py",
+)
+
+
+def _load(root: Path, relative: str, name: str):
+    path = (root / relative).resolve()
+    cached = _MODULE_CACHE.get(path)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _MODULE_CACHE[path] = module
+    return module
+
+
+def _head_tree(root: Path) -> str | None:
+    completed = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return None
+    token = completed.stdout.strip()
+    return token or None
+
+
+def _file_cap_failures(
+    root: Path,
+    count: int | None = None,
+    cap: int | None = None,
+) -> list[str]:
+    """Return ``file cap {count} > {cap}`` when the count exceeds the cap.
+
+    Omitted numbers use the tracked census and production ``FILE_CAP``.
+    """
+    if count is None or cap is None:
+        module = _load(root, "scripts/ci/check_repo_hygiene.py", "ce_hygiene_file_cap")
+        if cap is None:
+            cap = int(module.FILE_CAP)
+        if count is None:
+            count = sum(1 for relative in module._census_paths(root) if (root / relative).is_file())
+    if count > cap:
+        return [f"file cap {count} > {cap}"]
+    return []
+
+
+def _hygiene_failures(root: Path) -> list[str]:
+    """Surface ``check_repo_hygiene.py`` findings as failure strings."""
+    module = _load(root, "scripts/ci/check_repo_hygiene.py", "ce_hygiene_offline")
+    failures: list[str] = []
+    measured = module.bundle_bytes(root)
+    if measured > module.BUNDLE_CAP:
+        failures.append(f"bundle_bytes: {measured} > {module.BUNDLE_CAP}")
+    failures.extend(f"invariant: {problem}" for problem in module.invariant_problems(root))
+    _prose, asserts = module.markdown_prose_counts(root)
+    if asserts and _prose * 10 >= asserts:
+        failures.append(f"markdown_prose_share: {_prose}/{asserts}")
+    for name, check in (
+        ("banned_tracked", module.banned_tracked),
+        ("line_ceiling", module.line_ceiling),
+        ("purity_failures", module.purity_failures),
+        ("dead_modules", module.dead_modules),
+        ("prose_pin_files", module.prose_pin_files),
+    ):
+        failures.extend(f"{name}: {item}" for item in check(root))
+    failures.extend(
+        f"size_failures: {item}" for item in module.size_failures(root)
+    )
+    bootstrap = subprocess.run(
+        [sys.executable, str(root / "scripts" / "ci" / "build_bootstrap.py"), "--check"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if bootstrap.returncode != 0:
+        failures.append("bootstrap_sync: drift; run python3 scripts/ci/build_bootstrap.py --check")
+    return failures
+
+
+def _ceiling_failures(root: Path) -> list[str]:
+    module = _load(root, "scripts/ci/ceiling_raise.py", "ce_ceiling_offline")
+    try:
+        return list(module.compare(root, "HEAD"))
+    except (OSError, RuntimeError) as exc:
+        return [str(exc)]
+
+
+def _root_layout_failures(root: Path) -> list[str]:
+    failures: list[str] = []
+    skill = (root / "harness/skills/chaos-engine/SKILL.md").is_file() or (
+        root / "skills/chaos-engine/SKILL.md"
+    ).is_file()
+    if not skill:
+        failures.append("missing harness/skills/chaos-engine/SKILL.md or skills/chaos-engine/SKILL.md")
+    for name in _LAYOUT_FILES:
+        if not (root / name).is_file():
+            failures.append(f"missing {name}")
+    tool = (root / "harness/tool.py").is_file() or (root / "tool.py").is_file()
+    if not tool:
+        failures.append("missing harness/tool.py or tool.py")
+    distributions = (root / "harness/manifests/distributions.json").is_file() or (
+        root / "distributions.json"
+    ).is_file()
+    if not distributions:
+        failures.append("missing harness/manifests/distributions.json or distributions.json")
+    if (root / "chaos-engine").exists():
+        failures.append("unexpected wrapping chaos-engine/ directory")
+    version_path = root / "VERSION"
+    version = version_path.read_text(encoding="utf-8").strip() if version_path.is_file() else ""
+    if _VERSION_RE.fullmatch(version) is None:
+        failures.append("VERSION must be 1.YYYYMMDD.N or 0.Q.YYYYMMDD.n")
+    changelog = root / "CHANGELOG.md"
+    if version and (not changelog.is_file() or version not in changelog.read_text(encoding="utf-8")):
+        failures.append(f"CHANGELOG.md does not mention VERSION {version}")
+    return failures
+
+
+def _python_syntax_failures(root: Path) -> list[str]:
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "*.py"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        return [listed.stderr.strip() or "git ls-files failed"]
+    failures: list[str] = []
+    for relative in listed.stdout.split():
+        path = root / relative
+        try:
+            compile(path.read_bytes(), relative, "exec")
+        except (OSError, SyntaxError) as exc:
+            failures.append(f"{relative}: {exc}")
+    return failures
+
+
+def _json_syntax_failures(root: Path) -> list[str]:
+    failures: list[str] = []
+    for path in root.rglob("*.json"):
+        if ".git" in path.parts:
+            continue
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeError) as exc:
+            failures.append(f"{path}: {exc}")
+    return failures
+
+
+def _command_failures(argv: list[str]) -> list[str]:
+    completed = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if completed.returncode == 0:
+        return []
+    detail = (completed.stderr or completed.stdout).strip()
+    return [detail or " ".join(argv)]
+
+
+def _sync_ce_ui_check(root: Path) -> list[str]:
+    module = _load(root, "scripts/ci/sync_ce_ui.py", "ce_sync_ce_ui_offline")
+    try:
+        matched = module.matches()
+    except SystemExit as exc:
+        return [f"ce_ui inline drift: {exc}"]
+    if matched:
+        return []
+    return ["ce_ui inline drift: run python3 scripts/ci/sync_ce_ui.py"]
+
+
+def _brand_mark_check(root: Path) -> list[str]:
+    module = _load(root, "scripts/ci/render_brand_mark.py", "ce_brand_mark_offline")
+    try:
+        code = module.main(["--check"])
+    except SystemExit as exc:
+        code = exc.code or 1
+    if code:
+        return ["brand mark drift: run python3 scripts/ci/render_brand_mark.py"]
+    return []
+
+
+def _shell_syntax_failures(root: Path) -> list[str]:
+    script = root / "install.sh"
+    failures: list[str] = []
+    if not script.is_file():
+        failures.append("missing install.sh")
+    else:
+        failures.extend(_command_failures(["bash", "-n", str(script)]))
+        failures.extend(_command_failures(["sh", "-n", str(script)]))
+        if shutil.which("shellcheck"):
+            failures.extend(_command_failures(["shellcheck", "-s", "sh", str(script)]))
+    failures.extend(_sync_ce_ui_check(root))
+    failures.extend(_brand_mark_check(root))
+    return failures
+
+
+def _markdown_link_failures(root: Path) -> list[str]:
+    failures: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in {".git", "vendor"}]
+        for name in filenames:
+            if not name.endswith(".md"):
+                continue
+            path = Path(dirpath) / name
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for match in _MD_LINK.finditer(text):
+                target = match.group(1)
+                if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("/") or "{" in target:
+                    continue
+                if not os.path.exists(os.path.normpath(os.path.join(dirpath, target))):
+                    failures.append(f"{path}: {target}")
+    return failures
+
+
+def _reference_failures(root: Path) -> list[str]:
+    module = _load(root, "scripts/docs/gen_reference.py", "ce_gen_reference_offline")
+    return list(module.check(root))
+
+
+def _docs_mode_failures(root: Path, mode: str) -> list[str]:
+    module = _load(root, "scripts/ci/docs_drift.py", "ce_docs_drift_offline")
+    if mode == "--markdown":
+        return list(module.markdown_findings(root))
+    if mode == "--links":
+        return list(module.link_findings(root))
+    if mode == "--mermaid":
+        return list(module.mermaid_findings(root))
+    return list(module.gate_findings(root, None))
+
+
+OfflineCheck = Callable[[Path], list[str]]
+
+# Step names are the ``run:`` steps in job offline-checks before Harness eval suite.
+OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
+    "Ceiling ratchet": _ceiling_failures,
+    "Repo hygiene": _hygiene_failures,
+    "Root layout": _root_layout_failures,
+    "Python syntax": _python_syntax_failures,
+    "JSON syntax": _json_syntax_failures,
+    "Shell syntax": _shell_syntax_failures,
+    "Markdown relative links": _markdown_link_failures,
+    "Generated reference check": _reference_failures,
+    "Docs drift": lambda root: _docs_mode_failures(root, ""),
+    "Markdown lint": lambda root: _docs_mode_failures(root, "--markdown"),
+    "Link and anchor check": lambda root: _docs_mode_failures(root, "--links"),
+    "Mermaid validation": lambda root: _docs_mode_failures(root, "--mermaid"),
+}
+
+
+def _offline_uncached(root: Path) -> list[str]:
+    """Hygiene is first. Later registry steps keep CI order."""
+    failures = list(_hygiene_failures(root))
+    for name, check in OFFLINE_RUN_REGISTRY.items():
+        if name == "Repo hygiene":
+            continue
+        try:
+            failures.extend(check(root))
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            failures.append(f"{name}: {exc}")
+    return failures
+
+
+def _offline_cached(root: Path) -> list[str]:
+    key = _head_tree(root)
+    if key is not None and key in _OFFLINE_CACHE:
+        return list(_OFFLINE_CACHE[key])
+    found = _offline_uncached(root)
+    if key is not None:
+        _OFFLINE_CACHE[key] = list(found)
+    return found
+
+
+def overlay_pre_push_failures(
+    root: Path,
+    paths: list[str] | None = None,
+    *,
+    file_count: int | None = None,
+    file_cap: int | None = None,
+) -> list[str]:
+    """Hook entry. No path list still runs file cap and offline structure checks."""
+    root = Path(root)
+    failures = _offline_cached(root)
+    failures.extend(_file_cap_failures(root, file_count, file_cap))
     normalized = _normalized_paths(paths)
-    failures = ce_version_bump_failures(root, normalized)
+    failures.extend(ce_version_bump_failures(root, normalized))
     if not normalized:
         return failures
     if any(item in _CE_UI_PATHS for item in normalized):
