@@ -119,6 +119,7 @@ Version 1.20261129.26.
 | `CHAOS_ENGINE_FILE_ISSUE` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L1174) |
 | `CHAOS_ENGINE_FORCE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L5404) |
 | `CHAOS_ENGINE_FORCE_PATH_DIRS` | user | opt-in | `unset` | Set to 1 to treat the Hom… | [owner](../../harness/hooks/launch.js#L190) |
+| `CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER` | user | opt-in | `unset` | Set to 1 to extract Graph… | [owner](../../harness/runtime/stores_parts/01.py#L260) |
 | `CHAOS_ENGINE_GRAPHIFY_OUT` | maint | value | `unset` | unknown — see read site | [owner](../../harness/hooks/retrieve_justification.py#L229) |
 | `CHAOS_ENGINE_HOOK_LATENCY_N` | maint | value | `30` | Sample count for scripts/… | [owner](../../scripts/ci/hook_latency.py#L209) |
 | `CHAOS_ENGINE_HYPERLINKS` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L845) |
@@ -129,12 +130,16 @@ Version 1.20261129.26.
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervis… | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base UR… | [owner](../../harness/runtime/context_budget.py#L92) |
+| `CHAOS_ENGINE_MANAGED_PYTHON_VERSION` | user | value | `unset` | Python version uv install… | [owner](../../install.ps1#L371) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/hosts.py#L1043) |
+| `CHAOS_ENGINE_MEMPALACE_BACKEND` | user | value | `unset` | Palace backend. hybrid, c… | [owner](../../harness/runtime/stores_parts/00.py#L195) |
+| `CHAOS_ENGINE_MEMPALACE_MINE_CODE` | user | opt-in | `unset` | Set to 0 to keep raw sour… | [owner](../../harness/runtime/corpus_split.py#L21) |
 | `CHAOS_ENGINE_MODEL_SLOTS` | user | value | `unset` | Defers store refresh whil… | [owner](../../harness/runtime/stores_parts/01.py#L910) |
 | `CHAOS_ENGINE_NO_INPUT` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L3535) |
 | `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable org… | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
 | `CHAOS_ENGINE_PLATFORM` | user | value | `unset` | Overrides process.platfor… | [owner](../../harness/hooks/launch.js#L188) |
+| `CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION` | user | value | `unset` | Playwright MCP package ve… | [owner](../../harness/runtime/mcp_cli_config.py#L23) |
 | `CHAOS_ENGINE_PREREQ_DISK_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L692) |
 | `CHAOS_ENGINE_PRIMARY` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/delete_guard.py#L4617) |
 | `CHAOS_ENGINE_PROBE_TIMEOUT_SECONDS` | user | value | `30` | Timeout in seconds for ac… | [owner](../../harness/runtime/dependencies_parts/00.py#L76) |
@@ -145,6 +150,7 @@ Version 1.20261129.26.
 | `CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN` | maint | value | `unset` | unknown — see read site | [owner](../../harness/packs/shaft/sync.py#L55) |
 | `CHAOS_ENGINE_SHIM_INTERPRETER` | maint | value | `unset` | unknown — see read site | [owner](../../install.ps1#L508) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | user | opt-in | `unset` | Set to 1 to capture signi… | [owner](../../harness/runtime/significance.py#L241) |
+| `CHAOS_ENGINE_SKIP_WORKER_ENTRY` | user | opt-in | `unset` | Set to 1 to skip the comp… | [owner](../../harness/hooks/delegation_gate.py#L1524) |
 | `CHAOS_ENGINE_SMALL_WINDOW_THRESHOLD` | user | value | `256000` | Threshold below which sma… | [owner](../../harness/runtime/context_budget.py#L34) |
 | `CHAOS_ENGINE_SPEC_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L847) |
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/stores.py#L238) |
