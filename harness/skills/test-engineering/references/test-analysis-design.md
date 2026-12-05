@@ -49,3 +49,11 @@ Agile Testing Quadrants: Q1 is unit and component depth from the table above; Q2
 - Happy-path-only coverage of an input-bearing condition.
 - A smoke test with no assertion (`assertion_signal_gate`).
 - A check tied to the wall clock, order, or a live network with no quarantine cause.
+
+## Quality and ISTQB depth
+
+One invalid partition per test. 2-value BVA is the on-point and one off-point. 3-value BVA is `min-1`, `min`, `min+1` or `max-1`, `max`, `max+1`. State order: all-states, then 0-switch, then all-transitions with one invalid transition. Branch coverage subsumes statement coverage. Experience-based: error guessing, fault attacks, charters, checklists. Collaboration-based: INVEST, Given/When/Then, ATDD.
+
+ISO/IEC 25010:2023: functional suitability, performance efficiency, compatibility, interaction capability (WCAG 2.2), reliability, security, maintainability, flexibility, safety.
+
+ISO 31000: product risk is likelihood times impact. Project risk does not replace an invalid partition.

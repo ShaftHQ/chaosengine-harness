@@ -765,7 +765,69 @@ def mechanical_problems(obs: dict) -> list[str]:
             found.append(f"session close: leftover merged branch(es) after merged PR: {', '.join(left_br)}")
     if obs.get("edited_always_loaded_or_refs") and not obs.get("contract_tests_run"):
         found.append("contract-test grep skipped before always-loaded or reference-file edit (#486)")
+    found.extend(_stale_test_evidence(obs))
     return found
+
+
+def _test_run_recorder():
+    cached = getattr(_test_run_recorder, "module", None)
+    if cached is not None:
+        return cached
+    path = Path(__file__).resolve().parents[1] / "hooks" / "test_run_recorder.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("ce_test_run_recorder", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _test_run_recorder.module = module
+    return module
+
+
+def _stale_test_evidence(obs: dict) -> list[str]:
+    """Flag a test ledger whose fingerprint is not the current tree."""
+    if not isinstance(obs, dict):
+        return []
+    task = str(obs.get("task") or obs.get("task_name") or "").strip()
+    current = str(obs.get("fingerprint") or obs.get("working_tree_fingerprint") or "").strip()
+    if not task or not current:
+        return []
+    module = _test_run_recorder()
+    if module is None:
+        return []
+    try:
+        rows = module.load_runs(task)
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+        return []
+    fresh = [row for row in rows if str(row.get("fingerprint") or "") == current]
+    found: list[str] = []
+    claimed = bool(obs.get("claim_test_pass") or obs.get("tests_passed"))
+    if not fresh and (rows or claimed):
+        found.append("stale-test-evidence")
+    report = obs.get("report")
+    if isinstance(report, str) and report.strip() and rows and "Executed Tests Summary" not in report:
+        found.append("missing Executed Tests Summary")
+    return found
+
+
+def _print_test_summary(obs: dict) -> None:
+    if not isinstance(obs, dict):
+        return
+    task = str(obs.get("task") or obs.get("task_name") or "").strip()
+    if not task:
+        return
+    module = _test_run_recorder()
+    if module is None:
+        return
+    try:
+        if not module.load_runs(task):
+            return
+        unmeasured = obs.get("unmeasured")
+        gaps = list(unmeasured) if isinstance(unmeasured, list) else []
+        print(module.render_session_report(task, unmeasured=gaps), end="")
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+        return
 
 
 def _runtime_sibling(name: str):
@@ -860,6 +922,7 @@ def _gate_main(path: Path) -> int:
         print("pre-done: gate json is not an object", file=sys.stderr)
         return 2
     found = mechanical_problems(obs)
+    _print_test_summary(obs)
     for item in found:
         print(f"pre-done: {item}")
     print(f"pre-done: {'fail' if found else 'pass'} ({len(found)} finding(s))")

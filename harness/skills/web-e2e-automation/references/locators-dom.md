@@ -4,6 +4,8 @@ Accessibility name first. A locator that needs a screenshot to explain is the wr
 
 ## Hierarchy
 
+Auto-wait until the accessible role, name, or test id is stable. A fixed sleep is a defect. The accessibility tree (keyboard, name, contrast) is the WCAG 2.2 check. Seed state from `e2e-scenario-orchestration`, then act here.
+
 Use the first one that is unique and stable:
 
 1. Role and accessible name (`getByRole`, `find_element` by accessible name).
