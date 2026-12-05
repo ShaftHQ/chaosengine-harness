@@ -1526,44 +1526,18 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         handled = _memory_save_main(arguments)
         if handled is not None:
             return handled
+    if tool == "brain":
+        from runtime.brain_cli import main as brain_main
+        return brain_main(arguments)
+    if tool == "pr" and arguments[:1] == ["watch"]:
+        from runtime.pr_watch import main as pr_main
+        return pr_main(arguments[1:])
+    if tool == "delegation" and arguments[:1] == ["report"]:
+        from runtime.delegation_receipt import main as receipt_main
+        return receipt_main(arguments[1:])
     if tool == "entry":
-        if arguments[:1] == ["--bot-paste"]:
-            module = _runpy(runtime_module(installed_root, "bot_paste.py"), "_chaos_engine_bot_paste")
-            return int(module["main"](arguments[1:]))
-        try:
-            stores = _load_stores(installed_root)
-            spawn = stores.get("maybe_spawn_refresh")
-            if callable(spawn):
-                project = installed_root.resolve()
-                if project.name in {".chaos-engine", "chaos-engine"}:
-                    project = project.parent
-                spawn(project)
-        except (OSError, RuntimeError, ValueError, TypeError):
-            pass
-        full, project, request, tier, phrase, role = _entry_cli(arguments)
-        project_path = Path(project) if project else None
-        text = entry_output(
-            installed_root,
-            full=full,
-            opt_out=phrase,
-            request=request,
-            project=project_path,
-            tier=tier,
-            record=project_path is not None,
-            role=role,
-        )
-        overlay_project = project_path or (
-            installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
-        )
-        try:
-            if not ((overlay_project / ".chaos-engine-user").is_dir() or (overlay_project / ".chaos-engine-state" / "user-overlay.json").is_file()):
-                raise ImportError("no user overlay present")
-            import runtime.user_overlay as user_overlay
-            text += user_overlay.entry_lines(overlay_project)
-        except (OSError, RuntimeError, ValueError, TypeError, ImportError):
-            pass
-        print(text, end="")
-        return 0
+        from runtime.brain_cli import entry_command
+        return entry_command(installed_root, arguments, _runpy, runtime_module, _load_stores, _entry_cli, entry_output)
     if tool == "env-memory":
         return env_memory_command(installed_root, arguments)
     if tool == "maintain":
