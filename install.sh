@@ -715,6 +715,31 @@ fetch_remote_bootstrap() {
   exit "$status"
 }
 
+fetch_remote_bootstrap_sibling() {
+  # The root shim runpy-loads installer/bootstrap.py beside it. Fetch that
+  # sibling into the same temp dir so the shim resolves before Python starts.
+  dest=$1
+  url=$2
+  body=$(cat "$dest" 2>/dev/null) || return 0
+  case "$body" in
+    *runpy*) ;;
+    *) return 0 ;;
+  esac
+  case "$body" in
+    *"installer/bootstrap.py"*) ;;
+    *) return 0 ;;
+  esac
+  sibling_url=$(printf '%s' "$url" | sed 's#\(/installer\)\{0,1\}/bootstrap.py$#/installer/bootstrap.py#')
+  [ "$sibling_url" != "$url" ] || return 0
+  sibling_dest=$(dirname -- "$dest")/installer/bootstrap.py
+  mkdir -p "$(dirname -- "$sibling_dest")"
+  _fetch_bytes "$sibling_dest" "$(fixture_url "$sibling_url")" || {
+    status=$?
+    note_stage0
+    exit "$status"
+  }
+}
+
 source_record=$(resolve_source "${1:-}")
 repository=$(printf '%s\n' "$source_record" | cut -d'|' -f1)
 ref=$(printf '%s\n' "$source_record" | cut -d'|' -f2)
@@ -962,13 +987,16 @@ case "$script_path" in
         cp "$script_dir/bootstrap.py" "$bootstrap"
       else
         fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
+        fetch_remote_bootstrap_sibling "$bootstrap" "$bootstrap_url"
       fi
     else
       fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
+      fetch_remote_bootstrap_sibling "$bootstrap" "$bootstrap_url"
     fi
     ;;
   *)
     fetch_remote_bootstrap "$bootstrap" "$bootstrap_url"
+    fetch_remote_bootstrap_sibling "$bootstrap" "$bootstrap_url"
     ;;
 esac
 if [ -n "$managed_uv" ]; then
