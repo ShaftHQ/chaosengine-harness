@@ -15,8 +15,8 @@ import tomllib
 from pathlib import Path
 from typing import Callable
 
-FIXTURE = Path(__file__).resolve().parents[1] / "evals" / "host-doc-conformance.json"
-GOLDEN_CORPUS = Path(__file__).resolve().parents[1] / "evals" / "golden-tasks" / "corpus.json"
+FIXTURE = Path(__file__).resolve().parents[2] / "evals" / "host-doc-conformance.json"
+GOLDEN_CORPUS = Path(__file__).resolve().parents[2] / "evals" / "golden-tasks" / "corpus.json"
 TOOL_IDS = ("claude", "codex", "gemini", "cursor", "grok")
 EXAMPLE_BLOCK = re.compile(r"<!--\s*host-doc-example:\s*(\S+)\s*(.*?)-->", re.DOTALL)
 Fetch = Callable[[str], tuple[int, bytes]]

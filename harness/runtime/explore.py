@@ -1092,7 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval":
         task_path = project / "evals" / "explore" / "tasks.json"
         if not task_path.is_file():
-            task_path = Path(__file__).resolve().parents[1] / "evals" / "explore" / "tasks.json"
+            task_path = Path(__file__).resolve().parents[2] / "evals" / "explore" / "tasks.json"
         tasks = json.loads(task_path.read_text(encoding="utf-8")) if task_path.is_file() else []
         report = evaluate(tasks)
         write_promotion(project, report)
