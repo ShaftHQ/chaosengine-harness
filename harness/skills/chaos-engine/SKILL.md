@@ -21,6 +21,8 @@ license: MIT
 |Scoped|Short plan, 2 options.|
 |Big/Vague/Contract|Architect Rephrase→Respec→Replan→Confirm; `ce-plan/v1`.|
 
+Scoped or big: `tool.py plan new` after scoping. Trivial one-file skips. Live: `tool.py plan watch --latest`.
+
 Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
 
 ## Implement
