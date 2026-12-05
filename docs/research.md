@@ -49,7 +49,7 @@ Accessed: 2026-09-30. Primary source:
 
 Decision for issue 6318: **decline**. That repository is an Agent Skills
 process for designing a logo (checkpoint before a kit). It is not an identity
-system for ChaosEngine. [identity.md](../identity.md) stays the personality
+system for ChaosEngine. [identity.md](../harness/identity.md) stays the personality
 source, and [docs/brand/](brand) stays the origin identity masters.
 Nothing from the upstream skill is vendored: not its SVG logo library, not
 trademark assets, and not its Python audit tools. A later wording change may

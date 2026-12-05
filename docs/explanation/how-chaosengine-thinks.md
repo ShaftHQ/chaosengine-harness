@@ -1,6 +1,6 @@
 # How ChaosEngine thinks
 
-Source of truth: [identity](../../identity.md#principles), [router](../../harness/skills/chaos-engine/SKILL.md#triage).
+Source of truth: [identity](../../harness/identity.md#principles), [router](../../harness/skills/chaos-engine/SKILL.md#triage).
 
 ChaosEngine sizes the task before it edits. A small task stays small. A public contract gets a written spec. The ethics floor does not move.
 

@@ -135,7 +135,22 @@ def _catalog_lines(root: Path) -> dict[str, int]:
     return lines
 
 
+def _resolve_site_path(target: str) -> str:
+    """Map a catalog site string onto the current repo layout."""
+    if (ROOT / target).exists():
+        return target
+    harness = Path("harness") / target
+    if (ROOT / harness).exists():
+        return harness.as_posix()
+    if target == "experiments" or target.startswith("experiments/"):
+        evals = Path("evals") / target
+        if (ROOT / evals).exists():
+            return evals.as_posix()
+    return target
+
+
 def _link(from_rel: str, target: str, anchor: str = "") -> str:
+    target = _resolve_site_path(target)
     rel = Path(os.path.relpath(target, Path(from_rel).parent)).as_posix()
     if anchor:
         if not anchor.startswith("#"):
@@ -416,7 +431,7 @@ def render_agent(root: Path) -> str:
                 cls=_cell(row.get("class", "")),
                 optin=_cell(row.get("optin", "")),
                 default=_cell(row.get("default", "unset")),
-                effect=_cell(_clip(str(row.get("effect", "")), 42)),
+                effect=_cell(_clip(str(row.get("effect", "")), 26)),
                 source=_own(AGENT_MD, sites),
             )
         )
@@ -430,7 +445,7 @@ def render_agent(root: Path) -> str:
     for row in load_keywords(root):
         phrase = f"`{_cell(row.get('phrases', [''] )[0])}`"
         out.append(
-            f"| {phrase} | {_cell(row.get('kind', ''))} | {_cell(row.get('enforced_by', ''))} | {_cell(_clip(str(row.get('effect', ''))))} | {_own(AGENT_MD, _keyword_sources(row))} |"
+            f"| {phrase} | {_cell(row.get('kind', ''))} | {_cell(row.get('enforced_by', ''))} | {_cell(_clip(str(row.get('effect', '')), 30))} | {_own(AGENT_MD, _keyword_sources(row))} |"
         )
     out.extend([
         "",
@@ -442,7 +457,7 @@ def render_agent(root: Path) -> str:
     for row in load_status_codes(root):
         sites = [str(item) for item in row.get("emitted_by") or []][:1]
         out.append(
-            f"| `{_cell(row.get('code', ''))}` | {_cell(_clip(str(row.get('meaning', '')), 42))} | {_own(AGENT_MD, sites)} |"
+            f"| `{_cell(row.get('code', ''))}` | {_cell(_clip(str(row.get('meaning', '')), 26))} | {_own(AGENT_MD, sites)} |"
         )
     out.extend([
         "",

@@ -235,26 +235,26 @@ like OmniRoute or FreeToken:
 | [`LICENSE`](../../LICENSE) | MIT license for this portable tree |
 | [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) | Companion pins and reimplemented-pattern attribution |
 | [`references/`](../../harness/references) | Focused methods loaded only when their trigger fires |
-| [`profiles/`](../../profiles) | Project-specific facts, routes, and permissions |
+| [`profiles/`](../../harness/profiles) | Project-specific facts, routes, and permissions |
 | [`install.py`](../../install.py) | Verified install, status, rollback, and uninstall transactions |
 | [`bootstrap.py`](../../bootstrap.py) | Mutable-branch resolution to an immutable upstream commit |
 | [`install.ps1`](../../install.ps1) | Windows one-liner installer for the current working directory |
 | [`install.sh`](../../install.sh) | macOS and Linux one-liner installer for the current working directory |
-| [`hosts.py`](../../runtime/hosts.py) | Thin native host adapters and ownership receipts |
-| [`grok_lean_config.py`](../../runtime/grok_lean_config.py) | Optional Grok lean compat/skills spans for user config.toml |
-| [`identity_md.py`](../../runtime/identity_md.py) | Seed/heal `.chaos-engine/identity.md` with Truth markers |
-| [`identity.md`](../../identity.md) | Origin seed for project identity.md |
-| [`hooks/guard.py`](../../hooks/guard.py) | Portable lifecycle activation and catastrophic-scope guard |
-| [`hooks/kernel.py`](../../hooks/kernel.py) | Provider-neutral event normalization, lifecycle graph, rules, and host capability matrix |
-| [`hooks/lifecycle.py`](../../hooks/lifecycle.py) | Strict JSON protocol and compact startup context |
-| [`hooks/launch.js`](../../hooks/launch.js) | Cross-platform Gemini launcher using required Node.js runtime |
-| [`hooks/reflection.py`](../../hooks/reflection.py) | Bounded task-ledger reflection reducer and receipt validator |
-| [`dependencies.py`](../../runtime/dependencies.py) | Project-local dependency doctor, repair, and upgrade flow |
+| [`hosts.py`](../../harness/runtime/hosts.py) | Thin native host adapters and ownership receipts |
+| [`grok_lean_config.py`](../../harness/runtime/grok_lean_config.py) | Optional Grok lean compat/skills spans for user config.toml |
+| [`identity_md.py`](../../harness/runtime/identity_md.py) | Seed/heal `.chaos-engine/identity.md` with Truth markers |
+| [`identity.md`](../../harness/identity.md) | Origin seed for project identity.md |
+| [`hooks/guard.py`](../../harness/hooks/guard.py) | Portable lifecycle activation and catastrophic-scope guard |
+| [`hooks/kernel.py`](../../harness/hooks/kernel.py) | Provider-neutral event normalization, lifecycle graph, rules, and host capability matrix |
+| [`hooks/lifecycle.py`](../../harness/hooks/lifecycle.py) | Strict JSON protocol and compact startup context |
+| [`hooks/launch.js`](../../harness/hooks/launch.js) | Cross-platform Gemini launcher using required Node.js runtime |
+| [`hooks/reflection.py`](../../harness/hooks/reflection.py) | Bounded task-ledger reflection reducer and receipt validator |
+| [`dependencies.py`](../../harness/runtime/dependencies.py) | Project-local dependency doctor, repair, and upgrade flow |
 | [`tool.py`](../../tool.py) | Relocatable launcher for ChaosEngine-owned local tools |
-| [`consumer_mode.py`](../../runtime/consumer_mode.py) | `--consumer` install: no tracked-file edits; overlay hidden via `.git/info/exclude` |
-| [`session_logs.py`](../../runtime/session_logs.py) | Session-scoped install/doctor logs under `.chaos-engine-state/logs/` (self-delete) |
-| [`prerequisites.py`](../../runtime/prerequisites.py) | after install: report or provision git, mvn, gh, Node.js, winget, PowerShell 7; add-on `post-install.json` framework steps |
-| [`learning.py`](../../runtime/learning.py) | Privacy-gated queue for reusable improvement candidates |
+| [`consumer_mode.py`](../../harness/runtime/consumer_mode.py) | `--consumer` install: no tracked-file edits; overlay hidden via `.git/info/exclude` |
+| [`session_logs.py`](../../harness/runtime/session_logs.py) | Session-scoped install/doctor logs under `.chaos-engine-state/logs/` (self-delete) |
+| [`prerequisites.py`](../../harness/runtime/prerequisites.py) | after install: report or provision git, mvn, gh, Node.js, winget, PowerShell 7; add-on `post-install.json` framework steps |
+| [`learning.py`](../../harness/runtime/learning.py) | Privacy-gated queue for reusable improvement candidates |
 | [`RESEARCH.md`](../research.md) | Dated adoption decisions and their local proof owners |
 | [`STANDALONE.md`](../standalone.md) | Origin-only spec for the move to the standalone ShaftHQ/chaosengine-harness repository |
 | [`docs/brand/`](../brand) | Origin identity masters; not copied into adopter installs. External logo skills are [declined](../research.md#logo-design-skill) |
@@ -275,12 +275,12 @@ must rewrite it, so a `--consumer` install over a committed core reports
 `consumerMode.trackedCore` and asks you to commit the upgrade or untrack the
 core with `git rm --cached -r .chaos-engine` then add `/.chaos-engine/` to `.gitignore`.
 Memory's canonical store is bootstrapped from the pinned v5
-[schema bundle](../../schemas/memory-v5/SCHEMAS.md):
-[config](../../schemas/memory-v5/config.schema.json),
-[object](../../schemas/memory-v5/object.schema.json),
-[relation](../../schemas/memory-v5/relation.schema.json),
-[event](../../schemas/memory-v5/event.schema.json), and
-[patch](../../schemas/memory-v5/patch.schema.json) schemas. The active doctor runs
+[schema bundle](../../harness/schemas/memory-v5/SCHEMAS.md):
+[config](../../harness/schemas/memory-v5/config.schema.json),
+[object](../../harness/schemas/memory-v5/object.schema.json),
+[relation](../../harness/schemas/memory-v5/relation.schema.json),
+[event](../../harness/schemas/memory-v5/event.schema.json), and
+[patch](../../harness/schemas/memory-v5/patch.schema.json) schemas. The active doctor runs
 Memory status and validation inside the adopter project instead of treating a
 launchable CLI as proof of a usable store.
 
@@ -509,11 +509,11 @@ reviewed and delivered in the same delivery campaign as behavior changes.
 ## Nine host launch path
 
 Claude, Codex, Grok, Copilot, OpenCode, Cursor, and Antigravity enter through
-[hooks/launch.py](../../hooks/launch.py). Gemini enters through
-[hooks/launch.js](../../hooks/launch.js). Both launchers call
-[hooks/guard.py](../../hooks/guard.py), which calls
-[hooks/kernel.py](../../hooks/kernel.py) and
-[hooks/lifecycle.py](../../hooks/lifecycle.py). Grok Bot does not launch a hook.
+[hooks/launch.py](../../harness/hooks/launch.py). Gemini enters through
+[hooks/launch.js](../../harness/hooks/launch.js). Both launchers call
+[hooks/guard.py](../../harness/hooks/guard.py), which calls
+[hooks/kernel.py](../../harness/hooks/kernel.py) and
+[hooks/lifecycle.py](../../harness/hooks/lifecycle.py). Grok Bot does not launch a hook.
 It reads the [bot entry card](../../harness/references/bot-entry.md).
 
 ```mermaid
