@@ -40,4 +40,4 @@ Verdict, counts (passed, failed, quarantined), the first failure (name, oracle, 
 
 ## Executed tests ledger
 
-`hooks/test_run_recorder.py` appends one JSONL row per test command to `<tasks_root>/<TASK>.test-runs.jsonl`, outside the worktree. Parse order is CTRF JSON, then JUnit XML, then the stdout summary. `render_session_report` prints the Executed Tests Summary table (about 150 tokens) and a `Not executed / Not measured` line. `pre_done_review.py --gate` flags `stale-test-evidence` when the working-tree fingerprint changed after the last row. `tool.py test-report` is not dispatched: `tool.py` stays at its line cap, so call `render_session_report` until that command exists.
+`hooks/test_run_recorder.py` appends one JSONL row per test command to `<tasks_root>/<TASK>.test-runs.jsonl`, outside the worktree. Parse order is CTRF JSON, then JUnit XML, then the stdout summary. `render_session_report` prints the Executed Tests Summary table (about 150 tokens) and a `Not executed / Not measured` line. `pre_done_review.py --gate` flags `stale-test-evidence` when the working-tree fingerprint changed after the last row. `tool.py test-report TASK` prints that table.
