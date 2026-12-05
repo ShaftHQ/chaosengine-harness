@@ -3425,13 +3425,41 @@ module.install_with_dependencies(project, source, "3" * 40)
 
             with self.assertRaisesRegex(RuntimeError, "offline"):
                 MODULE.install_with_dependencies(project, SOURCE, TEST_COMMIT, provisioner=fail)
-            self.assertFalse(project.joinpath(".chaos-engine").exists())
+            # #564: the core this call published stays so doctor can run.
+            self.assertTrue(project.joinpath(".chaos-engine/install.py").is_file())
+            self.assertEqual(TEST_COMMIT, MODULE.status(project)["commit"])
 
             MODULE.install(project, SOURCE, "1" * 40)
             MODULE.install(project, SOURCE, TEST_COMMIT)
             with self.assertRaisesRegex(RuntimeError, "offline"):
                 MODULE.install_with_dependencies(project, SOURCE, TEST_COMMIT, provisioner=fail)
             self.assertEqual(TEST_COMMIT, MODULE.status(project)["commit"])
+
+    def test_first_project_provision_failure_keeps_install_py_for_doctor(self):
+        # #564: first project bootstrap must keep `.chaos-engine/install.py`.
+        dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "consumer"
+            project.mkdir()
+
+            def provision(runtime, specification):
+                dependency_module.repair(
+                    runtime,
+                    specification,
+                    runner=ChaosEngineDependenciesRunner(runtime),
+                )
+                raise RuntimeError("provision failed")
+
+            with self.assertRaisesRegex(RuntimeError, "provision failed"):
+                MODULE.install_with_dependencies(
+                    project, SOURCE, TEST_COMMIT, provisioner=provision
+                )
+
+            install_py = project / ".chaos-engine" / "install.py"
+            self.assertTrue(install_py.is_file())
+            self.assertFalse((project / ".chaos-engine-runtime").exists())
+            doctor = MODULE.doctor_with_dependencies(project, verify_clients=False)
+            self.assertIn("status", doctor)
 
     def test_nullable_legacy_receipt_preflight_blocks_before_core_or_account_setup(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -4023,7 +4051,9 @@ module.install_with_dependencies(project, source, "3" * 40)
                         project, SOURCE, TEST_COMMIT, provisioner=interleave
                     )
 
-            self.assertFalse(project.joinpath(".chaos-engine").exists())
+            # The locked concurrent install never published. #564 keeps this call's core.
+            self.assertTrue(project.joinpath(".chaos-engine/install.py").is_file())
+            self.assertEqual(TEST_COMMIT, MODULE.status(project)["commit"])
 
     def test_default_uninstall_removes_an_owned_dependency_runtime(self):
         dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
