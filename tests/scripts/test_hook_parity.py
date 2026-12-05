@@ -1235,6 +1235,18 @@ class HookPathIssueTests(unittest.TestCase):
             again = run(camel)
             self.assertEqual(0, again.returncode, again.stderr)
             self.assertFalse(log.exists())
+            (project / "big.log").write_bytes(b"x" * 9000)
+            large = run(
+                json.dumps(
+                    {
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": "Read",
+                        "tool_input": {"file_path": "big.log"},
+                    }
+                )
+            )
+            self.assertEqual(0, large.returncode, large.stderr)
+            self.assertTrue(log.is_file(), "a large log must reach the guard")
             for raw_path in ("../.env", "/etc/passwd", "missing.txt", "notes.txt"):
                 if raw_path == "notes.txt":
                     tool = "Bash"

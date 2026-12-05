@@ -300,6 +300,36 @@ def _preventive_allow() -> None:
     raise SystemExit(0)
 
 
+def _fast_budget_note(data: str, cwd: pathlib.Path) -> str | None:
+    """None when the read budget or a missing module says not to fast-allow.
+
+    A string is the PostToolUse warning to print with the allow. Counting
+    happens here because a fast Read does not start the guard.
+    """
+    budget_path = pathlib.Path(__file__).resolve().parents[1] / "runtime" / "context_budget.py"
+    if not budget_path.is_file():
+        return ""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ce_fast_read_budget", budget_path)
+    if spec is None or spec.loader is None:
+        return ""
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        payload = json.loads(data)
+    except (OSError, json.JSONDecodeError, UnicodeError, ImportError, SyntaxError):
+        return ""
+    if not isinstance(payload, dict):
+        return None
+    tool_name = str(payload.get("tool_name") or payload.get("toolName") or "")
+    tool_input = payload.get("tool_input") or payload.get("toolInput") or {}
+    session = str(payload.get("session_id") or payload.get("sessionId") or "")
+    if module.product_read_block_reason(session, tool_name, tool_input):
+        return None
+    return module.product_read_post_note(session, tool_name, tool_input)
+
+
 def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:
     """True when fast_path allows this Read before guard parts load (#554)."""
     if not data:
@@ -313,7 +343,13 @@ def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:
     except OSError:
         return False
     handled = namespace.get("handled")
-    return bool(callable(handled) and handled(data, cwd))
+    if not (callable(handled) and handled(data, cwd)):
+        return False
+    note = _fast_budget_note(data, cwd)
+    if note is None:
+        return False
+    _fast_handled.note = note
+    return True
 
 
 _HOOK_NOTE = {"done": False, "event": "", "started": 0.0}
@@ -704,6 +740,10 @@ def main(argv: list[str]) -> None:
     base, path = found
     data = apply_matchers(path, data, event)
     if _fast_handled(data, start):
+        note = getattr(_fast_handled, "note", "")
+        if note:
+            print(json.dumps({"additionalContext": note}))
+            raise SystemExit(0)
         _preventive_allow()
     run_guard(base, path, data)
 

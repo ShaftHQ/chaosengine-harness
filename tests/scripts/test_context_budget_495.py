@@ -315,6 +315,22 @@ class ProductReadBudget545Test(unittest.TestCase):
         self.assertNotIn("SECRET-6", note["text"])
         self.assertNotIn("SECRET-7", note["text"])
 
+    def test_fast_read_reaches_the_guard_at_the_hard_budget(self) -> None:
+        launch = _load(hooks_root(ROOT) / "launch.py", "ce_launch_fast_budget")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "notes.txt").write_text("hi\n", encoding="utf-8")
+            payload = {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Read",
+                "session_id": "fast-budget",
+                "tool_input": {"file_path": "notes.txt"},
+            }
+            for _ in range(49):
+                self.cb.product_read_post_note("fast-budget", "Read", payload["tool_input"])
+            allowed = launch._fast_handled(json.dumps(payload), root)
+        self.assertFalse(allowed)
+
     def _hook_env(self) -> dict[str, str]:
         env = os.environ.copy()
         env["TMPDIR"] = self._tmpdir.name
