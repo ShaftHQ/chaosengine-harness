@@ -1192,5 +1192,127 @@ class OrchestrateOnlyScriptWriteTest(unittest.TestCase):
             )
 
 
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _tracked_repo(root: Path) -> Path:
+    _mark_project(root)
+    target = root / "bootstrap.py"
+    target.write_text("a\n", encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    return target
+
+
+class OrchestrateEvidenceTest(unittest.TestCase):
+    def test_mkdir_printf_is_denied_and_names_the_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _mark_project(root)
+            skill = root / ".agents" / "skills" / "chaos-engine" / "SKILL.md"
+            command = (
+                f"mkdir -p {skill.parent.as_posix()} && "
+                f"printf '%s\\n' pointer > {skill.as_posix()}"
+            )
+            mode = root / ".chaos-engine-state" / "session-mode.json"
+            mode.parent.mkdir(parents=True, exist_ok=True)
+            mode.write_text(json.dumps({"mode": "orchestrate-only"}) + "\n", encoding="utf-8")
+            denied = GATE.writer_block("run_terminal_command", {}, (command,), root, now=1_000.0)
+            named = skill.resolve().as_posix()
+            self.assertIn(named, denied or "")
+            self.assertIn("writer", (denied or "").casefold())
+            log = root / ".chaos-engine-state" / "direct-edits.jsonl"
+            self.assertFalse(log.exists())
+            outside = "mkdir -p /tmp/ce-542-not-product && printf x > /tmp/ce-542-not-product/file.txt"
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (outside,), root, now=1_000.0)
+            )
+
+    def test_out_of_mode_script_writes_are_logged_rung_direct(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _mark_project(root)
+            target = root / "bootstrap.py"
+            target.write_text("x\n", encoding="utf-8")
+            script = "python3 -c " + json.dumps(
+                f"from pathlib import Path; Path({target.resolve().as_posix()!r}).write_text('y')"
+            )
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (script,), root, now=1_000.0)
+            )
+            skill = root / ".agents" / "skills" / "chaos-engine" / "SKILL.md"
+            command = (
+                f"mkdir -p {skill.parent.as_posix()} && "
+                f"printf '%s\\n' pointer > {skill.as_posix()}"
+            )
+            self.assertIsNone(
+                GATE.writer_block("run_terminal_command", {}, (command,), root, now=1_000.0)
+            )
+            log = (root / ".chaos-engine-state" / "direct-edits.jsonl").read_text(encoding="utf-8")
+            self.assertIn("rung=direct", log)
+            self.assertIn(target.resolve().as_posix(), log)
+            self.assertIn(skill.resolve().as_posix(), log)
+
+    def test_dispatch_writer_is_attributed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = _tracked_repo(root)
+            command = "python3 dispatch.py argv --prompt implement"
+            GATE.begin_diff(root, "run_terminal_command", {}, (command,))
+            target.write_text("b\n", encoding="utf-8")
+            flagged = GATE.finish_diff(root, "run_terminal_command", {}, (command,))
+            self.assertEqual([], flagged)
+            direct = root / ".chaos-engine-state" / "direct-edits.jsonl"
+            self.assertFalse(direct.exists())
+            attributed = (root / ".chaos-engine-state" / "writer-attributions.jsonl").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("dispatch.py", attributed)
+            self.assertIn(target.resolve().as_posix(), attributed)
+            plain = root / "other.py"
+            plain.write_text("a\n", encoding="utf-8")
+            _git(root, "add", "-A")
+            GATE.begin_diff(root, "run_terminal_command", {}, ("echo hi",))
+            plain.write_text("c\n", encoding="utf-8")
+            flagged = GATE.finish_diff(root, "run_terminal_command", {}, ("echo hi",))
+            self.assertIn(plain.resolve().as_posix(), flagged)
+            logged = direct.read_text(encoding="utf-8")
+            self.assertIn("rung=direct", logged)
+            self.assertIn(plain.resolve().as_posix(), logged)
+
+    def test_diff_pair_p95_stays_within_30ms_on_1400_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _mark_project(root)
+            for index in range(1400):
+                (root / f"f{index}.txt").write_text("x\n", encoding="utf-8")
+            _git(root, "init", "-q")
+            _git(root, "add", "-A")
+            self.assertLessEqual(GATE.diff_budget_p95_ms(root, samples=20), 30.0)
+
+    def test_mode_is_on_the_session_card_and_the_stop_summary(self) -> None:
+        guard = _module_text(hooks_root(ROOT) / "guard.py")
+        self.assertIn("gate.session_mode_line(", guard)
+        self.assertIn("gate.stop_summary(", guard)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _mark_project(root)
+            self.assertEqual("", GATE.session_mode_line(root))
+            self.assertEqual("", GATE.stop_summary(root))
+            mode = root / ".chaos-engine-state" / "session-mode.json"
+            mode.parent.mkdir(parents=True, exist_ok=True)
+            mode.write_text(json.dumps({"mode": "orchestrate-only"}) + "\n", encoding="utf-8")
+            self.assertEqual("mode: orchestrate-only", GATE.session_mode_line(root))
+            summary = GATE.stop_summary(root)
+            self.assertIn("mode: orchestrate-only", summary)
+            self.assertIn("direct edits: 0", summary)
+
+
 if __name__ == "__main__":
     unittest.main()

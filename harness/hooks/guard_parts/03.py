@@ -96,6 +96,9 @@ def _delegation_block(
     if module is None:
         return ""
     cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if hasattr(module, "begin_diff"):
+        with contextlib.suppress(Exception):
+            module.begin_diff(cwd, tool_name, tool_input, commands)
     return module.writer_block(
         tool_name,
         tool_input,
@@ -129,6 +132,15 @@ def _delegation_commit_review(
         return module.record_review_round(tool_input, cwd, tool_call_id=call_id) or ""
     except TypeError:
         return module.record_review_round(tool_input, cwd) or ""
+
+
+def _finish_delegation_diff(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    module = _delegation_module()
+    if module is None or not hasattr(module, "finish_diff"):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    with contextlib.suppress(Exception):
+        module.finish_diff(cwd, tool_name, tool_input, commands)
 
 
 _DENY_NOT_ENFORCED = "deny not enforced: PostToolUse arrived for a tool call the guard denied"
@@ -1082,6 +1094,14 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
             follow = session_scratch.prevention_followup(Path(str(event.get("cwd") or Path.cwd())))
             if follow:
                 context = f"{context}\n\n{follow}"
+    gate = _delegation_module()
+    if gate is not None and hasattr(gate, "session_mode_line"):
+        with contextlib.suppress(Exception):
+            mode_line = gate.session_mode_line(cwd_path) or ""
+            if mode_line:
+                candidate = f"{context}\n{mode_line}"
+                if len(candidate.encode("utf-8")) <= _lifecycle.SESSION_START_MAX_BYTES:
+                    context = candidate
     print(json.dumps({"additionalContext": context}))
     _mark_entry_injected(session_id)
     return 0
@@ -1122,7 +1142,17 @@ def _emit_notes(
                 )
     job_note = _live_job_note(event, event_name)
     denied_ran = _note_unforced_denial(event, event_name)
-    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note, denied_ran) if item]
+    stop_note = ""
+    if event_name == "Stop":
+        gate = _delegation_module()
+        if gate is not None and hasattr(gate, "stop_summary"):
+            with contextlib.suppress(Exception):
+                stop_note = gate.stop_summary(Path(str(event.get("cwd") or Path.cwd()))) or ""
+    notes = [
+        item
+        for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note, denied_ran, stop_note)
+        if item
+    ]
     if notes:
         print(json.dumps({"additionalContext": "\n".join(notes)}))
 
@@ -1165,6 +1195,8 @@ def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_in
 
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
+    if event_name == "PostToolUse":
+        _finish_delegation_diff(event, tool_name, tool_input, commands)
     if event_name == "PreToolUse" and isinstance(event, dict):
         architect = _architect_intake()
         if architect is not None:
