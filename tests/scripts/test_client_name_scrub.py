@@ -178,6 +178,32 @@ class LessonAndWiringTest(unittest.TestCase):
                 overlay_pre_push.client_name_scrub_failures(root, environ={}),
             )
 
+    def test_overlay_loads_helper_from_runtime_layout(self) -> None:
+        from scripts.ci import overlay_pre_push
+
+        helper = (
+            "def client_name_scrub_failures(root, environ=None, **kwargs):\n"
+            "    return ['runtime-helper']\n"
+        )
+        layouts = (
+            Path(".chaos-engine") / "runtime" / "client_name_scrub.py",
+            Path("harness") / "runtime" / "client_name_scrub.py",
+            Path("chaos-engine") / "runtime" / "client_name_scrub.py",
+            Path("runtime") / "client_name_scrub.py",
+        )
+        for relative in layouts:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / relative
+                path.parent.mkdir(parents=True)
+                path.write_text(helper, encoding="utf-8")
+                shim = root / "chaos-engine"
+                shim.mkdir(exist_ok=True)
+                (shim / "install.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+                found = overlay_pre_push.client_name_scrub_failures(root, environ={})
+                self.assertEqual(["runtime-helper"], found, relative)
+                self.assertNotIn("ChaosEngine moved", "\n".join(found))
+
 
 if __name__ == "__main__":
     unittest.main()
