@@ -690,6 +690,89 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
             self.assertIn("FETCHED_BOOTSTRAP", output)
             self.assertNotIn("LEFTOVER_BOOTSTRAP", output)
 
+    def test_remote_shim_materializes_installer_bootstrap(self):
+        """A downloaded root shim also fetches installer/bootstrap.py beside it."""
+        shell = shutil.which("bash") or shutil.which("sh")
+        if shell is None:
+            self.skipTest("sh is not on PATH")
+        if shutil.which("python3") is None and shutil.which("python") is None:
+            self.skipTest("python3 is required")
+        url = "https://raw.githubusercontent.com/Example/Project/main/install.sh"
+        shim = "\n".join(
+            (
+                "import runpy",
+                "from pathlib import Path",
+                'target = Path(__file__).resolve().parent / "installer/bootstrap.py"',
+                'runpy.run_path(str(target), run_name="__main__")',
+                "",
+            )
+        )
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            root = Path(temporary)
+            wrapper = root / "install.sh"
+            wrapper.write_bytes(SHELL.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+            bindir = root / "bin"
+            bindir.mkdir()
+            log = root / "urls.txt"
+            write_posix_stub(
+                bindir / "curl",
+                "\n".join(
+                    (
+                        "#!/bin/sh",
+                        'out=""',
+                        'url=""',
+                        'while [ "$#" -gt 0 ]; do',
+                        '  case "$1" in',
+                        '    -o) out="$2"; shift 2 ;;',
+                        "    --retry|--retry-delay|--proto|--proxy|--cacert) shift 2 ;;",
+                        "    -*) shift ;;",
+                        '    *) url="$1"; shift ;;',
+                        "  esac",
+                        "done",
+                        '[ -n "$out" ] || exit 1',
+                        f"printf '%s\\n' \"$url\" >> '{log.as_posix()}'",
+                        'case "$url" in',
+                        "  */installer/bootstrap.py)",
+                        "    printf '%s\\n' 'raise SystemExit(\"SIBLING_BOOTSTRAP\")' > \"$out\" ;;",
+                        "  *)",
+                        f"    printf '%s\\n' '{shim}' > \"$out\" ;;",
+                        "esac",
+                    )
+                ),
+            )
+            write_posix_stub(
+                bindir / "wget",
+                "\n".join(
+                    (
+                        "#!/bin/sh",
+                        'echo "wget must not run" >&2',
+                        "exit 1",
+                    )
+                ),
+            )
+            project = root / "project"
+            project.mkdir()
+            script = shell_visible_path(shell, wrapper)
+            unix_bin = shell_visible_path(shell, bindir)
+            unix_project = shell_visible_path(shell, project)
+            completed = subprocess.run(
+                [
+                    shell,
+                    "-c",
+                    f"PATH='{unix_bin}':\"$PATH\" && cd '{unix_project}' && sh '{script}' '{url}'",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            output = completed.stdout + completed.stderr
+            self.assertIn("SIBLING_BOOTSTRAP", output)
+            requested = log.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(requested, output)
+        self.assertTrue(requested[0].endswith("/bootstrap.py"), requested)
+        self.assertFalse(requested[0].endswith("/installer/bootstrap.py"), requested)
+        self.assertTrue(any(item.endswith("/installer/bootstrap.py") for item in requested), requested)
+
 
 _STRINGY = {tokenize.STRING}
 if hasattr(tokenize, "FSTRING_START"):
