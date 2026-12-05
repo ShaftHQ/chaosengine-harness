@@ -53,7 +53,7 @@ class OpenPrAdvisoryTests(unittest.TestCase):
             page = rows if limit >= 31 else rows[:30]
             return subprocess.CompletedProcess(argv, 0, json.dumps(page), "")
 
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(self.guard.shutil, "which", return_value="gh"), mock.patch.object(
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(self.guard, "_which", return_value="gh"), mock.patch.object(
             self.guard.subprocess, "run", side_effect=fake_run
         ) as ran:
             numbers = self.guard._open_pr_numbers(Path(temporary))

@@ -466,7 +466,7 @@ def _tq_missing_asserts(
                     continue
                 hits.append(_hit("TQ-ASSERT", int(node.lineno), _TQ_ASSERT_MSG, path))
             return hits
-    if is_new and _TEST_DEF.search(new_text) and not _real_assert(new_text):
+    if is_new and _TEST_DEF.search(new_text) and _ANY_ASSERT.search(new_text) is None:
         if not any(token in new_text for token in _ASSERT_WAIVER):
             hits.append(_hit("TQ-ASSERT", 1, _TQ_ASSERT_MSG, path))
     return hits
@@ -486,6 +486,7 @@ def _pattern_hits(path: str, lines_by_no: dict[int, str], added: Iterable[tuple[
         if (
             not _comment_line(line)
             and _TAUTOLOGY.search(line)
+            and re.search(r"=\s*assert", line, re.IGNORECASE) is None
             and not _has_token(lines_by_no, number, _ASSERT_WAIVER)
         ):
             hits.append(_hit("TQ-ASSERT", number, _TQ_ASSERT_MSG, path))

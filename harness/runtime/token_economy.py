@@ -24,7 +24,7 @@ MISSING = "missing-fresh-install"
 ETHICS_TEXT_SHA256 = {
     "companions/ethics-card.md": "a84dc2ac02ad3a377b20fdca2cbb1943a24bbdacc58985d6c8036c25aa6ba397",
     "references/ethical-conduct.md": "1724c77f9f9997bbb441eff471538bf135be369450a91bcc8ec1e1ffcb2fbc75",
-    "identity.md": "f5ee5777e5683ee9152099c282f5a58d33830e27e55110989281503ac22b605d",
+    "identity.md": "dfc889021f1dd5e127156bcacf29bbf72d8958d4fc876ed6b15cf32945c4f202",
 }
 
 
