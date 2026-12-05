@@ -38,8 +38,11 @@ retrieval during the active task.
 The shared cache is one `graphify-out/` for the repository, resolved from any
 branch or linked worktree. The owner is
 [`runtime/stores.py`](../runtime/stores.py). Refresh indexes a detached snapshot of the local
-default-branch tip. It does not fetch, reset, or clean a checkout, and it does
-not read `~/.mempalace`.
+default-branch tip. Refresh may fetch `origin/<default>` and may fast-forward
+a clean primary checkout of that default branch. It does not reset or clean
+the user's checkout, and it does not read `~/.mempalace`.
+A feature-branch worktree whose HEAD differs from that tip is not current for
+this worktree: the index is the default-branch snapshot.
 The MemPalace mine runs through [`mempalace_fast_mine.py`](../runtime/mempalace_fast_mine.py),
 which speeds up sqlite_exact writes about 4.8x on large palaces.
 
@@ -50,9 +53,11 @@ python3 .chaos-engine/install.py repair --project . --component graphify
 ```
 
 A second refresh exits while the repository lock is held. Session start spawns
-one detached `--if-stale` refresh when the indexed revision is not the local
-default-branch tip, then does not read its output. The same tip does not spawn
-again. A busy skip does not keep that stamp, so a later attempt can run.
+one detached `--if-stale` refresh when Graphify, MemPalace, or Memory (only
+when `.memory/config.json` exists) is not at the local default-branch tip,
+then does not read its output. The same tip does not spawn again while that
+attempt is in flight. A failed attempt may retry the same tip once. A busy
+skip does not keep that stamp, so a later attempt can run.
 The daily user timer calls the same command. An ordinary task must not
 refresh, retry-loop, clear the lock, or alter a checkout to manufacture
 freshness. Stale is a trust signal. A graph that parses and whose indexed commit

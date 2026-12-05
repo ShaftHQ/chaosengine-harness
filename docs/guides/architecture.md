@@ -221,7 +221,8 @@ like OmniRoute or FreeToken:
   `--without-icm-architect`)
 - **Memory** and **MemPalace** — installed/configured with the harness
   (alongside Graphify and other managed tools listed under
-  [What gets installed](#what-gets-installed))
+  [What gets installed](#what-gets-installed)).
+  Issue 536 records that Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are not required ChaosEngine dependencies.
 
 ## What gets installed
 
