@@ -25,6 +25,20 @@ The writer does not commit. The orchestrator reviews the diff and commits.
 
 The launch prompt must contain `brief_path` and the absolute brief path. The shell command must contain `--variant high`.
 
+## Watch the run
+
+`opencode run` does not exit when the writer finishes a turn. Starting the command is not enough.
+
+After the process is alive, delegate a monitor. The monitor polls the process, the terminal log, and `git status` in the worktree. It does not touch files, and it does not stop the process while the writer is still reading or saving files.
+
+The monitor returns on the first of these:
+
+- `git status` shows a product path (ignore an untracked `.agents/` pointer)
+- the process exits
+- the terminal log is quiet for 8 minutes
+
+The orchestrator then reads the diff. When the writer has stopped and the process is still alive, the orchestrator stops that process before committing. A second opencode on the same local endpoint waits until this process is stopped. One local endpoint, one live run.
+
 ## Example brief
 
 ```text
