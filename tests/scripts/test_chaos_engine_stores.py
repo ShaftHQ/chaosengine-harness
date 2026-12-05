@@ -745,6 +745,159 @@ class SharedStoreTest(unittest.TestCase):
         palace_filing = json.loads(sidecar.read_text(encoding="utf-8"))
         self.assertIn("journeys/start.mdx", {page["path"] for page in palace_filing["pages"]})
 
+    def _stamp_default_tip(self) -> str:
+        revision = self.git("rev-parse", "HEAD", cwd=self.primary).stdout.strip()
+        self._fresh_graph(revision)
+        palace = self._palace_with_one_row()
+        self.stores.write_palace_marker(palace, revision)
+        return revision
+
+    def test_store_status_line_reports_joint_freshness_for_three_stores(self):
+        # tool.py stores status prints graph_freshness's message (#534).
+        revision = self._stamp_default_tip()
+        fresh, message = self.stores.graph_freshness(self.primary)
+        self.assertTrue(fresh)
+        self.assertIn("joint=fresh", message)
+        self.assertIn(f"indexed_graphify={revision}", message)
+        self.assertIn(f"indexed_mempalace={revision}", message)
+        self.assertIn("indexed_memory=unconfigured", message)
+        self.assertIn(f"tip={revision}", message)
+        self.assertIn(f"head={revision}", message)
+        self.assertIn("head_equals_indexed_graphify=true", message)
+        self.assertIn("head_equals_indexed_mempalace=true", message)
+        self.assertIn("head_equals_indexed_memory=n/a", message)
+        row = self.stores.graphify_doctor_row(self.primary)
+        self.assertEqual("healthy", row["status"])
+        self.assertIn("joint=fresh", row["detail"])
+
+    def test_feature_branch_is_not_current_for_this_worktree(self):
+        revision = self._stamp_default_tip()
+        (self.linked / "only_feature.py").write_text(
+            "def feature_only_symbol():\n    return 1\n",
+            encoding="utf-8",
+        )
+        self.git("add", "only_feature.py", cwd=self.linked)
+        self.git("commit", "-m", "feature only symbol", cwd=self.linked)
+        head = self.git("rev-parse", "HEAD", cwd=self.linked).stdout.strip()
+        self.assertNotEqual(revision, head)
+
+        fresh, message = self.stores.graph_freshness(self.linked)
+        self.assertFalse(fresh)
+        self.assertIn("joint=default-fresh-worktree-drift", message)
+        self.assertIn("not current for this worktree", message)
+        self.assertIn("default-branch snapshot", message)
+        self.assertIn(f"indexed_graphify={revision}", message)
+        self.assertIn(f"tip={revision}", message)
+        self.assertIn(f"head={head}", message)
+        self.assertIn("head_equals_indexed_graphify=false", message)
+        self.assertIn("head_equals_indexed_mempalace=false", message)
+        row = self.stores.graphify_doctor_row(self.linked)
+        self.assertEqual("sync-advisory", row["status"])
+        self.assertIn("joint=default-fresh-worktree-drift", row["detail"])
+        self.assertNotIn("repair --project . --component graphify", row["fixNext"])
+
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "ce_retrieve_534", runtime_root(ROOT) / "retrieve.py"
+        )
+        retrieve = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(retrieve)
+        field = retrieve.graph_freshness_field(self.linked)
+        self.assertNotEqual("fresh", field["status"])
+        self.assertIn("not current for this worktree", field["detail"])
+        self.assertIn("default-branch snapshot", field["detail"])
+
+        graph_text = (self.primary / "graphify-out" / "graph.json").read_text(encoding="utf-8")
+        self.assertNotIn("feature_only_symbol", graph_text)
+        notice = self.stores.graph_symbol_miss(self.linked, "feature_only_symbol")
+        self.assertIn("default-branch snapshot", notice)
+        self.assertNotEqual("no such symbol on this worktree", notice.strip())
+        if "no such symbol on this worktree" in notice:
+            self.assertIn("default-branch snapshot", notice)
+
+    def test_memory_stamp_blocks_fresh_spawn_when_configured(self):
+        revision = self._stamp_default_tip()
+        (self.primary / ".memory").mkdir()
+        (self.primary / ".memory" / "config.json").write_text("{}\n", encoding="utf-8")
+        spawned = []
+
+        def popen(command, **kwargs):
+            spawned.append(command)
+            return object()
+
+        with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_REFRESH": "1"}):
+            missing = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+        self.assertEqual("spawned", missing)
+        self.assertEqual(1, len(spawned))
+
+        common = self.stores.resolve_common_dir(self.primary)
+        self.stores.write_memory_marker(common, revision)
+        with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_REFRESH": "1"}):
+            current = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+        self.assertEqual("fresh", current)
+
+        self.stores.write_memory_marker(common, "b" * 40)
+        with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_REFRESH": "1"}):
+            stale = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+        self.assertNotEqual("fresh", stale)
+        report = self.stores.store_consistency(self.primary)
+        self.assertEqual("stale", report["joint"])
+        self.assertEqual("b" * 40, report["memory"]["indexed"])
+
+    def test_failed_if_stale_retries_once_and_busy_does_not(self):
+        spawned = []
+
+        def popen(command, **kwargs):
+            spawned.append(command)
+            return object()
+
+        def boom(command, cwd):
+            raise RuntimeError("refresh failed")
+
+        common = self.stores.resolve_common_dir(self.primary)
+        with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_REFRESH": "1"}):
+            with self.stores.refresh_lock(common):
+                self.assertEqual(
+                    0,
+                    self.stores.refresh(self.primary, if_stale=True, runner=lambda command, cwd: 0),
+                )
+                self.assertEqual(
+                    "running",
+                    self.stores.maybe_spawn_refresh(self.primary, popen=popen),
+                )
+            self.assertFalse((common / "chaos-engine" / self.stores.ATTEMPT_STAMP).exists())
+            first = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+            immediate = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+            self.assertEqual("spawned", first)
+            self.assertEqual("cooldown", immediate)
+            with self.assertRaises(RuntimeError):
+                self.stores.refresh(self.primary, if_stale=True, runner=boom)
+            retry = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+            in_flight = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+            self.assertEqual("spawned", retry)
+            self.assertEqual("cooldown", in_flight)
+            with self.assertRaises(RuntimeError):
+                self.stores.refresh(self.primary, if_stale=True, runner=boom)
+            stopped = self.stores.maybe_spawn_refresh(self.primary, popen=popen)
+        self.assertEqual("cooldown", stopped)
+        self.assertEqual(2, len(spawned))
+
+    def test_graphify_md_matches_refresh_fetch_contract(self):
+        text = (ROOT / "harness/references/graphify.md").read_text(encoding="utf-8")
+        refresh = " ".join(text.split("## Refresh", 1)[1].split())
+        self.assertIn("may fetch", refresh)
+        self.assertIn("fast-forward", refresh)
+        self.assertIn("does not reset or clean", refresh)
+        self.assertNotIn("does not fetch, reset, or clean", refresh)
+
+    def test_architecture_points_at_issue_536(self):
+        text = (ROOT / "docs/guides/architecture.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "Issue 536 records that Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are not required ChaosEngine dependencies.",
+            text,
+        )
+
 
 class DocumentationPassTest(unittest.TestCase):
     """The Markdown pass honours .graphifyignore and files every section, not just the title."""
