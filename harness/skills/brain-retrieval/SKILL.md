@@ -1,6 +1,6 @@
 ---
 name: brain-retrieval
-description: Callers, impact, and why a decision was made.
+description: Use when tracing callers, impact, and why a decision was made.
 license: MIT
 ---
 

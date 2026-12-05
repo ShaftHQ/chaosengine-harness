@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Use when refreshing a knowledge base. Run tool.py explore.
+description: Use when refreshing a project knowledge base. Run tool.py explore.
 ---
 
 # Explore

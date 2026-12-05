@@ -219,6 +219,7 @@ def derive_remote_commit_version(
         if not isinstance(sha, str) or day is None or not isinstance(stamp, str):
             return None
         start = dt.datetime(int(day[:4]), int(day[4:6]), int(day[6:8]), tzinfo=dt.timezone.utc)
+        start = start - dt.timedelta(hours=24)
         since = f"{start:%Y-%m-%dT%H:%M:%SZ}"
         query = (
             f"since={urllib.parse.quote(since, safe=':-')}"
