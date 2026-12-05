@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import types
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -296,6 +296,53 @@ def test_guard_hint_names_the_earlier_turn(tmp_path) -> None:
     assert "additionalContext" in hinted
     run(10, "Edit")
     assert "earlier turn" not in run(11)
+
+
+def test_third_read_protocol_stdout_is_one_object_with_the_overlap_hint(tmp_path, monkeypatch) -> None:
+    for name in (
+        "CHAOS_ENGINE_HOST",
+        "GROK_HOOK_EVENT",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_PLUGIN_ROOT",
+        "CODEX_HOME",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    guard = _load("ce_guard_576_protocol", HOOKS / "guard.py")
+
+    def run(turn: int, tool: str = "Read") -> dict:
+        raw = json.dumps(
+            {
+                "hook_event_name": "PostToolUse",
+                "tool_name": tool,
+                "tool_input": {"file_path": "pkg/notes.py", "offset": 1, "limit": 10},
+                "cwd": str(tmp_path),
+                "turn": turn,
+                "session_id": "read-hint",
+            }
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        previous_stdin = sys.stdin
+        sys.stdin = io.StringIO(raw)
+        try:
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = guard.main()
+        finally:
+            sys.stdin = previous_stdin
+        rendered = stdout.getvalue().strip()
+        value, end = json.JSONDecoder().raw_decode(rendered)
+        assert not rendered[end:].strip()
+        assert isinstance(value, dict)
+        assert code == 0
+        assert "Hook protocol error" not in stderr.getvalue()
+        return value
+
+    assert "earlier turn" not in json.dumps(run(7))
+    assert "earlier turn" not in json.dumps(run(8))
+    third = json.dumps(run(9))
+    assert "earlier turn 7" in third
+    assert "Repeat reminder" in third
+    assert "earlier turn" not in json.dumps(run(10, "Bash"))
 
 
 def test_pr_watch_blocks_with_backoff_and_no_network(monkeypatch, capsys) -> None:
