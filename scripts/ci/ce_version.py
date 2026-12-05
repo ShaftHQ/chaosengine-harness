@@ -116,6 +116,13 @@ def future_version_error(value: str, today: dt.date | None = None) -> str | None
     return None
 
 
+def resolve_effective_version(root: Path) -> str:
+    """Derived, manifest, or offline-fallback version. Not the raw VERSION bytes."""
+    from runtime.version_resolver import resolve_version
+
+    return resolve_version(Path(root), allow_remote=True).version
+
+
 def read_version(path: Path | None = None) -> str:
     """Return the stripped VERSION string; raise ValueError if missing or invalid."""
     target = VERSION_PATH if path is None else Path(path)
@@ -241,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     read = sub.add_parser("read", help="print a VERSION file")
     read.add_argument("--path", type=Path, default=None)
+    read.add_argument("--raw", action="store_true", help="print the VERSION file bytes")
     broadcast = sub.add_parser("broadcast", help="print CE upgrade <version>")
     broadcast.add_argument("--path", type=Path, default=None)
     check = sub.add_parser("check", help="validate VERSION file; exit 1 on failure")
@@ -257,7 +265,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "read":
-            print(read_version(args.path))
+            if args.raw:
+                print(read_version(args.path))
+            else:
+                target = VERSION_PATH if args.path is None else Path(args.path)
+                root = target.parent if target.name == "VERSION" else target
+                print(resolve_effective_version(root))
             return 0
         if args.command == "broadcast":
             print(upgrade_broadcast(read_version(args.path)))

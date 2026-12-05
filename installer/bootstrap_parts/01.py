@@ -515,13 +515,46 @@ def _count_remote_same_day(listing: list[object], sha: str, day: str) -> int | N
     return len(same_day)
 
 
+def _remote_version_headers() -> dict[str, str]:
+    """Bearer only for GITHUB_TOKEN or GH_TOKEN. The token is never logged."""
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "chaosengine-harness-installer",
+    }
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _next_link(header: str) -> str:
+    for part in (header or "").split(","):
+        if 'rel="next"' in part:
+            return part.split(";", 1)[0].strip().strip("<>")
+    return ""
+
+
+def _load_github_json(opener, url: str) -> tuple[object, str]:
+    request = urllib.request.Request(url, headers=_remote_version_headers())
+    with opener(request, timeout=60) as response:
+        payload = response.read()
+        link = ""
+        hdrs = getattr(response, "headers", None)
+        if hdrs is not None:
+            link = hdrs.get("Link") or hdrs.get("link") or ""
+        if not link and callable(getattr(response, "getheader", None)):
+            link = response.getheader("Link") or ""
+    return json.loads(payload.decode("utf-8")), str(link)
+
+
 def derive_remote_commit_version(
     repository: str, ref: str, *, major: int = _MAJOR_VERSION, fetcher=None
 ) -> str | None:
     """Commit-date version from GitHub metadata; None on any offline/invalid reply.
 
-    Only call this during an online bootstrap with an explicit repository/ref.
-    Offline local installs never reach the network from version calculation.
+    Looks back 24 hours so the previous UTC day's boundary commit is in the
+    window, and follows Link rel=next for at most 3 pages. A bearer token is
+    attached only when GITHUB_TOKEN or GH_TOKEN is set, and it is never logged.
     """
     if major < 1:
         return None
@@ -538,10 +571,8 @@ def derive_remote_commit_version(
             return None
         opener = urllib.request.urlopen if fetcher is None else fetcher
         base = f"https://api.github.com/repos/{normalized}"
-        document = json.loads(
-            _read_url_bytes(
-                opener, f"{base}/commits/{urllib.parse.quote(ref, safe='')}"
-            ).decode("utf-8")
+        document, _commit_link = _load_github_json(
+            opener, f"{base}/commits/{urllib.parse.quote(ref, safe='')}"
         )
         if not isinstance(document, dict):
             return None
@@ -552,24 +583,52 @@ def derive_remote_commit_version(
         day = _iso_day(stamp)
         if day is None or not isinstance(stamp, str):
             return None
-        since = f"{day[:4]}-{day[4:6]}-{day[6:8]}T00:00:00Z"
+        start = dt.datetime(int(day[:4]), int(day[4:6]), int(day[6:8]), tzinfo=dt.timezone.utc)
+        start = start - dt.timedelta(hours=24)
+        since = f"{start:%Y-%m-%dT%H:%M:%SZ}"
         query = (
             f"since={urllib.parse.quote(since, safe=':-')}"
             f"&until={urllib.parse.quote(stamp, safe=':-')}"
             f"&sha={sha}&per_page=100"
         )
-        listing = json.loads(
-            _read_url_bytes(opener, f"{base}/commits?{query}").decode("utf-8")
-        )
-        if not isinstance(listing, list):
-            return None
-        count = _count_remote_same_day(listing, sha, day)
+        url = f"{base}/commits?{query}"
+        listing: list[object] = []
+        count: int | None = None
+        for _page in range(3):
+            page, link = _load_github_json(opener, url)
+            if not isinstance(page, list):
+                return None
+            listing.extend(page)
+            count = _count_remote_same_day(listing, sha, day)
+            if count is not None:
+                break
+            url = _next_link(link)
+            if not url:
+                return None
         if count is None or count < 1:
             return None
         value = f"{major}.{day}.{count - 1}"
         return value if valid_commit_version(value) else None
     except Exception:  # nosec B110 - an advisory version never fails the install.
         return None
+
+
+def product_version_info(source_root: Path | None = None) -> tuple[str, bool]:
+    """``(version, is_fallback)``. Fallback is the static pin, surfaced separately."""
+    root = Path(source_root) if source_root is not None else checkout_root()
+    static = _version_file_text(root)
+    if static and not valid_commit_version(static):
+        return static, False
+    override = derived_version_override()
+    if override:
+        return override, False
+    local = _local_git_version(root)
+    if local:
+        return local, False
+    stamped = _manifest_stamp(root)
+    if stamped:
+        return stamped, False
+    return (static or _EMBEDDED_VERSION), True
 
 
 def product_version(source_root: Path | None = None) -> str:
@@ -583,17 +642,7 @@ def product_version(source_root: Path | None = None) -> str:
     4. Only then the payload VERSION, then the embedded copy, as an offline
        fallback. A stale pin never beats a derivation.
     """
-    root = Path(source_root) if source_root is not None else checkout_root()
-    static = _version_file_text(root)
-    if static and not valid_commit_version(static):
-        return static
-    override = derived_version_override()
-    if override:
-        return override
-    local = _local_git_version(root)
-    if local:
-        return local
-    return _manifest_stamp(root) or static or _EMBEDDED_VERSION
+    return product_version_info(source_root)[0]
 
 
 def brand_lockup() -> str:

@@ -816,13 +816,21 @@ def _restore_session_backup(session: Path, backup_root: Path) -> None:
 
 
 def _read_version(root: Path) -> str:
+    try:
+        from runtime.version_resolver import resolve_version
+
+        resolved = resolve_version(root)
+        if resolved.version and resolved.source != "offline-fallback":
+            return resolved.version
+    except Exception:
+        resolved = None
     path = root / VERSION_REL
     if not path.is_file():
         # tracked tree may keep VERSION at chaos-engine/VERSION in repo root layout
         alt = root / "chaos-engine" / "VERSION"
         path = alt if alt.is_file() else path
     if not path.is_file():
-        return ""
+        return resolved.version if resolved is not None else ""
     return path.read_text(encoding="utf-8").strip()
 
 
