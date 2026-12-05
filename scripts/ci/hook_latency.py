@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Hook-path latency budgets for launch.py (#549).
+
+Linux enforces the initial p50/p95 table. Windows and macOS record a baseline
+on the first run and then fail when p95 exceeds that baseline by more than 20%.
+Windows kernel.py median <= 80 ms stays a separate CI step. No Rust dispatcher.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LAUNCH = ROOT / "harness" / "hooks" / "launch.py"
+if not LAUNCH.is_file():
+    LAUNCH = ROOT / "hooks" / "launch.py"
+BASELINES = Path(__file__).with_name("hook_latency_baselines.json")
+
+# Initial Linux budgets sit just above the 2026-12-04 HEAD figures.
+LINUX_BUDGETS = {
+    "pre_unmatched": {"p50": 45.0, "p95": 55.0},
+    "pre_read": {"p50": 150.0, "p95": 170.0},
+    "pre_bash": {"p50": 150.0, "p95": 185.0},
+    "pre_edit": {"p50": 165.0, "p95": 190.0},
+    "post_bash": {"p50": 130.0, "p95": 200.0},
+    "post_edit": {"p50": 125.0, "p95": 150.0},
+    "stop": {"p50": 120.0, "p95": 180.0},
+    "user_prompt": {"p50": 140.0, "p95": 180.0},
+}
+OLD_LOADER_BASH_P50_MS = 232.8
+WARMUPS = 3
+
+
+def _payloads(read_path: str, cwd: Path | None = None) -> dict[str, tuple[str, str]]:
+    """event, stdin json. Read is an in-repo file. Edit uses a path the fast path must refuse."""
+    work = str(cwd or ROOT)
+
+    def body(event: str, tool: str, tool_input: dict) -> str:
+        return json.dumps(
+            {
+                "hook_event_name": event,
+                "tool_name": tool,
+                "tool_input": tool_input,
+                "cwd": work,
+            }
+        )
+
+    return {
+        "pre_unmatched": ("PreToolUse", body("PreToolUse", "WebFetch", {"url": "https://example.invalid"})),
+        "pre_read": ("PreToolUse", body("PreToolUse", "Read", {"file_path": read_path})),
+        "pre_bash": ("PreToolUse", body("PreToolUse", "Bash", {"command": "git status"})),
+        "pre_edit": ("PreToolUse", body("PreToolUse", "Edit", {"file_path": "../.env"})),
+        "post_bash": ("PostToolUse", body("PostToolUse", "Bash", {"command": "git status"})),
+        "post_edit": ("PostToolUse", body("PostToolUse", "Edit", {"file_path": "README.md"})),
+        "stop": ("Stop", body("Stop", "", {})),
+        "user_prompt": (
+            "UserPromptSubmit",
+            json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "status", "cwd": str(ROOT)}),
+        ),
+    }
+
+
+def _percentile(samples: list[float], pct: float) -> float:
+    if not samples:
+        return 0.0
+    ordered = sorted(samples)
+    index = min(len(ordered) - 1, max(0, int(round((pct / 100.0) * (len(ordered) - 1)))))
+    return ordered[index]
+
+
+def _once(event: str, payload: str, cwd: Path) -> float:
+    started = time.perf_counter()
+    subprocess.run(
+        [sys.executable, str(LAUNCH), "claude", event],
+        input=payload,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        check=False,
+    )
+    return (time.perf_counter() - started) * 1000.0
+
+
+def _bench_project() -> tempfile.TemporaryDirectory[str]:
+    """A project whose hooks are the source tree, not a stale local overlay."""
+    hooks = ROOT / "harness" / "hooks"
+    runtime = ROOT / "harness" / "runtime"
+    if not hooks.is_dir():
+        hooks = ROOT / "hooks"
+        runtime = ROOT / "runtime"
+    temporary = tempfile.TemporaryDirectory(prefix="ce-hook-latency-")
+    project = Path(temporary.name)
+    overlay = project / ".chaos-engine"
+    overlay.mkdir()
+    (overlay / "hooks").symlink_to(hooks, target_is_directory=True)
+    if runtime.is_dir():
+        (overlay / "runtime").symlink_to(runtime, target_is_directory=True)
+    (overlay / "install.py").write_text("# bench\n", encoding="utf-8")
+    (project / "README.md").write_text("bench\n", encoding="utf-8")
+    return temporary
+
+
+def measure(samples_n: int) -> dict[str, dict[str, float]]:
+    bench = _bench_project()
+    project = Path(bench.name)
+    payloads = _payloads("README.md", project)
+    report: dict[str, dict[str, float]] = {}
+    for name, (event, payload) in payloads.items():
+        repeats = samples_n if name != "user_prompt" else min(samples_n, 10)
+        for _ in range(WARMUPS):
+            _once(event, payload, project)
+        samples = [_once(event, payload, project) for _ in range(repeats)]
+        report[name] = {
+            "p50": statistics.median(samples),
+            "p95": _percentile(samples, 95),
+            "min": min(samples),
+            "max": max(samples),
+            "n": float(repeats),
+        }
+    bench.cleanup()
+    return report
+
+
+def floor_ms() -> float:
+    started = time.perf_counter()
+    subprocess.run([sys.executable, "-c", "pass"], capture_output=True, check=False)
+    return (time.perf_counter() - started) * 1000.0
+
+
+def linux_failures(report: dict[str, dict[str, float]]) -> list[str]:
+    failures: list[str] = []
+    for name, budget in LINUX_BUDGETS.items():
+        row = report.get(name)
+        if row is None:
+            failures.append(f"{name} missing")
+            continue
+        if row["p50"] > budget["p50"]:
+            failures.append(f"{name} p50 {row['p50']:.1f} > {budget['p50']:.1f}")
+        if row["p95"] > budget["p95"]:
+            failures.append(f"{name} p95 {row['p95']:.1f} > {budget['p95']:.1f}")
+    return failures
+
+
+def _os_key() -> str:
+    system = platform.system().lower()
+    if system.startswith("linux"):
+        return "linux"
+    if system == "darwin":
+        return "macos"
+    if system == "windows":
+        return "windows"
+    return system or "unknown"
+
+
+def other_os_failures(report: dict[str, dict[str, float]]) -> list[str]:
+    """20% p95 cap after a committed baseline. The first run only prints timings."""
+    try:
+        raw = json.loads(BASELINES.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    recorded = raw.get(_os_key())
+    if not isinstance(recorded, dict):
+        return []
+    failures: list[str] = []
+    for name, row in report.items():
+        baseline = recorded.get(name)
+        if not isinstance(baseline, dict) or "p95" not in baseline:
+            continue
+        cap = float(baseline["p95"]) * 1.2
+        if row["p95"] > cap:
+            failures.append(f"{name} p95 {row['p95']:.1f} > {cap:.1f}")
+    return failures
+
+
+def self_check() -> int:
+    """The old compile() loader's Bash p50 must fail the Linux budget."""
+    failed = linux_failures({"pre_bash": {"p50": OLD_LOADER_BASH_P50_MS, "p95": 257.6}})
+    if not any("pre_bash p50" in item for item in failed):
+        print("self-check: old loader p50 was allowed", file=sys.stderr)
+        return 1
+    head = {"p50": 1.0, "p95": 1.0}
+    sample = {name: dict(head) for name in LINUX_BUDGETS}
+    sample["pre_bash"] = {"p50": 138.6, "p95": 169.0}
+    allowed = linux_failures(sample)
+    if allowed:
+        print("self-check: HEAD-sized sample failed " + "; ".join(allowed), file=sys.stderr)
+        return 1
+    deny = _payloads("README.md")["pre_edit"][1]
+    if "../.env" not in deny:
+        print("self-check: deny payload missing", file=sys.stderr)
+        return 1
+    print("self-check: old loader bash p50 fails; HEAD-sized sample passes")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if "--self-check" in argv:
+        return self_check()
+    samples = int(os.environ.get("CHAOS_ENGINE_HOOK_LATENCY_N", "30"))
+    report = measure(samples)
+    interpreter_floor = floor_ms()
+    summary = {
+        "os": _os_key(),
+        "python": platform.python_version(),
+        "floor_ms": round(interpreter_floor, 3),
+        "launch": "<wt>/hooks/launch.py",
+        "payloads": {
+            name: {key: round(value, 3) for key, value in row.items()} for name, row in report.items()
+        },
+    }
+    text = json.dumps(summary, indent=2, sort_keys=True)
+    print(text)
+    step = os.environ.get("GITHUB_STEP_SUMMARY", "")
+    if step:
+        with Path(step).open("a", encoding="utf-8") as handle:
+            handle.write("### hook latency\n\n```\n" + text + "\n```\n")
+    if _os_key() == "linux":
+        failures = linux_failures(report)
+    else:
+        failures = other_os_failures(report)
+    if failures:
+        print("hook latency budget exceeded: " + "; ".join(failures), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

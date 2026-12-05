@@ -829,6 +829,168 @@ def _apply_openbot_grok_hook_denial(
     result["status"] = "recovery-required"
 
 
+def hook_path_warnings(project: Path, target: Path | None = None) -> list[str]:
+    """Warn-only hook path checks. Empty means the installed loader and bytecode look current."""
+    project = Path(project)
+    overlay = target if target is not None else project / ".chaos-engine"
+    warnings: list[str] = []
+    loader = overlay / "hooks" / "_part_loader.py"
+    if (overlay / "hooks").is_dir() and not loader.is_file():
+        warnings.append("cached part loader missing; run upgrade")
+    for name in ("guard.py", "kernel.py"):
+        path = overlay / "hooks" / name
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "compile(" in text and "read_text" in text:
+            warnings.append(f"{name} still compiles part text; run upgrade")
+    pointer = project / ".chaos-engine-state" / "hook-python"
+    if (overlay / "hooks" / "launch.py").is_file() and not pointer.is_file():
+        warnings.append("hook-python pointer missing; doctor cannot prove the managed interpreter")
+    user_hook = Path(os.environ.get("GROK_HOME", "")).expanduser() / "hooks" / "chaos-engine.json" if os.environ.get("GROK_HOME") else None
+    project_hook = project / ".grok" / "hooks" / "chaos-engine.json"
+    if user_hook is not None and user_hook.is_file() and project_hook.is_file():
+        try:
+            command = user_hook.read_text(encoding="utf-8")
+        except OSError:
+            command = ""
+        if "b64decode" in command or " -c " in command:
+            warnings.append("overlapping user and project PreToolUse layers; reinstall the user hook")
+    manifest = project / ".chaos-engine-state" / "hook-bytecode.json"
+    if (overlay / "hooks").is_dir():
+        try:
+            recorded = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            recorded = None
+        if not isinstance(recorded, dict):
+            warnings.append("hook bytecode manifest missing; first-call compile may be slow")
+        elif recorded.get("skipped") == "read-only":
+            warnings.append("install could not write hook bytecode; first-call compile will be slow")
+        else:
+            files = recorded.get("files")
+            if isinstance(files, dict):
+                for relative, digest in files.items():
+                    path = overlay / str(relative)
+                    try:
+                        current = hashlib.sha256(path.read_bytes()).hexdigest()
+                    except OSError:
+                        warnings.append(f"hook bytecode stale; missing {relative}")
+                        break
+                    if current != digest:
+                        warnings.append("hook bytecode stale relative to source; run upgrade")
+                        break
+            recorded_python = str(recorded.get("executable") or "")
+            if recorded_python and pointer.is_file():
+                try:
+                    current_python = pointer.read_text(encoding="utf-8").strip()
+                except OSError:
+                    current_python = ""
+                if current_python and current_python != recorded_python:
+                    warnings.append("hook bytecode python does not match hook-python")
+    return warnings
+
+
+def precompile_hook_bytecode(project: Path) -> str:
+    """Write checked-hash pyc for the hook tree. Install writes even when the env disables import caches."""
+    project = Path(project)
+    overlay = project / ".chaos-engine"
+    hooks = overlay / "hooks"
+    if not hooks.is_dir():
+        return ""
+    files: list[Path] = []
+    for root_name in ("hooks", "runtime"):
+        root = overlay / root_name
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*.py"):
+            if "__pycache__" in path.parts or path.is_symlink():
+                continue
+            files.append(path)
+    pointer = project / ".chaos-engine-state" / "hook-python"
+    python = sys.executable
+    try:
+        recorded = pointer.read_text(encoding="utf-8").strip()
+    except OSError:
+        recorded = ""
+    if recorded and Path(recorded).is_file():
+        python = recorded
+    state = project / ".chaos-engine-state"
+    try:
+        state.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return "read-only"
+    digests: dict[str, str] = {}
+    for path in files:
+        try:
+            digests[path.relative_to(overlay).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+    if python == sys.executable:
+        import py_compile
+
+        wrote = True
+        for path in files:
+            try:
+                py_compile.compile(
+                    str(path),
+                    invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
+                    quiet=1,
+                )
+            except OSError:
+                wrote = False
+                break
+        if not wrote:
+            (state / "hook-bytecode.json").write_text(
+                json.dumps({"skipped": "read-only"}) + "\n",
+                encoding="utf-8",
+            )
+            return "read-only"
+    else:
+        script = (
+            "import pathlib,py_compile,sys\n"
+            "root=pathlib.Path(sys.argv[1])\n"
+            "mode=py_compile.PycInvalidationMode.CHECKED_HASH\n"
+            "for name in ('hooks','runtime'):\n"
+            "  base=root/name\n"
+            "  if not base.is_dir():\n"
+            "    continue\n"
+            "  for path in base.rglob('*.py'):\n"
+            "    if '__pycache__' in path.parts or path.is_symlink():\n"
+            "      continue\n"
+            "    py_compile.compile(str(path), invalidation_mode=mode, quiet=1)\n"
+        )
+        completed = subprocess.run(
+            [python, "-c", script, str(overlay)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            (state / "hook-bytecode.json").write_text(
+                json.dumps({"skipped": "read-only"}) + "\n",
+                encoding="utf-8",
+            )
+            return "read-only"
+    tag = f"{sys.version_info[0]}.{sys.version_info[1]}"
+    if python != sys.executable:
+        probed = subprocess.run(
+            [python, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if probed.returncode == 0 and probed.stdout.strip():
+            tag = probed.stdout.strip()
+    (state / "hook-bytecode.json").write_text(
+        json.dumps({"python": tag, "executable": python, "files": digests}, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return ""
+
+
 def _apply_completion_hook_health(
     project: Path,
     target: Path,
@@ -840,6 +1002,7 @@ def _apply_completion_hook_health(
     hooks = components.get("hooks")
     if not isinstance(hooks, dict):
         return
+    hooks["hookPathWarnings"] = hook_path_warnings(project, target)
     surfaces = _hook_surfaces()
     paths = dict(surfaces.HOOK_SURFACE_PATHS)
     hosts = tuple(surfaces.HOOK_SURFACE_HOSTS)
@@ -906,6 +1069,7 @@ def _apply_completion_hook_health(
         return
     if not _core_hook_scripts_present(target):
         hooks["status"] = "absent"
+        hooks["hookPathWarnings"] = hook_path_warnings(project, target)
         return
     if not targets:
         if hooks.get("status") == "healthy":
