@@ -1473,6 +1473,63 @@ def _matched_writer_block(
     return failure
 
 
+_MICRO_WORKER = re.compile(r"micro[-\s]?worker", re.IGNORECASE)
+_WORKER_TYPE = re.compile(r"(?:^|[-_\s])worker(?:$|[-_\s])", re.IGNORECASE)
+_RESEARCH_TYPE = re.compile(r"research", re.IGNORECASE)
+_WORKER_ENTRY = re.compile(
+    r"tool\.py\s+entry\s+--worker\b|tool\.py\s+entry\s+--role(?:=|\s+)worker\b",
+    re.IGNORECASE,
+)
+_WORKER_ENTRY_DENIAL = (
+    "delegation ladder: a micro-worker brief must load the worker entry.\n"
+    "ce_load: required\n"
+    "Before editing, run: python3 .chaos-engine/tool.py entry --worker"
+)
+
+
+def _dispatch_corpus(tool_input: object, commands: tuple[str, ...]) -> str:
+    chunks = [_blob(tool_input), *[item for item in commands if isinstance(item, str)]]
+    corpus = "\n".join(chunks)
+    for match in _ABS_PATH.finditer(corpus):
+        raw = match.group(1)
+        if not raw.endswith(".md"):
+            continue
+        path = Path(raw)
+        if not path.is_file():
+            continue
+        try:
+            chunks.append(path.read_text(encoding="utf-8")[:12000])
+        except OSError:
+            continue
+        break
+    return "\n".join(chunks)
+
+
+def _micro_worker_dispatch(tool_input: object, commands: tuple[str, ...]) -> bool:
+    """A scoped coder. Reviewers and researchers keep the full entry."""
+    kind = _subagent_type(tool_input)
+    if _REVIEW_TYPE.search(kind) or _RESEARCH_TYPE.search(kind):
+        return False
+    corpus = _dispatch_corpus(tool_input, commands)
+    if _REVIEW_TYPE.search(corpus) and _MICRO_WORKER.search(corpus) is None and _WORKER_TYPE.search(kind) is None:
+        return False
+    if _RESEARCH_TYPE.search(corpus) and _MICRO_WORKER.search(corpus) is None and _WORKER_TYPE.search(kind) is None:
+        return False
+    if _WORKER_TYPE.search(kind) or _MICRO_WORKER.search(kind) or _MICRO_WORKER.search(corpus):
+        return True
+    return False
+
+
+def _micro_worker_entry_denial(tool_input: object, commands: tuple[str, ...]) -> str | None:
+    if os.environ.get("CHAOS_ENGINE_SKIP_WORKER_ENTRY") == "1":
+        return None
+    if not _micro_worker_dispatch(tool_input, commands):
+        return None
+    if _WORKER_ENTRY.search(_dispatch_corpus(tool_input, commands)):
+        return None
+    return _WORKER_ENTRY_DENIAL
+
+
 def writer_block(
     tool_name: str,
     tool_input: object,
@@ -1489,6 +1546,10 @@ def writer_block(
     kind = classify(tool_name, tool_input, commands)
     if kind is None:
         return None
+    if kind in {"host-writer", "free-writer"}:
+        missing_entry = _micro_worker_entry_denial(tool_input, commands)
+        if missing_entry:
+            return missing_entry
     if kind == "review" or (
         kind == "host-writer"
         and _recorded_tier(cwd) == "small"

@@ -504,6 +504,8 @@ def entry_output(
 
     A small fixture prints the compact tier bundle. This large repo stays on the normal bundle.
     """
+    if role == "worker":
+        return _load_runtime_file("worker_entry.py").worker_entry_text(installed_root)
     if role == "delegate":
         return delegate_entry(installed_root)
     if request or project is not None or tier:
@@ -536,6 +538,8 @@ def _entry_cli(arguments: list[str]) -> tuple[bool, str, str, str, str, str]:
         arg = arguments[index]
         if arg == "--full":
             full = True
+        elif arg == "--worker":
+            role = "worker"
         elif arg == "--project" and index + 1 < len(arguments):
             index += 1
             project = arguments[index]
@@ -1460,6 +1464,7 @@ SCRIPT_TOOLS = {
     "ce-version": "scripts/ci/ce_version.py",
     "routing": "model_routing.py",
     "prompt": "model_routing.py",
+    "test-report": "test_report.py",
 }
 
 
@@ -1598,6 +1603,12 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
         fn = _runpy(runtime_module_path, "_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
         return fn(arguments)
+    if tool == "mcp":
+        path = runtime_module(installed_root, "mcp_cli.py")
+        if not path.is_file():
+            print("mcp_cli.py missing from installed core", file=sys.stderr)
+            return 1
+        return int(_runpy(path, "_chaos_engine_mcp_cli")["main"](arguments))
     return None
 
 

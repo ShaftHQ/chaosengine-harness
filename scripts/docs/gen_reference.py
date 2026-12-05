@@ -184,6 +184,11 @@ def _own(from_rel: str, targets: list[str]) -> str:
 
 
 def _version(root: Path) -> str:
+    from runtime.version_resolver import resolve_version
+
+    resolved = resolve_version(root, allow_remote=True)
+    if resolved.version:
+        return resolved.version
     return (root / "VERSION").read_text(encoding="utf-8").strip()
 
 
