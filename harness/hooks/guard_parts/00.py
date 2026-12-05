@@ -1070,25 +1070,84 @@ def _post_tool_boundary(project: Path, commands: tuple[str, ...], event: dict, e
     return ""
 
 
-def _overlay_push_block(commands: tuple[str, ...]) -> str:
-    if not any(re.search(r"\bgit\s+push\b", command) for command in commands):
-        return ""
+_GIT_VALUE_OPTIONS = frozenset({
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path",
+})
+_SHELL_BREAKS = frozenset({";", "&&", "||", "|", "&"})
+
+
+def _git_push_context(arguments: list[str]) -> tuple[list[str], str | None] | None:
+    """Global git options before ``push``, plus a ``--work-tree`` path when present."""
+    index = 0
+    prefix: list[str] = []
+    work_tree: str | None = None
+    while index < len(arguments):
+        item = arguments[index]
+        attached = next(
+            (flag for flag in ("--git-dir=", "--work-tree=", "--exec-path=") if item.startswith(flag)),
+            "",
+        )
+        if attached:
+            prefix.append(item)
+            if attached == "--work-tree=":
+                work_tree = item.split("=", 1)[1]
+            index += 1
+            continue
+        if item.startswith("-C") and item != "-C":
+            prefix.append(item)
+            index += 1
+            continue
+        if item in _GIT_VALUE_OPTIONS:
+            if index + 1 >= len(arguments):
+                return None
+            value = arguments[index + 1]
+            prefix.extend((item, value))
+            if item == "--work-tree":
+                work_tree = value
+            index += 2
+            continue
+        if item.startswith("-"):
+            prefix.append(item)
+            index += 1
+            continue
+        if item == "push":
+            return prefix, work_tree
+        return None
+    return None
+
+
+def _named_directory(prefix: list[str], flag: str) -> str | None:
+    for index, item in enumerate(prefix):
+        if item == flag and index + 1 < len(prefix):
+            return prefix[index + 1]
+        if flag == "-C" and item.startswith("-C") and item != "-C":
+            return item[2:]
+    return None
+
+
+def _pushed_repository(prefix: list[str], work_tree: str | None) -> Path:
+    """Repository the push acts on. ``-C`` and ``--git-dir`` beat the process cwd."""
     project = Path.cwd()
     git = shutil.which("git")
     if git is not None:
         try:
             completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
-                [git, "rev-parse", "--show-toplevel"],
+                [git, *prefix, "rev-parse", "--show-toplevel"],
                 cwd=project,
                 capture_output=True,
                 text=True,
                 check=False,
             )
             if completed.returncode == 0 and completed.stdout.strip():
-                project = Path(completed.stdout.strip())
+                return Path(completed.stdout.strip())
         except OSError:
-            # Non-git cwd: keep Path.cwd() as the project root for the checker.
             pass
+    named = work_tree or _named_directory(prefix, "-C")
+    return Path(named) if named else project
+
+
+def _overlay_one_push(prefix: list[str], work_tree: str | None) -> str:
+    project = _pushed_repository(prefix, work_tree)
     script = project / "scripts/ci/overlay_pre_push.py"
     if not script.is_file():
         return ""
@@ -1111,12 +1170,44 @@ def _overlay_push_block(commands: tuple[str, ...]) -> str:
     return "overlay pre-push contract failed: " + str(failures[0])
 
 
+def _overlay_push_block(commands: tuple[str, ...]) -> str:
+    for command in commands:
+        parsed = shell_tokens(command)
+        statements: list[list[str]] = []
+        current: list[str] = []
+        for token in parsed:
+            if token in _SHELL_BREAKS:
+                if current:
+                    statements.append(current)
+                current = []
+                continue
+            current.append(token)
+        if current:
+            statements.append(current)
+        if not statements and re.search(r"\bgit\s+push\b", command):
+            reason = _overlay_one_push([], None)
+            if reason:
+                return reason
+            continue
+        for statement in statements:
+            head, arguments = command_head(statement)
+            if head != "git":
+                continue
+            found = _git_push_context(arguments)
+            if found is None:
+                continue
+            reason = _overlay_one_push(*found)
+            if reason:
+                return reason
+    return ""
+
+
 def delivery_command(command: str) -> bool:
     parsed = shell_tokens(command)
     if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
         return False
     head, arguments = command_head(parsed)
-    if head == "git" and arguments[:1] == ["push"]:
+    if head == "git" and _git_push_context(arguments) is not None:
         return True
     if head != "gh" or len(arguments) < 2:
         return False

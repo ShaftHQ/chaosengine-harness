@@ -31,8 +31,9 @@ LINE_CEILING = 1700
 BUNDLE_CAP = 8500
 # Issue #528: dual-layout shims stay required, and chaosengine_harness.py is tracked again.
 # Issue #540: the guard-inspection fidelity test is one more tracked file.
+# Issue #541: the shift-left push contract test is one more tracked file.
 # The OpenCode delegate skill is one more tracked file.
-FILE_CAP = 1409
+FILE_CAP = 1410
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
