@@ -61,7 +61,7 @@ def _version(project: Path) -> str:
     try:
         from runtime.version_resolver import resolve_version
 
-        resolved = resolve_version(project, allow_remote=True)
+        resolved = resolve_version(project)
         if resolved.version:
             return resolved.version
     except Exception:

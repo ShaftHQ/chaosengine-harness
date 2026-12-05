@@ -2041,7 +2041,6 @@ def derive_remote_commit_version(
         if day is None or not isinstance(stamp, str):
             return None
         start = dt.datetime(int(day[:4]), int(day[4:6]), int(day[6:8]), tzinfo=dt.timezone.utc)
-        start = start - dt.timedelta(hours=24)
         since = f"{start:%Y-%m-%dT%H:%M:%SZ}"
         query = (
             f"since={urllib.parse.quote(since, safe=':-')}"
@@ -7671,6 +7670,13 @@ def install_latest(
             "plan": done.actions,
         }
     except BaseException as error:
+        if isinstance(error, SystemExit):
+            if scratch["temporary"] is not None:
+                scratch["temporary"].cleanup()
+            if terminal_context is not None:
+                terminal_context.__exit__(*sys.exc_info())
+            reporter.close()
+            raise
         try:
             write_last_install_failure(project, error, step=getattr(reporter, "current", "") or "install")
         except Exception:
