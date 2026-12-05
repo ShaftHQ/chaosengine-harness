@@ -14,6 +14,17 @@ _SECRET = (
     ".pem",
     ".key",
 )
+_DUMP_BYTES = 8192
+_ANY_BYTES = 262144
+_DUMP_SUFFIXES = frozenset({".html", ".xml", ".log", ".har"})
+_RANGE_KEYS = frozenset({
+    "offset",
+    "limit",
+    "start_line",
+    "end_line",
+    "startLine",
+    "endLine",
+})
 
 
 def _payload(raw: str) -> dict | None:
@@ -49,7 +60,17 @@ def safe_read(payload: dict, cwd: Path | None = None) -> bool:
         return False
     root = Path.cwd() if cwd is None else cwd
     target = root / path
-    return target.is_file()
+    if not target.is_file():
+        return False
+    if any(key in tool_input for key in _RANGE_KEYS):
+        return True
+    try:
+        size = target.stat().st_size
+    except OSError:
+        return False
+    if target.suffix.casefold() in _DUMP_SUFFIXES and size >= _DUMP_BYTES:
+        return False
+    return size < _ANY_BYTES
 
 
 def handled(raw: str, cwd: Path | None = None) -> bool:

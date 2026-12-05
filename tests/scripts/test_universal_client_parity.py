@@ -20,7 +20,6 @@ _UNDOTTED_SKILL = re.compile(r"(?<!\.)chaos-engine/skills/chaos-engine/SKILL\.md
 _LEGACY_SKILL_SHIMS = (
     ".agents/skills/chaos-engine/SKILL.md",
     ".claude/skills/chaos-engine/SKILL.md",
-    ".gemini/skills/chaos-engine/SKILL.md",
     ".github/skills/chaos-engine/SKILL.md",
     "plugins/chaos-engine/skills/chaos-engine/SKILL.md",
 )
@@ -94,6 +93,9 @@ class UniversalClientParityTests(unittest.TestCase):
             self.assertIsNone(_UNDOTTED_SKILL.search(shim))
             self.assertNotIn("py -3", shim)
             self.assertNotIn("python3", shim)
+            self.assertFalse(
+                (project / ".gemini/skills/chaos-engine/SKILL.md").is_file()
+            )
             for relative in module.universal_entry_paths():
                 self.assertTrue((project / relative).is_file(), relative)
             self.assertEqual("healthy", module.verify(project, core_commit="1" * 40)["status"])

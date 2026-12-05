@@ -33,11 +33,12 @@ GIT_HOOK_NAMES = frozenset({
     "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist", "p4-post-changelist", "p4-pre-submit",
     "post-index-change",
 })
+# Git for Windows executes an unquoted ?: case arm as a command named colon.
 _PREAMBLE = """#!/bin/sh
 # ChaosEngine secret guard (#7177). Written by install.py; re-run the install to update it.
 chained=$(git config --get {key})
 case "$chained" in
-  ""|/*|?:*) ;;
+  ""|/*|[A-Za-z]:*) ;;
   *) chained="$(git rev-parse --show-toplevel)/$chained" ;;
 esac
 # Git for Windows has no Unix exec bit, and its bash treats '\\' as an escape,
@@ -64,8 +65,14 @@ run_chained() {
   return 0
 }
 """
-_PRE_COMMIT = _PREAMBLE + """PY=$(command -v python3 || command -v python)
-"$PY" "$(dirname "$0")/secret_guard.py" --staged || exit 1
+# An empty "$PY" is the ": command not found" failure on the guard line.
+_PY = """PY=$(command -v python3 || command -v python)
+if [ -z "$PY" ]; then
+  printf '%s\\n' 'ChaosEngine hook: python3 or python not found' >&2
+  exit 1
+fi
+"""
+_PRE_COMMIT = _PREAMBLE + _PY + """"$PY" "$(dirname "$0")/secret_guard.py" --staged || exit 1
 # H-IDENTITY: block ChaosEngine authorship outside the allowed-repo map.
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || ROOT=
 if [ -n "$ROOT" ]; then
@@ -81,16 +88,14 @@ if [ -n "$chained" ]; then
   exit $?
 fi
 """
-_PRE_PUSH = _PREAMBLE + """PY=$(command -v python3 || command -v python)
-refs=$(cat)
+_PRE_PUSH = _PREAMBLE + _PY + """refs=$(cat)
 printf '%s\\n' "$refs" | "$PY" "$(dirname "$0")/secret_guard.py" --push || exit 1
 if [ -n "$chained" ]; then
   printf '%s\\n' "$refs" | run_chained "$chained/pre-push" "$@"
   exit $?
 fi
 """
-_PRE_REBASE = _PREAMBLE + """PY=$(command -v python3 || command -v python)
-"$PY" "$(dirname "$0")/secret_guard.py" --pre-rebase "$1" "$2" || exit $?
+_PRE_REBASE = _PREAMBLE + _PY + """"$PY" "$(dirname "$0")/secret_guard.py" --pre-rebase "$1" "$2" || exit $?
 if [ -n "$chained" ]; then
   run_chained "$chained/pre-rebase" "$@"
   exit $?

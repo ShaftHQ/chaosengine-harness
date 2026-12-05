@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import contextlib
-import inspect
 import os
 import io
 import json
@@ -552,7 +551,8 @@ def session_start_context(
     if update_note:
         parts.append(update_note)
     if token:
-        parts.append(f"Token (never track it): {token}")
+        # Nonce already lives in the session token file. Do not copy it into the transcript.
+        parts.append("Reflection nonce: read-receipt in session state, not a secret.")
     stopped = read_stopped_companions(session_id)
     cards: list[str] = []
     for name, card in COMPANION_CARDS.items():
@@ -690,6 +690,42 @@ def _write_json(output: dict, stream=None) -> None:
     target.write(json.dumps(output, separators=(",", ":"), allow_nan=False) + "\n")
 
 
+def _reason_text(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("reason", "permissionDecisionReason", "user_message", "agent_message", "message"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    specific = payload.get("hookSpecificOutput")
+    if isinstance(specific, dict):
+        nested = _reason_text(specific)
+        if nested:
+            return nested
+    return ""
+
+
+_PRETOOL_FAIL_CLOSED = frozenset({"PreToolUse", "preToolUse", "BeforeTool"})
+_BLOCKED_FALLBACK = "Blocked by ChaosEngine."
+
+
+def _pretool_stdin_event() -> str:
+    return os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
+
+
+def _emit_hook_output(output: dict, result: int, host: str) -> None:
+    # Claude json.loads the whole stderr. Other exit-2 hosts need a plain reason.
+    if result == 2 and host != "claude":
+        print(_reason_text(output) or _BLOCKED_FALLBACK, file=sys.stderr)
+    _write_json(output, sys.stderr if host == "claude" and result == 2 else sys.stdout)
+
+
+def _fail_closed_pretool(reason: str) -> int:
+    host = os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower()
+    _emit_hook_output({"decision": "block", "reason": reason}, 2, host)
+    return 2
+
+
 def _native_event_name(raw_event: Mapping[str, object]) -> str:
     """Host event name before canonical aliases. SubagentStart must survive."""
     for key in ("hook_event_name", "hookEventName"):
@@ -701,13 +737,19 @@ def _native_event_name(raw_event: Mapping[str, object]) -> str:
 
 def _call_adapt(adapt_output, output: dict, event_name: str, host: str, native_event: str):
     """Pass native_event only when the adapter accepts that keyword."""
-    try:
-        parameters = inspect.signature(adapt_output).parameters
-    except (TypeError, ValueError):
-        return adapt_output(output, event_name, host)
-    accepts_native = "native_event" in parameters or any(
-        item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
-    )
+    code = getattr(adapt_output, "__code__", None)
+    if code is None:
+        import inspect
+
+        try:
+            parameters = inspect.signature(adapt_output).parameters
+        except (TypeError, ValueError):
+            return adapt_output(output, event_name, host)
+        accepts_native = "native_event" in parameters or any(
+            item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+        )
+    else:
+        accepts_native = "native_event" in code.co_varnames or bool(code.co_flags & 0x08)
     if accepts_native:
         return adapt_output(output, event_name, host, native_event=native_event)
     return adapt_output(output, event_name, host)
@@ -729,14 +771,20 @@ def run_hook_protocol(
 ) -> int:
     """Parse, dispatch, contain callback output, and emit one JSON object."""
     if not raw.strip():
+        if _pretool_stdin_event() in _PRETOOL_FAIL_CLOSED:
+            return _fail_closed_pretool("ChaosEngine PreToolUse received empty stdin.")
         _write_json({})
         return 0
     try:
         raw_event = _strict_json_loads(raw)
     except (json.JSONDecodeError, ValueError, RecursionError):
+        if _pretool_stdin_event() in _PRETOOL_FAIL_CLOSED:
+            return _fail_closed_pretool("ChaosEngine PreToolUse received unparseable stdin.")
         _write_json({})
         return 0
     if not isinstance(raw_event, dict):
+        if _pretool_stdin_event() in _PRETOOL_FAIL_CLOSED:
+            return _fail_closed_pretool("ChaosEngine PreToolUse received unparseable stdin.")
         _write_json({})
         return 0
     event = normalize(raw_event)
@@ -774,13 +822,13 @@ def run_hook_protocol(
         except (Exception, KeyboardInterrupt, SystemExit) as fallback_error:
             print(f"Hook fallback error: {fallback_error}", file=sys.stderr)
             output = {}
-        # Claude PreToolUse is a hard block: exit 2 and JSON on stderr.
-        # Every other event keeps the historical fail-open exit 0.
-        if host == "claude" and event_name in _CLAUDE_DENY_EXIT:
+        # PreToolUse protocol errors fail closed on every host. Claude keeps
+        # exit 2 for its other deny events. Every remaining event stays exit 0.
+        if event_name == "PreToolUse" or (host == "claude" and event_name in _CLAUDE_DENY_EXIT):
             result = 2
             if not output:
                 output = {"decision": "block", "reason": HOOK_PROTOCOL_ERROR}
         else:
             result = 0
-    _write_json(output, sys.stderr if host == "claude" and result == 2 else sys.stdout)
+    _emit_hook_output(output, result, host)
     return result

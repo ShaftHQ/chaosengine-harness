@@ -59,7 +59,14 @@ _ACP = {
     "skipped": "completed",
     "blocked": "pending",
 }
-HOST_STATUS = {"openbot": _THREE, "codex": _THREE, "acp": _ACP, "claude": _ACP}
+HOST_STATUS = {
+    "openbot": _THREE,
+    "codex": _THREE,
+    "acp": _ACP,
+    "claude": _ACP,
+    "opencode": _ACP,
+    "gemini": _ACP,
+}
 _IN_STATUS = {
     "pending": "pending",
     "inprogress": "in_progress",
@@ -741,7 +748,7 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
     if not isinstance(payload, dict):
         return None
     name = tool.strip()
-    if name == "TodoWrite" and isinstance(payload.get("todos"), list):
+    if name in {"TodoWrite", "todowrite", "write_todos"} and isinstance(payload.get("todos"), list):
         used: set[str] = set()
         folded = []
         for index, item in enumerate(payload["todos"], start=1):
@@ -764,8 +771,12 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
             return None
         if payload.get("deleted") is True:
             return [step for step in steps if step["id"] != step_id] or None
-        status = _incoming_status(payload.get("status"))
-        if not status:
+        raw_status = payload.get("status")
+        status = _incoming_status(raw_status) if raw_status not in (None, "") else ""
+        if raw_status not in (None, "") and not status:
+            return None
+        active = payload.get("activeForm") or payload.get("activeText")
+        if not status and not active:
             return None
         found = False
         updated = []
@@ -775,8 +786,8 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
                 continue
             found = True
             copied = copy.deepcopy(step)
-            copied["status"] = status
-            active = payload.get("activeForm") or payload.get("activeText")
+            if status:
+                copied["status"] = status
             if active:
                 copied["activeText"] = collapse(active)
             updated.append(copied)

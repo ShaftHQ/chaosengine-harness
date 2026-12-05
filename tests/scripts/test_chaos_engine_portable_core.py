@@ -127,12 +127,14 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         )
 
     def test_graphify_refresh_is_primary_ff_only_then_mempalace(self):
-        # #6216: refresh now indexes a detached default-branch snapshot via the
-        # stores owner; it never fetches or moves a checkout (no hard-coded branch).
+        # #488/#534: refresh may fetch and fast-forward a clean primary default
+        # branch. It does not reset or clean the user's checkout.
         guidance = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8")
         refresh = " ".join(guidance.split("## Refresh", 1)[1].split())
         self.assertIn("detached snapshot of the local default-branch tip", refresh)
-        self.assertIn("does not fetch, reset, or clean a checkout", refresh)
+        self.assertIn("may fetch", refresh)
+        self.assertIn("does not reset or clean", refresh)
+        self.assertNotIn("does not fetch, reset, or clean", refresh)
         self.assertIn("tool.py stores refresh --if-stale", refresh)
         self.assertIn("must not refresh, retry-loop, clear the lock", refresh)
         self.assertIn("`fix-next: git fetch`", refresh)

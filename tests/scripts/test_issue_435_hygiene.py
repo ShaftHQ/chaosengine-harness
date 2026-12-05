@@ -201,6 +201,67 @@ def test_size_failures_default_omits_untracked_includes_flag(tmp_path: Path) -> 
     assert "ignore_me.py" not in census_untracked
 
 
+def test_one_added_file_passes_and_delta_is_not_a_failure(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, env=env, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "delta@example.com"], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Delta"], check=True, env=env)
+    (repo / "a.py").write_text("a = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "a.py"], check=True, env=env, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "a"],
+        check=True, env=env, capture_output=True,
+    )
+    base = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, env=env,
+    ).strip()
+    (repo / "b.py").write_text("b = 2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "b.py"], check=True, env=env, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "b"],
+        check=True, env=env, capture_output=True,
+    )
+    assert hygiene.size_failures(repo) == []
+    report = hygiene.tracked_file_delta(repo, base=base)
+    assert report.startswith("tracked_file_delta:")
+    assert "+1" in report
+    assert "-0" in report
+    skill_only = [
+        "harness/skills/opencode-delegate/SKILL.md",
+        "harness/references/catalog.md",
+        "harness/references/level-1-catalog.md",
+        "harness/manifests/harness-index.json",
+    ]
+    assert hygiene.schedule_heavy_jobs(skill_only) is False
+    assert hygiene.schedule_heavy_jobs(skill_only + ["scripts/ci/check_repo_hygiene.py"]) is True
+    assert "FILE_CAP" not in HYGIENE_PATH.read_text(encoding="utf-8")
+
+
+def test_skill_only_diff_skips_installer_and_keeps_offline_job() -> None:
+    patterns = (
+        "harness/skills/**",
+        "harness/references/catalog.md",
+        "harness/references/level-1-catalog.md",
+        "harness/manifests/harness-index.json",
+    )
+    workflows = ROOT / ".github" / "workflows"
+    for name in ("installer-contract.yml", "install-windows.yml"):
+        text = (workflows / name).read_text(encoding="utf-8")
+        assert "paths-ignore:" in text
+        for pattern in patterns:
+            assert pattern in text
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    offline = ci.split("  harness-suite:", 1)[0]
+    assert "name: Offline structure and syntax checks" in offline
+    assert "paths-ignore:" not in offline
+    assert "needs: heavy-schedule" in ci
+    assert "needs.heavy-schedule.outputs.core == 'true'" in ci
+
+
 def test_tree_size_dead_modules_and_production_loader() -> None:
     assert hygiene.size_failures(ROOT) == []
     assert hygiene.dead_modules(ROOT) == []

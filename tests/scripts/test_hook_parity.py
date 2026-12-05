@@ -1144,5 +1144,216 @@ def require_homedir_local_bin():
     return str(Path.home()) + "/.local/bin"
 
 
+class HookPathIssueTests(unittest.TestCase):
+    """Issues 546 and 549-554. Issue 555 stays out: no Rust port and no warm worker."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.launch = load(hooks_root(ROOT) / "launch.py", "ce_hook_path_launch")
+        cls.hosts = load(runtime_root(ROOT) / "hosts.py", "ce_hook_path_hosts")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_hook_path_guard")
+        cls.lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "ce_hook_path_lifecycle")
+        cls.install = load(ROOT / "installer" / "install.py", "ce_hook_path_install")
+
+    def test_session_card_omits_the_token(self):
+        token = "token-fixture-value"
+        text = self.lifecycle.session_start_context(token, "activation")
+        self.assertNotIn(token, text)
+        self.assertNotIn("never track it", text)
+        self.assertIn("read-receipt", text)
+
+    def test_generated_hook_commands_have_no_b64decode(self):
+        user = self.hosts.grok_user_hook_command(Path("/tmp/launch.py"), windows=False)
+        self.assertNotIn("b64decode", user)
+        self.assertNotIn(" -c ", user)
+        self.assertIn("exec python3", user)
+        windows = self.hosts.grok_user_hook_command(Path("/tmp/launch.py"), windows=True)
+        self.assertNotIn("b64decode", windows)
+        self.assertNotIn(" -c ", windows)
+        for host in ("claude", "grok", "codex", "antigravity"):
+            for is_windows in (False, True):
+                command = self.hosts.chaos_guard_locator_command(
+                    windows=is_windows, host=host, event="PreToolUse"
+                )
+                self.assertNotIn("b64decode", command)
+                self.assertLessEqual(len(command), self.hosts.HOOK_COMMAND_MAX_CHARS)
+
+    def test_companion_prompt_hooks_are_not_a_second_process(self):
+        images = self.hosts.companion_plugin_images()
+        for key in (
+            "plugins/caveman/.claude-plugin/plugin.json",
+            "plugins/ponytail/.claude-plugin/plugin.json",
+        ):
+            document = json.loads(images[key])
+            self.assertNotIn("UserPromptSubmit", document.get("hooks") or {})
+
+    def test_safe_read_does_not_load_guard_secret_and_dotdot_do(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks = project / ".chaos-engine" / "hooks"
+            hooks.mkdir(parents=True)
+            for name in ("launch.py", "fast_path.py", "matchers.json"):
+                shutil.copy(hooks_root(ROOT) / name, hooks / name)
+            (project / ".chaos-engine" / "install.py").write_text("#\n", encoding="utf-8")
+            log = project / "guard-log"
+            (hooks / "guard.py").write_text(
+                "from pathlib import Path\n"
+                f"Path({str(log)!r}).write_text('hit', encoding='utf-8')\n"
+                "print('{}')\n",
+                encoding="utf-8",
+            )
+            (project / "notes.txt").write_text("hi\n", encoding="utf-8")
+
+            def run(payload: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [sys.executable, str(hooks / "launch.py"), "claude", "PreToolUse"],
+                    input=payload,
+                    text=True,
+                    capture_output=True,
+                    cwd=project,
+                    check=False,
+                )
+
+            safe = json.dumps(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "notes.txt"},
+                }
+            )
+            allowed = run(safe)
+            self.assertEqual(0, allowed.returncode, allowed.stderr)
+            self.assertEqual("{}", allowed.stdout.strip())
+            self.assertFalse(log.exists())
+            camel = json.dumps(
+                {
+                    "hookEventName": "PreToolUse",
+                    "toolName": "Read",
+                    "toolInput": {"path": "notes.txt"},
+                }
+            )
+            again = run(camel)
+            self.assertEqual(0, again.returncode, again.stderr)
+            self.assertFalse(log.exists())
+            (project / "big.log").write_bytes(b"x" * 9000)
+            large = run(
+                json.dumps(
+                    {
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": "Read",
+                        "tool_input": {"file_path": "big.log"},
+                    }
+                )
+            )
+            self.assertEqual(0, large.returncode, large.stderr)
+            self.assertTrue(log.is_file(), "a large log must reach the guard")
+            for raw_path in ("../.env", "/etc/passwd", "missing.txt", "notes.txt"):
+                if raw_path == "notes.txt":
+                    tool = "Bash"
+                    tool_input = {"command": "git status"}
+                else:
+                    tool = "Read"
+                    tool_input = {"file_path": raw_path}
+                denied_path = run(
+                    json.dumps(
+                        {
+                            "hook_event_name": "PreToolUse",
+                            "tool_name": tool,
+                            "tool_input": tool_input,
+                        }
+                    )
+                )
+                self.assertEqual(0, denied_path.returncode, denied_path.stderr)
+            self.assertTrue(log.is_file())
+
+    def test_run_guard_does_not_execv_the_current_interpreter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = root / ".chaos-engine-state"
+            state.mkdir()
+            (state / "hook-python").write_text(sys.executable + "\n", encoding="utf-8")
+            guard = root / "guard.py"
+            guard.write_text("print('{}')\n", encoding="utf-8")
+            with mock.patch.object(self.launch.os, "execv") as execv:
+                self.launch.run_guard(root, guard, "{}")
+            self.assertFalse(execv.called)
+
+    def test_hook_time_counter_persists(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.launch.record_hook_time(root, "PreToolUse", 3.5)
+            self.launch.record_hook_time(root, "PreToolUse", 1.5)
+            report = self.launch.read_hook_time(root)
+            self.assertEqual(2, report["invocations"])
+            self.assertEqual(5.0, report["milliseconds"])
+
+    def test_cached_branch_skips_rev_parse(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git_dir = root / ".git"
+            git_dir.mkdir()
+            (git_dir / "HEAD").write_text("ref: refs/heads/demo\n", encoding="utf-8")
+            state = root / ".chaos-engine-state"
+            state.mkdir()
+            (state / "session-branch").write_text("demo\nref: refs/heads/demo\n", encoding="utf-8")
+            with mock.patch.object(self.guard.subprocess, "run") as run:
+                self.assertEqual("demo", self.guard._push_head_branch(root))
+                self.assertFalse(run.called)
+            (state / "session-branch").unlink()
+            completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="other\n", stderr="")
+            with mock.patch.object(self.guard.subprocess, "run", return_value=completed) as run:
+                self.assertEqual("other", self.guard._push_head_branch(root))
+                self.assertTrue(run.called)
+
+    def test_upgrade_copies_cached_part_loader(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / ".chaos-engine"
+            hooks = target / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "guard.py").write_text("code = compile(part.read_text())\n", encoding="utf-8")
+            (target / "manifest.json").write_text('{"files": {}}\n', encoding="utf-8")
+            before = self.install.hook_path_warnings(Path(temporary), target)
+            self.assertTrue(any("compiles part text" in item for item in before))
+            copied = self.install.ensure_cached_part_loader(target, ROOT)
+            self.assertIn("hooks/_part_loader.py", copied)
+            self.assertIn("get_code", (hooks / "_part_loader.py").read_text(encoding="utf-8"))
+            self.assertNotIn("compile(part.read_text())", (hooks / "guard.py").read_text(encoding="utf-8"))
+            after = self.install.hook_path_warnings(Path(temporary), target)
+            self.assertFalse(any("compiles part text" in item for item in after))
+
+    def test_install_precompile_writes_pyc_when_bytecode_flag_is_set(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            hooks = project / ".chaos-engine" / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "launch.py").write_text("print('ok')\n", encoding="utf-8")
+            previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
+            os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+            try:
+                warning = self.install.precompile_hook_bytecode(project)
+            finally:
+                if previous is None:
+                    os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+                else:
+                    os.environ["PYTHONDONTWRITEBYTECODE"] = previous
+            self.assertEqual("", warning)
+            self.assertTrue(list(hooks.rglob("*.pyc")))
+            manifest = json.loads(
+                (project / ".chaos-engine-state" / "hook-bytecode.json").read_text(encoding="utf-8")
+            )
+            self.assertNotEqual("read-only", manifest.get("skipped"))
+            self.assertIn("hooks/launch.py", manifest["files"])
+
+    def test_latency_self_check_rejects_old_loader(self):
+        script = ROOT / "scripts" / "ci" / "hook_latency.py"
+        completed = subprocess.run(
+            [sys.executable, str(script), "--self-check"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

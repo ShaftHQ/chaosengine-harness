@@ -66,7 +66,7 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
 
 
 def _gh_json(args: list[str]) -> tuple[object | None, str]:
-    gh = shutil.which("gh")
+    gh = _which("gh")
     if not gh:
         return None, "gh is missing."
     try:
@@ -265,6 +265,8 @@ def live_merge_probe(
     review_decision = str(payload.get("reviewDecision") or "").strip()
     base_has_merge_queue = False
     if merge_state == "BLOCKED" and has_strategy_flag is not True and base_ref:
+        import urllib.parse
+
         encoded_base = urllib.parse.quote(base_ref, safe="")
         rules_path = "repos/%s/%s/rules/branches/%s" % (owner, name, encoded_base)
         rules, rules_error = _gh_json(["api", rules_path])
@@ -945,7 +947,7 @@ def documented_installer_command(command: str) -> tuple[str, str] | None:
 
 
 def _origin_slug(project: Path) -> str:
-    git = shutil.which("git")
+    git = _which("git")
     if git is None:
         return ""
     try:
@@ -1555,6 +1557,8 @@ def _read_script(script: str, cwd: Path) -> str | None:
         path = cwd / path
     try:
         resolved = path.resolve()
+        import tempfile
+
         roots = [cwd.resolve(), Path(tempfile.gettempdir()).resolve()]
     except OSError:
         return None

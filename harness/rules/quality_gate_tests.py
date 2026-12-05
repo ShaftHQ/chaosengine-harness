@@ -139,13 +139,43 @@ _ASSERT_JUSTIFIED_HINT = (
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _CODE_ORDER = {
     "sleep": 0,
+    "TQ-SLEEP": 0,
     "skip-or-only": 1,
     "silent-swallow": 2,
     "assertion-weakening": 3,
+    "TQ-ASSERT": 3,
     "full-source": 4,
     "absolute-xpath": 5,
     "deep-css": 6,
+    "TQ-PII-PROD": 7,
 }
+_TQ_SLEEP_MSG = (
+    "[TQ-SLEEP] Blind sleep. Wait on a condition, or add # allow-sleep: "
+    "or // allow-sleep: plus a reason."
+)
+_TQ_ASSERT_MSG = (
+    "[TQ-ASSERT] No assertion or only assert True. Assert the outcome, "
+    "including a negative or boundary case."
+)
+_TQ_PII_MSG = (
+    "[TQ-PII-PROD] Hardcoded production URL or PII fixture. Use a synthetic local value."
+)
+_SLEEP_WAIVER = ("allow-sleep:", "sleep-justified:", "e2e-allow-sleep:")
+_ASSERT_WAIVER = ("assert-justified:", "assertion-justified:")
+_TAUTOLOGY = re.compile(
+    r"\bassert\s+\(\s*True\s*\)|\bassert\s+True\b|\bassertTrue\(\s*true\s*\)",
+    re.IGNORECASE,
+)
+_URL = re.compile(r"https?://[^\s'\"`)>]+", re.IGNORECASE)
+_BENIGN_URL = re.compile(
+    r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|"
+    r"example\.(?:com|org|net)|[^/\s]*\.example\.(?:com|org|net)|"
+    r"staging\.[^\s/]+|test\.[^\s/]+)",
+    re.IGNORECASE,
+)
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_BENIGN_EMAIL = re.compile(r"@(?:example\.(?:com|org|net)|localhost)\b", re.IGNORECASE)
+_SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 
 
 def _named_test_file(name: str) -> bool:
@@ -211,6 +241,13 @@ def evaluate_content(path: str, new_text: str, old_text: str | None = None) -> d
     hits = _pattern_hits(path, lines_by_no, added)
     hits.extend(_swallow_hits(path, new_text, lines_by_no, added_numbers))
     hits.extend(_assertion_hits(path, new_text, old_text, lines_by_no, added, added_numbers))
+    hits.extend(_tq_missing_asserts(
+        path,
+        new_text,
+        lines_by_no,
+        added_numbers,
+        old_text is None or old_text == "",
+    ))
     return _report(path, hits)
 
 
@@ -369,11 +406,92 @@ def _absolute_xpath(line: str) -> bool:
     return any(re.search(pattern, line) for pattern in patterns)
 
 
+def _comment_line(line: str) -> bool:
+    stripped = line.strip()
+    return stripped.startswith("#") or stripped.startswith("//") or stripped.startswith("/*")
+
+
+def _e2e_path(path: str) -> bool:
+    return "e2e" in str(path or "").replace("\\", "/").casefold()
+
+
+def _prod_or_pii(line: str) -> bool:
+    for match in _URL.finditer(line):
+        if _BENIGN_URL.match(match.group(0)) is None:
+            return True
+    if _SSN.search(line):
+        return True
+    for match in _EMAIL.finditer(line):
+        if _BENIGN_EMAIL.search(match.group(0)) is None:
+            return True
+    return False
+
+
+def _strip_tautology(text: str) -> str:
+    return _TAUTOLOGY.sub(" ", text)
+
+
+def _real_assert(text: str) -> bool:
+    return _ANY_ASSERT.search(_mask_counted_source(_strip_tautology(text))) is not None
+
+
+def _tq_missing_asserts(
+    path: str,
+    new_text: str,
+    lines_by_no: dict[int, str],
+    added_numbers: set[int],
+    is_new: bool,
+) -> list[dict]:
+    """TQ-ASSERT for a test with no real assertion. Existing weakening checks stay."""
+    hits: list[dict] = []
+    if str(path).endswith(".py"):
+        try:
+            tree = ast.parse(new_text)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if not node.name.startswith("test"):
+                    continue
+                if not is_new and node.lineno not in added_numbers:
+                    continue
+                end = int(getattr(node, "end_lineno", node.lineno) or node.lineno)
+                body = "\n".join(lines_by_no.get(index, "") for index in range(node.lineno, end + 1))
+                prev = lines_by_no.get(node.lineno - 1, "")
+                if any(token in body or token in prev for token in _ASSERT_WAIVER):
+                    continue
+                if _real_assert(body):
+                    continue
+                hits.append(_hit("TQ-ASSERT", int(node.lineno), _TQ_ASSERT_MSG, path))
+            return hits
+    if is_new and _TEST_DEF.search(new_text) and _ANY_ASSERT.search(new_text) is None:
+        if not any(token in new_text for token in _ASSERT_WAIVER):
+            hits.append(_hit("TQ-ASSERT", 1, _TQ_ASSERT_MSG, path))
+    return hits
+
+
 def _pattern_hits(path: str, lines_by_no: dict[int, str], added: Iterable[tuple[int, str]]) -> list[dict]:
     hits: list[dict] = []
     for number, line in added:
         if _SLEEP.search(line) and not _has_token(lines_by_no, number, ("sleep-justified:", "e2e-allow-sleep:")):
             hits.append(_hit("sleep", number, line, path))
+        if (
+            not _comment_line(line)
+            and _SLEEP.search(line)
+            and not _has_token(lines_by_no, number, _SLEEP_WAIVER)
+        ):
+            hits.append(_hit("TQ-SLEEP", number, _TQ_SLEEP_MSG, path))
+        if (
+            not _comment_line(line)
+            and _TAUTOLOGY.search(line)
+            and re.search(r"=\s*assert", line, re.IGNORECASE) is None
+            and not _has_token(lines_by_no, number, _ASSERT_WAIVER)
+        ):
+            hits.append(_hit("TQ-ASSERT", number, _TQ_ASSERT_MSG, path))
+        if _e2e_path(path) and not _comment_line(line) and _prod_or_pii(line):
+            hits.append(_hit("TQ-PII-PROD", number, _TQ_PII_MSG, path))
         if _SKIP.search(line) and not _has_token(lines_by_no, number, ("skip-justified:",)):
             hits.append(_hit("skip-or-only", number, line, path))
         if _FULL_SOURCE.search(line) and not _has_token(lines_by_no, number, ("full-source-justified:",)):

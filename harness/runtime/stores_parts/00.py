@@ -653,6 +653,193 @@ def _manifest_digest(graph_out: Path) -> str | None:
     return hashlib.sha256(manifest.read_bytes()).hexdigest()
 
 
+_JOINT_RANK = {
+    "fresh": 0,
+    "default-fresh-worktree-drift": 1,
+    "stale": 2,
+    "missing": 3,
+    "degraded": 4,
+}
+
+
+def _hex_revision(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) != 40:
+        return None
+    if any(character not in "0123456789abcdef" for character in value):
+        return None
+    return value
+
+
+def _worktree_head(cwd: Path) -> str | None:
+    try:
+        return _hex_revision(_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD"))
+    except RuntimeError:
+        return None
+
+
+def _graph_index_facts(cwd: Path) -> tuple[str | None, str]:
+    graph_out = resolve_graph_out(cwd)
+    if not (graph_out / "graph.json").is_file():
+        return None, "missing"
+    digest = _manifest_digest(graph_out)
+    marker = _read_marker(graph_out)
+    indexed = None
+    expected = None
+    if isinstance(marker, dict):
+        indexed = _hex_revision(marker.get("indexed_revision"))
+        if isinstance(marker.get("manifest_sha256"), str):
+            expected = marker.get("manifest_sha256")
+    if digest is None or (indexed is not None and expected != digest):
+        return indexed, "degraded"
+    if indexed is None or expected != digest:
+        return indexed, "missing"
+    return indexed, "ok"
+
+
+def _palace_index_facts(cwd: Path) -> tuple[str | None, str]:
+    palace = resolve_palace(cwd)
+    recorded = palace_indexed_revision(palace)
+    if not palace_drawer_count(palace):
+        return recorded, "missing"
+    if recorded is None:
+        return None, "missing"
+    return recorded, "ok"
+
+
+def _memory_index_facts(cwd: Path) -> tuple[str | None, str]:
+    primary = resolve_primary_root(cwd)
+    if not (primary / ".memory" / "config.json").is_file():
+        return None, "unconfigured"
+    common = resolve_common_dir(cwd)
+    state_root = common if common is not None else (primary / ".chaos-engine-state")
+    recorded = memory_indexed_revision(state_root)
+    if recorded is None:
+        return None, "missing"
+    return recorded, "ok"
+
+
+def _component_joint(kind: str, indexed: str | None, tip: str, head: str) -> str:
+    if kind == "unconfigured":
+        return "unconfigured"
+    if kind == "degraded":
+        return "degraded"
+    if kind != "ok" or not indexed:
+        return "missing"
+    if not tip or indexed != tip:
+        return "stale"
+    if head and head != indexed:
+        return "default-fresh-worktree-drift"
+    return "fresh"
+
+
+def _show_indexed(kind: str, indexed: str | None) -> str:
+    if kind == "unconfigured":
+        return "unconfigured"
+    if indexed:
+        return indexed
+    if kind == "degraded":
+        return "degraded"
+    return "missing"
+
+
+def _head_equals(kind: str, indexed: str | None, head: str) -> str:
+    if kind == "unconfigured":
+        return "n/a"
+    if not indexed or not head:
+        return "false"
+    return "true" if indexed == head else "false"
+
+
+def store_consistency(cwd: Path) -> dict[str, object]:
+    """Indexed revision, default tip, worktree HEAD, and one joint state (#534)."""
+    git = is_git_work_tree(cwd)
+    tip = ""
+    try:
+        tip = default_branch_commit(cwd) if git else project_content_revision(cwd)
+    except RuntimeError:
+        tip = ""
+    head = _worktree_head(cwd) or "" if git else tip
+    facts = {
+        "graphify": _graph_index_facts(cwd),
+        "mempalace": _palace_index_facts(cwd),
+        "memory": _memory_index_facts(cwd),
+    }
+    states = [_component_joint(kind, indexed, tip, head) for indexed, kind in facts.values()]
+    joint = "fresh"
+    for state in states:
+        if state != "unconfigured" and _JOINT_RANK[state] > _JOINT_RANK[joint]:
+            joint = state
+    graph_indexed, graph_kind = facts["graphify"]
+    note = ""
+    if graph_kind == "ok" and tip and graph_indexed == tip and head and head != tip:
+        note = "index is the default-branch snapshot, not current for this worktree"
+    rows: dict[str, object] = {}
+    for name, (indexed, kind) in facts.items():
+        rows[name] = {
+            "indexed": _show_indexed(kind, indexed),
+            "equals": _head_equals(kind, indexed, head),
+            "state": _component_joint(kind, indexed, tip, head),
+        }
+    return {"joint": joint, "tip": tip, "head": head, "note": note, **rows}
+
+
+def format_store_consistency(report: dict[str, object]) -> str:
+    """One line. ``tool.py stores status`` prints this from ``graph_freshness``."""
+    parts = [
+        f"joint={report['joint']}",
+        f"tip={report['tip'] or 'missing'}",
+        f"head={report['head'] or 'missing'}",
+    ]
+    for name in ("graphify", "mempalace", "memory"):
+        row = report[name]
+        if not isinstance(row, dict):
+            continue
+        parts.append(f"indexed_{name}={row['indexed']}")
+        parts.append(f"head_equals_indexed_{name}={row['equals']}")
+    if report.get("note"):
+        parts.append(str(report["note"]))
+    return " ".join(parts)
+
+
+def _consistency_text(cwd: Path) -> str:
+    try:
+        if not is_git_work_tree(cwd):
+            return ""
+        return format_store_consistency(store_consistency(cwd))
+    except (OSError, RuntimeError):
+        return ""
+
+
+def _worktree_has_symbol(cwd: Path, symbol: str) -> bool:
+    if not symbol or not is_git_work_tree(cwd):
+        return False
+    try:
+        _git(cwd, "grep", "-F", "-I", "-n", symbol, "--", ".")
+    except RuntimeError:
+        return False
+    return True
+
+
+def graph_symbol_miss(cwd: Path, symbol: str) -> str:
+    """A feature-only symbol is a default-branch index gap, not a worktree miss."""
+    graph_file = resolve_graph_out(cwd) / "graph.json"
+    try:
+        body = graph_file.read_text(encoding="utf-8") if graph_file.is_file() else ""
+    except OSError:
+        body = ""
+    if symbol and symbol in body:
+        return ""
+    report = store_consistency(cwd)
+    text = format_store_consistency(report)
+    if _worktree_has_symbol(cwd, symbol) and report.get("note"):
+        return (
+            f"{symbol} is absent from the Graphify index. "
+            "The index is the default-branch snapshot, not current for this worktree. "
+            + text
+        )
+    return text
+
+
 def graph_freshness(cwd: Path) -> tuple[bool, str]:
     """Report whether the shared graph matches the local default-branch tip."""
     graph_out = resolve_graph_out(cwd)
@@ -680,8 +867,16 @@ def graph_freshness(cwd: Path) -> tuple[bool, str]:
         requested = default_branch_commit(cwd)
     except RuntimeError as error:
         return False, str(error)
+    report = _consistency_text(cwd)
     if indexed != requested:
-        return False, f"stale - indexed={indexed} requested={requested}"
+        suffix = f" {report}" if report else ""
+        return False, f"stale - indexed={indexed} requested={requested}{suffix}"
+    # Worktree drift is not a rebuild. The bool stays false so retrieve
+    # cannot call the default-branch snapshot current for this worktree.
+    if report and "not current for this worktree" in report:
+        return False, report
+    if report:
+        return True, report
     return True, str(graph_out)
 
 
@@ -857,6 +1052,15 @@ def graphify_doctor_row(cwd: Path) -> dict[str, str] | None:
     fresh, message = graph_freshness(cwd)
     if fresh:
         return {"status": "healthy", "detail": message}
+    if (
+        "not current for this worktree" in message
+        and not message.startswith("stale - indexed=")
+    ):
+        return {
+            "status": "sync-advisory",
+            "detail": message,
+            "fixNext": "index is the default-branch snapshot; not current for this worktree",
+        }
     # Classify a husk before git rev-parse. A directory .git missing objects/refs
     # makes HEAD^{commit} walk into a parent repository and look committed.
     if _git_metadata_husk(cwd):
@@ -898,7 +1102,7 @@ def graphify_doctor_row(cwd: Path) -> dict[str, str] | None:
             "detail": message,
             "fixNext": f"{python_cli()} .chaos-engine/tool.py stores refresh --if-stale",
         }
-    if message == "stale - shared Graphify cache has no indexed revision marker":
+    if message.startswith("stale - shared Graphify cache has no indexed revision marker"):
         # Present files with no stamp are not a failed install. A bad stamp stays degraded.
         return {
             "status": "sync-advisory",
@@ -1297,8 +1501,14 @@ def write_memory_marker(common_or_state: Path, revision: str) -> Path:
 
 def _component_current(cwd: Path, component: str) -> bool:
     if component == "graphify":
-        fresh, _message = graph_freshness(cwd)
-        return fresh
+        fresh, message = graph_freshness(cwd)
+        if fresh:
+            return True
+        # Matches the default tip. A feature-branch HEAD is not a reason to rebuild.
+        return (
+            "not current for this worktree" in message
+            and not message.startswith("stale - indexed=")
+        )
     if component == "mempalace":
         # #6377: an initialized but never-mined palace is not current.
         # A palace with rows is current only when those rows match this tip.

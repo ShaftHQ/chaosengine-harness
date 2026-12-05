@@ -556,6 +556,14 @@ def strip_known_codex_ownership(
     return existing.replace(block, "", 1).encode()
 
 
+_GEMINI_MCP_OMITTED = frozenset({"commandWindows", "argsWindows"})
+
+
+def _gemini_mcp_server(server: dict[str, object]) -> dict[str, object]:
+    """Gemini CLI rejects Windows launcher keys on mcpServers entries."""
+    return {key: value for key, value in server.items() if key not in _GEMINI_MCP_OMITTED}
+
+
 def json_content(
     before: bytes | None, maven_runtime: tuple[Path, Path] | None = None,
     managed_python: Path | None = None,
@@ -591,6 +599,11 @@ def json_content(
         for name, server in desired.items()
         if str(name).strip().casefold() not in _ce_forbidden_mcp
     }
+    if relative == ".gemini/settings.json":
+        desired = {
+            name: _gemini_mcp_server(server) if isinstance(server, dict) else server
+            for name, server in desired.items()
+        }
     snippet = json.dumps({"mcpServers": desired}, indent=2, sort_keys=True) + "\n"
     try:
         value = json.loads(before.decode("utf-8")) if before is not None else {}
@@ -1203,8 +1216,8 @@ HOOK_PYTHON_POINTER = ".chaos-engine-state/hook-python"
 HOOK_SOURCE_ENV = "CHAOS_ENGINE_HOOK_SOURCE"
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
 
-# 1024 fits the sh/PowerShell polyglot (#7831). Hosts must not echo an inline script.
-HOOK_COMMAND_MAX_CHARS = 1024
+# The sh/PowerShell polyglot plus one hook-python exec (#550, #7831). Not an inline guard.
+HOOK_COMMAND_MAX_CHARS = 1200
 HOOK_LAUNCH_PY = ".chaos-engine/hooks/launch.py"
 
 

@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shlex
+import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime
@@ -285,13 +286,68 @@ def classify_env_unavailable(
     return None
 
 
+# A killed monitor is failureClass interrupted. A hook deny is hook-deny.
+# gh pr checks, a baseline origin/main test, and ce-watch are not fix attempts.
+_IGNORED_FIX_CLASSES = frozenset({"interrupted", "hook-deny", "diagnostic"})
+
+
+def _non_product_command(command: str) -> bool:
+    """True when a non-zero exit is diagnostic, a killed monitor, or a hook deny."""
+    text = str(command or "").casefold()
+    if not text:
+        return False
+    if re.search(r"\bgh\s+pr\s+checks\b", text):
+        return True
+    if "hook deny" in text or "hook-deny" in text or "permissiondecision=deny" in text:
+        return True
+    if "ce-watch" in text or "killed monitor" in text:
+        return True
+    if re.search(r"\b(pytest|unittest)\b", text) and (
+        "origin/main" in text or re.search(r"\bbaseline\b", text)
+    ):
+        return True
+    return False
+
+
+def _command_label(command: str) -> str:
+    """Ledger label. Absolute paths and secrets stay out of the session file."""
+    text = re.sub(r"\s+", " ", str(command or "")).strip()
+    text = _ABSOLUTE_PATH.sub(" path", text)
+    text = _SECRET.sub("secret", text)
+    return text[:240] or "command"
+
+
+def _counts_as_fix_attempt(item: dict) -> bool:
+    if item.get("kind") != "task-failure" or item.get("attempted") is False:
+        return False
+    if str(item.get("failureClass") or "") in _IGNORED_FIX_CLASSES:
+        return False
+    if _non_product_command(str(item.get("command") or "")):
+        return False
+    return True
+
+
+def _counted_commands(active: list[dict]) -> list[str]:
+    labels: list[str] = []
+    for item in active:
+        if item.get("kind") != "task-failure":
+            continue
+        label = str(item.get("command") or "").strip()
+        if label:
+            labels.append(label)
+    return labels
+
+
+def _counted_command_text(checkpoint: dict) -> str:
+    labels = [str(item) for item in checkpoint.get("countedCommands") or [] if str(item).strip()]
+    if not labels:
+        return ""
+    return " Counted commands: " + ", ".join(labels) + "."
+
+
 def attempted_failure_count(session_id: str) -> int:
     """Attempted task failures that still count toward third-fix and repeated-fingerprint."""
-    return sum(
-        1
-        for item in active_entries(session_id)
-        if item.get("kind") == "task-failure"
-    )
+    return sum(1 for item in active_entries(session_id) if item.get("kind") == "task-failure")
 
 
 def unchecked_report(session_id: str) -> str:
@@ -334,6 +390,7 @@ def record_failure(
     attempted: bool = True,
     observation_id: object = None,
     missing_tool: object = None,
+    command: object = None,
 ) -> dict | None:
     _ensure_session_token(session_id)
     observation = None
@@ -351,7 +408,8 @@ def record_failure(
         if duplicate is not None:
             return duplicate
     failure_token = _bounded_token(failure_class)
-    if failure_token == "env-unavailable":
+    raw_command = str(command or "")
+    if failure_token in {"env-unavailable", *_IGNORED_FIX_CLASSES} or _non_product_command(raw_command):
         attempted = False
     fields = {
         "phase": _bounded_token(phase),
@@ -377,6 +435,8 @@ def record_failure(
         entry["observationId"] = observation
     if missing_tool:
         entry["missingTool"] = _bounded_token(missing_tool)
+    if raw_command and attempted:
+        entry["command"] = _command_label(raw_command)
     return entry if append_entry(session_id, entry) else None
 
 
@@ -482,7 +542,7 @@ def active_entries(session_id: str) -> list[dict]:
         if kind == "reflection-receipt":
             if _receipt_clears_active(session_id, item, active):
                 active = []
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -507,7 +567,7 @@ def _receipt_commit_state(session_id: str) -> tuple[int, bool]:
                 active = []
                 credit = 1
                 saw = True
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -549,6 +609,128 @@ def reflection_controller_drift(start: Path) -> str:
         "`chaos-engine/hooks/reflection.py` differ. Receipts must use the "
         "controller the gate executes."
     )
+
+
+def _git_text(project: Path, args: list[str]) -> tuple[int, str]:
+    completed = subprocess.run(
+        ["git", "-C", str(project), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.returncode, completed.stdout
+
+
+def _git_bytes(project: Path, args: list[str]) -> tuple[int, bytes]:
+    completed = subprocess.run(
+        ["git", "-C", str(project), *args],
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode, completed.stdout
+
+
+def overlay_core_commit(project: Path) -> str:
+    """Installed overlay coreCommit. Host receipt first, then the manifest pin."""
+    root = Path(project)
+    try:
+        receipt = json.loads((root / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        receipt = None
+    if isinstance(receipt, dict):
+        commit = str(receipt.get("coreCommit") or "").strip()
+        if commit:
+            return commit
+    try:
+        manifest = json.loads((root / ".chaos-engine" / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ""
+    source = manifest.get("source") if isinstance(manifest, dict) else None
+    pinned = source.get("commit") if isinstance(source, dict) else ""
+    return str(pinned or "").strip()
+
+
+def overlay_origin_drift(project: Path) -> str:
+    """Warn when the installed overlay coreCommit is behind origin/main.
+
+    The warning names the gap: the commit count and both SHAs. No fetch.
+    """
+    root = Path(project)
+    commit = overlay_core_commit(root)
+    if not commit:
+        return ""
+    code, origin = _git_text(root, ["rev-parse", "origin/main"])
+    if code != 0:
+        return ""
+    origin = origin.strip()
+    code, count_text = _git_text(root, ["rev-list", "--count", f"{commit}..{origin}"])
+    if code != 0:
+        return ""
+    try:
+        count = int(count_text.strip() or "0")
+    except ValueError:
+        return ""
+    if count <= 0:
+        return ""
+    return (
+        f"Overlay drift: installed coreCommit {commit} is {count} commits behind "
+        f"origin/main {origin}."
+    )
+
+
+def doctor_overlay_hook_files(project: Path) -> list[str]:
+    """Doctor: hook files under .chaos-engine/hooks that differ from origin/main."""
+    root = Path(project)
+    overlay = root / ".chaos-engine" / "hooks"
+    code, listing = _git_text(root, ["ls-tree", "-r", "--name-only", "origin/main", "harness/hooks"])
+    origin_files: set[str] = set()
+    if code == 0:
+        for line in listing.splitlines():
+            prefix = "harness/hooks/"
+            if line.startswith(prefix):
+                origin_files.add(line[len(prefix):])
+    local_files: set[str] = set()
+    if overlay.is_dir():
+        for path in overlay.rglob("*"):
+            if not path.is_file() or path.is_symlink() or "__pycache__" in path.parts:
+                continue
+            if path.suffix == ".pyc":
+                continue
+            local_files.add(path.relative_to(overlay).as_posix())
+    drifted: list[str] = []
+    for rel in sorted(local_files | origin_files):
+        local = overlay / rel
+        if rel not in origin_files or not local.is_file():
+            drifted.append(rel)
+            continue
+        show_code, blob = _git_bytes(root, ["show", f"origin/main:harness/hooks/{rel}"])
+        try:
+            current = local.read_bytes()
+        except OSError:
+            drifted.append(rel)
+            continue
+        if show_code != 0 or blob != current:
+            drifted.append(rel)
+    return drifted
+
+
+def preferred_stop_text(project: Path) -> str:
+    """Stop text from the merged source tree. The installed overlay copy is stale."""
+    root = Path(project)
+    candidates = (
+        root / "harness" / "hooks" / "stop_message.txt",
+        root / ".chaos-engine" / "hooks" / "stop_message.txt",
+    )
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            continue
+        if text:
+            return text
+    return ""
 
 
 def _recent(active: list[dict], now: datetime | None) -> list[dict]:
@@ -614,6 +796,7 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
             "failureFingerprints": sorted(
                 {str(item.get("fingerprint", "manual")) for item in active}
             ),
+            "countedCommands": _counted_commands(active),
             "attemptCount": len(active),
             "sessionId": session_id,
         }
@@ -639,6 +822,7 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
         "depth": "deep" if same else "task",
         "trigger": "repeated-fingerprint" if same else "third-fix",
         "failureFingerprints": sorted({str(item.get("fingerprint", "manual")) for item in active}),
+        "countedCommands": _counted_commands(active),
         "attemptCount": len(active),
         "sessionId": session_id,
     }
@@ -673,7 +857,7 @@ def has_valid_terminal_receipt(session_id: str) -> bool:
             active = []
             if item.get("trigger") == "long-session-completion":
                 terminal = True
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -752,7 +936,8 @@ def recovery_message(controller: object, session_id: str, checkpoint: dict) -> s
     """Block text that leads with the command, so host truncation keeps it."""
     return (
         f"Reflection required ({checkpoint['depth']}, trigger {checkpoint.get('trigger', 'unknown')}, "
-        f"{checkpoint.get('attemptCount', len(checkpoint['failureFingerprints']))} failures). "
+        f"{checkpoint.get('attemptCount', len(checkpoint['failureFingerprints']))} failures)."
+        f"{_counted_command_text(checkpoint)} "
         f"Fill in and run: {recovery_command(controller, session_id, checkpoint)} . "
         "Then retry. Pause mutation and unchanged retries until it records. "
         f"Sanitized fingerprints: {','.join(checkpoint['failureFingerprints'])}. "

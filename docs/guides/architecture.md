@@ -221,7 +221,8 @@ like OmniRoute or FreeToken:
   `--without-icm-architect`)
 - **Memory** and **MemPalace** — installed/configured with the harness
   (alongside Graphify and other managed tools listed under
-  [What gets installed](#what-gets-installed))
+  [What gets installed](#what-gets-installed)).
+  Issue 536 records that Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are not required ChaosEngine dependencies.
 
 ## What gets installed
 
@@ -619,3 +620,7 @@ They move here under
 ## Entry coverage
 
 Rules, hooks, skills, and tools must stay linked from [bot entry](../../harness/references/bot-entry.md) and from the generated host skills index `.agents/skills/README.md`. Its unit gate (`tests/scripts/test_ce_entry_coverage.py`) still lives in ShaftHQ/SHAFT_ENGINE until the test move in ShaftHQ/SHAFT_ENGINE#8057 R2.
+
+## Brain node
+
+One user machine has one fact bank. Project directories are clients of that bank. `brain status` prints `off`, `local`, `remote`, or `error`. Config is `~/.config/chaos-engine/brain.json` with a `bind` field. No file means `off`, and that read does not open a socket. Loopback (`127.0.0.1`, `::1`, `localhost`) is `local`. Any other host is `remote`. A public bind (`0.0.0.0`, `::`, `*`) or an unreadable file is `error`. The bank listens on `127.0.0.1` or `::1` only. There is no public listener. Each hit is labelled with `scope` and `project`. Graphify stays one graph per repository: an edge written for one repository is not an edge in another, and a shared fact is not a Graphify edge. When the bank is absent, each project keeps its own stores. This slice adds no Hindsight, Obsidian, Hermes, Muse, Tailscale, phone client, cloud, or company mesh.

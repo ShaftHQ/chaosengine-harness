@@ -41,3 +41,7 @@ A deep link that only launches is not a test. The assertion is the test.
 ## Security
 
 Route mobile security checks through the `security-audit` skill: OWASP MASVS v2.1.0 and MASTG. This note names the standard. It does not turn those controls into attack steps.
+
+## Lifecycle
+
+Background, foreground, and kill-relaunch keep or clear the state the scenario names. Cross offline and a slow network, then assert recovery. Interrupts, permissions, and biometrics are steps. A deep link must assert the landed screen. Choose devices by product risk. OWASP MASVS: secure storage, TLS, no secrets in logs. Attack steps stay in `security-audit`.

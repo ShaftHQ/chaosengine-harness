@@ -1,4 +1,7 @@
 from __future__ import annotations
+
+import sys
+
 def validate_rules(rules: tuple[Rule, ...]) -> list[str]:
     errors: list[str] = []
     codes: set[str] = set()
@@ -74,10 +77,55 @@ def validate_lifecycle(
     return errors
 
 
+_TODO_TOOLS = frozenset({
+    "TodoWrite",
+    "TaskCreate",
+    "TaskUpdate",
+    "update_plan",
+    "todowrite",
+    "write_todos",
+})
+
+
+def _plan_modules():
+    import importlib
+
+    overlay = Path(__file__).resolve().parents[1]
+    runtime = overlay / "runtime"
+    if not runtime.is_dir():
+        runtime = overlay
+    runtime_text = str(runtime)
+    if runtime_text not in sys.path:
+        sys.path.insert(0, runtime_text)
+    return importlib.import_module("plan_cli"), importlib.import_module("plan_model")
+
+
+def mirror_todo_tool(tool_name: str, tool_input: dict, *, task: str | None = None) -> bool:
+    """Fold one native todo payload into the active plan. Other tools do no work."""
+    if tool_name not in _TODO_TOOLS:
+        return False
+    if not isinstance(tool_input, dict):
+        return False
+    try:
+        plan_cli, plan_model = _plan_modules()
+        chosen = task or plan_cli.latest_active_task()
+        if not chosen:
+            return False
+        return bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+    except Exception:
+        # Observer only. A plan write must not fail the host tool.
+        return False
+
+
 def evaluate(
     event: HookEvent, snapshot: HarnessSnapshot | None = None,
     rules: tuple[Rule, ...] = RULES,
 ) -> EvaluationReport:
+    if event.name == "PostToolUse":
+        mirror_todo_tool(
+            event.tool_name,
+            dict(event.tool_input) if isinstance(event.tool_input, Mapping) else {},
+        )
     if event.session_id and event.name in {"PreToolUse", "PostToolUse", "PostToolUseFailure"}:
         import importlib.util
         import sys
