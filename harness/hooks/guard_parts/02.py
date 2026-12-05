@@ -1,20 +1,157 @@
 from __future__ import annotations
-
-
 def _language_commands(lang: str, body: str) -> tuple[tuple[str, ...], str]:
     if lang in _PY_LANGS:
         return _python_process_commands(body)
     if lang in _JS_LANGS:
         return _js_process_commands(body)
     return (body,) if body.strip() else (), ""
-
-
+def _b64(blob: str, encoding: str) -> str | None:
+    import base64
+    compact = "".join(blob.split())
+    if not compact or len(compact) > 200_000:
+        return None
+    try:
+        text = base64.b64decode(compact, validate=True).decode(encoding)
+    except (ValueError, UnicodeError):
+        return None
+    if encoding.startswith("utf-16") and (not text.strip() or "\x00" in text):
+        return None
+    return text
+def _printed_sub(word: str) -> str | None:
+    if not (word.startswith("$(") and word.endswith(")")):
+        return None
+    try:
+        parts = shlex.split(word[2:-1].strip())
+    except ValueError:
+        return None
+    if not parts:
+        return None
+    if parts[0] == "echo":
+        return " ".join(parts[1:])
+    if parts[0] != "printf" or len(parts) < 2 or "%" in parts[1] and parts[1].count("%s") != len(parts[2:]):
+        return parts[1] if parts[0] == "printf" and len(parts) > 1 and "%" not in parts[1] else None
+    if "%" not in parts[1]:
+        return parts[1]
+    if parts[1].replace("%s", "") == "":
+        return "".join(parts[2:])
+    return None
+def _expand_decoded(text: str) -> list[str]:
+    body = text.strip()
+    if not body:
+        return []
+    folded = body.casefold()
+    if "remove-item" not in folded or "-recurse" not in folded:
+        return [body]
+    words = body.split()
+    try:
+        words = shlex.split(body)
+    except ValueError:
+        pass
+    paths = [word for word in words if not word.startswith("-") and word.casefold() not in {"remove-item", "ri"}]
+    return [body, "rm -rf " + " ".join(shlex.quote(item) for item in paths)] if paths else [body]
+_OPAQUE_REASON = "name the command literally"
+def _encoded_blob(arguments: list[str]) -> str | None:
+    flags = ("-encodedcommand", "-enc", "-ec", "-e")
+    for index, arg in enumerate(arguments):
+        low = arg.casefold()
+        for flag in flags:
+            if low == flag and index + 1 < len(arguments):
+                return arguments[index + 1]
+            if low.startswith(flag + "=") or low.startswith(flag + ":"):
+                return arg.split("=", 1)[-1].split(":", 1)[-1]
+    return None
+def _opaque_payloads(command: str, cwd: Path) -> tuple[list[str], str]:
+    del cwd
+    try:
+        parsed = shlex.split(command, posix=True)
+    except ValueError:
+        parsed = []
+    head, arguments = command_head(parsed) if parsed else ("", [])
+    bare = head.removesuffix(".exe")
+    if bare in {"pwsh", "powershell"}:
+        blob = _encoded_blob(arguments)
+        if blob is not None:
+            decoded = _b64(blob, "utf-16-le")
+            return (_expand_decoded(decoded), "") if decoded is not None else ([], _OPAQUE_REASON)
+    if bare in {"bash", "sh", "zsh", "dash", "eval"}:
+        script = arguments[0] if bare == "eval" and arguments else _flag_value(arguments, ("-c", "--command"))
+        if script and script.startswith("$("):
+            decoded = _printed_sub(script)
+            return (_expand_decoded(decoded), "") if decoded is not None else ([], _OPAQUE_REASON)
+    if re.search(r"\b(?:invoke-expression|iex)\b", command, re.IGNORECASE):
+        quoted = re.search(r"\b(?:invoke-expression|iex)\s+(['\"])(?P<body>.*?)\1", command, re.IGNORECASE | re.DOTALL)
+        if quoted:
+            return _expand_decoded(quoted.group("body")), ""
+        if "$" in command or "`" in command:
+            return [], _OPAQUE_REASON
+    if re.search(r"\bbase64\b", command) and re.search(r"\|\s*(?:ba)?sh\b", command):
+        decoded = None
+        if "base64" in parsed:
+            at = parsed.index("base64")
+            skip = {"printf", "echo", "%s", "-n", "--"}
+            candidates = [item for item in parsed[:at] if item not in skip and not item.startswith("-")]
+            if candidates:
+                decoded = _b64(candidates[-1], "utf-8")
+        return (_expand_decoded(decoded), "") if decoded else ([], _OPAQUE_REASON)
+    return [], ""
+def _ast_read_path(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr == "split":
+            return _ast_read_path(node.func.value)
+        if node.func.attr in {"read_text", "read"} and isinstance(node.func.value, ast.Call) and node.func.value.args:
+            return _literal_str(node.func.value.args[0])
+    return None
+def _python_file_argv(source: str, cwd: Path) -> tuple[list[str], str]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return [], ""
+    bindings: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            path = _ast_read_path(node.value)
+            if path:
+                bindings[node.targets[0].id] = path
+    commands: list[str] = []
+    opaque = ""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args or _py_call_kind(node.func) is None:
+            continue
+        target = node.args[0]
+        path = bindings.get(target.id) if isinstance(target, ast.Name) else _ast_read_path(target)
+        if not path:
+            continue
+        loaded = _read_script(path, cwd)
+        if loaded and loaded.strip():
+            commands.append(loaded.strip())
+        else:
+            opaque = opaque or _OPAQUE_REASON
+    return commands, opaque
 def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], str]:
     if depth >= _INDIRECTION_LIMIT or not command.strip():
         return [], ""
     found: list[str] = []
     hidden = ""
+    decoded, opaque = _opaque_payloads(command, cwd)
+    if opaque:
+        hidden = opaque
+    for item in decoded:
+        if item.strip() == command.strip():
+            continue
+        found.append(item)
+        inner, item_hidden = _nested_commands(item, cwd, depth + 1)
+        found.extend(inner)
+        hidden = hidden or item_hidden
     for lang, body, kind in _code_bodies(command, cwd):
+        if kind == "code" and lang in _PY_LANGS:
+            file_cmds, file_opaque = _python_file_argv(body, cwd)
+            if file_opaque:
+                hidden = hidden or file_opaque
+            for item in file_cmds:
+                found.append(item)
+                inner, item_hidden = _nested_commands(item, cwd, depth + 1)
+                found.extend(inner)
+                hidden = hidden or item_hidden
         if kind == "shell":
             found.append(body)
             inner, nested_hidden = _nested_commands(body, cwd, depth + 1)
@@ -29,14 +166,10 @@ def _nested_commands(command: str, cwd: Path, depth: int) -> tuple[list[str], st
             found.extend(inner)
             hidden = hidden or item_hidden
     return found, hidden
-
-
 def _inspected_commands(commands: tuple[str, ...], cwd: Path) -> tuple[str, ...]:
     """Commands plus static inner commands. Nothing here is executed."""
     inspected, _found = _inspect_command_text(commands, cwd)
     return inspected
-
-
 def _inspect_command_text(commands: tuple[str, ...], cwd: Path) -> tuple[tuple[str, ...], str]:
     extra: list[str] = []
     hidden = ""
@@ -49,8 +182,6 @@ def _inspect_command_text(commands: tuple[str, ...], cwd: Path) -> tuple[tuple[s
     if hidden:
         extra.append(_UNINSPECTED_PROCESS)
     return tuple(dict.fromkeys((*commands, *extra))), hidden
-
-
 def functions_exec_source(tool_input: object) -> str:
     if isinstance(tool_input, str):
         return tool_input

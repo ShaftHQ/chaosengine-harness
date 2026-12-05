@@ -1336,6 +1336,14 @@ def _js_process_commands(source: str) -> tuple[tuple[str, ...], str]:
     return tuple(commands), hidden
 
 
+def _python_test_module(arguments: list[str]) -> bool:
+    """pytest, unittest, and nose files are fixtures, not commands to mine."""
+    module = _flag_value(arguments, ("-m",))
+    if not module:
+        return False
+    return module.split(".", 1)[0] in {"pytest", "unittest", "nose", "nose2"}
+
+
 def _flag_value(arguments: list[str], flags: tuple[str, ...]) -> str | None:
     short_c = "-c" in flags
     index = 0
@@ -1586,6 +1594,8 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
             return [*bodies, (lang, code, "code")]
         if heredocs:
             return bodies
+        if _python_test_module(arguments):
+            return bodies
         script = _positional_script(arguments, ("-W", "-X", "-m", "-Q"))
         if script and _is_project_tool_py(script, cwd):
             return bodies
@@ -1605,6 +1615,8 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
         if code is not None:
             return [*bodies, (lang, code, "code")]
         if heredocs:
+            return bodies
+        if any(arg == "--test" or arg.startswith("--test=") for arg in arguments):
             return bodies
         script = _positional_script(arguments, ("-r", "--require"))
         text = _read_script(script, cwd) if script else None
