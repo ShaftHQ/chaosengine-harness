@@ -163,6 +163,16 @@ class GuardInspectionFidelityTest(unittest.TestCase):
     def test_undecodable_payload_names_the_command(self) -> None:
         self._deny("pwsh -EncodedCommand ****", "name the command literally")
 
+    def test_powershell_delete_without_recurse_and_attached_pytest_are_exact(self) -> None:
+        self._deny(f"pwsh -EncodedCommand {_utf16('Remove-Item -Force only.txt')}", "delete-check")
+        self._deny(f"pwsh -EncodedCommand {_utf16('del only.txt')}", "delete-check")
+        self._deny(f"pwsh -EncodedCommand {_utf16('Remove-Item -Recurse -Force tracked')}", "delete-check")
+        hello = _utf16("Write-Output 'hello'")
+        self._allow(f"pwsh -EncodedCommand {hello}")
+        self._deny("$(echo Remove-Item) -Force only.txt")
+        self._allow("python3 -mpytest -q tests/scripts/test_secret_guard_502.py")
+        self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_502.py")
+
 
 if __name__ == "__main__":
     unittest.main()

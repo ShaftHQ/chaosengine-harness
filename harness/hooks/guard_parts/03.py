@@ -1,4 +1,33 @@
 from __future__ import annotations
+def _powershell_delete_forms(text: str) -> list[str]:
+    """Rewrite a decoded PowerShell delete so the shell delete check can see it.
+
+    Remove-Item and del are not POSIX delete heads. -Recurse is not required.
+    A decoded Write-Output stays the original text.
+    """
+    body = text.strip()
+    if not body:
+        return []
+    try:
+        words = shlex.split(body)
+    except ValueError:
+        words = body.split()
+    if not words or words[0].casefold() not in {"remove-item", "del", "ri"}:
+        return [body]
+    flags = [word.casefold() for word in words[1:] if word.startswith("-")]
+    paths = [
+        word
+        for word in words[1:]
+        if not word.startswith("-") and word.casefold() not in {"remove-item", "del", "ri"}
+    ]
+    if not paths:
+        return [body]
+    recursive = any(flag in {"-recurse", "-r"} or flag.startswith("-recurse") for flag in flags)
+    forced = any("force" in flag or flag == "-f" for flag in flags)
+    rewrite = "rm -rf " if recursive else "rm -f " if forced else "rm "
+    return [body, rewrite + " ".join(shlex.quote(item) for item in paths)]
+
+
 def _delegation_module():
     module = getattr(_delegation_block, "module", None)
     if module is None and not getattr(_delegation_block, "missing", False):
