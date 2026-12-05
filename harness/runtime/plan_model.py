@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -401,6 +402,65 @@ def read_raw(task: str) -> dict | None:
     return payload
 
 
+def _sticky_checklist_enabled(root: Path) -> bool:
+    raw = os.environ.get("CHAOS_ENGINE_STICKY_CHECKLIST")
+    if raw is not None and raw.strip() != "":
+        token = raw.strip().casefold()
+        if token in {"0", "false", "no", "off"}:
+            return False
+        if token in {"1", "true", "yes", "on"}:
+            return True
+    path = root / ".chaos-engine.toml"
+    if path.is_file():
+        import tomllib
+
+        with path.open("rb") as handle:
+            document = tomllib.load(handle)
+        plan = document.get("plan") if isinstance(document, dict) else None
+        if isinstance(plan, dict) and plan.get("sticky_checklist") is False:
+            return False
+    return True
+
+
+def _atomic_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(text, encoding="utf-8", newline="\n")
+    temporary.replace(path)
+
+
+def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -> None:
+    """Write the live checklist for hosts without a native sticky widget."""
+    base = Path.cwd() if root is None else Path(root)
+    if not _sticky_checklist_enabled(base):
+        return
+    steps = [step for step in plan.get("steps") or [] if isinstance(step, dict)]
+    done = sum(1 for step in steps if step.get("status") == "done")
+    total = len(steps)
+    title = collapse(plan.get("goal") or plan.get("task") or "plan", cap=80)
+    complete = bool(steps) and all(step.get("status") in TERMINAL_STATUSES for step in steps)
+    header = f"Plan: {title} ({done}/{total})"
+    if complete:
+        header = f"[COMPLETE] {header}"
+    lines = [f"# {header}", ""]
+    for step in steps:
+        mark = "x" if step.get("status") == "done" else " "
+        lines.append(f"- [{mark}] {collapse(step.get('title') or step.get('id') or '')}")
+    current = next((step for step in steps if step.get("status") == "in_progress"), None)
+    if current is None and not complete:
+        current = next((step for step in steps if step.get("status") not in TERMINAL_STATUSES), None)
+    cursor = ""
+    if current is not None:
+        cursor = " | > " + collapse(current.get("title") or current.get("id") or "", cap=60)
+    label = f"[COMPLETE] Plan: {title}" if complete else f"Plan: {title}"
+    compact = f"[{label} | {done}/{total} done{cursor}]"
+    if len(compact) > 160:
+        compact = compact[:159] + "]"
+    state = base / ".chaos-engine-state"
+    _atomic_text(state / "active-checklist.md", "\n".join(lines) + "\n")
+    _atomic_text(state / "active-checklist.txt", compact + "\n")
+
+
 def save(plan: dict) -> Path:
     canonical = normalize(plan)
     path = plan_path(canonical["task"])
@@ -408,6 +468,7 @@ def save(plan: dict) -> Path:
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(canonical, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     temporary.replace(path)
+    write_active_checklist_projection(canonical)
     return path
 
 
@@ -748,7 +809,7 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
     if not isinstance(payload, dict):
         return None
     name = tool.strip()
-    if name in {"TodoWrite", "todowrite", "write_todos"} and isinstance(payload.get("todos"), list):
+    if name in {"TodoWrite", "todowrite", "write_todos", "manage_todo_list", "update_todos"} and isinstance(payload.get("todos"), list):
         used: set[str] = set()
         folded = []
         for index, item in enumerate(payload["todos"], start=1):
