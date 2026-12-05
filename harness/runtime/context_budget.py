@@ -10,9 +10,11 @@ Detection order (read-only; never mutates host config or server state):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -282,5 +284,210 @@ def entry_budget_footer(budget_info: Mapping[str, object]) -> list[str]:
     if overridden:
         lines.append(f"Token budget: {mode} (explicit CHAOS_ENGINE_TOKEN_BUDGET override)")
     return lines
+
+
+# Issue 545: product reads before the first dispatch. Warn at 25, deny at 50.
+SOFT_PRODUCT_READS = 25
+HARD_PRODUCT_READS = 50
+TOPIC_LOAD_CAP = 5
+_READ_TOOLS = frozenset({"read", "readfile", "readmanyfiles", "view", "grep", "ripgrep", "rg"})
+_DISPATCH_TOOL = re.compile(
+    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$",
+    re.IGNORECASE,
+)
+_FREE_DISPATCH = re.compile(
+    r"\bopencode(?:\.exe)?\b[^\n]{0,160}\brun\b|\bdispatch\.py\b",
+    re.IGNORECASE,
+)
+_HELP_ONLY = re.compile(r"\brun\s+(?:--help|-h)\b", re.IGNORECASE)
+_RETRIEVE = re.compile(
+    r"(?:^|[\s;&|])[\w./\\-]*tool\.py\s+retrieve\b",
+    re.IGNORECASE,
+)
+_SHELL_READ = re.compile(r"(?:^|[;&|]\s*)(?:rg|grep)\b", re.IGNORECASE)
+
+
+def _compact_tool(name: str) -> str:
+    return "".join(char for char in str(name or "").casefold() if char.isalpha())
+
+
+def _command_texts(tool_input: object, commands: tuple[str, ...]) -> tuple[str, ...]:
+    found = [item for item in commands if isinstance(item, str) and item.strip()]
+    if isinstance(tool_input, dict):
+        for key in ("command", "cmd"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip() and value not in found:
+                found.append(value)
+    return tuple(found)
+
+
+def _is_retrieve(texts: tuple[str, ...]) -> bool:
+    return any(_RETRIEVE.search(text) for text in texts)
+
+
+def _is_dispatch(tool_name: str, texts: tuple[str, ...]) -> bool:
+    if _DISPATCH_TOOL.match(str(tool_name or "").strip()):
+        return True
+    for text in texts:
+        if _FREE_DISPATCH.search(text) and not _HELP_ONLY.search(text):
+            return True
+    return False
+
+
+def _is_product_read(tool_name: str, texts: tuple[str, ...]) -> bool:
+    if _compact_tool(tool_name) in _READ_TOOLS:
+        return True
+    return any(_SHELL_READ.search(text) for text in texts)
+
+
+def _budget_line(limit: int) -> str:
+    return (
+        f"Product read budget: {limit} product reads before the first dispatch. "
+        "Dispatch a scoped writer or consultant."
+    )
+
+
+def product_read_state_path(session_id: str) -> Path:
+    key = hashlib.sha256(str(session_id or "").strip().encode("utf-8")).hexdigest()[:32]
+    base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
+    if not base or not os.path.isabs(base):
+        base = tempfile.gettempdir()
+    return Path(base) / "agent-session-ledger" / f"{key}.product-reads.json"
+
+
+def _load_product_reads(session_id: str) -> dict[str, object]:
+    path = product_read_state_path(session_id)
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        loaded = {}
+    if not isinstance(loaded, dict):
+        loaded = {}
+    try:
+        count = int(loaded.get("count") or 0)
+    except (TypeError, ValueError):
+        count = 0
+    return {
+        "count": count if count > 0 else 0,
+        "warned": bool(loaded.get("warned")),
+        "dispatched": bool(loaded.get("dispatched")),
+    }
+
+
+def _save_product_reads(session_id: str, state: Mapping[str, object]) -> None:
+    path = product_read_state_path(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(state), separators=(",", ":")), encoding="utf-8")
+
+
+def product_read_block_reason(
+    session_id: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+) -> str | None:
+    """PreToolUse deny at 50 product reads. ``tool.py retrieve`` stays allowed."""
+    texts = _command_texts(tool_input, commands)
+    if _is_retrieve(texts):
+        return None
+    state = _load_product_reads(session_id)
+    if _is_dispatch(tool_name, texts):
+        if not state["dispatched"]:
+            state["dispatched"] = True
+            _save_product_reads(session_id, state)
+        return None
+    if state["dispatched"] or not _is_product_read(tool_name, texts):
+        return None
+    count = state["count"]
+    if isinstance(count, int) and count + 1 >= HARD_PRODUCT_READS:
+        return _budget_line(HARD_PRODUCT_READS)
+    return None
+
+
+def product_read_post_note(
+    session_id: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+) -> str:
+    """Count a finished product read. Warn once at 25, before the first dispatch."""
+    texts = _command_texts(tool_input, commands)
+    if _is_retrieve(texts):
+        return ""
+    state = _load_product_reads(session_id)
+    if _is_dispatch(tool_name, texts):
+        state["dispatched"] = True
+        _save_product_reads(session_id, state)
+        return ""
+    if state["dispatched"] or not _is_product_read(tool_name, texts):
+        return ""
+    count = state["count"] if isinstance(state["count"], int) else 0
+    if count >= HARD_PRODUCT_READS:
+        return ""
+    count += 1
+    state["count"] = count
+    note = ""
+    if count >= SOFT_PRODUCT_READS and not state["warned"]:
+        state["warned"] = True
+        note = _budget_line(SOFT_PRODUCT_READS)
+    _save_product_reads(session_id, state)
+    return note
+
+
+def _topic_files(root: Path) -> list[Path]:
+    bases: list[Path] = []
+    memory_topics = root / ".memory" / "topics"
+    if memory_topics.is_dir():
+        bases.append(memory_topics)
+    for memory_root in (root / "memory-v2", root / ".memory" / "memory-v2"):
+        if not memory_root.is_dir():
+            continue
+        bases.extend(path for path in memory_root.rglob("topics") if path.is_dir())
+    found: list[Path] = []
+    seen: set[str] = set()
+    for base in bases:
+        for path in sorted(base.glob("*.md")):
+            if path.name.casefold() in {"index.md", "readme.md"}:
+                continue
+            try:
+                key = str(path.resolve())
+            except OSError:
+                key = str(path)
+            if key in seen or not path.is_file():
+                continue
+            seen.add(key)
+            found.append(path)
+    return found
+
+
+def _topic_title(path: Path, load: bool) -> str:
+    if not load:
+        return path.stem
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return path.stem
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            title = stripped.lstrip("#").strip()
+            return title or path.stem
+        if stripped:
+            break
+    return path.stem
+
+
+def memory_session_note(root: Path) -> dict[str, object]:
+    """List every topic title. Open at most TOPIC_LOAD_CAP topic files."""
+    files = _topic_files(root)
+    titles: list[str] = []
+    loaded = 0
+    for path in files:
+        load = loaded < TOPIC_LOAD_CAP
+        if load:
+            loaded += 1
+        titles.append(_topic_title(path, load))
+    text = "Memory titles: " + ", ".join(titles) if titles else ""
+    return {"text": text, "loaded": loaded, "listed": len(titles)}
 
 
