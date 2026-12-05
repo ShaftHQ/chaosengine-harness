@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import os
 import re
+import stat
+import subprocess
+from pathlib import Path
 
 from runtime.review_contract import classify_unbound_example
 
@@ -339,6 +342,95 @@ def blocks_at_max(finding: str, *, at_max: bool) -> bool:
         return True
     folded = finding.casefold()
     return any(word in folded for word in _BLOCK)
+
+
+def latest_verdict_path(project: Path) -> Path:
+    return Path(project) / ".chaos-engine-state" / "review-verdict.txt"
+
+
+def residual_merge_reason(project: Path, verdict: str | None = None) -> str:
+    """Deny gh pr merge while a residual is neither filed nor accepted by the owner."""
+    if verdict is None:
+        try:
+            verdict = latest_verdict_path(project).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return ""
+    current: dict[str, object] | None = None
+    open_text = ""
+    for raw in str(verdict or "").splitlines():
+        line = raw.strip()
+        if line.lower().startswith("residual:"):
+            if current is not None and not current.get("ok"):
+                open_text = str(current.get("text") or "")
+                break
+            current = {"text": line.split(":", 1)[1].strip(), "ok": False}
+            continue
+        if current is None:
+            continue
+        if line.lower().startswith("filed:"):
+            url = line.split(":", 1)[1].strip()
+            if url.startswith("https://") or url.startswith("http://"):
+                current["ok"] = True
+            continue
+        if line.lower().startswith("accepted-by-owner:"):
+            if line.split(":", 1)[1].strip():
+                current["ok"] = True
+    if current is not None and not current.get("ok") and not open_text:
+        open_text = str(current.get("text") or "residual")
+    if not open_text:
+        return ""
+    return (
+        "ChaosEngine refused gh pr merge: residual is neither filed nor "
+        f"accepted by the owner: {open_text}"
+    )
+
+
+def reviewer_head(snapshot: Path) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(snapshot), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.stdout.strip()
+
+
+def _readonly(root: Path) -> None:
+    for path in sorted(root.rglob("*"), reverse=True):
+        path.chmod(path.stat().st_mode & ~stat.S_IWUSR & ~stat.S_IWGRP & ~stat.S_IWOTH)
+    root.chmod(root.stat().st_mode & ~stat.S_IWUSR & ~stat.S_IWGRP & ~stat.S_IWOTH)
+
+
+def pin_reviewer_snapshot(repo: Path, sha: str, dest: Path) -> Path:
+    """Detach dest at sha. Writers cannot commit or edit that path."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    added = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--detach", str(dest), sha],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if added.returncode != 0:
+        raise RuntimeError(added.stderr.strip() or "git worktree add failed")
+    hooks = dest / ".snapshot-hooks"
+    hooks.mkdir(exist_ok=True)
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\necho snapshot is read-only >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o555)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "extensions.worktreeConfig", "true"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    subprocess.run(
+        ["git", "-C", str(dest), "config", "--worktree", "core.hooksPath", ".snapshot-hooks"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _readonly(dest)
+    return dest
 
 
 def strong_tier_review_problems(

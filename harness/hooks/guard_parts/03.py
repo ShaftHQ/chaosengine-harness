@@ -131,7 +131,80 @@ def _delegation_commit_review(
         return module.record_review_round(tool_input, cwd) or ""
 
 
+_DENY_NOT_ENFORCED = "deny not enforced: PostToolUse arrived for a tool call the guard denied"
+
+
+def _safe_call_token(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.:-]", "", value)[:80]
+
+
+def _tool_call_id(event: dict) -> str:
+    value = event.get("tool_use_id") or event.get("toolUseId") or event.get("tool_call_id") or ""
+    if not value and isinstance(event.get("toolCall"), dict):
+        value = event["toolCall"].get("id") or ""
+    return _safe_call_token(str(value).strip())
+
+
+def _denial_record_path(event: dict) -> Path | None:
+    session = _safe_call_token(_scope_session(event))
+    if not session:
+        return None
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    return cwd / ".chaos-engine-state" / "sessions" / f"{session}.denied-calls"
+
+
+def _remember_pretool_denial(event: dict, event_name: str) -> None:
+    if not _preventive_event(event_name):
+        return
+    call_id = _tool_call_id(event)
+    path = _denial_record_path(event)
+    if not call_id or path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        if call_id in lines:
+            return
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(call_id + "\n")
+    except OSError:
+        return
+
+
+def _bump_deny_not_enforced(state_dir: Path) -> None:
+    counter = state_dir / "deny-not-enforced.count"
+    try:
+        current = int(counter.read_text(encoding="utf-8").strip() or "0")
+    except (OSError, ValueError):
+        current = 0
+    try:
+        counter.parent.mkdir(parents=True, exist_ok=True)
+        counter.write_text(f"{current + 1}\n", encoding="utf-8")
+    except OSError:
+        return
+
+
+def _note_unforced_denial(event: dict, event_name: str) -> str:
+    """Warn when PostToolUse arrives for a call PreToolUse already denied. Do not block."""
+    if event_name not in {"PostToolUse", "PostToolUseFailure"}:
+        return ""
+    call_id = _tool_call_id(event)
+    path = _denial_record_path(event)
+    if not call_id or path is None or not path.is_file():
+        return ""
+    try:
+        recorded = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    if call_id not in recorded:
+        return ""
+    _bump_deny_not_enforced(path.parent.parent)
+    print(_DENY_NOT_ENFORCED, file=sys.stderr)
+    return _DENY_NOT_ENFORCED
+
+
 def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:
+    _remember_pretool_denial(event, event_name)
     if _preventive_event(event_name) and justification is not None:
         with contextlib.suppress(Exception):
             cwd = Path(str(event.get("cwd") or Path.cwd()))
@@ -996,6 +1069,11 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"
+    if hasattr(reflection, "overlay_origin_drift"):
+        with contextlib.suppress(Exception):
+            overlay_drift = reflection.overlay_origin_drift(cwd_path)
+            if overlay_drift:
+                context = f"{context}\n\n{overlay_drift}"
     unfinished = _unfinished_tasks(Path(str(event.get("cwd") or Path.cwd())))
     if unfinished:
         context = f"{context}\n\n{unfinished}"
@@ -1043,7 +1121,8 @@ def _emit_notes(
                     text=advice,
                 )
     job_note = _live_job_note(event, event_name)
-    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note) if item]
+    denied_ran = _note_unforced_denial(event, event_name)
+    notes = [item for item in (retrieve_note, complexity_hint, advice, open_pr_note, job_note, denied_ran) if item]
     if notes:
         print(json.dumps({"additionalContext": "\n".join(notes)}))
 

@@ -69,6 +69,8 @@ def deny(message: str, *, host: str | None = None, event: str | None = None) -> 
     if resolved_host == "antigravity":
         print(json.dumps(_antigravity_deny_payload(message, resolved_event)))
         raise SystemExit(0)
+    # Codex treats exit 2 with empty stderr as a failed hook and runs the tool.
+    print(message, file=sys.stderr)
     print(json.dumps({"decision": "block", "reason": message}))
     raise SystemExit(2)
 
