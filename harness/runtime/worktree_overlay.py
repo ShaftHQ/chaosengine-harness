@@ -429,6 +429,7 @@ def materialize(primary: Path, session: Path, *, transactional: bool = True) -> 
     if not transactional:
         _pass(dry_run=False, skip_version=False)
         _clean_stale_leftovers(primary, session, manifest, removed)
+        _host_skill_pointers(primary, session, manifest, copied, upgraded, unchanged)
         _save_manifest(session, manifest)
         return copied + upgraded
 
@@ -497,6 +498,7 @@ def materialize(primary: Path, session: Path, *, transactional: bool = True) -> 
                 f"installed={installed!r} intended={intended!r}"
             )
         _clean_stale_leftovers(primary, session, manifest, removed)
+        _host_skill_pointers(primary, session, manifest, copied, upgraded, unchanged)
         _save_manifest(session, manifest)
     except Exception:
         if backup_root is not None:
@@ -612,6 +614,55 @@ def _delegate_hook_names(hooks: Path) -> tuple[str, ...]:
     return tuple(names)
 
 
+# Doctor host rows require these thin pointers. Same depth, one canonical link.
+_HOST_SKILL_POINTERS = (
+    ".agents/skills/chaos-engine/SKILL.md",
+    ".claude/skills/chaos-engine/SKILL.md",
+    ".github/skills/chaos-engine/SKILL.md",
+    ".gemini/skills/chaos-engine/SKILL.md",
+    ".grok/skills/chaos-engine/SKILL.md",
+)
+_HOST_SKILL_POINTER = (
+    "---\n"
+    "name: chaos-engine\n"
+    "description: Load the canonical installed ChaosEngine before every task.\n"
+    "---\n\n"
+    "Follow the [canonical ChaosEngine](../../../.chaos-engine/skills/chaos-engine/SKILL.md).\n"
+).encode()
+
+
+def _host_skill_pointers(
+    primary: Path,
+    session: Path,
+    manifest: dict[str, str],
+    copied: list[str],
+    upgraded: list[str],
+    unchanged: list[str],
+) -> None:
+    """Copy primary host skill pointers, or write them when the primary has none."""
+    for relative in _HOST_SKILL_POINTERS:
+        source = primary / relative
+        destination = session / relative
+        if destination.is_symlink():
+            destination.unlink()
+        if source.is_file() and not source.is_symlink():
+            _sync_file(
+                source,
+                destination,
+                session=session,
+                manifest=manifest,
+                upgraded=upgraded,
+                copied=copied,
+                unchanged=unchanged,
+            )
+            continue
+        if destination.is_file():
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(_HOST_SKILL_POINTER)
+        copied.append(relative)
+
+
 def ensure_delegate_hooks(primary: Path, session: Path) -> list[str]:
     """Copy the primary launcher, guard, and sibling modules as regular files.
 
@@ -685,6 +736,8 @@ def ensure_delegate_hooks(primary: Path, session: Path) -> list[str]:
             raise RuntimeError(f"delegate root module was not written as a regular file: {name}")
         if copied_root.read_bytes() != source.read_bytes():
             raise RuntimeError(f"delegate root module bytes do not match the primary: {name}")
+    _host_skill_pointers(primary, session, manifest, copied, upgraded, unchanged)
+    _save_manifest(session, manifest)
     return copied + upgraded
 
 

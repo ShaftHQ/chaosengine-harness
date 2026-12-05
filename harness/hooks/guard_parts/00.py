@@ -484,12 +484,16 @@ def tracker_command(command: str) -> bool:
 
 
 def git_push_command(command: str) -> bool:
-    """True for one ``git push``, not a compound shell that hides it."""
+    """True for one ``git push``, including ``git -C`` and ``--work-tree``.
+
+    A compound shell that hides the push is not one push. Global git options
+    use the same prefix scan as ``delivery_command``.
+    """
     parsed = shell_tokens(command)
     if not parsed or any(item in {";", "&&", "||", "|", "&"} for item in parsed):
         return False
     head, arguments = command_head(parsed)
-    return head == "git" and arguments[:1] == ["push"]
+    return head == "git" and _git_push_context(arguments) is not None
 
 
 _PUSH_VALUE_FLAGS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
@@ -506,13 +510,18 @@ def _push_ref_branch(refspec: str, head_branch: str) -> str:
 
 
 def push_target_branch(command: str, head_branch: str) -> str | None:
-    """Branch a single ``git push`` updates, or None when the command is not that push."""
+    """Branch a single ``git push`` updates, or None when the command is not that push.
+
+    ``git -C <wt> push`` keeps the same refspec branch as ``git push``.
+    """
     if not git_push_command(command):
         return None
     _head, arguments = command_head(shell_tokens(command))
-    if arguments[:1] != ["push"]:
+    found = _git_push_context(arguments)
+    if found is None:
         return None
-    arguments = arguments[1:]
+    prefix, _work_tree = found
+    arguments = arguments[len(prefix) + 1 :]
     index = 0
     positionals: list[str] = []
     while index < len(arguments):
@@ -1119,6 +1128,15 @@ def _open_pr_numbers(cwd: Path) -> list[int] | None:
 
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
+    if _preventive_event(event_name):
+        bundle = generated_bundle_edit_reason(
+            str(event.get("tool_name") or ""),
+            event.get("tool_input"),
+            commands,
+            root=Path(str(event.get("cwd") or Path.cwd())),
+        )
+        if bundle:
+            return bundle, None
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))
@@ -1136,8 +1154,107 @@ def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) ->
     return "", note
 
 
+_GENERATED_BOOTSTRAP = frozenset({"bootstrap.py", "installer/bootstrap.py"})
+_BUNDLE_EDIT_DENIAL = (
+    "direct edit of generated bootstrap.py denied: "
+    "edit installer/bootstrap_parts and run python3 scripts/ci/build_bootstrap.py"
+)
+_EDIT_TOOL_KINDS = frozenset({
+    "write", "edit", "applypatch", "multiedit", "strreplace", "searchreplace",
+    "writefile", "editfile", "createfile", "replace",
+})
+_PATH_KEYS = (
+    "file_path", "filePath", "path", "Path", "AbsolutePath", "target_file", "targetFile",
+)
+
+
+def _generated_bootstrap_path(path: str, root: Path | None = None) -> bool:
+    """True for ``bootstrap.py`` or ``installer/bootstrap.py``, not ``bootstrap_parts``."""
+    text = path.strip().strip("\"'").replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if text in _GENERATED_BOOTSTRAP or text.endswith("/installer/bootstrap.py"):
+        return True
+    if root is None or not text.startswith("/"):
+        return False
+    try:
+        relative = Path(text).resolve().relative_to(Path(root).resolve()).as_posix()
+    except (OSError, ValueError):
+        return False
+    return relative in _GENERATED_BOOTSTRAP
+
+
+def _command_writes_generated_bootstrap(command: str, root: Path | None = None) -> bool:
+    tokens = shell_tokens(command)
+    for index, token in enumerate(tokens):
+        if token in {">", ">>"} and index + 1 < len(tokens):
+            if _generated_bootstrap_path(tokens[index + 1], root):
+                return True
+        if token.startswith(">>") and _generated_bootstrap_path(token[2:], root):
+            return True
+        if token.startswith(">") and not token.startswith(">>") and _generated_bootstrap_path(token[1:], root):
+            return True
+        if token == "tee" and any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+            return True
+        if token in {"cp", "mv", "install"}:
+            operands = [item for item in tokens[index + 1 :] if item != "--" and not item.startswith("-")]
+            if operands and _generated_bootstrap_path(operands[-1], root):
+                return True
+        if token == "sed" and "-i" in tokens[index + 1 : index + 4]:
+            if any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+                return True
+    return False
+
+
+def _patch_writes_generated_bootstrap(text: str, root: Path | None = None) -> bool:
+    for line in text.splitlines():
+        if not line.startswith(("+++ ", "--- ", "*** ")):
+            continue
+        chunk = line.split(None, 1)[-1].split("\t", 1)[0]
+        for prefix in ("b/", "a/"):
+            if chunk.startswith(prefix):
+                chunk = chunk[len(prefix) :]
+        if _generated_bootstrap_path(chunk, root):
+            return True
+    return False
+
+
+def generated_bundle_edit_reason(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+    root: Path | None = None,
+) -> str:
+    """Deny a direct edit of the generated bootstrap bundle. Name ``bootstrap_parts``."""
+    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
+    paths: list[str] = []
+    patch = ""
+    if isinstance(tool_input, dict):
+        for key in _PATH_KEYS:
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip():
+                paths.append(value)
+        for key in ("patch", "diff", "input"):
+            value = tool_input.get(key)
+            if isinstance(value, str):
+                patch = value
+                break
+    if kind in _EDIT_TOOL_KINDS and any(_generated_bootstrap_path(path, root) for path in paths):
+        return _BUNDLE_EDIT_DENIAL
+    if kind in _EDIT_TOOL_KINDS and patch and _patch_writes_generated_bootstrap(patch, root):
+        return _BUNDLE_EDIT_DENIAL
+    for command in commands:
+        if isinstance(command, str) and _command_writes_generated_bootstrap(command, root):
+            return _BUNDLE_EDIT_DENIAL
+    return ""
+
+
 def _operation_boundary_block(commands: tuple[str, ...], project: Path) -> str:
     """Force-push, private-remote, relayed-delete, and secret checks on the real command."""
+    for command in commands:
+        bundle = generated_bundle_edit_reason("", None, (command,), root=project)
+        if bundle:
+            return bundle
     script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
     if not script.is_file():
         return ""

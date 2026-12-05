@@ -22,6 +22,11 @@ from pathlib import Path
 VERSION_FILE = "VERSION"
 _CE_UI_PATHS = frozenset({"bootstrap.py", "installer/bootstrap.py", "runtime/ce_ui.py"})
 _RETRIEVE_PATHS = frozenset({"bootstrap.py", "installer/bootstrap.py", "runtime/retrieve.py"})
+_GENERATED_BUNDLE = frozenset({"bootstrap.py", "installer/bootstrap.py"})
+_GENERATED_BUNDLE_DENIAL = (
+    "generated bundle denied: edit installer/bootstrap_parts and run "
+    "python3 scripts/ci/build_bootstrap.py"
+)
 
 
 def ce_version_bump_failures(root: Path, paths: list[str]) -> list[str]:
@@ -521,6 +526,8 @@ def overlay_pre_push_failures(
     failures.extend(ce_version_bump_failures(root, normalized))
     if not normalized:
         return failures
+    if any(item in _GENERATED_BUNDLE for item in normalized):
+        failures.append(_GENERATED_BUNDLE_DENIAL)
     if any(item in _CE_UI_PATHS for item in normalized):
         failures.extend(ce_ui_sync_failures(root))
     if any(item in _RETRIEVE_PATHS for item in normalized):
