@@ -485,6 +485,26 @@ def _computed_head_assignment_safe(command: str, name: str) -> bool:
     return True
 
 
+def _joined_expansion_is_delete(head: str, command: str) -> bool:
+    """True when $A$B is built from literal pieces that spell a delete."""
+    if not re.fullmatch(
+        r"(?:\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)){2,}",
+        head,
+    ):
+        return False
+    pieces: list[str] = []
+    for brace, bare in re.findall(
+        r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)",
+        head,
+    ):
+        name = brace or bare
+        match = re.search(rf"(?:^|[;\n])\s*{name}=([^\s;]*)", command)
+        if match is None or not match.group(1) or any(ch in match.group(1) for ch in "$`"):
+            return False
+        pieces.append(match.group(1).strip("'\""))
+    return bool(_DELETE_STEM.fullmatch("".join(pieces)))
+
+
 def _refuse_computed_head(head: str, words: list[str]) -> None:
     """Refuse a head this parser cannot see, except a plain ``$VAR`` with no delete hint.
 
@@ -511,6 +531,16 @@ def _refuse_computed_head(head: str, words: list[str]) -> None:
         and not _DELETE_STEM.search(identifier)
         and not has_delete_flag
         and _computed_head_assignment_safe(command, identifier)
+    ):
+        return
+    # A substitution or property expansion is a delete only when the command
+    # names one. echo "$($lines.Count)" and $(echo ls) stay allowed.
+    # $(echo rm), $rm_bin -rf, and a head assembled into rm do not.
+    if (
+        identifier is None
+        and not _command_has_delete_hint(command)
+        and not has_delete_flag
+        and not _joined_expansion_is_delete(head, command)
     ):
         return
     _note_span(words)
