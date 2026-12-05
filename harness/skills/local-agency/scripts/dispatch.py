@@ -343,6 +343,29 @@ def validate_brief_check(
     return {"ok": True}
 
 
+def _brief_pasted_doc_missing_newline(brief_text: str) -> str | None:
+    """Return the path of a pasted documentation body that lacks a trailing newline."""
+    lines = brief_text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.endswith(".md") or " " in stripped:
+            continue
+        if index + 1 >= len(lines):
+            continue
+        opening = lines[index + 1]
+        if not re.fullmatch(r"```(?:[A-Za-z0-9_+-]*)", opening.strip()):
+            continue
+        body_start = sum(len(entry) for entry in lines[: index + 2])
+        closing = brief_text.find("```", body_start)
+        if closing < 0:
+            continue
+        body = brief_text[body_start:closing]
+        if not body or body.endswith("\n"):
+            continue
+        return stripped
+    return None
+
+
 def validate_small_context_brief(
     brief_text: str, n_ctx: int, root: Path | None = None
 ) -> dict[str, object]:
@@ -354,6 +377,12 @@ def validate_small_context_brief(
     has_verify = re.search(r"\bverify(?:_cmd)?\b", folded) is not None
     if not has_files or not has_verify:
         return {"ok": False, "reason": "brief lacks FILES scope or VERIFY command"}
+    missing_newline = _brief_pasted_doc_missing_newline(brief_text)
+    if missing_newline is not None:
+        return {
+            "ok": False,
+            "reason": f"pasted documentation {missing_newline} does not end with a newline",
+        }
     base = root or Path(__file__).resolve().parents[3]
     ranged = re.compile(r":L\d+|:\d+-\d+|\bL\d+-L\d+")
     verify_line = re.compile(r"\bverify(?:_cmd)?\b", re.IGNORECASE)
