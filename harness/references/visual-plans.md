@@ -4,13 +4,13 @@
 
 Schema: `schemas/ce-plan.v1.json`. Text is whitespace-collapsed and capped at 500 characters. A plan has at most 100 steps. Step status is `pending`, `in_progress`, `done`, `failed`, `skipped`, or `blocked`. The task ledger row `kind: plan-step` is the status record. `<TASK>.plan.json` keeps the definition and a cached projection.
 
-Three-state hosts map `blocked` to `pending` and `skipped` to `completed`. `failed` maps to `pending`. OpenBot and Codex use `inProgress`. ACP and Claude use `in_progress`.
+Three-state hosts map `blocked` to `pending` and `skipped` to `completed`. `failed` maps to `pending`. OpenBot and Codex use `inProgress`. ACP, Claude, OpenCode, and Gemini use `in_progress`.
 
 ## Commands
 
 ```text
 tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT] [--triage public-contract]
-tool.py plan show TASK [--format term|md|mermaid|html|json] [--out PATH] [--pr-section]
+tool.py plan show TASK [--format term|md|mermaid|html|json|compact] [--out PATH] [--pr-section]
 tool.py plan step TASK STEP --status STATUS [--evidence KIND:REF]... [--note TEXT]
 tool.py plan edit TASK (--add TITLE [--after ID] | --remove ID | --move ID --after ID | --retitle ID TEXT)
 tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT]
@@ -18,6 +18,7 @@ tool.py plan approve TASK --request-code
 tool.py plan stop TASK
 tool.py plan gate TASK
 tool.py plan watch TASK
+tool.py plan watch --latest
 tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 ```
 
@@ -25,7 +26,7 @@ Exit codes: 0 ok, 1 validation, 2 usage, 4 awaiting approval, 5 stopped, 6 no pl
 
 `plan new` requires approval when `--triage public-contract` is set or the plan has at least three steps. Fewer steps are not required. `--from-md` reads an OpenBot checklist: text above the boxes is the explanation, `- [ ]` is pending, and `- [x]` is done.
 
-`plan show --format term` prints `Plan: <title>  N/M done`. The title is the explanation when it is 1 to 80 characters, otherwise `Plan`. A UTF-8 tty uses `✓ ◉ · ✗ ⊘ ⏸`. A non-tty or a non-UTF-8 stream uses `[x] [>] [ ] [!] [-] [=]` and no colour. The running step shows `activeText`. `--format md` is a GitHub task list. `--pr-section` adds a `## Plan` heading. `--format mermaid` is a `flowchart TD`. `--format html` is one self-contained file with no external request.
+`plan show --format term` prints `Plan: <title>  N/M done`. The title is the explanation when it is 1 to 80 characters, otherwise `Plan`. A UTF-8 tty uses `✓ ◉ · ✗ ⊘ ⏸`. A non-tty or a non-UTF-8 stream uses `[x] [>] [ ] [!] [-] [=]` and no colour. The running step shows `activeText`. `--format md` is a GitHub task list. `--pr-section` adds a `## Plan` heading. `--format mermaid` is a `flowchart TD`. `--format html` is one self-contained file with no external request. `--format compact` is one line of at most 160 characters.
 
 `plan edit` bumps `revision` and returns a required plan to `awaiting` when a step that is not done is added, removed, moved, or retitled. Status and evidence do not.
 
@@ -43,12 +44,14 @@ A step with `verify` cannot become `done` without `--evidence KIND:REF` or `--no
 
 ## Live status
 
-`plan watch` polls the plan file at most once a second and exits when every step is terminal. `on_checkpoint(task, step)` records a plan step when the id matches. `tool.py checkpoint` does not call it yet. `resume_block` is the plan text, including approval comments, that belongs under the existing `Resume at:` line.
+`plan watch TASK` polls that plan at most once a second and exits when every step is terminal. `plan watch --latest` takes no task. With no active plan it prints `Waiting for active ChaosEngine plan...` and keeps polling once a second. It does not exit 6. It attaches to the newest plan that still has an open step, redraws when a step id, status, or active text changes, and switches when a newer open plan appears. `on_checkpoint(task, step)` records a plan step when the id matches. `tool.py checkpoint` does not call it yet. `resume_block` is the plan text, including approval comments, that belongs under the existing `Resume at:` line.
+
+Scoped and big tasks materialize `<TASK>.plan.json` with `tool.py plan new` after scoping. A trivial one-file reversible task does not create a plan. Native todo tools on `PostToolUse` are `TodoWrite`, `TaskCreate`, `TaskUpdate`, `update_plan`, `todowrite`, and `write_todos`. Other tools are not mirrored. Update that checklist only when a step moves between `pending`, `in_progress`, and `done` or `blocked`. Do not place the live checklist above the static system prompt. Tier 1 hosts use the native todo tool. Tier 2 is the `plan watch --latest` pane. Tier 3 is the compact line.
 
 ## Host UI
 
-`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. A sticky pull-request or issue comment is posted only when the owner sets `plan.sticky_comment = true` in `.chaos-engine.toml`. The default is off. One comment marked `<!-- ce-plan:TASK -->` is edited in place, at most once a minute. See [outbound send](work-github-playbook.md#outbound-send).
+`tests/fixtures/plan/host-ui-probe.json` records hosts that were not driven as `skipped`. A skipped host is not a pass. Folding a known `TodoWrite`, `todowrite`, `write_todos`, `TaskCreate`, `TaskUpdate`, Codex `update_plan`, or ACP `plan` payload is `fold_tool_call`. An unknown payload is ignored. A sticky pull-request or issue comment is posted only when the owner sets `plan.sticky_comment = true` in `.chaos-engine.toml`. The default is off. One comment marked `<!-- ce-plan:TASK -->` is edited in place, at most once a minute. See [outbound send](work-github-playbook.md#outbound-send).
 
 ## Router pointer
 
-For a public-contract task or a plan of at least three steps, write the plan with `tool.py plan new`, show it, and wait for `tool.py plan approve` before editing. Details stay in this file.
+For a scoped or big task, write the plan with `tool.py plan new` after scoping. A trivial one-file task does not get a plan. For a public-contract task or a plan of at least three steps, show it and wait for `tool.py plan approve` before editing. Details stay in this file.
