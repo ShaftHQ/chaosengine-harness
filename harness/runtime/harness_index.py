@@ -77,7 +77,7 @@ SKILLS = (
      "Use when the orchestrator should delegate one free local OpenCode writer pass instead of editing the tree.",
      "on-demand"),
     ("explore", "portable", "skills/explore/SKILL.md",
-     "Use when building or refreshing a cited project knowledge base from repos, OpenAPI, docs, and connectors. Run tool.py explore. Output stays in the user-owned overlay.",
+     "Use when refreshing a project knowledge base. Run tool.py explore.",
      "on-demand"),
     ("kanban", "portable", "skills/kanban/SKILL.md",
      "Use when work has several deliverables, tickets, or delegates: board, WIP 1 writer + 2 "
@@ -165,9 +165,15 @@ SKILLS = (
      "Use for a read-only product decision before any scope is cut.",
      "on-demand"),
     ("local-agency", "portable", "skills/local-agency/SKILL.md",
-     "Free-first writer path. Use before a host session writer whenever a free or local model can do the item, including OpenCode on a READY local runtime.", "delegation"),
+     "Free-first writer path. Use before a host session writer whenever a free or local model can do the item.", "delegation"),
     ("local-runtimes", "portable", "skills/local-runtimes/SKILL.md",
      "Use when the delegation ladder has already selected a local runtime.", "local-runtime"),
+    ("brain-retrieval", "portable", "skills/brain-retrieval/SKILL.md",
+     "Use when tracing callers, impact, and why a decision was made.",
+     "on-demand"),
+    ("mcp-cli", "portable", "skills/mcp-cli/SKILL.md",
+     "Use tool.py mcp to call one MCP server. A lease is opt-in only.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",

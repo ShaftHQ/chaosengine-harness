@@ -523,14 +523,16 @@ def _pre_rebase_targets(statement: str) -> tuple[str, list[tuple[str, str]]]:
 
 def pre_rebase_guard_reason(commands: tuple[str, ...], cwd: Path) -> str:
     """Refuse git rebase/merge/pull --rebase onto a target that deletes .gitignore or adds secrets/binaries (#266)."""
-    guard = _secret_guard()
-    if guard is None or not hasattr(guard, "pre_rebase_findings"):
-        return ""
+    guard = None
     for command in commands:
         for statement in _shell_statements(command):
             directory, targets = _pre_rebase_targets(statement)
             if not targets:
                 continue
+            if guard is None:
+                guard = _secret_guard()
+                if guard is None or not hasattr(guard, "pre_rebase_findings"):
+                    return ""
             repo_dir = ((cwd / directory) if directory else cwd).resolve()
             for base_ref, target_ref in targets:
                 if not (_git_resolves_tree(repo_dir, base_ref) and _git_resolves_tree(repo_dir, target_ref)):
@@ -700,7 +702,7 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
     )
 
 
-_PULL_REQUEST_URL = re.compile(r"/pull/(\d+)\b")
+_PULL_REQUEST_URL = _LazyPattern(r"/pull/(\d+)\b")
 
 
 def _open_pull_request_state_path(cwd: Path) -> Path:
@@ -724,11 +726,11 @@ def _pull_request_number(event: dict, commands: tuple[str, ...]) -> int | None:
 
 
 _GITHUB_PERMISSION_DENIED = "github-permission-denied"
-_AUTO_MERGE_ARM = re.compile(
+_AUTO_MERGE_ARM = _LazyPattern(
     r"(?:^|[\s;|&])gh\s+pr\s+merge\b[^\n]*--auto\b",
     re.IGNORECASE,
 )
-_FORK_WORKFLOW_APPROVE = re.compile(
+_FORK_WORKFLOW_APPROVE = _LazyPattern(
     r"repos/[^\s]+/actions/runs/\d+/approve|"
     r"actions/runs/\d+/approve|"
     r"gh\s+workflow\s+run\b.*approve|"
@@ -1106,7 +1108,7 @@ _ONE_CLOSE = (
     "when no actionable line remains; awaiting approval: plus a non-empty "
     "draft is the other close with no URL."
 )
-_NEXT_ACTION_MERGE = re.compile(r"(?im)^\s*next action:\s*merge\s+pr\s+(\d+)\b")
+_NEXT_ACTION_MERGE = _LazyPattern(r"(?im)^\s*next action:\s*merge\s+pr\s+(\d+)\b")
 _REVIEW_PACKET = None
 
 
@@ -1420,7 +1422,7 @@ def _command_guard_state(
     push_block = ""
     if _preventive_event(event_name) and not reflection_only:
         push_block = (
-            _overlay_push_block(commands)
+            _overlay_push_block(commands, project)
             or _pr_body_block(commands)
             or merged_pr_push_block(commands, project)
             or consent_stop_block(commands)

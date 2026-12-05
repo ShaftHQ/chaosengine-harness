@@ -9,11 +9,32 @@ import hmac
 import json
 import os
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import secrets
 import shlex
 import subprocess
 import sys
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,10 +59,10 @@ DISPOSITIONS = frozenset(
     {"guidance-fixed", "issue-filed", "knowledge-recorded", "nothing-durable", "degraded"}
 )
 NON_ATTEMPT_REASONS = frozenset({"setup-error", "syntax-error", "capability-probe"})
-_SAFE_TEXT = re.compile(r"^[^\r\n\x00]{1,240}$")
+_SAFE_TEXT = _LazyPattern(r"^[^\r\n\x00]{1,240}$")
 # Machine-local filesystem paths only. "POST /upload/policies" is an HTTP
 # route, and "user: the owner" is prose. Neither is a home directory.
-_ABSOLUTE_PATH = re.compile(
+_ABSOLUTE_PATH = _LazyPattern(
     r"(?i)(?:"
     r"[a-z]:[\\/][^\s]+"
     r"|\\\\[^\s\\/]+[\\/][^\s]+"
@@ -50,11 +71,11 @@ _ABSOLUTE_PATH = re.compile(
     r"|\b(?:home|users|workspace)[\\/][^\s]+"
     r")"
 )
-_SECRET = re.compile(
+_SECRET = _LazyPattern(
     r"(?i)(?:(?:password|secret|access[_-]?token|token|credential|api[_-]?key|"
     r"authorization)\s*(?:=|:)\s*\S+|bearer\s+\S+)"
 )
-_GITHUB_ISSUE_URL = re.compile(r"https://github\.com/[^/]+/[^/]+/issues/[1-9]\d*")
+_GITHUB_ISSUE_URL = _LazyPattern(r"https://github\.com/[^/]+/[^/]+/issues/[1-9]\d*")
 # Distinct-fingerprint failures only count toward a third-fix checkpoint when
 # they are recent. A long goal session collects unrelated failures over hours;
 # they are not a stuck fix loop. Repeated fingerprints and explicit triggers
@@ -77,7 +98,7 @@ def ledger_path(session_id: str) -> Path:
     key = hashlib.sha256(session_id.strip().encode("utf-8")).hexdigest()[:32]
     base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isabs(base):
-        base = tempfile.gettempdir()
+        base = os.environ.get("TEMP", ".") if os.name == "nt" else "/tmp"
     return Path(base, "agent-session-ledger", f"{key}.json")
 
 
@@ -222,10 +243,10 @@ def _bounded_token(value: object, fallback: str = "unknown") -> str:
     return rendered[:80] or fallback
 
 
-_MISSING_TOOL_LINE = re.compile(
+_MISSING_TOOL_LINE = _LazyPattern(
     r"(?i)(?:^|\s)(?P<tool>[A-Za-z0-9_.+-]{1,64}): (?:command not found|not found)\s*$"
 )
-_ENOENT_QUOTED = re.compile(
+_ENOENT_QUOTED = _LazyPattern(
     r"(?i)No such file or directory: ['\"](?P<tool>[^'\"]+)['\"]"
 )
 

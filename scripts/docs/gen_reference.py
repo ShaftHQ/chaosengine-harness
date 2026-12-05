@@ -422,6 +422,8 @@ def render_agent(root: Path) -> str:
         "| --- | --- | --- | --- | --- | --- |",
     ])
     for row in load_env_entries(root):
+        if row.get("class") == "internal":
+            continue
         sites = list(row.get("read_at") or [])[:1]
         out.append(
             "| `{name}` | {cls} | {optin} | `{default}` | {effect} | {source} |".format(

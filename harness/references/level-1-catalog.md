@@ -13,6 +13,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Add-ons | Optional design/video/project-pack bundles; opt-in flags, never default | [`addons.md`](addons.md) |
 | API integration testing | HTTP, event, or contract API tests; pack client syntax stays delegated | [`../skills/api-integration-testing/SKILL.md`](../skills/api-integration-testing/SKILL.md) |
 | Appium driver npm recover | Appium npm null-package; uninstall then install --source=npm | [`appium-driver-npm-recover.md`](appium-driver-npm-recover.md) |
+| Brain retrieval | Callers, blast radius, why a decision was made, or a symbol's live triples | [`../skills/brain-retrieval/SKILL.md`](../skills/brain-retrieval/SKILL.md) |
 | CE brief | Locator-only system brief for local-agency design turns | [`../runtime/ce_brief.py`](../runtime/ce_brief.py) |
 | CE brief eval fixtures | Unit/eval contracts for locator-only brief + byte caps | [`../evals/ce-brief-unit-fixtures.json`](../../evals/ce-brief-unit-fixtures.json) |
 | CI status economy | Babysit: digest-only CI status, one status channel, fingerprint-first logs, executor prompt schema | [`ci-status-economy.md`](execution-workflows.md#ci-status-economy) |
@@ -61,6 +62,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Learn from external harnesses | Deep pass over one external harness: inventory the local registry, map each idea, and file a ticket | [`../skills/learn-from-external-harnesses/SKILL.md`](../skills/learn-from-external-harnesses/SKILL.md) |
 | Learn traces | Portable /learn map-reduce-verify; host TUI optional | [`learn-traces.md`](learn-traces.md) |
 | Local OpenAI-compat | Optional Ollama / LM Studio / llamacpp OpenAI-compat peers; never CE-installed; not OmniRoute/FreeToken plugins | [`../skills/local-runtimes/references/local-openai-compat.md`](../skills/local-runtimes/references/local-openai-compat.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/local-openai-compat.md`) |
+| MCP CLI | Call one MCP tool through tool.py mcp. A lease is opt-in | [`../skills/mcp-cli/SKILL.md`](../skills/mcp-cli/SKILL.md) |
 | Memory provenance | Origin + trust on learned items; quarantine untrusted until verified | [`memory-provenance.md`](harness-learn.md#memory-provenance-trust-and-quarantine) |
 | Meta-optimize | Periodic offline review of shared logs; not continuous | [`meta-optimize.md`](meta-optimize.md) |
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |

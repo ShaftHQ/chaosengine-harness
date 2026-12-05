@@ -32,7 +32,7 @@ def test_brain_cli_main_prints_off_without_a_socket(tmp_path: Path, monkeypatch:
     assert main(["other"], home=tmp_path) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "usage: brain status\n"
+    assert captured.err == "usage: brain map|kg-query|kg-add|tunnel|explain\n"
     assert calls == []
 
 

@@ -454,3 +454,14 @@ def test_spawn_prefix_is_on_the_refresh_command(tmp_path, monkeypatch) -> None:
     assert "19" in seen[0]
     assert "ionice" in seen[0]
     assert "--if-stale" in seen[0]
+
+
+def test_delegate_context_caps_at_budget_and_warns_on_oversized_n_ctx() -> None:
+    context_budget = _load("ce_context_budget_576", RUNTIME / "context_budget.py")
+    assert context_budget.delegate_context_limit(131072, 60000) == 60000
+    warning = context_budget.n_ctx_doctor(131072, 60000)
+    assert warning
+    assert "131072" in warning
+    assert "60000" in warning
+    assert context_budget.delegate_context_limit(60000, 60000) == 60000
+    assert context_budget.n_ctx_doctor(60000, 60000) == ""

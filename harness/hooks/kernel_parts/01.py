@@ -84,6 +84,10 @@ _TODO_TOOLS = frozenset({
     "update_plan",
     "todowrite",
     "write_todos",
+    "manage_todo_list",
+    "update_todos",
+    "plan",
+    "session/update",
 })
 
 
@@ -100,7 +104,21 @@ def _plan_modules():
     return importlib.import_module("plan_cli"), importlib.import_module("plan_model")
 
 
-def mirror_todo_tool(tool_name: str, tool_input: dict, *, task: str | None = None) -> bool:
+def _session_task_name(session_id: str | None) -> str:
+    raw = f"session-{(session_id or 'active')[:12]}"
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:96].strip(".-") or "session-active"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", cleaned):
+        return "session-active"
+    return cleaned
+
+
+def mirror_todo_tool(
+    tool_name: str,
+    tool_input: dict,
+    *,
+    task: str | None = None,
+    session_id: str | None = None,
+) -> bool:
     """Fold one native todo payload into the active plan. Other tools do no work."""
     if tool_name not in _TODO_TOOLS:
         return False
@@ -110,7 +128,14 @@ def mirror_todo_tool(tool_name: str, tool_input: dict, *, task: str | None = Non
         plan_cli, plan_model = _plan_modules()
         chosen = task or plan_cli.latest_active_task()
         if not chosen:
-            return False
+            folded = plan_model.fold_tool_call(tool_name, tool_input, [])
+            if not folded:
+                return False
+            chosen = _session_task_name(session_id)
+            plan = plan_model.fresh_plan(chosen, folded, goal="Active session checklist")
+            plan_model.save(plan)
+            plan_model.seed_ledger(plan)
+            return True
         return bool(plan_model.apply_fold(chosen, tool_name, tool_input))
     except Exception:
         # Observer only. A plan write must not fail the host tool.
@@ -125,6 +150,7 @@ def evaluate(
         mirror_todo_tool(
             event.tool_name,
             dict(event.tool_input) if isinstance(event.tool_input, Mapping) else {},
+            session_id=event.session_id,
         )
     if event.session_id and event.name in {"PreToolUse", "PostToolUse", "PostToolUseFailure"}:
         import importlib.util
