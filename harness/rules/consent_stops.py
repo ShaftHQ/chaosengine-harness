@@ -10,15 +10,37 @@ from __future__ import annotations
 
 import re
 
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
 
-_REMOTE = re.compile(
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
+
+
+_REMOTE = _LazyPattern(
     r"(?:--remote-debugging-port(?:\s*=\s*|\s+)\d+"
     r"|--remote-debugging-pipe\b"
     r"|--remote-debugging-address\b)",
     re.IGNORECASE,
 )
-_USER_DATA_FLAG = re.compile(r"--user-data-dir(?:\s*=\s*|\s+)", re.IGNORECASE)
-_DEFAULT_PROFILE = re.compile(
+_USER_DATA_FLAG = _LazyPattern(r"--user-data-dir(?:\s*=\s*|\s+)", re.IGNORECASE)
+_DEFAULT_PROFILE = _LazyPattern(
     r"(?:\.config/google-chrome\b"
     r"|application support/google/chrome\b"
     r"|google/chrome/user data\b"
@@ -36,13 +58,13 @@ REMAKE_DENIAL = (
 REA_VIDEO_DENIAL = (
     "ChaosEngine refused installing JuneYaooo/rea-video. Do not install or vendor it."
 )
-_REA_VIDEO = re.compile(r"juneyaooo/rea-video", re.IGNORECASE)
-_METHOD_ONLY = re.compile(r"method-only", re.IGNORECASE)
-_OWN_CAPTURE = re.compile(
+_REA_VIDEO = _LazyPattern(r"juneyaooo/rea-video", re.IGNORECASE)
+_METHOD_ONLY = _LazyPattern(r"method-only", re.IGNORECASE)
+_OWN_CAPTURE = _LazyPattern(
     r"\b(?:own[- ]capture|my own capture|our capture|source is ours)\b",
     re.IGNORECASE,
 )
-_REMAKE = re.compile(
+_REMAKE = _LazyPattern(
     r"\b(?:remake|recreate|re-create)\b|\bclosely\s+copy\b|\bclose[- ]copy\b",
     re.IGNORECASE,
 )
@@ -54,6 +76,12 @@ def consent_text_reason(text: str) -> str:
     Method-only text analysis and an own-capture request stay allowed.
     """
     body = str(text or "")
+    folded = body.casefold()
+    if not any(
+        token in folded
+        for token in ("rea-video", "remake", "recreate", "re-create", "copy", "method-only", "capture")
+    ):
+        return ""
     if _REA_VIDEO.search(body):
         return REA_VIDEO_DENIAL
     if _METHOD_ONLY.search(body):
@@ -68,6 +96,8 @@ def consent_text_reason(text: str) -> str:
 def consent_command_reason(command: str) -> str:
     """Deny a CDP or remote-debugging attach to a default browser profile."""
     text = str(command or "")
+    if "remote-debugging" not in text.casefold():
+        return ""
     if not _REMOTE.search(text):
         return ""
     found, directory = _last_user_data_dir(text)

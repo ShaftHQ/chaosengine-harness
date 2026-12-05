@@ -287,7 +287,7 @@ def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
     return True
 
 
-_EXPLICIT_STALE = re.compile(
+_EXPLICIT_STALE = _LazyPattern(
     r"""(?i)(?:"status"\s*:\s*"stale"|'status'\s*:\s*'stale'|freshness\s*[:=]\s*['\"]?stale\b)"""
 )
 

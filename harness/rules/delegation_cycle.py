@@ -9,6 +9,28 @@ from __future__ import annotations
 
 import importlib.util
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 from pathlib import Path
 from typing import Any
 
@@ -27,25 +49,25 @@ def _load_sibling(name: str):
     return mod
 
 
-_SECRET = re.compile(
+_SECRET = _LazyPattern(
     r"\b(?:ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{8,})\b"
 )
-_PASSWORD = re.compile(r"\b(password|token)[ \t]*[:=][ \t]*(\S+)", re.I)
-_PLACEHOLDER_VALUE = re.compile(
+_PASSWORD = _LazyPattern(r"\b(password|token)[ \t]*[:=][ \t]*(\S+)", re.I)
+_PLACEHOLDER_VALUE = _LazyPattern(
     r"^(?:#.*|//.*|\$(?:\{[^}]*\}|\w+)|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|['\"]+)$",
     re.I,
 )
-_QUOTE_CLOSING = re.compile(r"^['\"][)\]},;:\s]*$")
-_REGEX_CAPTURE = re.compile(r"^\(.+\)$|^\(.+\):$|^\(.+\)'$")
-_CODE_EXPR = re.compile(
+_QUOTE_CLOSING = _LazyPattern(r"^['\"][)\]},;:\s]*$")
+_REGEX_CAPTURE = _LazyPattern(r"^\(.+\)$|^\(.+\):$|^\(.+\)'$")
+_CODE_EXPR = _LazyPattern(
     r"^(?:"
     r"[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*\[[^\]]*\]"
     r"|[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*\([^)]*\)"
     r"|[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+"
     r")$"
 )
-_BARE_NAME = re.compile(r"^[A-Za-z_][\w]*$")
-_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+_BARE_NAME = _LazyPattern(r"^[A-Za-z_][\w]*$")
+_JWT = _LazyPattern(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 
 
 # Bare identifiers are code. These words are literals even with no digit.
@@ -77,25 +99,25 @@ def _password_hit(text: str) -> bool:
             continue
         return True
     return False
-_RETRIEVE = re.compile(
+_RETRIEVE = _LazyPattern(
     r"retrieve:\s*(?:used|skipped\([^)\n]+\)|exempt\([^)\n]+\))",
     re.I,
 )
-_OVERLAY_SKIP_LINE = re.compile(
+_OVERLAY_SKIP_LINE = _LazyPattern(
     r"(?im)^[ \t>*-]*`?retrieve:[ \t]*(?:[\w.-]+[ \t]+)?skipped\b[^\n]*"
     r"(?:no\s+\.chaos-engine overlay|no installed \.chaos-engine/tool\.py)"
 )
-_EXEMPT_LINE = re.compile(
+_EXEMPT_LINE = _LazyPattern(
     r"(?im)^[ \t>*-]*`?retrieve:[ \t]*(?:[\w.-]+[ \t]+)?exempt\b"
 )
-_OVERLAY_EXCUSE = re.compile(
+_OVERLAY_EXCUSE = _LazyPattern(
     r"no\s+\.chaos-engine overlay|no installed \.chaos-engine/tool\.py",
     re.I,
 )
-_PROVIDER_CHROME = re.compile(
+_PROVIDER_CHROME = _LazyPattern(
     r"CURSOR_AGENT_PR_BODY_BEGIN|CURSOR_AGENT_PR_BODY_END|cursor\.com/agents"
 )
-_FOUNDER = re.compile(r"\b(?:co-)?founder\b|\bceo\b", re.I)
+_FOUNDER = _LazyPattern(r"\b(?:co-)?founder\b|\bceo\b", re.I)
 
 
 def _delegation_order_hits(record: dict[str, Any]) -> list[str]:

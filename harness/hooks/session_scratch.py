@@ -13,6 +13,28 @@ from __future__ import annotations
 import json
 import os
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import subprocess  # nosec B404 - fixed gh argv for the session-end filing.
 import time
 from datetime import UTC, datetime
@@ -28,17 +50,17 @@ FILE_BUDGET_SECONDS = 2.0
 MAX_FILED = 8
 MAX_TEXT = 400
 MAX_NOTES = 200
-_SECRET = re.compile(
+_SECRET = _LazyPattern(
     r"(?i)(?:bearer\s+\S+|(?:password|secret|api[_-]?key|access[_-]?token|token|credential)\s*[:=]\s*\S+)"
 )
-_PATH = re.compile(r"(?:[A-Za-z]:\\|/(?:home|Users|tmp|var|private|media)/)[^\s\"']+")
-_ISSUE_URL = re.compile(r"https://github\.com/\S+/issues/[1-9][0-9]*")
-_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_KIND_LINE = re.compile(
+_PATH = _LazyPattern(r"(?:[A-Za-z]:\\|/(?:home|Users|tmp|var|private|media)/)[^\s\"']+")
+_ISSUE_URL = _LazyPattern(r"https://github\.com/\S+/issues/[1-9][0-9]*")
+_REPO = _LazyPattern(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_KIND_LINE = _LazyPattern(
     r"(?i)^(thinking|repetition|issue|enhancement|highlight|prevention)\s*:\s*(.+)$"
 )
-_TRACKED_URL = re.compile(r"tracked:\s*(https://github\.com/\S+)", re.IGNORECASE)
-_AWAITING_APPROVAL = re.compile(r"-?\s*awaiting approval:\s*\S+", re.IGNORECASE)
+_TRACKED_URL = _LazyPattern(r"tracked:\s*(https://github\.com/\S+)", re.IGNORECASE)
+_AWAITING_APPROVAL = _LazyPattern(r"-?\s*awaiting approval:\s*\S+", re.IGNORECASE)
 
 
 def note_has_valid_close(message: str) -> bool:
