@@ -619,7 +619,14 @@ def _mark_awaiting_receipt(project: Path, session_id: str | None) -> None:
     _write_payload(project, payload)
 
 
-def _mark_session(project: Path, session_id: str | None, *, owe: bool = False, retrieved: bool = False) -> None:
+def _mark_session(
+    project: Path,
+    session_id: str | None,
+    *,
+    owe: bool = False,
+    retrieved: bool = False,
+    nudge_shown: bool = False,
+) -> None:
     """Record retrieveOwed or clear it. A retrieved session does not owe again."""
     now = time.time()
     payload = _load_payload(project)
@@ -634,8 +641,10 @@ def _mark_session(project: Path, session_id: str | None, *, owe: bool = False, r
         if not row.get("retrieveOwed"):
             row["announce"] = True
         row["retrieveOwed"] = True
-    else:
+    elif not nudge_shown:
         return
+    if nudge_shown:
+        row["nudgeShown"] = True
     row["updated"] = now
     sessions[key] = row
     payload["sessions"] = sessions
