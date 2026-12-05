@@ -73,6 +73,9 @@ SKILLS = (
      "Use when asked to scan, analyze, or learn from an external repository, "
      "skill set, or agent harness.",
      "on-demand"),
+    ("opencode-delegate", "portable", "skills/opencode-delegate/SKILL.md",
+     "Use when the orchestrator should delegate one free local OpenCode writer pass instead of editing the tree.",
+     "on-demand"),
     ("explore", "portable", "skills/explore/SKILL.md",
      "Use when building or refreshing a cited project knowledge base from repos, OpenAPI, docs, and connectors. Run tool.py explore. Output stays in the user-owned overlay.",
      "on-demand"),

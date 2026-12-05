@@ -154,8 +154,11 @@ def _file_cap_failures(
     """Return ``file cap {count} > {cap}`` when the count exceeds the cap.
 
     Omitted numbers use the tracked census and production ``FILE_CAP``.
+    A fixture root with no hygiene script has no census, so the cap check is skipped.
     """
     if count is None or cap is None:
+        if not (root / "scripts" / "ci" / "check_repo_hygiene.py").is_file():
+            return []
         module = _load(root, "scripts/ci/check_repo_hygiene.py", "ce_hygiene_file_cap")
         if cap is None:
             cap = int(module.FILE_CAP)
@@ -167,7 +170,12 @@ def _file_cap_failures(
 
 
 def _hygiene_failures(root: Path) -> list[str]:
-    """Surface ``check_repo_hygiene.py`` findings as failure strings."""
+    """Surface ``check_repo_hygiene.py`` findings as failure strings.
+
+    Fixture roots that only carry a ce_ui sample have no hygiene script.
+    """
+    if not (root / "scripts" / "ci" / "check_repo_hygiene.py").is_file():
+        return []
     module = _load(root, "scripts/ci/check_repo_hygiene.py", "ce_hygiene_offline")
     failures: list[str] = []
     measured = module.bundle_bytes(root)
