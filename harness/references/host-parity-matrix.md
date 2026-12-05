@@ -117,6 +117,8 @@ The previous Grok URL `https://docs.x.ai/docs/guides/grok-build/hooks` returned 
 
 Codex says the same command in two files for one event can run twice. This tree writes Codex hooks only in `.codex/hooks.json`. `plugins/chaos-engine/hooks/hooks.json` stays an empty `hooks` object, and `.codex/config.toml` has no `[hooks]` table. No second ChaosEngine command was registered for one host event, so none was removed. Grok also reads `.claude/settings.json` and `.cursor/hooks.json`. That fan-out is the host, not a second copy of the Grok command.
 
+Codex PreToolUse deny stays exit code 2 with the deny JSON on stdout. Codex blocks that exit only when stderr has a non-empty plain-text reason. Empty stderr is a failed hook and the tool still runs. ChaosEngine writes the reason to stderr and does not switch the deny to exit 0.
+
 ## Guard runs measured (#108, #123)
 
 No dedupe ships from these counts. `CE_HOOK_TRACE` stays off unless set, and one call writes one line. Do not register Stop a second time, and do not drop the second Stop in `launch.py`. A repository rooted under `/tmp` is not project-trusted, so Grok loads no project hooks there.
