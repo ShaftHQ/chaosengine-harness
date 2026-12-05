@@ -117,6 +117,16 @@ def _row_step(cells: list[str]) -> str:
     return label
 
 
+def test_required_job_stays_structure_and_syntax() -> None:
+    """#572: a harness-test failure must not fail the required structure job."""
+    names = _required_steps()
+    assert "Harness tests" not in names
+    assert "Harness eval suite" not in names
+    assert "Root layout" in names
+    assert "Python syntax" in names
+    assert "Generated reference check" in names
+
+
 def test_required_job_steps_each_have_one_checklist_row() -> None:
     rows = _checklist_rows(_reviewer_section())
     present = {_row_step(row) for row in rows}

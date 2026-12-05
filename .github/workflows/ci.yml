@@ -120,6 +120,19 @@ jobs:
       - name: Mermaid validation
         run: python3 scripts/ci/docs_drift.py --mermaid
 
+  harness-suite:
+    name: Harness suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
       - name: Harness eval suite
         run: python3 scripts/ci/chaos_engine_harness_eval_suite.py --json
 
@@ -181,8 +194,36 @@ jobs:
       - name: Tool entrypoint smoke
         run: python harness/tool.py --help || python tool.py --help
 
+  heavy-schedule:
+    name: Schedule heavy jobs
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ steps.gate.outputs.core }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Skill-only diff skips Core
+        id: gate
+        shell: bash
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "core=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          if ! files="$(git diff --name-only "$base" HEAD)"; then
+            echo "core=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          decision="$(printf '%s\n' "$files" | python3 scripts/ci/check_repo_hygiene.py --schedule-core)"
+          echo "core=$decision" >> "$GITHUB_OUTPUT"
+
   core-cross-os:
     name: Core ${{ matrix.os }}
+    needs: heavy-schedule
+    if: needs.heavy-schedule.outputs.core == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:

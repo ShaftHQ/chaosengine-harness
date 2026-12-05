@@ -3,8 +3,9 @@
 
 ``ce_version_bump_failures`` is the VERSION gate. The push hook calls
 ``overlay_pre_push_failures(project)`` with no changed-path list. An empty
-list does not invent a version-bump diff. The same call still runs the file-cap
-check and the offline ``run:`` steps that precede ``Harness eval suite``.
+list does not invent a version-bump diff. The same call still runs the offline
+``run:`` steps that precede ``Harness eval suite``. An explicit file count and
+cap still report ``file cap N > M``. There is no absolute tracked-file ceiling.
 """
 from __future__ import annotations
 
@@ -119,18 +120,96 @@ _LAYOUT_FILES = (
 )
 
 
-def _load(root: Path, relative: str, name: str):
-    path = (root / relative).resolve()
-    cached = _MODULE_CACHE.get(path)
+def _load_file(path: Path, name: str):
+    resolved = path.resolve()
+    cached = _MODULE_CACHE.get(resolved)
     if cached is not None:
         return cached
-    spec = importlib.util.spec_from_file_location(name, path)
+    spec = importlib.util.spec_from_file_location(name, resolved)
     if spec is None or spec.loader is None:
-        raise ImportError(relative)
+        raise ImportError(str(resolved))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    _MODULE_CACHE[path] = module
+    _MODULE_CACHE[resolved] = module
     return module
+
+
+def _load(root: Path, relative: str, name: str):
+    return _load_file(root / relative, name)
+
+
+# Harness source and an installed overlay both keep the helper under runtime/.
+# Flat chaos-engine/ and .chaos-engine/ copies stay as a fallback, not the only lookup.
+_CLIENT_NAME_SCRUB_RELATIVE = (
+    "harness/runtime/client_name_scrub.py",
+    ".chaos-engine/runtime/client_name_scrub.py",
+    "chaos-engine/runtime/client_name_scrub.py",
+    "runtime/client_name_scrub.py",
+    ".chaos-engine/client_name_scrub.py",
+    "chaos-engine/client_name_scrub.py",
+)
+
+
+def _git_text(root: Path, *args: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    token = (completed.stdout or "").strip()
+    return token or None
+
+
+def _as_absolute(root: Path, text: str) -> Path:
+    path = Path(text)
+    if path.is_absolute():
+        return path
+    return (root / path).resolve()
+
+
+def _client_name_scrub_bases(root: Path) -> list[Path]:
+    """This checkout, plus the primary worktree when ``root`` is a linked worktree."""
+    bases = [root]
+    toplevel = _git_text(root, "rev-parse", "--show-toplevel")
+    common = _git_text(root, "rev-parse", "--git-common-dir")
+    if toplevel is None or common is None:
+        return bases
+    if _as_absolute(root, toplevel).resolve() != root.resolve():
+        return bases
+    main = _as_absolute(root, common).parent.resolve()
+    if main != root.resolve() and main.is_dir():
+        bases.append(main)
+    return bases
+
+
+def _client_name_scrub_path(root: Path) -> Path | None:
+    for base in _client_name_scrub_bases(root):
+        for relative in _CLIENT_NAME_SCRUB_RELATIVE:
+            path = base / relative
+            if path.is_file():
+                return path
+    return None
+
+
+def client_name_scrub_failures(
+    root: Path, *, environ: dict[str, str] | None = None
+) -> list[str]:
+    """Skip when the helper or the denylist is absent.
+
+    A fresh worktree whose helper is under ``runtime/`` must not fail closed
+    with a moved-tree error. Sparse fixtures without the helper return [].
+    """
+    path = _client_name_scrub_path(Path(root))
+    if path is None:
+        return []
+    module = _load_file(path, "ce_client_name_scrub_" + str(path.stat().st_ino))
+    return list(module.client_name_scrub_failures(Path(root), environ=environ))
 
 
 def _head_tree(root: Path) -> str | None:
@@ -147,23 +226,16 @@ def _head_tree(root: Path) -> str | None:
 
 
 def _file_cap_failures(
-    root: Path,
+    _root: Path,
     count: int | None = None,
     cap: int | None = None,
 ) -> list[str]:
-    """Return ``file cap {count} > {cap}`` when the count exceeds the cap.
+    """Return ``file cap {count} > {cap}`` when both numbers are passed and count is over cap.
 
-    Omitted numbers use the tracked census and production ``FILE_CAP``.
-    A fixture root with no hygiene script has no census, so the cap check is skipped.
+    Omitted numbers are not a failure. Hygiene has no absolute tracked-file ceiling.
     """
     if count is None or cap is None:
-        if not (root / "scripts" / "ci" / "check_repo_hygiene.py").is_file():
-            return []
-        module = _load(root, "scripts/ci/check_repo_hygiene.py", "ce_hygiene_file_cap")
-        if cap is None:
-            cap = int(module.FILE_CAP)
-        if count is None:
-            count = sum(1 for relative in module._census_paths(root) if (root / relative).is_file())
+        return []
     if count > cap:
         return [f"file cap {count} > {cap}"]
     return []
@@ -340,9 +412,38 @@ def _markdown_link_failures(root: Path) -> list[str]:
     return failures
 
 
+def _committed_text(root: Path, relative: str) -> str | None:
+    """Blob at HEAD. ``None`` when this root is not a git checkout or the path is absent.
+
+    A push publishes the commit. A dirty worktree copy of a generated page must
+    not fail the contract when that commit is clean.
+    """
+    completed = subprocess.run(
+        ["git", "-C", str(root), "show", f"HEAD:{relative}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if completed.returncode != 0:
+        return None
+    return completed.stdout
+
+
 def _reference_failures(root: Path) -> list[str]:
+    if not (root / "scripts" / "docs" / "gen_reference.py").is_file():
+        return []
     module = _load(root, "scripts/docs/gen_reference.py", "ce_gen_reference_offline")
-    return list(module.check(root))
+    failures: list[str] = []
+    for relative, text in module.rendered(root).items():
+        current = _committed_text(root, relative)
+        if current is None:
+            path = root / relative
+            current = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if current != text:
+            failures.append(f"{relative} drifted; run python3 scripts/docs/gen_reference.py")
+    return failures
 
 
 def _docs_mode_failures(root: Path, mode: str) -> list[str]:
@@ -376,7 +477,13 @@ OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
 
 
 def _offline_uncached(root: Path) -> list[str]:
-    """Hygiene is first. Later registry steps keep CI order."""
+    """Hygiene is first. Later registry steps keep CI order.
+
+    A fixture root with no ``check_repo_hygiene.py`` keeps the pre-shift-left
+    skip. A real checkout still runs syntax, root layout, and generated-bundle drift.
+    """
+    if not (root / "scripts" / "ci" / "check_repo_hygiene.py").is_file():
+        return []
     failures = list(_hygiene_failures(root))
     for name, check in OFFLINE_RUN_REGISTRY.items():
         if name == "Repo hygiene":
@@ -409,6 +516,7 @@ def overlay_pre_push_failures(
     root = Path(root)
     failures = _offline_cached(root)
     failures.extend(_file_cap_failures(root, file_count, file_cap))
+    failures.extend(client_name_scrub_failures(root))
     normalized = _normalized_paths(paths)
     failures.extend(ce_version_bump_failures(root, normalized))
     if not normalized:
