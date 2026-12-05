@@ -36,19 +36,7 @@ def _printed_sub(word: str) -> str | None:
         return "".join(parts[2:])
     return None
 def _expand_decoded(text: str) -> list[str]:
-    body = text.strip()
-    if not body:
-        return []
-    folded = body.casefold()
-    if "remove-item" not in folded or "-recurse" not in folded:
-        return [body]
-    words = body.split()
-    try:
-        words = shlex.split(body)
-    except ValueError:
-        pass
-    paths = [word for word in words if not word.startswith("-") and word.casefold() not in {"remove-item", "ri"}]
-    return [body, "rm -rf " + " ".join(shlex.quote(item) for item in paths)] if paths else [body]
+    return _powershell_delete_forms(text)
 _OPAQUE_REASON = "name the command literally"
 def _encoded_blob(arguments: list[str]) -> str | None:
     flags = ("-encodedcommand", "-enc", "-ec", "-e")

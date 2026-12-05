@@ -1340,6 +1340,11 @@ def _python_test_module(arguments: list[str]) -> bool:
     """pytest, unittest, and nose files are fixtures, not commands to mine."""
     module = _flag_value(arguments, ("-m",))
     if not module:
+        for arg in arguments:
+            if arg.startswith("-m") and len(arg) > 2 and not arg.startswith("--"):
+                module = arg[2:]
+                break
+    if not module:
         return False
     return module.split(".", 1)[0] in {"pytest", "unittest", "nose", "nose2"}
 

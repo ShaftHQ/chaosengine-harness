@@ -388,6 +388,8 @@ _SIMPLE_VAR_HEAD = re.compile(r"^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0
 _ASSIGNMENT_WORD = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<append>\+?=)(?P<value>.*)$")
 _EVAL_WORD = re.compile(r"(?:^|[^\w.-])eval\b")
 _DELETE_STEM = re.compile(r"rm|del|unlink|shred|clean|wipe|purge|erase|remove", re.IGNORECASE)
+# PowerShell delete verbs. Literal rmdir stays off this hint.
+_PS_DELETE_HINT = re.compile(r"(?:^|[^\w.-])(?:remove-item|ri|del)\b", re.IGNORECASE)
 _DELETE_STYLE_FLAG = re.compile(r"^-(?:[A-Za-z]*[rR]|[A-Za-z]*f[A-Za-z]*)$|^--(?:recursive|force)$|^-delete$")
 _INDIRECT_LAUNCHERS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "mksh", "python", "python3", "perl", "ruby", "node", "eval"})
 _SPAN: contextvars.ContextVar[str] = contextvars.ContextVar("ce_delete_span", default="")
@@ -412,6 +414,7 @@ def _command_has_delete_hint(command: str) -> bool:
         or PATHLIB_DELETE.search(command)
         or PY_DELETE_HINT.search(command)
         or _EVAL_WORD.search(command)
+        or _PS_DELETE_HINT.search(command)
     )
 
 
