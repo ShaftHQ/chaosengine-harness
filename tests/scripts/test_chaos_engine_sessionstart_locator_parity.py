@@ -15,12 +15,24 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import vendor_root,  hooks_root, runtime_root  # noqa: E402
-MATRIX = ROOT / "references/host-parity-matrix.md"
+from runtime.repo_layout import (  # noqa: E402
+    harness_root,
+    hooks_root,
+    references_root,
+    runtime_root,
+    skills_root,
+    vendor_root,
+)
+MATRIX = references_root(ROOT) / "host-parity-matrix.md"
 
 
 def load_module(name: str, relative: str):
-    path = ROOT / relative
+    if relative.startswith("hooks/"):
+        path = hooks_root(ROOT) / relative.split("/", 1)[1]
+    elif relative.startswith("runtime/"):
+        path = runtime_root(ROOT) / relative.split("/", 1)[1]
+    else:
+        path = ROOT / relative
     if not path.is_file() and "/" not in relative:
         nested = runtime_root(ROOT) / relative
         if nested.is_file():
@@ -292,9 +304,9 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             canonical = project / "chaos-engine"
             skill = canonical / "skills" / "chaos-engine"
             skill.mkdir(parents=True)
-            (canonical / "identity.md").write_bytes((ROOT / "identity.md").read_bytes())
+            (canonical / "identity.md").write_bytes((harness_root(ROOT) / "identity.md").read_bytes())
             (skill / "SKILL.md").write_bytes(
-                (ROOT / "skills/chaos-engine/SKILL.md").read_bytes()
+                (skills_root(ROOT) / "chaos-engine/SKILL.md").read_bytes()
             )
             publisher.publish(project)
             rules_dir = project / ".grok" / "rules"

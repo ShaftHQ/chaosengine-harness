@@ -80,12 +80,10 @@ def _clean(value: str) -> str:
 
 def manifest_lists_task(manifest: Path | None = None) -> bool:
     if manifest is None:
-        module_dir = Path(__file__).resolve().parents[1]
-        candidates = (
-            module_dir.parent / "chaos-engine/evals/harness-suite/manifest.json",
-            module_dir / "evals/harness-suite/manifest.json",
-        )
-        manifest = next((path for path in candidates if path.is_file()), None)
+        from runtime.repo_layout import harness_suite_manifest
+
+        found = harness_suite_manifest(Path(__file__))
+        manifest = found if found.is_file() else None
     if manifest is None or not Path(manifest).is_file():
         return False
     document = json.loads(Path(manifest).read_text(encoding="utf-8"))

@@ -69,6 +69,17 @@ def evals_experiments_root(repo: Path) -> Path:
     return repo / "experiments"
 
 
+def harness_suite_manifest(start: Path) -> Path:
+    """Locate evals/harness-suite/manifest.json from a file or repo root."""
+    start = Path(start).resolve()
+    here = start if start.is_dir() else start.parent
+    for parent in (here, *here.parents):
+        candidate = parent / "evals" / "harness-suite" / "manifest.json"
+        if candidate.is_file():
+            return candidate
+    return here / "evals" / "harness-suite" / "manifest.json"
+
+
 def install_doc(repo: Path) -> Path:
     """Return docs/install.md when present, else root install markdown."""
     repo = Path(repo)

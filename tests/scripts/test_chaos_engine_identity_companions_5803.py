@@ -15,7 +15,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, runtime_root, skills_root  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root, skills_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -72,7 +72,7 @@ class IdentityMdTests(unittest.TestCase):
 
 class CompanionPolicyTests(unittest.TestCase):
     def test_skill_requires_companions_on_implement(self):
-        contract = (ROOT / "references/router-contract.md").read_text(
+        contract = (references_root(ROOT) / "router-contract.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("companions/style-card.md", contract)
