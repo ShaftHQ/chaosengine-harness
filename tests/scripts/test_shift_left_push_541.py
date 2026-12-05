@@ -159,7 +159,7 @@ class ShiftLeftOffline541Test(unittest.TestCase):
         self.assertFalse(any(item.startswith("file cap ") for item in at_cap))
         self.assertFalse(any(item.startswith("ce-version-bump:") for item in at_cap))
         hygiene = (ROOT / "scripts" / "ci" / "check_repo_hygiene.py").read_text(encoding="utf-8")
-        self.assertIn("FILE_CAP = 1409", hygiene)
+        self.assertIn("FILE_CAP = 1410", hygiene)
         calls: list[tuple[int | None, int | None]] = []
         original = self.overlay._file_cap_failures
 
