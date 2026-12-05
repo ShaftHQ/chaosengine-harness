@@ -199,6 +199,25 @@ def _detect_from_loopback_props(environ: Mapping[str, str]) -> int | None:
     return None
 
 
+def delegate_context_limit(server_n_ctx: int, budget: int) -> int:
+    """OpenCode ``limit.context`` is the smaller of the server ``n_ctx`` and the delegate budget."""
+    return min(int(server_n_ctx), int(budget))
+
+
+def n_ctx_doctor(server_n_ctx: int, delegate_limit: int) -> str:
+    """Warn when unused server context is more than 1.5 times the delegate limit.
+
+    A matching pair, or a server context at or under that multiple, returns no warning.
+    """
+    limit = int(delegate_limit)
+    n_ctx = int(server_n_ctx)
+    if limit > 0 and n_ctx > limit * 1.5:
+        return (
+            f"server n_ctx {n_ctx} is more than 1.5 times the delegate limit {limit}"
+        )
+    return ""
+
+
 def detect_context_budget(
     project: Path | None = None,
     *,
