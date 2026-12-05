@@ -1,31 +1,74 @@
 from __future__ import annotations
+_PS_DELETE_CMDS = frozenset({"remove-item", "del", "ri"})
+
+
+def _powershell_words(text: str) -> list[list[str]]:
+    """Statements of a PowerShell snippet. Backslashes stay; a colon value is one token."""
+    try:
+        raw = shlex.split(text, posix=False)
+    except ValueError:
+        raw = text.split()
+    statements: list[list[str]] = [[]]
+    for word in raw:
+        pieces = word.split(";")
+        for index, piece in enumerate(pieces):
+            if index:
+                statements.append([])
+            cleaned = piece.strip("'\"")
+            if cleaned:
+                statements[-1].append(cleaned)
+    return [item for item in statements if item]
+
+
+def _powershell_cmdlet(token: str) -> str:
+    return token.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+
+
+def _powershell_delete_path(token: str) -> str:
+    text = token
+    while text.startswith(".\\") or text.startswith("./"):
+        text = text[2:]
+    return text
+
+
 def _powershell_delete_forms(text: str) -> list[str]:
-    """Rewrite a decoded PowerShell delete so the shell delete check can see it.
+    """Rewrite a PowerShell delete so the shell delete check can see it.
 
     Remove-Item and del are not POSIX delete heads. -Recurse is not required.
-    A decoded Write-Output stays the original text.
+    A leading ``&``, a statement after ``;``, and a module-qualified cmdlet are
+    still Remove-Item. ``-LiteralPath:only.txt`` is an operand. ``.\\only.txt``
+    is ``only.txt``. A decoded Write-Output stays the original text.
     """
     body = text.strip()
     if not body:
         return []
-    try:
-        words = shlex.split(body)
-    except ValueError:
-        words = body.split()
-    if not words or words[0].casefold() not in {"remove-item", "del", "ri"}:
+    rewrites: list[str] = []
+    for words in _powershell_words(body):
+        if words and words[0] == "&":
+            words = words[1:]
+        if not words or _powershell_cmdlet(words[0]) not in _PS_DELETE_CMDS:
+            continue
+        flags: list[str] = []
+        paths: list[str] = []
+        for word in words[1:]:
+            if word.startswith("-") and ":" in word:
+                name, value = word.split(":", 1)
+                flags.append(name.casefold())
+                if value:
+                    paths.append(_powershell_delete_path(value))
+            elif word.startswith("-"):
+                flags.append(word.casefold())
+            elif _powershell_cmdlet(word) not in _PS_DELETE_CMDS:
+                paths.append(_powershell_delete_path(word))
+        if not paths:
+            continue
+        recursive = any(flag in {"-recurse", "-r"} or flag.startswith("-recurse") for flag in flags)
+        forced = any("force" in flag or flag == "-f" for flag in flags)
+        rewrite = "rm -rf " if recursive else "rm -f " if forced else "rm "
+        rewrites.append(rewrite + " ".join(shlex.quote(item) for item in paths))
+    if not rewrites:
         return [body]
-    flags = [word.casefold() for word in words[1:] if word.startswith("-")]
-    paths = [
-        word
-        for word in words[1:]
-        if not word.startswith("-") and word.casefold() not in {"remove-item", "del", "ri"}
-    ]
-    if not paths:
-        return [body]
-    recursive = any(flag in {"-recurse", "-r"} or flag.startswith("-recurse") for flag in flags)
-    forced = any("force" in flag or flag == "-f" for flag in flags)
-    rewrite = "rm -rf " if recursive else "rm -f " if forced else "rm "
-    return [body, rewrite + " ".join(shlex.quote(item) for item in paths)]
+    return [body, *rewrites]
 
 
 def _delegation_module():
