@@ -10,6 +10,7 @@ import importlib.util
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -159,7 +160,11 @@ class ShiftLeftOffline541Test(unittest.TestCase):
         self.assertFalse(any(item.startswith("file cap ") for item in at_cap))
         self.assertFalse(any(item.startswith("ce-version-bump:") for item in at_cap))
         hygiene = (ROOT / "scripts" / "ci" / "check_repo_hygiene.py").read_text(encoding="utf-8")
-        self.assertIn("FILE_CAP = 1410", hygiene)
+        self.assertNotIn("FILE_CAP", hygiene)
+        self.assertIn("LINE_CEILING", hygiene)
+        self.assertIn("BUNDLE_CAP", hygiene)
+        self.assertIn("SIZE_CAP", hygiene)
+        self.assertIn("tracked_file_delta", hygiene)
         calls: list[tuple[int | None, int | None]] = []
         original = self.overlay._file_cap_failures
 
@@ -193,8 +198,12 @@ class ShiftLeftOffline541Test(unittest.TestCase):
         self.overlay._hygiene_failures = fake_hygiene
         self.overlay.OFFLINE_RUN_REGISTRY["Repo hygiene"] = fake_hygiene
         try:
+            started = time.perf_counter()
             first = self.overlay.overlay_pre_push_failures(ROOT)
+            self.assertLess(time.perf_counter() - started, 60)
+            started = time.perf_counter()
             second = self.overlay.overlay_pre_push_failures(ROOT)
+            self.assertLess(time.perf_counter() - started, 2)
             tree = subprocess.check_output(
                 ["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"],
                 text=True,
@@ -207,3 +216,18 @@ class ShiftLeftOffline541Test(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(first[0], "hygiene broke")
         self.assertEqual(second[0], "hygiene broke")
+
+    def test_fixture_without_hygiene_script_does_not_raise(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "runtime").mkdir()
+            (root / "scripts" / "ci").mkdir(parents=True)
+            (root / "runtime" / "ce_ui.py").write_text("VALUE = 1\n", encoding="utf-8")
+            try:
+                failures = self.overlay.overlay_pre_push_failures(root, ["runtime/ce_ui.py"])
+            except FileNotFoundError as exc:
+                self.fail(f"fixture raised FileNotFoundError: {exc}")
+        self.assertFalse(any("No such file" in item or "FileNotFoundError" in item for item in failures))
+        self.assertIn("Root layout", self.overlay.OFFLINE_RUN_REGISTRY)
+        self.assertIn("Python syntax", self.overlay.OFFLINE_RUN_REGISTRY)
+        self.assertIn("Generated reference check", self.overlay.OFFLINE_RUN_REGISTRY)

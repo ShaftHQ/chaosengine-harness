@@ -4,6 +4,11 @@ on:
   push:
     branches: [main, ChaosEngine/installer-revamp]
   pull_request:
+    paths-ignore:
+      - "harness/skills/**"
+      - "harness/references/catalog.md"
+      - "harness/references/level-1-catalog.md"
+      - "harness/manifests/harness-index.json"
 
 jobs:
   installer:
