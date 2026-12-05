@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
+import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -70,33 +72,41 @@ class MergedPrPush371(unittest.TestCase):
         self.assertEqual("", self._reason("printf MERGED", "CLOSED"))
 
     def test_guard_itself_denies_merged_push(self) -> None:
-        self.guard.read_pull_request_state.inject = lambda branch: "MERGED"
-        self.guard._push_head_branch.inject = lambda: "feature"
-        _receipt, _mutation, reason = self.guard._command_guard_state(
-            {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": "s371"},
-            "PreToolUse",
-            ("git push origin feature",),
-            "Bash",
-            {"command": "git push origin feature"},
-            "",
-            "",
-            "s371",
-        )
-        self.assertIn("MERGED", reason)
-        self.assertIn("default branch", reason.casefold())
-        self.guard.read_pull_request_state.inject = lambda branch: "OPEN"
-        _receipt, _mutation, open_reason = self.guard._command_guard_state(
-            {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": "s371"},
-            "PreToolUse",
-            ("git push origin feature",),
-            "Bash",
-            {"command": "git push origin feature"},
-            "",
-            "",
-            "s371",
-        )
-        self.assertNotIn("MERGED", open_reason)
-        self.assertNotIn("CLOSED", open_reason)
+        # The merged-push decision is the contract. A suite worker can leave
+        # the live checkout's generated docs drifted; that is a different check.
+        previous = Path.cwd()
+        with tempfile.TemporaryDirectory(prefix="ce-merged-push-") as raw:
+            os.chdir(raw)
+            try:
+                self.guard.read_pull_request_state.inject = lambda branch: "MERGED"
+                self.guard._push_head_branch.inject = lambda: "feature"
+                _receipt, _mutation, reason = self.guard._command_guard_state(
+                    {"hook_event_name": "PreToolUse", "cwd": raw, "session_id": "s371"},
+                    "PreToolUse",
+                    ("git push origin feature",),
+                    "Bash",
+                    {"command": "git push origin feature"},
+                    "",
+                    "",
+                    "s371",
+                )
+                self.assertIn("MERGED", reason)
+                self.assertIn("default branch", reason.casefold())
+                self.guard.read_pull_request_state.inject = lambda branch: "OPEN"
+                _receipt, _mutation, open_reason = self.guard._command_guard_state(
+                    {"hook_event_name": "PreToolUse", "cwd": raw, "session_id": "s371"},
+                    "PreToolUse",
+                    ("git push origin feature",),
+                    "Bash",
+                    {"command": "git push origin feature"},
+                    "",
+                    "",
+                    "s371",
+                )
+                self.assertNotIn("MERGED", open_reason)
+                self.assertNotIn("CLOSED", open_reason)
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == "__main__":
