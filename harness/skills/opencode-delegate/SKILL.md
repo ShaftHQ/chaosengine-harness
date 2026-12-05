@@ -29,15 +29,14 @@ The launch prompt must contain `brief_path` and the absolute brief path. The she
 
 `opencode run` does not exit when the writer finishes a turn. Starting the command is not enough.
 
-After the process is alive, delegate a monitor. The monitor polls the process, the terminal log, and `git status` in the worktree. It does not touch files, and it does not stop the process while the writer is still reading or saving files.
+Watch it with a shell poll, not a model. A subagent that polls spends a model turn every cycle. The shell prints nothing until one line:
 
-The monitor returns on the first of these:
+- the opencode pid is gone
+- the terminal log size is unchanged for 8 minutes
 
-- `git status` shows a product path (ignore an untracked `.agents/` pointer)
-- the process exits
-- the terminal log is quiet for 8 minutes
+Ignore an untracked `.agents/` pointer. Do not stop the process while the log is still growing.
 
-The orchestrator then reads the diff. When the writer has stopped and the process is still alive, the orchestrator stops that process before committing. A second opencode on the same local endpoint waits until this process is stopped. One local endpoint, one live run.
+When that line prints, read the diff. If the writer has stopped and the process is still alive, stop that process before committing. One local endpoint, one live run.
 
 ## Example brief
 
