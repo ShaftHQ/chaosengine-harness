@@ -286,13 +286,68 @@ def classify_env_unavailable(
     return None
 
 
+# A killed monitor is failureClass interrupted. A hook deny is hook-deny.
+# gh pr checks, a baseline origin/main test, and ce-watch are not fix attempts.
+_IGNORED_FIX_CLASSES = frozenset({"interrupted", "hook-deny", "diagnostic"})
+
+
+def _non_product_command(command: str) -> bool:
+    """True when a non-zero exit is diagnostic, a killed monitor, or a hook deny."""
+    text = str(command or "").casefold()
+    if not text:
+        return False
+    if re.search(r"\bgh\s+pr\s+checks\b", text):
+        return True
+    if "hook deny" in text or "hook-deny" in text or "permissiondecision=deny" in text:
+        return True
+    if "ce-watch" in text or "killed monitor" in text:
+        return True
+    if re.search(r"\b(pytest|unittest)\b", text) and (
+        "origin/main" in text or re.search(r"\bbaseline\b", text)
+    ):
+        return True
+    return False
+
+
+def _command_label(command: str) -> str:
+    """Ledger label. Absolute paths and secrets stay out of the session file."""
+    text = re.sub(r"\s+", " ", str(command or "")).strip()
+    text = _ABSOLUTE_PATH.sub(" path", text)
+    text = _SECRET.sub("secret", text)
+    return text[:240] or "command"
+
+
+def _counts_as_fix_attempt(item: dict) -> bool:
+    if item.get("kind") != "task-failure" or item.get("attempted") is False:
+        return False
+    if str(item.get("failureClass") or "") in _IGNORED_FIX_CLASSES:
+        return False
+    if _non_product_command(str(item.get("command") or "")):
+        return False
+    return True
+
+
+def _counted_commands(active: list[dict]) -> list[str]:
+    labels: list[str] = []
+    for item in active:
+        if item.get("kind") != "task-failure":
+            continue
+        label = str(item.get("command") or "").strip()
+        if label:
+            labels.append(label)
+    return labels
+
+
+def _counted_command_text(checkpoint: dict) -> str:
+    labels = [str(item) for item in checkpoint.get("countedCommands") or [] if str(item).strip()]
+    if not labels:
+        return ""
+    return " Counted commands: " + ", ".join(labels) + "."
+
+
 def attempted_failure_count(session_id: str) -> int:
     """Attempted task failures that still count toward third-fix and repeated-fingerprint."""
-    return sum(
-        1
-        for item in active_entries(session_id)
-        if item.get("kind") == "task-failure"
-    )
+    return sum(1 for item in active_entries(session_id) if item.get("kind") == "task-failure")
 
 
 def unchecked_report(session_id: str) -> str:
@@ -335,6 +390,7 @@ def record_failure(
     attempted: bool = True,
     observation_id: object = None,
     missing_tool: object = None,
+    command: object = None,
 ) -> dict | None:
     _ensure_session_token(session_id)
     observation = None
@@ -352,7 +408,8 @@ def record_failure(
         if duplicate is not None:
             return duplicate
     failure_token = _bounded_token(failure_class)
-    if failure_token == "env-unavailable":
+    raw_command = str(command or "")
+    if failure_token in {"env-unavailable", *_IGNORED_FIX_CLASSES} or _non_product_command(raw_command):
         attempted = False
     fields = {
         "phase": _bounded_token(phase),
@@ -378,6 +435,8 @@ def record_failure(
         entry["observationId"] = observation
     if missing_tool:
         entry["missingTool"] = _bounded_token(missing_tool)
+    if raw_command and attempted:
+        entry["command"] = _command_label(raw_command)
     return entry if append_entry(session_id, entry) else None
 
 
@@ -483,7 +542,7 @@ def active_entries(session_id: str) -> list[dict]:
         if kind == "reflection-receipt":
             if _receipt_clears_active(session_id, item, active):
                 active = []
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -508,7 +567,7 @@ def _receipt_commit_state(session_id: str) -> tuple[int, bool]:
                 active = []
                 credit = 1
                 saw = True
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -737,6 +796,7 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
             "failureFingerprints": sorted(
                 {str(item.get("fingerprint", "manual")) for item in active}
             ),
+            "countedCommands": _counted_commands(active),
             "attemptCount": len(active),
             "sessionId": session_id,
         }
@@ -762,6 +822,7 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
         "depth": "deep" if same else "task",
         "trigger": "repeated-fingerprint" if same else "third-fix",
         "failureFingerprints": sorted({str(item.get("fingerprint", "manual")) for item in active}),
+        "countedCommands": _counted_commands(active),
         "attemptCount": len(active),
         "sessionId": session_id,
     }
@@ -796,7 +857,7 @@ def has_valid_terminal_receipt(session_id: str) -> bool:
             active = []
             if item.get("trigger") == "long-session-completion":
                 terminal = True
-        elif kind == "task-failure" and item.get("attempted") is not False:
+        elif _counts_as_fix_attempt(item):
             active.append(item)
         elif kind == "reflection-trigger":
             active.append(item)
@@ -875,7 +936,8 @@ def recovery_message(controller: object, session_id: str, checkpoint: dict) -> s
     """Block text that leads with the command, so host truncation keeps it."""
     return (
         f"Reflection required ({checkpoint['depth']}, trigger {checkpoint.get('trigger', 'unknown')}, "
-        f"{checkpoint.get('attemptCount', len(checkpoint['failureFingerprints']))} failures). "
+        f"{checkpoint.get('attemptCount', len(checkpoint['failureFingerprints']))} failures)."
+        f"{_counted_command_text(checkpoint)} "
         f"Fill in and run: {recovery_command(controller, session_id, checkpoint)} . "
         "Then retry. Pause mutation and unchanged retries until it records. "
         f"Sanitized fingerprints: {','.join(checkpoint['failureFingerprints'])}. "
