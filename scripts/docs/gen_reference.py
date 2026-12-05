@@ -184,11 +184,6 @@ def _own(from_rel: str, targets: list[str]) -> str:
 
 
 def _version(root: Path) -> str:
-    from runtime.version_resolver import resolve_version
-
-    resolved = resolve_version(root, allow_remote=True)
-    if resolved.version:
-        return resolved.version
     return (root / "VERSION").read_text(encoding="utf-8").strip()
 
 
@@ -427,6 +422,8 @@ def render_agent(root: Path) -> str:
         "| --- | --- | --- | --- | --- | --- |",
     ])
     for row in load_env_entries(root):
+        if row.get("class") == "internal":
+            continue
         sites = list(row.get("read_at") or [])[:1]
         out.append(
             "| `{name}` | {cls} | {optin} | `{default}` | {effect} | {source} |".format(
