@@ -131,11 +131,20 @@ _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def project_root(start: Path) -> Path:
+    """Prefer a checkout that has ``.chaos-engine/`` over a nested skill tree.
+
+    ``harness/skills/chaos-engine/SKILL.md`` sits inside the source tree. A
+    worktree receipt lives next to the top ``.chaos-engine/`` directory. The
+    skill file is the root only when no ``.chaos-engine/`` directory exists.
+    """
     current = start.resolve()
+    skill_root = None
     for candidate in (current, *current.parents):
-        if (candidate / ".chaos-engine").is_dir() or (candidate / "skills" / "chaos-engine" / "SKILL.md").is_file():
+        if (candidate / ".chaos-engine").is_dir():
             return candidate
-    return current
+        if skill_root is None and (candidate / "skills" / "chaos-engine" / "SKILL.md").is_file():
+            skill_root = candidate
+    return skill_root or current
 
 
 def receipt_path(root: Path) -> Path:
