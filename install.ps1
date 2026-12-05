@@ -6,20 +6,13 @@ param(
     [switch]$ParseOnly,
     [switch]$ProvisionPythonShim,
     [switch]$WithMavenTools,
-    [string]$MavenToolsMode = "native",
     [switch]$Interactive,
-    [string]$Hosts,
     [switch]$WithoutMemory,
     [switch]$WithoutMempalace,
     [switch]$WithoutGraphify,
     [switch]$WithoutPonytail,
     [switch]$WithoutCaveman,
     [switch]$WithoutIcmArchitect,
-    [string]$Config,
-    [string]$Scope,
-    [string]$Mode,
-    [string]$InstructionsPlacement,
-    [string]$UserHosts,
     [switch]$IncludeLocal,
     [switch]$AllowDirty,
     [switch]$ForceReplaceSourceTree,
@@ -29,25 +22,34 @@ param(
     [switch]$Json,
     [switch]$Quiet,
     [switch]$NoColor,
-    [string]$Color,
     [switch]$Ascii,
     [switch]$NoHyperlinks,
     [switch]$CopyPrompt,
     [switch]$NoModifyPath,
     [switch]$KeepEdits,
     [switch]$Offline,
-    [string]$FromBundle,
-    [string]$CaBundle,
     [switch]$Force,
     [switch]$NoAutoAddons,
     [switch]$SkipPackPostInstall,
+    # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
+    # None is installed by default; bootstrap.py validates names against the manifests.
+    # Declared before every [string] so a positional lifecycle word (rollback, doctor,
+    # uninstall) is not bound to -MavenToolsMode. Later strings are named-only.
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
+    [string]$MavenToolsMode = "native",
+    [string]$Hosts,
+    [string]$Config,
+    [string]$Scope,
+    [string]$Mode,
+    [string]$InstructionsPlacement,
+    [string]$UserHosts,
+    [string]$Color,
+    [string]$FromBundle,
+    [string]$CaBundle,
     [string]$Version,
     [string]$ShaftSkillsVersion,
     [string]$Lifecycle = "",
-    [string]$Component = "",
-    # Optional add-ons: -With<Name> / -Without<Name> (for example -WithDesignSkills).
-    # None is installed by default; bootstrap.py validates names against the manifests.
-    [Parameter(ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches
+    [string]$Component = ""
 )
 
 Set-StrictMode -Version Latest

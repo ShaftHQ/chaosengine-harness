@@ -873,7 +873,8 @@ class LegacyToNewUpgradeTests(unittest.TestCase):
                 prior = _project_bytes(project)
                 self.assertIn(".memory/keep.md", prior)
                 self.assertEqual(keep_memory, prior[".memory/keep.md"])
-                self.assertIn(custom.encode(), prior["AGENTS.md"])
+                agents_bytes = prior["AGENTS.md"].replace(b"\r\n", b"\n")
+                self.assertIn(custom.encode(), agents_bytes)
                 install.install_with_dependencies(
                     project,
                     ROOT,
