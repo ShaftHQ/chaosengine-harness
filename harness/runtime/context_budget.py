@@ -14,15 +14,36 @@ import hashlib
 import json
 import os
 import re
-import tempfile
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 DEFAULT_SMALL_WINDOW_THRESHOLD = 256000
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_JSONC_LINE_COMMENT = re.compile(r"(?m)(^|[^:\\])//[^\n]*")
-_JSONC_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_JSONC_LINE_COMMENT = _LazyPattern(r"(?m)(^|[^:\\])//[^\n]*")
+_JSONC_BLOCK_COMMENT = _LazyPattern(r"/\*.*?\*/", re.DOTALL)
 
 
 def _positive_int(value: object) -> int | None:
@@ -291,20 +312,20 @@ SOFT_PRODUCT_READS = 25
 HARD_PRODUCT_READS = 50
 TOPIC_LOAD_CAP = 5
 _READ_TOOLS = frozenset({"read", "readfile", "readmanyfiles", "view", "grep", "ripgrep", "rg"})
-_DISPATCH_TOOL = re.compile(
+_DISPATCH_TOOL = _LazyPattern(
     r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$",
     re.IGNORECASE,
 )
-_FREE_DISPATCH = re.compile(
+_FREE_DISPATCH = _LazyPattern(
     r"\bopencode(?:\.exe)?\b[^\n]{0,160}\brun\b|\bdispatch\.py\b",
     re.IGNORECASE,
 )
-_HELP_ONLY = re.compile(r"\brun\s+(?:--help|-h)\b", re.IGNORECASE)
-_RETRIEVE = re.compile(
+_HELP_ONLY = _LazyPattern(r"\brun\s+(?:--help|-h)\b", re.IGNORECASE)
+_RETRIEVE = _LazyPattern(
     r"(?:^|[\s;&|])[\w./\\-]*tool\.py\s+retrieve\b",
     re.IGNORECASE,
 )
-_SHELL_READ = re.compile(r"(?:^|[;&|]\s*)(?:rg|grep)\b", re.IGNORECASE)
+_SHELL_READ = _LazyPattern(r"(?:^|[;&|]\s*)(?:rg|grep)\b", re.IGNORECASE)
 
 
 def _compact_tool(name: str) -> str:
@@ -351,7 +372,7 @@ def product_read_state_path(session_id: str) -> Path:
     key = hashlib.sha256(str(session_id or "").strip().encode("utf-8")).hexdigest()[:32]
     base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isabs(base):
-        base = tempfile.gettempdir()
+        base = os.environ.get("TEMP", ".") if os.name == "nt" else "/tmp"
     return Path(base) / "agent-session-ledger" / f"{key}.product-reads.json"
 
 

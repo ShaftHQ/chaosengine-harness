@@ -6,6 +6,28 @@ from __future__ import annotations
 import argparse
 import json
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import time
 from pathlib import Path
 from typing import Any
@@ -20,7 +42,7 @@ PHASES = (
     "learning",
 )
 TRIAGE_VALUES = frozenset({"one-file", "one-module", "public-contract"})
-SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+SESSION_ID_RE = _LazyPattern(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
 def project_root(start: Path | None = None) -> Path:

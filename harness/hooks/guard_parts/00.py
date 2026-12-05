@@ -15,6 +15,28 @@ import hashlib
 import importlib.util
 import posixpath
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import subprocess  # nosec B404 - fixed git argv for toplevel.
 import shlex
 import sys
@@ -166,8 +188,8 @@ def learning_completion_artifact(session_id: str) -> dict | None:
 
 
 ACTIVATION = "Follow .chaos-engine/skills/chaos-engine/SKILL.md before continuing."
-ROOT_DRIVE = re.compile(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
-ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ROOT_DRIVE = _LazyPattern(r"(?i)(?:^|\s)[a-z]:\\(?:\s|$)")
+ENV_ASSIGNMENT = _LazyPattern(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHELLS = {"bash", "sh", "zsh"}
 DOWNLOADERS = {"curl", "fetch", "wget"}
 TERMINAL_LABELS = (
@@ -182,17 +204,17 @@ TERMINAL_LABELS = (
 # above still count. "what happened" and "next action" already match the
 # colon form the model writes.
 _SHORT_TERMINAL_HEADINGS = {
-    "why it happened": re.compile(r"(?im)^[ \t>*_-]*why\s*:"),
-    "continue doing": re.compile(r"(?im)^[ \t>*_-]*continue\s*:"),
-    "stop doing": re.compile(r"(?im)^[ \t>*_-]*stop\s*:"),
-    "start doing": re.compile(r"(?im)^[ \t>*_-]*start\s*:"),
+    "why it happened": _LazyPattern(r"(?im)^[ \t>*_-]*why\s*:"),
+    "continue doing": _LazyPattern(r"(?im)^[ \t>*_-]*continue\s*:"),
+    "stop doing": _LazyPattern(r"(?im)^[ \t>*_-]*stop\s*:"),
+    "start doing": _LazyPattern(r"(?im)^[ \t>*_-]*start\s*:"),
 }
 _SCOPE_DENIAL = "ChaosEngine rejected destructive broad scope."
 # An actionable retrospective line is a GitHub issue. Up to approval it is not yet filed;
 # awaiting approval: plus a draft is a close with no URL. Upstream is the ChaosEngine
 # repository. Private is the repository of the project using ChaosEngine.
 _TRACKING_ATTESTATION = "nothing actionable"
-_ISSUE_URL = re.compile(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
+_ISSUE_URL = _LazyPattern(r"https://github\.com/[^\s)]+/issues/[1-9][0-9]*", re.IGNORECASE)
 _TRACKING_DEMAND = (
     "Track every actionable item remotely before this note: "
     "a ChaosEngine change is an issue on the configured upstream repository; "
@@ -203,7 +225,7 @@ _TRACKING_DEMAND = (
 
 
 
-LEARNING_REQUEST = re.compile(r"(?i)\b(?:learning session|self-improve|run a retro(?:spective)?)\b")
+LEARNING_REQUEST = _LazyPattern(r"(?i)\b(?:learning session|self-improve|run a retro(?:spective)?)\b")
 
 
 def learning_requested(event: dict) -> bool:
@@ -213,23 +235,23 @@ def learning_requested(event: dict) -> bool:
 
 
 # #7424: owner ``/goal`` (finish-delivery) → write owner-finish-goal marker.
-OWNER_GOAL_FINISH = re.compile(
+OWNER_GOAL_FINISH = _LazyPattern(
     r"(?i)(?:^|\s)/goal\b|"
     r"\bfinish(?:ing)?\s+(?:the\s+)?(?:delivery|multi[- ]?pr)\b"
 )
 # #7443: owner names a pull request as out of scope (do not babysit / until-merged).
-_OUT_OF_SCOPE_PR_URL = re.compile(
+_OUT_OF_SCOPE_PR_URL = _LazyPattern(
     r"https://github\.com/([^\s/]+/[^\s/]+)/pull/(\d+)",
     re.IGNORECASE,
 )
-_OUT_OF_SCOPE_CUE = re.compile(
+_OUT_OF_SCOPE_CUE = _LazyPattern(
     r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit|merge)|don'?t\s+watch)\b"
 )
 # #7797: these are owner decisions even inside a dispatch brief. "do not merge" is not.
-_OWNER_SCOPE_DECISION = re.compile(
+_OWNER_SCOPE_DECISION = _LazyPattern(
     r"(?i)\b(?:out\s+of\s+scope|do\s+not\s+(?:watch|babysit)|don'?t\s+watch)\b"
 )
-_DELEGATED_BRIEF = re.compile(r"(?i)\b(?:implementer|writer|dispatch|subagent)\b")
+_DELEGATED_BRIEF = _LazyPattern(r"(?i)\b(?:implementer|writer|dispatch|subagent)\b")
 _OUT_OF_SCOPE_STATE = "out-of-scope-pull-requests.json"
 
 
@@ -1381,9 +1403,11 @@ def _named_directory(prefix: list[str], flag: str) -> str | None:
     return None
 
 
-def _pushed_repository(prefix: list[str], work_tree: str | None) -> Path:
-    """Repository the push acts on. ``-C`` and ``--git-dir`` beat the process cwd."""
-    project = Path.cwd()
+def _pushed_repository(
+    prefix: list[str], work_tree: str | None, cwd: Path | None = None,
+) -> Path:
+    """Repository the push acts on. ``-C`` and ``--work-tree`` beat the hook cwd."""
+    project = Path(cwd) if cwd is not None else Path.cwd()
     git = _which("git")
     if git is not None:
         try:
@@ -1402,14 +1426,17 @@ def _pushed_repository(prefix: list[str], work_tree: str | None) -> Path:
     return Path(named) if named else project
 
 
-def _git_text_lines(prefix: list[str], args: list[str]) -> list[str] | None:
+def _git_text_lines(
+    prefix: list[str], args: list[str], cwd: Path | None = None,
+) -> list[str] | None:
     git = _which("git")
     if not git:
         return None
+    project = Path(cwd) if cwd is not None else Path.cwd()
     try:
         completed = subprocess.run(  # nosec B603 - absolute git from which, fixed argv.
             [git, *prefix, *args],
-            cwd=str(Path.cwd()),
+            cwd=str(project),
             capture_output=True,
             text=True,
             timeout=5,
@@ -1451,22 +1478,28 @@ def _dest_branch_name(local: str, remote_side: str, head_name: str) -> str:
     return side
 
 
-def _tracking_commit(prefix: list[str], remote: str, branch: str) -> str | None:
+def _tracking_commit(
+    prefix: list[str], remote: str, branch: str, cwd: Path | None = None,
+) -> str | None:
     if not branch or branch == "HEAD":
         return None
     for rev in (f"{remote}/{branch}", f"refs/remotes/{remote}/{branch}"):
-        if _git_text_lines(prefix, ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"]) is not None:
+        if _git_text_lines(
+            prefix, ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], cwd,
+        ) is not None:
             return rev
     return None
 
 
-def _published_push_paths(prefix: list[str], push_args: list[str]) -> list[str]:
+def _published_push_paths(
+    prefix: list[str], push_args: list[str], cwd: Path | None = None,
+) -> list[str]:
     """Paths the push updates on the remote.
 
     shortcut: ``--all`` and ``--mirror`` stay on the default refspec, upgrade when those pushes must list every branch.
     """
     remote, specs = _push_remote_specs(_push_positionals(push_args))
-    head_lines = _git_text_lines(prefix, ["rev-parse", "--abbrev-ref", "HEAD"])
+    head_lines = _git_text_lines(prefix, ["rev-parse", "--abbrev-ref", "HEAD"], cwd)
     head_name = head_lines[0] if head_lines else "HEAD"
     if not specs:
         specs = ["HEAD"]
@@ -1478,14 +1511,16 @@ def _published_push_paths(prefix: list[str], push_args: list[str]) -> list[str]:
             continue
         local, remote_side = sides
         src = "HEAD" if local in {"", "HEAD"} else local
-        base = _tracking_commit(prefix, remote, _dest_branch_name(local, remote_side, head_name))
+        base = _tracking_commit(
+            prefix, remote, _dest_branch_name(local, remote_side, head_name), cwd,
+        )
         listed: list[str] | None = None
         if base is not None:
-            listed = _git_text_lines(prefix, ["diff", "--name-only", f"{base}...{src}"])
+            listed = _git_text_lines(prefix, ["diff", "--name-only", f"{base}...{src}"], cwd)
             if listed is None:
-                listed = _git_text_lines(prefix, ["diff", "--name-only", base, src])
+                listed = _git_text_lines(prefix, ["diff", "--name-only", base, src], cwd)
         if listed is None:
-            listed = _git_text_lines(prefix, ["ls-tree", "-r", "--name-only", src]) or []
+            listed = _git_text_lines(prefix, ["ls-tree", "-r", "--name-only", src], cwd) or []
         for item in listed:
             normal = item.replace("\\", "/").removeprefix("./")
             if normal and normal not in seen:
@@ -1498,8 +1533,9 @@ def _overlay_one_push(
     prefix: list[str],
     work_tree: str | None,
     push_args: list[str] | None = None,
+    cwd: Path | None = None,
 ) -> str:
-    project = _pushed_repository(prefix, work_tree)
+    project = _pushed_repository(prefix, work_tree, cwd)
     script = project / "scripts/ci/overlay_pre_push.py"
     if not script.is_file():
         return ""
@@ -1513,7 +1549,7 @@ def _overlay_one_push(
             spec.loader.exec_module(module)
             # No path list: offline checks stay, and ce-version-bump does not see the diff.
             failures = list(module.overlay_pre_push_failures(project))
-            published = _published_push_paths(prefix, push_args or [])
+            published = _published_push_paths(prefix, push_args or [], cwd)
             bundle_names = getattr(module, "_GENERATED_BUNDLE", ())
             bundle = [item for item in published if item in bundle_names]
             bundle_check = getattr(module, "_generated_bundle_failures", None)
@@ -1529,7 +1565,7 @@ def _overlay_one_push(
     return "overlay pre-push contract failed: " + str(failures[0])
 
 
-def _overlay_push_block(commands: tuple[str, ...]) -> str:
+def _overlay_push_block(commands: tuple[str, ...], cwd: Path | None = None) -> str:
     for command in commands:
         parsed = shell_tokens(command)
         statements: list[list[str]] = []
@@ -1544,7 +1580,7 @@ def _overlay_push_block(commands: tuple[str, ...]) -> str:
         if current:
             statements.append(current)
         if not statements and re.search(r"\bgit\s+push\b", command):
-            reason = _overlay_one_push([], None, [])
+            reason = _overlay_one_push([], None, [], cwd)
             if reason:
                 return reason
             continue
@@ -1556,7 +1592,7 @@ def _overlay_push_block(commands: tuple[str, ...]) -> str:
             if found is None:
                 continue
             prefix, work_tree = found
-            reason = _overlay_one_push(prefix, work_tree, arguments[len(prefix) + 1 :])
+            reason = _overlay_one_push(prefix, work_tree, arguments[len(prefix) + 1 :], cwd)
             if reason:
                 return reason
     return ""
@@ -1637,8 +1673,8 @@ _MERGE_VALUE_FLAGS = frozenset({
 _MERGE_STRATEGY_FLAGS = frozenset({"--squash", "--merge", "--rebase"})
 _MERGE_VALUE_SHORT = frozenset({"R", "b", "t", "F", "A"})
 _MERGE_STRATEGY_SHORT = frozenset({"s", "m", "r"})
-_PR_URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
-_GITHUB_NAME = re.compile(r"^[A-Za-z0-9_.-]+\Z")
+_PR_URL = _LazyPattern(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
+_GITHUB_NAME = _LazyPattern(r"^[A-Za-z0-9_.-]+\Z")
 
 
 def _gh_repo_value(token: str, following: str | None) -> tuple[str | object, int]:
@@ -1911,7 +1947,7 @@ _INSTALLER_CONTRACT_PATHS = (
     "install.sh",
     "install.ps1",
 )
-_INSTALLER_CONTRACT_CELL = re.compile(
+_INSTALLER_CONTRACT_CELL = _LazyPattern(
     r"^(ubuntu-latest|macos-latest|windows-latest)\s+(fresh|upgrade)\s+\S+",
     re.IGNORECASE,
 )

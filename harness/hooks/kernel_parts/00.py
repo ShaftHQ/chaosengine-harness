@@ -8,12 +8,147 @@ import hashlib
 import json
 import os
 import re
+
+class _LazyPattern:
+    """Compile this pattern on first use so other rule groups stay unbuilt."""
+
+    __slots__ = ("_pattern", "_flags", "_compiled")
+
+    def __init__(self, pattern, flags=0):
+        self._pattern = pattern
+        self._flags = flags
+        self._compiled = None
+
+    def _get(self):
+        compiled = self._compiled
+        if compiled is None:
+            compiled = re.compile(self._pattern, self._flags)
+            self._compiled = compiled
+        return compiled
+
+    def __getattr__(self, name):
+        return getattr(self._get(), name)
+
+
 import threading
 import time
-from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Callable, Mapping
+
+# Stdlib dataclasses imports inspect. These hooks only need frozen records.
+_MISSING = object()
+
+
+class _Field:
+    __slots__ = ("default", "default_factory", "init", "repr")
+
+    def __init__(self, default=_MISSING, default_factory=None, init=True, repr=True):
+        self.default = default
+        self.default_factory = default_factory
+        self.init = init
+        self.repr = repr
+
+
+def field(*, default=_MISSING, default_factory=None, init=True, repr=True):
+    return _Field(default, default_factory, init, repr)
+
+
+def _record_fields(cls):
+    found = {}
+    for klass in reversed(cls.__mro__):
+        for name in getattr(klass, "__annotations__", {}):
+            value = klass.__dict__.get(name, _MISSING)
+            found[name] = value if isinstance(value, _Field) else _Field(default=value)
+    return list(found.items())
+
+
+def dataclass(cls=None, *, frozen=False):
+    def wrap(cls):
+        specs = _record_fields(cls)
+        init_specs = [(name, spec) for name, spec in specs if spec.init]
+
+        def __init__(self, *args, **kwargs):
+            if len(args) > len(init_specs):
+                raise TypeError(f"{cls.__name__} expected at most {len(init_specs)} arguments")
+            for index, (name, spec) in enumerate(init_specs):
+                if index < len(args):
+                    if name in kwargs:
+                        raise TypeError(f"{cls.__name__} got multiple values for {name}")
+                    value = args[index]
+                elif name in kwargs:
+                    value = kwargs.pop(name)
+                elif spec.default_factory is not None:
+                    value = spec.default_factory()
+                elif spec.default is not _MISSING:
+                    value = spec.default
+                else:
+                    raise TypeError(f"{cls.__name__} missing {name}")
+                object.__setattr__(self, name, value)
+            if kwargs:
+                unexpected = ", ".join(kwargs)
+                raise TypeError(f"{cls.__name__} got unexpected arguments: {unexpected}")
+            for name, spec in specs:
+                if spec.init:
+                    continue
+                if spec.default_factory is not None:
+                    value = spec.default_factory()
+                elif spec.default is not _MISSING:
+                    value = spec.default
+                else:
+                    value = None
+                object.__setattr__(self, name, value)
+            if frozen:
+                object.__setattr__(self, "_ce_frozen", True)
+            post = getattr(self, "__post_init__", None)
+            if post is not None:
+                post()
+
+        def __setattr__(self, name, value):
+            if getattr(self, "_ce_frozen", False):
+                raise AttributeError("frozen")
+            object.__setattr__(self, name, value)
+
+        def __delattr__(self, name):
+            if getattr(self, "_ce_frozen", False):
+                raise AttributeError("frozen")
+            object.__delattr__(self, name)
+
+        def __eq__(self, other):
+            if type(other) is not type(self):
+                return NotImplemented
+            return all(getattr(self, name) == getattr(other, name) for name, _spec in specs)
+
+        def __hash__(self):
+            return hash(tuple(getattr(self, name) for name, _spec in specs))
+
+        def __repr__(self):
+            parts = ", ".join(
+                f"{name}={getattr(self, name)!r}" for name, spec in specs if spec.repr
+            )
+            return f"{cls.__name__}({parts})"
+
+        cls.__init__ = __init__
+        cls.__setattr__ = __setattr__
+        cls.__delattr__ = __delattr__
+        cls.__eq__ = __eq__
+        cls.__repr__ = __repr__
+        cls.__hash__ = __hash__ if frozen else None
+        return cls
+
+    if cls is None:
+        return wrap
+    return wrap(cls)
+
+
+def replace(obj, **changes):
+    data = {
+        name: getattr(obj, name)
+        for name, spec in _record_fields(type(obj))
+        if spec.init
+    }
+    data.update(changes)
+    return type(obj)(**data)
 
 
 SCHEMA_VERSION = 1
@@ -1140,7 +1275,7 @@ def _adapt_antigravity(
         return
 
 
-_IDENTITY_BODY = re.compile(r"Identity \(`([^`]*)`\):\n(?:- [^\n]*\n)+")
+_IDENTITY_BODY = _LazyPattern(r"Identity \(`([^`]*)`\):\n(?:- [^\n]*\n)+")
 
 
 def _session_start_max_bytes() -> int:
