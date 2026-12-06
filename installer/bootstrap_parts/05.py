@@ -119,9 +119,12 @@ def _open_install_terminal(interactive: bool, terminal_factory):
 def _install_operations(skip_tools: bool, with_maven_tools: bool) -> list[str]:
     operations = ["Resolve source", "Download source", "Install core"]
     if not skip_tools:
-        operations.extend(("Provision dependencies", "Verify installation", "Activate clients", "Optimize existing setup"))
+        operations.extend(("Provision dependencies", "Activate clients", "Verify installation", "Optimize existing setup"))
     if with_maven_tools:
-        operations.insert(-2, "Install Maven Tools")
+        if "Activate clients" in operations:
+            operations.insert(operations.index("Activate clients"), "Install Maven Tools")
+        else:
+            operations.insert(-2, "Install Maven Tools")
     return operations
 
 
@@ -163,7 +166,7 @@ def _run_optimize_existing(
     scope: str = "user",
     phase: str = "mcp",
 ) -> None:
-    """Step 7. heal runs before verify; mcp runs after activate. Never fails the install."""
+    """Step 7. heal runs with Activate (before verify); mcp runs after verify. Never fails the install."""
     label = "Optimize existing setup"
     rem = remaining(label) if callable(remaining) else ()
     skipped = os.environ.get("CHAOS_ENGINE_NO_OPTIMIZE", "").strip() in {"1", "true", "yes"}
@@ -233,7 +236,29 @@ def _blocker_names(doctor: dict) -> list[str]:
     return names
 
 
+def _mapped_repair_name(installer, name: str) -> str | None:
+    """Map a doctor blocker onto REPAIRABLE_COMPONENTS. None when it cannot be repaired."""
+    mapped = _AUTO_REPAIR_COMPONENT.get(name)
+    if mapped:
+        return mapped
+    mapper = getattr(installer, "doctor_check_repair_component", None)
+    if callable(mapper):
+        try:
+            choice = mapper(name)
+        except Exception:
+            choice = None
+        if isinstance(choice, str) and choice:
+            return choice
+    repairable = getattr(installer, "REPAIRABLE_COMPONENTS", None)
+    if isinstance(repairable, (set, frozenset)) and name in repairable:
+        return name
+    if name in _AUTO_REPAIR:
+        return name
+    return None
+
+
 def _one_shot_repair(project: Path, installer, names: list[str]) -> None:
+    """One pass: rebind drift, repair mapped components, heal debris, align mempalace."""
     rebind = getattr(installer, "_rebind_contract_drift", None)
     if not callable(rebind):
         rebind = globals().get("_rebind_contract_drift")
@@ -243,13 +268,27 @@ def _one_shot_repair(project: Path, installer, names: list[str]) -> None:
         except Exception:
             pass
     repair = getattr(installer, "repair_component", None)
-    if not callable(repair):
-        return
-    for name in names:
+    if callable(repair):
+        seen: set[str] = set()
+        for name in names:
+            target = _mapped_repair_name(installer, name)
+            if not target or target in seen:
+                continue
+            seen.add(target)
+            try:
+                repair(project, target)
+            except Exception:
+                continue
+    _run_optimize_existing(project, phase="heal")
+    try:
+        from runtime.stores import ensure_mempalace_project_config
+    except Exception:
+        ensure_mempalace_project_config = None
+    if callable(ensure_mempalace_project_config):
         try:
-            repair(project, _AUTO_REPAIR_COMPONENT.get(name, name))
+            ensure_mempalace_project_config(Path(project))
         except Exception:
-            continue
+            pass
 
 
 def _finish_host_completion(installer, project: Path, targets, *, already_wired: bool) -> None:
@@ -591,17 +630,19 @@ def _publish_heal_handoff(
     doctor: dict,
     health_error: BaseException,
     completion_targets: tuple[str, ...] | None = None,
+    clients: dict | None = None,
 ) -> dict[str, object]:
     reporter.complete("Verify installation", remaining=remaining("Verify installation"))
-    try:
-        confirm("Activate clients")
-        reporter.start("Activate clients", remaining=remaining("Activate clients"))
-        clients = _activate_resolved_clients(
-            installer, host_controller, project, completion_targets, confirm, interactive=interactive
-        )
-        reporter.complete("Activate clients", remaining=())
-    except Exception:
-        clients = {"clients": {}}
+    if clients is None:
+        try:
+            confirm("Activate clients")
+            reporter.start("Activate clients", remaining=remaining("Activate clients"))
+            clients = _activate_resolved_clients(
+                installer, host_controller, project, completion_targets, confirm, interactive=interactive
+            )
+            reporter.complete("Activate clients", remaining=())
+        except Exception:
+            clients = {"clients": {}}
     prefix = installer_cli_prefix(project) or _installer_cli_text()
     fields = installer_issue_fields(
         "CE-INSTALL-FAILED",
@@ -716,6 +757,19 @@ def _activate_resolved_clients(installer, host_controller, project: Path, target
     )
 
 
+def _write_blocker_lines(reporter, rows: list[dict], names: list[str]) -> None:
+    """Print each failing component and its reason. Never a bare healthy/total count."""
+    stream = reporter.stream
+    if rows:
+        for row in rows:
+            reason = row.get("reason") or "unhealthy"
+            stream.write(f"{row['name']}: {reason}\n")
+    else:
+        for name in names:
+            stream.write(f"{name}: unhealthy\n")
+    stream.flush()
+
+
 def _verify_and_activate(
     project: Path,
     *,
@@ -734,19 +788,42 @@ def _verify_and_activate(
 ) -> dict[str, object]:
     host_controller = installer.load_installed_controller(target, "hosts")
     try:
+        confirm("Activate clients")
+        reporter.start("Activate clients", remaining=remaining("Activate clients"))
+        clients = _activate_resolved_clients(
+            installer, host_controller, project, completion_targets, confirm, interactive=interactive
+        )
         _run_optimize_existing(project, phase="heal", scope=scope)
+        reporter.complete("Activate clients", remaining=remaining("Activate clients"))
         reporter.start("Verify installation", remaining=remaining("Verify installation"))
         migrate = getattr(host_controller, "migrate_legacy_memory_store", None)
         if callable(migrate):
             migrate(project)
         doctor = verify_gate_doctor(installer, target, project)
         if _required_install_unhealthy(doctor):
-            names = _blocker_names(doctor if isinstance(doctor, dict) else {})
-            if names and all(name in _AUTO_REPAIR for name in names):
-                _one_shot_repair(project, installer, names)
-                doctor = verify_gate_doctor(installer, target, project)
-                if not _required_install_unhealthy(doctor):
-                    reporter.detail = "auto-repaired: " + ", ".join(names)
+            before = doctor_blocker_rows(doctor if isinstance(doctor, dict) else {})
+            names = [row["name"] for row in before] or _blocker_names(doctor if isinstance(doctor, dict) else {})
+            reporter.start("Self-heal failed checks", remaining=remaining("Verify installation"))
+            _write_blocker_lines(reporter, before, names)
+            _one_shot_repair(project, installer, names)
+            doctor = verify_gate_doctor(installer, target, project)
+            after = (
+                doctor_blocker_rows(doctor)
+                if _required_install_unhealthy(doctor)
+                else []
+            )
+            still = {row["name"] for row in after}
+            repaired = [name for name in names if name not in still]
+            left = [row["name"] for row in after]
+            reporter.stream.write(
+                "Self-heal repaired: "
+                + (", ".join(repaired) or "none")
+                + "; remaining: "
+                + (", ".join(left) or "none")
+                + "\n"
+            )
+            reporter.stream.flush()
+            reporter.complete("Self-heal failed checks", remaining=remaining("Verify installation"))
         if _required_install_unhealthy(doctor):
             health_error = InstallHealthError("Verify installation", doctor)
             if not prior_install and core_install_py(project):
@@ -765,15 +842,10 @@ def _verify_and_activate(
                     doctor=doctor,
                     health_error=health_error,
                     completion_targets=completion_targets,
+                    clients=clients,
                 )
             raise health_error
         reporter.complete("Verify installation", remaining=remaining("Verify installation"))
-        confirm("Activate clients")
-        reporter.start("Activate clients", remaining=remaining("Activate clients"))
-        clients = _activate_resolved_clients(
-            installer, host_controller, project, completion_targets, confirm, interactive=interactive
-        )
-        reporter.complete("Activate clients", remaining=())
         _run_optimize_existing(
             project, reporter=reporter, remaining=remaining, scope=scope, phase="mcp"
         )
