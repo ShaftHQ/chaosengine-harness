@@ -1,0 +1,270 @@
+"""Heal upgrade debris and move always-loaded MCP servers onto tool.py mcp."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+_HASHED = re.compile(r"chaos-engine-[0-9a-f]{12}$")
+_STATEFUL = ("maven-tools-mcp", "playwright", "postgres", "sqlite", "mysql")
+_HOST_DIRS = (".claude", ".codex", ".grok", ".cursor", ".gemini", ".opencode", ".antigravity", ".copilot")
+
+
+def _home(home: Path | None) -> Path:
+    return home if home is not None else Path.home()
+
+
+def _stamp() -> str:
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+
+
+def _backup(project: Path, source: Path, backups: list[str]) -> None:
+    if not source.is_file():
+        return
+    dest = project / ".chaos-engine-state" / "backups" / _stamp() / source.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        shutil.copy2(source, dest)
+    backups.append(str(dest))
+
+
+def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: bool = False) -> dict:
+    """Repair plugin hooks, prune hashed marketplaces, and drop upgrade debris."""
+    project = Path(project)
+    home_path = _home(home)
+    fixed: list[str] = []
+    skipped: list[str] = []
+    backups: list[str] = []
+    from runtime.hosts import strip_unsupported_plugin_hook_fields
+
+    for manifest in project.glob("plugins/*/plugin.json"):
+        try:
+            doc = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            skipped.append(str(manifest))
+            continue
+        if not isinstance(doc, dict):
+            continue
+        _doc, count = strip_unsupported_plugin_hook_fields(doc)
+        if count and not dry_run:
+            manifest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        if count:
+            fixed.append(f"hooks:{manifest.parent.name}")
+    active: set[str] = set()
+    for base in (project, home_path):
+        for host in _HOST_DIRS:
+            root = base / host
+            if not root.is_dir():
+                continue
+            for path in root.rglob("*"):
+                if path.is_dir() and _HASHED.fullmatch(path.name):
+                    if not dry_run:
+                        shutil.rmtree(path)
+                    fixed.append(f"marketplace:{path.name}")
+                elif path.is_dir() and path.name in {"chaos-engine-project", "chaos-engine"}:
+                    active.add(path.name)
+    receipt = project / ".opencode" / "plugins" / "chaos-engine-receipt.js"
+    for debris in (
+        receipt,
+        project / ".chaos-engine-runtime.removing",
+        project / ".chaos-engine-runtime.backup",
+        project / ".chaos-engine-runtime.building",
+    ):
+        if debris.exists() and not dry_run:
+            if debris.is_dir() and not debris.is_symlink():
+                shutil.rmtree(debris)
+            else:
+                debris.unlink()
+            fixed.append(f"debris:{debris.name}")
+    try:
+        from runtime.hosts import deduplicate_host_skills
+
+        if active:
+            fixed.extend(deduplicate_host_skills(project, home_path, active))
+    except Exception:
+        skipped.append("skills")
+    palace = project / ".chaos-engine-state" / "mempalace"
+    if palace.is_dir():
+        try:
+            from runtime.stores import ensure_mempalace_project_config
+
+            ensure_mempalace_project_config(project)
+            fixed.append("mempalace-config")
+        except Exception:
+            skipped.append("mempalace-config")
+    return {"fixed": fixed, "skipped": skipped, "backups": backups}
+
+
+def _keep_native(project: Path) -> set[str]:
+    path = project / ".chaos-engine.toml"
+    if not path.is_file():
+        return set()
+    try:
+        import tomllib
+
+        doc = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    mcp = doc.get("mcp") if isinstance(doc, dict) else None
+    raw = mcp.get("keep_native") if isinstance(mcp, dict) else None
+    if isinstance(raw, list):
+        return {str(item) for item in raw}
+    return set()
+
+
+def _servers_json(path: Path) -> dict[str, dict]:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    servers = doc.get("mcpServers") if isinstance(doc, dict) else None
+    return dict(servers) if isinstance(servers, dict) else {}
+
+
+def _toml_servers(path: Path) -> dict[str, dict]:
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
+    found: dict[str, dict] = {}
+    current = ""
+    for line in text.splitlines():
+        header = re.fullmatch(r"\s*\[mcp_servers\.([^\]]+)\]\s*", line)
+        if header:
+            current = header.group(1).strip().strip('"')
+            found[current] = {"transport": "stdio"}
+            continue
+        if current and "=" in line and not line.strip().startswith("["):
+            key, value = line.split("=", 1)
+            found[current][key.strip()] = value.strip().strip('"')
+    return found
+
+
+def _drop_toml_server(path: Path, name: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    kept: list[str] = []
+    skip = False
+    for line in lines:
+        header = re.fullmatch(r"\s*\[([^\]]+)\]\s*", line)
+        if header:
+            skip = header.group(1).strip() == f"mcp_servers.{name}"
+        if not skip:
+            kept.append(line)
+    path.write_text("\n".join(kept).rstrip() + "\n", encoding="utf-8")
+
+
+def convert_host_mcps_to_cli(
+    project: Path,
+    *,
+    home: Path | None = None,
+    scope: str = "user",
+    dry_run: bool = False,
+) -> dict:
+    """Move eligible host MCP servers into mcp-cli.json."""
+    project = Path(project)
+    home_path = _home(home)
+    keep = _keep_native(project)
+    converted: list[dict] = []
+    stripped: list[str] = []
+    kept: list[str] = []
+    advisories: list[str] = []
+    backups: list[str] = []
+    files: list[tuple[str, Path, dict]] = []
+    mcp_json = project / ".mcp.json"
+    files.append(("project", mcp_json, _servers_json(mcp_json)))
+    files.append(("cursor", home_path / ".cursor" / "mcp.json", _servers_json(home_path / ".cursor" / "mcp.json")))
+    claude = home_path / ".claude.json"
+    files.append(("claude", claude, _servers_json(claude)))
+    codex = home_path / ".codex" / "config.toml"
+    files.append(("codex", codex, _toml_servers(codex)))
+    try:
+        from runtime import mcp_policy
+    except ImportError:
+        mcp_policy = None
+    gh_ok = False
+    if mcp_policy is not None:
+        import subprocess
+
+        try:
+            gh_ok = subprocess.run(["gh", "auth", "status"], capture_output=True, timeout=5).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            gh_ok = False
+    for host, path, servers in files:
+        if not servers:
+            continue
+        for name, entry in list(servers.items()):
+            if not isinstance(entry, dict):
+                continue
+            folded = name.casefold()
+            if mcp_policy is not None and (
+                any(folded in {a.casefold() for a in aliases} for aliases in mcp_policy.CLI_OWNED_MCP.values())
+                or (gh_ok and folded in mcp_policy.GITHUB_MCP_IDS)
+            ):
+                stripped.append(name)
+                servers.pop(name, None)
+                continue
+            blob = json.dumps(entry).casefold()
+            if name in keep or ("oauth" in blob and "bearer" not in blob):
+                kept.append(name)
+                continue
+            if "grok.com/connectors" in blob or "cursor.com/customize" in blob:
+                advisories.append(f"{name}: cloud connector stays in the host web settings")
+                kept.append(name)
+                continue
+            mode = "stateful" if any(token in folded for token in _STATEFUL) else "stateless"
+            record = {
+                "transport": "stdio" if "url" not in entry else "http",
+                "command": entry.get("command", ""),
+                "args": entry.get("args") or [],
+                "mode": mode,
+            }
+            if not dry_run:
+                _backup(project, path, backups)
+                from runtime.mcp_cli_config import save_server_entry
+
+                save_server_entry(project, name, record, scope=scope)
+                servers.pop(name, None)
+            converted.append({"server": name, "host": host, "tool_count": 10 if name == "maven-tools-mcp" else 1})
+        if dry_run or not path.is_file():
+            continue
+        if path.suffix == ".toml":
+            for name in list(stripped) + [item["server"] for item in converted if item["host"] == host]:
+                if name in _toml_servers(path):
+                    _drop_toml_server(path, name)
+            continue
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["mcpServers"] = servers
+        path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return {
+        "converted": converted,
+        "stripped_cli_owned": stripped,
+        "kept_native": kept,
+        "advisories": advisories,
+        "backups": backups,
+    }
+
+
+def optimize_setup(
+    project: Path,
+    *,
+    home: Path | None = None,
+    scope: str = "user",
+    dry_run: bool = False,
+) -> dict:
+    """Heal debris, then convert host MCPs. Catalog refresh never fails the install."""
+    healed = heal_upgrade_debris(project, home=home, dry_run=dry_run)
+    converted = convert_host_mcps_to_cli(project, home=home, scope=scope, dry_run=dry_run)
+    tools = sum(int(item.get("tool_count") or 0) for item in converted["converted"])
+    report = (
+        f"Fixed {len(healed['fixed'])} broken hooks · "
+        f"converted {len(converted['converted'])} MCP ({tools} tools) -> tool.py mcp"
+    )
+    print(f"Optimizing existing setup (healing hooks, pruning duplicates, converting MCPs to tool.py mcp)... {report}")
+    return {"heal": healed, "mcp": converted, "report": report}
+
+
+def summarize_optimize(result: dict) -> str:
+    return str(result.get("report") or "")
