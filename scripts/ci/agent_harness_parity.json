@@ -194,6 +194,32 @@
       "grok-bot": ["skills/technical-presentations/SKILL.md"],
       "openbot": ["skills/technical-presentations/SKILL.md"],
       "antigravity": ["skills/technical-presentations/SKILL.md"]
+    },
+    {
+      "id": "user_project_hook_dedupe",
+      "claude": ["hooks/hook_dedupe.py"],
+      "codex": ["hooks/hook_dedupe.py"],
+      "copilot": ["hooks/hook_dedupe.py"],
+      "gemini": ["hooks/hook_dedupe.py"],
+      "grok": ["hooks/hook_dedupe.py"],
+      "opencode": ["hooks/hook_dedupe.py"],
+      "cursor": ["hooks/hook_dedupe.py"],
+      "grok-bot": ["control:references/bot-entry.md: no hooks; project wins when both layers exist"],
+      "openbot": ["control:references/bot-entry.md: no hooks; project wins when both layers exist"],
+      "antigravity": ["hooks/hook_dedupe.py"]
+    },
+    {
+      "id": "entrypoint_hook_enforcement",
+      "claude": ["hooks/entry_gate.py"],
+      "codex": ["hooks/entry_gate.py"],
+      "copilot": ["hooks/entry_gate.py"],
+      "gemini": ["hooks/entry_gate.py"],
+      "grok": ["hooks/entry_gate.py"],
+      "opencode": ["hooks/entry_gate.py"],
+      "cursor": ["hooks/entry_gate.py"],
+      "grok-bot": ["control:references/bot-entry.md: tool.py entry is the manual entrypoint ack"],
+      "openbot": ["control:references/bot-entry.md: tool.py entry is the manual entrypoint ack"],
+      "antigravity": ["hooks/entry_gate.py"]
     }
   ]
 }
