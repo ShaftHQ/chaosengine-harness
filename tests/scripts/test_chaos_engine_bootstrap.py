@@ -76,6 +76,28 @@ def clear_fixture_caches() -> None:
     _PACK_PAYLOAD_CACHE.clear()
 
 
+# Local install trees and host overlays are not the published source. Including
+# them pushes the fixture past MAX_SOURCE_BYTES on a dirty worktree.
+_SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
+    {
+        ".git",
+        "tests",
+        ".chaos-engine-state",
+        ".chaos-engine",
+        ".agents",
+        ".claude",
+        ".claude-plugin",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        ".grok",
+        ".memory",
+        ".pytest_cache",
+        "plugins",
+    }
+)
+
+
 def source_payload(marker: str) -> dict[str, bytes]:
     cached = _SOURCE_PAYLOAD_CACHE.get(marker)
     if cached is not None:
@@ -83,8 +105,11 @@ def source_payload(marker: str) -> dict[str, bytes]:
     payload = {
         path.relative_to(ROOT).as_posix(): path.read_bytes()
         for path in (ROOT).rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-        and path.relative_to(ROOT).parts[0] not in {".git", "tests", ".chaos-engine-state"}
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+        and path.relative_to(ROOT).parts[0] not in _SOURCE_PAYLOAD_SKIP_ROOTS
+        and not path.relative_to(ROOT).parts[0].startswith(".chaos-engine-hosts.active-")
     }
     if marker:
         payload["bootstrap-marker.txt"] = marker.encode()
@@ -776,6 +801,10 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                                             "Example/Project",
                                             "--branch",
                                             "main",
+                                            # Project scope so Install core runs; user
+                                            # default exits after Download (#595/#606).
+                                            "--scope",
+                                            "project",
                                         ],
                                     ):
                                         self.assertEqual(1, module.main())

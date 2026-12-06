@@ -117,10 +117,15 @@ class SetupOptimizerTests(unittest.TestCase):
                 self.assertFalse(str(state).startswith(str(project.resolve())))
                 (project / ".chaos-engine").mkdir()
                 self.assertIsNone(user_scoped_project_state(project))
-            self.assertTrue(
-                str(tasks_root(project)).endswith("chaos-engine/tasks")
-                or "chaos-engine" in str(tasks_root(project))
-            )
+            # Sibling xdist tests may leave CHAOS_ENGINE_TASKS_DIR set; pin the
+            # default XDG layout so this assert is about scope, not env leaks.
+            with unittest.mock.patch.dict(os.environ):
+                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+                root = tasks_root(project)
+                self.assertTrue(
+                    str(root).endswith("chaos-engine/tasks")
+                    or "chaos-engine" in str(root)
+                )
 
     def _tmp(self):
         import tempfile
