@@ -605,28 +605,50 @@ _HOST_HOOK_FILES = {
     "copilot": pathlib.Path(".github/hooks/chaos-engine.json"),
     "gemini": pathlib.Path(".gemini/settings.json"),
     "opencode": pathlib.Path(".opencode/plugins"),
-    "antigravity": pathlib.Path(".antigravity"),
+    "antigravity": pathlib.Path(".agents/hooks.json"),
 }
 
 
-def _project_owns_host_hook(cwd: pathlib.Path, host: str) -> bool:
+def _host_hook_roots(start: pathlib.Path, data: str | None) -> list[pathlib.Path]:
+    """Candidate workspace roots for the user layer: payload cwd, workspaces, env hints, cwd."""
+    roots: list[pathlib.Path] = list(_payload_cwd_roots(start, data))
+    for hint in (
+        os.environ.get("CLAUDE_PROJECT_DIR", ""),
+        os.environ.get("GEMINI_PROJECT_DIR", ""),
+    ):
+        if hint and hint.strip():
+            roots.append(pathlib.Path(hint))
+    unique: list[pathlib.Path] = []
+    for root in roots:
+        if root not in unique:
+            unique.append(root)
+    return unique
+
+
+def _project_owns_host_hook(
+    cwd: pathlib.Path,
+    host: str,
+    roots: list[pathlib.Path] | None = None,
+) -> bool:
     """True when this tree already has a project launcher and that host's hook file."""
     relative = _HOST_HOOK_FILES.get(host)
     if relative is None:
         return False
-    try:
-        chain = (cwd, *cwd.parents)
-    except OSError:
-        return False
-    for candidate in chain:
+    candidates = [cwd] if not roots else [*roots, cwd]
+    for root in candidates:
         try:
-            if not (candidate / ".chaos-engine" / "hooks" / "launch.py").is_file():
-                continue
-            owned = candidate / relative
-            if owned.is_file() or owned.is_dir():
-                return True
+            chain = (root, *root.parents)
         except OSError:
             continue
+        for candidate in chain:
+            try:
+                if not (candidate / ".chaos-engine" / "hooks" / "launch.py").is_file():
+                    continue
+                owned = candidate / relative
+                if owned.is_file() or owned.is_dir():
+                    return True
+            except OSError:
+                continue
     return False
 
 
@@ -705,6 +727,15 @@ def _early_exit_ok(host: str, event: str | None) -> None:
     raise SystemExit(0)
 
 
+def _defer_host_hook(host: str, event: str | None) -> None:
+    """Project owns this host's hook: the user layer defers before any guard work."""
+    if host == "antigravity" and event == "PreToolUse":
+        print(json.dumps({"decision": "allow"}))
+    else:
+        sys.stdout.write("{}\n")
+    raise SystemExit(0)
+
+
 def _foreign_user_host(adapter: str) -> bool:
     inferred = ""
     if os.environ.get("GROK_HOOK_EVENT"):
@@ -749,9 +780,6 @@ def main(argv: list[str]) -> None:
         _HOOK_NOTE["registered"] = True
     os.environ["CHAOS_ENGINE_HOST"] = host
     os.environ["CHAOS_ENGINE_HOOK_LAYER"] = layer or "project"
-    if layer == "user" and _project_owns_host_hook(pathlib.Path.cwd(), host):
-        sys.stdout.write("{}\n")
-        raise SystemExit(0)
     if event is not None:
         os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
     _prepend_macos_path_if_needed()
@@ -765,6 +793,8 @@ def main(argv: list[str]) -> None:
             data = ""
     append_hook_trace(host, data, event)
     start = usable_cwd()
+    if layer == "user" and _project_owns_host_hook(start, host, _host_hook_roots(start, data)):
+        _defer_host_hook(host, event)
     if layer == "user" and _foreign_user_host(host):
         _early_exit_ok(host, event)
     if layer == "user" and _user_should_defer(start, data):

@@ -1157,11 +1157,22 @@ def install_with_dependencies(  # noqa: MC0001 - owned resources share one compe
             if rollback_mempalace_state is not None:
                 host_bind["rollback_mempalace_state"] = rollback_mempalace_state
             try:
+                install_scope = str(os.environ.get("CHAOS_ENGINE_INSTALL_SCOPE") or "project")
+                host_bind["install_scope"] = install_scope
                 host_controller.install(
                     project,
                     **host_bind,
                     **({"upgrade_snapshot": host_snapshot} if host_snapshot is not None else {}),
                 )
+                receipt_path = project / ".chaos-engine-hosts.json"
+                if receipt_path.is_file():
+                    try:
+                        receipt, raw = host_controller.read_receipt(project)
+                        if receipt.get("installScope") != install_scope:
+                            receipt["installScope"] = install_scope
+                            host_controller.write_receipt(project, receipt, raw)
+                    except Exception:
+                        pass
             except ValueError as error:
                 if not _is_healable_host_drift(error):
                     raise

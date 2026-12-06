@@ -237,6 +237,144 @@ if (!matchesHook()) {
   process.exit(0);
 }
 
+const HOST_ALIASES = { agy: "antigravity" };
+const HOST_HOOK_FILES = {
+  grok: ".grok/hooks/lifecycle.json",
+  claude: ".claude/settings.json",
+  codex: ".codex/hooks.json",
+  cursor: ".cursor/hooks.json",
+  copilot: ".github/hooks/chaos-engine.json",
+  gemini: ".gemini/settings.json",
+  opencode: ".opencode/plugins",
+  antigravity: ".agents/hooks.json",
+};
+
+const launchOptions = parseLaunchOptions();
+process.env.CHAOS_ENGINE_HOST = launchOptions.host;
+process.env.CHAOS_ENGINE_HOOK_LAYER = launchOptions.layer;
+if (launchOptions.layer === "user") {
+  const start = currentRoot();
+  const roots = hostHookRoots(start, input);
+  if (ownsHostHook(start, launchOptions.host, roots)) {
+    deferHostHook(launchOptions.host, launchOptions.event);
+  }
+}
+
+function parseLaunchOptions() {
+  const args = process.argv.slice(2);
+  let host = "unknown";
+  let event = null;
+  let layer = null;
+  let index = 0;
+  if (args.length > 0 && /^[a-z0-9-]+$/.test(String(args[0] || ""))) {
+    host = HOST_ALIASES[String(args[0])] || String(args[0]);
+    index = 1;
+  }
+  while (index < args.length) {
+    const item = String(args[index]);
+    if (item === "--layer") {
+      if (index + 1 < args.length) {
+        layer = String(args[index + 1]);
+        index += 2;
+        continue;
+      }
+      break;
+    }
+    if (event === null && /^[A-Za-z]+$/.test(item)) event = item;
+    index += 1;
+  }
+  if (!layer) layer = process.env.CHAOS_ENGINE_HOOK_LAYER || "project";
+  return { host, event, layer };
+}
+
+function hostHookChain(root) {
+  const chain = [];
+  let current = path.resolve(root);
+  while (true) {
+    chain.push(current);
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return chain;
+}
+
+function ownsHostHook(cwd, host, roots) {
+  const relative = HOST_HOOK_FILES[host];
+  if (!relative) return false;
+  const candidates = (roots || [cwd]).concat([cwd]);
+  for (const root of candidates) {
+    const chain = hostHookChain(root);
+    for (const candidate of chain) {
+      if (!fs.existsSync(path.join(candidate, ".chaos-engine", "hooks", "launch.py"))) continue;
+      if (fs.existsSync(path.join(candidate, relative))) return true;
+    }
+  }
+  return false;
+}
+
+function hostHookRoots(cwd, buf) {
+  const roots = [cwd];
+  let payloadCwd = "";
+  try {
+    const event = JSON.parse(decodeInput(buf) || "{}");
+    if (event && typeof event === "object" && !Array.isArray(event)) {
+      if (typeof event.cwd === "string") payloadCwd = event.cwd;
+      const workspaces = event.workspacePaths;
+      if (Array.isArray(workspaces)) {
+        for (const ws of workspaces) {
+          if (typeof ws === "string" && ws.trim()) roots.push(ws);
+        }
+      }
+    }
+  } catch (error) {
+    payloadCwd = "";
+  }
+  const hints = [process.env.GEMINI_PROJECT_DIR, process.env.CLAUDE_PROJECT_DIR];
+  for (const hint of hints) {
+    if (hint) roots.push(hint);
+  }
+  if (payloadCwd) roots.push(payloadCwd);
+  return roots;
+}
+
+function foreignUserHost(host) {
+  let inferred = "";
+  if (process.env.GROK_HOOK_EVENT) inferred = "grok";
+  else if (process.env.CLAUDE_CODE_ENTRYPOINT) inferred = "claude";
+  else if (process.env.CURSOR_TRACE_ID) inferred = "cursor";
+  return Boolean(inferred) && inferred !== host;
+}
+
+function userPayloadGuard() {
+  const raw = String(process.env.CHAOS_ENGINE_USER_PAYLOAD || "").trim();
+  if (!raw) return null;
+  const root = require("path").resolve(raw);
+  const guard = require("path").join(root, "hooks", "guard.py");
+  if (fs.existsSync(guard)) return guard;
+  return null;
+}
+
+function earlyExitOk(host, event) {
+  if (host === "antigravity") {
+    if (event === "PreToolUse") {
+      process.stdout.write(JSON.stringify({ decision: "allow" }) + "\n");
+    } else {
+      process.stdout.write("{}\n");
+    }
+  }
+  process.exit(0);
+}
+
+function deferHostHook(host, event) {
+  if (host === "antigravity" && event === "PreToolUse") {
+    process.stdout.write(JSON.stringify({ decision: "allow" }) + "\n");
+  } else {
+    process.stdout.write("{}\n");
+  }
+  process.exit(0);
+}
+
 function waitForGuard() {
   let found = guardPath();
   if (found && !fs.lstatSync(found).isSymbolicLink()) return found;
@@ -267,7 +405,18 @@ function waitForGuard() {
   return found;
 }
 
-const guard = waitForGuard();
+let guard = waitForGuard();
+if (!guard) {
+  if (launchOptions.layer === "user") {
+    const userGuard = userPayloadGuard();
+    if (userGuard) {
+      guard = userGuard;
+    } else {
+      // Outside ChaosEngine with no user payload: loaded in every workspace, so do not deny.
+      earlyExitOk(launchOptions.host, launchOptions.event);
+    }
+  }
+}
 if (!guard) {
   deny(GUARD_UNAVAILABLE);
 }
@@ -304,7 +453,7 @@ for (const [command, prefix] of candidates) {
   if (!usable(command, prefix)) continue;
   const result = spawnSync(command, [...prefix, guard], {
     input,
-    env: { ...process.env, CHAOS_ENGINE_HOST: process.argv[2] || "unknown" },
+    env: { ...process.env, CHAOS_ENGINE_HOST: launchOptions.host },
     encoding: "buffer",
   });
   if (result.error && result.error.code === "ENOENT") continue;
