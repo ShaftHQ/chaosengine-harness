@@ -66,16 +66,7 @@ Completion reports keep a requirement, check, and result row.
 
 ## Harness suite failure classes
 
-Classes seen when a mega tip splits a reference and the suite goes mass-red (#598, #604). One root cause should fail one fast check.
-
-1. Thin-router content pin. A test calls `read_text` on the router and expects topic prose. Gate: `python3 scripts/ci/check_thin_router.py` (repo-only).
-2. Path-constant alias. `NAME = …/execution-workflows.md` then `NAME.read_text()`. The same gate follows the name.
-3. Version embed desync. A VERSION bump without the matching embed and generated reference. Owned by the version recipe, not this card.
-4. Snapshot and banner drift. Exact host-hash or doctor-banner pins that are not the product contract.
-5. Push before the local subset. Run the thin-router check before the first push that edits a split reference.
-
-Router `is_file` checks and link-index assertions stay valid. Reading `workflows/*.md` directly stays valid. Prefer one corpus read per contract phrase.
+Mega tip splits (#598, #604): one root cause, one fast check. 1) Thin-router content pin — `read_text` on a split router for topic prose (`python3 scripts/ci/check_thin_router.py`, repo-only). 2) Path-constant alias — `NAME = …/execution-workflows.md` then `NAME.read_text()`. 3) Version embed desync — VERSION bump without embed/reference refresh. 4) Snapshot and banner drift. 5) Push before the local subset — thin-router check before first push of a split. Router `is_file`, link-index, and direct `workflows/*.md` reads stay valid.
 
 ## Records
-
 [test-plan.md](execution-workflows.md#test-plan), [completion-report.md](execution-workflows.md#completion-report), [incident-report.md](execution-workflows.md#incident-report).

@@ -11,7 +11,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 
 | name | description | path | open |
 | --- | --- | --- | --- |
-| chaos-engine | Canonical provider-neutral skill router and working contract. Use at the start of every task, on every host, in every main thread and delegate, before discovery, planning, edits, or answering. | `skills/chaos-engine/SKILL.md` | [portable](../skills/chaos-engine/SKILL.md) |
+| chaos-engine | Use at task start on every host: canonical ChaosEngine router for main threads and delegates. | `skills/chaos-engine/SKILL.md` | [portable](../skills/chaos-engine/SKILL.md) |
 | work-item | Use when opening or rewriting a work item on any git-based SCM. Source-control agnostic; GitHub, GitLab, and Azure Boards are adapters only. | `skills/work-item/SKILL.md` | [portable](../skills/work-item/SKILL.md) |
 | self-improve | Use after final delivery for a Learning Session. Harness lessons are GitHub issues; product lessons may queue. | `skills/self-improve/SKILL.md` | [portable](../skills/self-improve/SKILL.md) |
 | learn-from-external-harnesses | Use when asked to scan, analyze, or learn from an external repository, skill set, or agent harness. | `skills/learn-from-external-harnesses/SKILL.md` | [portable](../skills/learn-from-external-harnesses/SKILL.md) |

@@ -1,6 +1,6 @@
 ---
 name: chaos-engine
-description: Canonical ChaosEngine router. Load at task start on every host.
+description: Use at task start on every host: canonical ChaosEngine router for main threads and delegates.
 license: MIT
 ---
 
