@@ -33,7 +33,11 @@ class SeparateGitDir7278Test(unittest.TestCase):
             git(base, "init", "-q", "--separate-git-dir", str(base / "ws.git"), "work")
             work = base / "work"
             self.assertEqual(work, stores.resolve_primary_root(work))
-            self.assertEqual(work / "graphify-out", stores.resolve_graph_out(work))
+            # No project overlay → user-scoped external graph (#595); still keyed
+            # to the primary worktree, not the separate git dir.
+            graph = stores.resolve_graph_out(work)
+            self.assertEqual(stores.user_scoped_project_state(work) / "graphify-out", graph)
+            self.assertFalse(str(graph).startswith(str(work)))
 
     def test_plain_repo_is_unchanged(self):
         stores = load()
@@ -41,7 +45,9 @@ class SeparateGitDir7278Test(unittest.TestCase):
             work = Path(temporary).resolve()
             git(work, "init", "-q")
             self.assertEqual(work, stores.resolve_primary_root(work))
-            self.assertEqual(work / "graphify-out", stores.resolve_graph_out(work))
+            graph = stores.resolve_graph_out(work)
+            self.assertEqual(stores.user_scoped_project_state(work) / "graphify-out", graph)
+            self.assertFalse(str(graph).startswith(str(work)))
 
 
 if __name__ == "__main__":

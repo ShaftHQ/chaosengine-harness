@@ -177,13 +177,19 @@ def resolve_primary_root(cwd: Path) -> Path:
 
 
 def user_scoped_project_state(cwd: Path) -> Path | None:
-    """Per-repo state outside the worktree when this install is user-scoped."""
+    """Per-repo state outside the worktree when this install is user-scoped.
+
+    Key by the primary worktree so linked worktrees share one external state
+    directory. A project-scoped overlay (``.chaos-engine``) on cwd or primary
+    keeps stores in-tree.
+    """
     root = cwd.resolve()
-    if (root / ".chaos-engine").is_dir():
-        return None
     if resolve_common_dir(cwd) is None:
         return None
-    digest = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:12]
+    primary = resolve_primary_root(cwd)
+    if (root / ".chaos-engine").is_dir() or (primary / ".chaos-engine").is_dir():
+        return None
+    digest = hashlib.sha256(os.path.normcase(str(primary)).encode()).hexdigest()[:12]
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA", "").strip()
         parent = Path(os.path.expandvars(base)) if base else Path.home() / "AppData" / "Local"

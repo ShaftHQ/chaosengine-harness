@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261206.15 - 2026-12-06
+
+- Tip repair: pin project-scope in install scenario runners after the #595 user default, align doctor attention banner pins, fix the install.ps1 iex snippet cutoff, and cover plugin CHANGELOG/COMPATIBILITY for `1.20261206.15`.
+
 ## 1.20261206.11 - 2026-12-06
 
 - Tests that pin execution-workflow prose read `execution_workflows_corpus` after the #596 topic split, so the thin router no longer mass-fails the Harness suite. Bootstrap embed, generated reference pages, and the Path.home allowlist stay aligned with `VERSION`.

@@ -100,8 +100,14 @@ def _run(project: Path, args: list[str], env: dict[str, str]) -> subprocess.Comp
     # A cp1252 console decodes the child's UTF-8 arrow unless the child is forced to UTF-8.
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    # Catalog default install.scope is user (#595). Scenario fixtures assert a
+    # project overlay (.chaos-engine/install.py, manifest), so pin project
+    # unless the case already passes --scope.
+    scoped = list(args)
+    if "--scope" not in scoped:
+        scoped.extend(["--scope", "project"])
     return subprocess.run(
-        [posix_bash(), str(ROOT / "install.sh"), *args],
+        [posix_bash(), str(ROOT / "install.sh"), *scoped],
         cwd=project,
         env=env,
         capture_output=True,

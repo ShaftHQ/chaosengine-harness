@@ -1641,7 +1641,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
         self.assertEqual((3, 5), (healthy, total))
         self.assertEqual(("graphify degraded", "mempalace sync-advisory"), attention)
         self.assertIn("Needs attention: graphify degraded, mempalace sync-advisory", report)
-        self.assertIn("Installed in 00:01 - Doctor healthy (3/5)", report)
+        self.assertIn("Installed in 00:01 - Doctor 3/5 (2 needs attention)", report)
         self.assertIn("Doctor: healthy (3/5 components healthy)", report)
 
     def test_final_summary_runs_doctor_from_the_installed_core(self):
