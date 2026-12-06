@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ThreadPoolExecutor
+import os
 import subprocess  # nosec B404 - fixed unittest or pytest argv, no shell.
 import sys
 import time
@@ -258,11 +260,20 @@ def evaluate_task(
     }
 
 
+def _workers(jobs: int | str | None, total: int) -> int:
+    if jobs in (None, "auto"):
+        count = os.cpu_count() or 4
+    else:
+        count = int(jobs)  # type: ignore[arg-type]
+    return max(1, min(count, total or 1))
+
+
 def evaluate_suite(
     document: dict[str, Any] | None = None,
     *,
     root: Path | None = None,
     timeout: int = 225,
+    jobs: int | str | None = None,
 ) -> dict[str, Any]:
     root = root or ROOT
     document = document or load_manifest()
@@ -280,10 +291,24 @@ def evaluate_suite(
         }
     thresholds = document["thresholds"]
     default_k = int(thresholds["default_k"])
-    results = [
-        evaluate_task(task, root=root, default_k=default_k, timeout=timeout)
-        for task in document["tasks"]
-    ]
+    tasks = document["tasks"]
+    workers = _workers(jobs, len(tasks))
+    if workers == 1:
+        results = [
+            evaluate_task(task, root=root, default_k=default_k, timeout=timeout)
+            for task in tasks
+        ]
+    else:
+        # executor.map preserves input order: output stays deterministic.
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(
+                pool.map(
+                    lambda task: evaluate_task(
+                        task, root=root, default_k=default_k, timeout=timeout
+                    ),
+                    tasks,
+                )
+            )
     passed_count = sum(1 for row in results if row["passed"])
     total = len(results)
     case_pass_rate = (passed_count / total) if total else 0.0
@@ -321,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print machine-readable report")
     parser.add_argument("--timeout", type=int, default=225, help="per-task timeout in seconds")
     parser.add_argument("--validate-only", action="store_true", help="validate the manifest and do not run tasks")
+    parser.add_argument("--jobs", default="auto", help="'auto' (default), or a worker count")
     args = parser.parse_args(argv)
     document = load_manifest(args.manifest)
     if args.validate_only:
@@ -335,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"manifest ok ({len(document.get('tasks', []))} tasks)")
         return 0 if not defects else 1
-    report = evaluate_suite(document, timeout=args.timeout)
+    report = evaluate_suite(document, timeout=args.timeout, jobs=args.jobs)
     if args.json:
         printable = dict(report)
         printable.pop("results", None)
