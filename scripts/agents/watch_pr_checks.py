@@ -20,6 +20,12 @@ ADAPTIVE_BACKOFF_SECONDS = 60
 
 _SETTLED = {"SUCCESS", "NEUTRAL", "SKIPPED", "FAILURE", "CANCELLED", "TIMED_OUT", "ERROR", "ACTION_REQUIRED"}
 
+STRUCTURED_FAILURE = {
+    "event": "full-scope-failure",
+    "spawned_agents": False,
+    "detail": "CI checks failed across full scope; no agents spawned.",
+}
+
 
 def check_phase(checks: list[dict]) -> str:
     """queued, in_progress, or idle from check state/bucket. No network."""
@@ -248,8 +254,10 @@ def main(
     # Exhausted polls without going green
     if args.until_merged:
         print(f"TIMEOUT pr={pr_number} not merged mode={mode}", file=sys.stderr)
+        print(json.dumps(STRUCTURED_FAILURE))
         return 1
     print(f"TIMEOUT pr={pr_number} checks red/pending mode={mode}", file=sys.stderr)
+    print(json.dumps(STRUCTURED_FAILURE))
     return 1
 
 
