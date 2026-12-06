@@ -906,12 +906,13 @@ class ChaosEngineKernelTest(TestCase):
 
     def test_snapshot_bounds_wait_for_slow_cross_thread_provider(self):
         provider_started = threading.Event()
+        release = threading.Event()
         calls = []
 
         def provider():
             calls.append("slow")
             provider_started.set()
-            time.sleep(0.4)
+            release.wait(1)
             return "done"
 
         snapshot = self.kernel.HarnessSnapshot(providers={"slow": provider})
@@ -922,16 +923,19 @@ class ChaosEngineKernelTest(TestCase):
         started = time.monotonic()
         self.assertEqual("unknown", snapshot.fact("slow"))
         self.assertLess(time.monotonic() - started, 0.25)
+        release.set()
         owner.join(timeout=1)
         self.assertEqual(["slow"], calls)
 
     def test_snapshot_bounds_first_caller_and_late_result_cannot_overwrite_unknown(self):
         release = threading.Event()
+        finished = threading.Event()
         calls = []
 
         def provider():
             calls.append("slow")
             release.wait(1)
+            finished.set()
             return "late"
 
         snapshot = self.kernel.HarnessSnapshot(
@@ -941,7 +945,7 @@ class ChaosEngineKernelTest(TestCase):
         self.assertEqual("unknown", snapshot.fact("slow"))
         self.assertLess(time.monotonic() - started, 0.15)
         release.set()
-        time.sleep(0.03)
+        self.assertTrue(finished.wait(1))
         self.assertEqual("unknown", snapshot.fact("slow"))
         self.assertEqual(["slow"], calls)
 
