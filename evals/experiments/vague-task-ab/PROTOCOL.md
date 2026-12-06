@@ -37,7 +37,7 @@ timeout 3600 grok -p 'build me a calculator' --output-format json --always-appro
 
 ## Targets
 
-Targets (proposals; Mohab can adjust them):
+Targets (proposals; the owner can adjust them):
 
 1. Harness-arm median total tokens at most 1.5 × the no-harness median (complete usage only; runs with `usage_is_incomplete` count as failures for target 3).
 2. Harness-arm median hidden acceptance at least the no-harness median + 2 (out of 16).
