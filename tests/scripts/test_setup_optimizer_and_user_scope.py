@@ -103,14 +103,24 @@ class SetupOptimizerTests(unittest.TestCase):
         optimize = next(row for row in CATALOG if row.key == "install.optimize")
         self.assertTrue(optimize.default)
         self.assertIn("--no-optimize", optimize.flags)
-        with self._tmp() as (project, _home):
+        with self._tmp() as (project, home):
             _git(project)
-            self.assertIsNotNone(user_scoped_project_state(project))
-            self.assertFalse(str(resolve_graph_out(project)).startswith(str(project)))
-            self.assertFalse((project / ".chaos-engine").exists())
-            (project / ".chaos-engine").mkdir()
             self.assertIsNone(user_scoped_project_state(project))
-            self.assertTrue(str(tasks_root(project)).endswith("chaos-engine/tasks") or "chaos-engine" in str(tasks_root(project)))
+            self.assertEqual(project.resolve() / "graphify-out", resolve_graph_out(project))
+            with unittest.mock.patch.dict(
+                os.environ,
+                {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(home)},
+            ):
+                state = user_scoped_project_state(project)
+                self.assertIsNotNone(state)
+                self.assertEqual(state / "graphify-out", resolve_graph_out(project))
+                self.assertFalse(str(state).startswith(str(project.resolve())))
+                (project / ".chaos-engine").mkdir()
+                self.assertIsNone(user_scoped_project_state(project))
+            self.assertTrue(
+                str(tasks_root(project)).endswith("chaos-engine/tasks")
+                or "chaos-engine" in str(tasks_root(project))
+            )
 
     def _tmp(self):
         import tempfile

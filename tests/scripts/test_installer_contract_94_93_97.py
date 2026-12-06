@@ -716,7 +716,7 @@ class WorkflowContractTest(unittest.TestCase):
         text = WINDOWS.read_text(encoding="utf-8")
         self.assertIn("CHAOS_ENGINE_SKIP_TOOLS", text)
         self.assertIn('python-version: "3.11"', text)
-        self.assertIn("actions/checkout@v4", text)
+        self.assertIn("actions/checkout@v7", text)
 
     def test_cell_script_covers_doctor_smoke_sentinel_and_timeouts(self):
         text = CELL.read_text(encoding="utf-8")
