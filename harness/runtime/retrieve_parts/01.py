@@ -343,8 +343,8 @@ def _repository_source(source: str, anchor: Path) -> str | None:
 def fts_source_hits(database: Path, query: str, root: Path) -> list[str]:
     """Repo-relative source paths from the palace FTS index. Missing index is a miss."""
     uri = f"{Path(database).resolve().as_uri()}?mode=ro"
-    connection = sqlite3.connect(uri, uri=True)
-    try:
+    import contextlib
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
         try:
             rows = connection.execute(
                 """
@@ -365,8 +365,6 @@ def fts_source_hits(database: Path, query: str, root: Path) -> list[str]:
             if relative and relative not in found:
                 found.append(relative)
         return found
-    finally:
-        connection.close()
 
 
 def _has_overlay(candidate: Path) -> bool:
