@@ -1,0 +1,84 @@
+"""Weighted LPT shard runner: exact partition, deterministic, balanced."""
+
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "scripts/ci/run_test_shard.py"
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("ce_run_test_shard", RUNNER)
+    module = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+class CiShardRunnerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = load_runner()
+
+    def test_partition_is_complete_and_disjoint(self):
+        files = self.runner.discover_files(ROOT)
+        self.assertTrue(files)
+        shards = self.runner.partition(files, 4)
+        flat = [path for shard in shards for path in shard]
+        self.assertEqual(sorted(files), sorted(flat))
+        self.assertEqual(len(flat), len(set(flat)))
+
+    def test_partition_is_deterministic(self):
+        files = self.runner.discover_files(ROOT)
+        self.assertEqual(
+            self.runner.partition(files, 4),
+            self.runner.partition(list(reversed(files)), 4),
+        )
+
+    def test_heaviest_files_spread_across_shards(self):
+        files = self.runner.discover_files(ROOT)
+        heaviest = sorted(files, key=lambda p: -self.runner.file_weight(p))[:4]
+        shards = self.runner.partition(files, 4)
+        homes = {
+            next(i for i, shard in enumerate(shards) if path in shard) for path in heaviest
+        }
+        self.assertEqual({0, 1, 2, 3}, homes)
+
+    def test_shard_files_are_one_based_and_disjoint(self):
+        picked = [set(self.runner.shard_files(ROOT, i, 4)) for i in (1, 2, 3, 4)]
+        self.assertEqual(set().union(*picked), set(self.runner.discover_files(ROOT)))
+        for left in range(4):
+            for right in range(left + 1, 4):
+                self.assertFalse(picked[left] & picked[right])
+
+    def test_verify_partition_cli_exits_zero(self):
+        done = subprocess.run(
+            [sys.executable, str(RUNNER), "--verify-partition", "--total", "4"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("shard 4/4:", done.stdout)
+
+    def test_synthetic_root_discovery_and_weights(self):
+        runner = self.runner
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            heavy = root / "tests/sub/test_heavy.py"
+            heavy.parent.mkdir(parents=True)
+            heavy.write_text("import subprocess\n" + "x = 1\n" * 50, encoding="utf-8")
+            (root / "tests/test_light.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "tests/not_a_test.py").write_text("x = 1\n", encoding="utf-8")
+            files = runner.discover_files(root)
+            self.assertEqual({heavy, root / "tests/test_light.py"}, set(files))
+            light = root / "tests/test_light.py"
+            self.assertGreater(runner.file_weight(heavy), runner.file_weight(light))
+            shards = runner.partition(files, 2)
+            self.assertIn(heavy, shards[0])  # heaviest first onto shard 1
+
+
+if __name__ == "__main__":
+    unittest.main()

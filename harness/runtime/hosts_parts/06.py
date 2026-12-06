@@ -1239,6 +1239,12 @@ def prepare_uninstall(
     return receipt
 
 
+def _remove_os_metadata(path: Path) -> None:
+    for entry in path.iterdir():
+        if is_os_metadata(entry) and entry.is_file() and not is_link_or_reparse(entry):
+            entry.unlink()
+
+
 def remove_created_directories(project: Path, receipt: dict[str, object]) -> None:
     for relative in reversed(receipt_directories(receipt)):
         path = project / relative
@@ -1253,7 +1259,8 @@ def remove_created_directories(project: Path, receipt: dict[str, object]) -> Non
             claim_content = read_file(project, claim)
             if marker_content is None and claim_content is None:
                 continue
-            if marker_content is None and claim_content == b"" and not any(path.iterdir()):
+            if marker_content is None and claim_content == b"" and not own_directory_entries(path):
+                _remove_os_metadata(path)
                 path.rmdir()
                 claim.unlink()
                 continue
@@ -1261,10 +1268,12 @@ def remove_created_directories(project: Path, receipt: dict[str, object]) -> Non
                 raise ValueError(f"ChaosEngine host directory ownership drift detected: {path}")
             write_directory_claim(project, receipt, relative)
             marker.unlink()
+            if not own_directory_entries(path):
+                _remove_os_metadata(path)
             try:
                 path.rmdir()
             except OSError as error:
-                if any(path.iterdir()):
+                if own_directory_entries(path):
                     if relative == ".memory":
                         claim.unlink()
                         continue
