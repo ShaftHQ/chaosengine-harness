@@ -263,9 +263,9 @@ def stopped_companion_names(text: str) -> frozenset[str]:
     if "normal mode" in folded:
         return frozenset(COMPANION_CARDS)
     stopped = set()
-    if "stop caveman" in folded:
+    if "stop caveman" in folded or "--without-caveman" in folded:
         stopped.add("caveman")
-    if "stop ponytail" in folded:
+    if "stop ponytail" in folded or "--without-ponytail" in folded:
         stopped.add("ponytail")
     return frozenset(stopped)
 
@@ -550,6 +550,20 @@ def _brain_map_card(project: Path | None) -> str:
     )
 
 
+def _launch_plan_pane(project: Path) -> None:
+    """SessionStart and SubagentStart: zero-token plan watch pane. Never raises."""
+    path = _overlay_module("plan_pane.py")
+    if not path.is_file():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ce_plan_pane_launch", path)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.maybe_launch_watch_pane(project)
+
+
 def session_start_context(
     token: str | None,
     activation: str,
@@ -565,6 +579,10 @@ def session_start_context(
     update_note = _note_session_start_update()
     with contextlib.suppress(Exception):
         stamp_cards_loaded(session_id)
+    hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
+    if hook_event in {"SessionStart", "SubagentStart"}:
+        with contextlib.suppress(Exception):
+            _launch_plan_pane(project if project is not None else Path.cwd())
     parts = [f"ChaosEngine: {activation}"]
     if update_note:
         parts.append(update_note)

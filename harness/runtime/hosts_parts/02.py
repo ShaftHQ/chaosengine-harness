@@ -245,7 +245,7 @@ def instruction_block(tree: str = INSTALLED_TREE) -> str:
         "Memory, MemPalace, and Graphify tools. "
         "Prefer gh for GitHub when gh exists and is configured. "
         "CLI over MCP when both exist. "
-        "Default MCP catalog never includes GitHub MCP.\n"
+        "Default MCP catalog never includes GitHub MCP. 2+ steps: materialize the plan; plan.sticky_checklist and plan.auto_pane default on.\n"
         f"{END}\n"
     )
 

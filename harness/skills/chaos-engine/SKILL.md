@@ -13,6 +13,8 @@ license: MIT
 
 [identity](../../identity.md). [ethics](../../companions/ethics-card.md). [style](../../companions/style-card.md). Irreversible: owner.
 
+Hosts: Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, Antigravity, Cursor, Gemini CLI.
+
 ## Triage
 
 |Tier|Frame|
@@ -21,7 +23,7 @@ license: MIT
 |Scoped|Short plan, 2 options.|
 |Big/Vague/Contract|Architect Rephrase→Respec→Replan→Confirm; `ce-plan/v1`.|
 
-Scoped or big: `tool.py plan new` after scoping. Trivial one-file skips. Live: `tool.py plan watch --latest`.
+Scoped or big: `tool.py plan new` after scoping. Trivial one-file skips. Live: `tool.py plan watch --latest`. 2+ steps: materialize the plan (`plan.sticky_checklist` and `plan.auto_pane` default on).
 
 Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)).
 
