@@ -1524,12 +1524,16 @@ def _apply_install_config(args) -> None:
     install_config.apply_namespace(args, resolved)
     install_config.announce(resolved)
     args._resolved_mode = resolved.values.get("instructions.mode") or "merge"
-    args._resolved_scope = resolved.values.get("install.scope") or "project"
+    args._resolved_scope = resolved.values.get("install.scope") or "user"
     placement = resolved.values.get("instructions.placement")
     if placement in {"top", "bottom"} and resolved.sources.get("instructions.placement") != "default":
         os.environ["CHAOS_ENGINE_INSTRUCTIONS_PLACEMENT"] = str(placement)
     scope = args._resolved_scope
-    scope_source = resolved.sources.get("install.scope")
+    scope_source = resolved.sources.get("install.scope") or "default"
+    mode = args._resolved_mode
+    if mode == "replace" and scope == "user" and scope_source == "default":
+        scope = "project"
+        args._resolved_scope = scope
     if scope == "user" and scope_source != "default":
         args._user_scope = True
     elif scope == "both" and scope_source != "default":
