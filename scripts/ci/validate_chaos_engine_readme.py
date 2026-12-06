@@ -662,6 +662,13 @@ def main() -> int:
         print(rendered_inventory(root, include_untracked=arguments.include_untracked))
         return 0
     if arguments.write:
+        if sys.version_info[:2] != (3, 14):
+            print(
+                "source inventory --write requires Python 3.14; "
+                f"running {sys.version.split()[0]} would write a different stdlib census",
+                file=sys.stderr,
+            )
+            return 1
         write_generated(root, include_untracked=arguments.include_untracked)
     errors = validate(root, include_untracked=arguments.include_untracked)
     for error in errors:
