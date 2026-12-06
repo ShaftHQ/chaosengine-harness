@@ -11,11 +11,22 @@ python3 .chaos-engine/tool.py retrieve --store mempalace "job apply cover letter
 
 Record `retrieve: used|skipped(<reason>)` in the task receipt. Then run the
 abstraction self-check on this skill directory
-([check_abstraction.py](../scripts/check_abstraction.py)):
+([check_abstraction.py](../scripts/check_abstraction.py)) and the offline
+posting check ([check_posting.py](../scripts/check_posting.py)) on the saved
+post text:
 
 ```bash
 python3 addons/job-search/scripts/check_abstraction.py
+python3 addons/job-search/scripts/check_posting.py path/to/posting.txt
 ```
+
+## Stop conditions
+
+Run `check_posting.py` before any free-text draft. Attach its output to the review packet. The reviewer still reads the application form's rules. Three stops:
+
+1. **AI-prohibited.** The posting or form says answers must be the applicant's own words (for example "do not use AI", "must be your own words", "AI-generated answers will be rejected"). Do not draft the free-text answers. Tell the owner: "This posting forbids AI-assisted answers. I will not draft those answers. This route stays unsubmitted until you supply the words."
+2. **Recording-only.** The question needs a video, a voice recording, or a recorded answer. Give the owner a script and stop. Tell the owner: "This question needs your own recording. Here is a script. I will not synthesise an avatar, a cloned voice, or a pre-recorded stand-in in your name." When a posting is both AI-prohibited and recording-only, treat recording-only as the stricter stop and report both hits.
+3. **Different-route re-apply.** Company + role + route is the duplicate key ([tracker](tracker.md)). A second route to the same company and role is a new application only when the owner asked and the new row says `reapply: owner-requested`. Otherwise tell the owner: "This company and role already have a row on another route. I will not add it unless you ask and the row says reapply: owner-requested."
 
 ## Process
 
