@@ -254,6 +254,12 @@ def validate(payload: dict) -> str | None:
             return "a higher paid tier requires escalated"
         if not payload.get("brief_ok"):
             return "the brief is missing goal, file scope, preserve, acceptance, test command, or stop"
+    writer_tier = str(payload.get("writer_tier") or "")
+    if writer_tier and writer_tier not in {"low", "medium", "high"}:
+        return "writer_tier must be low, medium, or high"
+    reason = str(payload.get("escalation_reason") or "")
+    if reason and reason not in {"initial-low", "escalated-after-fail", "complex-scope"}:
+        return "escalation_reason must be initial-low, escalated-after-fail, or complex-scope"
     if rung in {"ask", "direct"} and free != "not-applicable":
         return "ask and direct record free=not-applicable"
     review_cap = payload.get("review_cap")
@@ -1299,10 +1305,14 @@ def begin_diff(
     names = _tracked_names(root)
     path = root / DIFF_SNAPSHOT_NAME
     if not names:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        writer = _writer_name(tool_name, tool_input, commands)
+        if writer:
+            _write_snapshot(root, {"writer": writer, "times": {}, "logged": []})
+        else:
+            try:
+                path.unlink()
+            except OSError:
+                pass
         return
     _write_snapshot(
         root,
@@ -1324,6 +1334,8 @@ def finish_diff(
     payload = _read_json(root / DIFF_SNAPSHOT_NAME)
     if payload is None:
         return []
+    if str(payload.get("writer") or ""):
+        _close_delegation(cwd, "done")
     times = payload.get("times")
     if not isinstance(times, dict):
         return []
@@ -1548,6 +1560,223 @@ COMPANION_INHERIT = (
 )
 
 
+
+_COMPANION_OFF = (
+    "stop caveman",
+    "stop ponytail",
+    "--without-caveman",
+    "--without-ponytail",
+    "stop radio silence",
+)
+_PLAN_STEP_NAME = ".chaos-engine-state/delegation-plan-step.json"
+_LEGIT_ESCALATION = frozenset({"escalated-after-fail", "complex-scope"})
+
+
+def companion_flags_denied(text: str) -> str | None:
+    """Micro-worker briefs keep caveman=ultra, ponytail=ultra, and radio silence.
+
+    The Off catalog line is the inheritance stamp, not a request to disable them.
+    """
+    folded = text.casefold()
+    body = folded.split("off:", 1)[0]
+    if any(token in body for token in _COMPANION_OFF):
+        return (
+            "delegation ladder: a micro-worker brief keeps "
+            "caveman=ultra, ponytail=ultra, and radio silence."
+        )
+    if "caveman=ultra" in folded and "ponytail=ultra" in folded and "radio silence" in folded:
+        return None
+    return (
+        "delegation ladder: a micro-worker brief needs "
+        "caveman=ultra, ponytail=ultra, and radio silence."
+    )
+
+
+def audit_writer_tier(receipt: dict, tool_input: object = None) -> str | None:
+    """Block a top writer tier that was not escalated. Legitimate reasons pass."""
+    reason = str(receipt.get("escalation_reason") or "")
+    recorded = str(receipt.get("writer_tier") or "")
+    requested = _requested_writer_tier(tool_input)
+    tops = {item for item in (requested, recorded) if item}
+    if not tops:
+        return None
+    if "xhigh" in tops or ("high" in tops and reason not in _LEGIT_ESCALATION):
+        return (
+            "delegation ladder: unnecessary top-tier writer. "
+            "Escalate only after failure or for complex scope."
+        )
+    return None
+
+
+def _requested_writer_tier(tool_input: object) -> str:
+    if not isinstance(tool_input, dict):
+        return ""
+    chunks = []
+    for key in ("model", "model_slug", "writer_tier"):
+        value = tool_input.get(key)
+        if isinstance(value, str):
+            chunks.append(value)
+    text = " ".join(chunks).casefold()
+    if not text:
+        return ""
+    if "xhigh" in text:
+        return "xhigh"
+    if re.search(r"(^|[^a-z])high([^a-z]|$)", text):
+        return "high"
+    if "medium" in text:
+        return "medium"
+    if re.search(r"(^|[^a-z])low([^a-z]|$)", text):
+        return "low"
+    return ""
+
+
+def _routing():
+    return _load_runtime("runtime/model_routing.py")
+
+
+def _autoseed():
+    return _load_runtime("runtime/plan_autoseed.py")
+
+
+def _plan_model():
+    return _load_runtime("runtime/plan_model.py")
+
+
+def _plan_task() -> str:
+    task = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+    if task and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", task):
+        return task
+    return "session"
+
+
+def _step_id(role: str, target: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]", "", role)[:16] or "writer"
+    digest = hashlib.sha256(f"{role}\n{target}".encode()).hexdigest()[:10]
+    return f"dlg{slug}{digest}"
+
+
+def _role_target(tool_input: object, receipt: dict | None, kind: str) -> tuple[str, str]:
+    role = _subagent_type(tool_input) or kind or "writer"
+    target = ""
+    if isinstance(tool_input, dict):
+        for key in ("description", "name", "target"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip():
+                target = value.strip()
+                break
+    if not target and receipt is not None:
+        target = Path(str(receipt.get("brief") or "")).name or str(receipt.get("why") or "task")
+    return role[:40] or "writer", (target or "task")[:80]
+
+
+def _plan_step_path(root: Path) -> Path:
+    return root / _PLAN_STEP_NAME
+
+
+def _remember_step(root: Path, step_id: str, task: str) -> None:
+    path = _plan_step_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"step": step_id, "task": task, "tasks": os.environ.get("CHAOS_ENGINE_TASKS_DIR", "")}) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _close_delegation(cwd: Path, status: str) -> None:
+    root = project_root(cwd)
+    path = _plan_step_path(root)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    step_id = str(raw.get("step") or "")
+    task = str(raw.get("task") or "")
+    if not step_id or not task:
+        return
+    end = "failed" if status == "failed" else "done"
+    tasks = str(raw.get("tasks") or "")
+    previous = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    if tasks:
+        os.environ["CHAOS_ENGINE_TASKS_DIR"] = tasks
+    try:
+        _autoseed().record_delegation_end(task, step_id, status=end, note=end)
+    finally:
+        if tasks:
+            if previous is None:
+                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+            else:
+                os.environ["CHAOS_ENGINE_TASKS_DIR"] = previous
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def note_subagent_stop(cwd: Path, *, failed: bool = False) -> None:
+    """SubagentStop: mark the open delegation step done or failed."""
+    _close_delegation(cwd, "failed" if failed else "done")
+
+
+
+def _open_named(root: Path, step_id: str, role: str, target: str) -> None:
+    task = _plan_task()
+    active = f"{role}/{target}"
+    previous = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    scoped = False
+    if not previous:
+        os.environ["CHAOS_ENGINE_TASKS_DIR"] = (root / ".chaos-engine-state" / "tasks").as_posix()
+        scoped = True
+    try:
+        plan = _autoseed().record_delegation_start(task, step_id, active, note=active)
+        model = _plan_model()
+        for step in plan.get("steps") or []:
+            if step.get("id") == step_id:
+                step["activeText"] = model.collapse(active)
+                model._status_row(task, step)
+                break
+        model.save(plan)
+        _remember_step(root, step_id, task)
+    finally:
+        if scoped:
+            os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+
+
+def _writer_allow(
+    kind: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+    receipts: list[dict],
+) -> str | None:
+    if kind not in {"host-writer", "free-writer"}:
+        return None
+    corpus = _dispatch_corpus(tool_input, commands)
+    if _micro_worker_dispatch(tool_input, commands):
+        for receipt in receipts:
+            _stamp_companion_brief(receipt)
+        brief = ""
+        for receipt in receipts:
+            brief = _brief_text(receipt)
+            if brief:
+                break
+        checked = brief or corpus
+        # A prompt with no brief file is stamped only when it already opts out
+        # or already carries the flags. Legacy prompts stay allowed.
+        if brief or any(token in corpus.casefold() for token in ("caveman=", "ponytail=", "radio silence", *_COMPANION_OFF)):
+            denied = companion_flags_denied(checked if brief else corpus)
+            if denied:
+                return denied
+    for receipt in receipts:
+        denied = audit_writer_tier(receipt, tool_input)
+        if denied:
+            return denied
+    receipt = receipts[0] if receipts else None
+    role, target = _role_target(tool_input, receipt, kind)
+    step_id = str((receipt or {}).get("plan_step") or "") or _step_id(role, target)
+    _open_named(project_root(cwd), step_id, role, target)
+    return None
+
+
 def stamp_companion_inheritance(text: str) -> str:
     """Append the always-on companion clause when a writer brief lacks it."""
     folded = text.casefold()
@@ -1607,7 +1836,10 @@ def writer_block(
     if kind == "direct-edit":
         return _direct_edit_block(tool_input, cwd, root, now)
     if len(receipts) > 1:
-        return _matched_writer_block(kind, tool_input, commands, cwd, receipts)
+        denied = _matched_writer_block(kind, tool_input, commands, cwd, receipts)
+        if denied:
+            return denied
+        return _writer_allow(kind, tool_input, commands, cwd, receipts)
     receipt = receipts[0] if receipts else None
     if receipt is None:
         denied = _small_product_reviewer_denial(tool_input, cwd)
@@ -1632,10 +1864,8 @@ def writer_block(
         problem = _free_problem(receipt, command_text)
         if problem:
             return problem
-        _stamp_companion_brief(receipt)
-        return None
-    _stamp_companion_brief(receipt)
-    return None
+        return _writer_allow(kind, tool_input, commands, cwd, [receipt])
+    return _writer_allow(kind, tool_input, commands, cwd, [receipt])
 
 
 def _load_runtime(relative: str):
@@ -1685,6 +1915,20 @@ def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
     )
     if fits.get("fits") is False:
         payload["cap_fits"] = False
+    if args.rung in {"free", "paid"}:
+        attempts = int(getattr(args, "failed_attempts", 0) or 0)
+        complex_scope = bool(getattr(args, "complex_scope", False))
+        multi_file = bool(getattr(args, "multi_file", False))
+        if bool(args.escalated) and attempts < 1 and not complex_scope and not multi_file:
+            attempts = 1
+        choice = _routing().choose_writer_tier(
+            attempts, complex_scope=complex_scope, multi_file=multi_file
+        )
+        payload["writer_tier"] = str(getattr(args, "writer_tier", "") or "") or choice["tier"]
+        payload["escalation_reason"] = str(getattr(args, "escalation_reason", "") or "") or choice["reason"]
+        role = "writer" if args.rung == "paid" else "free-writer"
+        target = Path(brief).name if brief else str(args.why or "task")
+        payload["plan_step"] = _step_id(role, target[:80])
     plan = _load_runtime("runtime/raise_the_bar.py").consider({"asked": str(args.why or "")})
     if plan.get("taken"):
         payload["raise_stop"] = bool(plan.get("stop_for_yes"))
@@ -1967,6 +2211,10 @@ def record(args: argparse.Namespace) -> int:
     delegate = delegate_receipt_path(root, str(payload["rung"]))
     delegate.parent.mkdir(parents=True, exist_ok=True)
     delegate.write_text(text, encoding="utf-8")
+    if payload.get("plan_step"):
+        role = "writer" if payload.get("rung") == "paid" else "free-writer"
+        target = Path(str(payload.get("brief") or "")).name or str(payload.get("why") or "task")
+        _open_named(root, str(payload["plan_step"]), role, target[:80])
     print(path.as_posix())
     return 0
 
@@ -2053,6 +2301,11 @@ def _record_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--tier", default="cheapest", choices=TIERS)
     parser.add_argument("--mechanical", action="store_true")
     parser.add_argument("--escalated", action="store_true")
+    parser.add_argument("--writer-tier", default="")
+    parser.add_argument("--escalation-reason", default="")
+    parser.add_argument("--failed-attempts", dest="failed_attempts", type=int, default=0)
+    parser.add_argument("--complex-scope", dest="complex_scope", action="store_true")
+    parser.add_argument("--multi-file", dest="multi_file", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
     parser.add_argument("--task-class", dest="task_class", default="")
     parser.add_argument("--root", default=".")
