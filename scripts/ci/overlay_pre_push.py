@@ -468,6 +468,33 @@ def _reference_failures(root: Path) -> list[str]:
     return failures
 
 
+def _harness_map_failures(root: Path) -> list[str]:
+    if not (root / "harness" / "runtime" / "harness_map.py").is_file():
+        return []
+    from runtime.repo_layout import ensure_import_path
+
+    ensure_import_path(root)
+    module = _load(root, "harness/runtime/harness_map.py", "ce_harness_map_offline")
+    try:
+        code = module.main(["--check"], repo=root)
+    except SystemExit as exc:
+        code = exc.code or 1
+    if code:
+        return ["harness map is stale; run python3 harness/runtime/harness_map.py --write"]
+    return []
+
+
+def _source_inventory_failures(root: Path) -> list[str]:
+    script = root / "scripts" / "ci" / "validate_chaos_engine_readme.py"
+    if not script.is_file():
+        return []
+    module = _load(root, "scripts/ci/validate_chaos_engine_readme.py", "ce_source_inventory_offline")
+    errors = list(module.validate(root))
+    if errors:
+        return [f"source inventory drift: {item}" for item in errors]
+    return []
+
+
 def _docs_mode_failures(root: Path, mode: str) -> list[str]:
     module = _load(root, "scripts/ci/docs_drift.py", "ce_docs_drift_offline")
     if mode == "--markdown":
@@ -492,6 +519,8 @@ OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Shell syntax": _shell_syntax_failures,
     "Markdown relative links": _markdown_link_failures,
     "Generated reference check": _reference_failures,
+    "Harness map": _harness_map_failures,
+    "Source inventory": _source_inventory_failures,
     "Docs drift": lambda root: _docs_mode_failures(root, ""),
     "Markdown lint": lambda root: _docs_mode_failures(root, "--markdown"),
     "Link and anchor check": lambda root: _docs_mode_failures(root, "--links"),

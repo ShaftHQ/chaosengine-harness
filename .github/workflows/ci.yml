@@ -111,6 +111,12 @@ jobs:
       - name: Generated reference check
         run: python3 scripts/docs/gen_reference.py --check
 
+      - name: Harness map
+        run: python3 harness/runtime/harness_map.py --check
+
+      - name: Source inventory
+        run: python3 scripts/ci/validate_chaos_engine_readme.py
+
       - name: Docs drift
         run: python3 scripts/ci/docs_drift.py
 
