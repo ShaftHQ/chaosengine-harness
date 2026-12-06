@@ -206,14 +206,22 @@ def _run_account_command(
         )
     try:
         result = runner(resolved, **run_kwargs)
-    except FileNotFoundError as error:
-        raise RuntimeError(missing_executable_diagnostic(resolved[0], error)) from error
     except OSError as error:
-        if getattr(error, "winerror", None) == 2 or error.errno in {errno.ENOENT, None}:
-            if getattr(error, "winerror", None) == 2 or error.errno == errno.ENOENT:
-                raise RuntimeError(
-                    missing_executable_diagnostic(resolved[0], error)
-                ) from error
+        fallback = _module_launch_fallback(resolved)
+        if fallback and getattr(error, "winerror", None) in {4551, 1260}:
+            return _run_account_command(
+                fallback,
+                project,
+                runner=runner,
+                extra_environment=extra_environment,
+                timeout=timeout,
+                which=which,
+                stdin=stdin,
+            )
+        if isinstance(error, FileNotFoundError):
+            raise RuntimeError(missing_executable_diagnostic(resolved[0], error)) from error
+        if getattr(error, "winerror", None) == 2 or error.errno == errno.ENOENT:
+            raise RuntimeError(missing_executable_diagnostic(resolved[0], error)) from error
         raise
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "no process output").strip()
@@ -223,6 +231,46 @@ def _run_account_command(
             stdout=str(result.stdout or ""),
         )
     return result
+
+
+def release_optional_store_blocks(
+    local: dict[str, dict[str, object]], unhealthy: list[str]
+) -> list[str]:
+    """SAC blocks on optional stores stay advisory so core install can finish."""
+    advisory = [
+        name
+        for name in unhealthy
+        if name in {"graphify", "mempalace", "memory"}
+        and local.get(name, {}).get("classification") == "code-integrity-blocked"
+        and local.get(name, {}).get("sacFallbackExhausted") is True
+    ]
+    for name in advisory:
+        record = local.get(name)
+        if not isinstance(record, dict):
+            record = {}
+            local[name] = record
+        record["status"] = "degraded"
+        record["healthy"] = False
+        record["taskImpact"] = "advisory"
+        record["code"] = "CE-OS-APP-CONTROL-BLOCKED"
+        record["fixNext"] = _optional_store_fix_next(name)
+    return [name for name in unhealthy if name not in advisory]
+
+
+def _module_launch_fallback(command: list[str]) -> list[str] | None:
+    """Swap an unsigned uv ``.exe`` for ``.cmd`` or signed ``python -m``."""
+    if not command:
+        return None
+    stem = Path(command[0]).name.casefold()
+    if stem.endswith(".exe"):
+        stem = stem[:-4]
+    if stem not in {"graphify", "mempalace"}:
+        return None
+    tail = list(command[1:])
+    for prefix in _unsigned_launcher_prefixes(stem, command[0]):
+        if prefix != command[: len(prefix)]:
+            return [*prefix, *tail]
+    return None
 
 
 def _bounded_failure_detail(detail: str, limit: int = 500) -> str:
@@ -1031,9 +1079,35 @@ def _resolve_account_python(
     pin = _pinned_runtime_version(specification, "python") or "3.14"
     series = "3.14" if is_windows else (".".join(pin.split(".")[:2]) or "3.14")
     if is_windows:
+        global _SIGNED_PYTHON_PROBE_ERROR
+        _SIGNED_PYTHON_PROBE_ERROR = None
         signed = find_signed_system_python(series)
+        probe_error = _SIGNED_PYTHON_PROBE_ERROR
         if signed:
             return signed, "Valid", "system"
+        if probe_error:
+            fallback = _find_system_python_path()
+            if fallback:
+                return fallback, "probe-failed", "system"
+            raise DependencyVerificationError(
+                "dependency verification failed: python: missing "
+                "(Authenticode signature check failed to run ("
+                + probe_error
+                + "); not an unsigned Python result). "
+                "Verify PowerShell Get-AuthenticodeSignature works or run from Windows PowerShell.",
+                unhealthy=("python",),
+                components={
+                    "python": {
+                        "status": "missing",
+                        "detail": "Authenticode signature check failed to run (" + probe_error + ")",
+                        "exitCode": 1,
+                        "executable": None,
+                        "classification": "signature-probe-failed",
+                        "stderrTail": probe_error,
+                        "argv": [],
+                    }
+                },
+            )
         if sac_state:
             evidence = {
                 "status": "missing",
@@ -1284,6 +1358,7 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
         and "gh" not in unhealthy
     ):
         unhealthy.append("gh")
+    unhealthy = release_optional_store_blocks(local, unhealthy)
     if unhealthy:
         components = {
             name: _dependency_component_evidence(local.get(name, {}))

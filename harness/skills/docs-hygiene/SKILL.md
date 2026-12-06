@@ -32,6 +32,10 @@ Journey maps agree with each other and with the source-of-truth status. Do not m
 
 If a delete-guard requires an upstream, push a start commit first, then delete in a follow-up. That is an allowed exception to a single push. Never use `--no-verify`, and never edit allowlists to bypass the guard.
 
+## Skill and reference edits
+
+A change under `harness/skills/` or `harness/references/` runs the skill-doc contract on pre-push and in the Offline step `Skill-doc contract`. Full commands stay in one owner file. Other cards point at that owner.
+
 ## SHA-bound review
 
 A review claim cites the head SHA it read. A review of an older SHA is not a review of the current head. Re-read after every new commit.

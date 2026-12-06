@@ -14,10 +14,6 @@ sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import hooks_root  # noqa: E402
 
 HOOK = hooks_root(ROOT) / "guard.py"
-PAID_NOTE = (
-    "## Enhancements\n"
-    "- awaiting approval: session lesson draft\n"
-)
 
 
 def _load(name: str, path: Path):
@@ -25,6 +21,10 @@ def _load(name: str, path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+_FIXTURES = _load("stop_close_fixtures_593", Path(__file__).with_name("stop_close_fixtures.py"))
+PAID_NOTE = _FIXTURES.PAID_NOTE
 
 
 class OneStopCloseTest(unittest.TestCase):
