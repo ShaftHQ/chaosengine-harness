@@ -709,6 +709,41 @@ class CompletionHookTests(unittest.TestCase):
         self.assertNotIn("release", self.install._DIAGNOSTIC_FIELDS["doctor"])
         self.assertNotIn("releaseVersion", self.install._DIAGNOSTIC_FIELDS["doctor"])
 
+    def test_doctor_json_allows_optional_escalating_checks(self):
+        fields = self.install._DIAGNOSTIC_FIELDS["doctor"]
+        optional = self.install._DIAGNOSTIC_OPTIONAL_FIELDS["doctor"]
+        self.assertIn("escalatingChecks", fields)
+        self.assertIn("escalatingChecks", optional)
+        document = {
+            "schemaVersion": 2,
+            "identity": self.install.CANONICAL_IDENTITY,
+            "kind": "doctor",
+            "status": "recovery-required",
+            "commit": "a" * 40,
+            "distribution": "harness",
+            "policySha256": "b" * 64,
+            "kernel": {},
+            "hosts": {},
+            "dependencies": {},
+            "components": {},
+            "clients": {},
+            "activationProof": {},
+            "phaseLedger": {},
+            "learningMetrics": {},
+            "ceBrief": {},
+            "officialSelfHeal": {},
+            "escalatingChecks": [
+                {
+                    "name": "hosts",
+                    "status": "recovery-required",
+                    "reason": "drift",
+                    "fixNext": "repair",
+                }
+            ],
+        }
+        validated = self.install.validate_diagnostic_json(document)
+        self.assertEqual(1, len(validated["escalatingChecks"]))
+
 
 class OpenCodeToolResponseShapeTests(unittest.TestCase):
     """The generated plugin source forwards tool output. Node execution is the sibling file."""
