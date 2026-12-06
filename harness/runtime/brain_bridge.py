@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import sys
@@ -72,19 +73,18 @@ def kg_query(project: Path, entity: str, *, include_expired: bool = False) -> di
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
     except sqlite3.Error as error:
         return {"triples": [], "degraded": True, "reason": str(error)}
-    try:
-        rows = connection.execute(
-            """
-            SELECT subject, predicate, object, wing, room, valid_to
-            FROM triples
-            WHERE subject = ? OR object = ? OR subject LIKE ? OR object LIKE ?
-            """,
-            (wanted, wanted, f"%{wanted}%", f"%{wanted}%"),
-        ).fetchall()
-    except sqlite3.Error as error:
-        return {"triples": [], "degraded": True, "reason": str(error)}
-    finally:
-        connection.close()
+    with contextlib.closing(connection):
+        try:
+            rows = connection.execute(
+                """
+                SELECT subject, predicate, object, wing, room, valid_to
+                FROM triples
+                WHERE subject = ? OR object = ? OR subject LIKE ? OR object LIKE ?
+                """,
+                (wanted, wanted, f"%{wanted}%", f"%{wanted}%"),
+            ).fetchall()
+        except sqlite3.Error as error:
+            return {"triples": [], "degraded": True, "reason": str(error)}
     triples = []
     for subject, predicate, obj, wing, room, valid_to in rows:
         if valid_to and not include_expired:
@@ -192,12 +192,10 @@ def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
     if database.is_file():
         try:
             connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
-            try:
+            with contextlib.closing(connection):
                 rows = connection.execute(
                     "SELECT source_room, target_room, label, wing FROM tunnels"
                 ).fetchall()
-            finally:
-                connection.close()
             tunnels = [
                 {"source": source, "target": target, "label": label, "wing": wing}
                 for source, target, label, wing in rows

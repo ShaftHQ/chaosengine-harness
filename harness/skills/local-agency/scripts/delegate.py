@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shlex
 import signal
 import subprocess  # nosec B404
 import sys
@@ -47,6 +48,31 @@ def _import_dispatch():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _run_configured_shell_check(command: str, *, cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    """User-configured acceptance command. Shell syntax stays in this helper."""
+    needs_shell = any(token in command for token in ("|", "&&", ";", ">", "<", "`"))
+    if needs_shell:
+        return subprocess.run(  # nosec B602 - configured acceptance command
+            command,
+            cwd=str(cwd),
+            shell=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    argv = shlex.split(command, posix=(os.name != "nt"))
+    return subprocess.run(
+        argv,
+        cwd=str(cwd),
+        shell=False,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -380,10 +406,12 @@ def run_delegate(
             )
             agent_exit = proc.returncode
         else:
+            _dispatch_mod = _import_dispatch()
             if writer_mode == "cloud" and model_spec:
-                argv = cloud_opencode_argv(model_spec, prompt=prompt, workdir=str(worktree_dir), auto=auto, pure=pure, variant=variant)
+                argv = _dispatch_mod.cloud_opencode_argv(
+                    model_spec, prompt=prompt, workdir=str(worktree_dir), auto=auto, pure=pure, variant=variant
+                )
             else:
-                _dispatch_mod = _import_dispatch()
                 chosen = {"opencode_model": model_spec or "local/example"}
                 argv = _dispatch_mod.opencode_argv(chosen, prompt=prompt, workdir=str(worktree_dir), auto=auto, pure=pure, variant=variant)
 
@@ -468,20 +496,16 @@ def run_delegate(
     # Acceptance check
     if acceptance_cmd and exit_code == EXIT_PASS:
         try:
-            acc_proc = subprocess.run(
+            acc_proc = _run_configured_shell_check(
                 acceptance_cmd,
-                cwd=str(worktree_dir),
-                shell=True,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
+                cwd=worktree_dir,
                 timeout=int(acceptance_timeout),
             )
             acceptance_exit = acc_proc.returncode
             if acceptance_exit != 0:
                 result_name = "TEST_FAIL"
                 exit_code = EXIT_TEST_FAIL
-        except (subprocess.TimeoutExpired, Exception):
+        except (subprocess.TimeoutExpired, OSError, ValueError):
             acceptance_exit = -1
             result_name = "TEST_FAIL"
             exit_code = EXIT_TEST_FAIL

@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import subprocess  # nosec B404 - fixed git argv and explicit check commands.
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -204,15 +205,46 @@ def small_window_enabled(workdir: Path | None = None) -> bool:
     candidate = tree / "runtime" / "context_budget.py"
     if not candidate.is_file():
         return False
-    spec = importlib.util.spec_from_file_location("_ce_cg_context_budget", candidate)
-    if spec is None or spec.loader is None:
-        return False
-    mod = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(mod)
+        mod = _load_cached("_ce_cg_context_budget", candidate)
         return bool(mod.detect_context_budget(workdir).get("enabled"))
-    except Exception:  # nosec B110 - resilient probe fallback
+    except (OSError, ValueError, RuntimeError, AttributeError, TypeError, ImportError):
         return False
+
+
+def _load_cached(module_name: str, path: Path):
+    loader_path = Path(__file__).resolve().parents[1] / "runtime" / "_loader.py"
+    spec = importlib.util.spec_from_file_location("ce_runtime_loader", loader_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(loader_path)
+    loader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loader)
+    return loader.load_cached(module_name, path)
+
+
+def _run_configured_shell_check(command: str, *, cwd: Path, timeout: int):
+    """Configured Check command. Shell operators stay in this helper."""
+    needs_shell = any(token in command for token in ("|", "&&", ";", ">", "<", "`"))
+    if needs_shell:
+        return subprocess.run(  # nosec B602 - harness-configured Check command
+            command,
+            shell=True,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    argv = shlex.split(command, posix=(os.name != "nt"))
+    return subprocess.run(
+        argv,
+        shell=False,
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
 
 
 def run_check_command(
@@ -223,15 +255,7 @@ def run_check_command(
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Run a harness-owned Check command in ``workdir`` and bind working-tree fingerprint."""
-    completed = subprocess.run(  # nosec B602 - runs explicit harness-configured Check command.
-        command,
-        shell=True,
-        cwd=str(workdir),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    completed = _run_configured_shell_check(command, cwd=workdir, timeout=timeout)
     combined = "\n".join(
         part for part in (completed.stdout or "", completed.stderr or "") if part.strip()
     )
