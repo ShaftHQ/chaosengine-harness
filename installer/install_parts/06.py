@@ -540,6 +540,61 @@ def _doctor_python_cli() -> str:
     return "py -3" if os.name == "nt" else "python3"
 
 
+def _self_host_checkout(project: Path) -> bool:
+    """True for this harness tree (skill + VERSION + install.py), not a consumer repo."""
+    skill = project / "harness" / "skills" / "chaos-engine" / "SKILL.md"
+    if not skill.is_file():
+        skill = project / "skills" / "chaos-engine" / "SKILL.md"
+    return skill.is_file() and (project / "VERSION").is_file() and (project / "install.py").is_file()
+
+
+def _seal_escalating_checks(result: dict) -> None:
+    """Every recovery-required doctor names its blockers. Healthy counts exclude them."""
+    if str(result.get("status") or "") != "recovery-required":
+        return
+    components = result.get("components")
+    if not isinstance(components, dict):
+        components = {}
+        result["components"] = components
+    rows: list[dict[str, object]] = []
+    seen: set[str] = set()
+
+    def add(name: str, item: dict) -> None:
+        if name in seen:
+            return
+        seen.add(name)
+        reason = str(item.get("detail") or item.get("reason") or item.get("status") or "recovery-required")
+        fix = str(item.get("fixNext") or f"{_doctor_python_cli()} .chaos-engine/install.py doctor --project .")
+        rows.append({"name": name, "status": "recovery-required", "reason": reason, "fixNext": fix})
+        current = components.get(name)
+        if not isinstance(current, dict) or not component_escalates_overall(current):
+            components[name] = {
+                "status": "recovery-required",
+                "taskImpact": "required",
+                "detail": reason,
+                "fixNext": fix,
+            }
+
+    for name, item in list(components.items()):
+        if isinstance(item, dict) and component_escalates_overall(item):
+            add(str(name), item)
+    hosts = result.get("hosts")
+    if isinstance(hosts, dict) and component_escalates_overall(hosts):
+        add("hosts", hosts)
+    if not rows:
+        add("contract", {"detail": "doctor status recovery-required"})
+    result["escalatingChecks"] = rows
+
+
+_reconcile_doctor_overall_status = reconcile_doctor_overall_status
+
+
+def reconcile_doctor_overall_status(result: dict[str, object]) -> None:
+    _reconcile_doctor_overall_status(result)
+    if isinstance(result, dict):
+        _seal_escalating_checks(result)
+
+
 def _component_severity(item: dict[str, object]) -> str:
     """Map one component record to a scannable severity for human doctor output."""
     status = str(item.get("status") or "unknown")
@@ -1211,7 +1266,15 @@ def _attach_l84_l92_doctor_findings(
     if drift:
         core = components.get("core")
         if isinstance(core, dict) and str(core.get("status") or "") not in {"invalid", "recovery-required"}:
-            components["core"] = {**core, "status": "degraded", "detail": drift}
+            if _self_host_checkout(project):
+                components["core"] = {
+                    **core,
+                    "status": "sync-advisory",
+                    "taskImpact": "advisory",
+                    "detail": drift,
+                }
+            else:
+                components["core"] = {**core, "status": "degraded", "detail": drift}
     if version_row is not None and version_row.get("status") == "invalid":
         core = components.get("core")
         if isinstance(core, dict):
