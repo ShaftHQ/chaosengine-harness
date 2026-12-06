@@ -61,6 +61,8 @@ Windows PowerShell:
 
 Install details: [docs/install.md](docs/install.md).
 
+Defaults on: caveman=ultra, ponytail=ultra, radio silence, MemPalace, Graphify, and the sticky tracker (`plan.pane_mode=auto`). A user install and a project install coexist; project wins automatically.
+
 ## Directory map
 
 | Path | What |
