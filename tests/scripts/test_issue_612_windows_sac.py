@@ -103,6 +103,29 @@ class AuthenticodeProbeTest(unittest.TestCase):
         self.assertIn("signature check failed to run", text)
         self.assertNotIn("no signed system CPython", text)
 
+    def test_probe_error_does_not_adopt_system_python_fallback(self):
+        module = self.module
+        fallback = r"C:\Windows\py.exe"
+
+        def run(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                argv, 1, stdout="", stderr="Microsoft.PowerShell.Security could not be loaded"
+            )
+
+        with mock.patch.object(module.os, "name", "nt"), \
+                mock.patch.object(module.shutil, "which", side_effect=lambda name: "pwsh.exe" if name == "pwsh" else None), \
+                mock.patch.object(module.subprocess, "run", side_effect=run), \
+                mock.patch.object(module, "_probe_python_candidate", return_value=(r"C:\Python314\python.exe", "3.14.10")), \
+                mock.patch.object(module, "_signed_python_candidates", return_value=[r"C:\Python314\python.exe"]):
+            self.assertIsNone(module.find_signed_system_python("3.14"))
+            with mock.patch.object(module, "windows_app_control_enforced", return_value=True), \
+                    mock.patch.object(module, "_find_system_python_path", return_value=fallback):
+                with self.assertRaises(module.DependencyVerificationError) as raised:
+                    module._resolve_account_python({"runtimes": {}}, system="windows")
+        self.assertEqual("signature-probe-failed", raised.exception.components["python"]["classification"])
+        self.assertNotEqual(fallback, raised.exception.components["python"].get("executable"))
+        self.assertNotEqual(module._ADOPTED_SYSTEM_PYTHON, (fallback, "probe-failed", "system"))
+
 
 class SignedSeriesAndLauncherTest(unittest.TestCase):
     def setUp(self):
