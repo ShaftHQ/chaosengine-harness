@@ -592,7 +592,42 @@ def _launch_options(argv: list[str]) -> tuple[str, str | None, str | None]:
                 deny("ChaosEngine launch.py event must be alphanumeric")
             event = item
         index += 1
+    if layer is None:
+        layer = os.environ.get("CHAOS_ENGINE_HOOK_LAYER", "project")
     return host, event, layer
+
+
+_HOST_HOOK_FILES = {
+    "grok": pathlib.Path(".grok/hooks/lifecycle.json"),
+    "claude": pathlib.Path(".claude/settings.json"),
+    "codex": pathlib.Path(".codex/hooks.json"),
+    "cursor": pathlib.Path(".cursor/hooks.json"),
+    "copilot": pathlib.Path(".github/hooks/chaos-engine.json"),
+    "gemini": pathlib.Path(".gemini/settings.json"),
+    "opencode": pathlib.Path(".opencode/plugins"),
+    "antigravity": pathlib.Path(".antigravity"),
+}
+
+
+def _project_owns_host_hook(cwd: pathlib.Path, host: str) -> bool:
+    """True when this tree already has a project launcher and that host's hook file."""
+    relative = _HOST_HOOK_FILES.get(host)
+    if relative is None:
+        return False
+    try:
+        chain = (cwd, *cwd.parents)
+    except OSError:
+        return False
+    for candidate in chain:
+        try:
+            if not (candidate / ".chaos-engine" / "hooks" / "launch.py").is_file():
+                continue
+            owned = candidate / relative
+            if owned.is_file() or owned.is_dir():
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _session_id(data: str | None) -> str:
@@ -713,6 +748,10 @@ def main(argv: list[str]) -> None:
         atexit.register(note_hook_time)
         _HOOK_NOTE["registered"] = True
     os.environ["CHAOS_ENGINE_HOST"] = host
+    os.environ["CHAOS_ENGINE_HOOK_LAYER"] = layer or "project"
+    if layer == "user" and _project_owns_host_hook(pathlib.Path.cwd(), host):
+        sys.stdout.write("{}\n")
+        raise SystemExit(0)
     if event is not None:
         os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
     _prepend_macos_path_if_needed()

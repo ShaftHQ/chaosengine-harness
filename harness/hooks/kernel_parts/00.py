@@ -1356,8 +1356,8 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
         return
     if event_name == "SessionStart":
         context = _fit_grok_session_start(context)
-        adapted["additionalContext"] = context
         adapted["systemMessage"] = context
+        adapted.pop("additionalContext", None)
         return
     if event_name == "SessionEnd":
         existing = adapted.get("systemMessage")
