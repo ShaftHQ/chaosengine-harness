@@ -675,15 +675,29 @@ def _reprobe_managed_account_runtimes(
     managed_python = None
     if prerequisite_actions["python"] != "reused":
         uv_command = commands.get("uv", "uv")
-        found = _run_account_command(
-            [uv_command, "python", "find", str(actions["python"]["resolvedVersion"])],
-            project,
-            runner=runner,
-        )
-        candidate = Path((found.stdout or "").strip()).resolve()
-        if not candidate.is_file():
-            raise RuntimeError("latest stable Python executable was not found after installation")
-        managed_python = str(candidate)
+        try:
+            found = _run_account_command(
+                [uv_command, "python", "find", str(actions["python"]["resolvedVersion"])],
+                project,
+                runner=runner,
+            )
+        except _AccountCommandError as error:
+            chosen = _system_python_after_uv_block(
+                specification, selected_system, error
+            )
+            if chosen is None:
+                raise
+            _bind_reused_system_python(
+                actions, commands, prerequisite_actions, chosen
+            )
+            found = None
+        if found is None:
+            candidate = None
+        else:
+            candidate = Path((found.stdout or "").strip()).resolve()
+            if not candidate.is_file():
+                raise RuntimeError("latest stable Python executable was not found after installation")
+            managed_python = str(candidate)
     managed_java = None
     if prerequisite_actions["java"] != "reused":
         managed_java = install_exact_java(
@@ -796,16 +810,36 @@ def _install_non_reused_account_prerequisites(
     )
     for name in ("uv", "python", "node", "java"):
         if name == "python" and prerequisite_actions["python"] != "reused":
-            prerequisite_actions["python"], prerequisite_commands["python"] = (
-                plan_downloadable_python(
-                    actions["python"], specification, commands.get("uv", "uv"),
-                    project, runner=runner,
+            chosen = _system_python_before_uv_download(specification, selected_system)
+            if chosen is not None:
+                _bind_reused_system_python(
+                    actions, commands, prerequisite_actions, chosen
                 )
-            )
+                prerequisite_commands["python"] = []
+            else:
+                prerequisite_actions["python"], prerequisite_commands["python"] = (
+                    plan_downloadable_python(
+                        actions["python"], specification, commands.get("uv", "uv"),
+                        project, runner=runner,
+                    )
+                )
         for command in prerequisite_commands[name]:
             if command[0] == "uv" and commands.get("uv"):
                 command = [commands["uv"], *command[1:]]
-            _run_account_command(command, project, runner=runner)
+            try:
+                _run_account_command(command, project, runner=runner)
+            except _AccountCommandError as error:
+                if name != "python":
+                    raise
+                chosen = _system_python_after_uv_block(
+                    specification, selected_system, error
+                )
+                if chosen is None:
+                    raise
+                _bind_reused_system_python(
+                    actions, commands, prerequisite_actions, chosen
+                )
+                break
         if name == "uv" and prerequisite_actions["uv"] != "reused":
             selected_uv = which("uv", path=_account_search_path())
             if not selected_uv:
@@ -1034,10 +1068,71 @@ def _ensure_account_prerequisites(
     return local, commands
 
 
+_ADOPTED_SYSTEM_PYTHON: tuple[str, str | None, str] | None = None
+
+
 def _account_python_preference() -> str:
     """UV_PYTHON_PREFERENCE when it requests a system interpreter."""
     preference = os.environ.get("UV_PYTHON_PREFERENCE", "").strip().casefold()
     return preference if preference in {"system", "only-system"} else ""
+
+
+def _command_is_app_control_block(error: BaseException) -> bool:
+    """True when uv reported Windows error 4551/1260 while inspecting a child."""
+    return classify_probe_failure(
+        getattr(error, "winerror", None),
+        getattr(error, "stderr", None) or error,
+        error=error,
+    ) == "code-integrity-blocked"
+
+
+def _bind_reused_system_python(
+    actions: dict[str, dict[str, object]],
+    commands: dict[str, str],
+    prerequisite_actions: dict[str, str],
+    chosen: tuple[str, str | None, str],
+) -> None:
+    """Keep a signed system interpreter and skip the uv-managed download."""
+    global _ADOPTED_SYSTEM_PYTHON
+    path, status, preference = chosen
+    _ADOPTED_SYSTEM_PYTHON = (path, status, preference or "system")
+    prerequisite_actions["python"] = "reused"
+    record = actions.get("python")
+    if isinstance(record, dict):
+        record["action"] = "reused"
+        record["executable"] = path
+        record["pythonSignatureStatus"] = status
+    commands["python3"] = path
+
+
+def _system_python_before_uv_download(
+    specification: dict[str, object], system: str
+) -> tuple[str, str | None, str] | None:
+    """Signed or requested system CPython, so uv does not download an unsigned build."""
+    preference = _account_python_preference()
+    folded = system.casefold()
+    is_windows = folded in {"windows", "nt", "win32"}
+    sac = is_windows and windows_app_control_enforced(platform_name="win32")
+    if preference not in {"system", "only-system"} and not sac:
+        return None
+    path, status, chosen = _resolve_account_python(specification, system=system)
+    if not path:
+        return None
+    return path, status, chosen or "system"
+
+
+def _system_python_after_uv_block(
+    specification: dict[str, object], system: str, error: BaseException
+) -> tuple[str, str | None, str] | None:
+    """After os error 4551, use a signed system interpreter when one exists."""
+    if not _command_is_app_control_block(error):
+        return None
+    path, status, chosen = _resolve_account_python(
+        specification, system=system, force=True
+    )
+    if not path:
+        return None
+    return path, status, chosen or "system"
 
 
 def _find_system_python_path() -> str | None:
@@ -1059,9 +1154,18 @@ def _find_system_python_path() -> str | None:
 
 
 def _resolve_account_python(
-    specification: dict[str, object], *, system: str | None = None
+    specification: dict[str, object],
+    *,
+    system: str | None = None,
+    force: bool = False,
 ) -> tuple[str | None, str | None, str]:
-    """R4/R5 interpreter choice for uv tool install on Windows and opt-ins."""
+    """R4/R5 interpreter choice for uv tool install on Windows and opt-ins.
+
+    ``force`` looks for a signed system CPython after uv's managed interpreter
+    was blocked (os error 4551) even when Smart App Control's registry bit is off.
+    """
+    if not force and _ADOPTED_SYSTEM_PYTHON is not None:
+        return _ADOPTED_SYSTEM_PYTHON
     selected = (system or "").strip().casefold()
     if not selected:
         selected = (
@@ -1074,7 +1178,7 @@ def _resolve_account_python(
     sac_state = windows_app_control_enforced(
         platform_name="win32" if is_windows else sys.platform
     )
-    if not preference and not (is_windows and sac_state):
+    if not force and not preference and not (is_windows and sac_state):
         return None, None, ""
     pin = _pinned_runtime_version(specification, "python") or "3.14"
     series = "3.14" if is_windows else (".".join(pin.split(".")[:2]) or "3.14")
@@ -1127,6 +1231,8 @@ def _resolve_account_python(
                 code="CE-OS-APP-CONTROL-BLOCKED",
                 fix_next=APP_CONTROL_FIX_NEXT,
             )
+    if force and not preference and not sac_state:
+        return None, None, ""
     fallback = _find_system_python_path()
     if fallback:
         return fallback, ("not-applicable" if not is_windows else "unverified"), "system"
@@ -1214,6 +1320,8 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
     disabled_components: Collection[str] = (),
 ) -> dict[str, object]:
     """Install/upgrade required tools for the invoking account, then initialize cwd."""
+    global _ADOPTED_SYSTEM_PYTHON
+    _ADOPTED_SYSTEM_PYTHON = None
     project = project.resolve()
     validate_runtime_specification(specification)
     if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0 and not allow_root:
