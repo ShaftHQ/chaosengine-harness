@@ -14,8 +14,9 @@ radius, motion, logo, and tone. Run before D03, D07, D09, D10, and D14.
 
 The project's brand files when they exist (a `brand/` folder, a theme JSON,
 CSS custom properties, a logo set). The ChaosEngine source keeps its own
-palette in `assets/brand/` (repository only). Project packs may point at
-their own files.
+palette in `addons/design-skills/brand/` (the pack that ships with the
+add-on; `docs/brand/` is the repo source and is mirrored into that pack).
+Project packs may point at their own files.
 
 ## Token schema (`theme.json`)
 

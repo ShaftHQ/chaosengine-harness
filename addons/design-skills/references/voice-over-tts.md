@@ -52,9 +52,17 @@ non-commercial licences are refused.
    and ASR run as separate processes (`synth`, then `asr`), never in one
    interpreter: onnxruntime beside ctranslate2 garbled transcripts. ASR is
    deterministic: temperature 0, no conditioning on previous text, threads
-   pinned (4). A transcript that changes between two runs of one WAV is a
-   harness fault, not a voice fault. Run only on an idle machine and
-   confirm any finding on the line WAV.
+   pinned (4). Decode the WAV to the ASR model's expected rate and mono
+   first (for example with ffmpeg); never hand a native-rate array to the
+   model. A 16 kHz model gets 16 kHz mono. Run ASR on a GPU or in float32
+   rather than int8 on a loaded CPU. Keep the raw transcript and the
+   normalised transcript separately. A transcript that changes between two
+   runs of one WAV is a harness fault, not a voice fault. Run only on an
+   idle machine and confirm any finding on the line WAV.
+   `design_qc.py tts --protected terms.json` fails when a protected name is
+   wrong or a forbidden variant appears, before fold aliases. `--asr-meta`
+   records sample rate, channels, compute type, model, language, and
+   temperature; the gate treats that file as provenance, not proof.
 4. Normalize the stem per D15; update scene durations from real lengths.
 
 ## Verify

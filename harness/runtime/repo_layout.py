@@ -93,12 +93,24 @@ def install_doc(repo: Path) -> Path:
 
 
 def brand_root(repo: Path) -> Path:
-    """Return docs/brand when present, else assets/brand."""
+    """Return the first brand directory that exists.
+
+    Preference: the design-skills pack that ships with an install, then the
+    repo source tree under docs/brand, then a legacy checkout that still has
+    the old assets directory. A missing pack raises.
+    """
     repo = Path(repo)
-    preferred = repo / "docs" / "brand"
-    if preferred.is_dir():
-        return preferred
-    return repo / "assets" / "brand"
+    candidates = (
+        repo / "addons" / "design-skills" / "brand",
+        repo / "docs" / "brand",
+        repo / "assets" / "brand",
+    )
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    raise FileNotFoundError(
+        f"brand pack missing under {repo}: expected addons/design-skills/brand or docs/brand"
+    )
 
 
 def skills_root(repo: Path) -> Path:
