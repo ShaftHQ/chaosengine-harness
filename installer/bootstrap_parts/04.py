@@ -1064,6 +1064,48 @@ def _write_verified_file(
         mark_executable(target)
 
 
+def _tarball_cache_dir() -> Path:
+    """Commit tarball cache. Three newest files stay; older files are removed."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        return Path(base) / "ce" / "cache" / "tarballs"
+    return Path.home() / ".cache" / "chaos-engine" / "tarballs"
+
+
+def _cached_tarball(commit: str) -> bytes | None:
+    path = _tarball_cache_dir() / f"{commit}.tar.gz"
+    digest_path = _tarball_cache_dir() / f"{commit}.sha256"
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 2 or data[:2] != b"\x1f\x8b":
+        return None
+    try:
+        recorded = digest_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if recorded != hashlib.sha256(data).hexdigest():
+        return None
+    return data
+
+
+def _store_tarball(commit: str, data: bytes) -> None:
+    directory = _tarball_cache_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = directory / f"{commit}.tar.gz.tmp"
+    final = directory / f"{commit}.tar.gz"
+    temporary.write_bytes(data)
+    os.replace(temporary, final)
+    (directory / f"{commit}.sha256").write_text(
+        hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8"
+    )
+    kept = sorted(directory.glob("*.tar.gz"), key=lambda item: item.stat().st_mtime, reverse=True)
+    for old in kept[3:]:
+        old.unlink(missing_ok=True)
+        (directory / f"{old.name[:-7]}.sha256").unlink(missing_ok=True)
+
+
 def download_source_tarball(
     encoded_repository: str,
     commit: str,
@@ -1086,6 +1128,19 @@ def download_source_tarball(
         f"https://api.github.com/repos/{encoded_repository}/tarball/{commit}",
     )
     last: BaseException | None = None
+    cached = _cached_tarball(commit)
+    if cached is not None:
+        try:
+            return extract_chaos_engine_tarball(
+                cached,
+                destination,
+                expected=expected,
+                executable=executable,
+                tree_shas=tree_shas,
+                root_layout=root_layout,
+            )
+        except ValueError:
+            last = None
     for url in urls:
         try:
             payload = read_response(opener, url, limit=MAX_TARBALL_BYTES, purpose="download")
@@ -1093,6 +1148,10 @@ def download_source_tarball(
             trace_upstream_failure(reporter, error)
             last = error
             continue
+        try:
+            _store_tarball(commit, payload)
+        except OSError:
+            pass
         return extract_chaos_engine_tarball(
             payload,
             destination,
