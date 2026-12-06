@@ -509,9 +509,32 @@ def _docs_mode_failures(root: Path, mode: str) -> list[str]:
 OfflineCheck = Callable[[Path], list[str]]
 
 # Step names are the ``run:`` steps in job offline-checks before Harness eval suite.
+
+def _undefined_names_failures(root: Path) -> list[str]:
+    script = root / "scripts" / "ci" / "check_undefined_names.py"
+    if not script.is_file():
+        return []
+    module = _load(root, "scripts/ci/check_undefined_names.py", "ce_undefined_names_offline")
+    main = getattr(module, "main", None)
+    if main is None:
+        return []
+    try:
+        code = main([])
+    except SystemExit as exc:
+        code = exc.code or 1
+    except TypeError:
+        try:
+            code = main()
+        except SystemExit as exc:
+            code = exc.code or 1
+    if code:
+        return ["undefined names check failed; run python3 scripts/ci/check_undefined_names.py"]
+    return []
+
 OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Ceiling ratchet": _ceiling_failures,
     "Repo hygiene": _hygiene_failures,
+    "Undefined names": _undefined_names_failures,
     "Dead references": _dead_reference_failures,
     "Root layout": _root_layout_failures,
     "Python syntax": _python_syntax_failures,
