@@ -640,7 +640,10 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             "skills/local-runtimes/SKILL.md",
             "docs/guides/local-agency.md",
         ):
-            body = _layout_file(relative).read_text(encoding="utf-8")
+            if relative == "references/execution-workflows.md":
+                body = execution_workflows_corpus(ROOT)
+            else:
+                body = _layout_file(relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
                 self.assertNotIn("highest available reasoning effort", body)
                 self.assertIn("delegation ladder", body.casefold())
