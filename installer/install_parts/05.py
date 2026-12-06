@@ -660,13 +660,13 @@ _DIAGNOSTIC_FIELDS = {
     "status": {
         "schemaVersion", "identity", "kind", "status", "commit", "distribution",
         "policySha256", "kernel", "hosts", "dependencies", "components",
-        "reflectionControllerDrift", "lastInstall",
+        "reflectionControllerDrift", "lastInstall", "escalatingChecks",
     },
     "doctor": {
         "schemaVersion", "identity", "kind", "status", "commit", "distribution",
         "policySha256", "kernel", "hosts", "dependencies", "components", "clients",
         "activationProof", "phaseLedger", "learningMetrics", "ceBrief", "officialSelfHeal",
-        "reflectionControllerDrift", "lastInstall",
+        "reflectionControllerDrift", "lastInstall", "escalatingChecks",
     },
     "explain": {
         "schemaVersion", "identity", "kind", "host", "event", "phase", "decision",
@@ -674,8 +674,8 @@ _DIAGNOSTIC_FIELDS = {
     },
 }
 _DIAGNOSTIC_OPTIONAL_FIELDS = {
-    "status": frozenset({"reflectionControllerDrift", "lastInstall"}),
-    "doctor": frozenset({"reflectionControllerDrift", "lastInstall"}),
+    "status": frozenset({"reflectionControllerDrift", "lastInstall", "escalatingChecks"}),
+    "doctor": frozenset({"reflectionControllerDrift", "lastInstall", "escalatingChecks"}),
 }
 _DIAGNOSTIC_REQUIRED_FIELDS = {
     kind: frozenset(fields) - _DIAGNOSTIC_OPTIONAL_FIELDS.get(kind, frozenset())
