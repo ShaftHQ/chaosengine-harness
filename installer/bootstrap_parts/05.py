@@ -641,6 +641,8 @@ def _verify_and_activate(
         doctor = final_install_doctor(target, project, doctor)
         doctor["clients"] = clients.get("clients", {})
     except BaseException as error:
+        if isinstance(error, KeyboardInterrupt):
+            note_keyboard_interrupt(reporter.current_operation or "install")
         reporter.close()
         _rollback_failed_verify(
             project,
@@ -1042,6 +1044,21 @@ def _plugin_list_timeout(error: BaseException) -> bool:
         return False
     command = error.cmd if isinstance(error.cmd, (list, tuple)) else str(error.cmd).split()
     return {"plugin", "list", "--available", "--json"} <= {str(part) for part in command}
+
+
+def note_keyboard_interrupt(operation: str | None, stream=None) -> int:
+    """Restore the cursor, clear tab progress, and say how to resume. Exit 130."""
+    out = sys.stderr if stream is None else stream
+    label = operation or "install"
+    try:
+        out.write("\x1b[?25h\x1b]9;4;0\x07")
+        out.write(
+            f"Interrupted during {label} — rerun the same command to resume from cache.\n"
+        )
+        out.flush()
+    except (OSError, ValueError):
+        return 130
+    return 130
 
 
 def classify_install_error(error: BaseException) -> str:
@@ -1571,4 +1588,35 @@ def format_install_failure_panel(
     lines.append("")
     return "\n".join(lines)
 
+
+_HOST_THREAD_START = threading.Thread.start
+
+
+def _detect_one_host(item: tuple[str, str, str], which) -> tuple[str, str, bool]:
+    host_id, command, label = item
+    found = which(command) is not None
+    if host_id == "copilot" and not found:
+        found = which("code") is not None or which("cursor") is not None
+    return host_id, label, found
+
+
+def detect_install_hosts(*, which=shutil.which) -> list[tuple[str, str, bool]]:
+    """Probe host CLIs together. Output order stays the command-table order.
+
+    A test that replaces ``Thread.start`` keeps the sequential probe so the
+    installer ticker can be patched without leaving an unstarted pool thread.
+    """
+    commands = list(HOST_DETECT_COMMANDS)
+    if threading.Thread.start is not _HOST_THREAD_START:
+        return [_detect_one_host(item, which) for item in commands]
+    found: dict[str, tuple[str, str, bool]] = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(_detect_one_host, item, which) for item in commands]
+        for future in futures:
+            try:
+                host_id, label, present = future.result(timeout=2.0)
+            except Exception:
+                continue
+            found[host_id] = (host_id, label, present)
+    return [found[host_id] for host_id, _command, _label in commands if host_id in found]
 

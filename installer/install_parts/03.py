@@ -1190,6 +1190,10 @@ def install_with_dependencies(  # noqa: MC0001 - owned resources share one compe
                 and not _central_palace_active(project)
             ):
                 host_controller.initialize_mempalace_runtime(project)
+                try:
+                    _load_stores_module()["ensure_mempalace_project_config"](project)
+                except (KeyError, OSError, RuntimeError, ValueError, TypeError):
+                    pass
             if candidate is not None:
                 try:
                     retired_generation = controller.pointer_records(project).get(
