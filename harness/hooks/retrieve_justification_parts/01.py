@@ -136,6 +136,24 @@ def _strip_py_heredoc_bodies(command: str) -> str:
     return "".join(pieces)
 
 
+_SHELL_NUDGE = (
+    " (re-run if needed—your next command will pass through)."
+)
+
+
+def _session_allows_read(project: Path, session_id: str | None) -> bool:
+    """True after this session retrieved, or after the one soft shell nudge."""
+    row = _resolve_session_row(project, session_id) or {}
+    return bool(row.get("retrieved") or row.get("nudgeShown"))
+
+
+def _shell_nudge(project: Path, session_id: str | None) -> str | None:
+    if _session_allows_read(project, session_id):
+        return None
+    _mark_session(project, session_id, owe=True, nudge_shown=True)
+    return BLOCK_REASON + _SHELL_NUDGE
+
+
 def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | None = None) -> str | None:
     for command in commands:
         if downloads_job_log(command):
@@ -145,7 +163,9 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
                 if _bounded_graph_read(segment):
                     _mark_session(project, session_id, retrieved=True)
                 if _segment_reads_project(project, segment):
-                    return BLOCK_REASON
+                    reason = _shell_nudge(project, session_id)
+                    if reason:
+                        return reason
             continue
         if _PY_HEREDOC.search(command or ""):
             # The body is one program. Paths inside it still count. Shell outside
@@ -153,25 +173,31 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
             heredoc_paths = _shell_read_paths(command)
             cheap = _cheap_named_files(project, heredoc_paths) and "file://" not in command.casefold()
             if not cheap and _ungated(project, heredoc_paths):
-                return BLOCK_REASON
+                reason = _shell_nudge(project, session_id)
+                if reason:
+                    return reason
             command = _strip_py_heredoc_bodies(command)
-        for segment in _pipeline_parts(command):
+        for index, segment in enumerate(_pipeline_parts(command)):
             if _retrieve_attempt(segment):
                 _mark_awaiting_receipt(project, session_id)
             if _bounded_graph_read(segment):
                 _mark_session(project, session_id, retrieved=True)
             if segment_kind(segment) != "read":
                 continue
-            head, _arguments = _command_head(_tokens(segment))
+            head, arguments = _command_head(_tokens(segment))
             if head in _SEARCH_HEADS:
                 # find -exec / -execdir / -ok can open a project file. A plain search cannot.
                 if _FIND_OPEN.search(segment) and _read_segment_block(project, segment):
-                    return BLOCK_REASON
+                    reason = _shell_nudge(project, session_id)
+                    if reason:
+                        return reason
+                file_paths = _find_start_paths(arguments) if head == "find" else _positionals(arguments)[0][1:]
+                if index > 0 and not file_paths:
+                    continue
                 if _shell_search_owes(project, segment) and not _index_allows_without_retrieve(
                     project, _paths_in_segment(segment)
                 ):
                     _mark_session(project, session_id, owe=True)
-                    _head, arguments = _command_head(_tokens(segment))
                     positionals, _globbed = _positionals(arguments)
                     term = positionals[0] if positionals else "query"
                     redirect = broad_grep_redirect(project, session_id, term)
@@ -179,7 +205,9 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
                         return redirect
                 continue
             if _read_segment_block(project, segment):
-                return BLOCK_REASON
+                reason = _shell_nudge(project, session_id)
+                if reason:
+                    return reason
     return None
 
 
@@ -452,7 +480,7 @@ def impact_edit_block_reason(
         return None
     if _needs_refresh(text, tool_input):
         return STALE_EDIT_BLOCK
-    row = _live_sessions(_load_payload(project)).get(_session_key(session_id))
+    row = _resolve_session_row(project, session_id)
     if isinstance(row, dict) and row.get("retrieved"):
         return None
     edited = [
@@ -502,7 +530,7 @@ def _search_term(tool_input: dict) -> str:
 
 def broad_grep_redirect(project: Path, session_id: str | None, term: str) -> str | None:
     """One soft redirect for the first broad search. The retry is allowed."""
-    row = _live_sessions(_load_payload(project)).get(_session_key(session_id)) or {}
+    row = _resolve_session_row(project, session_id) or {}
     if not isinstance(row, dict):
         row = {}
     if row.get("retrieved") or row.get("nudgeShown"):
