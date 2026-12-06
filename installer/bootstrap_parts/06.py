@@ -434,12 +434,25 @@ def main() -> int:
     config.announce(resolved)
     mode = str(resolved.values.get("instructions.mode") or "merge")
     mode_source = str(resolved.sources.get("instructions.mode") or "default")
-    scope = str(resolved.values.get("install.scope") or "project")
+    scope = str(resolved.values.get("install.scope") or "user")
     scope_source = str(resolved.sources.get("install.scope") or "default")
+    migrate = bool(getattr(args, "migrate_to_user", False)) or bool(resolved.values.get("install.migrate_to_user"))
+    overlay = (Path(args.project) / ".chaos-engine").is_dir()
+    if scope_source == "default" and overlay and not migrate:
+        scope = "project"
+        print(
+            "Existing .chaos-engine/ detected; keeping project scope. Use --migrate-to-user to switch.",
+            file=sys.stderr,
+        )
+    elif migrate:
+        scope = "user"
+        scope_source = "cli"
     args._resolved_mode = mode
     args._resolved_scope = scope
-    args._user_scope = scope == "user" and scope_source != "default"
+    args._user_scope = scope == "user" and (scope_source != "default" or migrate)
     args._user_scope_also = scope == "both" and scope_source != "default"
+    if resolved.values.get("install.optimize") is False:
+        os.environ["CHAOS_ENGINE_NO_OPTIMIZE"] = "1"
     if mode == "replace" and os.environ.get("CI") == "1":
         args.no_input = True
     if mode == "replace" and scope == "user":

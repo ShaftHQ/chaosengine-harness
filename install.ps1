@@ -31,6 +31,8 @@ param(
     [switch]$Force,
     [switch]$NoAutoAddons,
     [switch]$SkipPackPostInstall,
+    [switch]$NoOptimize,
+    [switch]$MigrateToUser,
     # Optional add-ons: -With<Name> / -Without<Name>. None by default.
     # PositionalBinding is off so a lifecycle word is not bound to -MavenToolsMode.
     [Parameter(Position = 0, ValueFromRemainingArguments = $true)][string[]]$AddOnSwitches,
@@ -883,6 +885,8 @@ if ($env:CHAOS_ENGINE_ARGV_ONLY -eq "1") {
     if ($AllowDirty) { $preview += "--allow-dirty" }
     if ($ForceReplaceSourceTree) { $preview += "--force-replace-source-tree" }
     if ($NoUserHooks) { $preview += "--no-user-hooks" }
+    if ($NoOptimize) { $preview += "--no-optimize" }
+    if ($MigrateToUser) { $preview += "--migrate-to-user" }
     $preview += @(ConvertTo-ChaosEngineAddOnFlags $AddOnSwitches)
     Write-Output ($preview -join " ")
     return
@@ -1055,6 +1059,8 @@ try {
     if ($AllowDirty) { $arguments += "--allow-dirty" }
     if ($ForceReplaceSourceTree) { $arguments += "--force-replace-source-tree" }
     if ($NoUserHooks) { $arguments += "--no-user-hooks" }
+    if ($NoOptimize) { $arguments += "--no-optimize" }
+    if ($MigrateToUser) { $arguments += "--migrate-to-user" }
     $arguments += @(ConvertTo-ChaosEngineAddOnFlags $AddOnSwitches)
     if ($null -ne $managedUv) {
         $invoke = @($managedUv, "run", "--no-project", "--managed-python") + $arguments
