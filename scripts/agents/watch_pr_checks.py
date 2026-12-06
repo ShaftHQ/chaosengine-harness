@@ -11,6 +11,65 @@ import time
 from pathlib import Path
 
 SLOWEST_REQUIRED_CHECK_MINUTES = 45
+# GitHub secondary rate-limit floor for any gh poll. Event wake sleeps 0.
+RATE_LIMIT_FLOOR_SECONDS = 15
+STATIC_DEFAULT_SECONDS = 30
+ADAPTIVE_IN_PROGRESS_SECONDS = 15
+ADAPTIVE_QUEUED_SECONDS = 30
+ADAPTIVE_BACKOFF_SECONDS = 60
+
+_SETTLED = {"SUCCESS", "NEUTRAL", "SKIPPED", "FAILURE", "CANCELLED", "TIMED_OUT", "ERROR", "ACTION_REQUIRED"}
+
+
+def check_phase(checks: list[dict]) -> str:
+    """queued, in_progress, or idle from check state/bucket. No network."""
+    active = False
+    queued_only = True
+    for item in checks:
+        state = str(item.get("state") or "").upper()
+        bucket = str(item.get("bucket") or "").lower()
+        if bucket in {"pass", "fail", "failing", "skipping", "cancel"}:
+            continue
+        if state in _SETTLED and bucket not in {"pending", "queued"}:
+            continue
+        if bucket in {"pending", "queued"} or state in {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING"}:
+            active = True
+            if bucket != "queued" and state != "QUEUED":
+                queued_only = False
+    if not active:
+        return "idle"
+    return "queued" if queued_only else "in_progress"
+
+
+def wait_policy(
+    *,
+    phase: str,
+    adaptive: bool,
+    static_interval: int,
+    wake_ready: bool,
+) -> tuple[int, str]:
+    """Event wake, else adaptive phase interval, else static. Floor is 15s unless wake."""
+    if static_interval <= 0:
+        raise ValueError("interval must be positive")
+    if wake_ready:
+        return 0, "event-wake"
+    if adaptive:
+        if phase == "in_progress":
+            seconds = ADAPTIVE_IN_PROGRESS_SECONDS
+        elif phase == "queued":
+            seconds = ADAPTIVE_QUEUED_SECONDS
+        else:
+            seconds = ADAPTIVE_BACKOFF_SECONDS
+        return max(seconds, RATE_LIMIT_FLOOR_SECONDS), "adaptive"
+    return max(static_interval, RATE_LIMIT_FLOOR_SECONDS), "static"
+
+
+def wake_file_token(path: Path | None) -> tuple[int, int] | None:
+    """mtime_ns and size, or None when the wake file is absent."""
+    if path is None or not path.is_file():
+        return None
+    stat = path.stat()
+    return (stat.st_mtime_ns, stat.st_size)
 
 
 def default_max_polls(interval: int) -> int:
@@ -115,8 +174,16 @@ def main(
         help="Print a one-line digest with the head SHA on first green.",
     )
     parser.add_argument(
-        "--interval", type=int, default=30,
-        help="Seconds between polls (default: 30). Must be > 0.",
+        "--interval", type=int, default=STATIC_DEFAULT_SECONDS,
+        help="Static seconds between polls when --no-adaptive (default: 30, floor 15).",
+    )
+    parser.add_argument(
+        "--adaptive", action=argparse.BooleanOptionalAction, default=True,
+        help="Phase intervals: in_progress 15s, queued 30s, idle 60s (default).",
+    )
+    parser.add_argument(
+        "--wake-file", default="",
+        help="Path a hook updates on check_suite/check_run. A change skips the poll sleep.",
     )
     args = parser.parse_args(argv)
 
@@ -128,6 +195,9 @@ def main(
     seen_sha: str | None = None
     was_green = False
     sleep_fn = _sleep or time.sleep
+    wake_path = Path(args.wake_file) if args.wake_file else None
+    seen_wake = wake_file_token(wake_path)
+    mode = "adaptive" if args.adaptive else "static"
 
     for _poll in range(1, max_polls + 1):
         # Check merge status first when --until-merged is set
@@ -149,25 +219,37 @@ def main(
         # Adopt the head SHA from every poll and classify its checks.
         seen_sha = head_sha
 
+        phase = check_phase(checks)
+        token = wake_file_token(wake_path)
+        wake_ready = token is not None and token != seen_wake
+        seen_wake = token
+        seconds, mode = wait_policy(
+            phase=phase,
+            adaptive=args.adaptive,
+            static_interval=args.interval,
+            wake_ready=wake_ready,
+        )
+
         if is_green:
             if not was_green and args.digest:
-                print(f"GREEN head={head_sha} pr={pr_number}")
+                print(
+                    f"GREEN head={head_sha} pr={pr_number} mode={mode} interval={seconds}"
+                )
             was_green = True
             if args.until_merged:
-                # Checks are green; now wait for merge
-                sleep_fn(args.interval)
+                sleep_fn(seconds)
                 continue
             return 0
         else:
             was_green = False
 
-        sleep_fn(args.interval)
+        sleep_fn(seconds)
 
     # Exhausted polls without going green
     if args.until_merged:
-        print(f"TIMEOUT pr={pr_number} not merged", file=sys.stderr)
+        print(f"TIMEOUT pr={pr_number} not merged mode={mode}", file=sys.stderr)
         return 1
-    print(f"TIMEOUT pr={pr_number} checks red/pending", file=sys.stderr)
+    print(f"TIMEOUT pr={pr_number} checks red/pending mode={mode}", file=sys.stderr)
     return 1
 
 
