@@ -38,7 +38,7 @@ documentation edit.
 5. Topic-split co-landing (#599, #604): when `references/foo.md` becomes a thin
    router plus topic files, the same change ships `reference_corpus` (see
    `execution_workflows_corpus`), points every section-body pin at that helper
-   or the topic file, and leaves `python3 scripts/ci/check_thin_router.py` green.
+   or the topic file, and leaves `python3 scripts/ci/check_thin_router.py` (repo-only) green.
    Router existence and link-index checks may still name the router. Byte size
    and `scripts/ci/docs_drift.py` do not prove those content pins. Run the
    thin-router check before the first push of a reference split.

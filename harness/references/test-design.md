@@ -68,7 +68,7 @@ Completion reports keep a requirement, check, and result row.
 
 Classes seen when a mega tip splits a reference and the suite goes mass-red (#598, #604). One root cause should fail one fast check.
 
-1. Thin-router content pin. A test calls `read_text` on the router and expects topic prose. Gate: `python3 scripts/ci/check_thin_router.py`.
+1. Thin-router content pin. A test calls `read_text` on the router and expects topic prose. Gate: `python3 scripts/ci/check_thin_router.py` (repo-only).
 2. Path-constant alias. `NAME = …/execution-workflows.md` then `NAME.read_text()`. The same gate follows the name.
 3. Version embed desync. A VERSION bump without the matching embed and generated reference. Owned by the version recipe, not this card.
 4. Snapshot and banner drift. Exact host-hash or doctor-banner pins that are not the product contract.
