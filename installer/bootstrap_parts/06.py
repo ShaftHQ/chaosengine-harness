@@ -455,6 +455,14 @@ def main() -> int:
         os.environ["CHAOS_ENGINE_NO_OPTIMIZE"] = "1"
     if mode == "replace" and os.environ.get("CI") == "1":
         args.no_input = True
+    if mode == "replace" and scope == "user" and scope_source == "default":
+        scope = "project"
+        args._resolved_scope = scope
+        args._user_scope = False
+        print(
+            "Replace mode keeps project scope; pass --scope user only for merge installs.",
+            file=sys.stderr,
+        )
     if mode == "replace" and scope == "user":
         print("CE_MODE_SCOPE_CONFLICT", file=sys.stderr)
         return 2
