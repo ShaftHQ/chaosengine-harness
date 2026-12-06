@@ -132,6 +132,16 @@ _RUNNERS = frozenset(
     {"node", "bash", "sh", "zsh", "pwsh", "powershell", "npx", "deno", "bun", "uv", "java", "mvn", "gradle", "make"}
 )
 _SEARCH_HEADS = frozenset({"rg", "grep", "ag", "ack", "fd", "find"})
+_ALWAYS_ALLOWED_SHELL_HEADS = frozenset({
+    "ps", "pgrep", "pkill", "kill", "killall", "lsof", "ss", "netstat",
+    "env", "printenv", "which", "where", "command", "type", "pwd", "date",
+    "uname", "whoami", "wc", "sort", "uniq", "tr", "cut", "jq",
+})
+_READ_ONLY_GIT_SUBCMDS = frozenset({
+    "diff", "show", "log", "status", "branch", "rev-parse", "ls-files",
+    "merge-base", "describe", "tag", "worktree", "remote", "config",
+})
+_RECENT_SESSION_SECONDS = 1800
 _FALLBACK_ROOTS = (
     ".chaos-engine/", "chaos-engine/", ".chaos-engine-state/", "plugins/", ".agents/", ".claude/",
     ".claude-plugin/", ".codex/", ".codex-plugin/", ".gemini/", ".grok/", ".opencode/", ".cursor/",
@@ -571,6 +581,33 @@ def _live_sessions(payload: dict, now: float | None = None) -> dict:
         if isinstance(updated, (int, float)) and moment - float(updated) <= SESSION_TTL_SECONDS:
             kept[key] = row
     return kept
+
+
+def _resolve_session_row(project: Path, session_id: str | None) -> dict | None:
+    """Exact session row, or the newest live row when the host sent no session id."""
+    sessions = _live_sessions(_load_payload(project))
+    blank = session_id is None or not str(session_id).strip()
+    if not blank:
+        row = sessions.get(_session_key(session_id))
+        return row if isinstance(row, dict) else None
+    now = time.time()
+    best: dict | None = None
+    best_updated = -1.0
+    for row in sessions.values():
+        if not isinstance(row, dict):
+            continue
+        updated = row.get("updated")
+        if not isinstance(updated, (int, float)):
+            continue
+        if now - float(updated) > _RECENT_SESSION_SECONDS:
+            continue
+        if float(updated) >= best_updated:
+            best = row
+            best_updated = float(updated)
+    if best is not None:
+        return best
+    row = sessions.get(_session_key(session_id))
+    return row if isinstance(row, dict) else None
 
 
 def _apply_retrieved(sessions: dict, session_id: str | None) -> None:
@@ -1179,7 +1216,7 @@ def _cheap_named_files(project: Path, paths: list[str]) -> bool:
     Broad search stays gated. This matches the Read tool and ``rg`` on one file.
     """
     exploratory = [path for path in paths if exploratory_project_path(project, path)]
-    if not exploratory:
+    if len(exploratory) != 1:
         return False
     for raw in exploratory:
         relative = _ledger_path(project, raw)
@@ -1388,8 +1425,36 @@ def _stdin_filter_files(head: str, arguments: list[str]) -> list[str]:
     ]
 
 
+def _git_read_only(arguments: list[str]) -> bool:
+    for arg in arguments:
+        if arg.startswith("-"):
+            continue
+        return arg in _READ_ONLY_GIT_SUBCMDS
+    return False
+
+
+def _jq_reads_many_checkout_files(project: Path, arguments: list[str]) -> bool:
+    files = [
+        text
+        for token in arguments
+        if (text := _read_operand(token))
+        and not text.startswith("-")
+        and exploratory_project_path(project, text)
+        and (_operand_has_path_chars(token) or "." in text or "/" in text)
+    ]
+    return len(files) > 1
+
+
 def _read_segment_block(project: Path, segment: str) -> bool:
     head, arguments = _command_head(_tokens(segment))
+    if head in _ALWAYS_ALLOWED_SHELL_HEADS and not (
+        head == "jq" and _jq_reads_many_checkout_files(project, arguments)
+    ):
+        return False
+    if head == "git" and _git_read_only(arguments):
+        return False
+    if head in _STDIN_FILTERS and not _stdin_filter_files(head, arguments):
+        return False
     if head in _PY or not head:
         paths = _shell_read_paths(segment)
     elif head in _STDIN_FILTERS:
