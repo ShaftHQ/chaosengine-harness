@@ -46,6 +46,8 @@ the `# CHAOSENGINE-RUNTIME` block so last-match gitignore wins.
 2. Run exactly one of these one-liners (Python is not required beforehand).
 3. When it finishes, run human doctor and confirm it reports healthy.
 
+### Default — User-Level Install (Recommended, works across all repos with zero git noise)
+
 Windows PowerShell, using [install.ps1](../install.ps1):
 
 ```powershell
@@ -55,7 +57,21 @@ irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.
 macOS or Linux, using [install.sh](../install.sh):
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"
+curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash
+```
+
+### Project-Level Install (Teams / CI / committed repo hooks & packs)
+
+Windows PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1"))) -Scope project
+```
+
+macOS or Linux:
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- --scope project
 ```
 
 ## Flags
@@ -76,7 +92,9 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 | `--no-hyperlinks` | `-NoHyperlinks` | No OSC 8 links. `CHAOS_ENGINE_HYPERLINKS=0\|1` overrides the allowlist |
 | `--no-modify-path` | `-NoModifyPath` | Leave the user Path unchanged |
 | `--config FILE` | `-Config FILE` | Read this file instead of the user `config.toml`. See [configuration](configuration.md) |
-| `--scope project\|user\|both` | `-Scope` | `project` (default) installs into this folder. `user` writes only under the home directory. `both` does project, then user |
+| `--scope project\|user\|both` | `-Scope` | `user` (default) writes only under the home directory. `project` installs into this folder. `both` does project, then user. An existing `.chaos-engine/` stays project unless `--migrate-to-user` |
+| `--no-optimize` | `-NoOptimize` | Skip the final Optimize existing setup step |
+| `--migrate-to-user` | `-MigrateToUser` | Switch an existing project install to user scope |
 | `--mode merge\|replace` | `-Mode` | `merge` (default) keeps existing instruction bytes. `replace` backs them up and deletes the harness-owned set. It needs `--yes` when stdin is not a TTY |
 | `--instructions-placement top\|bottom` | `-InstructionsPlacement` | Where the instruction block sits. Default `top` |
 | `--hosts grok` | `-Hosts grok` | Complete that client |

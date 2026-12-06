@@ -76,6 +76,28 @@ def clear_fixture_caches() -> None:
     _PACK_PAYLOAD_CACHE.clear()
 
 
+# Local install trees and host overlays are not the published source. Including
+# them pushes the fixture past MAX_SOURCE_BYTES on a dirty worktree.
+_SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
+    {
+        ".git",
+        "tests",
+        ".chaos-engine-state",
+        ".chaos-engine",
+        ".agents",
+        ".claude",
+        ".claude-plugin",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        ".grok",
+        ".memory",
+        ".pytest_cache",
+        "plugins",
+    }
+)
+
+
 def source_payload(marker: str) -> dict[str, bytes]:
     cached = _SOURCE_PAYLOAD_CACHE.get(marker)
     if cached is not None:
@@ -83,8 +105,11 @@ def source_payload(marker: str) -> dict[str, bytes]:
     payload = {
         path.relative_to(ROOT).as_posix(): path.read_bytes()
         for path in (ROOT).rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-        and path.relative_to(ROOT).parts[0] not in {".git", "tests", ".chaos-engine-state"}
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+        and path.relative_to(ROOT).parts[0] not in _SOURCE_PAYLOAD_SKIP_ROOTS
+        and not path.relative_to(ROOT).parts[0].startswith(".chaos-engine-hosts.active-")
     }
     if marker:
         payload["bootstrap-marker.txt"] = marker.encode()
@@ -776,6 +801,10 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                                             "Example/Project",
                                             "--branch",
                                             "main",
+                                            # Project scope so Install core runs; user
+                                            # default exits after Download (#595/#606).
+                                            "--scope",
+                                            "project",
                                         ],
                                     ):
                                         self.assertEqual(1, module.main())
@@ -1641,7 +1670,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
         self.assertEqual((3, 5), (healthy, total))
         self.assertEqual(("graphify degraded", "mempalace sync-advisory"), attention)
         self.assertIn("Needs attention: graphify degraded, mempalace sync-advisory", report)
-        self.assertIn("Installed in 00:01 - Doctor healthy (3/5)", report)
+        self.assertIn("Installed in 00:01 - Doctor 3/5 (2 needs attention)", report)
         self.assertIn("Doctor: healthy (3/5 components healthy)", report)
 
     def test_final_summary_runs_doctor_from_the_installed_core(self):
@@ -1991,27 +2020,33 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary)
-            with mock.patch.object(module.time, "sleep"):
-                source = module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE",
-                    COMMIT_ONE,
-                    destination,
-                    opener=opener(good),
-                )
+            cache = Path(temporary) / "cache-good"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
+                with mock.patch.object(module.time, "sleep"):
+                    source = module.download_source(
+                        "ShaftHQ/SHAFT_ENGINE",
+                        COMMIT_ONE,
+                        destination,
+                        opener=opener(good),
+                    )
             self.assertEqual(skill, (source / "skills/chaos-engine/SKILL.md").read_bytes())
             self.assertFalse((destination / "shaft-engine").exists())
             self.assertFalse((destination / "outside.txt").exists())
 
         with tempfile.TemporaryDirectory() as temporary:
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ), self.assertRaisesRegex(ValueError, "does not match"):
-                module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE",
-                    COMMIT_ONE,
-                    Path(temporary),
-                    opener=opener(bad),
-                )
+            # Fresh cache: a warm blob from the good download must not skip
+            # tarball integrity checks (#594/#595 download cache).
+            cache = Path(temporary) / "cache-bad"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
+                with mock.patch.object(module.time, "sleep"), mock.patch.object(
+                    module, "resolve_local_clone", return_value=None
+                ), self.assertRaisesRegex(ValueError, "does not match"):
+                    module.download_source(
+                        "ShaftHQ/SHAFT_ENGINE",
+                        COMMIT_ONE,
+                        Path(temporary),
+                        opener=opener(bad),
+                    )
 
     def _tree_sha_tarball_opener(self, module, archive: bytes, *, core_files, pack_files, addon_files):
         core_sha = module.source_directory_tree_sha(core_files)

@@ -20,6 +20,16 @@ import sys
 import time
 from pathlib import Path, PurePosixPath
 
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
+    spec = importlib.util.spec_from_file_location("ce_atomic_io", helper)
+    if spec is None or spec.loader is None:
+        raise ImportError(helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.atomic_write_text(path, text)
+
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
 OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
 VERDICTS = ("match", "close", "miss", "broken", "env-broken")
@@ -912,7 +922,7 @@ def record_review_round(tool_input: object, cwd: Path, *, tool_call_id: str = ""
         path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(line)
-        path.write_text(json.dumps({"subjects": subjects}, indent=2) + "\n", encoding="utf-8")
+        _atomic_write_text(path, json.dumps({"subjects": subjects}, indent=2) + "\n")
     except OSError:
         return "delegation ladder: cannot record the review round."
     return None
@@ -1150,7 +1160,7 @@ def _read_json(path: Path) -> dict | None:
 def _write_snapshot(root: Path, payload: dict) -> None:
     path = root / DIFF_SNAPSHOT_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    _atomic_write_text(path, json.dumps(payload, separators=(",", ":")))
 
 
 def _mark_logged(root: Path, paths: list[str]) -> None:
@@ -1254,8 +1264,9 @@ def _tracked_names(root: Path) -> tuple[str, ...]:
             ["git", "-C", key, "ls-files", "-z"],
             capture_output=True,
             check=False,
+            timeout=15,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         proc = None
     if proc is not None and proc.returncode == 0:
         names = tuple(

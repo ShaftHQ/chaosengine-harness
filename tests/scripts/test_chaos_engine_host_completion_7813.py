@@ -958,8 +958,7 @@ class InstallCommandDocsTests(unittest.TestCase):
 
     ONE_LINER = (
         'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/'
-        'install.sh" | bash -s -- "https://raw.githubusercontent.com/'
-        'ShaftHQ/chaosengine-harness/main/install.sh"'
+        'install.sh" | bash'
     )
     HEADING = "## Clients this command can complete"
     REQUIRED = (

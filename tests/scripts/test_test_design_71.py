@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import (  # noqa: E402
     evals_experiments_root,
+    execution_workflows_corpus,
     harness_root,
     references_root,
     runtime_root,
@@ -38,7 +39,7 @@ def test_test_design_card_names_each_technique():
     for name in TECHNIQUES:
         assert name in text
     assert len(text.splitlines()) < 80
-    ew = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+    ew = execution_workflows_corpus(ROOT)
     for heading in ("## Test plan", "## Completion report", "## Incident report"):
         assert heading in ew
     plan = ew.split("\n## Test plan\n", 1)[1].split("\n## ", 1)[0]

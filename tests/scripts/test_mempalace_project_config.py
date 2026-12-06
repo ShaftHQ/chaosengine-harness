@@ -114,7 +114,7 @@ class MempalaceProjectConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _repo(root, "minilm")
-            (root / ".chaos-engine").mkdir()
+            (root / ".chaos-engine").mkdir(exist_ok=True)
             (root / ".chaos-engine-dependencies.json").write_text(
                 json.dumps({"commands": {}}), encoding="utf-8"
             )

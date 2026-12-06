@@ -32,6 +32,54 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SKILLS_ROOT = SCRIPT_DIR.parents[1]
 
 
+# Issue #597: delegates pick up this repo unless a brief/--project names another.
+DEFAULT_DELEGATE_REPO = "ShaftHQ/chaosengine-harness"
+
+
+def _origin_slug(root: Path) -> str:
+    """Return owner/repo for root's origin remote, or empty."""
+    git = shutil.which("git")
+    if not git:
+        return ""
+    try:
+        completed = subprocess.run(  # nosec B603
+            [git, "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if completed.returncode != 0:
+        return ""
+    match = re.search(
+        r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$",
+        completed.stdout.strip(),
+    )
+    return match.group(1) if match else ""
+
+
+def default_delegate_project(explicit: Path | str | None = None, *, cwd: Path | None = None) -> Path:
+    """Resolve the delegate project root.
+
+    An explicit path wins. Otherwise prefer a cwd (or ancestor) whose origin is
+    ``DEFAULT_DELEGATE_REPO``. Fall back to cwd.
+    """
+    if explicit is not None:
+        return Path(explicit).expanduser().resolve()
+    start = (cwd or Path.cwd()).expanduser().resolve()
+    cursor = start
+    for _ in range(8):
+        if _origin_slug(cursor).casefold() == DEFAULT_DELEGATE_REPO.casefold():
+            return cursor
+        if cursor.parent == cursor:
+            break
+        cursor = cursor.parent
+    return start
+
+
+
 def _harness_module(name: str) -> Path:
     """Prefer ``runtime/<name>`` beside the skills tree; fall back to a flat file."""
     root = SKILLS_ROOT.parent
@@ -439,14 +487,14 @@ def require_ce_pointers(project: Path | None = None) -> dict[str, object]:
 
 
 def _project_root_from_args(args: argparse.Namespace) -> Path | None:
-    """Prefer explicit --project, else argv --workdir, else None (cwd)."""
+    """Prefer explicit --project, else --workdir, else default harness pickup (#597)."""
     project = getattr(args, "project", None)
     if project:
-        return Path(project)
+        return default_delegate_project(project)
     workdir = getattr(args, "workdir", None)
     if workdir:
-        return Path(workdir)
-    return None
+        return default_delegate_project(workdir)
+    return default_delegate_project()
 
 
 DISPATCH_MODES = ("mechanical", "design")

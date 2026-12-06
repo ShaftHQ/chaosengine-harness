@@ -19,6 +19,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    import importlib.util
+
+    helper = Path(__file__).resolve().with_name("atomic_io.py")
+    spec = importlib.util.spec_from_file_location("ce_atomic_io_mindset", helper)
+    if spec is None or spec.loader is None:
+        raise ImportError(helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.atomic_write_text(path, text)
+
 DISJOINT_MESSAGE = (
     "ChaosEngine source and project trees must be disjoint; self-install from a detached worktree: "
     "git worktree add -f --detach ../ce-src <sha> && install --source ../ce-src/chaos-engine --commit <sha>"
@@ -319,7 +331,7 @@ def note_path_read(project: Path, path: str) -> bool:
             record["cited"] = True
             changed = True
     if changed:
-        file_path.write_text(json.dumps(document, sort_keys=True), encoding="utf-8")
+        _atomic_write_text(file_path, json.dumps(document, sort_keys=True))
     return changed
 
 
@@ -621,7 +633,7 @@ def record_rule_trigger(project: Path, rule_id: str, *, when: datetime | None = 
     count = int(current.get("count") or 0) if isinstance(current, dict) else 0
     rules[rule_id] = {"count": count + 1, "lastTriggered": stamp}
     payload = {"schemaVersion": 1, "rules": rules}
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return rules[rule_id]
 
 

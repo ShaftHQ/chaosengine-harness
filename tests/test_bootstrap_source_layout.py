@@ -210,6 +210,9 @@ class RootLayoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
             fake, "__call__", wraps=fake.__call__
         ), mock.patch.object(BOOT.time, "sleep"):
+            # Cold cache: a warm git-oid hit skips the tarball integrity check.
+            cache = Path(temporary) / "blob-cache"
+            cache.mkdir(parents=True, exist_ok=True)
             original = FakeGitHub.__call__
 
             def opener(request, timeout=0):
@@ -218,8 +221,11 @@ class RootLayoutTest(unittest.TestCase):
                     return Response(tarball(tampered))
                 return original(fake, request, timeout)
 
-            with self.assertRaises(ValueError):
-                BOOT.download_source_remote(REPOSITORY, COMMIT, Path(temporary), opener=opener)
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
+                with self.assertRaises(ValueError):
+                    BOOT.download_source_remote(
+                        REPOSITORY, COMMIT, Path(temporary), opener=opener
+                    )
             self.assertFalse((Path(temporary) / "chaos-engine").exists())
 
 

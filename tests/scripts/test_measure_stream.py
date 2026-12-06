@@ -17,7 +17,7 @@ from pathlib import Path as _Path
 _ROOT = _Path(__file__).resolve().parents[2]
 if str(_ROOT / "harness") not in _sys.path:
     _sys.path.insert(0, str(_ROOT / "harness"))
-from runtime.repo_layout import ensure_import_path  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, ensure_import_path  # noqa: E402
 ensure_import_path(_ROOT)
 _sys.path.insert(0, str(_ROOT / "evals"))  # noqa: E402
 
@@ -505,7 +505,7 @@ class UpliftAndLspTests(unittest.TestCase):
         self.assertIn("null", protocol)
 
     def test_lsp_lite_stays_off(self):
-        proof = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        proof = execution_workflows_corpus(ROOT)
         self.assertIn("no host proved", proof.casefold())
         guard = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertNotIn("lsp-lite", guard)

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import manifest_path, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, manifest_path, runtime_root, tool_entry  # noqa: E402
 from tests.scripts.ce_installed_fixture import (
     ROOT,
     SOURCE,
@@ -326,7 +326,7 @@ class OverlayCleanupTest(unittest.TestCase):
     ALWAYS_LOADED = ("AGENTS.md", "identity.md", "skills/chaos-engine/SKILL.md")
 
     def test_identity_line_matches_6171(self):
-        identity = (SOURCE / "references/execution-workflows.md").read_text(encoding="utf-8")
+        identity = execution_workflows_corpus(SOURCE)
         self.assertIn("delegation ladder", identity)
         self.assertNotIn("local runtimes are optional for narrow mechanical or offline jobs", identity)
 

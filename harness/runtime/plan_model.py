@@ -641,6 +641,23 @@ def set_status(
             raise PlanError([f'step {step_id} needs --evidence or --note "no-evidence: <reason>"'])
     step["status"] = status
     if built is not None:
+        # Re-marking done with the same file evidence must not churn recordedAt
+        # (second-run snapshot equality in plan CLI).
+        prior = step.get("evidence") or []
+        if (
+            isinstance(prior, list)
+            and len(prior) == len(built)
+            and all(
+                isinstance(old, dict)
+                and old.get("kind") == new.get("kind")
+                and old.get("ref") == new.get("ref")
+                and old.get("sha256") == new.get("sha256")
+                and old.get("exit") == new.get("exit")
+                and old.get("headSha") == new.get("headSha")
+                for old, new in zip(prior, built)
+            )
+        ):
+            built = prior
         step["evidence"] = built
     if note is not None:
         step["note"] = note_text

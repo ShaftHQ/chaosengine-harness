@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 import sys
 if str(ROOT / 'harness') not in sys.path:
     sys.path.insert(0, str(ROOT / 'harness'))
-from runtime.repo_layout import ensure_import_path, packs_root, references_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, ensure_import_path, packs_root, references_root  # noqa: E402
 ensure_import_path(ROOT)
 
 
@@ -891,7 +891,7 @@ class LegacyMigrationSafety209Test(unittest.TestCase):
 
 class Followup209DocAlignmentTest(unittest.TestCase):
     def test_static_analysis_gate_never_arms_auto_merge(self):
-        full = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        full = execution_workflows_corpus(ROOT)
         text = full.split("\n## Static-analysis ACTION_REQUIRED gate\n", 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("--disable-auto", text)
         self.assertNotIn("already armed", text)
