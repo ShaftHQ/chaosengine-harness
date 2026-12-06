@@ -1483,3 +1483,74 @@ def status(
         "freshness": freshness(receipt, now),
         "checkedAt": receipt["checkedAt"],
     }
+
+
+def deps_fingerprint(specification: dict[str, object] | None = None) -> str:
+    """SHA-256 of pinned dependency bytes, Python minor, and OS/arch."""
+    parts: list[str] = []
+    manifest = Path(__file__).resolve().parents[2] / "manifests" / "dependencies.json"
+    try:
+        parts.append(hashlib.sha256(manifest.read_bytes()).hexdigest())
+    except OSError:
+        parts.append("no-manifest")
+    tools = specification.get("tools") if isinstance(specification, dict) else None
+    if isinstance(tools, dict):
+        for name in sorted(tools):
+            parts.append(f"{name}={tools[name]}")
+    runtimes = specification.get("runtimes") if isinstance(specification, dict) else None
+    if isinstance(runtimes, dict):
+        for name in sorted(runtimes):
+            item = runtimes[name]
+            version = item.get("version") if isinstance(item, dict) else item
+            parts.append(f"runtime:{name}={version}")
+    parts.append(f"{sys.version_info.major}.{sys.version_info.minor}")
+    parts.append(platform.system())
+    parts.append(platform.machine())
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def deps_cache_hit(generation: Path, fingerprint: str, entrypoints: list[Path]) -> bool:
+    """True when this generation already recorded the fingerprint and pins exist."""
+    if os.environ.get("CHAOS_ENGINE_FORCE_REPROVISION") == "1":
+        return False
+    mark = generation / ".deps-fingerprint"
+    try:
+        recorded = mark.read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    if recorded != fingerprint:
+        return False
+    return all(path.is_file() for path in entrypoints)
+
+
+_provision_generation_runtimes = provision_generation_runtimes
+
+
+def provision_generation_runtimes(
+    generation: Path, transaction: Path, specification: dict[str, object], *,
+    opener=urllib.request.urlopen, reporter=None, confirmer=None,
+) -> None:
+    """Skip uv download when the warm fingerprint and the uv binary are present."""
+    fingerprint = deps_fingerprint(specification)
+    scripts = generation / "bootstrap" / ("Scripts" if os.name == "nt" else "bin")
+    uv_name = "uv.exe" if os.name == "nt" else "uv"
+    entry = scripts / uv_name
+    if deps_cache_hit(generation, fingerprint, [entry]):
+        if reporter is not None:
+            reporter.detail = "uv ✓ · graphify ✓ · mempalace ✓ · memory ✓ (cached)"
+        return
+    if reporter is not None:
+        reporter.detail = "uv"
+    _provision_generation_runtimes(
+        generation,
+        transaction,
+        specification,
+        opener=opener,
+        reporter=reporter,
+        confirmer=confirmer,
+    )
+    if entry.is_file():
+        try:
+            (generation / ".deps-fingerprint").write_text(fingerprint + "\n", encoding="utf-8")
+        except OSError:
+            return

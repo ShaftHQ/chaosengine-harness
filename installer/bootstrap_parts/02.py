@@ -43,6 +43,9 @@ class InstallReporter:
             and (self._tty or terminal_color_enabled(tty=False, environ=self._env))
         )
         self.cursor = self._tty and self._caps.cursor
+        # JetBrains and very narrow panes duplicate cursor-up redraws.
+        if self._env.get("TERM_PROGRAM") == "JetBrains-JediTerm" or self._width() < 50:
+            self.cursor = False
         # Dim and bold are intensity, not colour. A TTY keeps them when colour
         # is off. Dumb, JSON, quiet, a failed VT enable, and a plain log do not.
         self._intensity = self.mode not in {"json", "quiet"} and (
@@ -396,7 +399,13 @@ class InstallReporter:
         if self.source_label:
             lines.append(self._aligned_live_row("Source", strip_controls(self.source_label)))
         if self.commit_label:
-            lines.append(self._aligned_live_row("Commit", strip_controls(self.commit_label)))
+            shown = strip_controls(self.commit_label)
+            if not self._verbose and len(shown) > 12:
+                shown = shown[:12]
+            root = (self.project_root or "").rstrip("/\\")
+            if root.endswith("chaosengine-harness"):
+                shown = f"{shown} (self-host)"
+            lines.append(self._aligned_live_row("Commit", shown))
         return lines
 
     def _brand_header(self) -> list[str]:
@@ -567,6 +576,9 @@ class InstallReporter:
             for line in lines
         ]
         self._hide_cursor()
+        if self.cursor and self._env.get("TERM") != "dumb":
+            self.stream.write("\x1b]9;4;1;50\x07")
+            self.stream.write("\x1b[?2026h")
         if self.cursor and self._lines:
             self.stream.write(f"\x1b[{self._lines}F")
         suffix = "\x1b[K" if self.cursor else ""
@@ -574,6 +586,8 @@ class InstallReporter:
         if self.cursor:
             self.stream.write("\x1b[J")
             self._install_stderr_proxy()
+            if self._env.get("TERM") != "dumb":
+                self.stream.write("\x1b[?2026l")
         self.stream.flush()
         self._lines = len(lines)
 
@@ -1029,13 +1043,24 @@ def _summary_readiness(
     unicode: bool,
     color: bool,
     intensity: bool,
+    has_attention: bool = False,
 ) -> str:
     """One readiness line. An unhealthy doctor is not a success headline."""
+    attention_count = 0
+    if has_attention and total:
+        attention_count = max(total - healthy, 1)
     if unhealthy:
         glyph = status_glyph("warn", unicode=unicode)
         text = f"Doctor {doctor_status}"
         if total:
             text += f" ({healthy}/{total})"
+        role = "33"
+    elif has_attention or (total and healthy < total):
+        glyph = status_glyph("warn", unicode=unicode)
+        sep = " · " if unicode else " - "
+        ratio = f"{healthy}/{total}" if total else doctor_status
+        note = f" ({attention_count} needs attention)" if attention_count else ""
+        text = f"Installed in {elapsed}{sep}Doctor {ratio}{note}"
         role = "33"
     else:
         glyph = status_glyph("ok", unicode=unicode)
@@ -1051,6 +1076,21 @@ def _summary_readiness(
     )
 
 
+def _active_next_hosts(
+    clients: dict[str, object],
+    probes: dict[str, dict] | None,
+) -> list[str]:
+    """Active host ids from activated clients and healthy probes."""
+    names: set[str] = set()
+    if isinstance(clients, dict):
+        names.update(str(name) for name in clients)
+    if isinstance(probes, dict):
+        for host, probe in probes.items():
+            if isinstance(probe, dict) and probe.get("status") == "healthy":
+                names.add(str(host))
+    return sorted(names)
+
+
 def _summary_next_lines(
     project: Path,
     clients: dict[str, object],
@@ -1058,8 +1098,9 @@ def _summary_next_lines(
     color: bool,
     intensity: bool,
     detected: list[tuple[str, str, bool]] | None = None,
+    probes: dict[str, dict] | None = None,
 ) -> list[str]:
-    names = sorted(str(name) for name in clients) if isinstance(clients, dict) else []
+    names = _active_next_hosts(clients, probes)
     detected_list = detect_install_hosts() if detected is None else detected
     any_detected = any(found for _host, _label, found in detected_list)
     doctor = installer_cli_prefix(project)
@@ -1139,32 +1180,56 @@ def format_install_report(
             unicode=unicode,
             color=color,
             intensity=intensity,
+            has_attention=bool(attention) or bool(total and healthy < total),
         ),
     ]
-    if attention:
-        lines.append("  Needs attention: " + ", ".join(attention))
-    lines.append(
-        _align_report(
-            "Hosts",
-            separator.join(phrases)
-            if phrases
-            else (
-                "none detected (no supported AI agent on PATH; harness files installed)"
-                if not any(found for _h, _l, found in detected)
-                else "none active"
-            ),
-            color=color,
-            intensity=intensity,
-        )
+    plain_notes: list[str] = []
+    for item in attention:
+        if isinstance(item, tuple) and len(item) >= 4:
+            component, status, reason, fix_next = item[:4]
+            lines.append(f"  {component} {status}: {reason}")
+            lines.append(f"    Fix: {fix_next}")
+        else:
+            plain_notes.append(str(item))
+    if plain_notes:
+        lines.append("  Needs attention: " + ", ".join(plain_notes))
+    host_fallback = (
+        "none detected (no supported AI agent on PATH; harness files installed)"
+        if not any(found for _h, _l, found in detected)
+        else "none active"
     )
+    joined = separator.join(phrases) if phrases else host_fallback
+    stack_hosts = bool(phrases) and (
+        width < 75 or len(phrases) >= 3 or len(joined) + 13 > width
+    )
+    if not stack_hosts:
+        lines.append(_align_report("Hosts", joined, color=color, intensity=intensity))
+    else:
+        mark_active = "●" if unicode else "*"
+        mark_trust = "◐" if unicode else "~"
+        mark_path = "○" if unicode else "-"
+        first = True
+        for phrase in phrases:
+            if "needs" in phrase:
+                mark = mark_trust
+            elif "active" in phrase:
+                mark = mark_active
+            else:
+                mark = mark_path
+            label = "Hosts" if first else ""
+            lines.append(
+                _align_report(label, f"{mark} {phrase}", color=color, intensity=intensity)
+            )
+            first = False
     if not phrases and not any(found for _h, _l, found in detected):
         lines.extend(
             _summary_next_lines(
                 project,
-                client_map if isinstance(clients, dict) else {},
+                clients if isinstance(clients, dict) else {},
                 color=color,
                 intensity=intensity,
                 detected=detected,
+                probes=probes,
             )
         )
     guide = installer_user_guide_url(repository)
@@ -1183,10 +1248,13 @@ def format_install_report(
             else:
                 lines.append(block)
     trace = install_trace_path(Path(project)).as_posix()
+    trace_shown = ".chaos-engine-state/install-trace.json"
     if not show_receipt_lines:
-        plain_trace = _align_report("Trace", trace, color=False)
+        plain_trace = _align_report("Trace", trace_shown, color=False)
         if len(plain_trace) <= width:
-            shown = _linked_or_plain(install_trace_path(Path(project)), trace, hyperlinks=hyperlinks)
+            shown = _linked_or_plain(
+                install_trace_path(Path(project)), trace_shown, hyperlinks=hyperlinks
+            )
             lines.append(_align_report("Trace", shown, color=color, intensity=intensity))
         else:
             label = _align_report("Trace", "", color=color, intensity=intensity).rstrip()
@@ -1195,7 +1263,9 @@ def format_install_report(
             lines.append(label)
             # A path stays whole. Wrapping it splits install-trace.json.
             lines.append(
-                _linked_or_plain(install_trace_path(Path(project)), trace, hyperlinks=hyperlinks)
+                _linked_or_plain(
+                    install_trace_path(Path(project)), trace_shown, hyperlinks=hyperlinks
+                )
             )
     if hyperlinks:
         lines.append(
@@ -1279,8 +1349,17 @@ def format_install_report(
             clients if isinstance(clients, dict) else {},
             color=color,
             intensity=intensity,
+            probes=probes,
         )
     )
+    if width < 75:
+        folded: list[str] = []
+        for line in lines:
+            if len(line) <= width:
+                folded.append(line)
+            else:
+                folded.extend(layout_lines(line, width) or [line[:width]])
+        lines = folded
     return "\n".join(lines) + "\n"
 
 
