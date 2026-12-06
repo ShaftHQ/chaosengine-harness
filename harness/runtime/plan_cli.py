@@ -8,7 +8,10 @@ The sticky GitHub mirror is the only network path. It stays off unless
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
+import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -19,6 +22,7 @@ if _DIR not in sys.path:
 
 import plan_gate  # noqa: E402
 import plan_model  # noqa: E402
+import plan_pane  # noqa: E402
 import plan_render  # noqa: E402
 import plan_sticky  # noqa: E402
 
@@ -32,7 +36,8 @@ usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal
        tool.py plan stop TASK
        tool.py plan gate TASK
        tool.py plan watch TASK
-       tool.py plan watch --latest
+       tool.py plan watch --latest [--sentinel-key KEY]
+       tool.py plan pane [open|status|close]
        tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 
 exit 0 ok, 1 validation, 2 usage, 4 awaiting, 5 stopped, 6 no plan
@@ -182,6 +187,8 @@ def watch_task(
     max_loops: int | None = None,
     caps=None,
     latest: bool = False,
+    sentinel_key: str | None = None,
+    project: Path | None = None,
 ) -> int:
     sink = out if out is not None else sys.stdout
     chosen = caps or plan_render.fixed_caps(unicode=False, width=80, tty=is_tty)
@@ -189,48 +196,96 @@ def watch_task(
     loops = 0
     announced = False
     current = task
-    while True:
-        if latest:
-            found = latest_active_task()
-            if found != current:
-                previous = None
-            current = found or ""
-        plan = plan_model.load(current) if current else None
-        if plan is None:
-            if not latest:
-                print("plan: no plan", file=sys.stderr)
-                return 6
-            if not announced:
-                sink.write("Waiting for active ChaosEngine plan...\n")
-                sink.flush()
-                announced = True
-        else:
-            signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
-            if signature != previous:
-                done, total = plan_model.progress(plan)
-                if is_tty:
-                    sink.write("\033[2J\033[H")
-                    sink.write(plan_render.render_term(plan, chosen))
-                elif previous is None:
-                    sink.write(f"{done}/{total} done\n")
-                else:
-                    prior = {item[0]: item for item in previous}
-                    for item in signature:
-                        if prior.get(item[0]) != item:
-                            sink.write(f"{item[0]} {item[1]} {done}/{total} done\n")
-                sink.flush()
-                previous = signature
-            if not latest and all(step["status"] in plan_model.TERMINAL_STATUSES for step in plan["steps"]):
-                return 0
-        if max_loops is not None and loops >= max_loops:
-            return 0
-        loops += 1
-        if on_wait is not None:
-            on_wait()
+    root = Path(project) if project is not None else Path.cwd()
+    owned = False
+    started_at = time.monotonic()
+    last_draw = 0.0
+    old_term = None
+    if latest:
+        key = sentinel_key
+        if key is None:
+            key = plan_pane._window_key(os.environ, root)
         try:
-            sleep(poll_s)
-        except KeyboardInterrupt:
-            return 0
+            plan_pane.write_watch_sentinel(root, key or "local")
+            owned = True
+        except OSError:
+            owned = False
+        if owned:
+            atexit.register(plan_pane.clear_watch_sentinel, root)
+            try:
+                old_term = signal.getsignal(signal.SIGTERM)
+                signal.signal(signal.SIGTERM, lambda *_: (_cleanup_sentinel(root), sys.exit(0)))
+            except (OSError, ValueError):
+                old_term = None
+    try:
+        while True:
+            if latest:
+                found = latest_active_task()
+                if found != current:
+                    previous = None
+                current = found or ""
+            plan = plan_model.load(current) if current else None
+            if plan is None:
+                if not latest:
+                    print("plan: no plan", file=sys.stderr)
+                    return 6
+                if not announced:
+                    sink.write("Waiting for active ChaosEngine plan...\n")
+                    sink.flush()
+                    announced = True
+            else:
+                signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
+                now = time.monotonic()
+                active = any(step["status"] == "in_progress" for step in plan["steps"])
+                tick = bool(is_tty and active and now - last_draw >= 5)
+                if signature != previous or tick:
+                    done, total = plan_model.progress(plan)
+                    if is_tty:
+                        sink.write("\033[?2026h\033[2J\033[H")
+                        sink.write(
+                            plan_render.render_tui(
+                                plan,
+                                chosen,
+                                elapsed_seconds=max(0.0, now - started_at),
+                            )
+                        )
+                        sink.write("\033[?2026l")
+                    elif previous is None:
+                        sink.write(f"{done}/{total} done\n")
+                    else:
+                        prior = {item[0]: item for item in previous}
+                        for item in signature:
+                            if prior.get(item[0]) != item:
+                                sink.write(f"{item[0]} {item[1]} {done}/{total} done\n")
+                    sink.flush()
+                    previous = signature
+                    last_draw = now
+                if not latest and all(step["status"] in plan_model.TERMINAL_STATUSES for step in plan["steps"]):
+                    return 0
+            if max_loops is not None and loops >= max_loops:
+                return 0
+            loops += 1
+            if on_wait is not None:
+                on_wait()
+            try:
+                sleep(poll_s)
+            except KeyboardInterrupt:
+                return 0
+    finally:
+        if owned:
+            _cleanup_sentinel(root)
+            if old_term is not None:
+                try:
+                    signal.signal(signal.SIGTERM, old_term)
+                except (OSError, ValueError):
+                    pass
+
+
+def _cleanup_sentinel(root: Path) -> None:
+    try:
+        plan_pane.clear_watch_sentinel(root)
+    except OSError:
+        return
 
 
 def _cmd_new(ns: argparse.Namespace) -> int:
@@ -336,10 +391,25 @@ def _cmd_watch(ns: argparse.Namespace) -> int:
     return watch_task(
         ns.task or "",
         latest=bool(ns.latest),
+        sentinel_key=ns.sentinel_key,
         is_tty=tty,
         caps=plan_render.caps_for(sys.stdout),
         poll_s=1.0,
     )
+
+
+def _cmd_pane(ns: argparse.Namespace) -> int:
+    root = Path.cwd()
+    action = ns.action or "status"
+    if action == "open":
+        print(plan_pane.maybe_launch_watch_pane(root))
+        return 0
+    if action == "close":
+        print(plan_pane.close_watch(root))
+        return 0
+    payload = plan_pane.read_sentinel(root)
+    print("idle" if not payload else json.dumps(payload, sort_keys=True))
+    return 0
 
 
 def _cmd_walk(ns: argparse.Namespace) -> int:
@@ -407,7 +477,11 @@ def _parser() -> argparse.ArgumentParser:
     watch = sub.add_parser("watch")
     watch.add_argument("task", nargs="?")
     watch.add_argument("--latest", action="store_true")
+    watch.add_argument("--sentinel-key", default=None)
     watch.set_defaults(func=_cmd_watch)
+    pane = sub.add_parser("pane")
+    pane.add_argument("action", nargs="?", default="status", choices=("open", "status", "close"))
+    pane.set_defaults(func=_cmd_pane)
     walk = sub.add_parser("walkthrough")
     walk.add_argument("task")
     walk.add_argument("--format", default="md", choices=("md", "html"))
