@@ -56,6 +56,30 @@ def ce_version_bump_failures(root: Path, paths: list[str]) -> list[str]:
     ]
 
 
+_EMBED_WATCH = frozenset({"VERSION", "bootstrap.py", "installer/bootstrap.py"})
+
+
+def ce_version_embed_failures(root: Path, paths: list[str]) -> list[str]:
+    """Fail when a VERSION or bootstrap edit leaves ``_EMBEDDED_VERSION`` behind."""
+    normalized = [item.replace("\\", "/").removeprefix("./") for item in paths if item]
+    if not any(item in _EMBED_WATCH for item in normalized):
+        return []
+    if not (root / "VERSION").is_file():
+        return []
+    script = root / "scripts" / "ci" / "ce_version.py"
+    if not script.is_file():
+        return []
+    try:
+        module = _load(root, "scripts/ci/ce_version.py", "ce_version_embed_gate")
+        module.check_tree(root)
+    except ValueError as exc:
+        if "_EMBEDDED_VERSION" in str(exc):
+            return [f"ce-version-embed: {exc}"]
+    except (ImportError, OSError):
+        return []
+    return []
+
+
 def _load_sync_ce_ui(root: Path):
     path = root / "scripts" / "ci" / "sync_ce_ui.py"
     if not path.is_file():
@@ -626,6 +650,7 @@ def overlay_pre_push_failures(
     failures.extend(client_name_scrub_failures(root))
     normalized = _normalized_paths(paths)
     failures.extend(ce_version_bump_failures(root, normalized))
+    failures.extend(ce_version_embed_failures(root, normalized))
     if not normalized:
         return failures
     failures.extend(_generated_bundle_failures(root, normalized))

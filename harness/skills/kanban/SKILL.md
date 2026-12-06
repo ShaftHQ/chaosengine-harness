@@ -33,6 +33,7 @@ Drain right to left (`review` / open PRs with auto-merge off -> `doing` -> red d
 Ship each card as a small vertical slice (~90 changed lines or a named `size_waiver`). One grouped pull request is allowed when an epic or batch waiver names it.
 
 - Review 1 starts on self-accepted push; Review 2 starts on reconcile push (never both at once). Required checks green; all review threads resolved.
+- Mega integrate first push after a reference topic-split (#600): local Harness `python -m pytest -q -p no:cacheprovider -n auto tests` (or the documented workflow-pin suite) is green. Record that command and its exit code on the receipt before the push. Installer-contract green does not waive it. Do not restart watchers while that tip's mass-fail pattern is still open.
 - Check DoD with `python3 .chaos-engine/tool.py dod <PR>`.
 - After each completed delivery run `python3 .chaos-engine/tool.py maintain`.
 - Drop Poppendieck's seven wastes before each pull; every finding ends **fixed** or **filed** (outside scope and non-critical/blocker/high).

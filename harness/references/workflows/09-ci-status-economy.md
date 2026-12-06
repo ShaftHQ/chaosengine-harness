@@ -22,7 +22,7 @@ This applies to all GitHub work on every host. While checks run, the agent ends 
 Use the first option the host supports:
 
 1. **Host event listener (preferred).** Arm a listener scoped to the PR for `ci-passed`, `ci-failed`, `pr-merged`, and `pr-closed`. Examples are a Grok Bot routine with a GitHub trigger, or a Cursor automation. Including `pr-merged` and `pr-closed` makes it remove itself. It costs no tokens while it waits.
-2. **Zero-LLM armed watch.** Run `watch_pr_checks.py --until-merged --digest --status-lease` as a background shell job. It is a script, not a model, and it emits only on a state change.
+2. **Zero-LLM armed watch.** Run `watch_pr_checks.py --until-merged --digest --status-lease` as a background shell job. It is a script, not a model, and it emits only on a state change. Wait policy, in order: `--wake-file` (event wake, sleep 0 when the file changes), else `--adaptive` (in_progress 15s, queued 30s, idle/backoff 60s), else `--no-adaptive --interval` with a 15s GitHub rate-limit floor (static default 30s). Each digest line records `mode=` and `interval=`. Adopter repos use the same flags. Do not poll CI from a model turn.
 3. **Scheduled resume.** A coarse routine that is silent while the status lease is live and unchanged (see One status channel).
 
 Forbidden:

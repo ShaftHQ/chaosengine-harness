@@ -449,12 +449,27 @@ def _command_result(args, extra) -> object:
         }
     elif args.command == "uninstall":
         scope = getattr(args, "scope", None) or "project"
+        dry_run = bool(getattr(args, "dry_run", False))
+        reviewed = getattr(args, "plan_fingerprint", None)
+        if scope != "user" and (dry_run or reviewed):
+            planned = uninstall_with_dependencies(
+                args.project,
+                dry_run=dry_run,
+                plan_fingerprint=None if not reviewed else str(reviewed),
+            )
+            if dry_run:
+                import runtime.installer_ux.preview as uninstall_preview
+
+                print(uninstall_preview.render_uninstall_preview(planned or {}), end="")
+                result = planned
+                return result
         if scope in {"user", "all"}:
             import runtime.user_layer as user_layer
 
             user_layer.uninstall_user_layer(user_layer.user_home())
         if scope != "user":
-            uninstall_with_dependencies(args.project)
+            if not reviewed:
+                uninstall_with_dependencies(args.project)
         result = {"status": "uninstalled", "scope": scope}
     else:
         raise RuntimeError(f"unknown command {args.command}")
@@ -827,6 +842,34 @@ def content_edit_only(project: Path) -> bool:
     missing = [path for path in expected if path not in payload]
     extra = [path for path in payload if path not in expected]
     return bool(edited) and not missing and not extra
+
+
+_parser_without_uninstall_preview = parser
+
+
+def parser() -> argparse.ArgumentParser:
+    """Project uninstall accepts ``--dry-run`` and ``--plan-fingerprint`` (#605)."""
+    built = _parser_without_uninstall_preview()
+    subparsers = next(
+        (action for action in built._actions if isinstance(action, argparse._SubParsersAction)),
+        None,
+    )
+    command = subparsers.choices.get("uninstall") if subparsers is not None else None
+    if command is not None and not any(item.dest == "plan_fingerprint" for item in command._actions):
+        command.add_argument(
+            "--dry-run",
+            "-n",
+            dest="dry_run",
+            action="store_true",
+            help="Print the project removal plan. Writes nothing.",
+        )
+        command.add_argument(
+            "--plan-fingerprint",
+            dest="plan_fingerprint",
+            default=None,
+            help="Reviewed plan fingerprint. Uninstall stops when the tree no longer matches.",
+        )
+    return built
 
 
 def main() -> int:

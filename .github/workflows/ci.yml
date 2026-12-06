@@ -120,6 +120,9 @@ jobs:
       - name: Source inventory
         run: python3 scripts/ci/validate_chaos_engine_readme.py
 
+      - name: Thin-router content pins
+        run: python3 scripts/ci/check_thin_router.py
+
       - name: Docs drift
         run: python3 scripts/ci/docs_drift.py
 
