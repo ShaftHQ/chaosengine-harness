@@ -29,16 +29,32 @@ ChaosEngine sends no usage data.
 
 ## Quick start
 
+### Default — User-Level Install (Recommended, works across all repos with zero git noise)
+
 macOS or Linux:
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"
+curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash
 ```
 
 Windows PowerShell:
 
 ```powershell
 irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
+```
+
+### Project-Level Install (Teams / CI / committed repo hooks & packs)
+
+macOS or Linux:
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- --scope project
+```
+
+Windows PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1"))) -Scope project
 ```
 
 Install details: [docs/install.md](docs/install.md).

@@ -535,7 +535,6 @@ def desired_content(
                                     "type": "command",
                                     "command": 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/caveman-mode-tracker.js"',
                                     "timeout": 5,
-                                    "statusMessage": "Tracking caveman mode...",
                                 }
                             ]
                         }

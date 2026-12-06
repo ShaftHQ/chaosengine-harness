@@ -176,7 +176,27 @@ def resolve_primary_root(cwd: Path) -> Path:
     return _main_worktree(cwd, common)
 
 
+def user_scoped_project_state(cwd: Path) -> Path | None:
+    """Per-repo state outside the worktree when this install is user-scoped."""
+    root = cwd.resolve()
+    if (root / ".chaos-engine").is_dir():
+        return None
+    if resolve_common_dir(cwd) is None:
+        return None
+    digest = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:12]
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        parent = Path(os.path.expandvars(base)) if base else Path.home() / "AppData" / "Local"
+        return parent / "ce" / "projects" / digest
+    share = os.environ.get("XDG_DATA_HOME", "").strip()
+    parent = Path(os.path.expandvars(share)) if share else Path.home() / ".local" / "share"
+    return parent / "chaos-engine" / "projects" / digest
+
+
 def _local_palace(cwd: Path) -> Path:
+    state = user_scoped_project_state(cwd)
+    if state is not None:
+        return state / "mempalace"
     common = resolve_common_dir(cwd)
     if common is not None:
         return common / "chaos-engine" / "mempalace"
@@ -291,6 +311,9 @@ def palace_migration_hint(cwd: Path) -> str | None:
 
 
 def _local_graph_out(cwd: Path) -> Path:
+    state = user_scoped_project_state(cwd)
+    if state is not None:
+        return state / "graphify-out"
     common = resolve_common_dir(cwd)
     if common is not None:
         return _main_worktree(cwd, common) / "graphify-out"

@@ -113,10 +113,19 @@ EXIT_VOLATILE = 5
 EXIT_UNCHECKPOINTED = 7
 
 
-def tasks_root() -> Path:
+def tasks_root(project: Path | None = None) -> Path:
     override = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
     if override:
         return Path(override)
+    if project is not None:
+        try:
+            from runtime.stores import user_scoped_project_state
+        except ImportError:
+            user_scoped_project_state = None
+        if user_scoped_project_state is not None:
+            state = user_scoped_project_state(Path(project))
+            if state is not None:
+                return state / "tasks"
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
     return Path(base) / "chaos-engine" / "tasks"
 
