@@ -459,7 +459,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             )
             self.assertEqual("healthy", result["doctor"]["status"])
 
-    def test_healthy_install_completes_verify_before_activate(self):
+    def test_healthy_install_completes_activate_before_verify(self):
         module = load()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
@@ -490,8 +490,8 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             self.assertIn("Verify installation", reporter.completed_operations)
             self.assertNotIn("Verify installation", reporter._in_flight)
             self.assertLess(
-                reporter.completed_operations.index("Verify installation"),
                 reporter.completed_operations.index("Activate clients"),
+                reporter.completed_operations.index("Verify installation"),
             )
             self.assertTrue(
                 any("PASS Verify installation" in line for _t, line in reporter.traces)
@@ -573,17 +573,28 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             host = installer.load_installed_controller.return_value
             host.activate_detected_plugins.return_value = {"createdPlugins": ["codex"]}
             installer.doctor_with_dependencies.side_effect = RuntimeError("probe failed")
+            # Implicit client signals select completion targets and skip this call.
+            quiet_clients = {
+                "CHAOS_ENGINE_HOST": "",
+                "CLAUDE_CODE_ENTRYPOINT": "",
+                "CLAUDE_PLUGIN_ROOT": "",
+                "CODEX_HOME": "",
+                "GROK_HOOK_EVENT": "",
+                "CURSOR_AGENT": "",
+                "CURSOR_CONVERSATION_ID": "",
+            }
 
-            with mock.patch.object(module, "load_installer", return_value=installer):
-                with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                    module.install_latest(
-                        project,
-                        repository="Example/Project",
-                        branch="main",
-                        opener=opener,
-                    )
+            with mock.patch.dict(os.environ, quiet_clients, clear=False):
+                with mock.patch.object(module, "load_installer", return_value=installer):
+                    with self.assertRaisesRegex(RuntimeError, "probe failed"):
+                        module.install_latest(
+                            project,
+                            repository="Example/Project",
+                            branch="main",
+                            opener=opener,
+                        )
 
-            host.activate_detected_plugins.assert_not_called()
+            host.activate_detected_plugins.assert_called_once_with(project)
             installer.uninstall_with_dependencies.assert_not_called()
             installer.rollback.assert_not_called()
 

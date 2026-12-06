@@ -353,11 +353,156 @@ def fold(text: str, folds: list[tuple[str, str]]) -> str:
     return folded
 
 
+PROTECTED_TERM_KEYS = frozenset({"term", "forbidden_variants"})
+ASR_META_KEYS = frozenset({
+    "sample_rate_hz", "channels", "compute_type", "model", "language", "temperature",
+})
+BRAND_PACK_FILES = (
+    "symbol-primary.svg",
+    "symbol-light.svg",
+    "symbol-dark.svg",
+    "lockup-light.svg",
+    "lockup-dark.svg",
+    "palette.json",
+)
+
+
+def _object_keys(payload: object, label: str) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label}: expected a JSON object")
+    return payload
+
+
+def load_protected_terms(path: str) -> list[dict]:
+    """terms.json: a list of {term, forbidden_variants}. Unknown keys fail closed."""
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, list):
+        raise ValueError("protected terms: expected a JSON list")
+    terms = []
+    for index, item in enumerate(payload):
+        row = _object_keys(item, f"protected terms[{index}]")
+        extra = set(row) - PROTECTED_TERM_KEYS
+        if extra or "term" not in row or "forbidden_variants" not in row:
+            raise ValueError(
+                f"protected terms[{index}]: keys must be term and forbidden_variants"
+                + (f"; unknown {sorted(extra)}" if extra else "")
+            )
+        term = str(row["term"]).strip()
+        variants = row["forbidden_variants"]
+        if not term or not isinstance(variants, list) or not all(isinstance(v, str) for v in variants):
+            raise ValueError(f"protected terms[{index}]: term string and forbidden_variants list of strings")
+        terms.append({"term": term, "forbidden_variants": variants})
+    return terms
+
+
+def load_asr_meta(path: str) -> dict:
+    """asr.json provenance. Unknown keys fail closed. Not proof the audio was decoded that way."""
+    row = _object_keys(json.loads(Path(path).read_text(encoding="utf-8")), "asr meta")
+    extra = set(row) - ASR_META_KEYS
+    if extra or set(row) != ASR_META_KEYS:
+        raise ValueError(
+            "asr meta: keys must be sample_rate_hz, channels, compute_type, model, language, temperature"
+            + (f"; unknown {sorted(extra)}" if extra else "")
+        )
+    return row
+
+
+def asr_meta_problems(meta: dict) -> list[str]:
+    """16 kHz mono is the expected ASR input. Self-reported; a provenance gate, not proof."""
+    problems = []
+    rate = meta.get("sample_rate_hz")
+    channels = meta.get("channels")
+    if rate != 16000:
+        problems.append(
+            f"asr sample_rate_hz {rate} != 16000 (decode WAV to the model rate before ASR; provenance, not proof)"
+        )
+    if channels != 1:
+        problems.append(f"asr channels {channels} != 1 (mono required; provenance, not proof)")
+    return problems
+
+
+def _raw_words(text: str) -> list[tuple[str, int]]:
+    return [(match.group(0), match.start()) for match in re.finditer(r"[A-Za-z0-9']+", text)]
+
+
+def protected_term_problems(script: str, transcript: str, terms: list[dict]) -> list[str]:
+    """Exact protected names before fold substitutions. A fold must not hide a variant.
+
+    For each term that appears in the script, the transcript token at that word
+    index must be the term itself (case folded only). Forbidden variants fail
+    anywhere in the raw transcript.
+    """
+    script_words = _raw_words(script)
+    heard_words = _raw_words(transcript)
+    heard_fold = " ".join(token.casefold() for token, _pos in heard_words)
+    problems = []
+    for item in terms:
+        term = item["term"]
+        key = term.casefold()
+        positions = [index for index, (token, _pos) in enumerate(script_words) if token.casefold() == key]
+        if not positions:
+            continue
+        for index in positions:
+            if index >= len(heard_words):
+                problems.append(f"protected {term} heard (missing) at word {index}")
+                continue
+            heard, offset = heard_words[index]
+            if heard.casefold() != key:
+                problems.append(f"protected {term} heard {heard} at {offset}")
+        for variant in item["forbidden_variants"]:
+            needle = variant.casefold()
+            if needle and re.search(r"\b" + re.escape(needle) + r"\b", heard_fold):
+                problems.append(f"protected {term} forbidden {variant}")
+    return problems
+
+
+def brand_pack_dir() -> Path:
+    """Pack next to this add-on. The facade execs this file as design_qc.py."""
+    here = Path(__file__).resolve()
+    addon = here.parents[2] if here.name == "engine.py" else here.parent.parent
+    return addon / "brand"
+
+
+def brand_pack_status(pack: Path | None = None) -> str:
+    """pass, missing, or hash-mismatch against MANIFEST.json."""
+    root = Path(pack) if pack is not None else brand_pack_dir()
+    manifest_path = root / "MANIFEST.json"
+    if not manifest_path.is_file():
+        return "missing"
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        rows = data.get("files")
+        if not isinstance(rows, list) or not rows:
+            return "missing"
+    except (OSError, json.JSONDecodeError):
+        return "missing"
+    for row in rows:
+        if not isinstance(row, dict):
+            return "hash-mismatch"
+        name = str(row.get("path") or "")
+        expect = str(row.get("sha256") or "")
+        target = root / name
+        if not name or not expect or not target.is_file() or sha256(target) != expect:
+            return "hash-mismatch"
+    return "pass"
+
+
 def cmd_tts(args: argparse.Namespace) -> int:
     """Gate on WER/CER + L93/L96 ASR intelligibility (speaker alone is not enough)."""
     script = Path(args.script).read_text(encoding="utf-8")
     transcript = Path(args.transcript).read_text(encoding="utf-8")
     folds = parse_folds(args.fold)
+    protected_problems: list[str] = []
+    protected_path = getattr(args, "protected", None)
+    if protected_path:
+        protected_problems = protected_term_problems(script, transcript, load_protected_terms(protected_path))
+    asr_problems: list[str] = []
+    asr_path = getattr(args, "asr_meta", None)
+    require_asr = bool(getattr(args, "require_asr_meta", False)) or getattr(args, "preset", None) == "launch-video"
+    if require_asr and not asr_path:
+        asr_problems.append("asr meta required (provenance missing)")
+    elif asr_path:
+        asr_problems = asr_meta_problems(load_asr_meta(asr_path))
     reference = words(script)
     raw = word_error_rate(reference, words(transcript))
     wer = word_error_rate(words(fold(script, folds)), words(fold(transcript, folds)))
@@ -397,8 +542,12 @@ def cmd_tts(args: argparse.Namespace) -> int:
     if nouns:
         # Honour --fold aliases (ASR heard→meant) the same way WER does.
         missing = proper_noun_misses(fold(script, folds), fold(transcript, folds), nouns)
-        if missing:
+        if missing and len(words(fold(script, folds))) != len(words(fold(transcript, folds))):
+            # Same-length substitutions stay on the WER ceiling. --protected owns names.
             problems.append("proper-noun misses: " + ", ".join(missing))
+    # Protected names are decided before folds, so a heard=meant alias cannot hide them.
+    problems.extend(protected_problems)
+    problems.extend(asr_problems)
     wpm = None
     if args.duration:
         wpm = round(len(reference) / (args.duration / 60), 1)
@@ -416,6 +565,8 @@ def cmd_tts(args: argparse.Namespace) -> int:
         wpm=wpm,
         folds=len(folds),
         problems=problems,
+        protected=bool(protected_path),
+        asr_meta=bool(asr_path) or require_asr,
     )
 
 
@@ -2074,7 +2225,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     found = {tool: bool(shutil.which(tool)) for tool in tools}
     found["libvmaf"] = has_libvmaf()
     core = found["ffmpeg"] and found["ffprobe"]
+    pack = brand_pack_status()
     return report("doctor", PASS if core else SKIPPED, tools=found,
+                  brand_pack=pack,
                   note="media checks skip without ffmpeg/ffprobe; optional tools unlock their cards")
 
 
@@ -3419,6 +3572,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--min-wpm", type=float, default=140)
     p.add_argument("--max-wpm", type=float, default=160)
     p.add_argument("--fold", action="append", default=[], help="heard=meant (known ASR mishearing)")
+    p.add_argument("--protected", help="terms.json list of {term, forbidden_variants}")
+    p.add_argument("--asr-meta", dest="asr_meta", help="asr.json provenance (rate, channels, compute, model)")
+    p.add_argument("--require-asr-meta", action="store_true",
+                   help="FAIL when --asr-meta is missing (default for --preset launch-video)")
+    p.add_argument("--preset", choices=("launch-video",), default=None,
+                   help="launch-video requires ASR provenance")
     p = add("vowords", cmd_vowords, "per-line transcript vs script words")
     p.add_argument("script")
     p.add_argument("transcripts")

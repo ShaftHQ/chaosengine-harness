@@ -9,6 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _load_fixtures():
+    path = Path(__file__).with_name("stop_close_fixtures.py")
+    spec = importlib.util.spec_from_file_location("stop_close_fixtures_602", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _load(name: str):
     path = ROOT / "harness" / "runtime" / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"ce_{name}_602", path)
@@ -65,9 +75,10 @@ class Issue602TicketsTest(unittest.TestCase):
             "next action: one change\n"
         )
         drafts = self.pack.stop_start_drafts(note, FIELDS)
+        fixtures = _load_fixtures()
         self.assertEqual(2, len(drafts))
-        self.assertTrue(all(row["disposition"].startswith("awaiting approval:") for row in drafts))
-        self.assertNotIn("nothing actionable", " ".join(row["disposition"] for row in drafts))
+        self.assertTrue(all(fixtures.paid_disposition(row["disposition"]) for row in drafts))
+        self.assertFalse(fixtures.paid_disposition(fixtures.NOTHING_ACTIONABLE))
         self.assertTrue(all("## Evidence pack" in row["body"] for row in drafts))
         self.assertTrue(all("## Skill embed" in row["body"] for row in drafts))
 

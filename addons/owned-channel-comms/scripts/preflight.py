@@ -3,6 +3,9 @@
 Checks platform caps, voice-profile mismatches, placeholders, client-name
 scrub denylist, prices, UTF-8 mojibake, and mixed RTL/LTR direction.
 
+Also provides a schedule preflight (--schedule) that validates time-zone
+consistency between local_time/local_zone and scheduler_zone/scheduler_entry.
+
 Stdlib only — zero network or subprocess send paths.
 """
 
@@ -12,8 +15,10 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PLATFORM_CAPS: dict[str, int] = {
     "linkedin": 3000,
@@ -205,6 +210,97 @@ def preflight_post(
     return {"status": status, "findings": findings, "hold": "awaiting-owner"}
 
 
+def validate_schedule(
+    *,
+    local_time: str,
+    local_zone: str,
+    scheduler_zone: str | None,
+    scheduler_entry: str,
+) -> dict:
+    """Validate scheduled-post time-zone consistency.
+
+    Checks that:
+    1. scheduler_zone is provided (IANA timezone).
+    2. The UTC instant from local_time/local_zone matches the UTC instant
+       from scheduler_entry/scheduler_zone within 60 seconds.
+    3. The scheduled instant is not in the past.
+
+    Returns status, findings, ``scheduled_utc``, and the owner-zone echo
+    (``owner_zone``, ``owner_local``) once both instants parse.
+    """
+    findings: list[dict] = []
+    scheduled_utc: str | None = None
+
+    def _pack(
+        status: str,
+        *,
+        owner_zone: str | None = None,
+        owner_local: str | None = None,
+    ) -> dict:
+        return {
+            "status": status,
+            "findings": findings,
+            "scheduled_utc": scheduled_utc,
+            "owner_zone": owner_zone,
+            "owner_local": owner_local,
+        }
+
+    # 1. scheduler_zone must be present
+    if not scheduler_zone or not scheduler_zone.strip():
+        findings.append({
+            "code": "scheduler-zone-missing",
+            "detail": "scheduler_zone is required for schedule preflight",
+        })
+        return _pack("FAIL")
+
+    # 2. Parse local_time in local_zone
+    try:
+        local_dt = datetime.fromisoformat(local_time)
+        local_tz = ZoneInfo(local_zone)
+        local_aware = local_dt.replace(tzinfo=local_tz)
+        local_utc = local_aware.astimezone(timezone.utc)
+    except (ValueError, ZoneInfoNotFoundError) as e:
+        findings.append({
+            "code": "local-time-invalid",
+            "detail": f"Cannot parse local_time '{local_time}' in zone '{local_zone}': {e}",
+        })
+        return _pack("FAIL")
+
+    # 3. Parse scheduler_entry in scheduler_zone
+    try:
+        sched_dt = datetime.fromisoformat(scheduler_entry)
+        sched_tz = ZoneInfo(scheduler_zone)
+        sched_aware = sched_dt.replace(tzinfo=sched_tz)
+        sched_utc = sched_aware.astimezone(timezone.utc)
+        scheduled_utc = sched_utc.isoformat()
+    except (ValueError, ZoneInfoNotFoundError) as e:
+        findings.append({
+            "code": "scheduler-entry-invalid",
+            "detail": f"Cannot parse scheduler_entry '{scheduler_entry}' in zone '{scheduler_zone}': {e}",
+        })
+        return _pack("FAIL")
+
+    # 4. Check UTC mismatch (must be within 60 seconds)
+    delta_seconds = abs((local_utc - sched_utc).total_seconds())
+    if delta_seconds > 60:
+        findings.append({
+            "code": "timezone-mismatch",
+            "detail": f"UTC from local ({local_utc.isoformat()}) differs from scheduler UTC ({sched_utc.isoformat()}) by {delta_seconds:.0f}s (>60s)",
+        })
+
+    # 5. Check if scheduled instant is in the past
+    now_utc = datetime.now(timezone.utc)
+    if sched_utc < now_utc:
+        findings.append({
+            "code": "scheduled-in-past",
+            "detail": f"Scheduled instant {sched_utc.isoformat()} is in the past (now: {now_utc.isoformat()})",
+        })
+
+    status = "PASS" if not findings else "FAIL"
+    owner_local = sched_utc.astimezone(local_tz).isoformat()
+    return _pack(status, owner_zone=local_zone, owner_local=owner_local)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="Post preflight for owned-channel comms")
@@ -213,8 +309,41 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--channel", required=True, help="Channel identifier")
     parser.add_argument("--profile-json", type=Path, help="Voice profile JSON file")
     parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    # Schedule preflight flags
+    parser.add_argument("--schedule", action="store_true", help="Run schedule time-zone preflight")
+    parser.add_argument("--local-time", type=str, help="Local time in ISO format (e.g. 2024-06-15T14:30:00)")
+    parser.add_argument("--local-zone", type=str, help="IANA timezone for local_time (e.g. America/New_York)")
+    parser.add_argument("--scheduler-zone", type=str, help="IANA timezone for scheduler_entry")
+    parser.add_argument("--scheduler-entry", type=str, help="Scheduler entry time in ISO format")
+
     args = parser.parse_args(argv)
 
+    # If --schedule flag is set, run schedule preflight
+    if args.schedule:
+        result = validate_schedule(
+            local_time=args.local_time or "",
+            local_zone=args.local_zone or "",
+            scheduler_zone=args.scheduler_zone,
+            scheduler_entry=args.scheduler_entry or "",
+        )
+
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"Status: {result['status']}")
+            for f in result["findings"]:
+                print(f"  [{f['code']}] {f['detail']}")
+            if result.get("scheduled_utc"):
+                print(f"Scheduled UTC: {result['scheduled_utc']}")
+            if result.get("owner_zone"):
+                print(f"Owner zone: {result['owner_zone']}")
+            if result.get("owner_local"):
+                print(f"Owner local: {result['owner_local']}")
+
+        return 1 if result["status"] == "FAIL" else 0
+
+    # Otherwise run standard post preflight
     text = ""
     if args.text_file:
         if args.text_file == Path("-"):

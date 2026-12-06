@@ -706,7 +706,7 @@ class InstallReporter:
             if not self.failure_cause:
                 ratio = f" ({healthy}/{total})" if total else ""
                 note = ""
-                if doctor_status == "recovery-required" and blockers:
+                if blockers:
                     note = f" — {len(blockers)} blocking check(s) failed"
                     extra_lines = []
                     for row in blockers:

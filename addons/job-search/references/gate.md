@@ -18,6 +18,7 @@ Search and apply stay separate checks. One file, not two copies.
 
 ## Apply (before handing a draft over)
 
+- [ ] Read the application form's rules. Attach `check_posting.py` output. Stop on AI-prohibited or recording-only before drafting.
 - [ ] Fit triaged; STRETCH/NO-GO flags reported to the user before drafting.
 - [ ] Abroad / non-home-country role: base country + remote intent stated near the top.
 - [ ] JD gaps listed to the user; none claimed in the draft.
