@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import execution_workflows_corpus, (  # noqa: E402
+from runtime.repo_layout import (  # noqa: E402
     evals_experiments_root,
+    execution_workflows_corpus,
     harness_root,
     references_root,
     runtime_root,
