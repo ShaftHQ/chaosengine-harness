@@ -394,6 +394,36 @@ def _signed_module_python(tool_name: str, executable_path: str) -> str | None:
     return None
 
 
+def optional_store_cmd_path(executable_path: str) -> Path | None:
+    """Sibling ``.cmd`` shim for an optional-store uv ``.exe``."""
+    path = Path(executable_path)
+    stem = path.stem.casefold()
+    if stem not in {"graphify", "mempalace"}:
+        return None
+    if path.suffix.casefold() == ".exe":
+        return path.with_suffix(".cmd")
+    return path.parent / f"{path.stem}.cmd"
+
+
+def write_optional_store_cmd_shim(executable_path: str, python: str) -> str | None:
+    """Write a ``.cmd`` shim that launches the store via signed ``python -m``.
+
+    An existing shim is reused. A write failure stays non-fatal.
+    """
+    cmd = optional_store_cmd_path(executable_path)
+    if cmd is None or not python:
+        return None
+    if cmd.is_file():
+        return str(cmd)
+    stem = Path(executable_path).stem
+    body = f'@echo off\r\n"{python}" -m {stem} %*\r\n'
+    try:
+        cmd.write_text(body, encoding="utf-8")
+    except OSError:
+        return None
+    return str(cmd)
+
+
 def _unsigned_launcher_prefixes(tool_name: str, executable_path: str) -> list[list[str]]:
     """``.cmd`` then ``python -m`` when SAC blocks an unsigned uv ``.exe``."""
     prefixes: list[list[str]] = []
@@ -612,6 +642,12 @@ def _account_search_path() -> str:
         home / ".local/bin",
         home / ".cargo/bin",
     ]
+    if sys.platform == "darwin":
+        brew_bins = [
+            path for path in (Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
+            if path.is_dir()
+        ]
+        candidates = [*brew_bins, *candidates]
     current = os.environ.get("PATH", "")
     return os.pathsep.join([*(str(path) for path in candidates), current])
 

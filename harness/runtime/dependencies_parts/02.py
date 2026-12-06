@@ -142,11 +142,12 @@ def detected_package_provider(system: str | None = None, *, which=shutil.which) 
     candidates = {
         "windows": ("winget",),
         "macos": ("brew",),
-        "linux": ("apt-get", "dnf"),
+        "linux": ("apt-get", "dnf", "yum", "pacman", "zypper", "apk"),
     }.get(selected, ())
+    names = {"apt-get": "apt"}
     for command in candidates:
         if which(command):
-            return "apt" if command == "apt-get" else command
+            return names.get(command, command)
     raise RuntimeError(f"no supported {selected} package provider was detected")
 
 
@@ -157,13 +158,17 @@ def require_user_writable_npm_prefix(
     result = _run_account_command([npm, "config", "get", "prefix"], project, runner=runner)
     prefix = Path((result.stdout or "").strip()).expanduser()
     if prefix.is_dir() and os.access(prefix, os.W_OK):
-        return prefix.resolve()
+        resolved = prefix.resolve()
+        os.environ["NPM_CONFIG_PREFIX"] = str(resolved)
+        return resolved
     prefix = Path.home() / ".local"
     prefix.mkdir(parents=True, exist_ok=True)
     _run_account_command(
         [npm, "config", "set", "prefix", str(prefix)], project, runner=runner
     )
-    return prefix.resolve()
+    resolved = prefix.resolve()
+    os.environ["NPM_CONFIG_PREFIX"] = str(resolved)
+    return resolved
 
 
 def _run_account_command(
@@ -182,6 +187,10 @@ def _run_account_command(
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     if extra_environment:
         environment.update(extra_environment)
+    if os.environ.get("NPM_CONFIG_PREFIX", "").strip():
+        environment["NPM_CONFIG_PREFIX"] = os.environ["NPM_CONFIG_PREFIX"]
+    if _account_python_preference() == "only-system" or _ADOPTED_SYSTEM_PYTHON is not None:
+        environment["UV_PYTHON_INSTALL_DIR"] = ""
     if not command:
         raise ValueError("dependency command is empty")
     resolved = list(command)
@@ -252,8 +261,13 @@ def release_optional_store_blocks(
         record["status"] = "degraded"
         record["healthy"] = False
         record["taskImpact"] = "advisory"
+        record["classification"] = "degraded-policy-blocked"
         record["code"] = "CE-OS-APP-CONTROL-BLOCKED"
         record["fixNext"] = _optional_store_fix_next(name)
+        executable = record.get("executable")
+        python = record.get("python")
+        if isinstance(executable, str) and isinstance(python, str):
+            write_optional_store_cmd_shim(executable, python)
     return [name for name in unhealthy if name not in advisory]
 
 
@@ -328,7 +342,41 @@ def executable_probe_kind(path: str | None) -> str:
     folded = str(path).replace("/", "\\").casefold()
     if "\\windowsapps\\" in folded:
         return "store-stub"
+    if _macos_clt_python_stub(str(path)):
+        return "clt-stub"
     return "real"
+
+
+def _macos_clt_python_stub(path: str) -> bool:
+    """Apple's ``/usr/bin/python3`` shim that only offers the CLT installer."""
+    if sys.platform != "darwin":
+        return False
+    if path not in {"/usr/bin/python3", "/usr/bin/python"}:
+        return False
+    try:
+        text = Path(path).read_bytes()[:4096]
+    except OSError:
+        return False
+    return b"xcode-select" in text
+
+
+def clear_macos_quarantine(path: Path) -> None:
+    """Best-effort ``xattr -d com.apple.quarantine``. Failure does not fail install."""
+    if sys.platform != "darwin":
+        return
+    xattr = shutil.which("xattr")
+    if not xattr or not path.exists():
+        return
+    try:
+        subprocess.run(
+            [xattr, "-d", "com.apple.quarantine", str(path)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
 
 
 _CORPUS_EMPTY_MARKERS = ("graph is empty", "extraction produced no nodes")
@@ -1086,6 +1134,11 @@ def _command_is_app_control_block(error: BaseException) -> bool:
     ) == "code-integrity-blocked"
 
 
+def _arm_empty_uv_python_install_dir() -> None:
+    """Empty ``UV_PYTHON_INSTALL_DIR`` tells uv not to download a managed CPython."""
+    os.environ["UV_PYTHON_INSTALL_DIR"] = ""
+
+
 def _bind_reused_system_python(
     actions: dict[str, dict[str, object]],
     commands: dict[str, str],
@@ -1095,6 +1148,7 @@ def _bind_reused_system_python(
     """Keep a signed system interpreter and skip the uv-managed download."""
     global _ADOPTED_SYSTEM_PYTHON
     path, status, preference = chosen
+    _arm_empty_uv_python_install_dir()
     _ADOPTED_SYSTEM_PYTHON = (path, status, preference or "system")
     prerequisite_actions["python"] = "reused"
     record = actions.get("python")
@@ -1115,6 +1169,8 @@ def _system_python_before_uv_download(
     sac = is_windows and windows_app_control_enforced(platform_name="win32")
     if preference not in {"system", "only-system"} and not sac:
         return None
+    if preference == "only-system" or sac:
+        _arm_empty_uv_python_install_dir()
     path, status, chosen = _resolve_account_python(specification, system=system)
     if not path:
         return None
@@ -1407,10 +1463,31 @@ def install_account_dependencies(  # noqa: MC0001 - preflight then ordered accou
         disabled_components=disabled,
     ).items():
         for command in planned:
-            if is_uv_tool_install_command(command):
-                run_uv_tool_install_with_lock(command, project, runner=runner)
-            else:
-                _run_account_command(command, project, runner=runner)
+            try:
+                if is_uv_tool_install_command(command):
+                    run_uv_tool_install_with_lock(command, project, runner=runner)
+                else:
+                    _run_account_command(command, project, runner=runner)
+            except (_AccountCommandError, OSError) as error:
+                if name not in {"graphify", "mempalace"} or not _command_is_app_control_block(error):
+                    raise
+                python = commands.get("python3") or commands.get("python") or ""
+                if command and isinstance(python, str) and python:
+                    shim = write_optional_store_cmd_shim(command[0], python)
+                    if shim:
+                        try:
+                            _run_account_command([shim, *command[1:]], project, runner=runner)
+                            continue
+                        except (_AccountCommandError, OSError):
+                            pass
+                record = local.setdefault(name, {})
+                record["status"] = "degraded"
+                record["healthy"] = False
+                record["taskImpact"] = "advisory"
+                record["classification"] = "degraded-policy-blocked"
+                record["sacFallbackExhausted"] = True
+                record["code"] = "CE-OS-APP-CONTROL-BLOCKED"
+                record["fixNext"] = _optional_store_fix_next(name)
 
     gh_record = actions.get("gh")
     if isinstance(gh_record, dict) and gh_record.get("action") in {"installed", "upgraded", "repaired"}:
@@ -1758,6 +1835,7 @@ def _download_artifact(
                     reporter.downloaded(len(chunk))
         if digest.hexdigest() != expected:
             raise ValueError("runtime artifact checksum verification failed")
+        clear_macos_quarantine(destination)
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
@@ -1818,3 +1896,4 @@ def _extract_runtime_archive(archive: Path, destination: Path) -> None:
         target.write_bytes(payload)
         if os.name != "nt" and mode & stat.S_IXUSR:
             target.chmod(target.stat().st_mode | stat.S_IXUSR)
+        clear_macos_quarantine(target)
