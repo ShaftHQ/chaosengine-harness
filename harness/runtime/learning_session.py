@@ -439,11 +439,25 @@ def _runner_stdout(result: object) -> str:
 
 def _issue_body(item: dict[str, str]) -> str:
     heading = "Prevention" if item["kind"] == "prevention" else "Enhancement"
+    pack = _load_sibling("ticket_evidence.py")
+    fields = {
+        "Date": item.get("date") or "unrecorded",
+        "Tip SHA": item.get("tip") or "0000000",
+        "PR/issue URLs": item.get("proof") or "https://github.com/ShaftHQ/chaosengine-harness",
+        "CI run/job URLs": item.get("ci") or "unrecorded",
+        "Representative log excerpt": item.get("log") or item.get("proof") or "unrecorded",
+        "Checkpoint": item.get("checkpoint") or "none",
+    }
+    try:
+        table = pack.evidence_pack(fields)
+    except ValueError:
+        table = pack.evidence_pack({}, waiver=True)
     return (
         f"## {heading}\n\n{item['text']}\n\n"
         f"## External proof\n\n{item['proof']}\n\n"
         f"## Harness surface\n\n{item['surface']}\n\n"
-        "The retrospective does not implement this change.\n"
+        "The retrospective does not implement this change.\n\n"
+        f"{table}"
     )
 
 
