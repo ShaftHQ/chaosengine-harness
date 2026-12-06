@@ -672,6 +672,8 @@ def overlay_pre_push_failures(
     failures.extend(_file_cap_failures(root, file_count, file_cap))
     failures.extend(client_name_scrub_failures(root))
     normalized = _normalized_paths(paths)
+    if _skill_doc_paths(normalized):
+        failures.extend(skill_doc_contract_failures(root))
     failures.extend(ce_version_bump_failures(root, normalized))
     failures.extend(ce_version_embed_failures(root, normalized))
     if not normalized:
@@ -723,9 +725,156 @@ def skill_budget_findings(root: Path) -> tuple[list[str], list[str]]:
     return failures, warnings
 
 
+def _skill_doc_paths(paths: list[str]) -> bool:
+    """True when the diff touches a skill or a reference."""
+    prefixes = ("harness/skills/", "harness/references/", "skills/", "references/")
+    return any(item.startswith(prefixes) for item in paths)
+
+
+def skill_doc_contract_failures(root: Path) -> list[str]:
+    """AGENTS marker, always-loaded bytes, and YAML-folded skill descriptions."""
+    root = Path(root)
+    agents_path = root / "AGENTS.md"
+    hosts_path = root / "harness" / "runtime" / "hosts.py"
+    budget_path = root / "harness" / "manifests" / "always-loaded-budget.json"
+    index_path = root / "harness" / "runtime" / "harness_index.py"
+    if not (agents_path.is_file() and hosts_path.is_file() and budget_path.is_file()):
+        return []
+    failures: list[str] = []
+    failures.extend(_agents_marker_failures(root, agents_path, hosts_path))
+    failures.extend(_always_loaded_budget_failures(root, budget_path))
+    if index_path.is_file():
+        failures.extend(_skill_frontmatter_failures(root, index_path))
+    return failures
+
+
+OFFLINE_RUN_REGISTRY["Skill-doc contract"] = skill_doc_contract_failures
+
+
+def _agents_marker_failures(root: Path, agents_path: Path, hosts_path: Path) -> list[str]:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ce_hosts_skill_doc", hosts_path)
+    if spec is None or spec.loader is None:
+        return ["skill-doc: hosts.py did not load"]
+    module = importlib.util.module_from_spec(spec)
+    harness = str(root / "harness")
+    inserted = harness not in sys.path
+    if inserted:
+        sys.path.insert(0, harness)
+    try:
+        spec.loader.exec_module(module)
+        expected = module.instruction_block()
+    except (OSError, ImportError, AttributeError, RuntimeError, ValueError) as exc:
+        return [f"skill-doc: instruction_block: {exc}"]
+    finally:
+        if inserted and sys.path and sys.path[0] == harness:
+            sys.path.pop(0)
+    text = agents_path.read_text(encoding="utf-8")
+    start = text.find("<!-- CHAOSENGINE:START -->")
+    end = text.find("<!-- CHAOSENGINE:END -->")
+    if start < 0 or end < start:
+        return ["skill-doc: AGENTS.md missing CHAOSENGINE markers"]
+    block = text[start : end + len("<!-- CHAOSENGINE:END -->")]
+    if not block.endswith("\n"):
+        block += "\n"
+    if block != expected:
+        return ["skill-doc: AGENTS CHAOSENGINE marker != hosts.instruction_block()"]
+    return []
+
+
+def _always_loaded_budget_failures(root: Path, budget_path: Path) -> list[str]:
+    import json
+    import os
+    import subprocess
+    import tempfile
+
+    tool = root / "tool.py"
+    bot = root / "harness" / "references" / "bot-entry.md"
+    agents = root / "AGENTS.md"
+    if not (tool.is_file() and bot.is_file()):
+        return []
+    env = os.environ.copy()
+    try:
+        isolate = Path(tempfile.mkdtemp(prefix="ce-skill-doc-"))
+        for key, name in (
+            ("CHAOS_ENGINE_MEMPALACE", "palace"),
+            ("CHAOS_ENGINE_GRAPHIFY_OUT", "graph"),
+            ("CHAOS_ENGINE_STORE_REGISTRY", "registry"),
+            ("CHAOS_ENGINE_TASKS_DIR", "tasks"),
+        ):
+            path = isolate / name
+            path.mkdir(parents=True, exist_ok=True)
+            env[key] = str(path)
+        home = isolate / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        env["HOME"] = str(home)
+        env["USERPROFILE"] = str(home)
+        entry = subprocess.check_output(
+            [sys.executable, str(tool), "entry", "--full"],
+            cwd=root,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        return [f"skill-doc: entry --full: {exc}"]
+    measured = len(entry) + len(bot.read_bytes()) + len(agents.read_bytes())
+    try:
+        recorded = int(json.loads(budget_path.read_text(encoding="utf-8"))["bytes"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [f"skill-doc: always-loaded-budget.json: {exc}"]
+    if recorded != measured:
+        return [f"skill-doc: always-loaded budget {recorded} != measured {measured}"]
+    return []
+
+
+def _skill_frontmatter_failures(root: Path, index_path: Path) -> list[str]:
+    import importlib.util
+    import re
+
+    spec = importlib.util.spec_from_file_location("ce_harness_index_skill_doc", index_path)
+    if spec is None or spec.loader is None:
+        return ["skill-doc: harness_index.py did not load"]
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        payload = module.build_index()
+    except (OSError, ImportError, AttributeError, RuntimeError, ValueError) as exc:
+        return [f"skill-doc: harness index: {exc}"]
+    failures: list[str] = []
+    fold = re.compile(r"(?ms)^---\n.*?^description:\s*(.+?)\n(?:[a-z_-]+:|---)")
+    for entry in payload.get("entries") or []:
+        if entry.get("kind") != "portable":
+            continue
+        relative = entry.get("path") or ""
+        skill = root / "harness" / relative
+        if not skill.is_file():
+            continue
+        text = skill.read_text(encoding="utf-8")
+        match = fold.search(text)
+        if match is None:
+            failures.append(f"skill-doc: {relative} has no frontmatter description")
+            continue
+        value = re.sub(r"^[>|][-+]?\s*", "", match.group(1).strip())
+        folded = " ".join(value.strip("\"'").split())
+        if folded != entry.get("description"):
+            failures.append(f"skill-doc: {entry.get('name')} frontmatter != index description")
+        if entry.get("name") == "chaos-engine":
+            body = text.split("---", 2)[-1]
+            description = entry.get("description") or ""
+            if description and description in body:
+                failures.append("skill-doc: chaos-engine router body repeats its description")
+    return failures
+
+
 def main(argv: list[str] | None = None) -> int:
     """Fast CLI: ``overlay_pre_push.py <root>`` prints failures, if any."""
     args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "--skill-doc":
+        root = Path(args[1]) if len(args) > 1 else Path.cwd()
+        failures = skill_doc_contract_failures(root)
+        for item in failures:
+            print(item, file=sys.stderr)
+        return 1 if failures else 0
     root = Path(args[0]) if args else Path.cwd()
     paths = args[1:] or None
     failures = overlay_pre_push_failures(root, paths)

@@ -37,6 +37,7 @@ Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.m
 - New gate done only after one real pass and one real fail.
 - Do not move/loosen a gate until that step's log names it; missing log ≠ evidence.
 - Cheap local checks before every push. Plain-`unittest` contract tests stay stdlib-only.
+- Skill or reference edit: pre-push and Offline step `Skill-doc contract` (`overlay_pre_push.py --skill-doc`). One owner for a full command; other skills keep a pointer.
 - After a reference topic-split (#600): Harness green before first push, or the documented workflow-pin suite. Command: `python -m pytest -q -p no:cacheprovider -n auto tests`. Record that command and its exit code. Installer-contract green does not waive Harness. Do not restart `watch_pr_checks.py` while a known mass-fail on that tip is open. Offline hosts: `blocking: unverifiable` plus the missing command.
 - One PR at a time. Babysit to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
 - PR wait: event-wake (`watch_pr_checks.py --wake-file`), else `--adaptive`, else `--interval` ≥15s. A model turn must not poll CI.
