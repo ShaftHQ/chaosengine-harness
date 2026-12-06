@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import builtins
+import re
 import sys
 import symtable
 from pathlib import Path
@@ -23,6 +24,29 @@ _KNOWN_DUPLICATES = {
     "harness/hooks/guard_parts:_run_event",
     "harness/runtime/dependencies_parts:provision_generation_runtimes",
 }
+_FUTURE_LINE = re.compile(r"^from __future__ import (.+)$", re.M)
+
+
+def _join_parts(files: list[Path]) -> str:
+    """Concatenate *_parts modules for one symtable unit.
+
+    Each part file may carry its own ``from __future__ import ...``. Python 3.14
+    rejects those mid-file; keep one combined future import at the top.
+    """
+    features: list[str] = []
+    seen: set[str] = set()
+    bodies: list[str] = []
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for match in _FUTURE_LINE.finditer(text):
+            for name in match.group(1).split(","):
+                name = name.strip()
+                if name and name not in seen:
+                    seen.add(name)
+                    features.append(name)
+        bodies.append(_FUTURE_LINE.sub("", text))
+    header = f"from __future__ import {', '.join(features)}\n" if features else ""
+    return header + "\n".join(bodies)
 
 
 def _units(root: Path) -> list[tuple[str, str]]:
@@ -37,7 +61,7 @@ def _units(root: Path) -> list[tuple[str, str]]:
             files = sorted(directory.glob("*.py"))
             if not files:
                 continue
-            source = "\n".join(path.read_text(encoding="utf-8") for path in files)
+            source = _join_parts(files)
             units.append((directory.relative_to(root).as_posix(), source))
         for path in sorted(top.rglob("*.py")):
             if any(parent in part_dirs for parent in path.parents):

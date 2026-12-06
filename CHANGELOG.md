@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261206.2 - 2026-12-06
+
+- Undefined-names offline gate joins `*_parts` with a single leading `from __future__ import ...` so Python 3.14 no longer treats per-part future imports as mid-file syntax errors.
+
 ## 1.20261206.1 - 2026-12-06
 
 - Mega delivery: one Stop retrospective receipt (#593/#591/#592), worktree-remove PreToolUse reasons (#590), offline harness-map/inventory gate (#589), installer UX/warm paths (#594), setup optimizer and user-scope default (#595), audit hardening and workflow split (#596), and default delegate pickup of `ShaftHQ/chaosengine-harness` (#597). Phase 3 hook worker (#555/#548) stays parked as no-go.
