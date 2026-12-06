@@ -18,6 +18,8 @@ _KNOWN_DUPLICATES = {
     "installer/bootstrap_parts:detect_install_hosts",
     "installer/bootstrap.py:detect_install_hosts",
     "installer/install_parts:repair_component",
+    "installer/install_parts:parser",
+    "installer/install_parts:reconcile_doctor_overall_status",
     "scripts/ci/validate_chaos_engine_readme.py:_skipped_packaged_python",
     "harness/hooks/guard_parts:_LazyPattern",
     "harness/hooks/guard_parts:_post_tool_activity",

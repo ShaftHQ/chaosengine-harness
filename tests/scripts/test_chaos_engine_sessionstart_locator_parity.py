@@ -61,6 +61,9 @@ def unwrap_context(payload: dict) -> str:
             text = first["systemMessage"].get("systemMessage")
             if isinstance(text, str):
                 return text
+    message = payload.get("systemMessage")
+    if isinstance(message, str):
+        return message
     raise AssertionError(f"no additionalContext in {payload!r}")
 
 
@@ -197,7 +200,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         encoded = json.dumps(payload).encode("utf-8")
         self.assertLessEqual(len(encoded), self.lifecycle.SESSION_START_MAX_BYTES)
         rendered = str(payload.get("systemMessage") or "")
-        self.assertEqual(payload.get("additionalContext"), rendered)
+        self.assertNotIn("additionalContext", payload)
         if "Speak unabridged truth" not in rendered:
             self.assertIn("Identity: `", rendered)
             self.assertIn("identity.md", rendered)

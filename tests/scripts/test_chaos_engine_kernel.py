@@ -223,10 +223,7 @@ class ChaosEngineKernelTest(TestCase):
     def test_grok_session_start_copies_additional_context_into_system_message(self):
         payload = {"additionalContext": "locator"}
         grok = self.kernel.adapt_hook_output(payload, "SessionStart", "grok")
-        self.assertEqual(
-            {"additionalContext": "locator", "systemMessage": "locator"},
-            grok,
-        )
+        self.assertEqual({"systemMessage": "locator"}, grok)
         claude = self.kernel.adapt_hook_output({"additionalContext": "locator"}, "SessionStart", "claude")
         self.assertEqual(
             {

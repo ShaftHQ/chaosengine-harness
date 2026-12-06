@@ -120,6 +120,8 @@ Vendor bodies load only on explicit invocation. Exempt only with
 
 ### Harness portability
 
+Host parity is the eight hosts in [host parity](host-parity-matrix.md): Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, Antigravity, Cursor, and Gemini CLI.
+
 Every ChaosEngine harness change — guidance, adapters, hooks, installer, or
 config — is provider-agnostic and works through every supported host adapter.
 A host-only file is a thin adapter and never owns policy. Refuse a change that

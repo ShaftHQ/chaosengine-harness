@@ -96,7 +96,92 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             fixed.append("mempalace-config")
         except Exception:
             skipped.append("mempalace-config")
+    fixed.extend(_stamp_user_hook_layer(home_path, dry_run=dry_run))
+    fixed.extend(_prune_duplicate_user_skills(project, home_path, dry_run=dry_run))
     return {"fixed": fixed, "skipped": skipped, "backups": backups}
+
+
+_USER_HOOK_FILES = (
+    Path(".grok/hooks/chaos-engine-user.json"),
+    Path(".copilot/hooks/chaos-engine-user.json"),
+    Path(".claude/settings.json"),
+    Path(".codex/hooks.json"),
+    Path(".cursor/hooks.json"),
+)
+_USER_SKILL_DIRS = (
+    Path(".claude/skills/chaos-engine-user"),
+    Path(".agents/skills/chaos-engine-user"),
+    Path(".grok/skills/chaos-engine-user"),
+    Path(".gemini/config/skills/chaos-engine-user"),
+)
+
+
+def _patch_layer(node: object) -> int:
+    changed = 0
+    if isinstance(node, dict):
+        for key, value in list(node.items()):
+            if key == "command" and isinstance(value, str) and _needs_layer(value):
+                node[key] = value.rstrip() + " --layer user"
+                changed += 1
+            else:
+                changed += _patch_layer(value)
+    elif isinstance(node, list):
+        for item in node:
+            changed += _patch_layer(item)
+    return changed
+
+
+def _needs_layer(command: str) -> bool:
+    if "--layer" in command:
+        return False
+    return "launch.py" in command or "chaos-engine" in command
+
+
+def _stamp_user_hook_layer(home: Path, *, dry_run: bool) -> list[str]:
+    fixed: list[str] = []
+    for relative in _USER_HOOK_FILES:
+        path = home / relative
+        if not path.is_file():
+            continue
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if _patch_layer(document) == 0:
+            continue
+        fixed.append(f"layer-user:{relative.as_posix()}")
+        if not dry_run:
+            path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return fixed
+
+
+def _project_skill_active(project: Path) -> bool:
+    candidates = (
+        project / ".chaos-engine" / "skills" / "chaos-engine" / "SKILL.md",
+        project / ".claude" / "skills" / "chaos-engine" / "SKILL.md",
+        project / "plugins" / "chaos-engine" / "skills" / "chaos-engine" / "SKILL.md",
+    )
+    return any(path.is_file() for path in candidates)
+
+
+def _prune_duplicate_user_skills(project: Path, home: Path, *, dry_run: bool) -> list[str]:
+    fixed: list[str] = []
+    if _project_skill_active(project):
+        for relative in _USER_SKILL_DIRS:
+            path = home / relative
+            if path.is_dir() and not path.is_symlink():
+                fixed.append(f"skill-user:{relative.as_posix()}")
+                if not dry_run:
+                    shutil.rmtree(path)
+        return fixed
+    for relative in _USER_SKILL_DIRS:
+        user_named = home / relative
+        project_named = user_named.with_name("chaos-engine")
+        if user_named.is_dir() and project_named.is_dir() and not project_named.is_symlink():
+            fixed.append(f"skill-user:{project_named.relative_to(home).as_posix()}")
+            if not dry_run:
+                shutil.rmtree(project_named)
+    return fixed
 
 
 def _keep_native(project: Path) -> set[str]:
@@ -262,7 +347,6 @@ def optimize_setup(
         f"Fixed {len(healed['fixed'])} broken hooks · "
         f"converted {len(converted['converted'])} MCP ({tools} tools) -> tool.py mcp"
     )
-    print(f"Optimizing existing setup (healing hooks, pruning duplicates, converting MCPs to tool.py mcp)... {report}")
     return {"heal": healed, "mcp": converted, "report": report}
 
 

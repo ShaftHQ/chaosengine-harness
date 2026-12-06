@@ -610,6 +610,20 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_HOOK_LAYER",
+      "class": "internal",
+      "type": "str",
+      "default": "project",
+      "values": "project|user",
+      "optin": "value",
+      "effect": "Select project vs user hook layer for launch and lifecycle.",
+      "read_at": [
+        "hooks/launch.py:596",
+        "hooks/lifecycle.py:759"
+      ],
+      "since": "2026-12-06"
+    },
+    {
       "name": "CHAOS_ENGINE_HOOK_LATENCY_N",
       "class": "maint",
       "type": "str",

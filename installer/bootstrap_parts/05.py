@@ -125,18 +125,131 @@ def _install_operations(skip_tools: bool, with_maven_tools: bool) -> list[str]:
     return operations
 
 
-def _run_optimize_existing(project: Path) -> None:
-    """Final installer step. A timeout or import miss never fails the install."""
-    if os.environ.get("CHAOS_ENGINE_NO_OPTIMIZE", "").strip() in {"1", "true", "yes"}:
+def _optimizer_module(project: Path):
+    """Load setup_optimizer from the installed overlay. Ambient sys.path is not required."""
+    import importlib.util
+
+    candidates = (
+        Path(project) / ".chaos-engine" / "runtime" / "setup_optimizer.py",
+        Path(project) / ".chaos-engine-user" / "runtime" / "setup_optimizer.py",
+    )
+    path = next((item for item in candidates if item.is_file()), None)
+    if path is None:
+        return None
+    spec = importlib.util.spec_from_file_location("ce_setup_optimizer_install", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    runtime = str(path.parent)
+    inserted = runtime not in sys.path
+    if inserted:
+        sys.path.insert(0, runtime)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if inserted:
+            try:
+                sys.path.remove(runtime)
+            except ValueError:
+                pass
+    return module
+
+
+def _run_optimize_existing(
+    project: Path,
+    *,
+    reporter=None,
+    remaining=None,
+    scope: str = "user",
+    phase: str = "mcp",
+) -> None:
+    """Step 7. heal runs before verify; mcp runs after activate. Never fails the install."""
+    label = "Optimize existing setup"
+    rem = remaining(label) if callable(remaining) else ()
+    skipped = os.environ.get("CHAOS_ENGINE_NO_OPTIMIZE", "").strip() in {"1", "true", "yes"}
+    if reporter is not None and phase == "mcp":
+        reporter.start(label, remaining=rem)
+        if skipped:
+            reporter.detail = "skipped (--no-optimize)"
+            reporter.complete(label, remaining=rem)
+            return
+    if skipped:
         return
     try:
-        from runtime.setup_optimizer import optimize_setup
-    except ImportError:
-        return
-    try:
-        optimize_setup(Path(project))
+        module = _optimizer_module(project)
+        if module is None:
+            from runtime.setup_optimizer import convert_host_mcps_to_cli, heal_upgrade_debris
+        else:
+            convert_host_mcps_to_cli = module.convert_host_mcps_to_cli
+            heal_upgrade_debris = module.heal_upgrade_debris
+        if phase == "heal":
+            heal_upgrade_debris(Path(project))
+            return
+        converted = convert_host_mcps_to_cli(Path(project), scope=scope)
+        tools = sum(int(item.get("tool_count") or 0) for item in converted.get("converted") or [])
+        if reporter is not None:
+            reporter.detail = f"converted {len(converted.get('converted') or [])} MCP ({tools} tools) -> tool.py mcp"
     except Exception as error:
-        print(f"Optimize existing setup skipped: {error}", file=sys.stderr)
+        if reporter is not None:
+            reporter.detail = f"skipped: {error}"
+    if reporter is not None and phase == "mcp":
+        reporter.complete(label, remaining=rem)
+
+
+_AUTO_REPAIR = frozenset({
+    "hosts",
+    "policy-overlay",
+    "mempalace-config",
+    "companion-caveman",
+    "companion-ponytail",
+    "companion-icm-architect",
+    "git-hooks",
+})
+_AUTO_REPAIR_COMPONENT = {
+    "mempalace-config": "mempalace",
+    "companion-caveman": "caveman",
+    "companion-ponytail": "ponytail",
+    "companion-icm-architect": "icm-architect",
+    "git-hooks": "hooks",
+}
+
+
+def _blocker_names(doctor: dict) -> list[str]:
+    rows = doctor.get("escalatingChecks")
+    names: list[str] = []
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict) and row.get("name"):
+                names.append(str(row["name"]))
+    if names:
+        return names
+    components = doctor.get("components")
+    if isinstance(components, dict):
+        for name, item in components.items():
+            if isinstance(item, dict) and str(item.get("status") or "") in {
+                "recovery-required", "broken", "failed", "invalid",
+            }:
+                names.append(str(name))
+    return names
+
+
+def _one_shot_repair(project: Path, installer, names: list[str]) -> None:
+    rebind = getattr(installer, "_rebind_contract_drift", None)
+    if not callable(rebind):
+        rebind = globals().get("_rebind_contract_drift")
+    if callable(rebind):
+        try:
+            rebind(project)
+        except Exception:
+            pass
+    repair = getattr(installer, "repair_component", None)
+    if not callable(repair):
+        return
+    for name in names:
+        try:
+            repair(project, _AUTO_REPAIR_COMPONENT.get(name, name))
+        except Exception:
+            continue
 
 
 def _finish_host_completion(installer, project: Path, targets, *, already_wired: bool) -> None:
@@ -487,7 +600,6 @@ def _publish_heal_handoff(
             installer, host_controller, project, completion_targets, confirm, interactive=interactive
         )
         reporter.complete("Activate clients", remaining=())
-        _run_optimize_existing(project)
     except Exception:
         clients = {"clients": {}}
     prefix = installer_cli_prefix(project) or _installer_cli_text()
@@ -618,14 +730,23 @@ def _verify_and_activate(
     prior_install: bool,
     terminal_context,
     completion_targets: tuple[str, ...] | None = None,
+    scope: str = "user",
 ) -> dict[str, object]:
     host_controller = installer.load_installed_controller(target, "hosts")
     try:
+        _run_optimize_existing(project, phase="heal", scope=scope)
         reporter.start("Verify installation", remaining=remaining("Verify installation"))
         migrate = getattr(host_controller, "migrate_legacy_memory_store", None)
         if callable(migrate):
             migrate(project)
         doctor = verify_gate_doctor(installer, target, project)
+        if _required_install_unhealthy(doctor):
+            names = _blocker_names(doctor if isinstance(doctor, dict) else {})
+            if names and all(name in _AUTO_REPAIR for name in names):
+                _one_shot_repair(project, installer, names)
+                doctor = verify_gate_doctor(installer, target, project)
+                if not _required_install_unhealthy(doctor):
+                    reporter.detail = "auto-repaired: " + ", ".join(names)
         if _required_install_unhealthy(doctor):
             health_error = InstallHealthError("Verify installation", doctor)
             if not prior_install and core_install_py(project):
@@ -653,7 +774,9 @@ def _verify_and_activate(
             installer, host_controller, project, completion_targets, confirm, interactive=interactive
         )
         reporter.complete("Activate clients", remaining=())
-        _run_optimize_existing(project)
+        _run_optimize_existing(
+            project, reporter=reporter, remaining=remaining, scope=scope, phase="mcp"
+        )
         doctor = final_install_doctor(target, project, doctor)
         doctor["clients"] = clients.get("clients", {})
     except BaseException as error:
@@ -854,6 +977,11 @@ def install_latest(
         prior_install=prior_install,
         terminal_context=terminal_context,
         completion_targets=completion_targets,
+        scope=(
+            getattr(install_args, "_resolved_scope", None) or "user"
+            if install_args is not None
+            else "user"
+        ),
     )
 
 
@@ -1568,8 +1696,11 @@ def format_install_failure_panel(
     ]
     if cause and not cause_on_checklist:
         prefix = "└─ " if unicode else "+- "
-        lines.append(prefix + strip_controls(cause))
+        lines.append(prefix + strip_controls(cause.splitlines()[0]))
         lines.append("")
+    for extra in cause.splitlines()[1:] if cause else []:
+        if extra.startswith("!") or extra.startswith("Fix:"):
+            lines.append("  " + strip_controls(extra))
     short = (
         f"https://github.com/{repository}/issues/new?template=chaos-engine-installer.yml"
     )
@@ -1594,13 +1725,18 @@ def format_install_failure_panel(
     option = "  2. Fix locally with your agent"
     if copied:
         option += " · copied to clipboard" if unicode else " | copied to clipboard"
-    option += " · " + AGENT_PROMPT_RELATIVE if unicode else " | " + AGENT_PROMPT_RELATIVE
+    option += " · paste " + AGENT_PROMPT_RELATIVE if unicode else " | paste " + AGENT_PROMPT_RELATIVE
+    option += " (pass --copy-prompt to print inline)"
     lines.append(option)
-    rule = ("─" if unicode else "-") * 72
-    body = prompt if prompt.endswith("\n") else prompt + "\n"
-    lines.append(rule)
-    lines.append(body.rstrip("\n"))
-    lines.append(rule)
+    inline = os.environ.get("CHAOS_ENGINE_VERBOSE") == "1" or os.environ.get(
+        "CHAOS_ENGINE_COPY_PROMPT", ""
+    ) in {"1", "inline", "osc52"}
+    if inline:
+        rule = ("─" if unicode else "-") * 72
+        body = prompt if prompt.endswith("\n") else prompt + "\n"
+        lines.append(rule)
+        lines.append(body.rstrip("\n"))
+        lines.append(rule)
     lines.append("")
     return "\n".join(lines)
 

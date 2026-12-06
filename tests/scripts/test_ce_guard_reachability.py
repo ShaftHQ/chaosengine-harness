@@ -88,6 +88,11 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
                 resolved = posixpath.normpath(posixpath.join(source_dir, target))
                 if resolved in layout or resolved.rstrip("/") in directories:
                     continue
+                installed_resolved = posixpath.normpath(
+                    posixpath.join(posixpath.dirname(relative), target)
+                )
+                if installed_resolved in layout or installed_resolved.rstrip("/") in directories:
+                    continue
                 disk = SOURCE / resolved
                 if not disk.exists():
                     broken.append((relative, number, target))

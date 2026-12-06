@@ -610,6 +610,9 @@ class InstallReporter:
             clear_stale_install_failure_artifacts(project)
         components = doctor.get("components") if isinstance(doctor, dict) else None
         healthy, total, attention = doctor_component_counts(components)
+        blockers = doctor_blocker_rows(doctor)
+        if doctor_status == "recovery-required" and blockers and total and healthy >= total:
+            healthy = max(0, total - len(blockers))
         elapsed = self._duration(max(0.0, self.clock() - self.started))
         extra: list[str] = []
         published_url: str | None = None
@@ -702,7 +705,16 @@ class InstallReporter:
             self.summary_printed = True
             if not self.failure_cause:
                 ratio = f" ({healthy}/{total})" if total else ""
-                self.failure_cause = f"Doctor {doctor_status}{ratio}"
+                note = ""
+                if doctor_status == "recovery-required" and blockers:
+                    note = f" — {len(blockers)} blocking check(s) failed"
+                    extra_lines = []
+                    for row in blockers:
+                        extra_lines.append(f"! {row['name']}: {row['reason']}")
+                        if row.get("fixNext"):
+                            extra_lines.append(f"Fix: {row['fixNext']}")
+                    note = note + "\n" + "\n".join(extra_lines)
+                self.failure_cause = f"Doctor {doctor_status}{ratio}{note}"
             emit_install_failure(
                 "CE-INSTALL-FAILED",
                 InstallHealthError(
@@ -737,6 +749,7 @@ class InstallReporter:
             hyperlinks=self._hyperlinks,
             verbose=self._verbose,
             show_receipt_lines=self.mode != "tty",
+            blockers=blockers if doctor_status == "recovery-required" else None,
         )
         self.summary_printed = True
         if self.cursor:
@@ -861,6 +874,39 @@ def format_landed_untracked_lines() -> list[str]:
         "    (`.chaos-engine-runtime*`, dependency/host receipts, `graphify-out`, local tool caches).",
         "    Canonical adapters and config stay trackable.",
     ]
+
+
+def doctor_blocker_rows(doctor: object) -> list[dict[str, str]]:
+    """Escalating checks, else unhealthy components. Empty when doctor is not a dict."""
+    if not isinstance(doctor, dict):
+        return []
+    rows: list[dict[str, str]] = []
+    raw = doctor.get("escalatingChecks")
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            rows.append({
+                "name": str(item.get("name")),
+                "reason": str(item.get("reason") or item.get("detail") or item.get("status") or ""),
+                "fixNext": str(item.get("fixNext") or ""),
+            })
+    if rows:
+        return rows
+    components = doctor.get("components")
+    if isinstance(components, dict):
+        for name, item in components.items():
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status") or "")
+            if status not in {"recovery-required", "broken", "failed", "invalid"}:
+                continue
+            rows.append({
+                "name": str(name),
+                "reason": str(item.get("detail") or item.get("reason") or status),
+                "fixNext": str(item.get("fixNext") or ""),
+            })
+    return rows
 
 
 def doctor_component_counts(components: object) -> tuple[int, int, tuple[str, ...]]:
@@ -1044,17 +1090,20 @@ def _summary_readiness(
     color: bool,
     intensity: bool,
     has_attention: bool = False,
+    blocking: int = 0,
 ) -> str:
     """One readiness line. An unhealthy doctor is not a success headline."""
     attention_count = 0
     if has_attention and total:
         attention_count = max(total - healthy, 1)
     if unhealthy:
-        glyph = status_glyph("warn", unicode=unicode)
+        glyph = status_glyph("fail" if doctor_status == "recovery-required" else "warn", unicode=unicode)
         text = f"Doctor {doctor_status}"
         if total:
             text += f" ({healthy}/{total})"
-        role = "33"
+        if doctor_status == "recovery-required" and blocking:
+            text += f" — {blocking} blocking check(s) failed"
+        role = "31" if doctor_status == "recovery-required" else "33"
     elif has_attention or (total and healthy < total):
         glyph = status_glyph("warn", unicode=unicode)
         sep = " · " if unicode else " - "
@@ -1153,6 +1202,7 @@ def format_install_report(
     hyperlinks: bool = False,
     verbose: bool = False,
     show_receipt_lines: bool = True,
+    blockers: list | None = None,
 ) -> str:
     """Render the finish summary. Project, Source, and Commit stay in the header.
 
@@ -1160,6 +1210,9 @@ def format_install_report(
     shows a receipt link instead. The long brief and host cards are verbose-only.
     """
     unhealthy = doctor_status in UNHEALTHY_DOCTOR_STATUSES
+    blocker_rows = [row for row in (blockers or []) if isinstance(row, dict)]
+    if doctor_status == "recovery-required" and blocker_rows and total and healthy >= total:
+        healthy = max(0, total - len(blocker_rows))
     client_names = sorted(clients) if isinstance(clients, dict) else []
     detected = detect_install_hosts()
     phrases, actions = summarize_install_hosts(
@@ -1181,8 +1234,13 @@ def format_install_report(
             color=color,
             intensity=intensity,
             has_attention=bool(attention) or bool(total and healthy < total),
+            blocking=len(blocker_rows) if doctor_status == "recovery-required" else 0,
         ),
     ]
+    for row in blocker_rows:
+        lines.append(f"  ! {row.get('name')}: {row.get('reason')}")
+        if row.get("fixNext"):
+            lines.append(f"    Fix: {row.get('fixNext')}")
     plain_notes: list[str] = []
     for item in attention:
         if isinstance(item, tuple) and len(item) >= 4:

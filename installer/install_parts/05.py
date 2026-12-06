@@ -660,13 +660,13 @@ _DIAGNOSTIC_FIELDS = {
     "status": {
         "schemaVersion", "identity", "kind", "status", "commit", "distribution",
         "policySha256", "kernel", "hosts", "dependencies", "components",
-        "reflectionControllerDrift", "lastInstall",
+        "reflectionControllerDrift", "lastInstall", "escalatingChecks",
     },
     "doctor": {
         "schemaVersion", "identity", "kind", "status", "commit", "distribution",
         "policySha256", "kernel", "hosts", "dependencies", "components", "clients",
         "activationProof", "phaseLedger", "learningMetrics", "ceBrief", "officialSelfHeal",
-        "reflectionControllerDrift", "lastInstall",
+        "reflectionControllerDrift", "lastInstall", "escalatingChecks",
     },
     "explain": {
         "schemaVersion", "identity", "kind", "host", "event", "phase", "decision",
@@ -674,8 +674,8 @@ _DIAGNOSTIC_FIELDS = {
     },
 }
 _DIAGNOSTIC_OPTIONAL_FIELDS = {
-    "status": frozenset({"reflectionControllerDrift", "lastInstall"}),
-    "doctor": frozenset({"reflectionControllerDrift", "lastInstall"}),
+    "status": frozenset({"reflectionControllerDrift", "lastInstall", "escalatingChecks"}),
+    "doctor": frozenset({"reflectionControllerDrift", "lastInstall", "escalatingChecks"}),
 }
 _DIAGNOSTIC_REQUIRED_FIELDS = {
     kind: frozenset(fields) - _DIAGNOSTIC_OPTIONAL_FIELDS.get(kind, frozenset())
@@ -814,10 +814,38 @@ def explain_json(
     })
 
 
-def uninstall_with_dependencies(project: Path) -> None:
-    """Remove ChaosEngine, then its install residue (#6407). Knowledge stores stay."""
+def uninstall_with_dependencies(
+    project: Path,
+    *,
+    dry_run: bool = False,
+    plan_fingerprint: str | None = None,
+) -> dict[str, object] | None:
+    """Remove ChaosEngine, then its install residue (#6407). Knowledge stores stay.
+
+    ``dry_run`` returns the project removal plan and writes nothing. A
+    ``plan_fingerprint`` from that preview stops the uninstall when the tree changed.
+    """
     project = project.resolve()
-    _uninstall_with_dependencies(project)
+    import runtime.installer_ux.preview as uninstall_preview
+
+    if plan_fingerprint:
+        uninstall_preview.refuse_stale_plan(project, plan_fingerprint)
+    if dry_run:
+        return uninstall_preview.project_uninstall_plan(project)
+    retained_blobs = uninstall_preview.snapshot_retained_blobs(project)
+    receipt_path = project / ".chaos-engine-hosts.json"
+    try:
+        receipt_raw = receipt_path.read_bytes() if receipt_path.is_file() else b""
+    except OSError:
+        receipt_raw = b""
+    try:
+        _uninstall_with_dependencies(project)
+    except Exception:
+        # Keep live receipt blobs when teardown aborts mid-flight.
+        uninstall_preview.restore_retained_blobs(project, retained_blobs)
+        raise
+    uninstall_preview.release_uninstalled_blobs(project, receipt_raw)
+    uninstall_preview.restore_retained_blobs(project, retained_blobs)
     for residue in (project / BUNDLE_OPTIONS_PATH, project / LOCK_NAME):
         with contextlib.suppress(FileNotFoundError):
             residue.unlink()

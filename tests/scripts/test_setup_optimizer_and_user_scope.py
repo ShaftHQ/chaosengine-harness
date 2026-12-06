@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -126,6 +127,27 @@ class SetupOptimizerTests(unittest.TestCase):
                     str(root).endswith("chaos-engine/tasks")
                     or "chaos-engine" in str(root)
                 )
+
+    def test_restamp_user_hooks_and_drop_duplicate_user_skill(self) -> None:
+        with self._tmp() as (project, home):
+            hook = home / ".grok" / "hooks" / "chaos-engine-user.json"
+            hook.parent.mkdir(parents=True)
+            hook.write_text(
+                json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": "python3 launch.py grok PreToolUse"}]}]}})
+                + "\n",
+                encoding="utf-8",
+            )
+            skill = project / ".chaos-engine" / "skills" / "chaos-engine"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("project\n", encoding="utf-8")
+            user_skill = home / ".claude" / "skills" / "chaos-engine-user"
+            user_skill.mkdir(parents=True)
+            (user_skill / "SKILL.md").write_text("user\n", encoding="utf-8")
+            heal_upgrade_debris(project, home=home)
+            stamped = json.loads(hook.read_text(encoding="utf-8"))
+            command = stamped["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            self.assertIn("--layer user", command)
+            self.assertFalse(user_skill.exists())
 
     def _tmp(self):
         import tempfile
