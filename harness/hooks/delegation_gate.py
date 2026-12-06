@@ -1541,6 +1541,37 @@ def _micro_worker_entry_denial(tool_input: object, commands: tuple[str, ...]) ->
     return _WORKER_ENTRY_DENIAL
 
 
+COMPANION_INHERIT = (
+    "Companions: caveman=ultra; ponytail=ultra; radio silence. "
+    "Off: stop caveman, stop ponytail, verbose mode, stop radio silence, "
+    "--without-caveman, --without-ponytail."
+)
+
+
+def stamp_companion_inheritance(text: str) -> str:
+    """Append the always-on companion clause when a writer brief lacks it."""
+    folded = text.casefold()
+    if "caveman=ultra" in folded and "ponytail=ultra" in folded and "radio silence" in folded:
+        return text
+    return text.rstrip() + "\n\n" + COMPANION_INHERIT + "\n"
+
+
+def _stamp_companion_brief(receipt: dict) -> None:
+    raw = str(receipt.get("brief") or "").strip()
+    if not raw:
+        return
+    path = Path(raw)
+    if not path.is_file():
+        return
+    try:
+        body = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    stamped = stamp_companion_inheritance(body)
+    if stamped != body:
+        path.write_text(stamped, encoding="utf-8")
+
+
 def writer_block(
     tool_name: str,
     tool_input: object,
@@ -1598,7 +1629,12 @@ def writer_block(
         return "delegation ladder: a free writer needs rung=free."
     if kind == "free-writer":
         command_text = "\n".join(commands) or _blob(tool_input)
-        return _free_problem(receipt, command_text)
+        problem = _free_problem(receipt, command_text)
+        if problem:
+            return problem
+        _stamp_companion_brief(receipt)
+        return None
+    _stamp_companion_brief(receipt)
     return None
 
 
