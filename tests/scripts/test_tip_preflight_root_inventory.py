@@ -20,7 +20,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import references_root, skills_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, references_root, skills_root  # noqa: E402
 
 
 def load(path: Path, name: str):
@@ -92,7 +92,7 @@ class RootLayoutInventoryPreflightTest(unittest.TestCase):
             self.assertTrue(any("source-derived inventory drift: python-libraries" in item and "--write" in item for item in failures))
 
     def test_docs_name_the_root_layout_gate(self):
-        tip_doc = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        tip_doc = execution_workflows_corpus(ROOT)
         coach = (skills_root(ROOT) / "local-agency/references/coach-loop.md").read_text(encoding="utf-8")
         for text in (tip_doc, coach):
             self.assertIn("install.py", text)

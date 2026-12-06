@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import ensure_import_path, manifest_path, harness_root, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, ensure_import_path, manifest_path, harness_root, references_root, skills_root  # noqa: E402
 ensure_import_path(ROOT)
 SOURCE = ROOT
 UI = references_root(SOURCE) / "ui-delivery.md"
@@ -132,10 +132,10 @@ class UiDeliveryLessonTests(unittest.TestCase):
         # Qualifying the rule is a mutation too: no escape hatch may be appended.
         for hedge in ("unless", "optional", "if time", "when possible"):
             self.assertNotIn(hedge, review.casefold())
-        delegation = compact(DELEGATION)
+        delegation = re.sub(r"\s+", " ", execution_workflows_corpus(SOURCE))
         self.assertIn("two independent adversarial reviews", delegation)
         self.assertIn("never skips this pair", delegation)
-        self.assertIn("(ui-delivery.md)", delegation)
+        self.assertIn("ui-delivery.md)", delegation)
 
     def test_manual_deploy_is_named_after_merge(self):
         report = section(self.raw, "PR body and report")
@@ -145,7 +145,7 @@ class UiDeliveryLessonTests(unittest.TestCase):
     def test_consumer_repository_delivery_uses_a_separate_worktree(self):
         report = section(self.raw, "PR body and report")
         self.assertIn("(execution-workflows.md#task-isolation)", report)
-        isolation = compact(TASK_ISOLATION)
+        isolation = re.sub(r"\s+", " ", execution_workflows_corpus(SOURCE))
         self.assertIn("consumer repository", isolation)
         self.assertIn("uses a separate worktree by default", isolation)
         self.assertIn("git worktree add <path> -b <branch> origin/<default>", isolation)

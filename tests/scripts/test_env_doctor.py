@@ -17,7 +17,7 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I
-from runtime.repo_layout import ensure_import_path, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, ensure_import_path, references_root, skills_root  # noqa: E402
 ensure_import_path(_Path(__file__).resolve().parents[2])
 from scripts.ci import env_doctor as mod  # noqa: E402
 
@@ -632,7 +632,7 @@ class EnvDoctorTest(unittest.TestCase):
             "test-env-setup",
         ):
             self.assertIn(needle, mobile)
-        doctor = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8").split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
+        doctor = execution_workflows_corpus(ROOT).split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
         matrix = (skills_root(ROOT) / "test-env-setup" / "references" / "env-matrix.md").read_bytes()
         patterns = (skills_root(ROOT) / "mobile-testing" / "references" / "mobile-automation-patterns.md").read_bytes()
         self.assertLessEqual(len(doctor), int(2.5 * 1024))

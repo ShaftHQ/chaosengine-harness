@@ -119,6 +119,20 @@ def references_root(repo: Path) -> Path:
     return repo / "references"
 
 
+def execution_workflows_corpus(repo: Path) -> str:
+    """Full execution-workflow prose after the topic split (#596).
+
+    ``execution-workflows.md`` is only the router. Tests and doc greps that need
+    section bodies read the ``workflows/*.md`` topics through this helper.
+    """
+    root = references_root(repo)
+    topics = root / "workflows"
+    files = sorted(topics.glob("*.md")) if topics.is_dir() else []
+    if files:
+        return "\n\n".join(path.read_text(encoding="utf-8") for path in files)
+    return (root / "execution-workflows.md").read_text(encoding="utf-8")
+
+
 def _prefer_dir(repo: Path, name: str) -> Path:
     repo = Path(repo)
     preferred = repo / "harness" / name

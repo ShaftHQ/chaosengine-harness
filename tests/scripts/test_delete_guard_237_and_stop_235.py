@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, hooks_root, references_root, runtime_root  # noqa: E402
 HOOK = hooks_root(ROOT) / "guard.py"
 
 
@@ -176,7 +176,7 @@ class WindowsMobileDocTest(unittest.TestCase):
     def test_windows_mobile_start_doc(self):
         path = references_root(ROOT) / "execution-workflows.md"
         self.assertTrue(path.is_file())
-        text = path.read_text(encoding="utf-8")
+        text = execution_workflows_corpus(ROOT)
         self.assertIn("description:", text)
         self.assertIn("adb devices", text)
         self.assertIn("max-time", text)
