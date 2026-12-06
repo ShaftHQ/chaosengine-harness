@@ -235,6 +235,21 @@ def sync_version_files(root: Path, version: str) -> list[str]:
     return changed
 
 
+def check_tree(root: Path) -> str:
+    """Validate ``VERSION`` and require it to equal ``_EMBEDDED_VERSION``."""
+    base = Path(root)
+    value = read_version(base / "VERSION")
+    future = future_version_error(value)
+    if future:
+        raise ValueError(future)
+    embedded = embedded_version(base)
+    if embedded != value:
+        raise ValueError(
+            f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
+        )
+    return value
+
+
 def upgrade_broadcast(version: str | None = None) -> str:
     """Return the canonical broadcast string ``CE upgrade <version>``."""
     value = read_version() if version is None else version.strip()
@@ -253,6 +268,12 @@ def main(argv: list[str] | None = None) -> int:
     broadcast.add_argument("--path", type=Path, default=None)
     check = sub.add_parser("check", help="validate VERSION file; exit 1 on failure")
     check.add_argument("--path", type=Path, default=None)
+    check.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="compare VERSION with _EMBEDDED_VERSION in this tree",
+    )
     derive = sub.add_parser("derive", help="print the commit-date version of a git ref")
     derive.add_argument("--major", type=int, default=1)
     derive.add_argument("--ref", default="HEAD")
@@ -284,16 +305,19 @@ def main(argv: list[str] | None = None) -> int:
             print(version if not changed else f"{version} ({', '.join(changed)})")
             return 0
         if args.command == "check":
-            value = read_version(args.path)
-            future = future_version_error(value)
-            if future:
-                raise ValueError(future)
-            if args.path is None:
-                embedded = embedded_version(ROOT)
-                if embedded != value:
-                    raise ValueError(
-                        f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
-                    )
+            if args.root is not None:
+                value = check_tree(args.root)
+            else:
+                value = read_version(args.path)
+                future = future_version_error(value)
+                if future:
+                    raise ValueError(future)
+                if args.path is None:
+                    embedded = embedded_version(ROOT)
+                    if embedded != value:
+                        raise ValueError(
+                            f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
+                        )
             print(f"ce_version: pass {value}")
             return 0
     except ValueError as exc:
