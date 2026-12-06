@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, hooks_root, references_root, skills_root  # noqa: E402
 
 
 def _layout_file(relative: str) -> Path:
@@ -721,7 +721,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
         skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        delegation = execution_workflows_corpus(ROOT)
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)
@@ -868,7 +868,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_the_review_chain_is_in_the_router_and_the_cycle(self) -> None:
         skill = (skills_root(ROOT) / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
         cycle = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
-        delegation = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        delegation = execution_workflows_corpus(ROOT)
         self.assertIn("The gate refuses another.", skill)
         self.assertIn("A second failed review ends the chain", skill)
         self.assertIn("PDCA cap is 3, not a quota", skill)

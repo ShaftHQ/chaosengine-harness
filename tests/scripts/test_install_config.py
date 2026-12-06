@@ -370,20 +370,21 @@ class PrecedenceTests(unittest.TestCase):
                 project,
                 environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
             )
-            self.assertEqual("project", blocked.values["install.scope"])
+            # Project files cannot set install.scope; the catalog default stays.
+            self.assertEqual("user", blocked.values["install.scope"])
             self.assertEqual("default", blocked.sources["install.scope"])
             self.assertTrue(
                 any("install.scope" in item and " in project;" in item for item in blocked.warnings)
             )
             (home / "config.toml").write_text(
-                'schema = 1\n[install]\nscope = "user"\n',
+                'schema = 1\n[install]\nscope = "project"\n',
                 encoding="utf-8",
             )
             allowed = CONFIG.resolve_config(
                 project,
                 environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
             )
-            self.assertEqual("user", allowed.values["install.scope"])
+            self.assertEqual("project", allowed.values["install.scope"])
             self.assertEqual("user", allowed.sources["install.scope"])
 
     def _assert_layers(self, row):
@@ -476,8 +477,11 @@ class PathAllowlistTests(unittest.TestCase):
             "harness/runtime/learn_traces.py:learn_p.add_argument(\"--home\", type=Path, default=Path.home())",
             "harness/runtime/learn_traces_mrv.py:collect_fn(home or Path.home(), run_dir)",
             "harness/runtime/mcp_policy.py:root = home or Path.home()",
+            "harness/runtime/setup_optimizer.py:return home if home is not None else Path.home()",
             "harness/runtime/stores.py:base = Path(xdg).expanduser() if xdg else Path.home() / \".local\" / \"share\"",
             "harness/runtime/stores.py:chroma = Path.home() / \".mempalace\" / \"palace\" / \"chroma.sqlite3\"",
+            "harness/runtime/stores.py:parent = Path(os.path.expandvars(base)) if base else Path.home() / \"AppData\" / \"Local\"",
+            "harness/runtime/stores.py:parent = Path(os.path.expandvars(share)) if share else Path.home() / \".local\" / \"share\"",
             "harness/runtime/stores.py:root = (home or Path.home()).resolve()",
             "harness/runtime/stores.py:root = Path.home() if home is None else Path(home)",
             "harness/runtime/task_ledger.py:base = os.environ.get(\"XDG_STATE_HOME\") or str(Path.home() / \".local\" / \"state\")",

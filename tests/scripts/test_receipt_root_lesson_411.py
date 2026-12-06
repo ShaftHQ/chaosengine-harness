@@ -14,7 +14,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import installer_entry, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, installer_entry, references_root, skills_root  # noqa: E402
 COMMANDS = (
     references_root(ROOT) / "execution-workflows.md",
     ROOT / "docs/guides/local-agency.md",
@@ -61,7 +61,11 @@ def each_rung_names_root(line: str) -> bool:
 class ReceiptRootLesson411Tests(unittest.TestCase):
     def test_published_record_commands_name_the_worktree(self):
         for path in COMMANDS:
-            text = path.read_text(encoding="utf-8")
+            text = (
+                execution_workflows_corpus(ROOT)
+                if path.name == "execution-workflows.md"
+                else path.read_text(encoding="utf-8")
+            )
             hits = [line for line in text.splitlines() if "--rung " in line]
             sites = [at for line in hits for at in rung_sites(line)]
             with self.subTest(path=path.name):
@@ -71,7 +75,7 @@ class ReceiptRootLesson411Tests(unittest.TestCase):
                 self.assertIn(OMISSION, text)
 
     def test_stripping_root_from_a_published_command_fails(self):
-        text = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        text = execution_workflows_corpus(ROOT)
         published = next(line for line in text.splitlines() if "--rung paid" in line)
         self.assertTrue(each_rung_names_root(published))
         stripped = published.replace("--root <worktree> ", "", 1)

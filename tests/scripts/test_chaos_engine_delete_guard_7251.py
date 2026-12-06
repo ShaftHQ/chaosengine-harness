@@ -24,7 +24,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, hooks_root, installer_entry, references_root, runtime_root  # noqa: E402
 CORE = ROOT
 
 def _module_text(path: Path) -> str:
@@ -167,7 +167,7 @@ class DeleteGuardTest(unittest.TestCase):
             self.assertTrue(GUARD.allow_listed(path, self.repo), pattern)
         allow.write_text("**/Other.java\n", encoding="utf-8")
         self.assertFalse(GUARD.allow_listed(path, self.repo))
-        docs = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        docs = execution_workflows_corpus(CORE)
         self.assertIn("forward slashes on every OS", docs)
         self.assertIn("`**/filename` is the portable form", docs)
 
@@ -790,7 +790,7 @@ class RawFilesystemDeleteGuardTest(unittest.TestCase):
         row = install.backups_watch_advisory(CORE)
         self.assertEqual("pass", row[0])
         self.assertIn("backups-watch", row[1])
-        docs = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        docs = execution_workflows_corpus(CORE)
         self.assertIn("Backup dir = push to remote before parking", docs)
         self.assertIn("backups-watch", docs)
         entry = (references_root(CORE) / "bot-entry.md").read_text(encoding="utf-8")

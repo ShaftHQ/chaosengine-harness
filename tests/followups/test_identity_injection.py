@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 from runtime import grok_model_load, identity_md  # noqa: E402
-from runtime.repo_layout import harness_root, hooks_root, references_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, harness_root, hooks_root, references_root  # noqa: E402
 HOOK = hooks_root(ROOT) / "guard.py"
 TRUTH = """<!-- CHAOSENGINE-IDENTITY-TRUTH:START -->
 ## Truth
@@ -204,7 +204,7 @@ def test_identity_keeps_the_truth_block_and_adds_step_back():
     step = text.index("Step back:")
     peer = text.index("- Peer:")
     assert lean < step < peer
-    assert "## Identity: step back before patching" in (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+    assert "## Identity: step back before patching" in execution_workflows_corpus(ROOT)
     harness_map = (references_root(ROOT) / "harness-map.md").read_text(encoding="utf-8")
     assert "`references/execution-workflows.md`" in harness_map
 
