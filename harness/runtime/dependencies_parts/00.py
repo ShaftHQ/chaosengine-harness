@@ -215,29 +215,72 @@ def _signature_status_text(value: object) -> str | None:
     return str(value).strip()
 
 
-def _authenticode_signature_status(executable: str) -> str | None:
-    """Authenticode status from PowerShell. Missing tooling is not a failure."""
-    powershell = shutil.which("powershell") or shutil.which("pwsh")
-    if not powershell:
+_SIGNED_PYTHON_PROBE_ERROR: str | None = None
+_SIGNED_PYTHON_FALLBACK_SERIES = ("3.14", "3.13", "3.12", "3.11")
+
+
+def _powershell_probe_order() -> list[tuple[str, bool]]:
+    """pwsh first. Windows PowerShell 5.1 must not inherit PSModulePath."""
+    order: list[tuple[str, bool]] = []
+    pwsh = shutil.which("pwsh")
+    if pwsh:
+        order.append((pwsh, False))
+    powershell = shutil.which("powershell") or shutil.which("powershell.exe")
+    if powershell and powershell not in {item[0] for item in order}:
+        order.append((powershell, True))
+    return order
+
+
+def _powershell_child_env(strip_ps_module_path: bool) -> dict[str, str] | None:
+    if not strip_ps_module_path:
         return None
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key.casefold() != "psmodulepath"
+    }
+
+
+def _probe_authenticode_signature(executable: str) -> tuple[str | None, str | None]:
+    """Return ``(status, probe_error)``. A failed shell is not an unsigned binary."""
+    shells = _powershell_probe_order()
+    if not shells:
+        return None, None
     script = (
         "(Get-AuthenticodeSignature -LiteralPath '"
         + executable.replace("'", "''")
         + "').Status"
     )
-    try:
-        result = subprocess.run(
-            [powershell, "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=20,
+    last_error = ""
+    for shell, strip_ps_module_path in shells:
+        try:
+            result = subprocess.run(
+                [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=20,
+                env=_powershell_child_env(strip_ps_module_path),
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            last_error = str(error).strip() or "Authenticode probe failed"
+            continue
+        if getattr(result, "returncode", 1) == 0:
+            status = (result.stdout or "").strip()
+            if status:
+                return status, None
+            last_error = "empty Authenticode status"
+            continue
+        last_error = (
+            (result.stderr or result.stdout or f"exit-{result.returncode}").strip()
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if getattr(result, "returncode", 1) != 0:
-        return None
-    return (result.stdout or "").strip() or None
+    return None, (last_error or "Authenticode probe failed")[:500]
+
+
+def _authenticode_signature_status(executable: str) -> str | None:
+    """Authenticode status from PowerShell. Missing tooling is not a failure."""
+    status, _probe_error = _probe_authenticode_signature(executable)
+    return status
 
 
 def _signed_python_candidates(pin_series: str) -> list[object]:
@@ -273,37 +316,60 @@ def find_signed_system_python(
     the default candidate list is empty; callers may still inject candidates and
     a checker for deterministic tests.
     """
+    global _SIGNED_PYTHON_PROBE_ERROR
     series = str(pin_series or "3.14").strip()
+    widen = candidates is None
     if candidates is None:
         if os.name != "nt":
+            _SIGNED_PYTHON_PROBE_ERROR = None
             return None
-        candidates = _signed_python_candidates(series)
+        series_order = [series]
+        for item in _SIGNED_PYTHON_FALLBACK_SERIES:
+            if item not in series_order:
+                series_order.append(item)
+        candidates = []
+        for item in series_order:
+            candidates.extend(_signed_python_candidates(item))
+    else:
+        series_order = [series]
     if isinstance(candidates, (str, Path)):
         candidates = [candidates]
     try:
         iterable = list(candidates)  # type: ignore[arg-type]
     except TypeError:
+        _SIGNED_PYTHON_PROBE_ERROR = None
         return None
-    expected = series.split(".", 1)
-    for candidate in iterable:
-        argv = _python_candidate_argv(candidate)
-        if argv is None:
-            continue
-        executable, version = _probe_python_candidate(argv)
-        if not executable:
-            continue
-        if expected and len(expected) == 2:
-            if not isinstance(version, str) or not (
-                version == series or version.startswith(series + ".")
-            ):
+    probe_errors: list[str] = []
+    saw_status = False
+    for wanted in series_order:
+        expected = wanted.split(".", 1)
+        for candidate in iterable:
+            argv = _python_candidate_argv(candidate)
+            if argv is None:
                 continue
-        status = (
-            _signature_status_text(signature_checker(executable))
-            if callable(signature_checker)
-            else _authenticode_signature_status(executable)
-        )
-        if status is not None and status.casefold() == "valid":
-            return executable
+            executable, version = _probe_python_candidate(argv)
+            if not executable:
+                continue
+            if expected and len(expected) == 2:
+                if not isinstance(version, str) or not (
+                    version == wanted or version.startswith(wanted + ".")
+                ):
+                    continue
+            if callable(signature_checker):
+                status = _signature_status_text(signature_checker(executable))
+                probe_error = None
+            else:
+                status, probe_error = _probe_authenticode_signature(executable)
+            if probe_error and not status:
+                probe_errors.append(probe_error)
+                continue
+            saw_status = True
+            if status is not None and status.casefold() == "valid":
+                _SIGNED_PYTHON_PROBE_ERROR = None
+                return executable
+        if not widen:
+            break
+    _SIGNED_PYTHON_PROBE_ERROR = None if saw_status or not probe_errors else probe_errors[-1]
     return None
 
 
