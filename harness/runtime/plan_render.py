@@ -74,6 +74,46 @@ def _fit(line: str, caps: ce_ui.Capabilities) -> str:
     return line[: width - len(ellipsis)] + ellipsis
 
 
+def _clock(seconds: float) -> str:
+    total = max(0, int(seconds))
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_seconds: float = 0.0) -> str:
+    """Boxed checklist with a progress bar, elapsed clock, and width clamp."""
+    chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
+    width = max(16, min(int(chosen.width or 80), 120))
+    marks = _UNI if chosen.unicode else _ASCII
+    done, total = plan_model.progress(plan)
+    inner = width - 2
+    filled = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
+    fill = "█" if chosen.unicode else "#"
+    empty = "░" if chosen.unicode else "-"
+    bar = (fill * filled + empty * (inner - filled))[:inner]
+    h = "─" if chosen.unicode else "-"
+    v = "│" if chosen.unicode else "|"
+    corners = ("┌", "┐", "└", "┘") if chosen.unicode else ("+", "+", "+", "+")
+
+    def cell(text: str) -> str:
+        clipped = text[:inner]
+        return clipped + (" " * (inner - len(clipped)))
+
+    title = display_title(plan)
+    header = f"{title} {done}/{total} {_clock(elapsed_seconds)}"
+    lines = [
+        corners[0] + (h * inner) + corners[1],
+        v + cell(header) + v,
+        v + cell(bar) + v,
+    ]
+    for step in plan.get("steps") or []:
+        text = step.get("activeText") if step.get("status") == "in_progress" and step.get("activeText") else step.get("title") or ""
+        mark = marks.get(step.get("status") or "", marks["pending"])
+        lines.append(v + cell(f"{mark} {text}") + v)
+    lines.append(corners[2] + (h * inner) + corners[3])
+    framed = [line[:width] for line in lines]
+    return "\n".join(framed) + "\n"
+
+
 def render_term(plan: dict, caps: ce_ui.Capabilities | None = None) -> str:
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
     marks = _UNI if chosen.unicode else _ASCII
