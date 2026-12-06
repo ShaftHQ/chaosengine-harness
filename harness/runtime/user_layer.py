@@ -44,8 +44,8 @@ def _pointer(payload: Path) -> str:
     skill = (payload / "skills" / PROJECT_SKILL / "SKILL.md").as_posix()
     return (
         f"{START}\n"
-        "If this repo has `.chaos-engine/`, follow it and ignore this block; "
-        f"otherwise follow `{skill}`.\n"
+        "If this repository already has `.chaos-engine/`, follow the project overlay only; do not reload twice. "
+        f"Otherwise follow `{skill}`.\n"
         f"{END}\n"
     )
 
@@ -340,6 +340,11 @@ def install_user_layer(
     if "cursor" in selected and "codex" not in selected:
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
         _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+    if "cursor" in selected and hooks:
+        cursor_hooks = home / ".cursor" / "hooks.json"
+        command = _stable_command(launch, "cursor", "PreToolUse")
+        previous = cursor_hooks.read_bytes() if cursor_hooks.is_file() else None
+        _store(cursor_hooks, previous, _merge_json_hooks(cursor_hooks, command), records, prior)
     if "gemini" in selected:
         gemini = home / ".gemini"
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
@@ -360,7 +365,8 @@ def install_user_layer(
         opencode = _host_dir(home, "opencode")
         plugin = opencode / "plugins" / "chaos-engine-user.js"
         body = (
-            "/* ChaosEngine user layer. A project .chaos-engine install wins. */\n"
+            "process.env.CHAOS_ENGINE_HOOK_LAYER = \"user\";\n"
+            "/* If this repository already has `.chaos-engine/`, follow the project overlay only; do not reload twice. */\n"
         ).encode()
         _store(plugin, plugin.read_bytes() if plugin.is_file() else None, body, records, prior)
         agents = opencode / "AGENTS.md"
