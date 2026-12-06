@@ -2,11 +2,32 @@ name: install-macos
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "install.sh"
+      - "install.ps1"
+      - "installer/**"
+      - "harness/runtime/dependencies*"
+      - "harness/runtime/dependencies_parts/**"
+      - "tests/installer/**"
+      - ".github/workflows/installer-macos.yml"
+  push:
+    branches: [main]
+    paths:
+      - "install.sh"
+      - "install.ps1"
+      - "installer/**"
+      - "harness/runtime/dependencies*"
+      - "harness/runtime/dependencies_parts/**"
+      - "tests/installer/**"
+      - ".github/workflows/installer-macos.yml"
+
+concurrency:
+  group: install-macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   installer:
-    if: contains(github.event.pull_request.labels.*.name, 'ci:installer-macos')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
