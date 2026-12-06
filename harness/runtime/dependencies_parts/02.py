@@ -1190,9 +1190,6 @@ def _resolve_account_python(
         if signed:
             return signed, "Valid", "system"
         if probe_error:
-            fallback = _find_system_python_path()
-            if fallback:
-                return fallback, "probe-failed", "system"
             raise DependencyVerificationError(
                 "dependency verification failed: python: missing "
                 "(Authenticode signature check failed to run ("
