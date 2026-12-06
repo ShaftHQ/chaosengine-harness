@@ -580,7 +580,7 @@ def session_start_context(
     with contextlib.suppress(Exception):
         stamp_cards_loaded(session_id)
     hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
-    if hook_event in {"SessionStart", "SubagentStart"}:
+    if hook_event == "SessionStart":
         with contextlib.suppress(Exception):
             _launch_plan_pane(project if project is not None else Path.cwd())
     parts = [f"ChaosEngine: {activation}"]
@@ -760,8 +760,6 @@ def _user_hook_layer() -> bool:
 
 
 def _deduped_tool_call(event: dict, event_name: str, host: str) -> bool:
-    if not _user_hook_layer():
-        return False
     if event_name not in {"PreToolUse", "PostToolUse"}:
         return False
     call = _event_tool_call(event)
@@ -777,9 +775,7 @@ def _deduped_tool_call(event: dict, event_name: str, host: str) -> bool:
 
 
 def _deduped_start(event: dict, event_name: str, host: str, output: dict) -> bool:
-    if not _user_hook_layer():
-        return False
-    if event_name not in {"SessionStart", "SubagentStart"}:
+    if event_name not in {"SessionStart", "SubagentStart", "UserPromptSubmit"}:
         return False
     module = _dedupe_module()
     if module is None:

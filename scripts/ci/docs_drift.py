@@ -596,7 +596,14 @@ def main(argv: list[str] | None = None) -> int:
     positional = [item for item in args if not item.startswith("--")]
     root = Path(positional[0]) if positional else Path.cwd()
     _ = harness_root(root), manifest_path(root, "harness-index.json")
-    if "--markdown" in flags:
+    if "--all" in flags:
+        findings = (
+            gate_findings(root, None)
+            + markdown_findings(root)
+            + link_findings(root)
+            + mermaid_findings(root)
+        )
+    elif "--markdown" in flags:
         findings = markdown_findings(root)
     elif "--links" in flags:
         findings = link_findings(root)
