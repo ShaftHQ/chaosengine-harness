@@ -260,12 +260,12 @@ class HookParityTests(unittest.TestCase):
             root = Path(temporary)
             fake = textwrap.dedent(
                 """\
-                import json, os, sys, time
+                import json, os, sys, threading
                 mode = os.environ.get("FAKE_GUARD", "allow")
                 raw = sys.stdin.read()
                 open(os.environ["FAKE_STDIN"], "w", encoding="utf-8").write(raw)
                 if mode == "sleep":
-                    time.sleep(5)
+                    threading.Event().wait()
                 if mode == "crash":
                     sys.exit(2)
                 if mode == "empty":
