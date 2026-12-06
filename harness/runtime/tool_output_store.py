@@ -20,6 +20,7 @@ leaves the file in place.
 
 from __future__ import annotations
 
+import contextlib
 import runpy
 import shlex
 import sqlite3
@@ -44,16 +45,11 @@ def has_row(project: Path | None = None) -> bool:
     if not path.is_file():
         return False
     try:
-        conn = sqlite3.connect(path, timeout=1)
+        with contextlib.closing(sqlite3.connect(path, timeout=1)) as conn:
+            conn.execute("PRAGMA query_only=ON")
+            row = conn.execute("SELECT 1 FROM outputs LIMIT 1").fetchone()
     except sqlite3.Error:
         return False
-    try:
-        conn.execute("PRAGMA query_only=ON")
-        row = conn.execute("SELECT 1 FROM outputs LIMIT 1").fetchone()
-    except sqlite3.Error:
-        return False
-    finally:
-        conn.close()
     return row is not None
 
 
@@ -92,14 +88,12 @@ def _receipt(text: str, labels: list[str]) -> str:
 
 def fts5_available() -> bool:
     """True when this sqlite build can create an FTS5 table. Otherwise LIKE."""
-    probe = sqlite3.connect(":memory:")
-    try:
-        probe.execute("CREATE VIRTUAL TABLE probe USING fts5(body)")
-        return True
-    except sqlite3.OperationalError:
-        return False
-    finally:
-        probe.close()
+    with contextlib.closing(sqlite3.connect(":memory:")) as probe:
+        try:
+            probe.execute("CREATE VIRTUAL TABLE probe USING fts5(body)")
+            return True
+        except sqlite3.OperationalError:
+            return False
 
 
 def connect(project: Path) -> sqlite3.Connection:
