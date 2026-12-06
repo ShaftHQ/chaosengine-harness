@@ -12,7 +12,7 @@ import os
 import subprocess  # nosec B404
 import sys
 import tempfile
-import time
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -361,12 +361,12 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         report_dir = Path(tempfile.mkdtemp())
 
         def slow_stub(wt):
-            time.sleep(10)
+            threading.Event().wait(0.2)
             return 0
 
         report = delegate.run_delegate(
             repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=slow_stub, agent_timeout=0.5, kill_grace=2.0,
+            agent_runner=slow_stub, agent_timeout=0.05, kill_grace=0.05,
             report_dir=report_dir,
         )
         self.assertEqual(report["exit_code"], EXIT_AGENT_TIMEOUT := 14)

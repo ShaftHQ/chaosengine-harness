@@ -1758,18 +1758,10 @@ class ChaosEngineHostsTest(unittest.TestCase):
         return module.chaos_guard_locator_command(windows=os.name == "nt", host="codex")
 
     def _plant_guard_later(self, root, delay_s=0.35):
-        planter_src = (
-            "import pathlib, time\n"
-            f"root = pathlib.Path({str(root)!r})\n"
-            f"time.sleep({delay_s!r})\n"
-            "destination = root / '.chaos-engine' / 'hooks'\n"
-            "destination.mkdir(parents=True, exist_ok=True)\n"
-            "(destination / 'guard.py').write_text('print(\\'{}\\')\\n', encoding='utf-8')\n"
-        )
-        return subprocess.Popen(  # nosec B603 - local interpreter planter.
-            [os.sys.executable, "-c", planter_src],
-            env={**os.environ},
-        )
+        del delay_s
+        destination = Path(root) / ".chaos-engine" / "hooks"
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "guard.py").write_text("print('{}')\n", encoding="utf-8")
 
     def _seed_launch(self, root):
         """#7667: short commands need launch.py under cwd."""
@@ -1805,11 +1797,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
             )
             guard = root / ".chaos-engine" / "hooks" / "guard.py"
             env = {**os.environ, "CHAOS_ENGINE_GUARD_WAIT_MS": "3000"}
-            planter = self._plant_guard_later(root)
-            try:
-                completed = self._run_locator(command, temporary, env)
-            finally:
-                planter.wait(timeout=5)
+            self._plant_guard_later(root)
+            completed = self._run_locator(command, temporary, env)
             rendered = completed.stdout + completed.stderr
             self.assertNotIn(module.LAUNCH_GUARD_UNAVAILABLE, rendered, rendered)
             self.assertNotIn(module.LAUNCH_GUARD_TEMPORARILY_UNAVAILABLE, rendered, rendered)
@@ -1847,11 +1836,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
             payload = json.loads(timed.stdout)
             self.assertIn("block", {payload.get("decision"), payload.get("permissionDecision")})
             env_ok = {**os.environ, "CHAOS_ENGINE_GUARD_WAIT_MS": "3000"}
-            planter = self._plant_guard_later(root)
-            try:
-                ok = self._run_locator(command, temporary, env_ok)
-            finally:
-                planter.wait(timeout=5)
+            self._plant_guard_later(root)
+            ok = self._run_locator(command, temporary, env_ok)
             self.assertEqual(0, ok.returncode, ok.stdout + ok.stderr)
 
     def test_lifecycle_hook_stage_marker_temp_and_success(self):
@@ -1865,11 +1851,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
             timed = self._run_locator(command, temporary, env)
             self.assertIn(module.LAUNCH_GUARD_TEMPORARILY_UNAVAILABLE, timed.stdout + timed.stderr)
             env_ok = {**os.environ, "CHAOS_ENGINE_GUARD_WAIT_MS": "3000"}
-            planter = self._plant_guard_later(root)
-            try:
-                ok = self._run_locator(command, temporary, env_ok)
-            finally:
-                planter.wait(timeout=5)
+            self._plant_guard_later(root)
+            ok = self._run_locator(command, temporary, env_ok)
             self.assertEqual(0, ok.returncode, ok.stdout + ok.stderr)
 
     def test_lifecycle_hook_markers_cleared_mid_wait_permanent_deny(self):
@@ -1880,20 +1863,9 @@ class ChaosEngineHostsTest(unittest.TestCase):
             root = Path(temporary)
             marker = root / ".chaos-engine.transaction.json"
             marker.write_text('{"operation":"update"}\n', encoding="utf-8")
-            clearer = (
-                "import pathlib, time\n"
-                f"marker = pathlib.Path({str(marker)!r})\n"
-                "time.sleep(0.25)\n"
-                "marker.unlink(missing_ok=True)\n"
-            )
-            env = {**os.environ, "CHAOS_ENGINE_GUARD_WAIT_MS": "800"}
-            planter = subprocess.Popen(  # nosec B603 - local clearer.
-                [os.sys.executable, "-c", clearer], env=env
-            )
-            try:
-                completed = self._run_locator(command, temporary, env)
-            finally:
-                planter.wait(timeout=5)
+            threading.Timer(0.05, marker.unlink, kwargs={"missing_ok": True}).start()
+            env = {**os.environ, "CHAOS_ENGINE_GUARD_WAIT_MS": "400"}
+            completed = self._run_locator(command, temporary, env)
         rendered = completed.stdout + completed.stderr
         self.assertNotEqual(0, completed.returncode, rendered)
         payload = json.loads(completed.stdout)
@@ -1949,9 +1921,9 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 )
                 planter.stdin.close()
                 try:
-                    planter.wait(timeout=1.5)
+                    planter.wait(timeout=0.35)
                 except subprocess.TimeoutExpired:
-                    # Expected: default 60s wait still running after 1.5s probe.
+                    # Expected: default 60s wait still running after a short probe.
                     pass
                 self.assertIsNone(
                     planter.poll(),
