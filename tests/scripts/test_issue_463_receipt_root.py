@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import ensure_import_path, hooks_root, references_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, ensure_import_path, hooks_root, references_root  # noqa: E402
 ensure_import_path(ROOT)
 RECEIPT = ".chaos-engine-state/delegation-receipt.json"
 DOC = (
@@ -135,7 +135,7 @@ class ReceiptRootIssue463Tests(unittest.TestCase):
             self.assertIsNone(edit(worktree, worktree / "hooks" / "delegation_gate.py"))
 
     def test_delegation_doc_names_the_edited_file_receipt(self) -> None:
-        text = (references_root(ROOT) / "execution-workflows.md").read_text(encoding="utf-8")
+        text = execution_workflows_corpus(ROOT)
         self.assertIn(DOC, text)
 
 

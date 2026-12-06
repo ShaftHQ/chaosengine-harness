@@ -101,6 +101,22 @@ class SharedStoreTest(unittest.TestCase):
         )
         self.assertEqual(primary_graph, linked_graph)
         self.assertEqual(self.primary / "graphify-out", primary_graph)
+        self.assertIsNone(self.stores.user_scoped_project_state(self.linked))
+
+    def test_explicit_user_scope_shares_the_primary_root_hash(self):
+        env = {
+            "CHAOS_ENGINE_SCOPE": "user",
+            "XDG_DATA_HOME": str(self.sandbox / "xdg"),
+        }
+        with unittest.mock.patch.dict(os.environ, env):
+            primary_state = self.stores.user_scoped_project_state(self.primary)
+            linked_state = self.stores.user_scoped_project_state(self.linked)
+            self.assertIsNotNone(primary_state)
+            self.assertEqual(primary_state, linked_state)
+            self.assertEqual(primary_state / "graphify-out", self.stores.resolve_graph_out(self.linked))
+            self.assertEqual(primary_state / "mempalace", self.stores.resolve_palace(self.linked))
+            self.assertFalse(str(primary_state).startswith(str(self.primary)))
+            self.assertFalse(str(primary_state).startswith(str(self.linked)))
 
     def test_incremental_mine_paths_stays_incremental_for_large_change_sets(self):
         """#7465: a tip delta above the old 400-file limit must not force a full mine."""
@@ -1271,6 +1287,8 @@ class PalaceSnapshot7118Test(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)  # nosec B603 B607
+        # Project overlay keeps resolve_palace on the in-tree .git palace (#595).
+        (self.root / ".chaos-engine").mkdir()
         self.palace = self.root / ".git" / "chaos-engine" / "mempalace"
         self.palace.mkdir(parents=True)
         self.database = self.palace / "sqlite_exact.sqlite3"

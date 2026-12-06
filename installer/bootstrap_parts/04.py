@@ -1064,6 +1064,82 @@ def _write_verified_file(
         mark_executable(target)
 
 
+def _tarball_cache_dir() -> Path:
+    """Commit tarball cache. Three newest files stay; older files are removed."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        return Path(base) / "ce" / "cache" / "tarballs"
+    return Path.home() / ".cache" / "chaos-engine" / "tarballs"
+
+
+def _cached_tarball(commit: str) -> bytes | None:
+    path = _tarball_cache_dir() / f"{commit}.tar.gz"
+    digest_path = _tarball_cache_dir() / f"{commit}.sha256"
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 2 or data[:2] != b"\x1f\x8b":
+        return None
+    try:
+        recorded = digest_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if recorded != hashlib.sha256(data).hexdigest():
+        return None
+    return data
+
+
+def _evict_tarball(commit: str) -> None:
+    directory = _tarball_cache_dir()
+    for name in (f"{commit}.tar.gz", f"{commit}.sha256", f"{commit}.tar.gz.tmp"):
+        try:
+            (directory / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _store_tarball(commit: str, data: bytes) -> None:
+    directory = _tarball_cache_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = directory / f"{commit}.tar.gz.tmp"
+    final = directory / f"{commit}.tar.gz"
+    temporary.write_bytes(data)
+    os.replace(temporary, final)
+    (directory / f"{commit}.sha256").write_text(
+        hashlib.sha256(data).hexdigest() + "\n", encoding="utf-8"
+    )
+    kept = sorted(directory.glob("*.tar.gz"), key=lambda item: item.stat().st_mtime, reverse=True)
+    for old in kept[3:]:
+        old.unlink(missing_ok=True)
+        (directory / f"{old.name[:-7]}.sha256").unlink(missing_ok=True)
+
+
+def _extract_verified_tarball(
+    payload: bytes,
+    commit: str,
+    destination: Path,
+    *,
+    expected: list[tuple[PurePosixPath, int, str]] | None,
+    executable: set[PurePosixPath] | None,
+    tree_shas: dict[str, str] | None,
+    root_layout: bool,
+) -> Path:
+    """Full blob or tree check. A mismatch evicts the commit cache and raises."""
+    try:
+        return extract_chaos_engine_tarball(
+            payload,
+            destination,
+            expected=expected,
+            executable=executable,
+            tree_shas=tree_shas,
+            root_layout=root_layout,
+        )
+    except ValueError:
+        _evict_tarball(commit)
+        raise
+
+
 def download_source_tarball(
     encoded_repository: str,
     commit: str,
@@ -1076,7 +1152,11 @@ def download_source_tarball(
     tree_shas: dict[str, str] | None = None,
     root_layout: bool = False,
 ) -> Path:
-    """Verified fallback: codeload tarball, then the GitHub tarball API."""
+    """Verified fallback: codeload tarball, then the GitHub tarball API.
+
+    A fetched payload is checked before it is cached. The cache is used only
+    when every URL fails, and that copy is checked the same way.
+    """
     if COMMIT.fullmatch(commit) is None:
         raise ValueError("GitHub returned an invalid ChaosEngine revision")
     if expected is None and (not tree_shas or "chaos-engine" not in tree_shas):
@@ -1085,6 +1165,12 @@ def download_source_tarball(
         f"https://codeload.github.com/{encoded_repository}/tar.gz/{commit}",
         f"https://api.github.com/repos/{encoded_repository}/tarball/{commit}",
     )
+    kwargs = {
+        "expected": expected,
+        "executable": executable,
+        "tree_shas": tree_shas,
+        "root_layout": root_layout,
+    }
     last: BaseException | None = None
     for url in urls:
         try:
@@ -1093,14 +1179,15 @@ def download_source_tarball(
             trace_upstream_failure(reporter, error)
             last = error
             continue
-        return extract_chaos_engine_tarball(
-            payload,
-            destination,
-            expected=expected,
-            executable=executable,
-            tree_shas=tree_shas,
-            root_layout=root_layout,
-        )
+        source = _extract_verified_tarball(payload, commit, destination, **kwargs)
+        try:
+            _store_tarball(commit, payload)
+        except OSError:
+            pass
+        return source
+    cached = _cached_tarball(commit)
+    if cached is not None:
+        return _extract_verified_tarball(cached, commit, destination, **kwargs)
     if last is not None:
         raise last
     raise RuntimeError("unable to download ChaosEngine source tree (after 0 attempts): /")
@@ -1136,10 +1223,12 @@ def _manifest_file_digest(project: Path, relative: str) -> str | None:
 def _reuse_selected_blob(
     project: Path | None, repository_path: PurePosixPath, expected_sha: str
 ) -> bytes | None:
-    """Installed bytes or a blob-cache hit for this git oid. None means download."""
-    cached = cached_git_blob(expected_sha)
-    if cached is not None and git_blob_sha1(cached).casefold() == expected_sha.casefold():
-        return cached
+    """Installed project bytes for this path. None means download.
+
+    The home git-oid cache is not a witness for the tarball fallback. A warm
+    ``downloads/git/<oid>`` hit would skip the archive the tree must be checked
+    against.
+    """
     if project is None or repository_path.parts[:1] != ("chaos-engine",):
         return None
     relative = PurePosixPath(*repository_path.parts[1:])

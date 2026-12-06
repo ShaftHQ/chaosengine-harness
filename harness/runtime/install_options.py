@@ -222,12 +222,12 @@ def build_catalog() -> tuple[InstallOption, ...]:
         ),
         _opt(
             key="install.scope",
-            default="project",
+            default="user",
             kind="choice",
             levels="U",
             help=(
-                "Where to install. project: this folder (default, shared through git). "
-                "user: every folder on this machine, no repo files. both: project and user."
+                "Where to install. user: every folder on this machine (default). "
+                "project: this folder, shared through git. both: project and user."
             ),
             env=("CHAOS_ENGINE_SCOPE",),
             env_kind="choice",
@@ -235,7 +235,34 @@ def build_catalog() -> tuple[InstallOption, ...]:
             dest="scope",
             choices=("project", "user", "both"),
             optin='value',
-            effect='Where to install. project: this folder (default, shared through git). user: every folder on this machine, no repo files. both: project and user.',
+            effect='Where to install. user: every folder on this machine (default). project: this folder, shared through git. both: project and user.',
+        ),
+        _opt(
+            key="install.optimize",
+            default=True,
+            kind="bool",
+            levels="U",
+            help="Run Optimize existing setup after activate. --no-optimize turns it off.",
+            flags=("--no-optimize",),
+            dest="no_optimize",
+            action="store_true",
+            flag_value=False,
+            optin='opt-out',
+            effect='Run Optimize existing setup after activate. --no-optimize turns it off.',
+        ),
+        _opt(
+            key="install.migrate_to_user",
+            default=False,
+            kind="bool",
+            levels="",
+            help="Move an existing project install to user scope.",
+            flags=("--migrate-to-user",),
+            dest="migrate_to_user",
+            action="store_true",
+            flag_value=True,
+            cli_only=True,
+            optin='opt-in',
+            effect='Move an existing project install to user scope.',
         ),
         _opt(
             key="install.distribution",

@@ -15,7 +15,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import harness_root, installer_entry, references_root, skills_root, vendor_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, harness_root, installer_entry, references_root, skills_root, vendor_root  # noqa: E402
 CORE = ROOT
 INSTALLER_SPEC = importlib.util.spec_from_file_location(
     "chaos_engine_installer_portable_core", installer_entry(CORE, "install.py")
@@ -38,12 +38,12 @@ TASK_ISOLATION = references_root(CORE) / "execution-workflows.md"
 
 
 def _cleanup_scopes_section() -> str:
-    text = CLEANUP_SCOPES.read_text(encoding="utf-8")
+    text = execution_workflows_corpus(CORE)
     return text.split("## Cleanup scopes", 1)[1].split("\n## Cleanup at item close", 1)[0]
 
 
 def _task_isolation_section() -> str:
-    text = TASK_ISOLATION.read_text(encoding="utf-8")
+    text = execution_workflows_corpus(CORE)
     return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 from runtime.repo_layout import brand_root, skills_root, installer_entry  # noqa: E402
@@ -1051,13 +1051,13 @@ class OrchestratorModeContractTest(unittest.TestCase):
         return re.sub(
             r"\s+",
             " ",
-            (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8"),
+            execution_workflows_corpus(CORE),
         )
 
     def _combined(self) -> str:
         texts = [
             router_text(),
-            (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8"),
+            execution_workflows_corpus(CORE),
             (references_root(CORE) / "roles.md").read_text(encoding="utf-8"),
         ]
         return re.sub(r"\s+", " ", "\n".join(texts))
@@ -1065,7 +1065,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
     def test_planning_asks_attendance_mode_default_unattended(self):
         """Attendance mode sits with review/PR planning; default fully unattended."""
         planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        identity = execution_workflows_corpus(CORE)
         skill = router_text()
         self.assertIn("Attendance mode", planning)
         self.assertIn("Fully unattended", planning)
@@ -1077,7 +1077,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
     def test_unattended_persistence_survives_compaction_in_overlay(self):
         planning = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
         playbook = (references_root(CORE) / "work-github-playbook.md").read_text(encoding="utf-8")
-        identity = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        identity = execution_workflows_corpus(CORE)
         process = (references_root(CORE) / "process-owner-scrum-master.md").read_text(
             encoding="utf-8"
         )
@@ -1097,7 +1097,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("PYTHONPATH=<worktree>", planning)
 
     def test_host_model_reviews_even_when_implementation_is_local(self):
-        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        delegation = execution_workflows_corpus(CORE)
         agency = (
             skills_root(CORE) / "local-agency/references/mechanical-dispatch.md"
         ).read_text(encoding="utf-8")
@@ -1112,7 +1112,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
     def test_orchestrator_follow_through_is_inspect_and_adapt_not_waiting(self):
         follow_through = references_root(CORE) / "execution-workflows.md"
         self.assertTrue(follow_through.is_file())
-        policy = re.sub(r"\s+", " ", follow_through.read_text(encoding="utf-8"))
+        policy = re.sub(r"\s+", " ", execution_workflows_corpus(CORE))
         self.assertIn("5 minutes for short or high-risk work", policy)
         self.assertIn("10 minutes for normal work", policy)
         self.assertIn("15 minutes for long stable jobs", policy)
@@ -1153,7 +1153,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertNotIn("ShaftHQ/", playbook)
 
     def test_orchestrator_does_not_implement_when_local_ready(self):
-        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        delegation = execution_workflows_corpus(CORE)
         self.assertIn("When FreeToken is READY", delegation)
         self.assertIn("orchestrator must not implement", delegation)
         self.assertIn("context_length_exceeded", delegation)
@@ -1163,7 +1163,7 @@ class OrchestratorModeContractTest(unittest.TestCase):
         self.assertIn("Select exactly one mode from [execution workflows]", skill)
         self.assertIn("sole owner of workflow names, selection, switching, capacity fallback, and writer limits", skill)
         self.assertIn("A missing peer does not weaken the workflow", skill)  # #6216 wording
-        workflows = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        workflows = execution_workflows_corpus(CORE)
         self.assertIn(
             "`ORCHESTRATOR + SINGLE IMPLEMENTER` stays valid when there is only one unit",
             workflows,
@@ -1202,15 +1202,15 @@ class OrchestratorModeContractTest(unittest.TestCase):
                 self.assertIn(status, delegation)
         self.assertIn("durable-learning candidates for the root session", delegation)
         self.assertNotIn("delegate never runs the terminal Learning Session", delegation)
-        workflows = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        workflows = execution_workflows_corpus(CORE)
         compact_workflows = re.sub(r"\s+", " ", workflows)
         self.assertIn("cap writers at four", compact_workflows)
         self.assertIn("independent, file-disjoint implementation units", compact_workflows)
         self.assertNotIn("Reduce parallel work to one implementer", compact_workflows)
 
     def test_portable_delegation_sentences_live_in_their_owning_files(self):
-        delegation = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
-        cleanup = (references_root(CORE) / "execution-workflows.md").read_text(encoding="utf-8")
+        delegation = execution_workflows_corpus(CORE)
+        cleanup = execution_workflows_corpus(CORE)
         contract = (references_root(CORE) / "router-contract.md").read_text(encoding="utf-8")
         streams = (references_root(CORE) / "parallel-streams.md").read_text(encoding="utf-8")
         self.assertIn("same entry path as the main agent", delegation)

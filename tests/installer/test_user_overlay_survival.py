@@ -33,6 +33,29 @@ def _script(project: Path, args: list[str], env: dict[str, str]) -> subprocess.C
         ]
     else:
         command = [posix_bash(), str(ROOT / "install.sh"), *args]
+    # Default install.scope is user (#595); bootstrap installs need project
+    # overlay. Lifecycle subcommands (doctor/rollback/…) reject --scope.
+    subcommands = {
+        "install",
+        "repair",
+        "status",
+        "doctor",
+        "rollback",
+        "uninstall",
+        "addons",
+        "explain",
+        "bundle",
+        "cache",
+        "init",
+        "upgrade",
+        "verify",
+        "restore-edits",
+        "config",
+        "restore",
+        "instructions",
+    }
+    if "--scope" not in args and not (args and args[0] in subcommands):
+        command.extend(["--scope", "project"])
     return subprocess.run(
         command,
         cwd=project,

@@ -11,6 +11,6 @@
     "hooks/ponytail-mode-tracker.js": "ab2a7d89a71fdbecd5ea4d12ffe980c2213b80fe112d623ca13ceac0258307e7",
     "hooks/ponytail-runtime.js": "52d8e66d542d49217a9eb721942e7bd9f4ee46a56615fb3f53430276cfe3a592",
     "hooks/ponytail-subagent.js": "8da045eb96b5b919655bf4c12abfc7e5163af29b62b97ccaf633b75099390315",
-    "hooks/claude-codex-hooks.json": "3320ac7fae9bdded7fab83b62017db55c01b25af3f5896a518a5cf911072f54a"
+    "hooks/claude-codex-hooks.json": "5627b9a90d4fd13bed58541d598a6347b59f546dc9bc1aff15924b1fefd62282"
   }
 }

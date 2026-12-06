@@ -986,49 +986,62 @@ def _sqlite_runtime_valid(
         wal_exists and (not wal.is_file() or not shared_memory.is_file())
     ):
         return False
-    connection = None
     try:
         query = "mode=ro" if wal_exists else "mode=ro&immutable=1"
-        connection = sqlite3.connect(
-            f"{database.resolve().as_uri()}?{query}",
-            uri=True,
-        )
-        connection.execute("PRAGMA trusted_schema=OFF")
-        if connection.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
-            return False
-        if required_schema is not None and not all(
-            expected
-            == {
-                str(row[1]): (str(row[2]).upper(), int(row[3]), int(row[5]))
-                for row in connection.execute(f"PRAGMA table_info({table})")
-            }
-            for table, expected in required_schema.items()
-        ):
-            return False
-        if required_indexes is not None:
-            for table, expected in required_indexes.items():
-                actual = set()
-                for row in connection.execute(f"PRAGMA index_list({table})"):
-                    columns = tuple(
-                        str(column[2])
-                        for column in connection.execute(
-                            f"PRAGMA index_info({str(row[1])})"
-                        )
-                    )
-                    actual.add((int(row[2]), columns))
-                if not expected <= actual:
-                    return False
-        if collection is not None and connection.execute(
-            "SELECT 1 FROM collections WHERE name = ?",
-            (collection,),
-        ).fetchone() != (1,):
-            return False
-        return True
+        with contextlib.closing(
+            sqlite3.connect(
+                f"{database.resolve().as_uri()}?{query}",
+                uri=True,
+            )
+        ) as connection:
+            return _sqlite_connection_ok(
+                connection,
+                required_schema=required_schema,
+                required_indexes=required_indexes,
+                collection=collection,
+            )
     except (OSError, sqlite3.DatabaseError):
         return False
-    finally:
-        if connection is not None:
-            connection.close()
+
+
+def _sqlite_connection_ok(
+    connection: sqlite3.Connection,
+    *,
+    required_schema: dict[str, dict[str, tuple[str, int, int]]] | None = None,
+    required_indexes: dict[str, set[tuple[int, tuple[str, ...]]]] | None = None,
+    collection: str | None = None,
+) -> bool:
+    connection.execute("PRAGMA trusted_schema=OFF")
+    if connection.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
+        return False
+    if required_schema is not None and not all(
+        expected
+        == {
+            str(row[1]): (str(row[2]).upper(), int(row[3]), int(row[5]))
+            for row in connection.execute(f"PRAGMA table_info({table})")
+        }
+        for table, expected in required_schema.items()
+    ):
+        return False
+    if required_indexes is not None:
+        for table, expected in required_indexes.items():
+            actual = set()
+            for row in connection.execute(f"PRAGMA index_list({table})"):
+                columns = tuple(
+                    str(column[2])
+                    for column in connection.execute(
+                        f"PRAGMA index_info({str(row[1])})"
+                    )
+                )
+                actual.add((int(row[2]), columns))
+            if not expected <= actual:
+                return False
+    if collection is not None and connection.execute(
+        "SELECT 1 FROM collections WHERE name = ?",
+        (collection,),
+    ).fetchone() != (1,):
+        return False
+    return True
 
 
 def repository_map_resolver_present(project: Path) -> bool:

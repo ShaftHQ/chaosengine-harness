@@ -1204,6 +1204,7 @@ def ensure_mempalace_exact_target(project: Path) -> Path:
         )
         connection.commit()
     finally:
+        # Checkpoint then close once. Do not also wrap with closing().
         _close_sqlite(connection)
     if not database.is_file():
         raise RuntimeError("MemPalace init did not create the exact target")
@@ -1577,36 +1578,38 @@ def prune_mempalace_drawers(project: Path) -> tuple[int, int]:
     if not database.is_file():
         return 0, 0
     patterns = [_exclude_regex(item) for item in mempalace_exclude_patterns(project)]
-    connection = sqlite3.connect(database, timeout=30)
-    try:
-        rows = connection.execute(
-            "SELECT DISTINCT json_extract(metadata_json, '$.source_file') FROM documents"
-        ).fetchall()
-        doomed = [row[0] for row in rows if row[0] and _prunable_source(project, row[0], patterns)]
-        if not doomed:
-            return 0, 0
-        with connection:
-            connection.execute("CREATE TEMP TABLE IF NOT EXISTS ce_prune_sources(source TEXT PRIMARY KEY)")
-            connection.execute("DELETE FROM ce_prune_sources")
-            connection.executemany("INSERT OR IGNORE INTO ce_prune_sources VALUES (?)",
-                                   [(item,) for item in doomed])
-            connection.execute(
-                "CREATE TEMP TABLE ce_prune_ids AS SELECT d.collection_id AS cid, d.id AS id "
-                "FROM documents d JOIN ce_prune_sources s "
-                "ON json_extract(d.metadata_json, '$.source_file') = s.source"
-            )
-            connection.execute("CREATE INDEX temp.ce_prune_ids_key ON ce_prune_ids(id, cid)")
-            connection.execute(
-                "DELETE FROM docs_fts WHERE rowid IN (SELECT f.rowid FROM docs_fts f "
-                "JOIN ce_prune_ids g ON f.doc_id = g.id AND f.collection_id = g.cid)"
-            )
-            removed = connection.execute(
-                "DELETE FROM documents WHERE (collection_id, id) IN (SELECT cid, id FROM ce_prune_ids)"
-            ).rowcount
-            connection.execute("DROP TABLE ce_prune_ids")
-        return len(doomed), removed
-    finally:
-        _close_sqlite(connection)
+    with closing(sqlite3.connect(database, timeout=30)) as connection:
+        try:
+            rows = connection.execute(
+                "SELECT DISTINCT json_extract(metadata_json, '$.source_file') FROM documents"
+            ).fetchall()
+            doomed = [row[0] for row in rows if row[0] and _prunable_source(project, row[0], patterns)]
+            if not doomed:
+                return 0, 0
+            with connection:
+                connection.execute("CREATE TEMP TABLE IF NOT EXISTS ce_prune_sources(source TEXT PRIMARY KEY)")
+                connection.execute("DELETE FROM ce_prune_sources")
+                connection.executemany(
+                    "INSERT OR IGNORE INTO ce_prune_sources VALUES (?)",
+                    [(item,) for item in doomed],
+                )
+                connection.execute(
+                    "CREATE TEMP TABLE ce_prune_ids AS SELECT d.collection_id AS cid, d.id AS id "
+                    "FROM documents d JOIN ce_prune_sources s "
+                    "ON json_extract(d.metadata_json, '$.source_file') = s.source"
+                )
+                connection.execute("CREATE INDEX temp.ce_prune_ids_key ON ce_prune_ids(id, cid)")
+                connection.execute(
+                    "DELETE FROM docs_fts WHERE rowid IN (SELECT f.rowid FROM docs_fts f "
+                    "JOIN ce_prune_ids g ON f.doc_id = g.id AND f.collection_id = g.cid)"
+                )
+                removed = connection.execute(
+                    "DELETE FROM documents WHERE (collection_id, id) IN (SELECT cid, id FROM ce_prune_ids)"
+                ).rowcount
+                connection.execute("DROP TABLE ce_prune_ids")
+            return len(doomed), removed
+        finally:
+            _close_sqlite(connection)
 
 
 def _prune_before_incremental_mine(project: Path) -> None:

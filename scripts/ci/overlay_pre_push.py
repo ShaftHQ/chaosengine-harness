@@ -468,6 +468,33 @@ def _reference_failures(root: Path) -> list[str]:
     return failures
 
 
+def _harness_map_failures(root: Path) -> list[str]:
+    if not (root / "harness" / "runtime" / "harness_map.py").is_file():
+        return []
+    from runtime.repo_layout import ensure_import_path
+
+    ensure_import_path(root)
+    module = _load(root, "harness/runtime/harness_map.py", "ce_harness_map_offline")
+    try:
+        code = module.main(["--check"], repo=root)
+    except SystemExit as exc:
+        code = exc.code or 1
+    if code:
+        return ["harness map is stale; run python3 harness/runtime/harness_map.py --write"]
+    return []
+
+
+def _source_inventory_failures(root: Path) -> list[str]:
+    script = root / "scripts" / "ci" / "validate_chaos_engine_readme.py"
+    if not script.is_file():
+        return []
+    module = _load(root, "scripts/ci/validate_chaos_engine_readme.py", "ce_source_inventory_offline")
+    errors = list(module.validate(root))
+    if errors:
+        return [f"source inventory drift: {item}" for item in errors]
+    return []
+
+
 def _docs_mode_failures(root: Path, mode: str) -> list[str]:
     module = _load(root, "scripts/ci/docs_drift.py", "ce_docs_drift_offline")
     if mode == "--markdown":
@@ -482,9 +509,32 @@ def _docs_mode_failures(root: Path, mode: str) -> list[str]:
 OfflineCheck = Callable[[Path], list[str]]
 
 # Step names are the ``run:`` steps in job offline-checks before Harness eval suite.
+
+def _undefined_names_failures(root: Path) -> list[str]:
+    script = root / "scripts" / "ci" / "check_undefined_names.py"
+    if not script.is_file():
+        return []
+    module = _load(root, "scripts/ci/check_undefined_names.py", "ce_undefined_names_offline")
+    main = getattr(module, "main", None)
+    if main is None:
+        return []
+    try:
+        code = main([])
+    except SystemExit as exc:
+        code = exc.code or 1
+    except TypeError:
+        try:
+            code = main()
+        except SystemExit as exc:
+            code = exc.code or 1
+    if code:
+        return ["undefined names check failed; run python3 scripts/ci/check_undefined_names.py"]
+    return []
+
 OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Ceiling ratchet": _ceiling_failures,
     "Repo hygiene": _hygiene_failures,
+    "Undefined names": _undefined_names_failures,
     "Dead references": _dead_reference_failures,
     "Root layout": _root_layout_failures,
     "Python syntax": _python_syntax_failures,
@@ -492,6 +542,8 @@ OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Shell syntax": _shell_syntax_failures,
     "Markdown relative links": _markdown_link_failures,
     "Generated reference check": _reference_failures,
+    "Harness map": _harness_map_failures,
+    "Source inventory": _source_inventory_failures,
     "Docs drift": lambda root: _docs_mode_failures(root, ""),
     "Markdown lint": lambda root: _docs_mode_failures(root, "--markdown"),
     "Link and anchor check": lambda root: _docs_mode_failures(root, "--links"),

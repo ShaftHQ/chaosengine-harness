@@ -1456,12 +1456,25 @@ def main(arguments: list[str] | None = None) -> int:
     for warning in warnings:
         print(f"delete-check: warning: {warning}", file=sys.stderr)
     if code is not None and is_command_mode:
-        completed = subprocess.run(cmd, shell=True, cwd=Path.cwd(), check=False)  # nosec B602
+        try:
+            completed = _run_configured_shell_check(cmd, cwd=Path.cwd(), timeout=60)
+        except subprocess.TimeoutExpired:
+            print("delete-check: command timed out", file=sys.stderr)
+            return 1
         if completed.returncode != 0:
             return completed.returncode
     print("delete-check: allowed")
     print("code required: no")
     return 0
+
+
+def _run_configured_shell_check(command: str, *, cwd: Path, timeout: int):
+    """User delete-check command. Shell syntax stays in this helper."""
+    needs_shell = any(token in command for token in ("|", "&&", ";", ">", "<", "`"))
+    if needs_shell:
+        return subprocess.run(command, shell=True, cwd=cwd, check=False, timeout=timeout)  # nosec B602
+    argv = shlex.split(command, posix=(os.name != "nt"))
+    return subprocess.run(argv, shell=False, cwd=cwd, check=False, timeout=timeout)
 
 
 if __name__ == "__main__":

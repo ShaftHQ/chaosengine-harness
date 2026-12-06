@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
-AUDIT = references_root(ROOT) / "execution-workflows.md"
+from runtime.repo_layout import execution_workflows_corpus, hooks_root, references_root, runtime_root  # noqa: E402
+AUDIT = references_root(ROOT) / "execution-workflows.md"  # router path
 
 
 def load(name: str, path: Path):
@@ -60,7 +60,7 @@ def _deny(root: Path) -> str:
 
 class StateFileAudit367(unittest.TestCase):
     def test_audit_lists_each_counter_gate_the_test_calls(self) -> None:
-        text = AUDIT.read_text(encoding="utf-8")
+        text = execution_workflows_corpus(ROOT)
         self.assertIn(GATE.REVIEW_ROUNDS_NAME, text)
         self.assertIn(GATE.REVIEW_ROUNDS_LOG, text)
         self.assertIn("Counter gate.", text)
@@ -197,7 +197,7 @@ def _assert_corrupt_denial(test: unittest.TestCase, denied: str, name: str) -> N
 
 class CorruptStateFailsClosed(unittest.TestCase):
     def test_audit_rows_no_longer_skip_corrupt_content(self) -> None:
-        text = AUDIT.read_text(encoding="utf-8")
+        text = execution_workflows_corpus(ROOT)
         self.assertNotIn("stop demand does not run", text)
         self.assertNotIn("returns `{}`", text)
         self.assertNotIn("returns an empty ledger", text)

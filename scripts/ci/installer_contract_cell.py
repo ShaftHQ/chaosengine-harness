@@ -378,9 +378,8 @@ def _isolate(root: Path) -> None:
 
 
 def _checkout_extra(scope: str, instructions_mode: str) -> list[str]:
-    extra: list[str] = []
-    if scope != "project":
-        extra.extend(["--scope", scope])
+    # Always pass --scope: install.scope default is user (#595).
+    extra: list[str] = ["--scope", scope]
     if instructions_mode == "replace":
         extra.extend(["--mode", "replace", "--yes"])
     return extra
