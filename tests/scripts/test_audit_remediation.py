@@ -30,6 +30,29 @@ class AuditRemediationTests(unittest.TestCase):
         module = _load("check_undefined_names", ROOT / "scripts/ci/check_undefined_names.py")
         self.assertEqual(module.findings(ROOT), [])
 
+    def test_join_parts_keeps_one_future_import(self) -> None:
+        """Python 3.14 rejects mid-file future imports in concatenated *_parts."""
+        import tempfile
+
+        module = _load("check_undefined_names", ROOT / "scripts/ci/check_undefined_names.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "a.py").write_text(
+                '"""a"""\n\nfrom __future__ import annotations\n\nX = 1\n',
+                encoding="utf-8",
+            )
+            (directory / "b.py").write_text(
+                '"""b"""\n\nfrom __future__ import annotations\n\nY = X + 1\n',
+                encoding="utf-8",
+            )
+            source = module._join_parts(sorted(directory.glob("*.py")))
+        self.assertEqual(source.count("from __future__ import"), 1)
+        self.assertTrue(source.lstrip().startswith("from __future__ import"))
+        import symtable
+
+        table = symtable.symtable(source, "parts", "exec")
+        self.assertIsNotNone(table)
+
     def test_atomic_write_json_replaces_and_cleans_temp(self) -> None:
         module = _load("atomic_io", ROOT / "harness/runtime/atomic_io.py")
         target = Path(self.id().replace(".", "_") + ".json")
