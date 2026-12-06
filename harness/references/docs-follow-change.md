@@ -35,12 +35,19 @@ documentation edit.
    and [the agent reference](../../docs/agents/reference.md) with
    `python3 scripts/docs/gen_reference.py` (repo-only). `scripts/ci/docs_drift.py` fails
    the change when a scanned read has no row.
-5. Contract-test grep before push (#486): before the first push that edits any
+5. Topic-split co-landing (#599, #604): when `references/foo.md` becomes a thin
+   router plus topic files, the same change ships `reference_corpus` (see
+   `execution_workflows_corpus`), points every section-body pin at that helper
+   or the topic file, and leaves `python3 scripts/ci/check_thin_router.py` green.
+   Router existence and link-index checks may still name the router. Byte size
+   and `scripts/ci/docs_drift.py` do not prove those content pins. Run the
+   thin-router check before the first push of a reference split.
+6. Contract-test grep before push (#486): before the first push that edits any
    always-loaded instruction surface or deletes/renames a tracked reference or
    companion file, search `tests/` for every test referencing the edited path or
    removed basename and run those tests locally. Offline docs-drift checks do not
    cover cross-cutting contract assertions.
-6. Component opt-outs (#487): when adding any `--without-*` component opt-out,
+7. Component opt-outs (#487): when adding any `--without-*` component opt-out,
    trace every downstream receipt consumer (host renderers, doctor, repair) and
    every shared setup helper before pushing; skip the disabled component inside
    per-component planning instead of bypassing a multi-component setup helper.

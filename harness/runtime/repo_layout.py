@@ -119,18 +119,35 @@ def references_root(repo: Path) -> Path:
     return repo / "references"
 
 
+# Thin router basename -> topic directory under references_root (#599).
+THIN_REFERENCE_ROUTERS = {
+    "execution-workflows.md": "workflows",
+}
+
+
+def reference_corpus(repo: Path, name: str) -> str:
+    """Prose for a reference. Split routers concatenate their topic files.
+
+    A known thin router is not the prose source once its topic directory
+    exists. Callers that only need the link index read the router file.
+    """
+    root = references_root(repo)
+    topic_name = THIN_REFERENCE_ROUTERS.get(name)
+    if topic_name:
+        topics = root / topic_name
+        files = sorted(topics.glob("*.md")) if topics.is_dir() else []
+        if files:
+            return "\n\n".join(path.read_text(encoding="utf-8") for path in files)
+    return (root / name).read_text(encoding="utf-8")
+
+
 def execution_workflows_corpus(repo: Path) -> str:
     """Full execution-workflow prose after the topic split (#596).
 
     ``execution-workflows.md`` is only the router. Tests and doc greps that need
     section bodies read the ``workflows/*.md`` topics through this helper.
     """
-    root = references_root(repo)
-    topics = root / "workflows"
-    files = sorted(topics.glob("*.md")) if topics.is_dir() else []
-    if files:
-        return "\n\n".join(path.read_text(encoding="utf-8") for path in files)
-    return (root / "execution-workflows.md").read_text(encoding="utf-8")
+    return reference_corpus(repo, "execution-workflows.md")
 
 
 def _prefer_dir(repo: Path, name: str) -> Path:
