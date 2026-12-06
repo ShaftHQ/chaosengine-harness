@@ -28,6 +28,9 @@ jobs:
       - name: Repo hygiene
         run: python3 scripts/ci/check_repo_hygiene.py
 
+      - name: Undefined names
+        run: python3 scripts/ci/check_undefined_names.py
+
       - name: Dead references
         run: python3 scripts/ci/dead_reference.py
 

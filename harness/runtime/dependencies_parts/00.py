@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Collection
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import ctypes.wintypes
 import errno
 import hashlib
@@ -35,6 +35,8 @@ def _load_common():
     try:
         import runtime.common as module
     except ImportError:
+        import importlib.util
+
         spec = importlib.util.spec_from_file_location(
             "runtime.common",
             Path(__file__).resolve().parent / "common.py",

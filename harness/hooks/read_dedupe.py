@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -15,6 +16,16 @@ def _norm(path: str) -> str:
     while text.startswith("./"):
         text = text[2:]
     return text
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
+    spec = importlib.util.spec_from_file_location("ce_atomic_io_read_dedupe", helper)
+    if spec is None or spec.loader is None:
+        raise ImportError(helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.atomic_write_text(path, text)
 
 
 def _state_path(root: Path) -> Path:
@@ -39,8 +50,7 @@ def _load(root: Path) -> dict:
 
 def _save(root: Path, payload: dict) -> None:
     path = _state_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_text(path, json.dumps(payload, indent=2) + "\n")
 
 
 def _overlaps(left: dict, right: dict) -> bool:
