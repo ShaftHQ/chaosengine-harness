@@ -250,7 +250,9 @@ or `CHAOS_ENGINE_UPSTREAM_REPO`). A project-only change is an issue on the
 repository of the project that uses ChaosEngine. Cite each issue URL on
 its line. `nothing actionable` is the only close with no URL when no actionable
 line remains; `awaiting approval:` plus a non-empty draft is the other close
-with no URL. Local memory and the chat note are not tracking. Do not estimate
+with no URL. Novel stop-doing and start-doing lines default to those drafts
+(skill embed after owner approval). Harness-filed bugs and enhancement drafts
+carry an Evidence pack (`runtime/ticket_evidence.py`). Local memory and the chat note are not tracking. Do not estimate
 tokens or cost there.
 [`session_token_usage.py`](../runtime/session_token_usage.py) records local dispatch
 usage. Finalize does not copy that ledger

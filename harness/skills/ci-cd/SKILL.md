@@ -37,6 +37,7 @@ Fix the loop first, then the slowest leg. Commands and diagnostics: [references/
 - A new gate is done only after one real pass and one real fail.
 - Do not move or loosen a gate until the failed step's log explicitly names that gate; a missing log is never evidence for a different gate.
 - Run the cheap local checks before every push. Contract tests that CI runs with plain `unittest` import only the standard library.
+- First push after a reference topic-split (#600): the local Harness suite is green, or the documented workflow-pin suite is green. Command: `python -m pytest -q -p no:cacheprovider -n auto tests`. Record that command and its exit code in the checkpoint or delegation receipt before the push. Installer-contract green does not waive Harness. Do not restart `watch_pr_checks.py` while a known mass-fail pattern on that tip is still open. Offline hosts record `blocking: unverifiable` and the missing command name. Non-doc-split tips keep the existing babysit rules.
 - One PR at a time. Babysit it to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
 - PR wait is event-wake first (`watch_pr_checks.py --wake-file`), else `--adaptive` (in_progress 15s, queued 30s, idle 60s), else static `--interval` floored at 15s. A model turn must not poll CI.
 - A required check uses its own concurrency group (`github.run_id`) and `cancel-in-progress: false`.
