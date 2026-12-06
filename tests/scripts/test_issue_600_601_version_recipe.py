@@ -9,10 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RECIPE = (
-    "python3 scripts/ci/ce_version.py sync\n"
-    "python3 scripts/ci/build_bootstrap.py\n"
-    "python3 scripts/docs/gen_reference.py --check\n"
-    "python3 scripts/ci/ce_version.py check\n"
+    "python3 scripts/ci/ce_version.py sync  # repo-only\n"
+    "python3 scripts/ci/build_bootstrap.py  # repo-only\n"
+    "python3 scripts/docs/gen_reference.py --check  # repo-only\n"
+    "python3 scripts/ci/ce_version.py check  # repo-only\n"
 )
 HARNESS = "python -m pytest -q -p no:cacheprovider -n auto tests"
 ROLES = ROOT / "harness/references/roles.md"
