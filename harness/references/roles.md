@@ -81,10 +81,10 @@ Apply this checklist to the reviewed head. A review that skips a row is incomple
 VERSION bump recipe (#601). Run this order before push when a harness change bumps VERSION. Test-only and docs-only bumps that skip the harness embed stay on the #586 path rules.
 
 ```bash
-python3 scripts/ci/ce_version.py sync
-python3 scripts/ci/build_bootstrap.py
-python3 scripts/docs/gen_reference.py --check
-python3 scripts/ci/ce_version.py check
+python3 scripts/ci/ce_version.py sync  # repo-only
+python3 scripts/ci/build_bootstrap.py  # repo-only
+python3 scripts/docs/gen_reference.py --check  # repo-only
+python3 scripts/ci/ce_version.py check  # repo-only
 ```
 
 `ce_version.py check` exits 1 when VERSION and `_EMBEDDED_VERSION` differ. `gen_reference.py --check` is this same recipe.

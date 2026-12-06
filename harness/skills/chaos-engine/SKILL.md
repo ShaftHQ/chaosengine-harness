@@ -1,6 +1,8 @@
 ---
 name: chaos-engine
-description: Use at task start on every host: canonical ChaosEngine router for main threads and delegates.
+description: >-
+  Use at task start on every host: canonical ChaosEngine router for main
+  threads and delegates.
 license: MIT
 ---
 
