@@ -135,6 +135,9 @@ jobs:
       - name: Mermaid validation
         run: python3 scripts/ci/docs_drift.py --mermaid
 
+      - name: Skill-doc contract
+        run: python3 scripts/ci/overlay_pre_push.py --skill-doc
+
   harness-suite:
     name: Harness suite
     runs-on: ubuntu-latest
