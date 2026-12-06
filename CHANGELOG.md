@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261206.11 - 2026-12-06
+
+- Tests that pin execution-workflow prose read `execution_workflows_corpus` after the #596 topic split, so the thin router no longer mass-fails the Harness suite. Bootstrap embed, generated reference pages, and the Path.home allowlist stay aligned with `VERSION`.
+
 ## 1.20261206.2 - 2026-12-06
 
 - Undefined-names offline gate joins `*_parts` with a single leading `from __future__ import ...` so Python 3.14 no longer treats per-part future imports as mid-file syntax errors.
