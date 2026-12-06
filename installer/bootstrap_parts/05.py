@@ -207,6 +207,19 @@ _AUTO_REPAIR = frozenset({
     "companion-ponytail",
     "companion-icm-architect",
     "git-hooks",
+    "hooks",
+    "core",
+    "mcps",
+    "skills",
+    "roles",
+    "tools",
+    "maven-tools-mcp",
+    "memory",
+    "graphify",
+    "mempalace",
+    "retrieval-config",
+    "mcp-bindings",
+    "secret-guard",
 })
 _AUTO_REPAIR_COMPONENT = {
     "mempalace-config": "mempalace",
@@ -214,6 +227,12 @@ _AUTO_REPAIR_COMPONENT = {
     "companion-ponytail": "ponytail",
     "companion-icm-architect": "icm-architect",
     "git-hooks": "hooks",
+    "retrieval-config": "mempalace",
+    "retrieve-mempalace": "mempalace",
+    "retrieve-graphify": "graphify",
+    "mempalace-owned-excludes": "mempalace",
+    "mempalace-backend": "hosts",
+    "mcp-bindings": "mcps",
 }
 
 
