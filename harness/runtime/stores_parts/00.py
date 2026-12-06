@@ -176,27 +176,53 @@ def resolve_primary_root(cwd: Path) -> Path:
     return _main_worktree(cwd, common)
 
 
-def user_scoped_project_state(cwd: Path) -> Path | None:
-    """Per-repo state outside the worktree when this install is user-scoped.
+def _explicit_user_scope(cwd: Path) -> bool:
+    """True when user scope was chosen. The catalog default is not a choice."""
+    chosen = os.environ.get("CHAOS_ENGINE_SCOPE", "").strip().casefold()
+    if chosen in {"user", "both"}:
+        return True
+    if chosen:
+        return False
+    try:
+        from runtime.install_config import resolve_config
 
-    Key by the primary worktree so linked worktrees share one external state
-    directory. A project-scoped overlay (``.chaos-engine``) on cwd or primary
-    keeps stores in-tree.
+        resolved = resolve_config(cwd)
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+        return False
+    scope = str(resolved.values.get("install.scope") or "").strip().casefold()
+    source = str(resolved.sources.get("install.scope") or "default")
+    return scope in {"user", "both"} and source != "default"
+
+
+def _keeps_in_tree_stores(cwd: Path, primary: Path) -> bool:
+    if (cwd / ".chaos-engine").is_dir() or (primary / ".chaos-engine").is_dir():
+        return True
+    common = resolve_common_dir(cwd)
+    if common is not None and (common / "chaos-engine").exists():
+        return True
+    return (cwd / "graphify-out").exists() or (primary / "graphify-out").exists()
+
+
+def user_scoped_project_state(cwd: Path) -> Path | None:
+    """XDG ``projects/<hash>/`` only for an explicit user-scope install.
+
+    Bare repositories keep ``.git/chaos-engine`` and the worktree
+    ``graphify-out``. The hash is the primary worktree, so linked worktrees
+    share one directory. A project overlay, an existing git palace, or a
+    local ``graphify-out`` stays in the repository.
     """
-    root = cwd.resolve()
     if resolve_common_dir(cwd) is None:
         return None
+    if not _explicit_user_scope(cwd):
+        return None
     primary = resolve_primary_root(cwd)
-    if (root / ".chaos-engine").is_dir() or (primary / ".chaos-engine").is_dir():
+    root = cwd.resolve()
+    if _keeps_in_tree_stores(root, primary):
         return None
     digest = hashlib.sha256(os.path.normcase(str(primary)).encode()).hexdigest()[:12]
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA", "").strip()
-        parent = Path(os.path.expandvars(base)) if base else Path.home() / "AppData" / "Local"
-        return parent / "ce" / "projects" / digest
-    share = os.environ.get("XDG_DATA_HOME", "").strip()
-    parent = Path(os.path.expandvars(share)) if share else Path.home() / ".local" / "share"
-    return parent / "chaos-engine" / "projects" / digest
+    from runtime.user_paths import data_dir
+
+    return data_dir() / "projects" / digest
 
 
 def _local_palace(cwd: Path) -> Path:

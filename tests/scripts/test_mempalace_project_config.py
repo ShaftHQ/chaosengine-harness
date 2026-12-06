@@ -42,8 +42,6 @@ def _load_module(name: str, relative: str):
 
 def _repo(path: Path, model: str) -> None:
     subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True)
-    # Project overlay keeps resolve_palace on the in-tree .git palace (#595).
-    (path / ".chaos-engine").mkdir(exist_ok=True)
     palace = path / ".git" / "chaos-engine" / "mempalace"
     palace.mkdir(parents=True)
     connection = sqlite3.connect(palace / "sqlite_exact.sqlite3")

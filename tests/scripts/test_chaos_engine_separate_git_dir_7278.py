@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,11 +35,7 @@ class SeparateGitDir7278Test(unittest.TestCase):
             git(base, "init", "-q", "--separate-git-dir", str(base / "ws.git"), "work")
             work = base / "work"
             self.assertEqual(work, stores.resolve_primary_root(work))
-            # No project overlay → user-scoped external graph (#595); still keyed
-            # to the primary worktree, not the separate git dir.
-            graph = stores.resolve_graph_out(work)
-            self.assertEqual(stores.user_scoped_project_state(work) / "graphify-out", graph)
-            self.assertFalse(str(graph).startswith(str(work)))
+            self.assertEqual(work / "graphify-out", stores.resolve_graph_out(work))
 
     def test_plain_repo_is_unchanged(self):
         stores = load()
@@ -45,9 +43,23 @@ class SeparateGitDir7278Test(unittest.TestCase):
             work = Path(temporary).resolve()
             git(work, "init", "-q")
             self.assertEqual(work, stores.resolve_primary_root(work))
-            graph = stores.resolve_graph_out(work)
-            self.assertEqual(stores.user_scoped_project_state(work) / "graphify-out", graph)
-            self.assertFalse(str(graph).startswith(str(work)))
+            self.assertEqual(work / "graphify-out", stores.resolve_graph_out(work))
+
+    def test_explicit_user_scope_keys_the_worktree(self):
+        stores = load()
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            git(base, "init", "-q", "--separate-git-dir", str(base / "ws.git"), "work")
+            work = base / "work"
+            with unittest.mock.patch.dict(
+                os.environ,
+                {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(base / "xdg")},
+            ):
+                state = stores.user_scoped_project_state(work)
+                self.assertIsNotNone(state)
+                self.assertEqual(state / "graphify-out", stores.resolve_graph_out(work))
+                self.assertFalse(str(state).startswith(str(work)))
+                self.assertFalse(str(state).startswith(str(base / "ws.git")))
 
 
 if __name__ == "__main__":

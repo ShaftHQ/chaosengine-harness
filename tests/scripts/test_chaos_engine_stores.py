@@ -71,8 +71,6 @@ class SharedStoreTest(unittest.TestCase):
         )
         self.linked = self.sandbox / "linked"
         self.git("worktree", "add", "-b", "feature", str(self.linked), cwd=self.primary)
-        # Project overlay keeps stores in-tree; without it #595 routes to XDG.
-        (self.primary / ".chaos-engine").mkdir()
         self.stores = load_stores()
         self.home = self.sandbox / "home"
         self.home.mkdir()
@@ -103,8 +101,22 @@ class SharedStoreTest(unittest.TestCase):
         )
         self.assertEqual(primary_graph, linked_graph)
         self.assertEqual(self.primary / "graphify-out", primary_graph)
-        # Linked worktree with no overlay still inherits primary project scope.
         self.assertIsNone(self.stores.user_scoped_project_state(self.linked))
+
+    def test_explicit_user_scope_shares_the_primary_root_hash(self):
+        env = {
+            "CHAOS_ENGINE_SCOPE": "user",
+            "XDG_DATA_HOME": str(self.sandbox / "xdg"),
+        }
+        with unittest.mock.patch.dict(os.environ, env):
+            primary_state = self.stores.user_scoped_project_state(self.primary)
+            linked_state = self.stores.user_scoped_project_state(self.linked)
+            self.assertIsNotNone(primary_state)
+            self.assertEqual(primary_state, linked_state)
+            self.assertEqual(primary_state / "graphify-out", self.stores.resolve_graph_out(self.linked))
+            self.assertEqual(primary_state / "mempalace", self.stores.resolve_palace(self.linked))
+            self.assertFalse(str(primary_state).startswith(str(self.primary)))
+            self.assertFalse(str(primary_state).startswith(str(self.linked)))
 
     def test_incremental_mine_paths_stays_incremental_for_large_change_sets(self):
         """#7465: a tip delta above the old 400-file limit must not force a full mine."""
