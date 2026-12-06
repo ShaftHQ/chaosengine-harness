@@ -1150,8 +1150,104 @@ def git_husk_status(project: Path | None = None) -> tuple[str, ...]:
     return (level, f"husk .git. {_husk_recovery_advice(root)}")
 
 
+def _runtime_piece(name: str):
+    module_path = runtime_module(checkout_root(), name)
+    if not module_path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("ce_doctor_" + name.replace(".", "_"), module_path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _plan_terminal(env: dict) -> str:
+    if env.get("TMUX"):
+        return "tmux"
+    if env.get("ZELLIJ"):
+        return "zellij"
+    if env.get("KITTY_WINDOW_ID"):
+        return "kitty"
+    if env.get("WEZTERM_PANE"):
+        return "wezterm"
+    if env.get("WT_SESSION"):
+        return "wt"
+    program = str(env.get("TERM_PROGRAM") or "").casefold()
+    if program in {"vscode", "cursor", "antigravity", "jetbrains-jediterm"}:
+        return "ide"
+    if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return "gnome-terminal"
+    return "none"
+
+
+def attach_plan_tracker_doctor(result: dict, project: Path) -> None:
+    """Informational sticky-tracker row. Never changes the doctor verdict."""
+    if not isinstance(result, dict):
+        return
+    components = result.get("components")
+    if not isinstance(components, dict):
+        components = {}
+        result["components"] = components
+    env = dict(os.environ)
+    raw = str(env.get("CHAOS_ENGINE_PLAN_PANE_MODE") or "auto").strip().casefold()
+    mode = raw if raw in {"auto", "split-only", "window", "off"} else "auto"
+    sticky = str(env.get("CHAOS_ENGINE_STICKY_CHECKLIST") or "1").strip().casefold()
+    enabled = sticky not in {"0", "false", "no", "off"}
+    watcher = "idle"
+    pane = _runtime_piece("plan_pane.py")
+    if pane is not None:
+        try:
+            payload = pane.read_sentinel(Path(project))
+            pid = payload.get("pid")
+            if pane._pid_alive(pid):
+                watcher = "running pid=%s" % int(pid)
+        except Exception:
+            watcher = "idle"
+    components["plan-tracker"] = {
+        "status": "healthy",
+        "taskImpact": "advisory",
+        "detail": "enabled=%s; pane_mode=%s; detected_terminal=%s; %s"
+        % (str(enabled).lower(), mode, _plan_terminal(env), watcher),
+    }
+
+
+def attach_dual_layer_doctor(result: dict, project: Path) -> None:
+    """Informational coexistence row. Calls user_layer.project_skill_wins."""
+    if not isinstance(result, dict):
+        return
+    components = result.get("components")
+    if not isinstance(components, dict):
+        components = {}
+        result["components"] = components
+    detail = "audit unavailable"
+    layer = _runtime_piece("user_layer.py")
+    if layer is not None and hasattr(layer, "project_skill_wins"):
+        try:
+            skill = layer.project_skill_wins(Path(project))
+            user_on = (layer.data_dir() / "user-receipt.json").is_file()
+            project_on = Path(skill).is_file()
+            if user_on and project_on:
+                detail = "project wins; zero duplicate firing"
+            elif project_on:
+                detail = "project-only; project wins"
+            elif user_on:
+                detail = "user-only"
+            else:
+                detail = "neither layer"
+        except Exception:
+            detail = "audit unavailable"
+    components["dual-layer"] = {
+        "status": "healthy",
+        "taskImpact": "advisory",
+        "detail": detail,
+    }
+
+
 def apply_git_husk_doctor(result: dict[str, object], project: Path) -> None:
     """Attach a git-husk row. WARN by default; recovery-required only if secret guard cannot run."""
+    attach_plan_tracker_doctor(result, project)
+    attach_dual_layer_doctor(result, project)
     if not is_husk_git(project):
         return
     components = result.get("components")

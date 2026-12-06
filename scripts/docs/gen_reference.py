@@ -528,7 +528,8 @@ def render_llms(root: Path) -> str:
         "",
         "Activate the contract: `python3 .chaos-engine/tool.py entry` (source checkout: `python3 harness/tool.py entry`).",
         "",
-        "Plan tracker defaults on: `plan.sticky_checklist` and `plan.auto_pane`.",
+        "Plan tracker defaults on: `plan.sticky_checklist`, `plan.auto_pane`, `plan.pane_mode=auto`.",
+        "Defaults on: caveman=ultra, ponytail=ultra, radio silence, MemPalace, Graphify, sticky tracker. Project wins automatically when a user layer is also installed.",
         "",
     ]
     text = "\n".join(lines)
