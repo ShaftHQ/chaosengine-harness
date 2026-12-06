@@ -889,6 +889,49 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
     return None
 
 
+def _is_delegation_step(step: dict) -> bool:
+    sid = str(step.get("id") or "")
+    return sid.startswith("dlg-") or bool(step.get("delegation"))
+
+
+def merge_folded_steps(existing: list[dict], folded: list[dict]) -> list[dict]:
+    """Merge folded todo steps into existing steps.
+
+    Keeps terminal delegation steps missing from folded payload so a todo
+    snapshot cannot wipe completed/failed delegation history.
+    """
+    folded_ids = {str(step.get("id")) for step in folded if isinstance(step, dict)}
+    by_existing = {str(step.get("id")): step for step in existing if isinstance(step, dict)}
+    merged: list[dict] = []
+    for step in folded:
+        if not isinstance(step, dict):
+            continue
+        sid = str(step.get("id"))
+        old = by_existing.get(sid)
+        if old and _is_delegation_step(old) and old.get("status") in TERMINAL_STATUSES:
+            kept = copy.deepcopy(step)
+            kept["status"] = old.get("status", kept.get("status"))
+            if old.get("evidence"):
+                kept["evidence"] = copy.deepcopy(old["evidence"])
+            if old.get("note") and not kept.get("note"):
+                kept["note"] = old["note"]
+            if old.get("activeText") and not kept.get("activeText"):
+                kept["activeText"] = old["activeText"]
+            kept["delegation"] = True
+            merged.append(kept)
+            continue
+        merged.append(step)
+    for step in existing:
+        if not isinstance(step, dict):
+            continue
+        sid = str(step.get("id"))
+        if sid in folded_ids:
+            continue
+        if _is_delegation_step(step) or step.get("status") in TERMINAL_STATUSES:
+            merged.append(step)
+    return merged
+
+
 def apply_fold(task: str, tool: str, payload: dict) -> bool:
     """Observe-only fold. An unknown payload prints one line and changes nothing."""
     plan = load(task)
@@ -899,6 +942,7 @@ def apply_fold(task: str, tool: str, payload: dict) -> bool:
     if folded is None:
         print(f"plan fold ignored unknown tool payload: {tool}", file=sys.stderr)
         return False
+    folded = merge_folded_steps(plan["steps"], folded)
     old_structure = [(step["id"], step["title"]) for step in plan["steps"]]
     new_structure = [(step["id"], step["title"]) for step in folded]
     old_status = [(step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"]]
