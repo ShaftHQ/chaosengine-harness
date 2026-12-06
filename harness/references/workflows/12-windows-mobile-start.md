@@ -27,7 +27,7 @@ gradle -version
 
 A wrapper that waits uses a deadline, for example
 `tool.py job wait <name> --timeout 60`, or a counted loop that exits when the
-deadline passes. See [durable jobs](durable-jobs.md).
+deadline passes. See [durable jobs](../durable-jobs.md).
 
 ### Fail loud on Linux-only tools
 
@@ -83,7 +83,7 @@ Embed the table from `sdlc_flows.traceability_matrix` (requirement, check, resul
 
 ### Techniques
 
-Name the technique and the partition or boundary on each input-bearing check. See [test-design](test-design.md).
+Name the technique and the partition or boundary on each input-bearing check. See [test-design](../test-design.md).
 
 ## Completion report
 
@@ -189,13 +189,13 @@ gate **fails closed** on a match.
 4. Added lines of `merge-base...HEAD` (unified diff `+` lines only; removals
    are ignored so scrub PRs that delete a marker are not blocked by `-` lines)
 
-Library: [`client_name_scrub.py`](../runtime/client_name_scrub.py). Overlay pre-push
+Library: [`client_name_scrub.py`](../../runtime/client_name_scrub.py). Overlay pre-push
 calls it on live pushes. Tests inject a **synthetic** placeholder via env; they
 must not embed real client markers.
 
 ### Related
 
-Mobile-retro harness helpers: [mobile-retro-harness.md](mobile-retro-harness.md).
+Mobile-retro harness helpers: [mobile-retro-harness.md](../mobile-retro-harness.md).
 
 ## Mechanical helper
 
@@ -206,6 +206,6 @@ ambiguity and returns it upward.
 On-demand profiles are not roles and are not always-loaded router routes.
 They are not a second policy authority. Load one only when the task asks for that lane.
 
-- Designer: [chaos-engine/references/profiles/designer.md](installer-program.md#designer-profile)
-- Orchestrator: [chaos-engine/references/profiles/orchestrator.md](profiles/orchestrator.md)
+- Designer: [chaos-engine/references/profiles/designer.md](../installer-program.md#designer-profile)
+- Orchestrator: [chaos-engine/references/profiles/orchestrator.md](../profiles/orchestrator.md)
 

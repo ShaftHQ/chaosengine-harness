@@ -67,7 +67,7 @@ re-found by a reviewer instead of accumulating into a check.
 
 ### Delegate covenant
 
-[Roles](roles.md) states how each host carries this. Either way, every dispatch
+[Roles](../roles.md) states how each host carries this. Either way, every dispatch
 carries it:
 
 > Load the canonical ChaosEngine entrypoint before all other work. Evidence over
@@ -85,10 +85,10 @@ using it. The mechanical model omits that clause because it may not delegate.
 
 ### Returned-work review
 
-Read diff and tests in the two passes [roles](roles.md) gives the reviewer.
+Read diff and tests in the two passes [roles](../roles.md) gives the reviewer.
 Route every finding to `patch`, `ticket`, `decision_needed`, or `dismiss`.
 Orchestrator owns final severity because it has full context. Use the
-[verification-gap lens](work-github-playbook.md#verification-gap-lens) for behavior that could break
+[verification-gap lens](../work-github-playbook.md#verification-gap-lens) for behavior that could break
 without a failing check.
 
 ### Outcome class to brief fix

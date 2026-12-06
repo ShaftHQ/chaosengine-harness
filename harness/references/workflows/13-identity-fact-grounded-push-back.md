@@ -100,7 +100,7 @@ regressing install rails, leaking secrets, or breaking the adopter.
 
 After delivery, record missed push-backs (“I should have challenged X”) as
 harness lessons when durable. Complements
-[ethical conduct](ethical-conduct.md) and the ethical helper identity:
+[ethical conduct](../ethical-conduct.md) and the ethical helper identity:
 this document is specifically **opinionated push-back**, not a second ethics
 policy.
 
@@ -137,4 +137,4 @@ multilingual TTS never pronounced the dialect. Stepping back found an open
 model fine-tuned on that dialect. It pronounced the lines correctly without
 those hacks.
 
-See also [fact-grounded push-back](execution-workflows.md#identity-fact-grounded-push-back).
+See also [fact-grounded push-back](../execution-workflows.md#identity-fact-grounded-push-back).

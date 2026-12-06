@@ -120,7 +120,7 @@ cleanup without weakening that guard.
 
 ### After a parallel stream ships
 
-See also [parallel streams](parallel-streams.md#post-merge-own-cleanup).
+See also [parallel streams](../parallel-streams.md#post-merge-own-cleanup).
 
 When a stream's PR is merged (or its push is verified on the remote), append
 every task-owned scratch path and worktree to that stream's ownership row as
@@ -136,8 +136,8 @@ branch until the separate local-branch step re-checks attachment, ancestry,
 and MERGED. Remote delete stays opt-in via that flag — never repository- or
 machine-scope cleanup.
 
-Filesystem scratch still follows [delete-check discipline](execution-workflows.md#delete-check-discipline-d5)
-and [delete guard](execution-workflows.md#delete-guard): clean + pushed may pass; dirty / unpushed
+Filesystem scratch still follows [delete-check discipline](../execution-workflows.md#delete-check-discipline-d5)
+and [delete guard](../execution-workflows.md#delete-guard): clean + pushed may pass; dirty / unpushed
 need owner codes; never-touch paths refuse even with a code. The pre-rebase
 secret/artifact guard exits `2` with the offending path list on stderr (never
 printing contents) and refuses deleting `.gitignore` or adding
