@@ -1173,8 +1173,8 @@ def ensure_mempalace_exact_target(project: Path) -> Path:
         raise RuntimeError("MemPalace init did not create the exact target")
     if database.exists() or is_link_or_reparse(database):
         raise RuntimeError("MemPalace init did not create the exact target")
-    with closing(sqlite3.connect(database)) as connection:
-     try:
+    connection = sqlite3.connect(database)
+    try:
         connection.executescript(
             """
             PRAGMA journal_mode=WAL;
@@ -1203,7 +1203,8 @@ def ensure_mempalace_exact_target(project: Path) -> Path:
             """
         )
         connection.commit()
-     finally:
+    finally:
+        # Checkpoint then close once. Do not also wrap with closing().
         _close_sqlite(connection)
     if not database.is_file():
         raise RuntimeError("MemPalace init did not create the exact target")

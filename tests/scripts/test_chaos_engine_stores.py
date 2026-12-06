@@ -1275,6 +1275,8 @@ class PalaceSnapshot7118Test(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)  # nosec B603 B607
+        # Project overlay keeps resolve_palace on the in-tree .git palace (#595).
+        (self.root / ".chaos-engine").mkdir()
         self.palace = self.root / ".git" / "chaos-engine" / "mempalace"
         self.palace.mkdir(parents=True)
         self.database = self.palace / "sqlite_exact.sqlite3"
