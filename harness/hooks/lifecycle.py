@@ -743,6 +743,19 @@ def _emit_hook_output(output: dict, result: int, host: str) -> None:
     _write_json(output, sys.stderr if host == "claude" and result == 2 else sys.stdout)
 
 
+def _protocol_failure_reason(event_name: str, error: BaseException) -> str:
+    """Name a delete-guard failure that escaped before the callback printed JSON.
+
+    ``Unsure`` from a ``git worktree remove`` loop is a real refusal. Replacing
+    it with only ``HOOK_PROTOCOL_ERROR`` hides the cause (#590). Other
+    exceptions stay on that generic reason.
+    """
+    if event_name != "PreToolUse" or type(error).__name__ != "Unsure":
+        return ""
+    detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+    return "Delete guard (#489): " + detail
+
+
 def _fail_closed_pretool(reason: str) -> int:
     host = os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower()
     _emit_hook_output({"decision": "block", "reason": reason}, 2, host)
@@ -838,7 +851,15 @@ def run_hook_protocol(
     except (Exception, KeyboardInterrupt, SystemExit) as error:
         print(f"Hook protocol error: {error}", file=sys.stderr)
         try:
-            output = _call_adapt(adapt_output, fallback(event_name, host), event_name, host, native_event)
+            fallback_output = fallback(event_name, host)
+            if not isinstance(fallback_output, dict):
+                fallback_output = {}
+            named = _protocol_failure_reason(event_name, error)
+            if named:
+                fallback_output = dict(fallback_output)
+                fallback_output["decision"] = "block"
+                fallback_output["reason"] = named
+            output = _call_adapt(adapt_output, fallback_output, event_name, host, native_event)
             if not isinstance(output, dict):
                 raise ValueError("adapted fallback output is not a JSON object")
             json.dumps(output, allow_nan=False)
