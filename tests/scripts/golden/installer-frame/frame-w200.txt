@@ -1,6 +1,6 @@
 ===== start
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
 ██▌   ▟▙ ██▌
@@ -19,10 +19,10 @@
 
 ===== note-commit
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -38,10 +38,10 @@
 
 ===== complete-resolve
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -56,10 +56,10 @@
 
 ===== begin-download
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -76,10 +76,10 @@
 
 ===== detail
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -96,10 +96,10 @@
 
 ===== complete-download
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -114,10 +114,10 @@
 
 ===== complete-core
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -132,10 +132,10 @@
 
 ===== provision-detail
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -153,10 +153,10 @@
 ===== stray-stderr
 injected-provision-note
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -174,10 +174,10 @@ injected-provision-note
 ===== shrink
 injected-provision-note
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -193,10 +193,10 @@ injected-provision-note
 ===== grow
 injected-provision-note
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀
@@ -213,10 +213,10 @@ injected-provision-note
 ===== fail
 injected-provision-note
 
-   ▗▄▄▄▄▟      ChaosEngine 1.20261129.26
+   ▗▄▄▄▄▟      ChaosEngine 1.20261206.15
  ▗▟██████▐█▙▖    Project    /tmp/ce-frame-project
 ▟██▀    █▞▀▀▀    Source     ShaftHQ/chaosengine-harness@main
-██▌   ▟▙ ██▌     Commit     abababababababababababababababababababab
+██▌   ▟▙ ██▌     Commit     abababababab
 ██▌   ▝▀ █▄▄
 ▜██▄    █  ▄▄
  ▝▜██████▐██▀

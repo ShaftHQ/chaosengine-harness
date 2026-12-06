@@ -535,7 +535,7 @@ def test_install_sh_pins_skills_and_leaves_host_skill_dirs(tmp_path, monkeypatch
     )
     try:
         completed = subprocess.run(
-            [posix_bash(), str(ROOT / "install.sh")],
+            [posix_bash(), str(ROOT / "install.sh"), "--scope", "project"],
             cwd=project,
             env=env,
             capture_output=True,

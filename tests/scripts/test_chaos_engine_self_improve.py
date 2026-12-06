@@ -9,7 +9,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import hooks_root, runtime_root, references_root, skills_root  # noqa: E402
+from runtime.repo_layout import (  # noqa: E402
+    execution_workflows_corpus,
+    hooks_root,
+    runtime_root,
+    references_root,
+    skills_root,
+)
 
 
 def _layout_file(relative: str) -> Path:
@@ -19,6 +25,12 @@ def _layout_file(relative: str) -> Path:
     if top == "skills":
         return skills_root(ROOT) / rest
     return ROOT / relative
+
+
+def _layout_text(relative: str) -> str:
+    if relative == "references/execution-workflows.md":
+        return execution_workflows_corpus(ROOT)
+    return _layout_file(relative).read_text(encoding="utf-8")
 
 def _module_text(path: Path) -> str:
     parts = path.parent / f"{path.stem}_parts"
@@ -187,7 +199,7 @@ class SelfImproveSkillTests(unittest.TestCase):
                  "skills/self-improve/SKILL.md", "skills/self-improve/references/activation.md",
                  "addons/design-skills/references/pipelines/runbook.md")
         for home in homes:
-            text = " ".join(_layout_file(home).read_text(encoding="utf-8").split())
+            text = " ".join(_layout_text(home).split())
             with self.subTest(home=home):
                 self.assertIn("Learning Session after every final delivery", text)
                 self.assertNotIn("only when a trigger fired", text)

@@ -71,6 +71,8 @@ class SharedStoreTest(unittest.TestCase):
         )
         self.linked = self.sandbox / "linked"
         self.git("worktree", "add", "-b", "feature", str(self.linked), cwd=self.primary)
+        # Project overlay keeps stores in-tree; without it #595 routes to XDG.
+        (self.primary / ".chaos-engine").mkdir()
         self.stores = load_stores()
         self.home = self.sandbox / "home"
         self.home.mkdir()
@@ -101,6 +103,8 @@ class SharedStoreTest(unittest.TestCase):
         )
         self.assertEqual(primary_graph, linked_graph)
         self.assertEqual(self.primary / "graphify-out", primary_graph)
+        # Linked worktree with no overlay still inherits primary project scope.
+        self.assertIsNone(self.stores.user_scoped_project_state(self.linked))
 
     def test_incremental_mine_paths_stays_incremental_for_large_change_sets(self):
         """#7465: a tip delta above the old 400-file limit must not force a full mine."""

@@ -1022,7 +1022,13 @@ class IexBomTest(unittest.TestCase):
         ps1 = ROOT / "install.ps1"
         clean_content = ps1.read_text(encoding="utf-8")
         lines = clean_content.splitlines()
-        snippet = "\n".join(lines[:51]) + "\nreturn\n"
+        # Include the full param() block (Lifecycle/Component grew past the
+        # old lines[:51] cut and left a trailing comma → false ParserError).
+        close = next(
+            (i for i, line in enumerate(lines) if line.strip() == ")" and i > 0),
+            51,
+        )
+        snippet = "\n".join(lines[: close + 1]) + "\nreturn\n"
         bom_snippet = "\ufeff" + snippet
         result_clean = subprocess.run(
             [pwsh, "-NoProfile", "-Command", snippet],

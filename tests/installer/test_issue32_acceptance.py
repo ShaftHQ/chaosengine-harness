@@ -694,7 +694,8 @@ def test_docs_pin_block_and_flag_table():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     install = install_doc(ROOT).read_text(encoding="utf-8")
     assert "## Pin, verify, uninstall" in readme
-    assert readme.count("curl -fsSL") == 1
+    # Default user-scope + project-scope one-liners (#595).
+    assert readme.count("curl -fsSL") == 2
     assert "| `--dry-run`" in install
     assert "| `-DryRun`" in install
     assert "--version" in install and "-NoModifyPath" in install
