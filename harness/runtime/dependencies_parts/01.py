@@ -96,12 +96,16 @@ def probe_account_dependency(
     *,
     runner=subprocess.run,
     timeout: float | int | None = None,
+    command_prefix: list[str] | None = None,
 ) -> dict[str, object]:
     """Run bounded version and functional probes for one account executable."""
     probe = contract.get("probe")
     if not isinstance(probe, list) or not all(isinstance(item, str) for item in probe):
         raise ValueError(f"dependency probe contract is invalid: {name}")
-    command = [executable_path, *_shim_arguments(_probe_path(executable_path)), *probe[1:]]
+    if command_prefix:
+        command = [*command_prefix, *probe[1:]]
+    else:
+        command = [executable_path, *_shim_arguments(_probe_path(executable_path)), *probe[1:]]
     if os.name == "nt" and executable_path.lower().endswith((".cmd", ".bat")):
         command = ["cmd", "/c", *command]
     environment = {
@@ -160,7 +164,10 @@ def probe_account_dependency(
         if classification == "code-integrity-blocked":
             failed["code"] = "CE-OS-APP-CONTROL-BLOCKED"
             failed["fixNext"] = APP_CONTROL_FIX_NEXT
-        return failed
+        return _retry_unsigned_launcher(
+            name, executable_path, contract, failed,
+            runner=runner, timeout=timeout_seconds, command_prefix=command_prefix,
+        )
 
     retried = False
     try:
@@ -239,7 +246,46 @@ def probe_account_dependency(
         probed["fixNext"] = APP_CONTROL_FIX_NEXT
     if extra_import is not None:
         probed["extraImport"] = extra_import
-    return probed
+    return _retry_unsigned_launcher(
+        name, executable_path, contract, probed,
+        runner=runner, timeout=timeout, command_prefix=command_prefix,
+    )
+
+
+def _retry_unsigned_launcher(
+    name: str,
+    executable_path: str,
+    contract: dict[str, object],
+    result: dict[str, object],
+    *,
+    runner,
+    timeout,
+    command_prefix: list[str] | None,
+) -> dict[str, object]:
+    """Retry graphify/mempalace via ``.cmd`` or signed ``python -m`` after SAC."""
+    if command_prefix is not None or name not in {"graphify", "mempalace"}:
+        return result
+    if result.get("classification") != "code-integrity-blocked":
+        return result
+    for prefix in _unsigned_launcher_prefixes(name, executable_path):
+        retried = probe_account_dependency(
+            name,
+            executable_path,
+            contract,
+            runner=runner,
+            timeout=timeout,
+            command_prefix=prefix,
+        )
+        if retried.get("classification") == "code-integrity-blocked":
+            continue
+        retried["launcherFallback"] = prefix
+        retried["executable"] = prefix[0]
+        return retried
+    result["taskImpact"] = "advisory"
+    result["status"] = "degraded"
+    result["sacFallbackExhausted"] = True
+    result["fixNext"] = _optional_store_fix_next(name)
+    return result
 
 
 def _graphify_uv_tool_roots() -> list[Path]:
@@ -333,6 +379,41 @@ def _graphify_tool_python(executable_path: str) -> str | None:
         if found:
             return found
     return _graphify_sibling_python(path)
+
+
+def _signed_module_python(tool_name: str, executable_path: str) -> str | None:
+    """Signed venv interpreter beside an unsigned uv console-script launcher."""
+    parent = Path(executable_path).parent
+    if parent.name.casefold() == "scripts":
+        for item in ("python.exe", "python"):
+            candidate = parent / item
+            if candidate.is_file():
+                return str(candidate)
+    if tool_name == "graphify":
+        return _graphify_tool_python(executable_path)
+    return None
+
+
+def _unsigned_launcher_prefixes(tool_name: str, executable_path: str) -> list[list[str]]:
+    """``.cmd`` then ``python -m`` when SAC blocks an unsigned uv ``.exe``."""
+    prefixes: list[list[str]] = []
+    path = Path(executable_path)
+    if path.suffix.casefold() == ".exe":
+        cmd = path.with_suffix(".cmd")
+        if cmd.is_file():
+            prefixes.append([str(cmd)])
+    python = _signed_module_python(tool_name, executable_path)
+    if python:
+        prefixes.append([python, "-m", tool_name])
+    return prefixes
+
+
+def _optional_store_fix_next(tool_name: str) -> str:
+    flag = tool_name[:1].upper() + tool_name[1:]
+    return (
+        f"Windows: rerun with -Without{flag} (PowerShell) or --without-{tool_name} (bash), "
+        "or use signed python.org Python."
+    )
 
 
 def _cpython_version_token(executable: str, runner) -> str | None:
@@ -701,12 +782,20 @@ def discover_account_commands(
         # The installer upgrades a tool to the latest stable it can run.
         # A later probe, including a hook, does not fail that tool for a
         # version that differs from the pin. PATH may still hold an older copy.
+        fallback = probed.get("launcherFallback")
+        chosen = sibling_paths[primary]
+        if isinstance(fallback, list) and fallback and isinstance(fallback[0], str):
+            chosen = fallback[0]
+            commands[primary] = chosen
+            sibling_paths[primary] = chosen
         components[name] = {
             "status": "healthy" if probed["healthy"] else "broken",
             **probed,
-            "executable": sibling_paths[primary],
+            "executable": chosen,
             "siblings": sibling_paths,
         }
+        if probed.get("status") == "degraded":
+            components[name]["status"] = "degraded"
     _bind_managed_node_siblings(commands, components)
     publish_user_tool_paths(commands, _published_command_versions(components))
     return components, commands
