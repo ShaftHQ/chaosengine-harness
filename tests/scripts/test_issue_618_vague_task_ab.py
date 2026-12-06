@@ -98,14 +98,13 @@ class VagueTaskAbTests(unittest.TestCase):
         self.assertIn(f"--background-wait-timeout {expected['background_wait_timeout']}", command)
 
     def test_no_machine_local_workspace_paths(self):
-        proc = subprocess.run(
-            ["rg", "/workspace/", str(EXP)],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertEqual(proc.stdout, "")
+        offenders = []
+        for path in sorted(EXP.rglob("*")):
+            if not path.is_file():
+                continue
+            if b"/workspace/" in path.read_bytes():
+                offenders.append(path.relative_to(EXP).as_posix())
+        self.assertEqual(offenders, [])
 
     def test_experiment_report_template_names_durable_evidence(self):
         template = ROOT / ".github" / "ISSUE_TEMPLATE" / "experiment_report.yml"
