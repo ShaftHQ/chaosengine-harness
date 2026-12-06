@@ -1254,8 +1254,76 @@ def _open_pr_numbers(cwd: Path) -> list[int] | None:
     return numbers
 
 
+def _entry_gate_module():
+    here = Path(__file__).resolve().parent
+    path = here / "entry_gate.py"
+    if not path.is_file():
+        path = here.parent / "entry_gate.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_entry_gate", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def _event_session_id(event: dict) -> str:
+    value = event.get("session_id") or event.get("sessionId") or ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _entrypoint_ack_due(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> bool:
+    blob = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False)
+    text = f"{tool_name}\n{blob}\n" + "\n".join(commands)
+    folded = text.casefold()
+    if "skill.md" in folded:
+        return True
+    return bool(re.search(r"tool\.py\s+entry\b", folded))
+
+
+def note_entrypoint_ack(event: dict, event_name: str, commands: tuple[str, ...] = ()) -> None:
+    """PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
+    if event_name != "PostToolUse":
+        return
+    session_id = _event_session_id(event)
+    if not session_id:
+        return
+    tool_name = str(event.get("tool_name") or "")
+    tool_input = event.get("tool_input")
+    if not _entrypoint_ack_due(tool_name, tool_input, commands):
+        return
+    gate = _entry_gate_module()
+    if gate is None:
+        return
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
+def entry_gate_pretool_reason(event: dict, event_name: str) -> str:
+    """PreToolUse denial from entry_gate. Empty when the call may proceed."""
+    if event_name != "PreToolUse":
+        return ""
+    gate = _entry_gate_module()
+    if gate is None:
+        return ""
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    reason = gate.check_pretool(
+        str(event.get("tool_name") or ""),
+        event.get("tool_input"),
+        session_id=_event_session_id(event),
+        root=root,
+    )
+    return reason or ""
+
+
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
+    note_entrypoint_ack(event, event_name, commands)
+    gated = entry_gate_pretool_reason(event, event_name)
+    if gated:
+        return gated, None
     if _preventive_event(event_name):
         bundle = generated_bundle_edit_reason(
             str(event.get("tool_name") or ""),
