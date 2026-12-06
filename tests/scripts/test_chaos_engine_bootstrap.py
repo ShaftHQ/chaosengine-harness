@@ -1991,27 +1991,33 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary)
-            with mock.patch.object(module.time, "sleep"):
-                source = module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE",
-                    COMMIT_ONE,
-                    destination,
-                    opener=opener(good),
-                )
+            cache = Path(temporary) / "cache-good"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
+                with mock.patch.object(module.time, "sleep"):
+                    source = module.download_source(
+                        "ShaftHQ/SHAFT_ENGINE",
+                        COMMIT_ONE,
+                        destination,
+                        opener=opener(good),
+                    )
             self.assertEqual(skill, (source / "skills/chaos-engine/SKILL.md").read_bytes())
             self.assertFalse((destination / "shaft-engine").exists())
             self.assertFalse((destination / "outside.txt").exists())
 
         with tempfile.TemporaryDirectory() as temporary:
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ), self.assertRaisesRegex(ValueError, "does not match"):
-                module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE",
-                    COMMIT_ONE,
-                    Path(temporary),
-                    opener=opener(bad),
-                )
+            # Fresh cache: a warm blob from the good download must not skip
+            # tarball integrity checks (#594/#595 download cache).
+            cache = Path(temporary) / "cache-bad"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
+                with mock.patch.object(module.time, "sleep"), mock.patch.object(
+                    module, "resolve_local_clone", return_value=None
+                ), self.assertRaisesRegex(ValueError, "does not match"):
+                    module.download_source(
+                        "ShaftHQ/SHAFT_ENGINE",
+                        COMMIT_ONE,
+                        Path(temporary),
+                        opener=opener(bad),
+                    )
 
     def _tree_sha_tarball_opener(self, module, archive: bytes, *, core_files, pack_files, addon_files):
         core_sha = module.source_directory_tree_sha(core_files)
