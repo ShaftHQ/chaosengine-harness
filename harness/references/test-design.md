@@ -64,6 +64,9 @@ A changed test names one oracle: specified, derived, metamorphic, differential, 
 Three reruns that disagree are flake (`rerun-to-flake` in `runtime/sdlc_flows.py`).
 Completion reports keep a requirement, check, and result row.
 
-## Records
+## Harness suite failure classes
 
+Mega tip splits (#598, #604): one root cause, one fast check. 1) Thin-router content pin — `read_text` on a split router for topic prose (`python3 scripts/ci/check_thin_router.py`, repo-only). 2) Path-constant alias — `NAME = …/execution-workflows.md` then `NAME.read_text()`. 3) Version embed desync — VERSION bump without embed/reference refresh. 4) Snapshot and banner drift. 5) Push before the local subset — thin-router check before first push of a split. Router `is_file`, link-index, and direct `workflows/*.md` reads stay valid.
+
+## Records
 [test-plan.md](execution-workflows.md#test-plan), [completion-report.md](execution-workflows.md#completion-report), [incident-report.md](execution-workflows.md#incident-report).

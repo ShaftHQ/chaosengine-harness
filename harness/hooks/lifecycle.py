@@ -263,9 +263,9 @@ def stopped_companion_names(text: str) -> frozenset[str]:
     if "normal mode" in folded:
         return frozenset(COMPANION_CARDS)
     stopped = set()
-    if "stop caveman" in folded:
+    if "stop caveman" in folded or "--without-caveman" in folded:
         stopped.add("caveman")
-    if "stop ponytail" in folded:
+    if "stop ponytail" in folded or "--without-ponytail" in folded:
         stopped.add("ponytail")
     return frozenset(stopped)
 
@@ -550,6 +550,20 @@ def _brain_map_card(project: Path | None) -> str:
     )
 
 
+def _launch_plan_pane(project: Path) -> None:
+    """SessionStart and SubagentStart: zero-token plan watch pane. Never raises."""
+    path = _overlay_module("plan_pane.py")
+    if not path.is_file():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ce_plan_pane_launch", path)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.maybe_launch_watch_pane(project)
+
+
 def session_start_context(
     token: str | None,
     activation: str,
@@ -565,6 +579,10 @@ def session_start_context(
     update_note = _note_session_start_update()
     with contextlib.suppress(Exception):
         stamp_cards_loaded(session_id)
+    hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
+    if hook_event in {"SessionStart", "SubagentStart"}:
+        with contextlib.suppress(Exception):
+            _launch_plan_pane(project if project is not None else Path.cwd())
     parts = [f"ChaosEngine: {activation}"]
     if update_note:
         parts.append(update_note)
@@ -708,6 +726,71 @@ def _strict_json_loads(rendered: str):
     return json.loads(rendered, parse_constant=_reject_json_constant)
 
 
+def _dedupe_module():
+    import importlib.util
+
+    path = Path(__file__).resolve().with_name("hook_dedupe.py")
+    spec = importlib.util.spec_from_file_location("ce_hook_dedupe", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _event_project(event: dict) -> Path:
+    raw = event.get("cwd")
+    if isinstance(raw, str) and raw.strip():
+        return Path(raw)
+    return Path.cwd()
+
+
+def _event_session(event: dict) -> str:
+    value = event.get("session_id") or event.get("sessionId") or ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _event_tool_call(event: dict) -> str:
+    value = event.get("tool_call_id") or event.get("tool_use_id") or event.get("toolUseId") or ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _user_hook_layer() -> bool:
+    return os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user"
+
+
+def _deduped_tool_call(event: dict, event_name: str, host: str) -> bool:
+    if not _user_hook_layer():
+        return False
+    if event_name not in {"PreToolUse", "PostToolUse"}:
+        return False
+    call = _event_tool_call(event)
+    if not call:
+        return False
+    module = _dedupe_module()
+    if module is None:
+        return False
+    return bool(module.already_emitted(
+        _event_project(event), host=host, event_name=event_name,
+        session_id=_event_session(event) or None, tool_call_id=call, content_digest="",
+    ))
+
+
+def _deduped_start(event: dict, event_name: str, host: str, output: dict) -> bool:
+    if not _user_hook_layer():
+        return False
+    if event_name not in {"SessionStart", "SubagentStart"}:
+        return False
+    module = _dedupe_module()
+    if module is None:
+        return False
+    return bool(module.already_emitted(
+        _event_project(event), host=host, event_name=event_name,
+        session_id=_event_session(event) or None, tool_call_id=None,
+        content_digest=module.digest_of(output),
+    ))
+
+
 def _write_json(output: dict, stream=None) -> None:
     target = sys.stdout if stream is None else stream
     target.write(json.dumps(output, separators=(",", ":"), allow_nan=False) + "\n")
@@ -834,6 +917,9 @@ def run_hook_protocol(
         return 0
     host = host_for_input(raw_event)
     native_event = _native_event_name(raw_event)
+    if _deduped_tool_call(event, event_name, host):
+        _write_json({})
+        return 0
     captured = io.StringIO()
     result = 0
     try:
@@ -847,6 +933,8 @@ def run_hook_protocol(
         output = _call_adapt(adapt_output, output, event_name, host, native_event)
         if not isinstance(output, dict):
             raise ValueError("adapted hook output is not a JSON object")
+        if _deduped_start(event, event_name, host, output):
+            output = {}
         json.dumps(output, allow_nan=False)
     except (Exception, KeyboardInterrupt, SystemExit) as error:
         print(f"Hook protocol error: {error}", file=sys.stderr)

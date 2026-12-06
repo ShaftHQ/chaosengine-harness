@@ -55,12 +55,38 @@ def activate_detected_plugins(
             if current["marketplace"] != "healthy":
                 if confirmer is not None:
                     confirmer(f"Register {client} plugin marketplace")
-                client_command(
-                    executable,
-                    marketplace_commands[client]["marketplace"],
-                    project,
-                    runner=runner,
-                )
+                if client == "codex":
+                    resolved = log_codex_marketplace_path(root)
+                    receipt["codexMarketplacePath"] = str(resolved)
+                    if not codex_marketplace_visible(root):
+                        message = f"CE-INSTALL-CODEX-MARKETPLACE: child cannot resolve {resolved}"
+                        print(message, file=sys.stderr, flush=True)
+                        receipt["codexMarketplaceError"] = message
+                        continue
+                    command = list(marketplace_commands[client]["marketplace"])
+                    command[command.index(str(root))] = str(resolved)
+                    try:
+                        client_command(executable, command, project, runner=runner)
+                    except RuntimeError as error:
+                        if not codex_marketplace_resolve_failure(error):
+                            raise
+                        fsync_marketplace_tree(resolved)
+                        try:
+                            client_command(executable, command, project, runner=runner)
+                        except RuntimeError as again:
+                            if not codex_marketplace_resolve_failure(again):
+                                raise
+                            message = f"CE-INSTALL-CODEX-MARKETPLACE: {resolved}: {again}"
+                            print(message, file=sys.stderr, flush=True)
+                            receipt["codexMarketplaceError"] = message
+                            continue
+                else:
+                    client_command(
+                        executable,
+                        marketplace_commands[client]["marketplace"],
+                        project,
+                        runner=runner,
+                    )
                 created_marketplaces.append(client)
             current = detected_plugin_status(project, runner=runner, which=selected_client)[client]
             plugin_states = current.get("plugins", {})
@@ -219,7 +245,7 @@ def instruction_block(tree: str = INSTALLED_TREE) -> str:
         "Memory, MemPalace, and Graphify tools. "
         "Prefer gh for GitHub when gh exists and is configured. "
         "CLI over MCP when both exist. "
-        "Default MCP catalog never includes GitHub MCP.\n"
+        "Default MCP catalog never includes GitHub MCP. 2+ steps: materialize the plan; plan.sticky_checklist and plan.auto_pane default on.\n"
         f"{END}\n"
     )
 

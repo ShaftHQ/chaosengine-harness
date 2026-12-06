@@ -479,33 +479,62 @@ def render_agent(root: Path) -> str:
 
 def render_llms(root: Path) -> str:
     version = _version(root)
-    return "\n".join([
+    lines = [
         "# ChaosEngine",
         "",
         f"> Portable, provider-neutral working contract for coding agents. Version {version}.",
+        "> Self-contained install guide. Hand this file to an agent with the repository URL.",
         "",
-        "## Docs",
+        "## Supported hosts",
         "",
-        "- [Docs home](docs/README.md): human documentation entry",
-        "- [How ChaosEngine thinks](docs/explanation/how-chaosengine-thinks.md): triage and the ethics floor",
+        "Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, Antigravity, Cursor, Gemini CLI.",
+        "Instruction-only bots: Grok Bot, OpenBot.",
         "",
-        "## Reference",
+        "## User-level install (default)",
         "",
-        "- [Settings](docs/reference/settings.md): installer options, flags, and environment variables",
-        "- [Keywords](docs/reference/keywords.md): owner phrases, roles, workflows, and tokens",
+        "Linux or macOS:",
         "",
-        "## Agents",
+        "```bash",
+        'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash',
+        "```",
         "",
-        "- [AGENTS.md](AGENTS.md): always-loaded entry",
-        "- [Agent reference](docs/agents/reference.md): dense settings, keywords, status codes, and routes",
+        "Windows PowerShell:",
         "",
-        "## Optional",
+        "```powershell",
+        'irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex',
+        "```",
         "",
-        "- [Install](docs/install.md): install, upgrade, and uninstall",
-        "- [Overview](docs/guides/overview.md): operating loop",
+        "## Project-level install",
         "",
-    ])
-
+        "Linux or macOS:",
+        "",
+        "```bash",
+        'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- --scope project',
+        "```",
+        "",
+        "Windows PowerShell:",
+        "",
+        "```powershell",
+        '& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1"))) -Scope project',
+        "```",
+        "",
+        "## Flags",
+        "",
+        "`--scope user` (default) or `--scope project`. `--without-caveman`, `--without-ponytail`, `--without-icm-architect` skip a companion. `--no-optimize` skips the optimize pass.",
+        "",
+        "## After install",
+        "",
+        "Verify: `python3 install.py doctor --project .`",
+        "",
+        "Activate the contract: `python3 .chaos-engine/tool.py entry` (source checkout: `python3 harness/tool.py entry`).",
+        "",
+        "Plan tracker defaults on: `plan.sticky_checklist` and `plan.auto_pane`.",
+        "",
+    ]
+    text = "\n".join(lines)
+    if len(text.encode("utf-8")) > 4096:
+        raise SystemExit("llms.txt is %s bytes; limit is 4096" % len(text.encode("utf-8")))
+    return text
 
 def rendered(root: Path) -> dict[str, str]:
     return {

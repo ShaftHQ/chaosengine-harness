@@ -13,7 +13,9 @@ A portable, provider-neutral working contract so coding agents research, plan, i
 [![CI](https://github.com/ShaftHQ/chaosengine-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaftHQ/chaosengine-harness/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Supported hosts: Claude Code, Codex, Gemini CLI, Grok, GitHub Copilot, OpenCode, Cursor, Antigravity, and Grok Bot.
+Supported hosts: Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, Antigravity, Cursor, and Gemini CLI. Instruction-only bots: Grok Bot and OpenBot.
+
+**Ask Your AI Agent to Install ChaosEngine:** hand the agent this repository URL and [llms.txt](llms.txt). That page is the self-contained install guide.
 
 ## Documentation
 

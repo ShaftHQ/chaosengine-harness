@@ -499,9 +499,89 @@ def client_command(
     result.stdout = result.stdout or ""
     result.stderr = result.stderr or ""
     if result.returncode != 0:
+        if _codex_marketplace_already_added(arguments, result.stdout):
+            return result
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"client plugin command failed: {detail}")
     return result
+
+
+def _codex_marketplace_already_added(arguments: list[str], stdout: str) -> bool:
+    if arguments[:3] != ["plugin", "marketplace", "add"]:
+        return False
+    try:
+        payload = json.loads(stdout or "")
+    except (json.JSONDecodeError, TypeError):
+        return False
+    return isinstance(payload, dict) and payload.get("alreadyAdded") is True
+
+
+def log_codex_marketplace_path(root: Path) -> Path:
+    """Log the absolute marketplace path Codex is about to receive."""
+    resolved = Path(os.path.abspath(root))
+    print(f"ChaosEngine Codex marketplace path: {resolved}", file=sys.stderr, flush=True)
+    return resolved
+
+
+def fsync_marketplace_tree(root: Path) -> None:
+    """Flush a just-created marketplace so a child process can open it."""
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            _fsync_marketplace_entry(os.path.join(dirpath, name))
+        _fsync_marketplace_entry(dirpath)
+
+
+def _fsync_marketplace_entry(path: str) -> None:
+    try:
+        descriptor = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
+_CODEX_CHILD_EXISTS = "import os,sys; sys.exit(0 if os.path.exists(sys.argv[1]) else 2)"
+
+
+def codex_child_sees_path(path: Path) -> bool:
+    """Ask a fresh interpreter whether the marketplace path exists."""
+    try:
+        result = subprocess.run(  # nosec B603 - local interpreter existence probe.
+            [sys.executable, "-c", _CODEX_CHILD_EXISTS, os.path.abspath(path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def codex_marketplace_visible(root: Path) -> bool:
+    """True when a child can open the marketplace manifest after a dir flush."""
+    resolved = Path(os.path.abspath(root))
+    manifest = resolved / ".codex-plugin" / "marketplace.json"
+    target = manifest if manifest.is_file() else resolved
+    if codex_child_sees_path(target):
+        return True
+    fsync_marketplace_tree(resolved)
+    return codex_child_sees_path(target)
+
+
+def codex_marketplace_resolve_failure(error: BaseException) -> bool:
+    text = str(error)
+    return (
+        "failed to resolve local marketplace source path" in text
+        or "os error 2" in text
+        or "child cannot resolve" in text
+    )
 
 
 def client_json(

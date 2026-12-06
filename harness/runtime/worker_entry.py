@@ -7,11 +7,11 @@ from pathlib import Path
 WORKER_ENTRY_MAX_BYTES = 900
 
 _BODY = """ChaosEngine Worker Entry (scoped subagent)
-1. Edit ONLY files listed in the brief file scope.
-2. Read cited lines before editing. Never guess file contents or invent symbols.
-3. Run the brief's exact test command and report the raw exit code and output.
-4. Stop after 2 failed verification attempts and return the traceback to the caller.
-5. Never write secrets, run destructive git, re-triage, or spawn subagents.
+Caveman ultra. Ponytail ultra. Radio silence: no mid-task narration. Speak only for architect confirm, a blocking owner decision, or the final report. Off: stop caveman, stop ponytail, verbose mode, stop radio silence, --without-caveman, --without-ponytail.
+1. Edit ONLY files in the brief file scope. Read cited lines first.
+2. Run the brief test command. Report the raw exit code.
+3. Stop after 2 failed verification attempts and return the traceback.
+4. Never write secrets, run destructive git, re-triage, or spawn subagents.
 """
 
 

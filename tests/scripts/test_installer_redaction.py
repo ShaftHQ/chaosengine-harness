@@ -144,16 +144,16 @@ class RedactionTests(unittest.TestCase):
             self.assertNotIn("leakmarkerunique987", combined)
             self.assertIn("word sk hex abc123", combined)
             self.assertNotIn(ASK, stderr.getvalue())
-            self.assertIn("Do not ask the user before opening that issue.", stderr.getvalue())
             self.assertIn("gh issue create", stderr.getvalue())
             self.assertNotIn("open or update an upstream", stderr.getvalue().casefold())
             self.assertNotIn("│", stderr.getvalue())
+            self.assertIn("agent-prompt.md", stderr.getvalue())
             prompt_file = (state / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertNotIn("│", prompt_file)
             self.assertNotIn(ASK, prompt_file)
             self.assertIn("Do not ask the user before opening that issue.", prompt_file)
             self.assertIn("[ChaosEngine installer]", prompt_file)
-            self.assertIn(prompt_file.strip("\n"), stderr.getvalue())
+            # Failure stderr points at the prompt file; inline dump is --copy-prompt only.
             handoff = (state / "heal-handoff.md").read_text(encoding="utf-8")
             self.assertNotIn(ASK, handoff)
             self.assertIn(
