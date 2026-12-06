@@ -81,10 +81,10 @@ Apply this checklist to the reviewed head. A review that skips a row is incomple
 VERSION bump recipe (#601). Run this order before push when a harness change bumps VERSION. Test-only and docs-only bumps that skip the harness embed stay on the #586 path rules.
 
 ```bash
-python3 scripts/ci/ce_version.py sync  # repo-only
-python3 scripts/ci/build_bootstrap.py  # repo-only
-python3 scripts/docs/gen_reference.py --check  # repo-only
-python3 scripts/ci/ce_version.py check  # repo-only
+python3 scripts/ci/ce_version.py sync
+python3 scripts/ci/build_bootstrap.py
+python3 scripts/docs/gen_reference.py --check
+python3 scripts/ci/ce_version.py check
 ```
 
 `ce_version.py check` exits 1 when VERSION and `_EMBEDDED_VERSION` differ. `gen_reference.py --check` is this same recipe.
@@ -102,6 +102,7 @@ python3 scripts/ci/ce_version.py check  # repo-only
 | JSON syntax | `json.loads` every `*.json` file outside `.git`. | Any JSON file that does not parse, including under `vendor/`. |
 | Shell syntax | `bash -n install.sh`, `sh -n install.sh`, `shellcheck -s sh install.sh` when `shellcheck` is installed, `python3 scripts/ci/sync_ce_ui.py --check`, and `python3 scripts/ci/render_brand_mark.py --check` (repo-only). | `install.sh` syntax or shellcheck findings, a CE UI drift, or a brand-mark drift. |
 | Markdown relative links | Resolve relative links in Markdown outside `vendor/`. Scheme, absolute, and placeholder links are skipped. | A relative link whose target is not on disk. `vendor/` is not scanned. |
+| Thin-router content pins | `python3 scripts/ci/check_thin_router.py` (repo-only) | A test that `read_text`s a split router for topic prose instead of the topic file or corpus helper. |
 | Generated reference check | `python3 scripts/docs/gen_reference.py --check` (repo-only). VERSION bump recipe (#601), in order: `python3 scripts/ci/ce_version.py sync`, `python3 scripts/ci/build_bootstrap.py`, `python3 scripts/docs/gen_reference.py --check`, `python3 scripts/ci/ce_version.py check`. | A `VERSION` bump or other generator input that leaves `docs/reference/settings.md`, `docs/agents/reference.md`, or `llms.txt` stale, or a `VERSION` that does not equal bootstrap `_EMBEDDED_VERSION`. |
 | Harness map | `python3 harness/runtime/harness_map.py --check` (repo-only) | A diff to a harness file that leaves `references/harness-map.md` stale, or an over-budget map. |
 | Source inventory | `python3 scripts/ci/validate_chaos_engine_readme.py` (repo-only) on Python 3.14. `--write` refuses any interpreter other than 3.14 because the stdlib census differs by version. | A diff that leaves a source-derived section of `docs/source-inventory.md` stale, an invalid inventory marker, or missing Mermaid topology diagrams. |

@@ -36,14 +36,14 @@ Fix the loop first, then the slowest leg. Commands and diagnostics: [references/
 - Tests, static analysis, coverage, and review may move. They are not removed. A moved layer keeps equal or better coverage.
 - A new gate is done only after one real pass and one real fail.
 - Do not move or loosen a gate until the failed step's log explicitly names that gate; a missing log is never evidence for a different gate.
-- Run the cheap local checks before every push. Contract tests that CI runs with plain `unittest` import only the standard library.
-- First push after a reference topic-split (#600): the local Harness suite is green, or the documented workflow-pin suite is green. Command: `python -m pytest -q -p no:cacheprovider -n auto tests`. Record that command and its exit code in the checkpoint or delegation receipt before the push. Installer-contract green does not waive Harness. Do not restart `watch_pr_checks.py` while a known mass-fail pattern on that tip is still open. Offline hosts record `blocking: unverifiable` and the missing command name. Non-doc-split tips keep the existing babysit rules.
-- One PR at a time. Babysit it to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
-- PR wait is event-wake first (`watch_pr_checks.py --wake-file`), else `--adaptive` (in_progress 15s, queued 30s, idle 60s), else static `--interval` floored at 15s. A model turn must not poll CI.
-- A required check uses its own concurrency group (`github.run_id`) and `cancel-in-progress: false`.
-- A cancelled `installer-contract` Actions job with an empty step list (`steps == []`) is a runner reclaim, not a failed test: rerun that job once without editing the product; treat a first empty-step cancel as pending a rerun and a second empty-step cancel as a runner problem.
-- Pin actions to a full commit SHA. `permissions: contents: read` is the floor.
-- Checked action docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax.md, https://docs.github.com/en/actions/reference/security/secure-use.md, https://docs.github.com/en/actions/tutorials/store-and-share-data.md, https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations.md, and https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/find-and-customize-actions.md.
+- Run cheap local checks before every push. Plain-`unittest` contract tests stay stdlib-only.
+- After a reference topic-split (#600): Harness suite green before first push; record the pytest command and exit code. Installer-contract green does not waive Harness. Do not restart `watch_pr_checks.py` while a known mass-fail on that tip is open.
+- One PR at a time. Babysit to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
+- PR wait: event-wake (`watch_pr_checks.py --wake-file`), else `--adaptive`, else `--interval` ≥15s. No model-turn CI polls.
+- Required checks use concurrency group `github.run_id` with `cancel-in-progress: false`.
+- Empty-step cancelled `installer-contract` is a runner reclaim: rerun once; a second empty cancel is a runner problem.
+- Pin actions to a full commit SHA. Floor: `permissions: contents: read`.
+- Action docs: workflow-syntax, secure-use, store-and-share-data, run-job-variations, find-and-customize-actions under `docs.github.com/en/actions`.
 
 ## Report
 

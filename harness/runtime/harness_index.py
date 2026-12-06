@@ -62,8 +62,8 @@ _ADAPTER = {"gemini": "adapter", "grok": "adapter", "copilot": "adapter", "antig
 # name, kind, path, description, family, codex default
 SKILLS = (
     ("chaos-engine", "portable", "skills/chaos-engine/SKILL.md",
-     "Canonical provider-neutral skill router and working contract. Use at the start of every task, "
-     "on every host, in every main thread and delegate, before discovery, planning, edits, or answering.", "core"),
+     "Use at task start on every host: canonical ChaosEngine router for main threads and delegates.",
+     "core"),
     ("work-item", "portable", "skills/work-item/SKILL.md",
      "Use when opening or rewriting a work item on any git-based SCM. Source-control agnostic; "
      "GitHub, GitLab, and Azure Boards are adapters only.", "delivery"),

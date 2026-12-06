@@ -15,8 +15,7 @@ from runtime.repo_layout import hooks_root  # noqa: E402
 
 HOOK = hooks_root(ROOT) / "guard.py"
 PAID_NOTE = (
-    "## Prevention\n"
-    "nothing actionable\n"
+    "## Enhancements\n"
     "- awaiting approval: session lesson draft\n"
 )
 

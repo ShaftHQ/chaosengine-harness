@@ -840,9 +840,12 @@ def uninstall_with_dependencies(
         receipt_raw = b""
     try:
         _uninstall_with_dependencies(project)
-    finally:
-        uninstall_preview.release_uninstalled_blobs(project, receipt_raw)
+    except Exception:
+        # Keep live receipt blobs when teardown aborts mid-flight.
         uninstall_preview.restore_retained_blobs(project, retained_blobs)
+        raise
+    uninstall_preview.release_uninstalled_blobs(project, receipt_raw)
+    uninstall_preview.restore_retained_blobs(project, retained_blobs)
     for residue in (project / BUNDLE_OPTIONS_PATH, project / LOCK_NAME):
         with contextlib.suppress(FileNotFoundError):
             residue.unlink()
