@@ -675,6 +675,11 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
         return ""
     if reflection.has_valid_terminal_receipt(session_id):
         return ""
+    if _retrospective_note_pays(event):
+        _remember_retrospective_paid(session_id)
+        return ""
+    if _retrospective_closed(session_id, event):
+        return ""
     elapsed = reflection.session_elapsed_seconds(session_id)
     if elapsed is None or elapsed <= 3600:
         return ""
@@ -1136,6 +1141,11 @@ def _terminal_unpaid(event: dict, session_id: str) -> bool:
         return False
     if reflection.has_valid_terminal_receipt(session_id):
         return False
+    if _retrospective_note_pays(event):
+        _remember_retrospective_paid(session_id)
+        return False
+    if _retrospective_closed(session_id, event):
+        return False
     elapsed = reflection.session_elapsed_seconds(session_id)
     if elapsed is None or elapsed <= 3600:
         return False
@@ -1212,8 +1222,10 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
         loop_reason = learning_session_reason(session_id, event)
         terminal_unpaid = _terminal_unpaid(event, session_id)
         if loop_reason and terminal_unpaid:
+            _remember_retrospective_demanded(session_id)
             return _one_close_reason(event, session_id)
         if loop_reason:
+            _remember_retrospective_demanded(session_id)
             return loop_reason
         # An unpaid one-hour retrospective survives the host retry. Open PR
         # and Learning Session stay ahead of it. In-flight background work

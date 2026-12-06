@@ -412,7 +412,13 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         return None
     if learning_completion_artifact(session_id) is not None:
         return None
-    if _learning_paid_by_note(event):
+    # One retrospective close. A note that pays this close, or one already
+    # recorded for the session, pays the Learning Session and the terminal
+    # reflection. A host retry of the asked turn still owes the note.
+    if _retrospective_note_pays(event):
+        _remember_retrospective_paid(session_id)
+        return None
+    if _retrospective_closed(session_id, event):
         return None
     project = Path(str(event.get("cwd") or Path.cwd()))
     if session_scratch is not None:
@@ -443,6 +449,69 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
         "records the recommendation), or the section is the single line "
         "`nothing actionable`."
     )
+
+
+_RETROSPECTIVE_PAID = "retrospective-close-paid"
+_RETROSPECTIVE_DEMANDED = "retrospective-close-demanded"
+
+
+def _hook_retry(event: dict) -> bool:
+    return bool(event.get("stop_hook_active") or event.get("stopHookActive"))
+
+
+def _task_activities(session_id: str) -> set[str]:
+    try:
+        items = reflection.entries(session_id)
+    except (OSError, TypeError, ValueError):
+        return set()
+    return {
+        str(item.get("activity"))
+        for item in items
+        if item.get("kind") == "task-activity" and item.get("activity")
+    }
+
+
+def _remember_retrospective_paid(session_id: str) -> None:
+    """One session receipt pays both retrospective names."""
+    if _RETROSPECTIVE_PAID not in _task_activities(session_id):
+        reflection.record_activity(session_id, _RETROSPECTIVE_PAID)
+    with contextlib.suppress(Exception):
+        reflection.accept_terminal_reflection(session_id)
+
+
+def _remember_retrospective_demanded(session_id: str) -> None:
+    if _RETROSPECTIVE_DEMANDED not in _task_activities(session_id):
+        reflection.record_activity(session_id, _RETROSPECTIVE_DEMANDED)
+
+
+def _retrospective_note_pays(event: dict) -> bool:
+    """One acceptance rule: the Learning Session note or the terminal note."""
+    if _learning_paid_by_note(event):
+        return True
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = event.get("lastAssistantMessage")
+    if not isinstance(message, str):
+        return False
+    try:
+        return _terminal_note_accepted(message)
+    except NameError:
+        return False
+
+
+def _retrospective_closed(session_id: str, event: dict) -> bool:
+    """Paid receipt, or a demand already issued on an earlier owner turn."""
+    activities = _task_activities(session_id)
+    if _RETROSPECTIVE_PAID in activities:
+        return True
+    try:
+        if reflection.has_valid_terminal_receipt(session_id):
+            return True
+    except (OSError, TypeError, ValueError):
+        pass
+    if _hook_retry(event):
+        return False
+    return bool(activities & {_RETROSPECTIVE_DEMANDED, "terminal-reflection-demanded"})
 
 
 def _learning_paid_by_note(event: dict) -> bool:
