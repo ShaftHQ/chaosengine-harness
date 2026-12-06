@@ -1,0 +1,7 @@
+{"type":"start","arm":"A","run_id":"A1","start_time":"2026-12-06T00:00:00Z"}
+{"type":"tool","name":"read","harness_only":false,"product_edit":false,"chars":40}
+{"type":"tool","name":"edit","harness_only":false,"product_edit":true,"chars":200}
+{"type":"usage","total_tokens":1706329,"usage_is_incomplete":false,"usage_lower_bound":false}
+{"type":"acceptance","score":12}
+{"type":"quality","lizard_average_ccn":4.1,"tests_present":true,"requirements_file_present":false}
+{"type":"stop","exit_code":0,"stop_reason":"end_turn","wall_time_s":900}
