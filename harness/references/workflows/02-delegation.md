@@ -1,6 +1,6 @@
 ## Delegation
 
-The only writer-selection rule is the [delegation ladder](../skills/chaos-engine/SKILL.md#delegation-ladder). This file is orchestration, review procedure, and receipts. Do not restate the ladder.
+The only writer-selection rule is the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). This file is orchestration, review procedure, and receipts. Do not restate the ladder.
 
 A direct host edit is only the ladder's one-change exception.
 
@@ -17,7 +17,7 @@ The delegation ladder names the writer. These words are not a second selection r
 - Most intelligent model: the orchestrator who writes the brief, and the fresh host reviewer.
 - Free model: the writer rung.
 - Paid model: the fallback rung.
-- Mechanical model: a smaller local model only when the brief marks the item mechanical. The `helper` adapters carry that role from [roles](roles.md).
+- Mechanical model: a smaller local model only when the brief marks the item mechanical. The `helper` adapters carry that role from [roles](../roles.md).
 
 EXIT 0 with zero tool calls is writer failure: run that command yourself; do not retry an oversized prompt. ChaosEngine never `ft launch` / `ft serve` and never pins model ids in receipts.
 
@@ -25,7 +25,7 @@ EXIT 0 with zero tool calls is writer failure: run that command yourself; do not
 
 For research or multi-file explore, prefer an isolated subagent (or host Task)
 over dumping explore noise into the parent. Return contract and when-to-spawn
-rules live in [context firewall](context-firewall.md). Isolation is for context
+rules live in [context firewall](../context-firewall.md). Isolation is for context
 economy (HumanLayer), not org-chart role-play. Hosts without subagents distill
 in-place under the same return contract. Never treat this as always-on
 observation.
@@ -35,10 +35,10 @@ observation.
 Orchestrator retains decomposition, architecture, consultation, assignment,
 synthesis, integration, and final verification. Stay available to the owner
 for realignment and delegate questions. Select and switch modes only through
-[execution workflows](execution-workflows.md); this file does not redefine
-their criteria or writer limits. Each writer owns an isolated worktree and its own branch. Before dispatching a second writer, run the ownership and conflict checks in [parallel streams](parallel-streams.md) and hand the brief template from that card. A `.chaos-engine` symlink stays untracked. The orchestrator alone pushes the pull-request branch. While
+[execution workflows](../execution-workflows.md); this file does not redefine
+their criteria or writer limits. Each writer owns an isolated worktree and its own branch. Before dispatching a second writer, run the ownership and conflict checks in [parallel streams](../parallel-streams.md) and hand the brief template from that card. A `.chaos-engine` symlink stays untracked. The orchestrator alone pushes the pull-request branch. While
 a writer, subagent, or required check is live, automatically follow
-[orchestrator follow-through](execution-workflows.md#orchestrator-follow-through); never a
+[orchestrator follow-through](../execution-workflows.md#orchestrator-follow-through); never a
 heartbeat.
 
 Treat agent lifetime as part of the assignment. Each delegated subagent runs the
@@ -56,7 +56,7 @@ answer with an unneeded live agent is incomplete.
 
 ### Cost-aware delegation & effort scaling
 
-[model-routing](model-routing.md) covers tier profiles, cache-stable prefixes, quota fallback, and the strong-tier review gate. Vendor-neutral. The host names the models; this policy does not pin a vendor.
+[model-routing](../model-routing.md) covers tier profiles, cache-stable prefixes, quota fallback, and the strong-tier review gate. Vendor-neutral. The host names the models; this policy does not pin a vendor.
 
 1. The Architect-Orchestrator is the most capable model at high reasoning. It refines requirements, decides architecture, writes the detailed plan and spec, decomposes tasks, selects model and effort, and oversees verification. It does not implement when it is delegating.
 2. Model and effort follow the delegation ladder in the router. Do not add a second effort rule here.
@@ -78,7 +78,7 @@ answer with an unneeded live agent is incomplete.
 
 ### Delegation ladder
 
-The only writer-selection rule is the [delegation ladder](../skills/chaos-engine/SKILL.md#delegation-ladder). Hook hosts run it from `hooks/guard.py` on PreToolUse. Hookless clients receive it from `tool.py entry`. Do not restate the ladder.
+The only writer-selection rule is the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). Hook hosts run it from `hooks/guard.py` on PreToolUse. Hookless clients receive it from `tool.py entry`. Do not restate the ladder.
 
 ### Orchestrator duties
 
@@ -90,7 +90,7 @@ treat planning, a status table, or one PR as session complete.
 
 After grouping, the done condition is: every in-scope ticket is merged or
 explicitly out of scope. After each chunk merges, destroy that writer: run
-[post-merge own cleanup](parallel-streams.md#post-merge-own-cleanup) for that
+[post-merge own cleanup](../parallel-streams.md#post-merge-own-cleanup) for that
 writer's ownership-manifest row (worktree, local branch, remote head if still
 present, prune), start the next from a fresh `ChaosEngine/*` branch off the
 fetched configured default branch, update the live status table, and continue.
@@ -104,7 +104,7 @@ missing issue or Memory as an owner-command; do not implement the leftover work.
 
 After every dispatch and after every subagent finishes, post or update the
 **default live status table** from
-[process-owner status report format](process-owner-scrum-master.md#status-report-format)
+[process-owner status report format](../process-owner-scrum-master.md#status-report-format)
 so the owner can read progress without reconstructing the session. Use columns
 `Task ID | Ticket(s) | PR | Scope | Status | Elapsed | ETA` with Status
 `Done` | `InProgress` | `ToDo` (optionally `Blocked`). Include out-of-scope rows
@@ -114,7 +114,7 @@ or adjacent prose with blocker notes, HEAD SHA, and root-learning handoff
 
 ### Independent adversarial review
 
-Follow [delivery cycle](delivery-cycle.md) for review 1 with the self-accept push, the reconcile push that starts review 2, the required-check merge rule, and `gh pr merge --merge` in this repository. Do not start both reviewers in one step. One subject gets at most two adversarial reviews in sequence, and an unchanged head is never reviewed a third time. Never review individual implementation steps. A pull request that changes an existing test contract, or whose CI does not run the changed surface ([UI delivery](ui-delivery.md)), does not skip that pair. Time pressure never skips this pair.
+Follow [delivery cycle](../delivery-cycle.md) for review 1 with the self-accept push, the reconcile push that starts review 2, the required-check merge rule, and `gh pr merge --merge` in this repository. Do not start both reviewers in one step. One subject gets at most two adversarial reviews in sequence, and an unchanged head is never reviewed a third time. Never review individual implementation steps. A pull request that changes an existing test contract, or whose CI does not run the changed surface ([UI delivery](../ui-delivery.md)), does not skip that pair. Time pressure never skips this pair.
 Independence:
 
 - The reviewer is a **separate agent instance, never the author** of the work.
@@ -129,7 +129,7 @@ Independence:
   prose claiming the one-shot review happened is not evidence.
 - The reviewer is prompted to **refute** the work — find where it is wrong,
   unverified, or over-claimed — not to approve it.
-- The reviewer uses the headings `regression`, `missing-adoption`, `broken-verification`, `unbound-check`, and `verdict` from [roles](roles.md#reviewer).
+- The reviewer uses the headings `regression`, `missing-adoption`, `broken-verification`, `unbound-check`, and `verdict` from [roles](../roles.md#reviewer).
 - The reviewer is handed **the exact revision under review** and a way to read
   it that does not touch the shared working tree: `gh pr diff <n>`,
   `git show <ref>:<path>`, or its own `git worktree add`. A read-only reviewer

@@ -22,7 +22,7 @@ or:
 
 This gate id is **H-PR-SCOPE** (PR diff vs stated scope). Do **not** confuse it
 with **H-SCOPE** (spoken-lock scope words + one-task / path-claim) —
-see [h-scope.md](execution-workflows.md#scope-discipline-h-scope).
+see [h-scope.md](../execution-workflows.md#scope-discipline-h-scope).
 
 ### Why
 
@@ -50,7 +50,7 @@ Wired into `scripts/ci/overlay_pre_push.py` (`pr_scope_failures`) and
 
 ### See also
 
-- [h-scope.md](execution-workflows.md#scope-discipline-h-scope) (H-SCOPE — spoken-lock + WIP/file-claim)
+- [h-scope.md](../execution-workflows.md#scope-discipline-h-scope) (H-SCOPE — spoken-lock + WIP/file-claim)
 - `overlay_pre_push.py` (push gates)
 - `commit-identity.md` (H-IDENTITY)
 
@@ -59,15 +59,15 @@ Wired into `scripts/ci/overlay_pre_push.py` (`pr_scope_failures`) and
 ### Rule
 
 **H-SCOPE** covers Designer's scope-discipline brief — **not** PR diff vs `## Scope`
-(that is [H-PR-SCOPE](execution-workflows.md#pr-scope-check-h-pr-scope)).
+(that is [H-PR-SCOPE](../execution-workflows.md#pr-scope-check-h-pr-scope)).
 
 1. **Spoken-lock titles keep scope words (L41).** Ear-locked titles must retain
    the speaker's scope noun phrase. Do not collapse "penetration testing" →
    "testing". Gate: `title_scope_gate.py` + design-skills lesson L41 `spoken-lock-scope-words` (load from the design-skills add-on index).
 2. **One task of a kind.** At most one In progress item per bot/stream —
-   [sequential-wip.md](execution-workflows.md#sequential-wip-one-item-at-a-time).
+   [sequential-wip.md](../execution-workflows.md#sequential-wip-one-item-at-a-time).
 3. **Exclusive file/path claims.** Two active workers must not share a writable
-   path glob — [parallel-streams.md](parallel-streams.md) ownership +
+   path glob — [parallel-streams.md](../parallel-streams.md) ownership +
    `scripts/ci/parallel_stream_conflict.py` (`refuse_dispatch_on_ownership_overlap`).
 
 ### Why
@@ -80,13 +80,13 @@ up Designer's brief.
 ### Check
 
 - [ ] Spoken-lock: `title_scope_gate.py check --title T --srt answer.srt` PASS
-- [ ] Board shows ≤1 In progress per bot ([sequential-wip](execution-workflows.md#sequential-wip-one-item-at-a-time))
+- [ ] Board shows ≤1 In progress per bot ([sequential-wip](../execution-workflows.md#sequential-wip-one-item-at-a-time))
 - [ ] Before dispatch: `parallel_stream_conflict.py` reports no writable overlap
 - [ ] Reviewer brief lists L41 / title_scope_gate under spoken-lock (not under H-PR-SCOPE)
 
 ### See also
 
-- [pr-scope-check.md](execution-workflows.md#pr-scope-check-h-pr-scope) (H-PR-SCOPE)
+- [pr-scope-check.md](../execution-workflows.md#pr-scope-check-h-pr-scope) (H-PR-SCOPE)
 - design L41 in the video checklist spoken-lock bullet
 
 name: explicit-staging
@@ -145,7 +145,7 @@ assert pre_commit_identity_failures(
 )
 ```
 
-Git hook ([`git_hooks.py`](../runtime/git_hooks.py) pre-commit) runs [`commit_identity.py`](../runtime/commit_identity.py) `--pre-commit`
+Git hook ([`git_hooks.py`](../../runtime/git_hooks.py) pre-commit) runs [`commit_identity.py`](../../runtime/commit_identity.py) `--pre-commit`
 after the secret guard. Guard PreToolUse calls
 `commit_identity_pre_commit_reason` on `git commit`.
 
@@ -195,7 +195,7 @@ A preflight that claims an environment is clean must:
 2. Expose a **`--self-test`** (or test helper) that **plants** a banned needle
    under a temp tree and requires the content scan to **detect** it (self-test
    exit 0). Exit nonzero when the plant is missed. A check that cannot fail is
-   vacuous ([delegation](execution-workflows.md#delegation) `vacuous-check`).
+   vacuous ([delegation](../execution-workflows.md#delegation) `vacuous-check`).
 3. Run the same gate on the **live work tree** used for receipts, not a
    sanitized copy.
 
@@ -218,7 +218,7 @@ false PASS before a human review round does.
 ### Helper
 
 Reusable planted self-test:
-[`content_scan_preflight.py`](../runtime/content_scan_preflight.py).
+[`content_scan_preflight.py`](../../runtime/content_scan_preflight.py).
 Run `python3 .chaos-engine/runtime/content_scan_preflight.py --self-test`
 (tip_preflight also runs this planted check on CE Python tips).
 
@@ -241,7 +241,7 @@ Checks:
 - Bandit B607 on changed Python files.
 - README inventory drift when a `chaos-engine/**/*.py` file changes, and, in this root-layout repository (`install.py` and `VERSION` at the repo root), when any other packaged `*.py` changes. The scanner skips `tests/`, `scripts/`, `.github/`, and `experiments/`. An added import changes the `python-libraries` table, so refresh with `python3 scripts/ci/validate_chaos_engine_readme.py --write` in the same commit. (repo-only)
 - Memory `content_hash` for touched `.memory/memory/**` objects.
-- Content-scan planted `--self-test` via [`content_scan_preflight.py`](../runtime/content_scan_preflight.py) (exit 0 = plant detected; nonzero = miss).
+- Content-scan planted `--self-test` via [`content_scan_preflight.py`](../../runtime/content_scan_preflight.py) (exit 0 = plant detected; nonzero = miss).
 
 ### Tip batching rule
 
@@ -256,7 +256,7 @@ PRs run the fresh installer on ubuntu and Windows only. Add `ci:installer-macos`
 - B607 flags a subprocess argv0 that is a bare executable name such as `"git"`.
 - `# nosec B603` alone is insufficient when the executable is a bare name. Resolve once with `shutil.which()` and pass the absolute path (pattern: `stores.py`, `tool.py`).
 - `# nosec B607` is allowed only with a justification comment; never mass-nosec, never disable the rule.
-- Static-analysis `ACTION_REQUIRED` on B607 blocks merge like unit red; see [Static-analysis ACTION_REQUIRED gate](execution-workflows.md#static-analysis-action_required-gate).
+- Static-analysis `ACTION_REQUIRED` on B607 blocks merge like unit red; see [Static-analysis ACTION_REQUIRED gate](../execution-workflows.md#static-analysis-action_required-gate).
 
 ### Memory content_hash
 
@@ -268,21 +268,21 @@ PRs run the fresh installer on ubuntu and Windows only. Add `ci:installer-macos`
 
 ### Related
 
-- [CI status economy](execution-workflows.md#ci-status-economy) (fingerprints, digest, one status channel)
-- [Coach loop](../skills/local-agency/references/coach-loop.md)
-- [Delete-check discipline](execution-workflows.md#delete-check-discipline-d5) (D5 — never bare rm)
-- [Content-scan preflight](execution-workflows.md#content-scan-preflight-g-meta-pattern) (G-META: content scan + planted `--self-test`)
-- Script: [`tip_preflight.py`](../skills/local-agency/scripts/tip_preflight.py) (also `classify_failure` fingerprints)
+- [CI status economy](../execution-workflows.md#ci-status-economy) (fingerprints, digest, one status channel)
+- [Coach loop](../../skills/local-agency/references/coach-loop.md)
+- [Delete-check discipline](../execution-workflows.md#delete-check-discipline-d5) (D5 — never bare rm)
+- [Content-scan preflight](../execution-workflows.md#content-scan-preflight-g-meta-pattern) (G-META: content scan + planted `--self-test`)
+- Script: [`tip_preflight.py`](../../skills/local-agency/scripts/tip_preflight.py) (also `classify_failure` fingerprints)
 
-- [Worker keep-alive](execution-workflows.md#worker-keep-alive-keep-alive)
-- [Checkpoint resume](execution-workflows.md#checkpoint-and-resume-after-interruption)
-- [Cleanup at close](execution-workflows.md#cleanup-at-item-close)
-- [CE upgrade on release](ce-upgrade-on-release.md)
-- [Work ordering](execution-workflows.md#work-ordering-close-open-prs-first)
-- [Commit identity](execution-workflows.md#commit-identity-h-identity)
-- [Auto-merge re-arm](execution-workflows.md#dependabot-queue-diagnostic-no-re-arm)
-- [Sequential WIP](execution-workflows.md#sequential-wip-one-item-at-a-time)
-- [Mobile client automation](execution-workflows.md#mobile-client-automation-portable)
-- [Design review / video checklist](design-review-video-checklist.md)
-- Script: [`worker_ce_entry.py`](../skills/local-agency/scripts/worker_ce_entry.py)
+- [Worker keep-alive](../execution-workflows.md#worker-keep-alive-keep-alive)
+- [Checkpoint resume](../execution-workflows.md#checkpoint-and-resume-after-interruption)
+- [Cleanup at close](../execution-workflows.md#cleanup-at-item-close)
+- [CE upgrade on release](../ce-upgrade-on-release.md)
+- [Work ordering](../execution-workflows.md#work-ordering-close-open-prs-first)
+- [Commit identity](../execution-workflows.md#commit-identity-h-identity)
+- [Auto-merge re-arm](../execution-workflows.md#dependabot-queue-diagnostic-no-re-arm)
+- [Sequential WIP](../execution-workflows.md#sequential-wip-one-item-at-a-time)
+- [Mobile client automation](../execution-workflows.md#mobile-client-automation-portable)
+- [Design review / video checklist](../design-review-video-checklist.md)
+- Script: [`worker_ce_entry.py`](../../skills/local-agency/scripts/worker_ce_entry.py)
 

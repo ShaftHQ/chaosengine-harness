@@ -40,7 +40,7 @@ irreversible or externally visible tool. This overlay does not wrap a host
 model stream and does not add a session event log.
 
 A repeated identical tool call is advice only. The counter lives in
-[repeat_reminder.py](../hooks/repeat_reminder.py). It does not deny the call.
+[repeat_reminder.py](../../hooks/repeat_reminder.py). It does not deny the call.
 
 Shell environment for the host's own command tool is not owned here.
 Receipt sanitization already drops credential-shaped keys. Harness git and
@@ -55,7 +55,7 @@ re-deriving the plan from chat.
 
 ### Follow-up
 
-[bot entry](bot-entry.md) Session cap; [task isolation](execution-workflows.md#task-isolation).
+[bot entry](../bot-entry.md) Session cap; [task isolation](../execution-workflows.md#task-isolation).
 
 ### Generated assets
 
@@ -127,7 +127,7 @@ Contract: `tests/scripts/test_dependabot_auto_merge_workflow.py` and
 
 ### Follow-up
 
-[work GitHub playbook](work-github-playbook.md), [ci status economy](execution-workflows.md#ci-status-economy),
+[work GitHub playbook](../work-github-playbook.md), [ci status economy](../execution-workflows.md#ci-status-economy),
 repo `dependabot-auto-merge` workflow. Enabling the workflow on GitHub is a
 separate maintainer action after this file is on the default branch. This
 page does not claim the live schedule is already on the new policy.

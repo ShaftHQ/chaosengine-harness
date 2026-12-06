@@ -74,7 +74,7 @@ agents (or three when constrained by box RAM/disk), not a transport-specific def
 `SOLO` only for one tightly coupled change whose brief would cost more than the edit (record `rung=direct`). Review is not an implementation
 stream. Finish or hand over owned implementation before switching workflows.
 Every orchestrated workflow loads and enforces
-[process-owner / Scrum-master](process-owner-scrum-master.md).
+[process-owner / Scrum-master](../process-owner-scrum-master.md).
 
 Overlapping edits of one file use a single implementer and still delegate adversarial reviewers and consultants when needed. When the owner selects parallelized implementation, file-disjoint work uses parallel implementers, capped by the resource check. A resource monitor runs while parallel work is in flight and is shut down when the session ends.
 
@@ -86,12 +86,12 @@ for these peers. Skills link here. A missing peer does not weaken the workflow.
 
 | Order | Transport | Loopback port | Skill |
 | --- | --- | --- | --- |
-| 1 | FreeToken | 1919 | [FreeToken](../skills/local-runtimes/references/freetoken.md) |
-| 2 | `ollama` (local OpenAI-compat) | 11434 | [local OpenAI-compat](../skills/local-runtimes/references/local-openai-compat.md) |
-| 3 | `lmstudio` (local OpenAI-compat) | 1234 | [local OpenAI-compat](../skills/local-runtimes/references/local-openai-compat.md) |
-| 4 | `llamacpp` (local OpenAI-compat) | 8080 | [local OpenAI-compat](../skills/local-runtimes/references/local-openai-compat.md) |
-| 5 | Colibri | 8000 | [Colibri](../skills/local-runtimes/references/colibri.md) |
-| Optional cloud | OmniRoute (only with `--allow-cloud` / explicit cloud permission) | 20128 | [OmniRoute](../skills/local-runtimes/references/omniroute.md) |
+| 1 | FreeToken | 1919 | [FreeToken](../../skills/local-runtimes/references/freetoken.md) |
+| 2 | `ollama` (local OpenAI-compat) | 11434 | [local OpenAI-compat](../../skills/local-runtimes/references/local-openai-compat.md) |
+| 3 | `lmstudio` (local OpenAI-compat) | 1234 | [local OpenAI-compat](../../skills/local-runtimes/references/local-openai-compat.md) |
+| 4 | `llamacpp` (local OpenAI-compat) | 8080 | [local OpenAI-compat](../../skills/local-runtimes/references/local-openai-compat.md) |
+| 5 | Colibri | 8000 | [Colibri](../../skills/local-runtimes/references/colibri.md) |
+| Optional cloud | OmniRoute (only with `--allow-cloud` / explicit cloud permission) | 20128 | [OmniRoute](../../skills/local-runtimes/references/omniroute.md) |
 
 Prefer FreeToken for coding agency; Colibri when the operator hosts frontier MoE; OmniRoute only when `--allow-cloud` / explicit cloud permission is granted.
 Colibri does not replace FreeToken or OmniRoute and is not a workflow owner.
@@ -118,7 +118,7 @@ normal fallback, not harness failure. Do not open a host session writer in that 
 **requires** OmniRoute for a delivery, absence of an `omniroute run` receipt
 (or coding completion call_log) is a failed OmniRoute attempt / explicit
 blocker — catalog, candidates, and CredentialHealth probes alone never count
-([proof-of-dispatch](../skills/local-runtimes/scripts/omniroute/references/proof-of-dispatch.md)).
+([proof-of-dispatch](../../skills/local-runtimes/scripts/omniroute/references/proof-of-dispatch.md)).
 OmniRoute loopback is host-local; box agents must Shell on the serve host. FreeToken is the local-weights
 sibling, still not a workflow owner. Probe only
 `http://127.0.0.1:1919/v1/models` through the FreeToken skill. `READY` may

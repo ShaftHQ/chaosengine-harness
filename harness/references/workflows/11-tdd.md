@@ -21,14 +21,14 @@ and discarded prototypes may skip test-first; validate their structure or
 affected flow instead. If RED or GREEN cannot run, report the blocker and do
 not claim verified behavior.
 
-Mocks, or the urge to skip RED: [TDD failure modes](execution-workflows.md#tdd-failure-modes).
+Mocks, or the urge to skip RED: [TDD failure modes](../execution-workflows.md#tdd-failure-modes).
 
 This TDD adaptation keeps its MIT notice in
-[test-driven-development.LICENSE](test-driven-development.LICENSE).
+[test-driven-development.LICENSE](../test-driven-development.LICENSE).
 
 ### Workflow
 
-See [execution workflows](execution-workflows.md). Focused RED-GREEN-REFACTOR
+See [execution workflows](../execution-workflows.md). Focused RED-GREEN-REFACTOR
 runs occur during PDCA Do; consolidated Check begins only after the
 implementation batch and final scope commit.
 
@@ -128,15 +128,15 @@ Permanent rule: any static-analysis check in `ACTION_REQUIRED` for a ≥medium f
 ### Iron rule
 
 1. Static-analysis `ACTION_REQUIRED` (≥medium, any category) ≡ unit red. Do not wait for other jobs to finish before acting.
-2. Never arm auto-merge (`gh pr merge --auto`), and never merge while static analysis is `ACTION_REQUIRED` ([delivery cycle](delivery-cycle.md)).
+2. Never arm auto-merge (`gh pr merge --auto`), and never merge while static analysis is `ACTION_REQUIRED` ([delivery cycle](../delivery-cycle.md)).
 3. Triage from the check-run annotations (pattern id + file:line), not from a full log: `gh api repos/<owner>/<repo>/check-runs/<id>/annotations`.
 4. Fix the code. Do not weaken the analyzer, delete findings, or admin-merge.
-5. Status and RAG: report `red` / `Blocked` with the pattern id; never bury it under "pending checks". The `watch_pr_checks.py --digest` field `static_analysis_action_required` carries it ([CI status economy](execution-workflows.md#ci-status-economy)).
+5. Status and RAG: report `red` / `Blocked` with the pattern id; never bury it under "pending checks". The `watch_pr_checks.py --digest` field `static_analysis_action_required` carries it ([CI status economy](../execution-workflows.md#ci-status-economy)).
 
 ### Categories
 
-- Complexity / NPath: keep the [Complexity checklist](complexity-gate.md) (kind-family helpers, rule tables).
-- Security / Bandit B607 and friends: local preflight in [tip-churn preflight](execution-workflows.md#tip-churn-preflight-batch-micro-fixes).
+- Complexity / NPath: keep the [Complexity checklist](../complexity-gate.md) (kind-family helpers, rule tables).
+- Security / Bandit B607 and friends: local preflight in [tip-churn preflight](../execution-workflows.md#tip-churn-preflight-batch-micro-fixes).
 - Python complexity, empty `except`, needless lambda, placeholder-free f-string: caught before push by `scripts/ci/code_quality_preflight.py` (wired into the overlay pre-push hook; bots run it themselves).
 - NPath over 200 (PMD `NPathComplexity`): the same preflight flags changed JVM-source methods with `scripts/ci/java_npath.py`, a stdlib estimate that matches PMD 7. A method already over the gate is flagged only when its NPath grows.
 - Everything else ≥medium: same urgency; fix in the tip already in flight.
@@ -214,7 +214,7 @@ from field retros; **no client, host, or product names**.
 7. **Assertions must be able to fail** — no tautologies. Upstream engine gaps
    become tracked issues with a minimal repro; do not paper over them in the
    client suite.
-8. Pair with [mobile-retro harness](mobile-retro-harness.md) (green freeze,
+8. Pair with [mobile-retro harness](../mobile-retro-harness.md) (green freeze,
    backend→Blocked, primary time-cap, tracked NO_PUSH, evidence pin,
    NamedBlock by gap id).
 

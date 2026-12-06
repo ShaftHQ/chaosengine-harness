@@ -2,7 +2,7 @@
 
 Peer agents share one instruction file. Chat carries a path and "read and execute", not the essay. This is the file-pointer cycle. In-process subagent dispatch stays in the existing delegation notes.
 
-Enforced by [`status_board.py`](../rules/status_board.py) (`evaluate_status_board`, `evaluate_run_state`) and [`delegation_cycle.py`](../rules/delegation_cycle.py) (`evaluate_delegation_cycle`).
+Enforced by [`status_board.py`](../../rules/status_board.py) (`evaluate_status_board`, `evaluate_run_state`) and [`delegation_cycle.py`](../../rules/delegation_cycle.py) (`evaluate_delegation_cycle`).
 
 ### Shared file
 
@@ -38,7 +38,7 @@ After that PR merges, every agent installs the new ChaosEngine. Cleanup of rebui
 
 ### Ledger
 
-The 2026-11-06 transcripts live in the lessons ledger (repo-only `references/details/ce-lessons-2026-11-06/ledger.md`). Upstream contribution close rules: [external contribution](work-github-playbook.md#external-contribution-tracker).
+The 2026-11-06 transcripts live in the lessons ledger (repo-only `references/details/ce-lessons-2026-11-06/ledger.md`). Upstream contribution close rules: [external contribution](../work-github-playbook.md#external-contribution-tracker).
 
 ### One writer
 
@@ -57,7 +57,7 @@ mode. Counting the owner's unrelated asks in flight is enough to decide that,
 and needs nothing from this file; step 2 then gathers the rest. This phase
 gathers evidence and dispatches, and main thread does no task work while it
 does. A single stream still allows orchestrated single-implementer mode
-(`ORCHESTRATOR + SINGLE IMPLEMENTER` per [execution workflows](execution-workflows.md));
+(`ORCHESTRATOR + SINGLE IMPLEMENTER` per [execution workflows](../execution-workflows.md));
 skip this file only for the `SOLO` one-change exception.
 
 1. Establish repositories in scope. Default current repo; add companion docs
@@ -67,7 +67,7 @@ skip this file only for the `SOLO` one-change exception.
 3. Queue in-progress work, open PRs, shipped bugs/red default branch, direct
    owner asks, then backlog. Finish before opening new fronts.
 4. Compare file scopes. Sequence overlap; isolate independent writers in
-   worktrees, within the concurrency cap in [delegation](execution-workflows.md#delegation).
+   worktrees, within the concurrency cap in [delegation](../execution-workflows.md#delegation).
    Default one writer at a time; parallel only on owner request.
 5. After loading every assigned ticket, group related work into the fewest PRs
    that still keep one problem per issue. Ticket substantial multi-part work
@@ -77,25 +77,25 @@ skip this file only for the `SOLO` one-change exception.
    table, or one PR.
 7. Dispatch bounded specs: exact behavior, files, precedent, exclusions, and
    deferred consolidated proof command. Select the Most intelligent, Free, Paid,
-   or Mechanical capability level using [delegation](execution-workflows.md#delegation), never provider
+   or Mechanical capability level using [delegation](../execution-workflows.md#delegation), never provider
    identity. After every dispatch, update the live status table using the
-   [process-owner status report format](process-owner-scrum-master.md#status-report-format)
+   [process-owner status report format](../process-owner-scrum-master.md#status-report-format)
    (columns Task ID | Ticket(s) | PR | Scope | Status | Elapsed | ETA).
 8. Stay available for architecture and consult decisions; follow
-   [orchestrator follow-through](execution-workflows.md#orchestrator-follow-through).
-9. Review the actual diff and tests as [delegation](execution-workflows.md#delegation) defines.
+   [orchestrator follow-through](../execution-workflows.md#orchestrator-follow-through).
+9. Review the actual diff and tests as [delegation](../execution-workflows.md#delegation) defines.
    Main thread owns synthesis and final verification. Collect the writer's
    bounded learning handoff, then destroy the finished writer and continue.
-10. Learning Session after every final delivery (owner approval, publish done, final PR merged): the root runs it automatically ([router contract](router-contract.md#learning-session)).
+10. Learning Session after every final delivery (owner approval, publish done, final PR merged): the root runs it automatically ([router contract](../router-contract.md#learning-session)).
 
 For branch, tracker, and PR mechanics use
-[work GitHub](work-github-playbook.md).
+[work GitHub](../work-github-playbook.md).
 
 ## Orchestrator follow-through
 
 Orchestrators inspect live writers and required checks, consult, remove
 impediments, and continue delivery. Assignment alone is not progress. Enforce
-[process-owner](process-owner-scrum-master.md) MUST gates by
+[process-owner](../process-owner-scrum-master.md) MUST gates by
 link; do not restate those invariants here.
 
 ### Cadence and inspection
@@ -118,7 +118,7 @@ for that decision. A status line that does not ask and does not help is a
 heartbeat. A headless process that exits 0 is not done until the commit named by the brief is on the branch.
 No live writers or required checks: no scheduler — **unless** the owner asked
 for unattended babysitting or adaptive follow-ups; then follow
-[process-owner adaptive follow-up](process-owner-scrum-master.md#adaptive-follow-up-orchestrator-duty)
+[process-owner adaptive follow-up](../process-owner-scrum-master.md#adaptive-follow-up-orchestrator-duty)
 and retune **x** each cycle from evidence (tighten under active CI/downloads,
 stretch when quiet, stop when terminal).
 
@@ -131,15 +131,15 @@ the next handoff; bound retries and escalate instead of waiting indefinitely.
 ### Review loop
 
 With a reviewer agent, deliver through the
-[multi-agent PDCA loop](design-review-video-checklist.md#multi-agent-pdca-loop).
+[multi-agent PDCA loop](../design-review-video-checklist.md#multi-agent-pdca-loop).
 
 ### Delivery ledger
 
 For a multi-item ask, the orchestrator owns the
-[delivery ledger](bot-entry.md#delivery-ledger): build and show it before
+[delivery ledger](../bot-entry.md#delivery-ledger): build and show it before
 dispatching, pass `tool.py resume TASK` as each delegate's brief, and update
 item status at every inspection that sees a milestone. Enforce the
-[WIP limit](bot-entry.md#delivery-ledger): do not dispatch the next item while
+[WIP limit](../bot-entry.md#delivery-ledger): do not dispatch the next item while
 an earlier item's PR is unmerged, unless it is stacked on that PR.
 
 ### Consult and impediments
@@ -150,7 +150,7 @@ coach the owner through how-to-work impediments; escalate owner-only decisions.
 
 ### Delivery and escalation
 
-Writer dispatch follows the [delegation ladder](../skills/chaos-engine/SKILL.md#delegation-ladder). The one-change exception is [when-to-use-local](../skills/local-agency/references/when-to-use-local.md).
+Writer dispatch follows the [delegation ladder](../../skills/chaos-engine/SKILL.md#delegation-ladder). The one-change exception is [when-to-use-local](../../skills/local-agency/references/when-to-use-local.md).
 
 Opening a PR does not complete follow-through. Continue until the in-scope
 delivery condition is met. Unattended watch is one blocking
@@ -162,7 +162,7 @@ is a failed delivery. If the host backgrounds the command, resume attaches to
 that same task id and does not start another poller. Resume text is
 `scripts/agents/unattended_delivery.py`.
 
-A scheduled status routine, a babysit poll, and parent narration about the same PR are overlapping status channels and a contract failure; the live watch lease owns status ([one status channel](process-owner-scrum-master.md#one-status-channel)).
+A scheduled status routine, a babysit poll, and parent narration about the same PR are overlapping status channels and a contract failure; the live watch lease owns status ([one status channel](../process-owner-scrum-master.md#one-status-channel)).
 
 When the owner asks to **deliver**, **babysit**, or keep the work going, that
 is the goal: finalize the in-scope outcome in the best honest way. Keep
@@ -190,7 +190,7 @@ After the delivery commit is on `origin/main`, clean the local checkout, pull `o
 
 ### Rule
 
-Default mode: **one** in-progress item per bot / stream. Finish build, stop at most 3 PDCA iterations, then start Adversarial review 1 with the self-accept push ([delivery cycle](delivery-cycle.md)). Do not start both reviewers in one step. Sign-off and lessons come before the next item.
+Default mode: **one** in-progress item per bot / stream. Finish build, stop at most 3 PDCA iterations, then start Adversarial review 1 with the self-accept push ([delivery cycle](../delivery-cycle.md)). Do not start both reviewers in one step. Sign-off and lessons come before the next item.
 Workers implement; the author is neither reviewer; the lead signs and merges.
 Develop, test, and accept the first review's findings before the second review starts. Do not run the two reviews in parallel. A new commit after review 1 is the input to review 2. It does not restart both passes.
 
@@ -206,10 +206,10 @@ retros. Sequential mode keeps evidence and ownership clear.
 
 Board / queue shows at most one In progress row per bot. Closed items have a
 retro note. Keep-alive still dispatches the next item when the current one
-ends ([worker keep-alive](execution-workflows.md#worker-keep-alive-keep-alive)).
+ends ([worker keep-alive](../execution-workflows.md#worker-keep-alive-keep-alive)).
 
 ### Follow-up
 
-[multi-agent PDCA](design-review-video-checklist.md#multi-agent-pdca-loop), [parallel streams](parallel-streams.md)
-(when explicit parallel is authorized), [roles](roles.md).
+[multi-agent PDCA](../design-review-video-checklist.md#multi-agent-pdca-loop), [parallel streams](../parallel-streams.md)
+(when explicit parallel is authorized), [roles](../roles.md).
 
