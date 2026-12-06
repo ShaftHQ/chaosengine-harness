@@ -262,7 +262,6 @@ def optimize_setup(
         f"Fixed {len(healed['fixed'])} broken hooks · "
         f"converted {len(converted['converted'])} MCP ({tools} tools) -> tool.py mcp"
     )
-    print(f"Optimizing existing setup (healing hooks, pruning duplicates, converting MCPs to tool.py mcp)... {report}")
     return {"heal": healed, "mcp": converted, "report": report}
 
 

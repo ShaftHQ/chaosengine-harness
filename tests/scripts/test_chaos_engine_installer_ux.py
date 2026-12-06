@@ -1076,13 +1076,23 @@ class InstallerUxTests(unittest.TestCase):
                     self.assertIn("Installation failed", err)
                     self.assertIn("Report upstream:", err)
                     self.assertIn("Fix locally with your agent", err)
-                    self.assertIn("Restore the portable core", err)
+                    self.assertIn("--copy-prompt", err)
+                    prompt_body = (
+                        project / ".chaos-engine-state" / "agent-prompt.md"
+                    ).read_text(encoding="utf-8")
+                    self.assertIn("Restore the portable core", prompt_body)
                     self.assertIn(
                         "https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml",
                         err,
                     )
                     if code == "CE-INSTALL-FAILED":
-                        self.assertIn("Continue ChaosEngine install in this folder.", err)
+                        self.assertIn("--copy-prompt", err)
+                        self.assertIn(".chaos-engine-state/agent-prompt.md", err)
+                        self.assertNotIn("Continue ChaosEngine install in this folder.", err)
+                        prompt = (
+                            project / ".chaos-engine-state" / "agent-prompt.md"
+                        ).read_text(encoding="utf-8")
+                        self.assertIn("Continue ChaosEngine install in this folder.", prompt)
 
     def test_keyboard_interrupt_emits_cancelled_without_traceback(self):
         stdout = io.StringIO()
@@ -1166,7 +1176,13 @@ class InstallerUxTests(unittest.TestCase):
             self.assertIn("Installation failed", err)
             self.assertIn("https://github.com/owner/repo/issues/new", err)
             self.assertIn("Fix locally with your agent", err)
-            self.assertIn("Continue ChaosEngine install in this folder.", err)
+            self.assertIn("--copy-prompt", err)
+            self.assertIn(".chaos-engine-state/agent-prompt.md", err)
+            self.assertNotIn("Continue ChaosEngine install in this folder.", err)
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("Continue ChaosEngine install in this folder.", prompt)
             self.assertNotIn("Traceback", err)
             report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
                 encoding="utf-8"
@@ -1213,7 +1229,11 @@ class InstallerUxTests(unittest.TestCase):
             err = stderr.getvalue()
             self.assertIn("Installation failed", err)
             self.assertNotIn(".chaos-engine/install.py", err)
-            self.assertIn("Restore the portable core", err)
+            self.assertIn("--copy-prompt", err)
+            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("Restore the portable core", prompt_body)
             self.assertIn("Fix locally with your agent", err)
             self.assertIn("https://github.com/owner/repo/issues/new", err)
 
@@ -1234,8 +1254,11 @@ class InstallerUxTests(unittest.TestCase):
             err = stderr.getvalue()
             self.assertIn("Installation failed", err)
             self.assertIn("Fix locally with your agent", err)
-            # Doctor/status stay in heal-handoff + issue fields / agent prompt.
-            self.assertIn("doctor", err.casefold())
+            self.assertIn("--copy-prompt", err)
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("doctor", prompt.casefold())
 
     def test_prefilled_report_is_bounded_sanitized_and_names_failed_health(self):
         error = BOOTSTRAP.InstallHealthError(
@@ -1243,33 +1266,45 @@ class InstallerUxTests(unittest.TestCase):
             {"components": {"memory": {"status": "recovery-required", "taskImpact": "required"}}},
         )
         stderr = io.StringIO()
-        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo")
-        output = stderr.getvalue()
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            project.mkdir()
+            with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
+                BOOTSTRAP.emit_install_failure(
+                    "CE-INSTALL-FAILED", error, "owner/repo", project=project
+                )
+            output = stderr.getvalue()
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            report = next(
+                line.split("Issue: ", 1)[1]
+                for line in (project / ".chaos-engine-state" / "failure-report.txt")
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.startswith("Issue: ")
+            )
         self.assertIn("Installation failed", output)
         self.assertIn("Fix locally with your agent", output)
+        self.assertIn("--copy-prompt", output)
         self.assertIn("Report upstream:", output)
-        self.assertIn("Continue ChaosEngine install in this folder.", output)
-        self.assertIn("Do not ask the user before opening that issue.", output)
-        self.assertIn("[ChaosEngine installer]", output)
+        self.assertNotIn("Continue ChaosEngine install in this folder.", output)
+        self.assertIn("Continue ChaosEngine install in this folder.", prompt)
+        self.assertIn("Do not ask the user before opening that issue.", prompt)
+        self.assertIn("[ChaosEngine installer]", prompt)
         self.assertNotIn(
             "Ask the user before opening or updating an upstream issue or PR, or pushing.",
-            output,
+            prompt,
         )
-        self.assertNotIn("open or update an upstream", output.casefold())
-        self.assertIn("the GitHub issue URL printed above", output)
-        self.assertIn("unhealthy", output.split("issues/new?", 1)[-1])
+        self.assertNotIn("open or update an upstream", prompt.casefold())
+        self.assertIn("the GitHub issue URL printed above", prompt)
+        self.assertIn("unhealthy", output)
         self.assertNotIn("Repair the named", output)
         self.assertNotIn("Give this prompt", output)
         prompt_line = next(
-            line for line in output.splitlines() if line.startswith("Continue ChaosEngine")
+            line for line in prompt.splitlines() if line.startswith("Continue ChaosEngine")
         )
         self.assertNotIn("issues/new?", prompt_line)
-        report = next(
-            line
-            for line in output.splitlines()
-            if line.startswith("https://github.com/owner/repo/issues/new?")
-        )
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(report).query)
         self.assertEqual(["chaos-engine-installer.yml"], query["template"])
         self.assertEqual(["Verify installation"], query["failed_phase"])
@@ -1449,7 +1484,11 @@ class InstallerUxTests(unittest.TestCase):
             self.assertEqual(
                 [".chaos-engine-state/install-trace.json"], query["install_trace"]
             )
-            self.assertIn("install-trace", output.casefold())
+            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("install-trace", prompt_body.casefold())
+            self.assertIn("--copy-prompt", output)
             self.assertNotIn(str(project), query["install_trace"][0])
             self.assertIn("[path]", query["cause"][0])
 
@@ -1518,8 +1557,15 @@ class InstallerUxTests(unittest.TestCase):
                 "CE_MANAGED_PYTHON_MISSING",
                 payload["components"]["hooks"]["code"],
             )
-            self.assertIn("install-console.log", output)
-            self.assertIn("doctor-failure.json", output)
+            self.assertIn(
+                "install-console.log",
+                (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"),
+            )
+            self.assertIn("--copy-prompt", output)
+            self.assertIn(
+                "doctor-failure.json",
+                (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"),
+            )
             for field_id in BOOTSTRAP.REQUIRED_ISSUE_FORM_FIELDS:
                 self.assertIn(field_id, query, field_id)
             self.assertLessEqual(len(report), BOOTSTRAP.MAX_ISSUE_URL_CHARS)
@@ -1574,9 +1620,13 @@ class InstallerUxTests(unittest.TestCase):
             ]
             for relative in expected:
                 self.assertTrue((project / relative).is_file(), relative)
+            self.assertIn("--copy-prompt", output)
+            self.assertNotIn("Continue ChaosEngine install in this folder.", output)
             prompt_line = next(
                 line.strip("`")
-                for line in output.splitlines()
+                for line in (
+                    project / ".chaos-engine-state" / "agent-prompt.md"
+                ).read_text(encoding="utf-8").splitlines()
                 if "Continue ChaosEngine install" in line
             )
             for relative in expected:
@@ -1596,13 +1646,16 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_failure_prompt_omits_artifacts_that_were_not_written(self):
         stderr = io.StringIO()
-        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
+        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.dict(
+            os.environ, {"CHAOS_ENGINE_COPY_PROMPT": "1"}, clear=False
+        ):
             BOOTSTRAP.emit_install_failure(
                 "CE-INSTALL-FAILED",
                 RuntimeError("MemPalace init did not create the exact target"),
                 "owner/repo",
             )
         output = stderr.getvalue()
+        self.assertIn("--copy-prompt", output)
         prompt_line = next(
             line for line in output.splitlines() if "Continue ChaosEngine install" in line
         )
@@ -1660,7 +1713,12 @@ class InstallerUxTests(unittest.TestCase):
             self.assertIn("GitHub issue:", output)
             self.assertIn("Fix locally with your agent", output)
             self.assertIn("https://github.com/owner/repo/issues/99", output)
-            self.assertIn("Continue ChaosEngine install in this folder.", output)
+            self.assertIn("--copy-prompt", output)
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("Continue ChaosEngine install in this folder.", prompt)
+            self.assertNotIn("Continue ChaosEngine install in this folder.", output)
             self.assertFalse(
                 any("issues/new?" in line for line in output.splitlines())
             )
@@ -1789,7 +1847,9 @@ class InstallerUxTests(unittest.TestCase):
             self.assertIn("Installation failed", output)
             self.assertIn("issues/new?", output)
             self.assertIn("Fix locally with your agent", output)
-            self.assertIn("Continue ChaosEngine install in this folder.", output)
+            self.assertIn("--copy-prompt", output)
+            self.assertIn(".chaos-engine-state/agent-prompt.md", output)
+            self.assertNotIn("Continue ChaosEngine install in this folder.", output)
             report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
                 encoding="utf-8"
             )
@@ -1798,7 +1858,7 @@ class InstallerUxTests(unittest.TestCase):
             prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
                 encoding="utf-8"
             )
-            self.assertEqual(prompt.strip("\n"), output.split("─" * 72)[1].strip("\n"))
+            self.assertIn("Continue ChaosEngine install in this folder.", prompt)
             self.assertNotIn("Repair the named", output)
             self.assertNotIn("Give this prompt", output)
             handoff = (project / ".chaos-engine-state/heal-handoff.md").read_text(
@@ -2689,9 +2749,10 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertIn("Installation failed", output)
         self.assertIn("Doctor degraded (1/2)", output)
         self.assertIn("Fix locally with your agent", output)
+        self.assertIn("--copy-prompt", output)
+        self.assertIn(".chaos-engine-state/agent-prompt.md", output)
+        self.assertNotIn("Continue ChaosEngine install in this folder.", output)
         self.assertNotIn("│", output)
-        self.assertIn("Do not ask the user before opening that issue.", output)
-        self.assertIn("gh issue create --repo ShaftHQ/SHAFT_ENGINE", output)
         self.assertNotIn(
             "Ask the user before opening or updating an upstream issue or PR, or pushing.",
             output,
