@@ -300,6 +300,7 @@ def _is_healable_host_drift(error: BaseException) -> bool:
             "host adapter drift",
             "host preflight snapshot is invalid",
             "host receipt does not match the installed core",
+            "host directory marker drift",
             "MCP server collision",
             "Codex configuration collision",
         )
