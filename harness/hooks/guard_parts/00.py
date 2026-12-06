@@ -511,7 +511,10 @@ def _retrospective_closed(session_id: str, event: dict) -> bool:
         pass
     if _hook_retry(event):
         return False
-    return bool(activities & {_RETROSPECTIVE_DEMANDED, "terminal-reflection-demanded"})
+    # A demand recorded by this Stop stays unpaid. Closing on
+    # retrospective-close-demanded made the next identical call fall
+    # through to the retrieve gap.
+    return "terminal-reflection-demanded" in activities
 
 
 def _learning_paid_by_note(event: dict) -> bool:
@@ -521,6 +524,12 @@ def _learning_paid_by_note(event: dict) -> bool:
         message = event.get("lastAssistantMessage")
     if not isinstance(message, str) or "awaiting approval:" not in message.casefold():
         return False
+    # nothing actionable beside awaiting approval is not a close (#602).
+    try:
+        if enhancement_errors(message):
+            return False
+    except NameError:
+        pass
     if session_scratch is None:
         return False
     return session_scratch.note_has_valid_close(message)
