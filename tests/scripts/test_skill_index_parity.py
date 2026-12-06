@@ -185,9 +185,12 @@ class SkillIndexParityTest(unittest.TestCase):
         ui = [line for line in table.splitlines() if line.startswith("| UI delivery |")]
         self.assertEqual(1, len(ui))
         self.assertIn("user-visible UI", ui[0])
+        # Own frontmatter is the catalog description. Exclude it so the
+        # YAML fold is not a self-hit. Other skills' descriptions stay banned.
+        body = skill.split("---", 2)[-1] if skill.startswith("---") else skill
         for description in descriptions:
             self.assertNotIn(description, table)
-            self.assertNotIn(description, skill)
+            self.assertNotIn(description, body)
 
     def test_catalog_paths_are_allowed_by_the_guard(self):
         with tempfile.TemporaryDirectory() as temporary:

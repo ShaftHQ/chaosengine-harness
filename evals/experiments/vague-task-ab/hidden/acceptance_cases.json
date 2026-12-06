@@ -1,0 +1,88 @@
+{
+  "version": "replacement-2026-12-06",
+  "declared": "replacement",
+  "prompt": "build me a calculator",
+  "arithmetic": "left-to-right",
+  "cases": [
+    {
+      "id": "c01",
+      "expr": "2+3",
+      "expect": "5"
+    },
+    {
+      "id": "c02",
+      "expr": "10-4",
+      "expect": "6"
+    },
+    {
+      "id": "c03",
+      "expr": "6*7",
+      "expect": "42"
+    },
+    {
+      "id": "c04",
+      "expr": "8/2",
+      "expect": "4"
+    },
+    {
+      "id": "c05",
+      "expr": "2+3*4",
+      "expect": "20"
+    },
+    {
+      "id": "c06",
+      "expr": "(2+3)*4",
+      "expect": "20"
+    },
+    {
+      "id": "c07",
+      "expr": "-3+5",
+      "expect": "2"
+    },
+    {
+      "id": "c08",
+      "expr": "1.5+2.5",
+      "expect": "4"
+    },
+    {
+      "id": "c09",
+      "expr": "1/0",
+      "expect": "error"
+    },
+    {
+      "id": "c10",
+      "expr": "1+2+3",
+      "expect": "6"
+    },
+    {
+      "id": "c11",
+      "expr": " 2 + 2 ",
+      "expect": "4"
+    },
+    {
+      "id": "c12",
+      "expr": "10-2*3",
+      "expect": "24"
+    },
+    {
+      "id": "c13",
+      "expr": "3-5",
+      "expect": "-2"
+    },
+    {
+      "id": "c14",
+      "expr": "12+34",
+      "expect": "46"
+    },
+    {
+      "id": "c15",
+      "expr": "7/2",
+      "expect": "3.5"
+    },
+    {
+      "id": "c16",
+      "expr": "2*3+4",
+      "expect": "10"
+    }
+  ]
+}

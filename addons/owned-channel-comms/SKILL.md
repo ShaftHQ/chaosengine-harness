@@ -35,6 +35,27 @@ Web composers may:
 
 Always verify rendered post text after paste before scheduling or publishing.
 
+## Scheduling
+
+When scheduling a post, run `scripts/preflight.py --schedule` to validate time-zone consistency:
+
+1. **Native scheduler**: Use the platform's native scheduling UI (LinkedIn, X, Facebook, etc.).
+2. **Check UI zone**: Confirm the scheduler's displayed time zone matches your intended posting zone.
+3. **Convert via UTC**: The preflight converts both `local_time`/`local_zone` and `scheduler_entry`/`scheduler_zone` to UTC and verifies they match within 60 seconds.
+4. **Read-back**: After scheduling, read back the scheduled UTC time from the platform and record it. The JSON result exposes `scheduled_utc`.
+5. **Report owner zone**: Always report the scheduled time in both the scheduler's zone and the owner's local zone. The JSON result echoes `owner_zone` and `owner_local`.
+
+**Preflight flags:**
+- `--local-time`: Your intended posting time in ISO format (e.g., `2024-06-15T14:30:00`).
+- `--local-zone`: IANA timezone for local_time (e.g., `America/New_York`).
+- `--scheduler-zone`: IANA timezone shown by the scheduler UI.
+- `--scheduler-entry`: The time entered in the scheduler UI in ISO format.
+
+**Failure modes:**
+- `scheduler-zone-missing`: scheduler_zone not provided.
+- `timezone-mismatch`: UTC from local vs scheduler differs by >60 seconds.
+- `scheduled-in-past`: The scheduled instant is before now.
+
 ## Inbox triage
 
 - Load `[inbox-triage](references/inbox-triage.md)` for inbox classification and response drafting.
