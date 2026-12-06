@@ -822,11 +822,22 @@ class InstallHealthError(RuntimeError):
             if _component_blocks_health(value)
         ) if isinstance(components, dict) else ()
         cli = "py -3" if os.name == "nt" else "python3"
-        if unhealthy:
+        blocker_text = ""
+        try:
+            rows = doctor_blocker_rows(doctor)
+        except Exception:
+            rows = []
+        if rows:
+            blocker_text = "; ".join(
+                f"{row['name']} ({row['reason']})" for row in rows if row.get("name")
+            )
+        if unhealthy or blocker_text:
             detail = ", ".join(unhealthy)
+            extra = f" Blockers: {blocker_text}." if blocker_text else ""
+            shown = f" (unhealthy: {detail})." if detail else ""
             super().__init__(
-                f"ChaosEngine doctor did not report a healthy installation "
-                f"(unhealthy: {detail}). Run: {cli} .chaos-engine/install.py doctor "
+                f"ChaosEngine doctor did not report a healthy installation"
+                f"{shown}{extra} Run: {cli} .chaos-engine/install.py doctor "
                 f"--project . --json"
             )
         else:
