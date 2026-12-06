@@ -457,10 +457,13 @@ def _install_with_existing_receipt(
     maven_docker: tuple[str, str] | None,
     upgrade_snapshot: dict[str, object] | None,
     receipt_path: Path,
+    install_scope: str | None = None,
 ) -> dict[str, object]:
     """Resume or upgrade when a host receipt already exists."""
     host_anchor(project)
     receipt, raw = read_receipt(project)
+    if install_scope is not None:
+        receipt["installScope"] = install_scope
     before = decode_images(receipt["before"], nullable=True)
     after = decode_images(receipt["after"], nullable=True)
     if receipt["phase"] == "installed":
@@ -587,6 +590,7 @@ def install(
     rollback_mempalace_state: dict[str, object] | None = None,
     maven_docker: tuple[str, str] | None = None,
     upgrade_snapshot: dict[str, object] | None = None,
+    install_scope: str | None = None,
 ) -> dict[str, object]:
     project = project.resolve()
     consume_merge_handoffs()
@@ -612,6 +616,7 @@ def install(
             maven_docker=maven_docker,
             upgrade_snapshot=upgrade_snapshot,
             receipt_path=receipt_path,
+            install_scope=install_scope,
         )
 
     before = current_images(project)
@@ -641,6 +646,7 @@ def install(
         "rollbackIntent": None,
         "before": encode_images(before),
         "after": encode_images(after),
+        **({"installScope": install_scope} if install_scope is not None else {}),
     }
     _stamp_exact_rollback_fields(
         project,
