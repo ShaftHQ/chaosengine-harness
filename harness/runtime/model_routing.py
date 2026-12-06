@@ -44,6 +44,37 @@ def tier_for_role(role: str) -> str:
     raise ValueError(f"unknown role: {role!r}")
 
 
+WRITER_TIER_LADDER = ("low", "medium", "high")
+WRITER_TIER_REASONS = ("initial-low", "escalated-after-fail", "complex-scope")
+
+
+def choose_writer_tier(
+    failed_attempts: int = 0,
+    *,
+    complex_scope: bool = False,
+    multi_file: bool = False,
+) -> dict[str, str]:
+    """Lowest viable writer/fixer tier, with a receipt escalation reason (#634).
+
+    Defaults to ``low`` for a bounded edit. One failed attempt or a multi-file
+    coordination escalates to ``medium``; a complex multi-subsystem scope or a
+    second failure goes to ``high``. ``xhigh`` is never a writer tier.
+    """
+    if isinstance(failed_attempts, bool) or not isinstance(failed_attempts, int):
+        raise ValueError("failed_attempts must be an integer >= 0")
+    if failed_attempts < 0:
+        raise ValueError("failed_attempts must be an integer >= 0")
+    if complex_scope:
+        return {"tier": "high", "reason": "complex-scope"}
+    if failed_attempts >= 2:
+        return {"tier": "high", "reason": "escalated-after-fail"}
+    if failed_attempts == 1:
+        return {"tier": "medium", "reason": "escalated-after-fail"}
+    if multi_file:
+        return {"tier": "medium", "reason": "complex-scope"}
+    return {"tier": "low", "reason": "initial-low"}
+
+
 OVERLAY_TEMPLATES: dict[str, dict[str, Any]] = {
     "strong-plus-free": {
         "plan": [

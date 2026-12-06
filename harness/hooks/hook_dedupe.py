@@ -11,7 +11,7 @@ from pathlib import Path
 _TTL_S = 600.0
 _CAP = 64
 _TOOL_EVENTS = frozenset({"PreToolUse", "PostToolUse"})
-_START_EVENTS = frozenset({"SessionStart", "SubagentStart"})
+_START_EVENTS = frozenset({"SessionStart", "SubagentStart", "UserPromptSubmit"})
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -30,7 +30,7 @@ def _key(host: str, event_name: str, session_id: str | None, tool_call_id: str |
     if event_name in _TOOL_EVENTS and tool_call_id:
         return f"{host}|{event_name}|{tool_call_id}"
     if event_name in _START_EVENTS and session_id:
-        return f"{host}|{event_name}|{session_id}|{digest}"
+        return f"{host}|{session_id}|{digest}"
     bucket = int(time.time() // window_s) if window_s else 0
     return f"{host}|{event_name}|{bucket}|{digest}"
 

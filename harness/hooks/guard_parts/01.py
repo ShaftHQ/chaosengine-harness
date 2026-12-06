@@ -1704,3 +1704,18 @@ def _code_bodies(command: str, cwd: Path) -> list[tuple[str, str, str]]:
     return bodies
 
 
+def mid_cycle_guard(orchestrator_snapshot: dict) -> str:
+    """Mid-cycle guard: block merge if review1 or ci_analyst are active.
+
+    Returns empty string when merge is allowed. A denial when review1 or
+    ci_analyst are running and the mid-cycle barrier is active.
+    """
+    review1 = orchestrator_snapshot.get("review1") or []
+    ci_analyst = orchestrator_snapshot.get("ci_analyst") or []
+    if review1 or ci_analyst:
+        return "ChaosEngine refused gh pr merge: mid-cycle barrier active; review1={} ci_analyst={}".format(
+            len(review1), len(ci_analyst),
+        )
+    return ""
+
+

@@ -69,12 +69,22 @@ brief that names no files. If several minutes pass with no diff, stop and
 report that instead of another survey. If the prompt and the code disagree,
 or the brief is ambiguous, stop and return the ambiguity. Do not guess.
 
+Writer and fixer subagents start at the lowest viable intelligence tier: `low`
+for a bounded edit, test, or single-file fix; `medium` only after a failed
+attempt or multi-file coordination; `high` only for a complex multi-subsystem
+refactor or after `medium` fails. Record the chosen tier and its escalation
+reason (`initial-low`, `escalated-after-fail`, `complex-scope`) in the
+delegation receipt. `xhigh` is never a writer tier. Do not kill an in-flight
+writer to downshift it; apply the ladder on its next launch.
+
 ## Reviewer
 
 Read-only. Reads the full diff, verifies claims, checks spec first and quality
 second, searches for verification gaps, and returns actionable `file:line`
 findings. Never edits. When acting as the independent adversarial pass, it is
-prompted to refute the work and is never the agent that produced it.
+prompted to refute the work and is never the agent that produced it. Reviewer
+and CI full-scope analyst tiers stay `high` or `standard`, never `xhigh`, even
+on a mega.
 
 Apply this checklist to the reviewed head. A review that skips a row is incomplete. A later commit is a new head. Rows that read the standard library use Python 3.14, matching the required job. When a step has no local command, the row names the workflow command and says it is the CI command.
 

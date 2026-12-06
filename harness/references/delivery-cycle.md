@@ -7,6 +7,9 @@ Standard order. A one-file reversible change uses the 1-line bigger-picture note
 1. Architect. Bigger picture first, then the architect tier for the blast radius.
 2. Run at most 3 PDCA iterations (Plan, Do, Check, Act). Stop when Check accepts. Do not start a fourth iteration. Two failed attempts on one approach: step back and re-plan. "At most 3" is a cap, not a quota.
 3. Self-accept, then push and start adversarial review 1 together. Do not wait for CI before review 1. Do not start review 1 and review 2 in the same step. Do not run the two reviews in parallel.
+4. **Adv R1 auto on mega-PR push**: When a mega-PR push occurs, Adv R1 runs in parallel with CI. A wait barrier holds the cycle until both the CI start and Adv R1 packet are confirmed. One reconcile follows when either returns.
+5. **Adv R2**: After Adv R1, a second adversarial review runs with a new reviewer instance, counting as a round.
+6. **full-scope CI analyst fan-out**: After the reconcile, the CI analyst fan-out emits structured failure events across all relevant check buckets without spawning new agents.
 
 Ordinary reversible changes, including a typo-sized diff and non-code work, get one fresh-context adversarial review. There is no zero-review path. Public-contract or hard-to-reverse changes, irreversible work, an outbound action, or money, auth, and secrets get two independent adversarial reviews, and those two run one after another. The author is neither reviewer.
 
