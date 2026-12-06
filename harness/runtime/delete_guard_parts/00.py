@@ -918,7 +918,13 @@ def _git_clean_targets(
 def _git_worktree_remove_targets(
     arguments: list[tuple[str, str | None]],
 ) -> tuple[list[tuple[str, str | None]], bool]:
-    """Return ``(worktree_paths, forced)`` for ``git worktree remove`` (#489)."""
+    """Return ``(worktree_paths, forced)`` for one ``git worktree remove`` argv (#489).
+
+    A shell loop is already split into one argv per iteration, including
+    ``git worktree remove --force "$path"``. Computed operands stay in the
+    list. Expanding them raises ``Unsure``; the hook protocol names that
+    refusal instead of collapsing to invalid JSON (#590).
+    """
     words = [pair for pair in arguments if not pair[0].startswith("-")]
     if len(words) < 2 or words[0][0] != "worktree" or words[1][0] != "remove":
         return [], False
