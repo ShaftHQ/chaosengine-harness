@@ -536,6 +536,53 @@ _SUPPORTED_MARKETPLACE_MANIFESTS = (
     ".cursor-plugin/marketplace.json",
 )
 _MAX_STALE_MARKETPLACE_PRUNES = 64
+_HASHED_MARKETPLACE = re.compile(r"chaos-engine-[0-9a-f]{12}")
+
+
+def strip_unsupported_plugin_hook_fields(doc: dict) -> tuple[dict, int]:
+    """Drop ``statusMessage``. Grok's plugin hook schema rejects it."""
+    removed = 0
+
+    def walk(node: object) -> None:
+        nonlocal removed
+        if isinstance(node, dict):
+            if "statusMessage" in node:
+                node.pop("statusMessage", None)
+                removed += 1
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(doc)
+    return doc, removed
+
+
+def deduplicate_host_skills(
+    project: Path,
+    home: Path,
+    active_marketplaces: set[str],
+) -> list[str]:
+    """Drop local chaos-engine skill copies when the plugin marketplace is loaded."""
+    plugin_loaded = bool(active_marketplaces & {"chaos-engine-project", "chaos-engine"})
+    if not plugin_loaded:
+        return []
+    removed: list[str] = []
+    roots = [project, home]
+    for root in roots:
+        for relative in (
+            ".claude/skills/chaos-engine",
+            ".agents/skills/chaos-engine",
+            ".codex/skills/chaos-engine",
+            ".grok/skills/chaos-engine",
+            ".cursor/skills/chaos-engine",
+        ):
+            path = root / relative
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+                removed.append(str(path))
+    return removed
 
 
 def _owned_stale_marketplace_name(name: str, root: Path) -> str | None:
@@ -558,11 +605,10 @@ def _owned_stale_marketplace_name(name: str, root: Path) -> str | None:
     )
     if legacy:
         try:
-            project = root.parent.parent.resolve()
+            root.parent.parent.resolve()
         except OSError:
             return None
-        digest = hashlib.sha256(os.path.normcase(str(project)).encode()).hexdigest()[:12]
-        legacy = name == f"chaos-engine-{digest}"
+        legacy = _HASHED_MARKETPLACE.fullmatch(name) is not None
     if not durable and not legacy:
         return None
     try:
@@ -1265,7 +1311,6 @@ def companion_plugin_payload(name: str) -> dict[str, bytes]:
                                             'caveman-mode-tracker.js"'
                                         ),
                                         "timeout": 5,
-                                        "statusMessage": "Tracking caveman mode...",
                                     }
                                 ]
                             }
