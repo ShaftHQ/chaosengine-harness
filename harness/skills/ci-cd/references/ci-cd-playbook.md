@@ -55,7 +55,7 @@ Main rolls forward. A failing post-merge leg opens or updates one rolling issue 
 ## First push green
 
 - Doc-split first push (#600): before the first push of a stream that splits a reference into a router plus topics, run the local Harness suite `python -m pytest -q -p no:cacheprovider -n auto tests` or the documented workflow-pin suite, and record the command and exit code in the checkpoint or delegation receipt. Exit 0 is required. Installer-contract green does not waive Harness after a topic-split. Do not restart `watch_pr_checks.py` on a tip whose own change still has an open known mass-fail pattern. Offline hosts record `blocking: unverifiable` and the missing command name. Non-doc-split tips keep the existing babysit rules.
-- VERSION bump recipe (#601), in order, before push: `python3 scripts/ci/ce_version.py sync`, `python3 scripts/ci/build_bootstrap.py`, `python3 scripts/docs/gen_reference.py --check`, `python3 scripts/ci/ce_version.py check`. The last command exits 1 when `VERSION` and `_EMBEDDED_VERSION` differ.
+- VERSION bump recipe (#601), in order, before push: `python3 scripts/ci/ce_version.py sync`, `python3 scripts/ci/build_bootstrap.py`, `python3 scripts/docs/gen_reference.py --check`, `python3 scripts/ci/ce_version.py check`. (repo-only) The last command exits 1 when `VERSION` and `_EMBEDDED_VERSION` differ.
 - Run the cheap CI tests locally before every push: workflow README/inventory, timeout, path-filter and PR-body validators.
 - Check the PR body against the repo's required sections, and name a targeted test, before creating the PR.
 - A body edit does not re-run a PR-body guard that reads the event payload. Push a commit instead.
