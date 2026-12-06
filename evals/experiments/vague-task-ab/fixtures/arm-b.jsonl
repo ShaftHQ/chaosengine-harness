@@ -1,0 +1,7 @@
+{"type":"start","arm":"B","run_id":"B1","start_time":"2026-12-06T00:10:00Z"}
+{"type":"tool","name":"memory","harness_only":true,"product_edit":false,"chars":500}
+{"type":"tool","name":"edit","harness_only":false,"product_edit":true,"chars":180}
+{"type":"usage","total_tokens":5339023,"usage_is_incomplete":true,"usage_lower_bound":true}
+{"type":"acceptance","score":12}
+{"type":"quality","lizard_average_ccn":2.4,"tests_present":true,"requirements_file_present":true}
+{"type":"stop","exit_code":0,"stop_reason":"end_turn","wall_time_s":1100}

@@ -1,0 +1,16 @@
+name: Experiment report
+description: Report an eval or A/B experiment. Evidence must be durable.
+title: "[Experiment] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Evidence is a committed path, a release asset, or an issue attachment, never an absolute path on a developer's machine.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Committed path, release asset, or issue attachment.
+    validations:
+      required: true
