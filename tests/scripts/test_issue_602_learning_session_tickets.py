@@ -1,0 +1,83 @@
+"""#602: stop/start drafts and evidence packs on harness issue bodies."""
+
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load(name: str):
+    path = ROOT / "harness" / "runtime" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"ce_{name}_602", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+FIELDS = {
+    "Date": "2026-12-06",
+    "Tip SHA": "8e99a3ca1b198c27c39d920600987aea5c541658",
+    "PR/issue URLs": "https://github.com/ShaftHQ/chaosengine-harness/pull/598",
+    "CI run/job URLs": "https://github.com/ShaftHQ/chaosengine-harness/actions/runs/47625501459",
+    "Representative log excerpt": "Harness job failed on the required check",
+    "Checkpoint": "checkpoints/mega-open-progress.md",
+}
+
+
+class Issue602TicketsTest(unittest.TestCase):
+    def setUp(self):
+        self.pack = _load("ticket_evidence")
+
+    def test_missing_pack_fails_closed(self):
+        errors = self.pack.pack_errors("## Summary\n\nno pack\n")
+        self.assertTrue(errors)
+        with self.assertRaises(ValueError):
+            self.pack.harness_issue_body("bug", {"Date": "2026-12-06"})
+
+    def test_waiver_and_complete_pack(self):
+        waived = self.pack.harness_issue_body("bug", {}, waiver=True)
+        self.assertEqual([], self.pack.pack_errors(waived))
+        body = self.pack.harness_issue_body("bug open", FIELDS)
+        self.assertIn("## Evidence pack", body)
+        self.assertEqual([], self.pack.pack_errors(body))
+        for name in (
+            "Tip SHA",
+            "PR/issue URLs",
+            "CI run/job URLs",
+            "Representative log excerpt",
+        ):
+            self.assertIn(name, body)
+
+    def test_stop_start_become_awaiting_approval_drafts(self):
+        note = (
+            "what happened: the note was chat only\n"
+            "stop doing\n"
+            "- leave stop lines only in chat\n"
+            "- nothing actionable\n"
+            "start doing\n"
+            "- file novel start lines as enhancement drafts\n"
+            "- already tracked: https://github.com/ShaftHQ/chaosengine-harness/issues/417\n"
+            "next action: one change\n"
+        )
+        drafts = self.pack.stop_start_drafts(note, FIELDS)
+        self.assertEqual(2, len(drafts))
+        self.assertTrue(all(row["disposition"].startswith("awaiting approval:") for row in drafts))
+        self.assertNotIn("nothing actionable", " ".join(row["disposition"] for row in drafts))
+        self.assertTrue(all("## Evidence pack" in row["body"] for row in drafts))
+        self.assertTrue(all("## Skill embed" in row["body"] for row in drafts))
+
+    def test_procedure_names_the_default(self):
+        text = (ROOT / "harness/skills/self-improve/references/session-procedure.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("awaiting approval:", text)
+        self.assertIn("ticket_evidence.py", text)
+        skill = (ROOT / "harness/skills/self-improve/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Evidence pack", skill)
+        work = (ROOT / "harness/skills/work-item/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Evidence pack", work)

@@ -78,7 +78,16 @@ existing issue instead of opening a duplicate.
   repository.
 
 `nothing actionable` is the only close with no URL when no actionable line remains;
-`awaiting approval:` plus a non-empty draft is the other close with no URL. Local memory, a lesson
+`awaiting approval:` plus a non-empty draft is the other close with no URL.
+Novel stop-doing and start-doing lines (after dedupe; skip nothing-actionable,
+already-shipped, and already-tracked) default to `awaiting approval:` enhancement
+drafts aimed at skill/reference embed. Owner approval still gates `gh issue create`.
+Each draft and each harness-opened bug includes an Evidence pack from
+`runtime/ticket_evidence.py` (date, tip SHA, PR/issue URLs, CI run/job URLs,
+representative log excerpt, checkpoint). Missing required fields fail closed
+unless the body contains `<!-- evidence-pack: waived -->`. Closing an approved
+stop/start enhancement requires the embed paths listed in the issue.
+Local memory, a lesson
 note, and this chat note are not tracking. Do not estimate tokens, model
 price, or currency in this note. A host meter and an empty local ledger are
 not the same number. `session_token_usage.py` stays the ledger for local
