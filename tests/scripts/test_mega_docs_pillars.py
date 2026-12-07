@@ -62,7 +62,19 @@ def test_pillars_and_one_lowest_tier_sentence() -> None:
     card = (ROOT / "harness" / "companions" / "style-card.md").read_text(encoding="utf-8").casefold()
     assert "caveman=ultra" in card and "ponytail=ultra" in card and "radio silence" in card
     assert len(card.encode("utf-8")) <= 450
-    for path in (ROOT / "AGENTS.md", ROOT / "llms.txt", ROOT / "README.md"):
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8").casefold()
+    for token in (
+        "caveman=ultra",
+        "ponytail=ultra",
+        "radio silence",
+        "memory",
+        "mempalace",
+        "graphify",
+        "project wins",
+        "sticky",
+    ):
+        assert token in agents
+    for path in (ROOT / "llms.txt", ROOT / "README.md"):
         text = path.read_text(encoding="utf-8").casefold()
         assert "caveman=ultra" in text
         assert "project wins" in text

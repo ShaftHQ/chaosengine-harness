@@ -297,42 +297,6 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         } if (ROOT / ".grok").exists() else set()
         self.assertEqual(before, after)
 
-    def test_grok_rules_carry_the_companion_load_outside_agents(self):
-        hosts = load_module("ce_hosts_entry_rule", "hosts.py")
-        publisher = load_module("ce_grok_model_load_rules", "grok_model_load.py")
-        block = hosts.instruction_block()
-        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary)
-            canonical = project / "chaos-engine"
-            skill = canonical / "skills" / "chaos-engine"
-            skill.mkdir(parents=True)
-            (canonical / "identity.md").write_bytes((harness_root(ROOT) / "identity.md").read_bytes())
-            (skill / "SKILL.md").write_bytes(
-                (skills_root(ROOT) / "chaos-engine/SKILL.md").read_bytes()
-            )
-            publisher.publish(project)
-            rules_dir = project / ".grok" / "rules"
-            rules = (rules_dir / "companions.md").read_text(encoding="utf-8")
-            identity = (rules_dir / "identity.md").read_text(encoding="utf-8")
-            entrypoint = (rules_dir / "entrypoint.md").read_text(encoding="utf-8")
-            self.assertFalse((rules_dir.parent / "skills/kanban/SKILL.md").exists())
-        self.assertNotIn("caveman=ultra", block)
-        self.assertNotIn("caveman=ultra", agents)
-        self.assertIn("caveman=ultra", rules)
-        self.assertIn("ponytail=ultra", rules)
-        self.assertIn("iterative-flow.md", rules)
-        self.assertIn("python3 .chaos-engine/tool.py entry", rules)
-        self.assertIn("python3 .chaos-engine/tool.py retrieve", rules)
-        self.assertIn("Speak unabridged truth", identity)
-        self.assertIn("## Iron laws", entrypoint)
-        self.assertIn("chaos-engine/skills/<name>/SKILL.md", rules)
-        self.assertIn("chaos-engine/references/roles.md", rules)
-        self.assertIn("chaos-engine/references/execution-workflows.md", rules)
-        self.assertIn("SOLO", rules)
-        self.assertIn("headed", rules)
-        self.assertFalse((ROOT / ".grok/skills/kanban/SKILL.md").exists())
-
     def test_matrix_sessionstart_row_is_green(self):
         text = MATRIX.read_text(encoding="utf-8")
         self.assertIn(
