@@ -75,6 +75,79 @@ def choose_writer_tier(
     return {"tier": "low", "reason": "initial-low"}
 
 
+POST_REPORT_FIXER_REASON = "follows-adv-or-ci-report"
+EPIC_SKIP_REASON = "epic-skips-free"
+EPIC_NO_RETRY_REASON = "epic-no-second-free"
+REVIEWER_TIER = "high"
+
+_COMPLEXITY_MARK = re.compile(
+    r"(?im)^[ \t]*complexity:[ \t]*(?:epic|high(?:-| )complexity)[ \t]*$"
+)
+_PATH_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_./-])([A-Za-z0-9_./-]+/[A-Za-z0-9_./-]+\.(?:py|md|yml|yaml|json|sh|ps1))\b"
+)
+_MECHANICAL_WORD = re.compile(r"(?i)\bmechanical\b")
+_CONTRACT_NAMES = frozenset({"install.py", "install.sh", "install.ps1"})
+
+
+def paths_in_brief(text: str) -> list[str]:
+    """Unique slash paths in brief text that end in a source or doc suffix."""
+    seen: list[str] = []
+    for match in _PATH_TOKEN.finditer(text or ""):
+        token = match.group(1)
+        if token not in seen:
+            seen.append(token)
+    return seen
+
+
+def _contract_path(path: str) -> bool:
+    normalized = str(path or "").replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    name = parts[-1] if parts else ""
+    if name in _CONTRACT_NAMES:
+        return True
+    if "hooks" in parts or "installer" in parts:
+        return True
+    return "scripts/ci/" in normalized or ".github/workflows/" in normalized
+
+
+def classify_brief_complexity(text: str, *, paths: tuple[str, ...] | list[str] = ()) -> str:
+    """epic, mechanical, or scoped. Prose that merely says epic is not a mark."""
+    body = text or ""
+    found: list[str] = []
+    for token in (*paths_in_brief(body), *(paths or ())):
+        if token not in found:
+            found.append(token)
+    contracts = [token for token in found if _contract_path(token)]
+    if _COMPLEXITY_MARK.search(body) or len(contracts) >= 2:
+        return "epic"
+    if _MECHANICAL_WORD.search(body) and len(found) <= 1:
+        return "mechanical"
+    return "scoped"
+
+
+def free_rung_decision(complexity: str, *, stalled_once: bool = False) -> dict[str, Any]:
+    """Epic briefs never dispatch on the free rung, including a second try."""
+    if complexity == "epic":
+        return {
+            "allowed": False,
+            "free": "too-complex",
+            "skip_reason": EPIC_NO_RETRY_REASON if stalled_once else EPIC_SKIP_REASON,
+        }
+    return {"allowed": True, "free": "selected", "skip_reason": ""}
+
+
+def choose_post_report_fixer_tier() -> dict[str, str]:
+    """A fixer that follows an adversarial or CI report is always tier high."""
+    return {"tier": "high", "reason": POST_REPORT_FIXER_REASON}
+
+
+def reviewer_or_ci_tier(*, quota_miss: bool = False) -> str:
+    """Review and CI stay on the high tier. A quota miss does not drop or raise it."""
+    del quota_miss
+    return REVIEWER_TIER
+
+
 OVERLAY_TEMPLATES: dict[str, dict[str, Any]] = {
     "strong-plus-free": {
         "plan": [

@@ -35,6 +35,8 @@ Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman f
 
 1. Free writer, highest available reasoning effort. 2. Brief goal, scope, checks, test. 3. Hardware-fit + owner approval before OpenCode install: `free=unreachable-declined` if no; silence: no dispatch. 4. `free=too-complex`: cheapest paid, low effort. Writer and fixer subagents start at the lowest viable tier and escalate only after a failed attempt. 5. `rung=direct` when brief > edit. Stall: no product-file change or delegate-log progress.
 
+An epic or high-complexity brief skips the free rung (`skip_reason=epic-skips-free`). A stall on that stream records `free=too-complex` and does not retry free (`epic-no-second-free`). A fixer for an adversarial-review or CI-investigation report uses writer tier `high` with reason `follows-adv-or-ci-report`. Reviewers and CI analysts stay `high`, never `xhigh`; a quota miss stays at `high`.
+
 ## Check and deliver
 
 PDCA cap is 3, not a quota. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Reversible: one fresh-context adversarial review; hard-to-reverse: two in sequence. Do not start both reviewers in one step. The gate refuses another. A second failed review ends the chain. A pending check is not success. Stop at `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`.
