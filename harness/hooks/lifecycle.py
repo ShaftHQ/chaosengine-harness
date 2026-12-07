@@ -9,6 +9,7 @@ import io
 import json
 import re
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -308,9 +309,45 @@ def read_stopped_companions(session_id: str) -> frozenset[str]:
     return frozenset(part for part in text.split() if part in COMPANION_CARDS)
 
 
-_PILLARS_ABSENT = (
-    "radio silence; MemPalace Graphify: tool.py brain explain <symbol> (no brain-map.md)"
+_PILLARS_ABSENT = "no brain-map.md"
+ESSENTIAL_PILLARS_BLOCK = (
+    "caveman=ultra(prose humans,fragments bot-to-bot); "
+    "ponytail=ultra(smallest change,keep validation/errors/security/tests); "
+    "radio silence(no narration)\n"
+    "python3 .chaos-engine/tool.py: Graphify brain explain <symbol>|--store graphify; "
+    'MemPalace retrieve --store mempalace "<q>"; Memory memory query "<c>"\n'
+    "skills/chaos-engine/SKILL.md, skills/brain-retrieval/SKILL.md"
 )
+
+
+def _essential_pillars_block(stopped: frozenset[str] = frozenset()) -> str:
+    if not stopped:
+        return ESSENTIAL_PILLARS_BLOCK
+    companion_parts: list[str] = []
+    if "caveman" not in stopped:
+        companion_parts.append("caveman=ultra(prose humans,fragments bot-to-bot)")
+    if "ponytail" not in stopped:
+        companion_parts.append("ponytail=ultra(smallest change,keep validation/errors/security/tests)")
+    companion_parts.append("radio silence(no narration)")
+    return (
+        "; ".join(companion_parts)
+        + "\n"
+        + "python3 .chaos-engine/tool.py: Graphify brain explain <symbol>|--store graphify; "
+        + 'MemPalace retrieve --store mempalace "<q>"; Memory memory query "<c>"\n'
+        + "skills/chaos-engine/SKILL.md, skills/brain-retrieval/SKILL.md"
+    )
+
+
+def active_pillars(session_id: str = "") -> tuple[str, ...]:
+    """Return active ChaosEngine pillars for this session, respecting companion opt-outs."""
+    stopped = read_stopped_companions(session_id)
+    pillars: list[str] = []
+    if "caveman" not in stopped:
+        pillars.append("caveman=ultra")
+    if "ponytail" not in stopped:
+        pillars.append("ponytail=ultra")
+    pillars.extend(("radio-silence", "graphify", "mempalace", "memory"))
+    return tuple(pillars)
 
 
 def _entry_gate():
@@ -327,10 +364,36 @@ def _entry_gate():
     return module
 
 
-def stamp_cards_loaded(session_id: str = "") -> None:
+def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> None:
     """CLI twin of `tool.py entry --full`: SessionStart re-injects the cards, so write the same load stamp."""
     installed = Path(__file__).resolve().parents[1]
     tool_path = installed / "tool.py"
+    stopped = read_stopped_companions(session_id)
+    pillars = active_pillars(session_id)
+    if session_id or project is not None or installed.name == ".chaos-engine":
+        root = (
+            project
+            if project is not None
+            else (installed.parent if installed.name == ".chaos-engine" else _state_root())
+        )
+        state_path = Path(root) / ".chaos-engine-state" / "active-pillars.json"
+        with contextlib.suppress(OSError):
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "sessionId": session_id,
+                        "activePillars": list(pillars),
+                        "stoppedCompanions": sorted(stopped),
+                        "updatedAt": time.time(),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
     if installed.name != ".chaos-engine" or not tool_path.is_file():
         return
     import importlib.util
@@ -340,7 +403,6 @@ def stamp_cards_loaded(session_id: str = "") -> None:
         return
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    stopped = read_stopped_companions(session_id)
     module.write_entry_stamp(installed, " ".join(f"stop {name}" for name in sorted(stopped)))
 
 
@@ -588,6 +650,7 @@ def session_start_context(
     activation: str,
     session_id: str = "",
     project: Path | None = None,
+    hook_event: str | None = None,
 ) -> str:
     """Return SessionStart context within SESSION_START_MAX_BYTES.
 
@@ -597,14 +660,20 @@ def session_start_context(
     """
     update_note = _note_session_start_update()
     with contextlib.suppress(Exception):
-        stamp_cards_loaded(session_id)
-    hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
-    if session_id and hook_event in {"SessionStart", "SubagentStart"}:
+        stamp_cards_loaded(session_id, project=project)
+    effective_event = (
+        hook_event if hook_event is not None else os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "")
+    ).strip()
+    if session_id and effective_event in {"SessionStart", "SubagentStart"}:
         with contextlib.suppress(Exception):
             gate = _entry_gate()
             if gate is not None:
-                gate.mark_session_injected(session_id, root=project if project is not None else _state_root())
-    if hook_event == "SessionStart":
+                gate.mark_session_injected(
+                    session_id,
+                    root=project if project is not None else _state_root(),
+                    active_pillars=active_pillars(session_id),
+                )
+    if effective_event == "SessionStart":
         with contextlib.suppress(Exception):
             _launch_plan_pane(project if project is not None else Path.cwd())
     parts = [f"ChaosEngine: {activation}"]
@@ -612,8 +681,9 @@ def session_start_context(
         parts.append(update_note)
     if token:
         # Nonce already lives in the session token file. Do not copy it into the transcript.
-        parts.append("Reflection nonce: read-receipt in session state, not a secret.")
+        parts.append("Nonce: read-receipt in session state.")
     stopped = read_stopped_companions(session_id)
+    parts.append(_essential_pillars_block(stopped))
     cards: list[str] = []
     for name, card in COMPANION_CARDS.items():
         if name in stopped:
@@ -665,10 +735,7 @@ def session_start_context(
             or ".chaos-engine/companions/micro-worker.md"
         )
         parts.append(f"Loop card: `{micro_locator}`")
-    intake = (
-        "Intake: prompt vague; rephrase as a domain expert; "
-        "route by complexity (spec first if large)."
-    )
+    intake = "Intake: vague->rephrase; large->spec."
     tail = [
         intake,
         f"Ethics: `{ethics}`",
@@ -945,6 +1012,13 @@ def run_hook_protocol(
         return 0
     host = host_for_input(raw_event)
     native_event = _native_event_name(raw_event)
+    if (
+        event_name == "SessionStart"
+        and native_event in {"SubagentStart", "subagentStart", "subagent_start"}
+        and isinstance(event, dict)
+        and not event.get("native_hook_event_name")
+    ):
+        event["native_hook_event_name"] = native_event
     if _deduped_tool_call(event, event_name, host):
         _write_json({})
         return 0

@@ -23,6 +23,7 @@ core; every host hook calls this module. Host adapters keep no second copy.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -563,8 +564,13 @@ def _session_key(session_id: str | None) -> str:
     """Hook session id, else CHAOS_ENGINE_SESSION_ID, else one anonymous key."""
     if session_id is None:
         session_id = os.environ.get("CHAOS_ENGINE_SESSION_ID", "")
-    text = str(session_id or "").strip()[:128]
-    return text or _ANONYMOUS_SESSION
+    text = str(session_id or "").strip()
+    if not text:
+        return _ANONYMOUS_SESSION
+    if len(text) > 128:
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+        return f"{text[:95]}:{digest}"
+    return text
 
 
 def _live_sessions(payload: dict, now: float | None = None) -> dict:
