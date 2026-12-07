@@ -1429,6 +1429,23 @@ class InstallerUxTests(unittest.TestCase):
         self.assertNotIn("runner", windows)
         self.assertNotIn(r"C:\Users", windows)
 
+    def test_one_line_cause_keeps_write_claim_miss_and_names_bare_launcher(self):
+        missing = FileNotFoundError(
+            2,
+            "No such file or directory",
+            "/tmp/proj/.agents/skills/chaos-engine/.SKILL.md.chaos-engine-write-claim.abc123",
+        )
+        cause = BOOTSTRAP.one_line_cause(missing)
+        self.assertNotIn("dependency launcher not found", cause)
+        self.assertIn("No such file or directory", cause)
+        self.assertIn("[path]", cause)
+        self.assertNotIn("/tmp/proj", cause)
+        self.assertNotIn("abc123", cause)
+        launcher = BOOTSTRAP.one_line_cause(
+            FileNotFoundError(2, "No such file or directory", "mvn")
+        )
+        self.assertIn("dependency launcher not found: mvn", launcher)
+
     def test_installer_issue_template_inlines_trace_and_hides_private_paths(self):
         template = (
             ROOT / ".github/ISSUE_TEMPLATE/chaos-engine-installer.yml"

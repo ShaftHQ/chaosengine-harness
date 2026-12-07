@@ -39,7 +39,7 @@ def _install():
 
 
 def test_offline_pin_covers_registered_events_and_codex_decision():
-    fixture = load_fixture()
+    fixture = load_fixture(ROOT / "evals" / "host-doc-conformance.json")
     pins = fixture["hook_events"]
     registry = production_hook_registry()
     assert check_hook_event_registry(registry, pins) == []

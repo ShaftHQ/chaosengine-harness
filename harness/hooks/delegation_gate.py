@@ -140,21 +140,42 @@ _ABS_PATH = re.compile(
 _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
+def _state_or_git_root(candidate: Path) -> bool:
+    if (candidate / ".git").exists():
+        return True
+    # tempfile imports shutil. Keep it off the PreToolUse allow path.
+    import tempfile
+    try:
+        if candidate.resolve() == Path(tempfile.gettempdir()).resolve():
+            return False
+    except OSError:
+        return False
+    return (candidate / ".chaos-engine-state").is_dir()
+
+
 def project_root(start: Path) -> Path:
     """Prefer a checkout that has ``.chaos-engine/`` over a nested skill tree.
 
     ``harness/skills/chaos-engine/SKILL.md`` sits inside the source tree. A
     worktree receipt lives next to the top ``.chaos-engine/`` directory. The
     skill file is the root only when no ``.chaos-engine/`` directory exists.
+    A nested ``.git`` stops the walk so an outer checkout does not claim it.
     """
     current = start.resolve()
+    if current.is_file():
+        current = current.parent
     skill_root = None
+    state_or_git_root = None
     for candidate in (current, *current.parents):
         if (candidate / ".chaos-engine").is_dir():
             return candidate
         if skill_root is None and (candidate / "skills" / "chaos-engine" / "SKILL.md").is_file():
             skill_root = candidate
-    return skill_root or current
+        # shortcut: the shared temp dir is not a project, upgrade if a checkout is TMPDIR
+        if state_or_git_root is None and _state_or_git_root(candidate):
+            state_or_git_root = candidate
+            break
+    return skill_root or state_or_git_root or current
 
 
 def receipt_path(root: Path) -> Path:

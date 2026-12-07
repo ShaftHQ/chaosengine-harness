@@ -1557,7 +1557,7 @@ def _install_user_scope(args) -> dict[str, object]:
     result = user_layer.install_user_layer(
         home=user_layer.user_home(),
         project=project,
-        source=checkout_root(),
+        source=Path(getattr(args, "source", None) or checkout_root()),
         commit=_user_layer_commit(args),
         hosts=getattr(args, "user_hosts", None),
         hooks=not getattr(args, "no_user_hooks", False),

@@ -697,6 +697,8 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_an_unscoped_review_chain_stops_at_two(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             prompt = "Read-only adversarial review. Do not edit."
             self.assertIsNone(self._review(root, prompt))
             self.assertIsNone(self._review(root, prompt))
@@ -762,6 +764,8 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_an_unscoped_review_chain_stops_at_two(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             prompt = "Read-only adversarial review. Do not edit."
             self.assertIsNone(self._review(root, prompt))
             self.assertIsNone(self._review(root, prompt))
@@ -1334,6 +1338,78 @@ class ProjectRootReceiptTest(unittest.TestCase):
             self.assertEqual(
                 (bare / "harness").resolve(),
                 GATE.project_root(bare / "harness" / "runtime" / "x.py"),
+            )
+
+    def test_user_level_root_nested_and_new_files_share_one_root(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "user"
+            (root / ".chaos-engine-state").mkdir(parents=True)
+            root_file = root / "CLAUDE.md"
+            root_file.write_text("user\n", encoding="utf-8")
+            nested = root / "sub" / "app.py"
+            nested.parent.mkdir()
+            nested.write_text("x\n", encoding="utf-8")
+            missing = root / "sub" / "new.py"
+            self.assertFalse(missing.exists())
+            self.assertEqual(root.resolve(), GATE.project_root(root_file))
+            self.assertEqual(root.resolve(), GATE.project_root(nested))
+            self.assertEqual(root.resolve(), GATE.project_root(missing))
+            skill_home = Path(temporary) / "payload"
+            skill = skill_home / "skills" / "chaos-engine"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
+            payload_file = skill_home / "tool.py"
+            payload_file.write_text("print(1)\n", encoding="utf-8")
+            self.assertEqual(skill_home.resolve(), GATE.project_root(payload_file))
+
+    def test_missing_receipt_denies_user_level_and_new_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "user"
+            (root / ".chaos-engine-state").mkdir(parents=True)
+            root_file = root / "CLAUDE.md"
+            root_file.write_text("user\n", encoding="utf-8")
+            missing = root / "pkg" / "new.py"
+            for target in (str(root_file), str(missing)):
+                with self.subTest(target=target):
+                    denied = GATE.writer_block(
+                        "Edit", {"path": target}, (), root, now=1_000.0
+                    )
+                    self.assertIn("rung=direct", denied or "")
+
+    def test_nested_git_subrepo_keeps_its_own_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            outer = Path(temporary) / "outer"
+            (outer / ".chaos-engine").mkdir(parents=True)
+            (outer / ".git").mkdir()
+            inner = outer / "vendor" / "sub"
+            inner.mkdir(parents=True)
+            (inner / ".git").mkdir()
+            (inner / "lib.py").write_text("x\n", encoding="utf-8")
+            self.assertEqual(inner.resolve(), GATE.project_root(inner / "lib.py"))
+            self.assertEqual(outer.resolve(), GATE.project_root(outer / "app.py"))
+            payload = {
+                "rung": "direct",
+                "effort": "low",
+                "free": "not-applicable",
+                "why": "repair",
+                "mechanical": False,
+                "escalated": False,
+                "prior": "",
+                "tier": "cheapest",
+                "brief_ok": True,
+                "brief": "",
+                "root": outer.resolve().as_posix(),
+                "recorded_at": 1_000.0,
+            }
+            receipt = GATE.receipt_path(outer)
+            receipt.parent.mkdir(parents=True, exist_ok=True)
+            receipt.write_text(json.dumps(payload), encoding="utf-8")
+            denied = GATE.writer_block(
+                "Edit", {"path": str(inner / "lib.py")}, (), outer, now=1_000.0
+            )
+            self.assertIn("rung=direct", denied or "")
+            self.assertIsNone(
+                GATE.writer_block("Edit", {"path": "app.py"}, (), outer, now=1_000.0)
             )
 
 

@@ -530,19 +530,25 @@ def main() -> int:
             hosts=",".join(args.hosts) if args.hosts else None,
             install_args=args,
         )
-        if isinstance(result, dict) and result.get("scope") == "user":
-            reporter.close()
-            return 0
-        # A dry-run prints the plan and leaves the project untouched.
-        if not (isinstance(result, dict) and result.get("status") in {"dry-run", "manifest-missing"}):
+        user_scope_result = isinstance(result, dict) and result.get("scope") == "user"
+        if user_scope_result:
+            try:
+                _write_user_scope_trace(result, reporter.traces)
+            except Exception:
+                pass
+        elif not (isinstance(result, dict) and result.get("status") in {"dry-run", "manifest-missing"}):
             write_install_trace(Path(args.project).resolve(), result, reporter.traces)
             record_install_source(Path(args.project).resolve(), args.repository, args.branch)
-        if isinstance(result, dict) and result.get("status") not in {
-            "upgrade-skipped",
-            "upgrade-failed",
-            "dry-run",
-            "manifest-missing",
-        }:
+        if (
+            not user_scope_result
+            and isinstance(result, dict)
+            and result.get("status") not in {
+                "upgrade-skipped",
+                "upgrade-failed",
+                "dry-run",
+                "manifest-missing",
+            }
+        ):
             post_install_code = post_install_packs(args, result)
             _run_framework_offers(Path(args.project).resolve())
     except SyncKeepEdits as error:
@@ -558,19 +564,32 @@ def main() -> int:
         reporter.fail(one_line_cause(error))
         reporter.close()
         code = classify_install_error(error)
-        write_install_trace(
-            Path(args.project).resolve(),
-            failed_install_result(error),
-            reporter.traces,
-        )
+        user_scope = bool(getattr(args, "_user_scope", False))
+        if user_scope:
+            try:
+                _write_user_scope_trace(failed_install_result(error), reporter.traces)
+            except Exception:
+                pass
+        else:
+            write_install_trace(
+                Path(args.project).resolve(),
+                failed_install_result(error),
+                reporter.traces,
+            )
         emit_install_failure(
             code,
             error,
             args.repository,
             reporter=reporter,
-            project=Path(args.project).resolve(),
+            project=None if user_scope else Path(args.project).resolve(),
         )
-        print(f"log: {(Path(args.project) / '.chaos-engine-state' / 'logs').as_posix()}/", file=sys.stderr)
+        if user_scope:
+            try:
+                print(f"log: {_user_scope_paths()[2].as_posix()}/", file=sys.stderr)
+            except Exception:
+                pass
+        else:
+            print(f"log: {(Path(args.project) / '.chaos-engine-state' / 'logs').as_posix()}/", file=sys.stderr)
         return 1
     finally:
         restore_install_flags(flag_env)
@@ -588,6 +607,23 @@ def main() -> int:
     want_json = json_mode or not stdout_tty
     if want_json:
         print(json.dumps(result, sort_keys=True))
+    elif (
+        isinstance(result, dict)
+        and result.get("scope") == "user"
+        and result.get("status") == "installed"
+        and not quiet_mode
+        and not getattr(reporter, "summary_printed", False)
+    ):
+        shim = result.get("shim") or "chaosengine-harness"
+        print("Next:", file=sys.stderr)
+        print(f"  1. Run `{shim}` from data/bin/chaosengine-harness.", file=sys.stderr)
+        if result.get("coexistence") == "project-wins":
+            print(
+                "  2. This folder has .chaos-engine/. The project install wins over the user layer.",
+                file=sys.stderr,
+            )
+        else:
+            print("  2. Open a host and invoke `/chaos-engine`.", file=sys.stderr)
     elif not quiet_mode and not getattr(reporter, "summary_printed", False):
         detected_hosts = detect_install_hosts()
         any_agent = any(found for _host, _label, found in detected_hosts) or bool(

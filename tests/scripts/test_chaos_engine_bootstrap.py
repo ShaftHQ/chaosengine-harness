@@ -78,11 +78,13 @@ def clear_fixture_caches() -> None:
 
 # Local install trees and host overlays are not the published source. Including
 # them pushes the fixture past MAX_SOURCE_BYTES on a dirty worktree.
+# Root entities.json is an untracked local store; portable policy rejects it.
 _SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
     {
         ".git",
         "tests",
         ".chaos-engine-state",
+        ".chaos-engine.backup",
         ".chaos-engine",
         ".agents",
         ".claude",
@@ -92,7 +94,10 @@ _SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
         ".gemini",
         ".grok",
         ".memory",
+        ".opencode",
         ".pytest_cache",
+        "entities.json",
+        "graphify-out",
         "plugins",
     }
 )
