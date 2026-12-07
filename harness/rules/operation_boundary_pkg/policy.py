@@ -439,13 +439,20 @@ def private_remote_block(root: Path, command: str) -> str | None:
     return None
 
 
+_SAFE_FD_DUP = re.compile(r"(?:^|\s)\d*[<>]&(?:\d+|-)(?=\s|$)")
+
+
+def _strip_safe_fd_dups(span: str) -> str:
+    return _SAFE_FD_DUP.sub(" ", span)
+
+
 def _exemption_is_unsafe(text: str) -> bool:
     """True when a delete-check exemption still carries shell syntax.
 
     Single-quoted spans are payload, and ``'`` always ends one. Double-quoted
     spans end only when ``_escaped`` is false, and are unsafe only when they
     contain ``$`` or a backtick. After the quote ends, unquoted text uses
-    ``_UNSAFE_ARG``.
+    ``_UNSAFE_ARG`` (excluding benign FD duplications such as ``2>&1``).
     """
     quote = ""
     start = 0
@@ -461,7 +468,7 @@ def _exemption_is_unsafe(text: str) -> bool:
             index += 1
             continue
         if char in {"'", '"'}:
-            if _UNSAFE_ARG.search(text[start:index]) is not None:
+            if _UNSAFE_ARG.search(_strip_safe_fd_dups(text[start:index])) is not None:
                 return True
             quote = char
             index += 1
@@ -472,7 +479,65 @@ def _exemption_is_unsafe(text: str) -> bool:
         return False
     if quote == '"':
         return "$" in text[start:] or "`" in text[start:]
-    return _UNSAFE_ARG.search(text[start:]) is not None
+    return _UNSAFE_ARG.search(_strip_safe_fd_dups(text[start:])) is not None
+
+
+_NON_DELETE_CLI_HEADS = frozenset({"gh", "git"})
+_TEXT_VALUE_FLAGS = frozenset(
+    {
+        "--title",
+        "-t",
+        "--body",
+        "-b",
+        "--message",
+        "-m",
+        "--notes",
+        "--subject",
+        "--summary",
+        "--description",
+    }
+)
+
+
+def _strip_non_delete_text_flags(statement: str) -> str:
+    """Drop literal --title/--body/--message text values on non-delete CLIs."""
+    try:
+        import shlex
+
+        tokens = shlex.split(statement, posix=True)
+    except ValueError:
+        return statement
+    idx = 0
+    while idx < len(tokens) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokens[idx]):
+        idx += 1
+    if idx >= len(tokens):
+        return statement
+    head = Path(tokens[idx]).name.casefold()
+    if head not in _NON_DELETE_CLI_HEADS:
+        return statement
+    if head == "git":
+        sub = tokens[idx + 1].casefold() if idx + 1 < len(tokens) else ""
+        if sub not in {"commit", "tag", "notes"}:
+            return statement
+    kept: list[str] = list(tokens[: idx + 1])
+    pos = idx + 1
+    while pos < len(tokens):
+        tok = tokens[pos]
+        if tok in _TEXT_VALUE_FLAGS and pos + 1 < len(tokens):
+            val = tokens[pos + 1]
+            if "$(" not in val and "`" not in val and "${" not in val:
+                kept.append(tok)
+                pos += 2
+                continue
+        elif "=" in tok:
+            flag, val = tok.split("=", 1)
+            if flag in _TEXT_VALUE_FLAGS and "$(" not in val and "`" not in val and "${" not in val:
+                kept.append(flag)
+                pos += 1
+                continue
+        kept.append(tok)
+        pos += 1
+    return " ".join(kept)
 
 
 def relayed_delete_block(command: str) -> str | None:
@@ -498,7 +563,8 @@ def relayed_delete_block(command: str) -> str | None:
             and not _exemption_is_unsafe(stripped)
         ):
             continue
-        if _DELETE.search(stripped) and _DELETE_CODE.search(stripped):
+        candidate = _strip_non_delete_text_flags(stripped)
+        if _DELETE.search(candidate) and _DELETE_CODE.search(candidate):
             return "relayed-delete-code"
     return None
 
