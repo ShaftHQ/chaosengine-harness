@@ -30,6 +30,14 @@ def load(path: Path, name: str):
     return module
 
 
+def _stamp_entry(root: Path, session_id: str) -> None:
+    gate = getattr(_stamp_entry, "mod", None)
+    if gate is None:
+        gate = load(hooks_root(ROOT) / "entry_gate.py", "ce_entry_stamp_541")
+        _stamp_entry.mod = gate
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
 class Remaining541Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -57,11 +65,13 @@ class Remaining541Test(unittest.TestCase):
     def test_direct_bootstrap_edit_names_bootstrap_parts(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
+            _stamp_entry(root, "s541-bundle")
             reason, _note = self.guard._open_pr_pretool(
                 {
                     "cwd": str(root),
                     "hook_event_name": "PreToolUse",
                     "tool_name": "Write",
+                    "session_id": "s541-bundle",
                     "tool_input": {"path": "installer/bootstrap.py"},
                 },
                 "PreToolUse",
@@ -70,11 +80,13 @@ class Remaining541Test(unittest.TestCase):
             self.assertIn("bootstrap_parts", reason)
             failures = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
             self.assertTrue(any("bootstrap_parts" in item for item in failures))
+            _stamp_entry(root, "s541-forwarder")
             forwarder_reason, _note = self.guard._open_pr_pretool(
                 {
                     "cwd": str(root),
                     "hook_event_name": "PreToolUse",
                     "tool_name": "Write",
+                    "session_id": "s541-forwarder",
                     "tool_input": {"path": "bootstrap.py"},
                 },
                 "PreToolUse",

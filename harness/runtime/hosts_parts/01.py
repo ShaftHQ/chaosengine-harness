@@ -1553,6 +1553,8 @@ def cached_plugin_matches(installed_path: object, source: Path) -> bool:
             "hooks/launch.js",
             "hooks/launch.py",
             "hooks/lifecycle.py",
+            "hooks/entry_gate.py",
+            "hooks/hook_dedupe.py",
             "hooks/matchers.json",
             "hooks/reflection.py",
             "hooks/session_scratch.py",

@@ -139,11 +139,16 @@ def check_pretool(
     root: Path | None = None,
     now: float | None = None,
 ) -> str | None:
-    """Return a denial reason for a mutating tool call before injection and entrypoint ack."""
+    """Return a denial reason for a mutating tool call before injection and entrypoint ack.
+
+    A blank session id is not denied. Ack cannot be stored without one.
+    """
     canonical = _canonical(tool_name)
     if not canonical or canonical in PROTECTED_TOOL_NAMES or canonical in READ_ONLY_TOOL_NAMES:
         return None
     if not _mutating(canonical, tool_input):
+        return None
+    if not str(session_id or "").strip():
         return None
     state = load_entry_state(root, session_id, now=now)
     if state.get("injected") and state.get("acked"):

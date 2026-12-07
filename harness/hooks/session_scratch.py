@@ -124,9 +124,13 @@ def _rule(session_id: str) -> str:
     return _howto(session_id)
 
 
-def ensure(project: Path, session_id: str) -> bool:
-    """Create the shared folder once. Return True only on the creating call."""
-    if not str(session_id or "").strip():
+def ensure(project: Path, session_id: str, *, publish: bool = True) -> bool:
+    """Create the shared folder once. Return True only on the creating call.
+
+    ``publish`` writes `.grok/rules/session-scratch.md` under ``project``.
+    A SubagentStart that did not ask for that file passes ``publish=False``.
+    """
+    if not str(session_id or "").strip() or project is None:
         return False
     target = folder(project, session_id)
     target.mkdir(parents=True, exist_ok=True)
@@ -146,13 +150,17 @@ def ensure(project: Path, session_id: str) -> bool:
     howto = target / "HOWTO.md"
     if not howto.is_file():
         howto.write_text(_howto(session_id), encoding="utf-8")
-    _publish_rule(project, session_id)
+    if publish:
+        _publish_rule(project, session_id)
     return created
 
 
 def _publish_rule(project: Path, session_id: str) -> None:
-    """Grok reads `.grok/rules`, including inside subagents. SessionStart stdout does not."""
-    rules = Path(project) / ".grok" / "rules"
+    """Write the Grok rule under ``project`` only. No parent walk, no process cwd."""
+    if project is None:
+        return
+    root = Path(project)
+    rules = root / ".grok" / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (rules / "session-scratch.md").write_text(_rule(session_id), encoding="utf-8")
 

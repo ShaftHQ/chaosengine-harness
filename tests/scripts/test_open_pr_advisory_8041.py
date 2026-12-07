@@ -25,6 +25,14 @@ def load(path: Path, name: str):
     return module
 
 
+def _stamp_entry(root: Path, session_id: str) -> None:
+    gate = getattr(_stamp_entry, "mod", None)
+    if gate is None:
+        gate = load(hooks_root(ROOT) / "entry_gate.py", "ce_entry_stamp_8041")
+        _stamp_entry.mod = gate
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
 class OpenPrAdvisoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -72,6 +80,7 @@ class OpenPrAdvisoryTests(unittest.TestCase):
             self.assertEqual(0, cap)
             self.assertIn("open-pr-advisory.json", problem)
             self.assertIn("UTF-8", problem)
+            _stamp_entry(root, "open-pr-utf8")
             event = {
                 "hook_event_name": "PreToolUse",
                 "cwd": str(root),

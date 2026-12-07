@@ -875,6 +875,99 @@ function Restore-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
     }
 }
 
+function Test-ChaosEngineRollbackLeave([string]$Relative) {
+    if ([string]::IsNullOrWhiteSpace($Relative)) { return $false }
+    $parts = $Relative.Replace("\", "/").TrimStart("/").Split("/")
+    $heavy = @("node_modules", "target", "build", "dist", ".venv", ".git", "vendor")
+    foreach ($part in $parts) {
+        if ($heavy -contains $part) { return $true }
+        if ($part -eq ".chaos-engine-state") { return $true }
+    }
+    $name = $parts[$parts.Length - 1]
+    $diag = @(
+        "failure-report.txt", "agent-prompt.md", "install-trace.json",
+        "last-install-failure.json", "doctor-failure.json", "install-console.log"
+    )
+    return $diag -contains $name
+}
+
+function Save-ChaosEngineRollbackBytes([string]$Project, [string]$Snap) {
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($Project)
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $base = $root.TrimEnd($sep)
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { return }
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (Test-ChaosEngineRollbackLeave $entry.Name) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            [System.IO.File]::Copy($entry.FullName, (Join-Path $Snap $entry.Name), $true)
+            continue
+        }
+        $directory = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $directory.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (Test-ChaosEngineRollbackLeave $relative) { continue }
+            $dest = Join-Path $Snap ($relative.Replace("/", $sep))
+            $parent = [System.IO.Path]::GetDirectoryName($dest)
+            if (-not [string]::IsNullOrWhiteSpace($parent)) {
+                [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+            }
+            [System.IO.File]::Copy($full, $dest, $true)
+        }
+    }
+}
+
+function Restore-ChaosEngineRollbackBytes([string]$Project, [string]$Snap) {
+    if (-not (Test-Path -LiteralPath $Snap)) { return }
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($Project)
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $snapRoot = [System.IO.Path]::GetFullPath($Snap)
+    if (-not $snapRoot.EndsWith($sep)) { $snapRoot = $snapRoot + $sep }
+    $base = $root.TrimEnd($sep)
+    $known = @{}
+    $snapDir = New-Object System.IO.DirectoryInfo ($snapRoot.TrimEnd($sep))
+    foreach ($file in $snapDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+        $full = $file.FullName
+        if (-not $full.StartsWith($snapRoot)) { continue }
+        $relative = $full.Substring($snapRoot.Length).Replace("\", "/")
+        $known[$relative] = $full
+    }
+    $extras = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (Test-ChaosEngineRollbackLeave $entry.Name) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            if (-not $known.ContainsKey($entry.Name)) { $extras.Add($entry.FullName) | Out-Null }
+            continue
+        }
+        $projectDir = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $projectDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (Test-ChaosEngineRollbackLeave $relative) { continue }
+            if (-not $known.ContainsKey($relative)) { $extras.Add($full) | Out-Null }
+        }
+    }
+    foreach ($extra in $extras) {
+        [System.IO.File]::Delete($extra)
+    }
+    foreach ($relative in @($known.Keys)) {
+        if (Test-ChaosEngineRollbackLeave ([string]$relative)) { continue }
+        $dest = Join-Path $base ([string]$relative).Replace("/", $sep)
+        $parent = [System.IO.Path]::GetDirectoryName($dest)
+        if (-not [string]::IsNullOrWhiteSpace($parent)) {
+            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        }
+        [System.IO.File]::Copy([string]$known[$relative], $dest, $true)
+    }
+}
+
 function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
     if (-not (Test-Path -LiteralPath $Bundle -PathType Leaf)) {
         throw "--from-bundle not found: $Bundle"
@@ -882,9 +975,12 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-bundle-" + [guid]::NewGuid().ToString("N"))
     $snap = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-snap-" + [guid]::NewGuid().ToString("N"))
+    $rollback = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-rollback-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
     New-Item -ItemType Directory -Path $snap | Out-Null
+    New-Item -ItemType Directory -Path $rollback | Out-Null
     $snapReady = $false
+    $rollbackReady = $false
     $done = $false
     try {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($Bundle)
@@ -930,6 +1026,8 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
         } finally { $zip.Dispose() }
         Save-ChaosEngineProjectBytes -Project $Project -Snap $snap
         $snapReady = $true
+        Save-ChaosEngineRollbackBytes -Project $Project -Snap $rollback
+        $rollbackReady = $true
         $python = @(Get-ChaosEnginePython)
         $exe = ""
         if ($python.Count -ge 1) { $exe = [string]$python[0] }
@@ -944,8 +1042,12 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
         if ($snapReady -and -not $done) {
             Restore-ChaosEngineProjectBytes -Project $Project -Snap $snap
         }
+        if ($rollbackReady -and -not $done) {
+            Restore-ChaosEngineRollbackBytes -Project $Project -Snap $rollback
+        }
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $rollback -Recurse -Force -ErrorAction SilentlyContinue
     }
     if (-not $done) { exit 130 }
 }
@@ -1048,7 +1150,9 @@ function Write-ChaosEngineStage0Note {
 }
 $work = $null
 $snap = $null
+$rollback = $null
 $snapReady = $false
+$rollbackReady = $false
 $done = $false
 $bootstrapExit = 0
 try {
@@ -1104,6 +1208,10 @@ try {
     New-Item -ItemType Directory -Path $snap | Out-Null
     Save-ChaosEngineProjectBytes -Project $project -Snap $snap
     $snapReady = $true
+    $rollback = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-rollback-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $rollback | Out-Null
+    Save-ChaosEngineRollbackBytes -Project $project -Snap $rollback
+    $rollbackReady = $true
     $bootstrap = Join-Path $work "bootstrap.py"
     if ($PSBoundParameters.ContainsKey("Verbose")) {
         Write-ChaosEngineStage0Note
@@ -1263,11 +1371,17 @@ finally {
     if ($snapReady -and -not $done) {
         Restore-ChaosEngineProjectBytes -Project $project -Snap $snap
     }
+    if ($rollbackReady -and -not $done) {
+        Restore-ChaosEngineRollbackBytes -Project $project -Snap $rollback
+    }
     if ($null -ne $work) {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($null -ne $snap) {
         Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($null -ne $rollback) {
+        Remove-Item -LiteralPath $rollback -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 if (-not $done -and $bootstrapExit -ne 0) {

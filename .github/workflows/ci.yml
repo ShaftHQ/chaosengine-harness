@@ -36,18 +36,19 @@ jobs:
         shell: bash
         run: |
           set -eu
-          python3 scripts/ci/check_repo_hygiene.py
+          python3 scripts/ci/check_repo_hygiene.py || hygiene_rc=$?
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "core=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit "${hygiene_rc:-0}"
           fi
           base="${{ github.event.pull_request.base.sha }}"
           if ! files="$(git diff --name-only "$base" HEAD)"; then
             echo "core=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit "${hygiene_rc:-0}"
           fi
           decision="$(printf '%s\n' "$files" | python3 scripts/ci/check_repo_hygiene.py --schedule-core)"
           echo "core=$decision" >> "$GITHUB_OUTPUT"
+          exit "${hygiene_rc:-0}"
 
       - name: Undefined names
         run: python3 scripts/ci/check_undefined_names.py
@@ -161,7 +162,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -196,7 +197,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:

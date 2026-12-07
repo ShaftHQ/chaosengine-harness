@@ -759,6 +759,8 @@ def _dedupe_module():
     import importlib.util
 
     path = Path(__file__).resolve().with_name("hook_dedupe.py")
+    if not path.is_file():
+        return None
     spec = importlib.util.spec_from_file_location("ce_hook_dedupe", path)
     if spec is None or spec.loader is None:
         return None
@@ -809,10 +811,11 @@ def _deduped_start(event: dict, event_name: str, host: str, output: dict) -> boo
     module = _dedupe_module()
     if module is None:
         return False
+    layer = "user" if _user_hook_layer() else "project"
     return bool(module.already_emitted(
         _event_project(event), host=host, event_name=event_name,
         session_id=_event_session(event) or None, tool_call_id=None,
-        content_digest=module.digest_of(output),
+        content_digest=module.digest_of(output), layer=layer,
     ))
 
 

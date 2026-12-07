@@ -693,6 +693,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_INSTALL_SCOPE",
+      "class": "user",
+      "type": "str",
+      "default": "project",
+      "values": "",
+      "optin": "value",
+      "effect": "Host install scope stamped on the host receipt. Unset means project.",
+      "read_at": [
+        "installer/install_parts/03.py:1160"
+      ],
+      "since": "2026-12-07"
+    },
+    {
       "name": "CHAOS_ENGINE_JOB",
       "class": "internal",
       "type": "str",
@@ -904,6 +917,19 @@
         "runtime/task_ledger.py:101"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_PLAN_TASK",
+      "class": "user",
+      "type": "str",
+      "default": "session",
+      "values": "[A-Za-z0-9_.-]{1,96}",
+      "optin": "value",
+      "effect": "Delegation plan task id. Invalid or empty values become session.",
+      "read_at": [
+        "hooks/delegation_gate.py:1646"
+      ],
+      "since": "2026-12-07"
     },
     {
       "name": "CHAOS_ENGINE_PLATFORM",
@@ -1318,6 +1344,19 @@
         "runtime/user_paths.py:29"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_USER_LAUNCH",
+      "class": "user",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "OpenCode user-layer launch script. Unset uses the installed user launch path.",
+      "read_at": [
+        "runtime/user_layer.py:240"
+      ],
+      "since": "2026-12-07"
     },
     {
       "name": "CHAOS_ENGINE_USER_PATHS",

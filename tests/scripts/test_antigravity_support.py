@@ -257,6 +257,8 @@ class AntigravitySupportTests(unittest.TestCase):
                 "kernel.py",
                 "_part_loader.py",
                 "lifecycle.py",
+                "entry_gate.py",
+                "hook_dedupe.py",
                 "matchers.json",
                 "reflection.py",
                 "repeat_reminder.py",

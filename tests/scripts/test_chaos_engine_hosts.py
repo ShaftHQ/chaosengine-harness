@@ -1186,6 +1186,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "hooks/launch.js",
                 "hooks/launch.py",
                 "hooks/lifecycle.py",
+                "hooks/entry_gate.py",
+                "hooks/hook_dedupe.py",
                 "hooks/matchers.json",
                 "hooks/reflection.py",
                 "hooks/session_scratch.py",
@@ -1444,6 +1446,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 "plugins/chaos-engine/hooks/guard.py",
                 "plugins/chaos-engine/hooks/kernel.py",
                 "plugins/chaos-engine/hooks/lifecycle.py",
+                "plugins/chaos-engine/hooks/entry_gate.py",
+                "plugins/chaos-engine/hooks/hook_dedupe.py",
                 "plugins/chaos-engine/hooks/reflection.py",
                 "plugins/chaos-engine/hooks/session_scratch.py",
                 "plugins/chaos-engine/skills/chaos-engine/SKILL.md",
@@ -1508,7 +1512,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
                     project.joinpath(path).read_text(errors="ignore") for path in required
                 ),
             )
-            for name in ("kernel.py", "lifecycle.py"):
+            for name in ("kernel.py", "lifecycle.py", "entry_gate.py", "hook_dedupe.py"):
                 self.assertEqual(
                     (hooks_root(ROOT) / name).read_bytes(),
                     (project / "plugins/chaos-engine/hooks" / name).read_bytes(),
@@ -2224,6 +2228,10 @@ class ChaosEngineHostsTest(unittest.TestCase):
             installed_hook = project / "plugins/chaos-engine/hooks/session_scratch.py"
             self.assertTrue(installed_hook.is_file())
             self.assertEqual((hooks_root(ROOT) / "session_scratch.py").read_bytes(), installed_hook.read_bytes())
+            for name in ("entry_gate.py", "hook_dedupe.py"):
+                installed_hook = project / "plugins/chaos-engine/hooks" / name
+                self.assertTrue(installed_hook.is_file(), name)
+                self.assertEqual((hooks_root(ROOT) / name).read_bytes(), installed_hook.read_bytes(), name)
             self.assertEqual("healthy", module.verify(project, core_commit="2" * 40)["status"])
             self.assertTrue(project.joinpath(".gitignore").read_text().startswith("user-owned-rule/"))
 

@@ -105,6 +105,26 @@ class EntryGateTest(unittest.TestCase):
         reason = ENTRY_GATE.check_pretool("Edit", {"file_path": "x"}, session_id="sess-corrupt", root=self.root)
         self.assertIsNotNone(reason)
 
+    def test_blank_session_id_does_not_deny_mutation(self) -> None:
+        edit = {"file_path": "harness/hooks/entry_gate.py"}
+        self.assertIsNone(ENTRY_GATE.check_pretool("Edit", edit, root=self.root))
+        self.assertIsNone(ENTRY_GATE.check_pretool("Edit", edit, session_id="", root=self.root))
+        self.assertIsNone(ENTRY_GATE.check_pretool("Edit", edit, session_id="   ", root=self.root))
+        self.assertIsNone(
+            ENTRY_GATE.check_pretool("Bash", {"command": "git commit -m wip"}, session_id="", root=self.root)
+        )
+
+    def test_blank_session_ignores_unacked_state_file(self) -> None:
+        state = ENTRY_GATE.mark_session_injected("   ", root=self.root, now=1_000.0)
+        self.assertTrue(state["injected"])
+        self.assertFalse(state["acked"])
+        self.assertIsNone(
+            ENTRY_GATE.check_pretool("Write", {"file_path": "x"}, session_id="", root=self.root)
+        )
+        self.assertIsNone(
+            ENTRY_GATE.check_pretool("Write", {"file_path": "x"}, session_id="   ", root=self.root)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -91,6 +91,38 @@ def test_pretool_blocks_mutation_until_acked_and_spares_reads(tmp_path):
     assert cleared == ""
 
 
+def test_bootstrap_deny_beats_unacked_entry_gate(tmp_path):
+    guard = _load("ce_q_guard_bootstrap_first", "harness/hooks/guard.py")
+    event = {
+        "hook_event_name": "PreToolUse",
+        "cwd": str(tmp_path),
+        "session_id": "sess-unacked",
+        "tool_name": "Write",
+        "tool_input": {"path": "installer/bootstrap.py"},
+    }
+    reason, _note = guard._open_pr_pretool(event, "PreToolUse", ())
+    assert reason and "bootstrap_parts" in reason
+    assert "entry gate" not in reason
+
+
+def test_blank_session_pretool_does_not_deny(tmp_path):
+    guard = _load("ce_q_guard_blank", "harness/hooks/guard.py")
+    edit = {
+        "hook_event_name": "PreToolUse",
+        "cwd": str(tmp_path),
+        "tool_name": "Edit",
+        "tool_input": {"file_path": "a.py"},
+    }
+    assert guard.entry_gate_pretool_reason(edit, "PreToolUse") == ""
+    reason, _note = guard._open_pr_pretool(edit, "PreToolUse", ())
+    assert "entry gate" not in (reason or "")
+    blank = dict(edit, session_id="   ")
+    assert guard.entry_gate_pretool_reason(blank, "PreToolUse") == ""
+    named = dict(edit, session_id="sess-still-closed")
+    closed = guard.entry_gate_pretool_reason(named, "PreToolUse")
+    assert closed and "entry gate" in closed
+
+
 def test_brain_map_present_still_lists_query(monkeypatch, tmp_path):
     lifecycle = _load("ce_q_lifecycle_map", "harness/hooks/lifecycle.py")
     state = tmp_path / ".chaos-engine-state"

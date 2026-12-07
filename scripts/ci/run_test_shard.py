@@ -15,14 +15,34 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRA_TESTS = Path("harness/skills/local-agency/scripts/tests")
+QUARANTINE = Path("tests/scripts/quarantine.txt")
+
+
+def quarantine_files(root: Path) -> set[Path]:
+    """Whole-file ``quarantine.txt`` entries. Same set ``collect_ignore`` drops.
+
+    Node ids (``::``) stay collectable so conftest can skip those tests.
+    """
+    path = root / QUARANTINE
+    if not path.is_file():
+        return set()
+    skipped: set[Path] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry and "::" not in entry:
+            skipped.add((root / entry).resolve())
+    return skipped
 
 
 def discover_files(root: Path = ROOT) -> list[Path]:
-    """All test files under ``tests/`` plus the in-tree local-agency tests."""
+    """Test files under ``tests/`` plus local-agency tests, minus quarantine files."""
+    ignored = quarantine_files(root)
     found: set[Path] = set()
     for base in (root / "tests", root / EXTRA_TESTS):
         if base.is_dir():
-            found.update(base.rglob("test_*.py"))
+            found.update(
+                path for path in base.rglob("test_*.py") if path.resolve() not in ignored
+            )
     return sorted(found)
 
 
