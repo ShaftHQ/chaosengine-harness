@@ -1677,7 +1677,18 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
     )
 
 
+def _configure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _configure_utf8_streams()
     if len(sys.argv) < 2:
         print("usage: tool.py <tool|retrieve> [args...]", file=sys.stderr)
         print("try: tool.py --help", file=sys.stderr)

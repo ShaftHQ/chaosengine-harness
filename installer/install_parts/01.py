@@ -3,7 +3,8 @@ def verify_install(target: Path) -> dict[str, object]:
     manifest = load_manifest(target)
     payload = installed_payload(target)
     expected = manifest["files"]
-    if isinstance(expected, dict) and payload == ownership_record(expected):
+    expected_record = ownership_record(expected) if isinstance(expected, dict) else {}
+    if isinstance(expected, dict) and payload == expected_record:
         return manifest
     missing_tool = (
         isinstance(expected, dict)
@@ -16,7 +17,19 @@ def verify_install(target: Path) -> dict[str, object]:
             "ChaosEngine ownership drift detected: "
             f"{target} missing .chaos-engine/tool.py"
         )
-    raise ValueError(f"ChaosEngine ownership drift detected: {target}")
+    offending: list[str] = []
+    if isinstance(expected, dict):
+        unexpected = sorted(set(payload) - set(expected_record))
+        missing = sorted(set(expected_record) - set(payload))
+        changed = sorted(
+            name for name in (set(payload) & set(expected_record))
+            if payload[name] != expected_record[name]
+        )
+        offending.extend(unexpected)
+        offending.extend(changed)
+        offending.extend(f"missing:{name}" for name in missing)
+    detail = f" ({', '.join(offending[:5])})" if offending else ""
+    raise ValueError(f"ChaosEngine ownership drift detected: {target}{detail}")
 
 
 # Uninstall imports these from the installed tree. hosts.py loads pack_binding

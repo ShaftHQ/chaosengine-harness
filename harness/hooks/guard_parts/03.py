@@ -217,14 +217,25 @@ def _delegation_block(
     if hasattr(module, "begin_diff"):
         with contextlib.suppress(Exception):
             module.begin_diff(cwd, tool_name, tool_input, commands)
-    return module.writer_block(
-        tool_name,
-        tool_input,
-        commands,
-        cwd,
-        commit_review=False,
-        is_subagent=bool(event.get("agent_id") or event.get("agentId")),
-    ) or ""
+    try:
+        return module.writer_block(
+            tool_name,
+            tool_input,
+            commands,
+            cwd,
+            commit_review=False,
+            is_subagent=bool(event.get("agent_id") or event.get("agentId")),
+            session_id=_scope_session(event),
+        ) or ""
+    except TypeError:
+        return module.writer_block(
+            tool_name,
+            tool_input,
+            commands,
+            cwd,
+            commit_review=False,
+            is_subagent=bool(event.get("agent_id") or event.get("agentId")),
+        ) or ""
 
 
 def _delegation_commit_review(
@@ -268,10 +279,33 @@ def _finish_delegation_diff(event: dict, tool_name: str, tool_input: object, com
     if module is None or not hasattr(module, "finish_diff"):
         return
     with contextlib.suppress(Exception):
-        module.finish_diff(cwd, tool_name, tool_input, commands)
+        try:
+            module.finish_diff(cwd, tool_name, tool_input, commands, session_id=_scope_session(event))
+        except TypeError:
+            module.finish_diff(cwd, tool_name, tool_input, commands)
 
 
 _DENY_NOT_ENFORCED = "deny not enforced: PostToolUse arrived for a tool call the guard denied"
+
+
+def _resolve_project_root(cwd: Path | str | None = None) -> Path:
+    resolver = getattr(_lifecycle, "resolve_project_root", None)
+    if callable(resolver):
+        return resolver(cwd)
+    raw = Path(cwd) if cwd is not None and str(cwd).strip() else Path.cwd()
+    try:
+        current = raw.resolve()
+    except OSError:
+        current = raw
+    if current.is_file():
+        current = current.parent
+    for part_name in (".chaos-engine", ".chaos-engine-state"):
+        if part_name in current.parts:
+            idx = current.parts.index(part_name)
+            if idx > 0:
+                current = Path(*current.parts[:idx])
+                break
+    return _plan_repo_root(current)
 
 
 def _safe_call_token(value: str) -> str:
@@ -289,7 +323,7 @@ def _denial_record_path(event: dict) -> Path | None:
     session = _safe_call_token(_scope_session(event))
     if not session:
         return None
-    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    cwd = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
     return cwd / ".chaos-engine-state" / "sessions" / f"{session}.denied-calls"
 
 
@@ -1238,7 +1272,8 @@ def _owner_gate_ends_open_pr(event: dict, session_id: str) -> bool:
     module = _owner_gate_module()
     if not artifact or module is None:
         return False
-    state = Path(str(event.get("cwd") or Path.cwd())) / ".chaos-engine-state" / "owner-gate.json"
+    root = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
+    state = root / ".chaos-engine-state" / "owner-gate.json"
     try:
         decision = module.apply_owner_gate(
             state,
@@ -1274,7 +1309,7 @@ def _live_job_note(event: dict, event_name: str) -> str:
     if module is None or not hasattr(module, "list_live_jobs"):
         return ""
     try:
-        jobs = module.list_live_jobs(Path(str(event.get("cwd") or Path.cwd())))
+        jobs = module.list_live_jobs(_resolve_project_root(str(event.get("cwd") or Path.cwd())))
     except (OSError, ValueError):
         return ""
     if not jobs:
@@ -1376,11 +1411,11 @@ def _scratch_root(event: dict) -> str:
 
 
 def _scratch_project(event: dict) -> Path | None:
-    """Directory the event named. Never Path.cwd(), which is the parent repo."""
+    """Directory the event named, resolved out of `.chaos-engine/`. Never Path.cwd()."""
     raw = event.get("cwd") if isinstance(event, dict) else None
     if not isinstance(raw, str) or not raw.strip():
         return None
-    return Path(raw)
+    return _resolve_project_root(raw)
 
 
 def _scratch_agent(event: dict) -> str:
@@ -1621,12 +1656,19 @@ def _emit_notes(
     job_note = _live_job_note(event, event_name)
     denied_ran = _note_unforced_denial(event, event_name)
     stop_note = ""
+    hook_retry = bool(event.get("stop_hook_active") or event.get("stopHookActive"))
     if event_name == "Stop":
-        cwd_stop = Path(str(event.get("cwd") or Path.cwd()))
+        if hook_retry:
+            print("{}")
+            return
+        cwd_stop = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
         gate = _delegation_module()
         if gate is not None and hasattr(gate, "stop_summary"):
             with contextlib.suppress(Exception):
-                stop_note = gate.stop_summary(cwd_stop) or ""
+                try:
+                    stop_note = gate.stop_summary(cwd_stop, session_id=session_id) or ""
+                except TypeError:
+                    stop_note = gate.stop_summary(cwd_stop) or ""
         root_stop = _plan_repo_root(cwd_stop)
         scoped_plan = bool(
             session_id
@@ -1666,7 +1708,23 @@ def _emit_notes(
         if item
     ]
     if notes:
-        print(json.dumps({"additionalContext": "\n".join(notes)}))
+        combined = "\n".join(notes)
+        if event_name == "Stop":
+            import hashlib
+
+            stop_root = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
+            safe = _safe_call_token(session_id or "default") or "default"
+            digest_path = stop_root / ".chaos-engine-state" / "sessions" / f"{safe}.stop-digest"
+            digest = hashlib.sha256(combined.encode("utf-8")).hexdigest()
+            try:
+                if digest_path.is_file() and digest_path.read_text(encoding="utf-8").strip() == digest:
+                    print("{}")
+                    return
+                digest_path.parent.mkdir(parents=True, exist_ok=True)
+                digest_path.write_text(digest + "\n", encoding="utf-8")
+            except OSError:
+                pass
+        print(json.dumps({"additionalContext": combined}))
 
 
 def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_input: object) -> str:
