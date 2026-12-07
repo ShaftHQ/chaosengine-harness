@@ -90,7 +90,7 @@ class DelegationReceiptTest(unittest.TestCase):
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             reason = GATE.writer_block(
                 "spawn_subagent",
-                {"subagent_type": "chaos-engine-implementer", "prompt": "implement the fix"},
+                {"subagent_type": "chaos-engine-implementer", "prompt": "implement the fix\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
                 (),
                 root,
                 now=1_000.0,
@@ -100,7 +100,7 @@ class DelegationReceiptTest(unittest.TestCase):
             self.assertIsNone(
                 GATE.writer_block(
                     "spawn_subagent",
-                    {"subagent_type": "chaos-engine-implementer", "prompt": "implement the fix"},
+                    {"subagent_type": "chaos-engine-implementer", "prompt": "implement the fix\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
                     (),
                     root,
                     now=1_000.0,
@@ -205,7 +205,7 @@ class DelegationReceiptTest(unittest.TestCase):
                     self.assertIsNone(
                         GATE.writer_block(
                             "spawn_subagent",
-                            {"prompt": prompt},
+                            {"prompt": prompt + "\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
                             (),
                             root,
                             now=1_000.0,
@@ -568,7 +568,7 @@ class DelegationReceiptTest(unittest.TestCase):
             self.assertIsNone(
                 GATE.writer_block(
                     "spawn_subagent",
-                    {"subagent_type": "chaos-engine-reviewer", "prompt": "adversarial review"},
+                    {"subagent_type": "chaos-engine-reviewer", "prompt": "adversarial review\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
                     (),
                     root,
                     now=1_000.0,
@@ -673,7 +673,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def _review(self, root: Path, prompt: str) -> str | None:
         return GATE.writer_block(
             "spawn_subagent",
-            {"subagent_type": "chaos-engine-reviewer", "prompt": prompt},
+            {"subagent_type": "chaos-engine-reviewer", "prompt": prompt + "\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
             (),
             root,
             now=1_000.0,
@@ -740,7 +740,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def _review(self, root: Path, prompt: str) -> str | None:
         return GATE.writer_block(
             "spawn_subagent",
-            {"subagent_type": "chaos-engine-reviewer", "prompt": prompt},
+            {"subagent_type": "chaos-engine-reviewer", "prompt": prompt + "\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS},
             (),
             root,
             now=1_000.0,
@@ -796,7 +796,7 @@ class AllHostsShareTheGateTest(unittest.TestCase):
             root = Path(temporary)
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
-            prompt = "Read-only adversarial review. Do not edit. review-subject: ChaosEngine/downstream"
+            prompt = "Read-only adversarial review. Do not edit. review-subject: ChaosEngine/downstream\n\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS
             tool_input = {"subagent_type": "chaos-engine-reviewer", "prompt": prompt}
             self.assertIsNone(
                 GATE.writer_block("spawn_subagent", tool_input, (), root, now=1_000.0, commit_review=False)
