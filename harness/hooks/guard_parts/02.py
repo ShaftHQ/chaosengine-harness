@@ -1445,13 +1445,16 @@ def _command_guard_state(
         permission_block = github_permission_denied_reason(session_id, commands)
         if permission_block:
             return receipt_command, mutation, permission_block
-        packet = _review_packet()
         cwd = Path(str(event.get("cwd") or Path.cwd()))
+        packet = None
         for candidate in commands:
-            if packet is not None and pull_request_merge_target(candidate) is not None:
-                residual = packet.residual_merge_reason(cwd)
-                if residual:
-                    return receipt_command, mutation, residual
+            if pull_request_merge_target(candidate) is not None:
+                if packet is None:
+                    packet = _review_packet()
+                if packet is not None:
+                    residual = packet.residual_merge_reason(cwd)
+                    if residual:
+                        return receipt_command, mutation, residual
             merge_block = merge_before_ready_reason(candidate)
             if merge_block:
                 return receipt_command, mutation, merge_block
@@ -1810,6 +1813,8 @@ def _parse_hook_event(event: dict) -> tuple:
 
 def _repair_denial(reason: str, event: dict) -> str:
     """#7964: a denial that names tool.py says how to restore it when the file is gone."""
+    if not reason or "tool.py" not in reason:
+        return reason
     guard = _delete_guard()
     if guard is None or not hasattr(guard, "denial_with_tool_repair"):
         return reason

@@ -472,6 +472,20 @@ def save(plan: dict) -> Path:
     return path
 
 
+def reset_plan(task: str, *, root: Path | None = None, now: float | None = None) -> None:
+    """Remove persisted plan snapshot, record a ledger reset epoch, and clear sticky checklists."""
+    if not task_ledger.NAME_RE.match(task):
+        raise PlanError([f"invalid task name: {task!r}"])
+    path = plan_path(task)
+    path.unlink(missing_ok=True)
+    path.with_suffix(".json.tmp").unlink(missing_ok=True)
+    _append_row(task, {"t": round(time.time() if now is None else now), "kind": "plan-reset"})
+    base = Path.cwd() if root is None else Path(root)
+    state = base / ".chaos-engine-state"
+    _atomic_text(state / "active-checklist.md", "")
+    _atomic_text(state / "active-checklist.txt", "")
+
+
 def project_status(task: str, plan: dict | None = None) -> dict:
     """Overlay the latest plan-step ledger row onto a copy of the plan."""
     if plan is None:
@@ -481,6 +495,9 @@ def project_status(task: str, plan: dict | None = None) -> dict:
     projected = copy.deepcopy(plan)
     latest: dict[str, dict] = {}
     for row in task_ledger.entries(task):
+        if row.get("kind") == "plan-reset":
+            latest.clear()
+            continue
         if row.get("kind") == "plan-step" and row.get("step"):
             latest[str(row["step"])] = row
     for step in projected.get("steps") or []:
@@ -894,11 +911,41 @@ def _is_delegation_step(step: dict) -> bool:
     return sid.startswith("dlg-") or bool(step.get("delegation"))
 
 
+_FULL_LIST_TODO_TOOLS = frozenset({
+    "TodoWrite",
+    "update_plan",
+    "todowrite",
+    "write_todos",
+    "manage_todo_list",
+    "update_todos",
+})
+
+
+def _title_tokens(steps: list[dict]) -> set[str]:
+    tokens: set[str] = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        title = str(step.get("title") or "").casefold()
+        tokens.update(re.findall(r"[a-z0-9]+", title))
+    return tokens
+
+
+def _title_overlap(existing: list[dict], folded: list[dict]) -> float:
+    old_words = _title_tokens(existing)
+    new_words = _title_tokens(folded)
+    if not old_words or not new_words:
+        return 0.0
+    union = old_words | new_words
+    return len(old_words & new_words) / len(union)
+
+
 def merge_folded_steps(existing: list[dict], folded: list[dict]) -> list[dict]:
     """Merge folded todo steps into existing steps.
 
-    Keeps terminal delegation steps missing from folded payload so a todo
-    snapshot cannot wipe completed/failed delegation history.
+    Keeps delegation steps missing from folded payload so a todo snapshot
+    cannot wipe completed/failed delegation history, while letting removed
+    non-delegation steps drop cleanly.
     """
     folded_ids = {str(step.get("id")) for step in folded if isinstance(step, dict)}
     by_existing = {str(step.get("id")): step for step in existing if isinstance(step, dict)}
@@ -927,7 +974,7 @@ def merge_folded_steps(existing: list[dict], folded: list[dict]) -> list[dict]:
         sid = str(step.get("id"))
         if sid in folded_ids:
             continue
-        if _is_delegation_step(step) or step.get("status") in TERMINAL_STATUSES:
+        if _is_delegation_step(step):
             merged.append(step)
     return merged
 
@@ -942,6 +989,20 @@ def apply_fold(task: str, tool: str, payload: dict) -> bool:
     if folded is None:
         print(f"plan fold ignored unknown tool payload: {tool}", file=sys.stderr)
         return False
+    if tool.strip() in _FULL_LIST_TODO_TOOLS and folded:
+        existing = plan.get("steps") or []
+        all_existing_terminal = bool(existing) and all(
+            isinstance(step, dict) and step.get("status") in TERMINAL_STATUSES for step in existing
+        )
+        all_new_open = all(
+            isinstance(step, dict) and step.get("status") not in TERMINAL_STATUSES for step in folded
+        )
+        if all_existing_terminal or (all_new_open and _title_overlap(existing, folded) < 0.40):
+            reset_plan(task)
+            new_plan = fresh_plan(task, folded, goal=plan.get("goal") or "Active session checklist")
+            save(new_plan)
+            seed_ledger(new_plan)
+            return True
     folded = merge_folded_steps(plan["steps"], folded)
     old_structure = [(step["id"], step["title"]) for step in plan["steps"]]
     new_structure = [(step["id"], step["title"]) for step in folded]

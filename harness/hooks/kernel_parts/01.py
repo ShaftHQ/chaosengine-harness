@@ -97,7 +97,10 @@ def _plan_modules():
     overlay = Path(__file__).resolve().parents[1]
     runtime = overlay / "runtime"
     if not runtime.is_dir():
-        runtime = overlay
+        if overlay.name == ".chaos-engine" and (overlay.parent / "harness" / "runtime").is_dir():
+            runtime = overlay.parent / "harness" / "runtime"
+        else:
+            runtime = overlay
     runtime_text = str(runtime)
     if runtime_text not in sys.path:
         sys.path.insert(0, runtime_text)
@@ -125,13 +128,29 @@ def mirror_todo_tool(
     if not isinstance(tool_input, dict):
         return False
     try:
+        import os as _os
+
         plan_cli, plan_model = _plan_modules()
-        chosen = task or plan_cli.latest_active_task()
+        explicit = _os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+        if explicit and not plan_model.task_ledger.NAME_RE.match(explicit):
+            explicit = ""
+        chosen = task or explicit
+        if not chosen:
+            candidate = plan_cli.latest_active_task()
+            if candidate:
+                loaded = plan_model.load(candidate)
+                if loaded and any(
+                    isinstance(step, dict) and step.get("status") not in plan_model.TERMINAL_STATUSES
+                    for step in loaded.get("steps") or []
+                ):
+                    chosen = candidate
         if not chosen:
             folded = plan_model.fold_tool_call(tool_name, tool_input, [])
             if not folded:
                 return False
             chosen = _session_task_name(session_id)
+            if plan_model.load(chosen) is not None:
+                return bool(plan_model.apply_fold(chosen, tool_name, tool_input))
             plan = plan_model.fresh_plan(chosen, folded, goal="Active session checklist")
             plan_model.save(plan)
             plan_model.seed_ledger(plan)

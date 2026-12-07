@@ -71,6 +71,117 @@ def _powershell_delete_forms(text: str) -> list[str]:
     return [body, *rewrites]
 
 
+_FAST_SKIP_READ_TOOLS = frozenset({
+    "read",
+    "read_file",
+    "readfile",
+    "view_file",
+    "viewfile",
+    "view_file_outline",
+    "view_code_item",
+    "grep",
+    "grep_search",
+    "glob",
+    "find_by_name",
+    "list_dir",
+    "ls",
+    "webfetch",
+    "web_fetch",
+    "websearch",
+    "web_search",
+})
+_FAST_SKIP_SHELL_TOOLS = frozenset({
+    "bash",
+    "shell",
+    "powershell",
+    "exec_command",
+    "execcommand",
+    "run_command",
+    "runcommand",
+    "run_terminal_command",
+    "runterminalcommand",
+    "execute_command",
+    "executecommand",
+    "terminal",
+})
+_SAFE_READONLY_SHELL_CMDS = frozenset({
+    "ls", "pwd", "rg", "grep", "cat", "head", "tail", "wc", "which", "true", "echo", "pytest",
+})
+_SAFE_READONLY_GIT_SUBCMDS = frozenset({
+    "status", "diff", "log", "show", "branch", "rev-parse", "remote",
+})
+_SHELL_META_TOKENS = (">", "|", ";", "&", "$(", "`", "\n", "\r")
+_DELEGATION_WRITER_OR_SUBAGENT = re.compile(
+    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$|subagent",
+    re.IGNORECASE,
+)
+
+
+def _shell_commands_from_input(tool_input: object, commands: tuple) -> list[str]:
+    found = [item.strip() for item in commands if isinstance(item, str) and item.strip()]
+    if found:
+        return found
+    if isinstance(tool_input, Mapping):
+        for key in ("command", "cmd", "CommandLine"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip():
+                found.append(value.strip())
+    return found
+
+
+def _is_safe_readonly_shell_command(command: str) -> bool:
+    """True only for plain read-only/test commands with zero shell metacharacters."""
+    if not command or any(tok in command for tok in _SHELL_META_TOKENS):
+        return False
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+    head = tokens[0].rsplit("/", 1)[-1].casefold()
+    if head in _SAFE_READONLY_SHELL_CMDS:
+        return True
+    if head == "git" and len(tokens) >= 2:
+        sub = tokens[1].casefold()
+        if sub == "branch":
+            return not any(tok in {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy"} for tok in tokens[2:])
+        return sub in _SAFE_READONLY_GIT_SUBCMDS
+    if head == "python" or head == "python3" or re.fullmatch(r"python3\.\d+", head):
+        return len(tokens) >= 3 and tokens[1] == "-m" and tokens[2].casefold() in {"pytest", "unittest"}
+    return False
+
+
+def _has_delegation_state(cwd: Path) -> bool:
+    for candidate in (cwd, *cwd.parents):
+        state = candidate / ".chaos-engine-state"
+        if state.is_dir():
+            if (
+                (state / "delegation-receipt.json").is_file()
+                or (state / "session-mode.json").is_file()
+                or (state / "diff-snapshot.json").is_file()
+            ):
+                return True
+            receipts_dir = state / "delegation-receipts"
+            try:
+                if receipts_dir.is_dir() and any(receipts_dir.iterdir()):
+                    return True
+            except OSError:
+                return True
+        if (candidate / ".git").exists() or (candidate / ".chaos-engine").is_dir():
+            break
+    return False
+
+
+def _has_diff_snapshot(cwd: Path) -> bool:
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".chaos-engine-state" / "diff-snapshot.json").is_file():
+            return True
+        if (candidate / ".git").exists() or (candidate / ".chaos-engine").is_dir():
+            return False
+    return False
+
+
 def _delegation_module():
     module = getattr(_delegation_block, "module", None)
     if module is None and not getattr(_delegation_block, "missing", False):
@@ -92,10 +203,17 @@ def _delegation_block(
     """PreToolUse writer gate. One module, every hook host. Missing file fails open."""
     if not _preventive_event(event_name):
         return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    folded_tool = str(tool_name or "").strip().casefold()
+    if folded_tool in _FAST_SKIP_READ_TOOLS and not _has_delegation_state(cwd):
+        return ""
+    if folded_tool in _FAST_SKIP_SHELL_TOOLS and not _has_delegation_state(cwd):
+        cmds = _shell_commands_from_input(tool_input, commands)
+        if cmds and all(_is_safe_readonly_shell_command(cmd) for cmd in cmds):
+            return ""
     module = _delegation_module()
     if module is None:
         return ""
-    cwd = Path(str(event.get("cwd") or Path.cwd()))
     if hasattr(module, "begin_diff"):
         with contextlib.suppress(Exception):
             module.begin_diff(cwd, tool_name, tool_input, commands)
@@ -119,6 +237,14 @@ def _delegation_commit_review(
     """Record a review round only after all downstream PreToolUse checks pass."""
     if not _preventive_event(event_name):
         return ""
+    folded_tool = str(tool_name or "")
+    if not _DELEGATION_WRITER_OR_SUBAGENT.search(folded_tool) and "agent" not in folded_tool.casefold():
+        if isinstance(tool_input, Mapping):
+            blob = json.dumps(dict(tool_input), ensure_ascii=False).casefold()
+        else:
+            blob = str(tool_input or "").casefold()
+        if "review" not in blob and "adversarial" not in blob:
+            return ""
     module = _delegation_module()
     if module is None or not hasattr(module, "record_review_round"):
         return ""
@@ -135,10 +261,12 @@ def _delegation_commit_review(
 
 
 def _finish_delegation_diff(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if not _has_diff_snapshot(cwd):
+        return
     module = _delegation_module()
     if module is None or not hasattr(module, "finish_diff"):
         return
-    cwd = Path(str(event.get("cwd") or Path.cwd()))
     with contextlib.suppress(Exception):
         module.finish_diff(cwd, tool_name, tool_input, commands)
 
@@ -681,9 +809,18 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
     opencode_reminder = (
         _opencode_entry_order_reminder(_architect_project(event)) if host == "opencode" else ""
     )
-    # Grok discards UserPromptSubmit context. Gemini and Copilot have no
-    # subagent-start event; Claude and Codex use this only when SubagentStart
-    # did not already inject for this agent scope.
+    # Grok discards UserPromptSubmit context. Antigravity PreInvocation must
+    # never re-inject duplicate messages on repeated turns for the same session.
+    # Gemini and Copilot have no subagent-start event; Claude and Codex use
+    # this only when SubagentStart did not already inject for this agent scope.
+    native_event = str(
+        event.get("native_hook_event_name")
+        or event.get("hook_event_name")
+        or event.get("hookEventName")
+        or ""
+    )
+    if host == "antigravity" and native_event == "PreInvocation" and session_id and _entry_injected(session_id):
+        return None
     if host == "grok" or not session_id or _entry_injected(session_id):
         combined = "\n".join(part for part in (intake, opencode_reminder) if part)
         if combined and host != "grok":
@@ -784,11 +921,238 @@ def _auto_checkpoint_delivery(event: dict, commands: tuple) -> None:
         return
 
 
+def _plan_autoseed_api():
+    cached = getattr(_plan_autoseed_api, "module", None)
+    if cached is not None:
+        return cached
+    path = _overlay_module("plan_autoseed.py")
+    if not path.is_file():
+        return None
+    base_str = str(path.parent)
+    if base_str not in sys.path:
+        sys.path.insert(0, base_str)
+    try:
+        spec = importlib.util.spec_from_file_location("plan_autoseed", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("plan_autoseed", module)
+        spec.loader.exec_module(module)
+        _plan_autoseed_api.module = module
+        return module
+    except Exception:
+        return None
+
+
+def _plan_repo_root(cwd_path: Path) -> Path:
+    for candidate in (cwd_path, *cwd_path.parents):
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / ".chaos-engine-state").is_dir()
+            or (candidate / ".git").exists()
+        ):
+            return candidate
+    return cwd_path
+
+
+@contextlib.contextmanager
+def _scoped_tasks_dir(cwd_path: Path):
+    """Point CHAOS_ENGINE_TASKS_DIR at repo-local .chaos-engine-state/tasks when unset and populated."""
+    if os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+        yield
+        return
+    local_tasks = _plan_repo_root(cwd_path) / ".chaos-engine-state" / "tasks"
+    has_local = False
+    try:
+        has_local = local_tasks.is_dir() and any(
+            entry.name.endswith(".plan.json") for entry in os.scandir(local_tasks)
+        )
+    except OSError:
+        has_local = False
+    if not has_local:
+        yield
+        return
+    os.environ["CHAOS_ENGINE_TASKS_DIR"] = local_tasks.as_posix()
+    try:
+        yield
+    finally:
+        os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+
+
+def _has_candidate_plan(cwd_path: Path) -> bool:
+    """Fast stat-only check before lazy-loading plan_autoseed/plan_model."""
+    if os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip():
+        return True
+    root = _plan_repo_root(cwd_path)
+    checklist = root / ".chaos-engine-state" / "active-checklist.txt"
+    with contextlib.suppress(OSError):
+        if checklist.stat().st_size > 0:
+            return True
+    dirs: list[Path] = []
+    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    if override:
+        dirs.append(Path(override))
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+        dirs.append(Path(base) / "chaos-engine" / "tasks")
+        dirs.append(root / ".chaos-engine-state" / "tasks")
+    for directory in dirs:
+        try:
+            if directory.is_dir() and any(entry.name.endswith(".plan.json") for entry in os.scandir(directory)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _reset_session_if_present(autoseed, root: Path) -> bool:
+    model = autoseed.plan_model
+    ledger = model.task_ledger
+    if not (model.plan_path("session").is_file() or ledger.ledger("session").is_file()):
+        return False
+    model.reset_plan("session", root=root)
+    return True
+
+
+def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
+    """Clear any leftover 'session' plan once per top-level SessionStart, preserving active named plans."""
+    if not session_id:
+        return
+    root = _plan_repo_root(cwd_path)
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", session_id.strip())[:80] or "session"
+    marker = root / ".chaos-engine-state" / "sessions" / f"{safe}.plan-cleared"
+    if marker.is_file():
+        return
+    if _has_candidate_plan(cwd_path):
+        autoseed = _plan_autoseed_api()
+        if autoseed is None:
+            return
+        try:
+            cleared = _reset_session_if_present(autoseed, root)
+            if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+                with _scoped_tasks_dir(cwd_path):
+                    cleared = _reset_session_if_present(autoseed, root) or cleared
+            if cleared:
+                with _scoped_tasks_dir(cwd_path):
+                    active_task = autoseed.resolve_active_plan(root)
+                    if active_task != "session":
+                        active_plan = autoseed.plan_model.load(active_task)
+                        if active_plan is not None:
+                            autoseed.plan_model.write_active_checklist_projection(active_plan, root=root)
+        except Exception:
+            return
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError:
+        return
+
+
+def _sync_plan_subagent_start(event: dict, cwd_path: Path) -> None:
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    role = str(event.get("agent_type") or event.get("subagent_type") or event.get("agent_id") or "subagent").strip()
+    target = str(event.get("description") or event.get("prompt") or event.get("name") or role).strip()[:80]
+    root = _plan_repo_root(cwd_path)
+    with contextlib.suppress(Exception), _scoped_tasks_dir(cwd_path):
+        task = autoseed.resolve_active_plan(root)
+        if autoseed.plan_model.load(task) is not None:
+            autoseed.advance_matching_step(
+                task,
+                f"{role} {target}",
+                to_status="in_progress",
+                active_text=f"{role}/{target}",
+                allow_sequential=True,
+            )
+
+
+def _sync_plan_subagent_stop(event: dict, event_name: str) -> None:
+    if event_name != "SubagentStop":
+        return
+    gate = _delegation_module()
+    if gate is None or not hasattr(gate, "note_subagent_stop"):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    failed = bool(event.get("failed") or event.get("error") or event.get("is_error"))
+    with contextlib.suppress(Exception), _scoped_tasks_dir(cwd):
+        gate.note_subagent_stop(cwd, failed=failed)
+
+
+def _sync_plan_post_tool(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    result = event.get("tool_response", event.get("tool_result"))
+    if _tool_result_failed("PostToolUse", result):
+        return
+    commit_cmd = next((c for c in commands if git_commit_command(c)), "")
+    push_cmd = next((c for c in commands if git_push_command(c)), "")
+    pr_cmd = next((c for c in commands if gh_pr_command(c)), "")
+    test_cmd = next((c for c in commands if test_command(c)), "")
+    is_subagent = bool(_DELEGATION_WRITER_OR_SUBAGENT.search(str(tool_name or "")))
+    if not (commit_cmd or push_cmd or pr_cmd or test_cmd or is_subagent):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if is_subagent:
+        gate = _delegation_module()
+        if gate is not None and hasattr(gate, "_plan_step_path"):
+            step_root = gate.project_root(cwd) if hasattr(gate, "project_root") else _plan_repo_root(cwd)
+            if gate._plan_step_path(step_root).is_file():
+                with contextlib.suppress(Exception), _scoped_tasks_dir(cwd):
+                    gate.note_subagent_stop(cwd, failed=False)
+                return
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    stdout = _tool_stdout(event)
+    if not stdout and isinstance(result, dict):
+        stdout = str(result.get("stdout") or result.get("output") or "")
+    elif not stdout and isinstance(result, str):
+        stdout = result
+    root = _plan_repo_root(cwd)
+    with contextlib.suppress(Exception), _scoped_tasks_dir(cwd):
+        task = autoseed.resolve_active_plan(root)
+        if autoseed.plan_model.load(task) is None:
+            return
+        query = ""
+        evidence: list[str] = []
+        if pr_cmd:
+            m_pr = re.search(r"/pull/(\d+)", stdout)
+            num = m_pr.group(1) if m_pr else str(_pull_request_number(event, commands) or "")
+            evidence = [f"pr:#{num}"] if num and num.isdigit() else ["command:gh pr"]
+            query = f"gh pr {pr_cmd} #{num}".strip()
+        elif push_cmd:
+            evidence = ["command:git push"]
+            query = f"git push {push_cmd}".strip()
+        elif commit_cmd:
+            m_sha = re.search(r"\[[^\]]+\s+([0-9a-f]{7,40})\]", stdout)
+            evidence = [f"commit:{m_sha.group(1)}"] if m_sha else ["command:git commit"]
+            query = f"git commit {commit_cmd}".strip()
+        elif test_cmd:
+            evidence = [f"command:{test_cmd[:80]}"]
+            query = test_cmd
+        elif is_subagent:
+            desc = ""
+            stype = ""
+            if isinstance(tool_input, Mapping):
+                desc = str(tool_input.get("description") or tool_input.get("name") or tool_input.get("target") or "")
+                stype = str(tool_input.get("subagent_type") or tool_input.get("role") or "")
+            query = f"{stype} {desc}".strip() or str(tool_name)
+            evidence = [f"command:{tool_name}"]
+        if query:
+            autoseed.advance_matching_step(
+                task,
+                query,
+                to_status="done",
+                evidence=evidence,
+                note=evidence[0] if evidence else "",
+            )
+
+
 def _post_tool_activity(event: dict, event_name: str, commands: tuple, session_id: str, receipt_command: bool, mutation: bool) -> None:
     # Spill stays off. No PostToolUse body replacement: hosts cannot prove the original bytes left the window.
     if event_name != "PostToolUse" or receipt_command:
         return
     _auto_checkpoint_delivery(event, commands)
+    _sync_plan_post_tool(event, str(event.get("tool_name") or ""), event.get("tool_input"), commands)
     _mobile_retro_post_run(event, commands)
     if any(learning_session_finalize_command(candidate) for candidate in commands):
         if learning_completion_artifact(session_id) is not None:
@@ -1149,6 +1513,10 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     if event_name != "SessionStart":
         return None
     cwd_path = Path(str(event.get("cwd") or Path.cwd()))
+    if _subagent_start(event):
+        _sync_plan_subagent_start(event, cwd_path)
+    elif session_id:
+        _clear_stale_session_plan(cwd_path, session_id)
     with contextlib.suppress(OSError, ValueError):
         _publish_grok_load(cwd_path)
     _schedule_store_refresh(cwd_path)
@@ -1223,10 +1591,25 @@ def _emit_notes(
     denied_ran = _note_unforced_denial(event, event_name)
     stop_note = ""
     if event_name == "Stop":
+        cwd_stop = Path(str(event.get("cwd") or Path.cwd()))
         gate = _delegation_module()
         if gate is not None and hasattr(gate, "stop_summary"):
             with contextlib.suppress(Exception):
-                stop_note = gate.stop_summary(Path(str(event.get("cwd") or Path.cwd()))) or ""
+                stop_note = gate.stop_summary(cwd_stop) or ""
+        root_stop = _plan_repo_root(cwd_stop)
+        scoped_plan = bool(
+            session_id
+            or os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+            or (root_stop / ".chaos-engine-state").is_dir()
+        )
+        autoseed = _plan_autoseed_api() if (scoped_plan and _has_candidate_plan(cwd_stop)) else None
+        if autoseed is not None:
+            with contextlib.suppress(Exception), _scoped_tasks_dir(cwd_stop):
+                active_task = autoseed.resolve_active_plan(root_stop)
+                if active_task != "session" or autoseed.plan_model.plan_path(active_task).is_file():
+                    _, plan_sync_note = autoseed.reconcile_plan_milestones(active_task, cwd=root_stop)
+                    if plan_sync_note:
+                        stop_note = f"{stop_note}\n{plan_sync_note}".strip() if stop_note else plan_sync_note
     budget_note = ""
     if event_name == "PostToolUse":
         module = _product_read_module()
@@ -1295,7 +1678,9 @@ def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
     if event_name == "PostToolUse":
         _finish_delegation_diff(event, tool_name, tool_input, commands)
-    if event_name == "PreToolUse" and isinstance(event, dict):
+    if event_name == "PreToolUse" and isinstance(event, dict) and (
+        re.sub(r"[^a-z]", "", str(tool_name or "").casefold()) in {"write", "edit", "multiedit"}
+    ):
         architect = _architect_intake()
         if architect is not None:
             reason = architect.write_block(tool_name, _architect_project(event), _scope_session(event))
@@ -1353,6 +1738,7 @@ def _run_event(event: dict, _host: str) -> int:
     if review_commit_error:
         return _deny(event, event_name, tool_name, review_commit_error)
     _post_tool_activity(event, event_name, commands, session_id, receipt_command, mutation)
+    _sync_plan_subagent_stop(event, event_name)
     _capture_scratch(event, event_name)
     stopped = _stop_block(event, event_name, tool_name, session_id)
     if stopped is not None:

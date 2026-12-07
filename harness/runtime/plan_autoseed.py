@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -216,8 +218,231 @@ def merge_todo_steps(existing: list[dict], folded: list[dict]) -> list[dict]:
             continue
         if _is_delegation(step):
             merged.append(step)
-            continue
-        # non-delegation step missing from folded: keep if terminal (don't lose history)
-        if step.get("status") in TERMINAL:
-            merged.append(step)
     return merged
+
+
+_QUERY_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "into", "this", "that", "step", "task",
+    "run", "running", "check", "update", "work", "execute", "implement",
+})
+
+
+def _latest_open_plan_in(root: Path) -> str | None:
+    """Return newest plan under root that still has an open step, without importing plan_cli."""
+    if not root.is_dir():
+        return None
+    paths = [path for path in root.glob("*.plan.json") if path.is_file()]
+    paths.sort(key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
+    for path in paths:
+        task = path.name[: -len(".plan.json")]
+        if not task_ledger.NAME_RE.match(task):
+            continue
+        try:
+            loaded = plan_model.load(task)
+        except (OSError, plan_model.PlanError):
+            continue
+        if loaded and any(
+            isinstance(step, dict) and step.get("status") not in TERMINAL
+            for step in loaded.get("steps") or []
+        ):
+            return task
+    return None
+
+
+def resolve_active_plan(project: Path | None = None) -> str:
+    """Resolve the active plan task: CHAOS_ENGINE_PLAN_TASK, open latest_active_task, else 'session'."""
+    explicit = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+    if explicit and task_ledger.NAME_RE.match(explicit):
+        return explicit
+    candidate = _latest_open_plan_in(task_ledger.tasks_root())
+    if candidate:
+        return candidate
+    if project is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+        local_tasks = Path(project) / ".chaos-engine-state" / "tasks"
+        if local_tasks.is_dir():
+            prev = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+            os.environ["CHAOS_ENGINE_TASKS_DIR"] = local_tasks.as_posix()
+            try:
+                candidate = _latest_open_plan_in(local_tasks)
+                if candidate:
+                    return candidate
+            finally:
+                if prev is None:
+                    os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+                else:
+                    os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev
+    return "session"
+
+
+def _meaningful_words(text: str) -> set[str]:
+    return {
+        w
+        for w in re.findall(r"[a-z0-9]+", text.casefold())
+        if len(w) >= 2 and w not in _QUERY_STOPWORDS
+    }
+
+
+def _marker_score(query: str, title: str, step_id: str) -> int:
+    q = query.casefold()
+    t = title.casefold()
+    score = 0
+    for m in re.findall(r"\b(?:slice|step|wave|stage)\s+(\d+(?:\.\d+)?)\b", q):
+        if re.search(rf"\b(?:slice|step|wave|stage)\s+{re.escape(m)}\b", t) or step_id.casefold() == f"s{m}":
+            score += 4
+    for num in re.findall(r"#(\d+)\b", q):
+        if f"#{num}" in t:
+            score += 4
+    if "review" in q and "review" in t:
+        score += 3
+    if ("gh pr" in q or "pull request" in q or re.search(r"\bpr\b", q)) and (
+        "pull request" in t or re.search(r"\bpr\b", t) or "draft pr" in t
+    ):
+        score += 3
+    if "git commit" in q or re.search(r"\bcommit\b", q):
+        if "commit" in t:
+            score += 2
+    if "git push" in q or re.search(r"\bpush\b", q):
+        if "push" in t:
+            score += 2
+    if any(tok in q for tok in ("pytest", "unittest", "test")):
+        if any(tok in t for tok in ("pytest", "test", "verify")):
+            score += 2
+    return score
+
+
+def match_step(
+    plan: dict,
+    query: str,
+    *,
+    statuses: frozenset[str] | None = None,
+    allow_sequential: bool = False,
+) -> dict | None:
+    """Deterministically match a plan step by id, markers, or >=2 word overlap."""
+    steps = [
+        step
+        for step in (plan.get("steps") or [])
+        if isinstance(step, dict) and (statuses is None or step.get("status") in statuses)
+    ]
+    if not steps:
+        return None
+    q_words = set(re.findall(r"[a-z0-9_-]+", query.casefold()))
+    for step in steps:
+        sid = str(step.get("id") or "")
+        if sid and sid.casefold() in q_words:
+            return step
+
+    q_meaningful = _meaningful_words(query)
+    best_marker: tuple[int, int, int, int, dict] | None = None
+    best_overlap: tuple[int, int, int, dict] | None = None
+    for idx, step in enumerate(steps):
+        title = f"{step.get('title') or ''} {step.get('intent') or ''}"
+        overlap = len(q_meaningful & _meaningful_words(title))
+        m_score = _marker_score(query, str(step.get("title") or ""), str(step.get("id") or ""))
+        active_bias = 1 if step.get("status") == "in_progress" else 0
+        if m_score > 0:
+            rank = (m_score, overlap, active_bias, -idx)
+            if best_marker is None or rank > best_marker[:4]:
+                best_marker = (*rank, step)
+        if overlap >= 2:
+            rank_ov = (overlap, active_bias, -idx)
+            if best_overlap is None or rank_ov > best_overlap[:3]:
+                best_overlap = (*rank_ov, step)
+
+    if best_marker is not None:
+        return best_marker[4]
+    if best_overlap is not None:
+        return best_overlap[3]
+    if allow_sequential:
+        for step in steps:
+            if step.get("status") == "in_progress":
+                return step
+        for step in steps:
+            if step.get("status") == "pending":
+                return step
+        return steps[0]
+    return None
+
+
+def advance_matching_step(
+    task: str,
+    query: str,
+    *,
+    to_status: str,
+    active_text: str = "",
+    evidence: list[str] | None = None,
+    note: str = "",
+    allow_sequential: bool = False,
+    now: float | None = None,
+) -> dict | None:
+    """Match an open step in an existing plan and transition it atomically."""
+    if to_status not in DELEGATION_STATUSES:
+        raise plan_model.PlanError([f"unknown status: {to_status}"])
+    name = _task(task)
+    plan = plan_model.load(name)
+    if plan is None:
+        return None
+    allowed = frozenset({"in_progress", "pending"})
+    target = match_step(plan, query, statuses=allowed, allow_sequential=allow_sequential)
+    if target is None:
+        return None
+    target["status"] = to_status
+    if active_text:
+        target["activeText"] = plan_model.collapse(active_text)
+    if note:
+        target["note"] = plan_model.collapse(note)
+    if evidence:
+        built = [plan_model.build_evidence(spec) for spec in evidence if str(spec).strip()]
+        prior = target.get("evidence") or []
+        seen = {
+            (str(e.get("kind")), str(e.get("ref")), str(e.get("sha256") or ""))
+            for e in prior
+            if isinstance(e, dict)
+        }
+        merged = list(prior)
+        for item in built:
+            key = (str(item.get("kind")), str(item.get("ref")), str(item.get("sha256") or ""))
+            if key not in seen:
+                seen.add(key)
+                merged.append(item)
+        target["evidence"] = merged
+    moment = _now(now)
+    saved = _save_atomic(plan)
+    plan_model._status_row(name, target, now=moment)
+    return plan_model.normalize(plan_model.project_status(name, plan_model.read_raw(name) or saved))
+
+
+def reconcile_plan_milestones(
+    task: str,
+    *,
+    cwd: Path | None = None,
+    evidence: list[str] | None = None,
+    now: float | None = None,
+) -> tuple[dict | None, str]:
+    """Advance any supplied milestone evidence and report a 1-line sync reminder if open steps remain."""
+    del cwd  # Reserved for repository-scoped heuristics.
+    if not task_ledger.NAME_RE.match(task):
+        return None, ""
+    plan = plan_model.load(task)
+    if plan is None:
+        return None, ""
+    if evidence:
+        for spec in evidence:
+            if str(spec).strip():
+                updated = advance_matching_step(
+                    task,
+                    str(spec),
+                    to_status="done",
+                    evidence=[str(spec)],
+                    now=now,
+                )
+                if updated is not None:
+                    plan = updated
+    steps = [step for step in (plan.get("steps") or []) if isinstance(step, dict)]
+    open_steps = [step for step in steps if step.get("status") not in TERMINAL]
+    if not open_steps:
+        return plan, ""
+    done, total = plan_model.progress(plan)
+    in_prog = sum(1 for step in open_steps if step.get("status") == "in_progress")
+    if task != "session" or done == 0 or in_prog > 0:
+        return plan, f"Plan sync: `{task}` has {len(open_steps)} open step(s) ({done}/{total} done)."
+    return plan, ""

@@ -9,9 +9,14 @@ import shutil
 import time
 from pathlib import Path
 
-_HASHED = re.compile(r"chaos-engine-[0-9a-f]{12}$")
+_HASHED = re.compile(r"^chaos-engine-[0-9a-f]{12}$")
 _STATEFUL = ("maven-tools-mcp", "playwright", "postgres", "sqlite", "mysql")
 _HOST_DIRS = (".claude", ".codex", ".grok", ".cursor", ".gemini", ".opencode", ".antigravity", ".copilot")
+_LEGACY_GLOBAL_HOOK_FILES = (
+    Path(".grok/hooks/chaos-engine.json"),
+    Path(".copilot/hooks/chaos-engine.json"),
+    Path(".config/opencode/plugins/chaos-engine-user.js"),
+)
 
 
 def _home(home: Path | None) -> Path:
@@ -64,28 +69,47 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
         if count:
             fixed.append(f"hooks:{manifest.parent.name}")
     active: set[str] = set()
+    seen_roots: set[Path] = set()
     for base in (project, home_path):
         for host in _HOST_DIRS:
             root = base / host
             if not root.is_dir():
                 continue
-            # Live installs live at plugins/cache/<hash>. rglob would delete them.
+            resolved_root = root.resolve()
+            if resolved_root in seen_roots:
+                continue
+            seen_roots.add(resolved_root)
             for current, dirnames, _filenames in os.walk(root):
                 here = Path(current)
                 kept: list[str] = []
                 for name in dirnames:
                     if name == "cache":
+                        if here.name == "plugins":
+                            kept.append(name)
                         continue
                     path = here / name
-                    if _HASHED.fullmatch(name) and here.name in {"marketplaces", "client-marketplace"}:
+                    in_hashed_dir = here.name in {"marketplaces", "client-marketplace"} or (
+                        here.name == "cache" and here.parent.name == "plugins"
+                    )
+                    if _HASHED.fullmatch(name) and in_hashed_dir and not path.is_symlink():
                         if not dry_run:
                             shutil.rmtree(path)
-                        fixed.append(f"marketplace:{path.name}")
+                        prefix = "plugin-cache" if here.name == "cache" else "marketplace"
+                        fixed.append(f"{prefix}:{path.name}")
+                        continue
+                    if here.name == "cache" and here.parent.name == "plugins":
                         continue
                     if _active_marketplace(path):
                         active.add(path.name)
                     kept.append(name)
                 dirnames[:] = kept
+            _prune_hashed_plugin_registries(root, dry_run=dry_run, fixed=fixed, skipped=skipped)
+    for relative in _LEGACY_GLOBAL_HOOK_FILES:
+        legacy = home_path / relative
+        if legacy.is_file() and not legacy.is_symlink():
+            if not dry_run:
+                legacy.unlink()
+            fixed.append(f"legacy-hook:{relative.as_posix()}")
     receipt = project / ".opencode" / "plugins" / "chaos-engine-receipt.js"
     for debris in (
         receipt,
@@ -118,6 +142,66 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
     fixed.extend(_stamp_user_hook_layer(home_path, dry_run=dry_run))
     fixed.extend(_prune_duplicate_user_skills(project, home_path, dry_run=dry_run))
     return {"fixed": fixed, "skipped": skipped, "backups": backups}
+
+
+def _is_hashed_ce_id(key: str) -> bool:
+    return bool(_HASHED.fullmatch(key.rsplit("@", 1)[-1]))
+
+
+def _prune_hashed_plugin_registries(
+    root: Path,
+    *,
+    dry_run: bool,
+    fixed: list[str],
+    skipped: list[str],
+) -> None:
+    for fname in ("known_marketplaces.json", "installed_plugins.json"):
+        for path in (root / "plugins" / fname, root / fname):
+            if not (path.is_file() and not path.is_symlink()):
+                continue
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                skipped.append(str(path))
+                continue
+            if not isinstance(doc, dict):
+                continue
+            changed = False
+            for key in list(doc.keys()):
+                if isinstance(key, str) and _is_hashed_ce_id(key):
+                    doc.pop(key, None)
+                    changed = True
+            if fname == "known_marketplaces.json" and isinstance(doc.get("marketplaces"), dict):
+                for key in list(doc["marketplaces"].keys()):
+                    if isinstance(key, str) and _is_hashed_ce_id(key):
+                        doc["marketplaces"].pop(key, None)
+                        changed = True
+            if fname == "installed_plugins.json":
+                plugins = doc.get("plugins")
+                if isinstance(plugins, dict):
+                    for key in list(plugins.keys()):
+                        if isinstance(key, str) and _is_hashed_ce_id(key):
+                            plugins.pop(key, None)
+                            changed = True
+                elif isinstance(plugins, list):
+                    filtered = [
+                        item
+                        for item in plugins
+                        if not (
+                            isinstance(item, dict)
+                            and any(
+                                isinstance(item.get(field), str) and _is_hashed_ce_id(item[field])
+                                for field in ("id", "name", "marketplace", "plugin")
+                            )
+                        )
+                    ]
+                    if len(filtered) != len(plugins):
+                        doc["plugins"] = filtered
+                        changed = True
+            if changed:
+                if not dry_run:
+                    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+                fixed.append(f"plugin-registry:{fname}")
 
 
 _USER_HOOK_FILES = (

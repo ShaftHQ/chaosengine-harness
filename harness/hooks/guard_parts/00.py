@@ -87,13 +87,35 @@ _GROK_OBSERVE_EVENTS = frozenset({
 })
 
 
+def _overlay_rule(name: str) -> Path:
+    """Resolve rules/<name>, falling back to source harness/rules/ inside a linked-worktree .chaos-engine/."""
+    tree = Path(__file__).resolve().parents[1]
+    candidate = tree / "rules" / name
+    if candidate.is_file():
+        return candidate
+    if tree.name == ".chaos-engine":
+        source_candidate = tree.parent / "harness" / "rules" / name
+        if source_candidate.is_file():
+            return source_candidate
+    return candidate
+
+
 def _overlay_module(name: str) -> Path:
-    """Prefer runtime/<name> at the tree root; fall back to a flat file."""
+    """Prefer runtime/<name> at the tree root; fall back to flat file or source harness/runtime."""
     tree = Path(__file__).resolve().parents[1]
     if str(tree) not in sys.path:
         sys.path.insert(0, str(tree))
     nested = tree / "runtime" / name
-    return nested if nested.is_file() else tree / name
+    if nested.is_file():
+        return nested
+    flat = tree / name
+    if flat.is_file():
+        return flat
+    if tree.name == ".chaos-engine":
+        source_nested = tree.parent / "harness" / "runtime" / name
+        if source_nested.is_file():
+            return source_nested
+    return flat
 
 
 
@@ -845,7 +867,7 @@ def _consent_stops_module():
     cached = getattr(_consent_stops_module, "module", None)
     if cached is not None:
         return cached
-    path = Path(__file__).resolve().parents[1] / "rules" / "consent_stops.py"
+    path = _overlay_rule("consent_stops.py")
     if not path.is_file():
         return None
     specification = importlib.util.spec_from_file_location("chaos_engine_consent_stops", path)
@@ -923,7 +945,7 @@ def _operation_boundary_module():
         return cached
     if getattr(_operation_boundary_module, "missing", False):
         return None
-    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    script = _overlay_rule("operation_boundary.py")
     if not script.is_file():
         _operation_boundary_module.missing = True
         return None
@@ -1549,7 +1571,7 @@ def _operation_boundary_block(commands: tuple[str, ...], project: Path) -> str:
         bundle = generated_bundle_edit_reason("", None, (command,), root=project)
         if bundle:
             return bundle
-    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    script = _overlay_rule("operation_boundary.py")
     if not script.is_file():
         return ""
     spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary", script)
@@ -1572,7 +1594,7 @@ _OBSERVED_TOOL_EVENTS = frozenset({"PostToolUse", "PostToolUseFailure"})
 
 def _post_tool_boundary(project: Path, commands: tuple[str, ...], event: dict, event_name: str) -> str:
     """Record the tool's real result and scan its stdout/stderr."""
-    script = Path(__file__).resolve().parents[1] / "rules" / "operation_boundary.py"
+    script = _overlay_rule("operation_boundary.py")
     if not script.is_file():
         return ""
     spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary_post", script)
