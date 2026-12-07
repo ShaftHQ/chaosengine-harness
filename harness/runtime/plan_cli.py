@@ -176,6 +176,37 @@ def latest_active_task() -> str | None:
     return fallback
 
 
+def _watch_mtimes(current: str, *, latest: bool) -> tuple[int, int]:
+    """Snapshot plan file and tasks root mtimes for fast tty watch redraws."""
+    plan_ns = 0
+    root_ns = 0
+    if current:
+        try:
+            plan_ns = plan_model.plan_path(current).stat().st_mtime_ns
+        except (OSError, ValueError):
+            plan_ns = 0
+    if latest:
+        try:
+            root_ns = plan_model.task_ledger.tasks_root().stat().st_mtime_ns
+        except OSError:
+            root_ns = 0
+    return (plan_ns, root_ns)
+
+
+def _sleep_watch(poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep) -> None:
+    if not is_tty or sleep is not time.sleep or poll_s <= 0.5:
+        sleep(poll_s)
+        return
+    baseline = _watch_mtimes(current, latest=latest)
+    remaining = poll_s
+    while remaining > 0:
+        step = min(remaining, 0.5)
+        sleep(step)
+        remaining -= step
+        if _watch_mtimes(current, latest=latest) != baseline:
+            return
+
+
 def watch_task(
     task: str,
     *,
@@ -191,7 +222,12 @@ def watch_task(
     project: Path | None = None,
 ) -> int:
     sink = out if out is not None else sys.stdout
-    chosen = caps or plan_render.fixed_caps(unicode=False, width=80, tty=is_tty)
+    if caps is not None:
+        chosen = caps
+    elif is_tty:
+        chosen = plan_render.caps_for(sink)
+    else:
+        chosen = plan_render.fixed_caps(unicode=False, width=80, tty=False)
     previous = None
     loops = 0
     announced = False
@@ -234,7 +270,10 @@ def watch_task(
                     sink.flush()
                     announced = True
             else:
-                signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
+                signature = tuple(
+                    (step["id"], step["status"], step.get("activeText") or "", step.get("note") or "")
+                    for step in plan["steps"]
+                )
                 now = time.monotonic()
                 active = any(step["status"] == "in_progress" for step in plan["steps"])
                 tick = bool(is_tty and active and now - last_draw >= 5)
@@ -268,7 +307,7 @@ def watch_task(
             if on_wait is not None:
                 on_wait()
             try:
-                sleep(poll_s)
+                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep)
             except KeyboardInterrupt:
                 return 0
     finally:

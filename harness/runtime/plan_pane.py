@@ -278,7 +278,7 @@ def _popen(argv: list[str], **kwargs: object) -> str:
 def _spawn_native(cmd: list[str], env: Mapping[str, str]) -> str:
     quoted = _quoted(cmd)
     if env.get("TMUX") and shutil.which("tmux"):
-        return _run(["tmux", "split-window", "-h", "-l", "36", "-d", quoted])
+        return _run(["tmux", "split-window", "-h", "-l", "52", "-d", quoted])
     if env.get("ZELLIJ") and shutil.which("zellij"):
         return _run(["zellij", "action", "new-pane", "--direction", "right", "--", *cmd])
     if env.get("KITTY_WINDOW_ID") and shutil.which("kitty"):
@@ -288,7 +288,7 @@ def _spawn_native(cmd: list[str], env: Mapping[str, str]) -> str:
     if _windows() and env.get("WT_SESSION") and shutil.which("wt"):
         flags = 0x00000008 | 0x08000000  # DETACHED_PROCESS | CREATE_NO_WINDOW
         return _popen(
-            ["wt", "-w", "0", "sp", "-V", "-s", "0.25", "--title", "ChaosEngine Plan", *cmd],
+            ["wt", "-w", "0", "sp", "-V", "-s", "0.32", "--title", "ChaosEngine Plan", *cmd],
             creationflags=flags,
         )
     return ""
@@ -315,10 +315,10 @@ def _spawn_desktop(cmd: list[str], env: Mapping[str, str]) -> str:
     if not _desktop_surface(env):
         return ""
     candidates = (
-        ("gnome-terminal", ["gnome-terminal", "--title=ChaosEngine Plan", "--geometry=50x28", "--", *cmd]),
-        ("xfce4-terminal", ["xfce4-terminal", "--title=ChaosEngine Plan", "--geometry=50x28", "-e", quoted]),
+        ("gnome-terminal", ["gnome-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "--", *cmd]),
+        ("xfce4-terminal", ["xfce4-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "-e", quoted]),
         ("konsole", ["konsole", "--new-tab", "-p", "tabtitle=ChaosEngine Plan", "-e", *cmd]),
-        ("mate-terminal", ["mate-terminal", "--title=ChaosEngine Plan", "--geometry=50x28", "-e", quoted]),
+        ("mate-terminal", ["mate-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "-e", quoted]),
         ("tilix", ["tilix", "-t", "ChaosEngine Plan", "-e", quoted]),
         ("alacritty", ["alacritty", "--title", "ChaosEngine Plan", "-e", *cmd]),
         ("x-terminal-emulator", ["x-terminal-emulator", "-e", quoted]),
