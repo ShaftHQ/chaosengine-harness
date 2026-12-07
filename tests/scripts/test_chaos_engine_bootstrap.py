@@ -2374,5 +2374,110 @@ class LiftConsumerProject7907Test(unittest.TestCase):
             self.assertEqual(consumer.resolve(), module.lift_consumer_project(consumer))
 
 
+class Issue657BootstrapOrderAndUxTests(unittest.TestCase):
+    def test_plugins_in_auto_repair_and_one_shot_runs_heal_before_repair(self):
+        module = load()
+        self.assertIn("plugins", module._AUTO_REPAIR)
+        order: list[str] = []
+        installer = mock.MagicMock()
+        installer.repair_component.side_effect = lambda _project, target: order.append(f"repair:{target}")
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            module,
+            "_run_optimize_existing",
+            side_effect=lambda _project, **_kwargs: order.append("heal"),
+        ):
+            module._one_shot_repair(Path(temporary), installer, ["plugins"])
+        self.assertEqual(["heal", "repair:plugins"], order)
+
+    def test_verify_and_activate_heals_before_activating_clients(self):
+        module = load()
+        order: list[str] = []
+        stream = io.StringIO()
+        reporter = module.InstallReporter(stream=stream)
+        installer = mock.MagicMock()
+        installer.load_installed_controller.return_value = mock.MagicMock()
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            module,
+            "_run_optimize_existing",
+            side_effect=lambda _project, **kwargs: order.append(f"optimize:{kwargs.get('phase')}"),
+        ), mock.patch.object(
+            module,
+            "_activate_resolved_clients",
+            side_effect=lambda *_a, **_k: order.append("activate") or {"clients": {}},
+        ), mock.patch.object(
+            module,
+            "verify_gate_doctor",
+            return_value={"status": "healthy", "components": {}},
+        ), mock.patch.object(
+            module,
+            "final_install_doctor",
+            return_value={"status": "healthy", "components": {}},
+        ):
+            project = Path(temporary)
+            result = module._verify_and_activate(
+                project,
+                repository="ShaftHQ/chaosengine-harness",
+                commit="a" * 40,
+                target=project / ".chaos-engine",
+                installer=installer,
+                reporter=reporter,
+                remaining=lambda _name: (),
+                confirm=lambda _name: None,
+                interactive=False,
+                prior_install=False,
+                terminal_context=None,
+            )
+        self.assertEqual("installed", result["status"])
+        self.assertLess(order.index("optimize:heal"), order.index("activate"))
+
+    def test_doctor_failure_panel_does_not_duplicate_summary_and_uses_concise_repair_hint(self):
+        import importlib.util
+
+        module = load()
+        stream = io.StringIO()
+        reporter = module.InstallReporter(stream=stream)
+        reporter.failure_cause = (
+            "Doctor recovery-required (18/19) — 1 blocking check(s) failed\n"
+            "! plugins: Detected client marketplace/plugin activation is unhealthy."
+        )
+        doctor = {
+            "status": "recovery-required",
+            "components": {
+                "plugins": {
+                    "status": "recovery-required",
+                    "taskImpact": "required",
+                    "detail": "Detected client marketplace/plugin activation is unhealthy.",
+                }
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            module.emit_install_failure(
+                "CE-INSTALL-FAILED",
+                module.InstallHealthError("Verify installation", doctor),
+                "ShaftHQ/chaosengine-harness",
+                reporter=reporter,
+                project=project,
+                published_url="https://github.com/ShaftHQ/chaosengine-harness/issues/new",
+            )
+        rendered = stream.getvalue()
+        self.assertEqual(1, rendered.count("Doctor recovery-required (18/19)"))
+        self.assertEqual(1, rendered.count("! plugins: Detected client marketplace/plugin activation is unhealthy."))
+
+        install_path = ROOT / "installer" / "install.py"
+        spec = importlib.util.spec_from_file_location("ce_install_657_hint", install_path)
+        install_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(install_mod)
+        host_ctrl = mock.MagicMock()
+        host_ctrl.detected_plugin_status.return_value = {
+            "claude": {"status": "absent", "marketplace": "absent", "plugin": "absent", "plugins": {}}
+        }
+        res = {"status": "healthy", "components": {"plugins": {"status": "healthy"}}}
+        install_mod.apply_plugin_client_health(res, Path("."), host_ctrl)
+        detail = res["components"]["plugins"]["detail"]
+        self.assertIn("repair --component plugins", detail)
+        self.assertNotIn("repair --project . --component plugins", detail)
+
+
 if __name__ == "__main__":
     unittest.main()
