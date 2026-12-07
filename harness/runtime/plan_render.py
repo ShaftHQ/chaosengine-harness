@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import html
+import re
 import sys
+import time
 from pathlib import Path
 
 _DIR = str(Path(__file__).resolve().parent)
@@ -41,11 +43,58 @@ _CLASS = {
 }
 
 
-def fixed_caps(*, unicode: bool, width: int = 80, tty: bool = True) -> ce_ui.Capabilities:
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _visible_len(text: str) -> int:
+    return len(_strip_ansi(text))
+
+
+def _clip_visible(text: str, limit: int, *, unicode: bool) -> str:
+    """Truncate plain or ANSI-free text cleanly at word boundary with ellipsis."""
+    clean = _strip_ansi(text)
+    if limit <= 0:
+        return ""
+    if len(clean) <= limit:
+        return clean
+    ellipsis = "…" if unicode else "..."
+    if limit <= len(ellipsis):
+        return ellipsis[:limit]
+    budget = limit - len(ellipsis)
+    candidate = clean[:budget]
+    if " " in candidate:
+        trimmed = candidate.rsplit(" ", 1)[0].rstrip()
+        if len(trimmed) >= max(4, budget // 2):
+            candidate = trimmed
+    return candidate.rstrip() + ellipsis
+
+
+def _pad_visible(text: str, inner: int, *, unicode: bool) -> str:
+    """Pad (or visibly clamp if needed) a row payload to exact visible width."""
+    vis = _visible_len(text)
+    if vis <= inner:
+        return text + (" " * (inner - vis))
+    return _clip_visible(text, inner, unicode=unicode)
+
+
+def _paint(text: str, *codes: str, enabled: bool) -> str:
+    if not enabled or not codes or not text:
+        return text
+    prefix = "".join(f"\x1b[{code}m" for code in codes if code)
+    if not prefix:
+        return text
+    return f"{prefix}{text}\x1b[0m"
+
+
+def fixed_caps(*, unicode: bool, width: int = 80, tty: bool = True, color: str = "") -> ce_ui.Capabilities:
     return ce_ui.Capabilities(
         tty=tty,
         cursor=False,
-        color="",
+        color=color,
         unicode=unicode,
         hyperlinks=False,
         width=width,
@@ -54,7 +103,15 @@ def fixed_caps(*, unicode: bool, width: int = 80, tty: bool = True) -> ce_ui.Cap
 
 def caps_for(stream=None) -> ce_ui.Capabilities:
     detected = ce_ui.detect_capabilities(stream)
-    return fixed_caps(unicode=bool(detected.unicode and detected.tty), width=detected.width if detected.tty else 80, tty=bool(detected.tty))
+    color = "" if detected.color in ("", "none") or not detected.tty else detected.color
+    return ce_ui.Capabilities(
+        tty=bool(detected.tty),
+        cursor=bool(detected.cursor),
+        color=color,
+        unicode=bool(detected.unicode and detected.tty),
+        hyperlinks=bool(detected.hyperlinks),
+        width=detected.width if detected.tty else 80,
+    )
 
 
 def display_title(plan: dict) -> str:
@@ -66,12 +123,7 @@ def display_title(plan: dict) -> str:
 
 def _fit(line: str, caps: ce_ui.Capabilities) -> str:
     width = max(1, int(caps.width or 80))
-    if len(line) <= width:
-        return line
-    ellipsis = "…" if caps.unicode else "..."
-    if len(ellipsis) >= width:
-        return ellipsis[:width]
-    return line[: width - len(ellipsis)] + ellipsis
+    return _clip_visible(line, width, unicode=bool(caps.unicode))
 
 
 def _clock(seconds: float) -> str:
@@ -79,39 +131,133 @@ def _clock(seconds: float) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
+def _step_elapsed(step: dict, elapsed_seconds: float, now: float) -> str:
+    started = step.get("startedAt")
+    if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+        return _clock(max(0.0, now - float(started)))
+    return _clock(elapsed_seconds)
+
+
 def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_seconds: float = 0.0) -> str:
-    """Boxed checklist with a progress bar, elapsed clock, and width clamp."""
+    """Boxed checklist with ANSI color support, progress bar, step numbers, and width clamp."""
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
     width = max(16, min(int(chosen.width or 80), 120))
-    marks = _UNI if chosen.unicode else _ASCII
+    use_color = bool(chosen.color and chosen.color != "none")
+    uni = bool(chosen.unicode)
+    marks = _UNI if uni else _ASCII
+    steps = list(plan.get("steps") or [])
     done, total = plan_model.progress(plan)
+    pct = 0 if total == 0 else int(round((done / total) * 100))
+    n_active = sum(1 for s in steps if s.get("status") == "in_progress")
+    n_fail = sum(1 for s in steps if s.get("status") == "failed")
     inner = width - 2
-    filled = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
-    fill = "█" if chosen.unicode else "#"
-    empty = "░" if chosen.unicode else "-"
-    bar = (fill * filled + empty * (inner - filled))[:inner]
-    h = "─" if chosen.unicode else "-"
-    v = "│" if chosen.unicode else "|"
-    corners = ("┌", "┐", "└", "┘") if chosen.unicode else ("+", "+", "+", "+")
+    task_name = str(plan.get("task") or "").strip()
+    label = task_name or display_title(plan)
+    clock_str = _clock(elapsed_seconds)
 
-    def cell(text: str) -> str:
-        clipped = text[:inner]
-        return clipped + (" " * (inner - len(clipped)))
+    h = "─" if uni else "-"
+    v = "│" if uni else "|"
+    fill_ch = "█" if uni else "#"
+    empty_ch = "░" if uni else "-"
+    arrow = "↳" if uni else "->"
+    sep = " · " if uni else " - "
 
-    title = display_title(plan)
-    header = f"{title} {done}/{total} {_clock(elapsed_seconds)}"
-    lines = [
-        corners[0] + (h * inner) + corners[1],
-        v + cell(header) + v,
-        v + cell(bar) + v,
-    ]
-    for step in plan.get("steps") or []:
-        text = step.get("activeText") if step.get("status") == "in_progress" and step.get("activeText") else step.get("title") or ""
-        mark = marks.get(step.get("status") or "", marks["pending"])
-        lines.append(v + cell(f"{mark} {text}") + v)
-    lines.append(corners[2] + (h * inner) + corners[3])
-    framed = [line[:width] for line in lines]
-    return "\n".join(framed) + "\n"
+    def clip(text: str, budget: int) -> str:
+        return _clip_visible(text, budget, unicode=uni)
+
+    def frame_row(payload: str) -> str:
+        padded = _pad_visible(payload, inner, unicode=uni)
+        border_v = _paint(v, "36", enabled=use_color)
+        return f"{border_v}{padded}{border_v}"
+
+    if use_color:
+        tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
+        header_inner = clip(f"ChaosEngine Plan{sep}{label}", max(4, inner - 4))
+        header_tag = f" {header_inner} "
+        fill_dash = max(0, inner - 1 - len(header_tag))
+        top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
+        top_line = (
+            _paint(f"{tl}{h}", "36", enabled=True)
+            + _paint(header_tag, "1", "96", enabled=True)
+            + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
+        )
+        if len(_strip_ansi(top_raw)) > width:
+            top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
+        bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
+
+        pct_text = f" {pct:3d}%"
+        bar_w = max(6, inner - len(pct_text))
+        filled_w = 0 if total == 0 else min(bar_w, int(round((done / total) * bar_w)))
+        bar_row = (
+            _paint(fill_ch * filled_w, "32", enabled=True)
+            + _paint(empty_ch * (bar_w - filled_w), "2", "37", enabled=True)
+            + _paint(pct_text, "1", "97", enabled=True)
+        )
+        summary = f"{done}/{total} done{sep}{pct}%{sep}Active: {n_active}{sep}Failed: {n_fail}{sep}{clock_str}"
+        summary_row = _paint(clip(summary, inner), "1", enabled=True)
+        lines = [top_line, frame_row(bar_row), frame_row(summary_row)]
+        if display_title(plan) != "Plan" and task_name and display_title(plan) != task_name:
+            lines.append(frame_row(_paint(clip(display_title(plan), inner), "2", enabled=True)))
+    else:
+        tl, tr, bl, br = ("┌", "┐", "└", "┘") if uni else ("+", "+", "+", "+")
+        top_line = tl + (h * inner) + tr
+        bot_line = bl + (h * inner) + br
+        stats = f" {done}/{total} ({pct}%) {clock_str}" if width >= 44 else f" {done}/{total} {clock_str}"
+        title_budget = max(4, inner - len(stats))
+        header_title = clip(display_title(plan) if display_title(plan) != "Plan" else label, title_budget)
+        header = clip(f"{header_title}{stats}", inner)
+        filled_w = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
+        bar = (fill_ch * filled_w + empty_ch * (inner - filled_w))[:inner]
+        lines = [top_line, frame_row(header), frame_row(bar)]
+
+    now_ts = time.time()
+    show_idx = width >= 44
+    for idx, step in enumerate(steps, start=1):
+        status = step.get("status") or "pending"
+        mark = marks.get(status, marks["pending"])
+        title = str(step.get("title") or "")
+        num = f"[{idx}] " if show_idx else ""
+        prefix_plain = f"{mark} {num}"
+        clipped_title = clip(title, max(1, inner - len(prefix_plain)))
+
+        if use_color:
+            if status == "done":
+                row = _paint(mark, "32", enabled=True) + " " + _paint(f"{num}{clipped_title}", "2", enabled=True)
+            elif status == "in_progress":
+                row = _paint(mark, "1", "96", enabled=True) + " " + _paint(f"{num}{clipped_title}", "1", "97", enabled=True)
+            elif status == "failed":
+                row = _paint(mark, "1", "31", enabled=True) + " " + _paint(f"{num}{clipped_title}", "31", enabled=True)
+            elif status == "blocked":
+                row = _paint(mark, "33", enabled=True) + f" {num}{clipped_title}"
+            else:
+                row = _paint(mark, "2", enabled=True) + " " + _paint(f"{num}{clipped_title}", "2", enabled=status == "skipped")
+        else:
+            row = f"{prefix_plain}{clipped_title}"
+        lines.append(frame_row(row))
+
+        active_text = str(step.get("activeText") or "").strip()
+        note_text = str(step.get("note") or "").strip()
+        if status == "in_progress" and active_text:
+            indent = "  " + arrow + " "
+            step_clock = f" ({_step_elapsed(step, elapsed_seconds, now_ts)})"
+            text_budget = max(4, inner - len(indent) - len(step_clock))
+            sub_plain = f"{indent}{clip(active_text, text_budget)}{step_clock}"
+            lines.append(frame_row(_paint(clip(sub_plain, inner), "36", enabled=use_color)))
+        elif status == "failed" and note_text:
+            indent = "  " + arrow + " "
+            sub_plain = f"{indent}{clip(note_text, max(4, inner - len(indent)))}"
+            lines.append(frame_row(_paint(clip(sub_plain, inner), "31", enabled=use_color)))
+
+    if width >= 48:
+        stamp = time.strftime("%H:%M:%S", time.localtime(now_ts))
+        watch_label = task_name or "latest"
+        footer = clip(f"Updated {stamp}{sep}watching {watch_label}{sep}Ctrl+C to close", inner)
+        lines.append(frame_row(_paint(footer, "2", enabled=use_color)))
+
+    lines.append(bot_line)
+    if not use_color:
+        lines = [line[:width] for line in lines]
+    return "\n".join(lines) + "\n"
 
 
 def render_term(plan: dict, caps: ce_ui.Capabilities | None = None) -> str:
