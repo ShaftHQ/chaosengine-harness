@@ -679,15 +679,261 @@ def _recreatable_untracked(path: Path, top: Path, rev: str | None) -> bool:
     return any(_bytes_match_rev(path, top, item) for item in revs)
 
 
+def _primary_checkout_of(wt_path: Path) -> Path | None:
+    proc = _git(wt_path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if proc.returncode != 0:
+        return None
+    lines = proc.stdout.strip().splitlines()
+    if len(lines) != 2:
+        return None
+    git_dir, common = (Path(line).resolve() for line in lines)
+    if git_dir == common:
+        return None
+    return common.parent if common.name == ".git" else common
+
+
+def _safe_rel_within(root: Path, rel: str) -> Path | None:
+    norm = rel.replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm or norm.startswith("/") or ".." in norm.split("/"):
+        return None
+    try:
+        root_r = root.resolve()
+    except OSError:
+        return None
+    cur = root_r
+    for part in norm.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            return None
+    try:
+        cur_r = cur.resolve()
+        cur_r.relative_to(root_r)
+    except (OSError, ValueError):
+        return None
+    if not os.path.normcase(str(cur_r)).startswith(os.path.normcase(str(root_r))):
+        return None
+    return cur
+
+
+def _load_adopted_sha_map(wt_path: Path) -> dict[str, str]:
+    manifest = wt_path / STATE_DIR / "adopted-paths.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        return {}
+    try:
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    files = doc.get("files") if isinstance(doc, dict) else None
+    if not isinstance(files, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in files.items():
+        if isinstance(k, str) and isinstance(v, str) and v:
+            norm = k.replace("\\", "/")
+            while norm.startswith("./"):
+                norm = norm[2:]
+            out[os.path.normcase(norm)] = v
+    return out
+
+
+def _file_sha256_bytes(path: Path) -> str | None:
+    try:
+        h = hashlib.sha256()
+        with path.open("rb") as handle:
+            while True:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _grok_unmodified_bytes(wt_path: Path, rel: str, primary: Path | None) -> bool:
+    target = _safe_rel_within(wt_path, rel)
+    if target is None or not target.is_file():
+        return False
+    try:
+        actual = target.read_bytes()
+    except OSError:
+        return False
+    if primary is not None:
+        src = _safe_rel_within(primary, rel)
+        if src is not None and src.is_file():
+            try:
+                if actual == src.read_bytes():
+                    return True
+            except OSError:
+                pass
+    try:
+        from runtime import grok_model_load
+
+        if rel == ".grok/rules/companions.md":
+            return actual == grok_model_load.COMPANIONS.encode("utf-8")
+        ce_root = grok_model_load._canonical_root(wt_path)
+        if ce_root is None and primary is not None:
+            ce_root = grok_model_load._canonical_root(primary)
+        if ce_root is not None:
+            if rel == ".grok/rules/identity.md" and (ce_root / "identity.md").is_file():
+                return actual == grok_model_load._linked_bytes(ce_root / "identity.md", target)
+            if rel == ".grok/rules/entrypoint.md" and (ce_root / "skills" / "chaos-engine" / "SKILL.md").is_file():
+                return actual == grok_model_load._linked_bytes(ce_root / "skills" / "chaos-engine" / "SKILL.md", target)
+    except Exception:
+        pass
+    return False
+
+
+def _is_ce_self_cleanup_entry(
+    wt_path: Path,
+    porcelain_line: str,
+    *,
+    adopted: dict[str, str],
+    primary: Path | None,
+) -> tuple[bool, str]:
+    """Return (allowed, display_rel) for a git status porcelain line inside a linked worktree."""
+    code = porcelain_line[:2] if len(porcelain_line) >= 2 else ""
+    raw = porcelain_line[3:] if len(porcelain_line) > 3 else porcelain_line
+    raw = raw.strip()
+    if raw.startswith('"') and raw.endswith('"') and len(raw) >= 2:
+        raw = raw[1:-1]
+    if " -> " in raw:
+        raw = raw.split(" -> ", 1)[-1]
+    rel = raw.replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    if code not in {"??", "!!"}:
+        return False, rel
+    is_dir_entry = rel.endswith("/")
+    rel_clean = rel.rstrip("/")
+    target = _safe_rel_within(wt_path, rel_clean)
+    if target is None:
+        return False, rel_clean
+    if rel_clean == STATE_DIR or rel_clean.startswith(f"{STATE_DIR}/"):
+        if is_dir_entry and target.is_dir():
+            for child in target.rglob("*"):
+                if child.is_symlink():
+                    return False, child.relative_to(wt_path).as_posix()
+        return True, rel_clean
+    if rel_clean == ".chaos-engine" or rel_clean.startswith(".chaos-engine/"):
+        if is_dir_entry and target.is_dir():
+            for child in target.rglob("*"):
+                if child.is_symlink():
+                    return False, child.relative_to(wt_path).as_posix()
+        return True, rel_clean
+    if is_dir_entry and target.is_dir():
+        for child in sorted(target.rglob("*")):
+            if child.is_symlink():
+                return False, child.relative_to(wt_path).as_posix()
+            if child.is_dir():
+                continue
+            child_rel = child.relative_to(wt_path).as_posix()
+            ok, bad = _is_ce_self_cleanup_entry(
+                wt_path, f"{code} {child_rel}", adopted=adopted, primary=primary
+            )
+            if not ok:
+                return False, bad
+        return True, rel_clean
+    norm_key = os.path.normcase(rel_clean)
+    expected_sha = adopted.get(norm_key)
+    if expected_sha is not None:
+        if not target.is_file():
+            return False, rel_clean
+        actual_sha = _file_sha256_bytes(target)
+        if actual_sha is not None and actual_sha == expected_sha:
+            return True, rel_clean
+        if primary is not None:
+            src = _safe_rel_within(primary, rel_clean)
+            if src is not None and src.is_file():
+                src_sha = _file_sha256_bytes(src)
+                if actual_sha is not None and src_sha == actual_sha:
+                    return True, rel_clean
+        return False, rel_clean
+    if rel_clean in {".grok/rules/companions.md", ".grok/rules/identity.md", ".grok/rules/entrypoint.md"}:
+        if _grok_unmodified_bytes(wt_path, rel_clean, primary):
+            return True, rel_clean
+        return False, rel_clean
+    return False, rel_clean
+
+
+def _remaining_non_ce_dirty(
+    wt_path: Path,
+    *,
+    lines: list[str] | None = None,
+    scope_path: Path | None = None,
+    primary: Path | None = None,
+) -> list[str]:
+    if lines is None:
+        args = ["status", "--porcelain", "--ignored", "--untracked-files=all"]
+        if scope_path is not None:
+            args.extend(["--", str(scope_path)])
+        proc = _git(wt_path, *args)
+        if proc.returncode != 0:
+            return ["git status failed"]
+        lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    if not lines:
+        return []
+    adopted = _load_adopted_sha_map(wt_path)
+    primary_root = primary if primary is not None else _primary_checkout_of(wt_path)
+    remaining: list[str] = []
+    for line in lines:
+        ok, display_rel = _is_ce_self_cleanup_entry(
+            wt_path, line, adopted=adopted, primary=primary_root
+        )
+        if not ok:
+            remaining.append(display_rel)
+    return remaining
+
+
+def _linked_worktree_merged_or_pushed(wt_path: Path) -> bool:
+    remote_ref = _remote_default_branch_ref(wt_path)
+    if remote_ref and _git(wt_path, "merge-base", "--is-ancestor", "HEAD", remote_ref).returncode == 0:
+        return True
+    if _git(wt_path, "rev-parse", "--abbrev-ref", "@{u}").returncode == 0:
+        ahead = _git(wt_path, "rev-list", "--count", "@{u}..HEAD").stdout.strip()
+        if ahead in {"", "0"}:
+            return True
+    return False
+
+
+def _is_linked_worktree_root(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink() and (path / ".git").is_file() and _is_linked_worktree(path)
+
+
 def _git_reason(path: Path, top: Path, rev: str | None = None) -> str:
+    linked_top = _is_linked_worktree(top)
+    if path != top and _is_linked_worktree_root(path):
+        if _worktree_locked(path):
+            return f"worktree `{path}` is locked (another session)"
+        remaining = _remaining_non_ce_dirty(path, primary=top)
+        if remaining:
+            return f"{len(remaining)} untracked/modified/ignored file(s), e.g. {remaining[0]}"
+        if not _linked_worktree_merged_or_pushed(path):
+            return f"worktree `{path}` HEAD is not merged or pushed"
+        return ""
     status = _git(top, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", str(path))
     if status.returncode != 0:
         return "git status failed"
     dirty = [line for line in status.stdout.splitlines() if line.strip()]
     if dirty:
-        if all(line.startswith("??") for line in dirty) and _recreatable_untracked(path, top, rev):
-            return ""
-        return f"{len(dirty)} untracked/modified/ignored file(s), e.g. {dirty[0][3:]}"
+        if linked_top:
+            remaining = _remaining_non_ce_dirty(top, lines=dirty)
+            if not remaining:
+                dirty = []
+            else:
+                return f"{len(remaining)} untracked/modified/ignored file(s), e.g. {remaining[0]}"
+        if dirty:
+            if all(line.startswith("??") for line in dirty) and _recreatable_untracked(path, top, rev):
+                return ""
+            return f"{len(dirty)} untracked/modified/ignored file(s), e.g. {dirty[0][3:]}"
+    if linked_top:
+        if _worktree_locked(top):
+            return f"worktree `{top}` is locked (another session)"
+        if not _linked_worktree_merged_or_pushed(top):
+            return "branch has no upstream (nothing pushed)"
+        return ""
     if _git(top, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
         return "branch has no upstream (nothing pushed)"
     ahead = _git(top, "rev-list", "--count", "@{u}..HEAD").stdout.strip()

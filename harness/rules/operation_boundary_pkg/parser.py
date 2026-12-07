@@ -161,6 +161,23 @@ def _shell_statements(command: str) -> list[str]:
             buf = []
             index += 2
             continue
+        if command.startswith("|&", index):
+            parts.append("".join(buf))
+            buf = []
+            index += 2
+            continue
+        if command.startswith("&>>", index):
+            buf.append("&>>")
+            index += 3
+            continue
+        if command.startswith("&>", index):
+            buf.append("&>")
+            index += 2
+            continue
+        if char in {"<", ">"} and index + 1 < len(command) and command[index + 1] == "&":
+            buf.append(command[index : index + 2])
+            index += 2
+            continue
         if char in {"|", "&", ";"}:
             parts.append("".join(buf))
             buf = []
