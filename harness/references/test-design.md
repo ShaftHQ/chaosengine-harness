@@ -68,5 +68,9 @@ Completion reports keep a requirement, check, and result row.
 
 Mega tip splits (#598, #604): one root cause, one fast check. 1) Thin-router content pin — `read_text` on a split router for topic prose (`python3 scripts/ci/check_thin_router.py`, repo-only). 2) Path-constant alias — `NAME = …/execution-workflows.md` then `NAME.read_text()`. 3) Version embed desync — VERSION bump without embed/reference refresh. 4) Snapshot and banner drift. 5) Push before the local subset — thin-router check before first push of a split. Router `is_file`, link-index, and direct `workflows/*.md` reads stay valid.
 
+## Investigation
+
+A failing test flags an area for investigation. It does not change desired, agreed product behavior. If the failure is the desirable behavior showing up, fix or change the test — never strip agreed product behavior so an older assertion goes green.
+
 ## Records
 [test-plan.md](execution-workflows.md#test-plan), [completion-report.md](execution-workflows.md#completion-report), [incident-report.md](execution-workflows.md#incident-report).

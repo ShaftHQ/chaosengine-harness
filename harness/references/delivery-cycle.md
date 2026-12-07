@@ -2,6 +2,8 @@
 
 Standard order. A one-file reversible change uses the 1-line bigger-picture note, retrieve-first, and the read/fix/prove path. No multi-page spec. The cap is not a quota.
 
+A failing test flags an investigation, not a product change. The rule is in [test design](test-design.md#investigation).
+
 ## Order
 
 1. Architect. Bigger picture first, then the architect tier for the blast radius.
