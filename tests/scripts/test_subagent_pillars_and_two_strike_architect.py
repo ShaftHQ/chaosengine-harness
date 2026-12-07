@@ -188,6 +188,12 @@ def test_two_strike_locks_edits_until_replan(tmp_path: Path) -> None:
         "echo $(python3 -c 'open(\"a.py\",\"w\").write(\"x\")')",
         "python3 .chaos-engine/tool.py plan new && python3 -c 'open(\"a.py\",\"w\").write(\"x\")'",
         "python3 -c 'open(\"a.py\",\"w\").write(\"x\")'",
+        "echo hello\npython3 -c 'open(\"a.py\",\"w\").write(\"x\")'",
+        'echo "$(python3 -c \'open("a.py","w").write("x")\')"',
+        "echo <(python3 -c 'open(\"a.py\",\"w\").write(\"x\")')",
+        "python3 hooks/reflection.py receipt --session-id e2e652\ngit commit -m fix",
+        "python3 hooks/reflection.py receipt --session-id e2e652 > a.py",
+        "python3 -c 'open(\"a.py\",\"w\").write(\"x\")' hooks/reflection.py receipt",
     )
     for command in sneaks:
         assert "architect replan" in intake.write_block("Bash", project, sid, commands=(command,))
