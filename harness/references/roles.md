@@ -77,6 +77,8 @@ reason (`initial-low`, `escalated-after-fail`, `complex-scope`) in the
 delegation receipt. `xhigh` is never a writer tier. Do not kill an in-flight
 writer to downshift it; apply the ladder on its next launch.
 
+An epic or high-complexity brief skips the free rung (`skip_reason=epic-skips-free`). A stall on that stream records `free=too-complex` and does not retry free (`epic-no-second-free`). A fixer for an adversarial-review or CI-investigation report uses writer tier `high` with reason `follows-adv-or-ci-report`. Reviewers and CI analysts stay `high`, never `xhigh`; a quota miss stays at `high`.
+
 ## Reviewer
 
 Read-only. Reads the full diff, verifies claims, checks spec first and quality
