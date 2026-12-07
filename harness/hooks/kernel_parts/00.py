@@ -1379,7 +1379,8 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
         adapted["systemMessage"] = existing + "\n" + context
     else:
         adapted["systemMessage"] = context
-    adapted.pop("additionalContext", None)
+    if event_name != "Stop":
+        adapted.pop("additionalContext", None)
 
 
 @dataclass(frozen=True)
