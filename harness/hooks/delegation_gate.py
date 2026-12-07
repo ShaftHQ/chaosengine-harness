@@ -279,7 +279,15 @@ def validate(payload: dict) -> str | None:
     if writer_tier and writer_tier not in {"low", "medium", "high"}:
         return "writer_tier must be low, medium, or high"
     reason = str(payload.get("escalation_reason") or "")
-    if reason and reason not in {"initial-low", "escalated-after-fail", "complex-scope"}:
+    follows_report = bool(payload.get("follows_report"))
+    if follows_report:
+        if rung != "paid":
+            return "a post-report fixer records rung=paid"
+        if writer_tier != "high":
+            return "a post-report fixer records writer_tier high"
+        if reason != "follows-adv-or-ci-report":
+            return "a post-report fixer records escalation_reason follows-adv-or-ci-report"
+    elif reason and reason not in {"initial-low", "escalated-after-fail", "complex-scope"}:
         return "escalation_reason must be initial-low, escalated-after-fail, or complex-scope"
     if rung in {"ask", "direct"} and free != "not-applicable":
         return "ask and direct record free=not-applicable"
@@ -1942,11 +1950,28 @@ def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
         multi_file = bool(getattr(args, "multi_file", False))
         if bool(args.escalated) and attempts < 1 and not complex_scope and not multi_file:
             attempts = 1
-        choice = _routing().choose_writer_tier(
+        routing = _routing()
+        complexity = routing.classify_brief_complexity(brief_text)
+        stalled_once = "stall" in str(args.prior or "").lower() or attempts > 0
+        decision = routing.free_rung_decision(complexity, stalled_once=stalled_once)
+        if args.rung == "free" and decision["allowed"] is False:
+            raise SystemExit(
+                "delegation ladder: epic brief cannot dispatch on the free rung "
+                f"({decision['skip_reason']})"
+            )
+        if args.rung == "paid" and complexity == "epic":
+            payload["complexity"] = complexity
+            payload["skip_reason"] = decision["skip_reason"]
+        choice = routing.choose_writer_tier(
             attempts, complex_scope=complex_scope, multi_file=multi_file
         )
         payload["writer_tier"] = str(getattr(args, "writer_tier", "") or "") or choice["tier"]
         payload["escalation_reason"] = str(getattr(args, "escalation_reason", "") or "") or choice["reason"]
+        if bool(getattr(args, "follows_report", False)):
+            fixer = routing.choose_post_report_fixer_tier()
+            payload["writer_tier"] = fixer["tier"]
+            payload["escalation_reason"] = fixer["reason"]
+            payload["follows_report"] = True
         role = "writer" if args.rung == "paid" else "free-writer"
         target = Path(brief).name if brief else str(args.why or "task")
         payload["plan_step"] = _step_id(role, target[:80])
@@ -2327,6 +2352,7 @@ def _record_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--failed-attempts", dest="failed_attempts", type=int, default=0)
     parser.add_argument("--complex-scope", dest="complex_scope", action="store_true")
     parser.add_argument("--multi-file", dest="multi_file", action="store_true")
+    parser.add_argument("--follows-report", dest="follows_report", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
     parser.add_argument("--task-class", dest="task_class", default="")
     parser.add_argument("--root", default=".")
