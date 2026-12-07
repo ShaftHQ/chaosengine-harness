@@ -154,3 +154,24 @@ def test_on_checkpoint_matches_step_id_only(tmp_path, monkeypatch):
     loaded = plan_model.load("sample")
     assert loaded["steps"][1]["status"] == "in_progress"
     assert loaded["steps"][0]["status"] == "pending"
+
+
+def test_parallel_checklist_writes_keep_their_temp_files(tmp_path: Path) -> None:
+    import threading
+
+    target = tmp_path / ".chaos-engine-state" / "active-checklist.md"
+    errors: list[BaseException] = []
+
+    def write(index: int) -> None:
+        try:
+            plan_model._atomic_text(target, f"{index}\n")
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write, args=(index,)) for index in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert target.read_text(encoding="utf-8").strip().isdigit()

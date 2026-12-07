@@ -20,6 +20,7 @@ _DIR = str(Path(__file__).resolve().parent)
 if _DIR not in sys.path:
     sys.path.insert(0, _DIR)
 
+import atomic_io  # noqa: E402
 import task_ledger  # noqa: E402
 
 SCHEMA = "ce-plan/v1"
@@ -423,10 +424,7 @@ def _sticky_checklist_enabled(root: Path) -> bool:
 
 
 def _atomic_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(text, encoding="utf-8", newline="\n")
-    temporary.replace(path)
+    atomic_io.atomic_write_text(path, text)
 
 
 def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -> None:
@@ -465,9 +463,7 @@ def save(plan: dict) -> Path:
     canonical = normalize(plan)
     path = plan_path(canonical["task"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(canonical, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_io.atomic_write_json(path, canonical, indent=2, sort_keys=True)
     write_active_checklist_projection(canonical)
     return path
 

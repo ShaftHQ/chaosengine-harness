@@ -991,7 +991,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
+    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "lessons", "issues", "local-runtime", "routing", "prompt"}))
     render_fn = _load_help_renderer()
     return render_fn(names)
 
@@ -1540,6 +1540,13 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
     if tool == "delegation" and arguments[:1] == ["report"]:
         from runtime.delegation_receipt import main as receipt_main
         return receipt_main(arguments[1:])
+    if tool == "architect":
+        path = runtime_module(installed_root, "architect_escalation.py")
+        if path is None:
+            print("architect_escalation.py missing from installed core", file=sys.stderr)
+            return 1
+        module = _runpy(path, "_chaos_engine_architect_escalation")
+        return int(module["main"](arguments, installed_root=installed_root))
     if tool == "entry":
         from runtime.brain_cli import entry_command
         return entry_command(installed_root, arguments, _runpy, runtime_module, _load_stores, _entry_cli, entry_output)

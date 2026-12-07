@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Two-strike hotfix streak tracker and Architect escalation gate (#652).
+
+Tracks consecutive failed verification attempts across edit -> verify cycles
+for a session. After two consecutive failures, trips an active Architect
+escalation in ``architect_intake`` that blocks further blind code edits or
+writer/fixer dispatches until ``tool.py architect replan --rca "..."`` clears it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+ESCALATION_DIRECTIVE = (
+    "STOP PATCHING (2 consecutive hotfix attempts failed). Step back into Architect mode: "
+    "(1) inspect the bigger picture with tool.py brain explain (Graphify), "
+    "tool.py retrieve --store mempalace, and tool.py memory query; "
+    "(2) load skills/architect/SKILL.md + skills/incident-rca/SKILL.md; "
+    '(3) run python3 .chaos-engine/tool.py architect replan --rca "<root cause>" --plan <task> '
+    "(and refresh the plan with tool.py plan new <task> --replace ...) "
+    "before making any further code edits."
+)
+
+_IGNORED_FAILURE_CLASSES = frozenset({"env-unavailable", "blocked", "interrupted"})
+_VERIFICATION_MARKERS = (
+    "pytest",
+    " -m unittest",
+    "unittest",
+    "npm test",
+    "mvn test",
+    "mvn verify",
+    "gradle test",
+    "cargo test",
+    "go test",
+    "scripts/ci/",
+    "check_undefined_names",
+    "check_repo_hygiene",
+)
+_MAX_FAILURES = 16
+_MAX_TOUCHED = 64
+
+
+def _safe(session_id: str) -> str:
+    cleaned = "".join(char for char in str(session_id) if char.isalnum() or char in "-_")
+    if not cleaned:
+        return "session"
+    if len(cleaned) > 80:
+        digest = hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:16]
+        return f"{cleaned[:63]}_{digest}"
+    return cleaned
+
+
+def streak_path(project: Path, session_id: str) -> Path:
+    return (
+        Path(project)
+        / ".chaos-engine-state"
+        / "reflection"
+        / f"{_safe(session_id)}.patch-streak.json"
+    )
+
+
+def _default_state(session_id: str) -> dict:
+    return {
+        "schemaVersion": 1,
+        "sessionId": str(session_id or ""),
+        "editedSinceLastPass": False,
+        "touchedFiles": [],
+        "consecutiveFailures": 0,
+        "failures": [],
+        "escalated": False,
+        "escalatedAt": None,
+        "clearedByReplanAt": None,
+    }
+
+
+def _sibling_module(name: str, cache_key: str):
+    path = Path(__file__).resolve().with_name(name)
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(cache_key, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    atomic = _sibling_module("atomic_io.py", "_ce_arch_esc_atomic_io")
+    if atomic is not None and hasattr(atomic, "atomic_write_json"):
+        atomic.atomic_write_json(path, payload)
+        return
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, target)
+    finally:
+        if tmp.is_file():
+            tmp.unlink(missing_ok=True)
+
+
+def _architect_intake():
+    return _sibling_module("architect_intake.py", "_ce_arch_esc_intake")
+
+
+def load_streak(project: Path, session_id: str) -> dict:
+    state = _default_state(session_id)
+    if not str(session_id or "").strip():
+        return state
+    path = streak_path(project, session_id)
+    if not path.is_file():
+        return state
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return state
+    if not isinstance(raw, dict):
+        return state
+    state["sessionId"] = str(raw.get("sessionId") or session_id or "")
+    state["editedSinceLastPass"] = bool(raw.get("editedSinceLastPass"))
+    touched = raw.get("touchedFiles")
+    if isinstance(touched, list):
+        state["touchedFiles"] = [str(item) for item in touched if isinstance(item, str) and item.strip()]
+    count = raw.get("consecutiveFailures")
+    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+        state["consecutiveFailures"] = count
+    failures = raw.get("failures")
+    if isinstance(failures, list):
+        state["failures"] = [item for item in failures if isinstance(item, dict)][-_MAX_FAILURES:]
+    state["escalated"] = bool(raw.get("escalated"))
+    state["escalatedAt"] = raw.get("escalatedAt")
+    state["clearedByReplanAt"] = raw.get("clearedByReplanAt")
+    return state
+
+
+def _save_streak(project: Path, session_id: str, state: dict) -> None:
+    if not str(session_id or "").strip():
+        return
+    _atomic_write_json(streak_path(project, session_id), state)
+
+
+def _is_state_path(file_path: str) -> bool:
+    norm = str(file_path or "").replace("\\", "/")
+    return ".chaos-engine-state/" in norm or norm.startswith(".chaos-engine-state")
+
+
+def _is_verification_command(text: str) -> bool:
+    folded = str(text or "").casefold()
+    return any(marker in folded for marker in _VERIFICATION_MARKERS)
+
+
+def note_edit(project: Path, session_id: str, file_path: str = "") -> dict:
+    """Record a product/code edit for this session."""
+    state = load_streak(project, session_id)
+    if not str(session_id or "").strip() or _is_state_path(file_path):
+        return state
+    state["editedSinceLastPass"] = True
+    cleaned = str(file_path or "").replace("\\", "/").strip()
+    if cleaned and cleaned not in state["touchedFiles"]:
+        state["touchedFiles"] = (state["touchedFiles"] + [cleaned])[-_MAX_TOUCHED:]
+    _save_streak(project, session_id, state)
+    return state
+
+
+def note_verification_pass(project: Path, session_id: str) -> dict:
+    """Reset streak on verification pass, unless an escalation is already active."""
+    state = load_streak(project, session_id)
+    if not str(session_id or "").strip():
+        return state
+    if state["escalated"]:
+        return state
+    state["consecutiveFailures"] = 0
+    state["editedSinceLastPass"] = False
+    state["failures"] = []
+    _save_streak(project, session_id, state)
+    return state
+
+
+def note_verification_failure(
+    project: Path,
+    session_id: str,
+    *,
+    tool: str = "",
+    command: str = "",
+    target: str = "",
+    fingerprint: str = "",
+    failure_class: str = "tool-failure",
+    read_only: bool = False,
+) -> dict:
+    """Increment streak on verification failures; trip Architect escalation at 2."""
+    state = load_streak(project, session_id)
+    if not str(session_id or "").strip():
+        return {"tripped": False, "streak": 0, "directive": ""}
+    if read_only or failure_class in _IGNORED_FAILURE_CLASSES:
+        return {
+            "tripped": False,
+            "streak": int(state["consecutiveFailures"]),
+            "directive": ESCALATION_DIRECTIVE if state["escalated"] else "",
+        }
+    is_verify = _is_verification_command(command) or _is_verification_command(tool)
+    last = state["failures"][-1] if state["failures"] else None
+    same_target_or_fp = bool(
+        isinstance(last, dict)
+        and state["consecutiveFailures"] >= 1
+        and (
+            (target and last.get("target") == target)
+            or (fingerprint and last.get("fingerprint") == fingerprint)
+        )
+    )
+    if not is_verify and not state["editedSinceLastPass"] and not same_target_or_fp:
+        return {
+            "tripped": False,
+            "streak": int(state["consecutiveFailures"]),
+            "directive": ESCALATION_DIRECTIVE if state["escalated"] else "",
+        }
+
+    now = time.time()
+    entry = {
+        "t": now,
+        "tool": str(tool or "")[:80],
+        "command": str(command or "")[:240],
+        "target": str(target or "")[:160],
+        "fingerprint": str(fingerprint or "")[:160],
+    }
+    state["consecutiveFailures"] = int(state["consecutiveFailures"]) + 1
+    state["editedSinceLastPass"] = False
+    state["failures"] = (state["failures"] + [entry])[-_MAX_FAILURES:]
+    tripped = False
+    if state["consecutiveFailures"] >= 2:
+        if not state["escalated"]:
+            state["escalatedAt"] = now
+        state["escalated"] = True
+        tripped = True
+        intake = _architect_intake()
+        if intake is not None and hasattr(intake, "mark_escalation"):
+            intake.mark_escalation(
+                project,
+                session_id,
+                reason="two-strike-hotfix",
+                failures=state["failures"],
+            )
+    _save_streak(project, session_id, state)
+    return {
+        "tripped": tripped,
+        "streak": int(state["consecutiveFailures"]),
+        "directive": ESCALATION_DIRECTIVE if tripped else "",
+    }
+
+
+def _update_plan_note(plan_task: str, rca: str) -> None:
+    if not plan_task:
+        return
+    model = _sibling_module("plan_model.py", "_ce_arch_esc_plan_model")
+    if model is None:
+        return
+    try:
+        plan = model.load(plan_task)
+    except Exception:
+        return
+    if not isinstance(plan, dict):
+        return
+    notes = plan.get("notes")
+    if not isinstance(notes, list):
+        notes = []
+    notes.append({"t": time.time(), "kind": "architect-replan", "rca": rca})
+    plan["notes"] = notes[-32:]
+    try:
+        model.save(plan)
+    except Exception:
+        return
+
+
+def record_replan(
+    project: Path,
+    session_id: str,
+    *,
+    rca: str,
+    plan_task: str = "",
+    retrieved: list[str] | None = None,
+) -> dict:
+    """Clear an active Architect escalation after explicit RCA and replan."""
+    cleaned_rca = str(rca or "").strip()
+    if not cleaned_rca:
+        raise ValueError("rca must be non-empty")
+    state = load_streak(project, session_id)
+    now = time.time()
+    state["escalated"] = False
+    state["consecutiveFailures"] = 0
+    state["editedSinceLastPass"] = False
+    state["failures"] = []
+    state["clearedByReplanAt"] = now
+    state["lastRca"] = cleaned_rca
+    if plan_task:
+        state["lastPlanTask"] = str(plan_task).strip()
+    if retrieved is not None:
+        state["lastRetrieved"] = [str(item).strip() for item in retrieved if str(item).strip()]
+    _save_streak(project, session_id, state)
+    intake = _architect_intake()
+    if intake is not None and hasattr(intake, "clear_escalation"):
+        intake.clear_escalation(project, session_id)
+    _update_plan_note(str(plan_task or "").strip(), cleaned_rca)
+    return state
+
+
+def _discover_project_root(start: Path | None = None) -> Path:
+    here = (start or Path.cwd()).resolve()
+    for candidate in (here, *here.parents):
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / ".chaos-engine-state").is_dir()
+            or (candidate / ".git").exists()
+        ):
+            return candidate
+    return here
+
+
+def _active_escalated_sessions(project: Path) -> list[str]:
+    found: list[str] = []
+    intake_dir = Path(project) / ".chaos-engine-state" / "architect-intake"
+    if intake_dir.is_dir():
+        for path in sorted(intake_dir.glob("*.escalation.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict) and payload.get("active", True):
+                sid = str(payload.get("sessionId") or "").strip()
+                if sid and sid not in found:
+                    found.append(sid)
+    refl_dir = Path(project) / ".chaos-engine-state" / "reflection"
+    if refl_dir.is_dir():
+        for path in sorted(refl_dir.glob("*.patch-streak.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict) and payload.get("escalated"):
+                sid = str(payload.get("sessionId") or "").strip()
+                if sid and sid not in found:
+                    found.append(sid)
+    return found
+
+
+def main(argv: list[str] | None = None, *, installed_root: Path | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tool.py architect", description=__doc__)
+    sub = parser.add_subparsers(dest="subcommand")
+    replan = sub.add_parser("replan", help="Record RCA and clear an active two-strike escalation")
+    replan.add_argument("--rca", required=True, help="Root-cause summary before resuming edits")
+    replan.add_argument("--plan", default="", help="Optional plan task id to annotate")
+    replan.add_argument("--session", default="", help="Session id (defaults to active escalated sessions)")
+    replan.add_argument("--project", type=Path, default=None, help="Project root")
+    replan.add_argument("--retrieved", nargs="*", default=[], help="Retrieved Graphify/MemPalace/Memory refs")
+
+    args = parser.parse_args(argv)
+    if args.subcommand != "replan":
+        parser.print_help(sys.stderr)
+        return 2
+    if not str(args.rca or "").strip():
+        print("architect replan: --rca must not be empty", file=sys.stderr)
+        return 2
+    default_start = (
+        installed_root.parent
+        if installed_root is not None and installed_root.name in {".chaos-engine", "harness"}
+        else Path.cwd()
+    )
+    project = args.project.resolve() if args.project is not None else _discover_project_root(default_start)
+    explicit_sid = str(args.session or os.environ.get("CHAOS_ENGINE_SESSION_ID") or "").strip()
+    sessions = [explicit_sid] if explicit_sid else _active_escalated_sessions(project)
+    if not sessions:
+        sessions = ["session"]
+    last_state: dict = {}
+    for sid in sessions:
+        last_state = record_replan(
+            project,
+            sid,
+            rca=args.rca,
+            plan_task=args.plan,
+            retrieved=list(args.retrieved or []),
+        )
+    print(json.dumps({"ok": True, "clearedSessions": sessions, "state": last_state}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

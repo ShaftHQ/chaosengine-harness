@@ -1428,7 +1428,13 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
         return quality
     intake = _architect_intake()
     if intake is not None:
-        planned = intake.write_block(tool_name, cwd, _event_session_id(event))
+        planned = intake.write_block(
+            tool_name,
+            cwd,
+            _event_session_id(event),
+            tool_input=tool_input,
+            commands=commands,
+        )
         if planned:
             return planned
     approved = _plan_approval_reason()

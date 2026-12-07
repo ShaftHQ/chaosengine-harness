@@ -13,6 +13,14 @@ from pathlib import Path
 STATE_VERSION = 1
 STATE_DIR_NAME = "sessions"
 ENTRY_SUFFIX = ".entry.json"
+DEFAULT_ACTIVE_PILLARS = (
+    "caveman=ultra",
+    "ponytail=ultra",
+    "radio-silence",
+    "graphify",
+    "mempalace",
+    "memory",
+)
 
 PROTECTED_TOOL_NAMES = frozenset({"entry", "retrieve", "brain", "graphify", "memory", "plan"})
 READ_ONLY_TOOL_NAMES = frozenset(
@@ -68,6 +76,7 @@ def default_entry_state(session_id: str, now: float | None = None) -> dict:
         "sessionId": str(session_id or ""),
         "injected": False,
         "acked": False,
+        "activePillars": [],
         "updatedAt": float(time.time() if now is None else now),
     }
 
@@ -85,6 +94,11 @@ def load_entry_state(root: Path | None, session_id: str, now: float | None = Non
         return state
     state["injected"] = bool(payload.get("injected"))
     state["acked"] = bool(payload.get("acked"))
+    raw_pillars = payload.get("activePillars")
+    if isinstance(raw_pillars, list):
+        state["activePillars"] = [
+            str(item) for item in raw_pillars if isinstance(item, str) and item.strip()
+        ]
     updated = payload.get("updatedAt")
     if isinstance(updated, (int, float)) and not isinstance(updated, bool):
         state["updatedAt"] = float(updated)
@@ -98,10 +112,20 @@ def _write_entry_state(path: Path, state: dict) -> None:
     os.replace(temporary, path)
 
 
-def mark_session_injected(session_id: str, *, root: Path | None = None, now: float | None = None) -> dict:
+def mark_session_injected(
+    session_id: str,
+    *,
+    root: Path | None = None,
+    now: float | None = None,
+    active_pillars: tuple[str, ...] | list[str] | None = None,
+) -> dict:
     state = load_entry_state(root, session_id, now=now)
     state["injected"] = True
     state["acked"] = False
+    if active_pillars is not None:
+        state["activePillars"] = [str(item) for item in active_pillars if str(item).strip()]
+    elif not state.get("activePillars"):
+        state["activePillars"] = list(DEFAULT_ACTIVE_PILLARS)
     state["updatedAt"] = float(time.time() if now is None else now)
     _write_entry_state(entry_state_path(root, session_id), state)
     return state
