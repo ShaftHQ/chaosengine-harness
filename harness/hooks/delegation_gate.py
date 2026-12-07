@@ -1676,17 +1676,20 @@ def _plan_model():
     return _load_runtime("runtime/plan_model.py")
 
 
-def _plan_task() -> str:
-    task = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
-    if task and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", task):
-        return task
-    return "session"
+def _plan_task(root: Path | None = None) -> str:
+    try:
+        return _autoseed().resolve_active_plan(root)
+    except Exception:
+        task = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+        if task and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", task):
+            return task
+        return "session"
 
 
 def _step_id(role: str, target: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9]", "", role)[:16] or "writer"
     digest = hashlib.sha256(f"{role}\n{target}".encode()).hexdigest()[:10]
-    return f"dlg{slug}{digest}"
+    return f"dlg-{slug}-{digest}"
 
 
 def _role_target(tool_input: object, receipt: dict | None, kind: str) -> tuple[str, str]:
@@ -1753,16 +1756,55 @@ def note_subagent_stop(cwd: Path, *, failed: bool = False) -> None:
 
 
 def _open_named(root: Path, step_id: str, role: str, target: str) -> None:
-    task = _plan_task()
+    autoseed = _autoseed()
+    model = _plan_model()
+    task = _plan_task(root)
     active = f"{role}/{target}"
     previous = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
     scoped = False
-    if not previous:
+    if not previous and model.load(task) is None:
         os.environ["CHAOS_ENGINE_TASKS_DIR"] = (root / ".chaos-engine-state" / "tasks").as_posix()
         scoped = True
     try:
-        plan = _autoseed().record_delegation_start(task, step_id, active, note=active)
-        model = _plan_model()
+        existing = model.load(task)
+        has_step = bool(
+            existing is not None
+            and any(isinstance(s, dict) and s.get("id") == step_id for s in existing.get("steps") or [])
+        )
+        real_open = (
+            [
+                s
+                for s in existing.get("steps") or []
+                if isinstance(s, dict)
+                and not autoseed._is_delegation(s)
+                and str(s.get("title") or "") != "Session started"
+                and s.get("status") in {"pending", "in_progress"}
+            ]
+            if existing is not None and not has_step
+            else []
+        )
+        matched = (
+            autoseed.match_step(
+                {"steps": real_open},
+                f"{role} {target}",
+                statuses=frozenset({"pending", "in_progress"}),
+                allow_sequential=True,
+            )
+            if real_open
+            else None
+        )
+        if matched is not None:
+            matched_id = str(matched.get("id") or step_id)
+            autoseed.advance_matching_step(
+                task,
+                matched_id,
+                to_status="in_progress",
+                active_text=active,
+                note=active,
+            )
+            _remember_step(root, matched_id, task)
+            return
+        plan = autoseed.record_delegation_start(task, step_id, active, note=active)
         for step in plan.get("steps") or []:
             if step.get("id") == step_id:
                 step["activeText"] = model.collapse(active)
