@@ -260,6 +260,15 @@ def _drop_toml_server(path: Path, name: str) -> None:
     path.write_text("\n".join(kept).rstrip() + "\n", encoding="utf-8")
 
 
+def _receipt_owns(project: Path, relative: str) -> bool:
+    try:
+        receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    after = receipt.get("after") if isinstance(receipt, dict) else None
+    return isinstance(after, dict) and relative in after
+
+
 def convert_host_mcps_to_cli(
     project: Path,
     *,
@@ -278,7 +287,8 @@ def convert_host_mcps_to_cli(
     backups: list[str] = []
     files: list[tuple[str, Path, dict]] = []
     mcp_json = project / ".mcp.json"
-    files.append(("project", mcp_json, _servers_json(mcp_json)))
+    if not _receipt_owns(project, ".mcp.json"):
+        files.append(("project", mcp_json, _servers_json(mcp_json)))
     files.append(("cursor", home_path / ".cursor" / "mcp.json", _servers_json(home_path / ".cursor" / "mcp.json")))
     claude = home_path / ".claude.json"
     files.append(("claude", claude, _servers_json(claude)))
