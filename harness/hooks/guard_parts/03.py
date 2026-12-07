@@ -1053,7 +1053,7 @@ def _reset_session_if_present(autoseed, root: Path) -> bool:
 
 
 def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
-    """Clear any leftover 'session' plan once per top-level SessionStart, preserving active named plans."""
+    """Start a fresh top-level session unbound to stale named plans and with an empty checklist."""
     if not session_id:
         return
     root = _plan_repo_root(cwd_path)
@@ -1061,24 +1061,18 @@ def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
     marker = root / ".chaos-engine-state" / "sessions" / f"{safe}.plan-cleared"
     if marker.is_file():
         return
-    if _has_candidate_plan(cwd_path):
-        autoseed = _plan_autoseed_api()
-        if autoseed is None:
-            return
-        try:
-            cleared = _reset_session_if_present(autoseed, root)
-            if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
-                with _scoped_tasks_dir(cwd_path):
-                    cleared = _reset_session_if_present(autoseed, root) or cleared
-            if cleared:
-                with _scoped_tasks_dir(cwd_path):
-                    active_task = autoseed.resolve_active_plan(root)
-                    if active_task != "session":
-                        active_plan = autoseed.plan_model.load(active_task)
-                        if active_plan is not None:
-                            autoseed.plan_model.write_active_checklist_projection(active_plan, root=root)
-        except Exception:
-            return
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    try:
+        autoseed.plan_model.begin_session(session_id, root=root)
+        _reset_session_if_present(autoseed, root)
+        if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+            with _scoped_tasks_dir(cwd_path):
+                _reset_session_if_present(autoseed, root)
+        autoseed.plan_model.write_empty_checklist_projection(root=root)
+    except Exception:
+        return
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("1\n", encoding="utf-8")

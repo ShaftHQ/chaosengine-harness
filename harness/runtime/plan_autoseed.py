@@ -82,6 +82,10 @@ def ensure_session_plan(
     plan = plan_model.fresh_plan(name, list(seed), goal=goal, now=moment)
     saved = _save_atomic(plan)
     plan_model.seed_ledger(saved, now=moment)
+    try:
+        plan_model.bind_active_task(name)
+    except (OSError, plan_model.PlanError):
+        pass
     return saved
 
 
@@ -249,11 +253,23 @@ def _latest_open_plan_in(root: Path) -> str | None:
     return None
 
 
+def _session_plan_name_from_id(session_id: str) -> str:
+    raw = f"session-{session_id[:12]}" if session_id else "session"
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:96].strip(".-") or "session"
+    return cleaned if task_ledger.NAME_RE.match(cleaned) else "session"
+
+
 def resolve_active_plan(project: Path | None = None) -> str:
-    """Resolve the active plan task: CHAOS_ENGINE_PLAN_TASK, open latest_active_task, else 'session'."""
+    """Resolve the active plan task: CHAOS_ENGINE_PLAN_TASK, .active-session.json, else newest open."""
     explicit = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
     if explicit and task_ledger.NAME_RE.match(explicit):
         return explicit
+    active = plan_model.read_active_session(root=project)
+    if active is not None:
+        bound = str(active.get("task") or "").strip()
+        if bound and task_ledger.NAME_RE.match(bound):
+            return bound
+        return _session_plan_name_from_id(str(active.get("sessionId") or "").strip())
     candidate = _latest_open_plan_in(task_ledger.tasks_root())
     if candidate:
         return candidate

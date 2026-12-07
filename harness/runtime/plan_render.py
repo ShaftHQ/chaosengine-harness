@@ -260,6 +260,80 @@ def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_se
     return "\n".join(lines) + "\n"
 
 
+def render_empty_tui(
+    caps: ce_ui.Capabilities | None = None,
+    *,
+    session_id: str = "",
+    elapsed_seconds: float = 0.0,
+) -> str:
+    """Polished empty-state ChaosEngine Plan box when waiting for a new session plan."""
+    chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
+    width = max(16, min(int(chosen.width or 80), 120))
+    use_color = bool(chosen.color and chosen.color != "none")
+    uni = bool(chosen.unicode)
+    inner = width - 2
+    h = "─" if uni else "-"
+    v = "│" if uni else "|"
+    empty_ch = "░" if uni else "-"
+    sep = " · " if uni else " - "
+    clock_str = _clock(elapsed_seconds)
+
+    def clip(text: str, budget: int) -> str:
+        return _clip_visible(text, budget, unicode=uni)
+
+    def frame_row(payload: str) -> str:
+        padded = _pad_visible(payload, inner, unicode=uni)
+        border_v = _paint(v, "36", enabled=use_color)
+        return f"{border_v}{padded}{border_v}"
+
+    if use_color:
+        tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
+        header_inner = clip(f"ChaosEngine Plan{sep}Ready", max(4, inner - 4))
+        header_tag = f" {header_inner} "
+        fill_dash = max(0, inner - 1 - len(header_tag))
+        top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
+        top_line = (
+            _paint(f"{tl}{h}", "36", enabled=True)
+            + _paint(header_tag, "1", "96", enabled=True)
+            + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
+        )
+        if len(_strip_ansi(top_raw)) > width:
+            top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
+        bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
+        pct_text = "   0%"
+        bar_w = max(6, inner - len(pct_text))
+        bar_row = _paint(empty_ch * bar_w, "2", "37", enabled=True) + _paint(pct_text, "2", "37", enabled=True)
+        body_row = _paint(clip(f"0/0 done{sep}Waiting for active task plan...", inner), "2", enabled=True)
+        footer_text = f"Listening for active session{sep}{clock_str}{sep}Ctrl+C to close"
+        if session_id and width >= 64:
+            footer_text = f"Listening for active session ({session_id[:12]}){sep}Ctrl+C to close"
+        footer_row = _paint(clip(footer_text, inner), "2", enabled=True)
+        lines = [top_line, frame_row(bar_row), frame_row(body_row)]
+        if width >= 36:
+            lines.append(frame_row(footer_row))
+        lines.append(bot_line)
+        return "\n".join(lines) + "\n"
+
+    tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
+    header_inner = clip(f"ChaosEngine Plan{sep}Ready", max(4, inner - 4))
+    header_tag = f" {header_inner} "
+    fill_dash = max(0, inner - 1 - len(header_tag))
+    top_line = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
+    if len(top_line) > width:
+        top_line = tl + (h * inner) + tr
+    bot_line = bl + (h * inner) + br
+    pct_text = "   0%"
+    bar_w = max(6, inner - len(pct_text))
+    bar_row = (empty_ch * bar_w)[:bar_w] + pct_text
+    body_row = clip(f"0/0 done{sep}Waiting for active task plan...", inner)
+    footer_row = clip(f"Listening for active session{sep}Ctrl+C to close", inner)
+    lines = [top_line, frame_row(bar_row), frame_row(body_row)]
+    if width >= 36:
+        lines.append(frame_row(footer_row))
+    lines.append(bot_line)
+    return "\n".join(line[:width] for line in lines) + "\n"
+
+
 def render_term(plan: dict, caps: ce_ui.Capabilities | None = None) -> str:
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
     marks = _UNI if chosen.unicode else _ASCII
