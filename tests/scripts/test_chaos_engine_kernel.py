@@ -237,6 +237,14 @@ class ChaosEngineKernelTest(TestCase):
         self.assertNotIn("systemMessage", claude)
         ended = self.kernel.adapt_hook_output({"additionalContext": "report"}, "SessionEnd", "grok")
         self.assertEqual("report", ended["systemMessage"])
+        self.assertNotIn("additionalContext", ended)
+        blocked_pre = self.kernel.adapt_hook_output(
+            {"decision": "block", "reason": "unsafe", "additionalContext": "unsafe"},
+            "PreToolUse",
+            "grok",
+        )
+        self.assertIn("systemMessage", blocked_pre)
+        self.assertNotIn("additionalContext", blocked_pre)
 
     def test_grok_observe_events_drop_a_deny(self):
         specification = importlib.util.spec_from_file_location(

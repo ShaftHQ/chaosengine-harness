@@ -1515,6 +1515,67 @@ class HookPathIssueTests(unittest.TestCase):
                 )
                 self.assertTrue(load_del.called)
 
+    def test_wave2_grok_gemini_deny_exit_and_antigravity_preinvocation_dedupe(self):
+        import uuid
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine").mkdir()
+            # Grok and Gemini exit 2 on Stop and PreToolUse denials per test_chaos_engine_hook.py:277,391.
+            # assert-justified: existing test_chaos_engine_hook.py:277,391 pin exit 2 on Grok and Gemini Stop
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "grok"}, clear=False):
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-grok-stop-{uuid.uuid4().hex}"},
+                        "Stop",
+                        "",
+                        "keep going",
+                    ),
+                )
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-grok-pre-{uuid.uuid4().hex}"},
+                        "PreToolUse",
+                        "Bash",
+                        "unsafe",
+                    ),
+                )
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "gemini"}, clear=False):
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-gem-stop-{uuid.uuid4().hex}"},
+                        "Stop",
+                        "",
+                        "keep going",
+                    ),
+                )
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-gem-pre-{uuid.uuid4().hex}"},
+                        "PreToolUse",
+                        "Bash",
+                        "unsafe",
+                    ),
+                )
+            # Antigravity PreInvocation never re-injects duplicate messages for the same session.
+            session_id = f"agy-preinv-dedupe-{uuid.uuid4().hex}"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "antigravity"}, clear=False):
+                first_event = {
+                    "hook_event_name": "UserPromptSubmit",
+                    "native_hook_event_name": "PreInvocation",
+                    "session_id": session_id,
+                    "cwd": str(root),
+                    "prompt": "build a billing system",
+                }
+                first = self.guard._prompt_entry(first_event, "UserPromptSubmit", session_id, "antigravity")
+                self.assertEqual(0, first)
+                second = self.guard._prompt_entry(first_event, "UserPromptSubmit", session_id, "antigravity")
+                self.assertIsNone(second)
+
     def test_latency_self_check_rejects_old_loader(self):
         script = ROOT / "scripts" / "ci" / "hook_latency.py"
         completed = subprocess.run(

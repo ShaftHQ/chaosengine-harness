@@ -797,9 +797,18 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
     opencode_reminder = (
         _opencode_entry_order_reminder(_architect_project(event)) if host == "opencode" else ""
     )
-    # Grok discards UserPromptSubmit context. Gemini and Copilot have no
-    # subagent-start event; Claude and Codex use this only when SubagentStart
-    # did not already inject for this agent scope.
+    # Grok discards UserPromptSubmit context. Antigravity PreInvocation must
+    # never re-inject duplicate messages on repeated turns for the same session.
+    # Gemini and Copilot have no subagent-start event; Claude and Codex use
+    # this only when SubagentStart did not already inject for this agent scope.
+    native_event = str(
+        event.get("native_hook_event_name")
+        or event.get("hook_event_name")
+        or event.get("hookEventName")
+        or ""
+    )
+    if host == "antigravity" and native_event == "PreInvocation" and session_id and _entry_injected(session_id):
+        return None
     if host == "grok" or not session_id or _entry_injected(session_id):
         combined = "\n".join(part for part in (intake, opencode_reminder) if part)
         if combined and host != "grok":
