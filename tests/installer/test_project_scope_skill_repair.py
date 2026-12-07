@@ -22,8 +22,9 @@ def test_skill_repair(tmp_path):
  p,h,d=tmp_path/"c",tmp_path/"h",tmp_path/"d"
  p.mkdir();h.mkdir()
  sp=json.loads(manifest_path(ROOT,"dependencies.json").read_text(encoding="utf-8"))
+ real=INSTALL.load_installed_controller
  def load(root,name):
-  ctl=INSTALL.load_installed_controller(root,name)
+  ctl=real(root,name)
   if name=="hosts":
    def refuse(*_a,**_k):
     raise AssertionError("install_with_dependencies called activate_detected_plugins under pytest")
