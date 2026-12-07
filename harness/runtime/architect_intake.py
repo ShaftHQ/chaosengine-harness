@@ -8,8 +8,13 @@ and MultiEdit until a ce-plan/v1 plan for that session is approved.
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
+import os
 import re
+import time
+from collections.abc import Mapping
 
 class _LazyPattern:
     """Compile this pattern on first use so other rule groups stay unbuilt."""
@@ -140,6 +145,100 @@ _BROAD_NOUNS = frozenset(
     }
 )
 _WRITE = frozenset({"write", "edit", "multiedit"})
+_ESCALATION_MUTATION_TOOLS = frozenset(
+    {
+        "write",
+        "edit",
+        "multiedit",
+        "applypatch",
+        "patch",
+        "writefile",
+        "writetofile",
+        "editfile",
+        "createfile",
+        "replace",
+        "strreplace",
+        "searchreplace",
+        "notebookedit",
+        "replacefilecontent",
+        "multireplacefilecontent",
+        "replacestringinfile",
+        "multireplacestringinfile",
+    }
+)
+_ESCALATION_READ_ONLY_TOOLS = frozenset(
+    {
+        "read",
+        "readfile",
+        "view",
+        "viewfile",
+        "viewfileoutline",
+        "viewcodeitem",
+        "grep",
+        "grepsearch",
+        "glob",
+        "findbyname",
+        "listdir",
+        "ls",
+        "websearch",
+        "webfetch",
+        "skill",
+    }
+)
+_ESCALATION_SHELL_TOOLS = frozenset(
+    {
+        "bash",
+        "shell",
+        "powershell",
+        "exec",
+        "execcommand",
+        "runcommand",
+        "runterminalcommand",
+        "executecommand",
+        "terminal",
+    }
+)
+_ESCALATION_SUBAGENT_TOOLS = frozenset(
+    {
+        "task",
+        "agent",
+        "spawnagent",
+        "spawnsubagent",
+        "invokesubagent",
+        "collaborationspawnagent",
+    }
+)
+_ARCHITECT_ALLOWED_CMD = _LazyPattern(
+    r"(?:tool\.py|architect_escalation\.py)\s+(?:brain|retrieve|memory|plan|architect\s+replan|entry|env-memory|doctor|ce-version)\b",
+    re.IGNORECASE,
+)
+_READ_ONLY_DIAGNOSTIC_CMD = _LazyPattern(
+    r"^\s*(?:git\s+(?:status|diff|log|show|branch|rev-parse|ls-files)\b|(?:ls|pwd|rg|grep|ag|cat|head|tail|wc|which|echo|find)\b)",
+    re.IGNORECASE,
+)
+_SHELL_MUTATION_MARKER = _LazyPattern(
+    r"(?:>>?|\b(?:rm|mv|cp|tee|touch|mkdir|chmod|chown|sed\s+-i|git\s+(?:add|commit|push|merge|rebase|reset|checkout|switch|clean)|apply_patch)\b)",
+    re.IGNORECASE,
+)
+_SUBAGENT_READONLY_ROLE = _LazyPattern(
+    r"\b(?:reviewer|adversarial review|research|researcher|explore|explorer|architect)\b",
+    re.IGNORECASE,
+)
+_SUBAGENT_WRITER_HINT = _LazyPattern(
+    r"\b(?:worker|implementer|coder|fixer|implement|fix|edit|write|patch|modify|refactor|create)\b",
+    re.IGNORECASE,
+)
+ESCALATION_DENY = (
+    "Architect escalation active (two-strike-hotfix): code edits and blind writer/fixer dispatches are blocked. "
+    "Step back into Architect mode (Graphify/MemPalace/Memory + RCA) and run "
+    '`python3 .chaos-engine/tool.py architect replan --rca "<root cause>"` before resuming edits.'
+)
+ESCALATION_SUBAGENT_DENY = (
+    "architect-escalation-required: Two-strike Architect escalation is active. "
+    "Stop patching and return `architect-escalation-required` status to the orchestrator "
+    "with the 2 failed attempt summaries if root cause crosses file scope, or run "
+    '`python3 .chaos-engine/tool.py architect replan --rca "<root cause>"`.'
+)
 
 
 def _has_broad_noun(text: str) -> bool:
@@ -206,8 +305,13 @@ def tier1(prompt: str) -> bool:
 
 
 def _safe(session_id: str) -> str:
-    cleaned = "".join(char for char in str(session_id) if char.isalnum() or char in "-_")[:80]
-    return cleaned or "session"
+    cleaned = "".join(char for char in str(session_id) if char.isalnum() or char in "-_")
+    if not cleaned:
+        return "session"
+    if len(cleaned) > 80:
+        digest = hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()[:16]
+        return f"{cleaned[:63]}_{digest}"
+    return cleaned
 
 
 def marker_path(project: Path, session_id: str) -> Path:
@@ -282,8 +386,160 @@ def approved_for_session(session_id: str) -> bool:
     return False
 
 
-def write_block(tool_name: str, project: Path, session_id: str) -> str:
+def escalation_path(project: Path, session_id: str) -> Path:
+    return (
+        Path(project)
+        / ".chaos-engine-state"
+        / "architect-intake"
+        / f"{_safe(session_id)}.escalation.json"
+    )
+
+
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, target)
+    finally:
+        if tmp.is_file():
+            tmp.unlink(missing_ok=True)
+
+
+def mark_escalation(
+    project: Path,
+    session_id: str,
+    *,
+    reason: str = "two-strike-hotfix",
+    failures: list[dict] | None = None,
+) -> dict | None:
+    if not str(session_id or "").strip():
+        return None
+    payload = {
+        "schemaVersion": 1,
+        "sessionId": str(session_id),
+        "reason": str(reason or "two-strike-hotfix"),
+        "failures": list(failures or []),
+        "active": True,
+        "markedAt": time.time(),
+    }
+    _atomic_write_json(escalation_path(project, session_id), payload)
+    return payload
+
+
+def clear_escalation(project: Path, session_id: str) -> None:
+    if not str(session_id or "").strip():
+        return
+    path = escalation_path(project, session_id)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def escalation_state(project: Path, session_id: str) -> dict | None:
+    if not str(session_id or "").strip():
+        return None
+    path = escalation_path(project, session_id)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict) or not payload.get("active", True):
+        return None
+    return payload
+
+
+def _architect_diagnostic_command(command: str) -> bool:
+    text = str(command or "").strip()
+    if not text:
+        return True
+    if _ARCHITECT_ALLOWED_CMD.search(text):
+        return not _SHELL_MUTATION_MARKER.search(text)
+    if _READ_ONLY_DIAGNOSTIC_CMD.search(text) and not _SHELL_MUTATION_MARKER.search(text):
+        return True
+    return False
+
+
+_SUBAGENT_NEGATED_EDIT = _LazyPattern(
+    r"\b(?:do not|don't|does not|never)\s+"
+    r"(?:implement|edit|fix|change|write|update|add|modify|refactor|create)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_writer_subagent_dispatch(tool_input: object, commands: tuple[str, ...]) -> bool:
+    blob_parts = [item for item in commands if isinstance(item, str)]
+    role = ""
+    if isinstance(tool_input, Mapping):
+        for key in ("subagent_type", "subagentType", "agent_type", "agentType"):
+            val = tool_input.get(key)
+            if isinstance(val, str) and val.strip():
+                role = val.strip()
+                break
+        blob_parts.append(json.dumps(dict(tool_input), ensure_ascii=False))
+    elif tool_input is not None:
+        blob_parts.append(str(tool_input))
+    blob = "\n".join(blob_parts)
+    cleaned = _SUBAGENT_NEGATED_EDIT.sub(" ", blob)
+    if _SUBAGENT_READONLY_ROLE.search(role) and not _SUBAGENT_WRITER_HINT.search(cleaned):
+        return False
+    if _SUBAGENT_READONLY_ROLE.search(blob) and not _SUBAGENT_WRITER_HINT.search(cleaned):
+        return False
+    return True
+
+
+def _escalation_block_reason(
+    kind: str,
+    *,
+    is_subagent: bool = False,
+    tool_input: object = None,
+    commands: tuple[str, ...] = (),
+) -> str:
+    if not kind or kind in _ESCALATION_READ_ONLY_TOOLS:
+        return ""
+    denial = ESCALATION_SUBAGENT_DENY if is_subagent else ESCALATION_DENY
+    if kind in _ESCALATION_MUTATION_TOOLS:
+        return denial
+    if kind in _ESCALATION_SUBAGENT_TOOLS or "subagent" in kind:
+        if _is_writer_subagent_dispatch(tool_input, commands):
+            return denial
+        return ""
+    if kind in _ESCALATION_SHELL_TOOLS:
+        cmds = [str(c).strip() for c in commands if str(c).strip()]
+        if not cmds and isinstance(tool_input, Mapping):
+            for key in ("command", "cmd", "CommandLine"):
+                val = tool_input.get(key)
+                if isinstance(val, str) and val.strip():
+                    cmds.append(val.strip())
+        if cmds and all(_architect_diagnostic_command(cmd) for cmd in cmds):
+            return ""
+        return denial
+    return ""
+
+
+def write_block(
+    tool_name: str,
+    project: Path,
+    session_id: str,
+    *,
+    is_subagent: bool = False,
+    tool_input: object = None,
+    commands: tuple[str, ...] = (),
+) -> str:
     kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if escalation_state(project, session_id) is not None:
+        blocked = _escalation_block_reason(
+            kind,
+            is_subagent=is_subagent,
+            tool_input=tool_input,
+            commands=commands,
+        )
+        if blocked:
+            return blocked
     if kind not in _WRITE:
         return ""
     if not marked(project, session_id):
