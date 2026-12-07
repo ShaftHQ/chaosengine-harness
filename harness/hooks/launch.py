@@ -770,7 +770,8 @@ def _prepend_macos_path_if_needed() -> None:
         if pathlib.Path(directory).is_dir() and directory not in existing:
             to_prepend.append(directory)
     if to_prepend:
-        os.environ["PATH"] = os.pathsep.join(to_prepend) + os.pathsep + os.environ["PATH"]
+        current = os.environ.get("PATH", "")
+        os.environ["PATH"] = os.pathsep.join(to_prepend) + (os.pathsep + current if current else "")
 
 
 def main(argv: list[str]) -> None:

@@ -253,3 +253,10 @@ def test_migrate_to_user(bootstrap,installer,hosts,src,tmp_path):
  assert not(c.p/".chaos-engine").exists()
  assert not(c.p/".chaos-engine-hosts.json").exists()
  assert cu.read_text(encoding=U)=="keep-me\n"
+def test_macos_path_absent(monkeypatch):
+ m=_load("ce_launch_path",ROOT/"harness/hooks/launch.py")
+ monkeypatch.setattr(sys,"platform","darwin")
+ monkeypatch.delenv("PATH",raising=False)
+ monkeypatch.setattr(m.pathlib.Path,"is_dir",lambda _p:True)
+ m._prepend_macos_path_if_needed()
+ assert"/opt/homebrew/bin"in os.environ["PATH"]
