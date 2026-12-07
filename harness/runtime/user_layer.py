@@ -12,6 +12,7 @@ import stat
 import sys
 from pathlib import Path
 
+from runtime.hook_surfaces import ANTIGRAVITY_EVENTS, ANTIGRAVITY_MATCHER_EVENTS, _OPENCODE_SESSION_OBSERVE
 from runtime.hosts import END, START, merge_instruction
 from runtime.user_paths import data_dir, home_dir
 
@@ -26,6 +27,7 @@ LIFECYCLE = (
     "SubagentStart",
     "SubagentStop",
     "Stop",
+    "SessionEnd",
 )
 CURSOR_EVENTS = {
     "SessionStart": "sessionStart",
@@ -35,18 +37,22 @@ CURSOR_EVENTS = {
     "SubagentStart": "subagentStart",
     "SubagentStop": "subagentStop",
     "Stop": "stop",
+    "SessionEnd": "sessionEnd",
 }
 COPILOT_EVENTS = {
     "SessionStart": "sessionStart",
+    "SessionEnd": "sessionEnd",
     "UserPromptSubmit": "userPromptSubmitted",
     "PreToolUse": "preToolUse",
     "PostToolUse": "postToolUse",
     "SubagentStart": "subagentStart",
     "SubagentStop": "subagentStop",
     "Stop": "agentStop",
+    "errorOccurred": "errorOccurred",
 }
 GEMINI_EVENTS = {
     "SessionStart": "SessionStart",
+    "SessionEnd": "SessionEnd",
     "UserPromptSubmit": "BeforeAgent",
     "PreToolUse": "BeforeTool",
     "PostToolUse": "AfterTool",
@@ -174,7 +180,10 @@ def _merge_json_hooks(path: Path | None, launch: Path, host: str) -> bytes:
             continue
         groups[:] = [group for group in groups if not _is_ce_user_hook_entry(group)]
         text = _stable_command(launch, host, event)
-        entry = {"hooks": [{"type": "command", "command": text}]}
+        handler: dict[str, object] = {"type": "command", "command": text}
+        if name == "SessionEnd" and host in {"codex", "grok"}:
+            handler["timeout"] = 3
+        entry = {"hooks": [handler]}
         if name in ("PreToolUse", "BeforeTool"):
             entry["matcher"] = "*"
         groups.append(entry)
@@ -209,7 +218,7 @@ def _merge_cursor_hooks(path: Path, launch: Path) -> bytes:
         ]
         text = _stable_command(launch, "cursor", event)
         entry: dict[str, object] = {"command": text, "timeout": 30}
-        if name == "preToolUse":
+        if name in {"preToolUse", "beforeShellExecution", "beforeReadFile"}:
             entry["failClosed"] = True
         entries.append(entry)
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
@@ -228,6 +237,21 @@ def _copilot_document(launch: Path) -> bytes:
     return (json.dumps({"version": 1, "hooks": hooks}, indent=2, sort_keys=True) + "\n").encode()
 
 
+def _antigravity_matchers() -> tuple[str, str]:
+    path = Path(__file__).resolve().parents[1] / "hooks" / "matchers.json"
+    if path.is_file():
+        try:
+            policy = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(policy, dict):
+                preventive = "|".join(policy.get("preventive") or [])
+                observational = "|".join(policy.get("observational") or [])
+                if preventive and observational:
+                    return preventive, observational
+        except (OSError, json.JSONDecodeError):
+            pass
+    return ".*", ".*"
+
+
 def _merge_antigravity_hooks(path: Path, launch: Path) -> bytes:
     """Merge named user hook into ~/.gemini/config/hooks.json (Antigravity schema)."""
     document: dict = {}
@@ -238,12 +262,14 @@ def _merge_antigravity_hooks(path: Path, launch: Path) -> bytes:
             return path.read_bytes()
         if isinstance(loaded, dict):
             document = loaded
+    preventive, observational = _antigravity_matchers()
     spec: dict[str, object] = {}
-    for event in LIFECYCLE:
+    for event in ANTIGRAVITY_EVENTS:
         text = _stable_command(launch, "antigravity", event)
-        if event in ("PreToolUse", "PostToolUse"):
+        if event in ANTIGRAVITY_MATCHER_EVENTS:
+            matcher = preventive if event == "PreToolUse" else observational
             spec[event] = [{
-                "matcher": ".*",
+                "matcher": matcher,
                 "hooks": [{"type": "command", "command": text}],
             }]
         else:
@@ -254,12 +280,15 @@ def _merge_antigravity_hooks(path: Path, launch: Path) -> bytes:
 
 def _opencode_plugin(launch: Path) -> bytes:
     """User-layer OpenCode bridge. A project ``.chaos-engine`` install wins."""
+    session_observe = ", ".join(json.dumps(name) for name in _OPENCODE_SESSION_OBSERVE)
     return (
         "// ChaosEngine guard bridge. User layer. Project install wins.\n"
         "import { existsSync } from 'node:fs';\n"
         "import { spawn } from 'node:child_process';\n"
         "import { dirname, join } from 'node:path';\n"
         "import { Plugin } from '@opencode/plugin';\n"
+        "\n"
+        "const SESSION_OBSERVE = [" + session_observe + "];\n"
         "\n"
         "function projectWins(start) {\n"
         "  let dir = start || process.cwd();\n"
@@ -279,7 +308,12 @@ def _opencode_plugin(launch: Path) -> bytes:
         "  const win = process.platform === 'win32';\n"
         "  const command = process.env.CE_OPENCODE_PYTHON || (win ? 'py' : 'python3');\n"
         "  const args = win ? ['-3', launch] : [launch];\n"
-        "  args.push('opencode', eventName, '--layer', 'user');\n"
+        "  if (/^[A-Za-z]+$/.test(String(eventName || ''))) {\n"
+        "    args.push('opencode', eventName, '--layer', 'user');\n"
+        "  } else {\n"
+        "    args.push('opencode', '--layer', 'user');\n"
+        "  }\n"
+        "  const payload = { hook_event_name: eventName, ...(event && typeof event === 'object' ? event : {}) };\n"
         "  return new Promise((resolve) => {\n"
         "    const child = spawn(command, args, { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] });\n"
         "    let out = '';\n"
@@ -291,7 +325,7 @@ def _opencode_plugin(launch: Path) -> bytes:
         "    });\n"
         "    child.stdin.on('error', () => {});\n"
         "    try {\n"
-        "      child.stdin.write(JSON.stringify(event || {}));\n"
+        "      child.stdin.write(JSON.stringify(payload));\n"
         "      child.stdin.end();\n"
         "    } catch (error) {}\n"
         "  });\n"
@@ -308,6 +342,9 @@ def _opencode_plugin(launch: Path) -> bytes:
         "    await ctx.session.hook('idle', (event) => runUser(directory, 'Stop', event));\n"
         "    await ctx.session.hook('subagent.start', (event) => runUser(directory, 'SubagentStart', event));\n"
         "    await ctx.session.hook('subagent.stop', (event) => runUser(directory, 'SubagentStop', event));\n"
+        "    for (const name of SESSION_OBSERVE) {\n"
+        "      await ctx.session.hook(name, (event) => runUser(directory, name, event));\n"
+        "    }\n"
         "  },\n"
         "});\n"
     ).encode()
@@ -508,6 +545,13 @@ def install_user_layer(
     _copy_payload(source, payload)
     launch = _write_launcher(data)
     shim = _write_shim(data)
+    for legacy_file in (
+        _host_dir(home, "grok") / "hooks" / "chaos-engine.json",
+        _host_dir(home, "copilot") / "hooks" / "chaos-engine.json",
+        _host_dir(home, "opencode") / "plugins" / "chaos-engine-user.js",
+    ):
+        if legacy_file.is_file() and not legacy_file.is_symlink():
+            legacy_file.unlink()
     records: list[dict[str, object]] = []
     if "claude" in selected:
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)

@@ -739,15 +739,46 @@ def _defer_host_hook(host: str, event: str | None) -> None:
     raise SystemExit(0)
 
 
+def _detect_invoking_host(env: dict[str, str] | None = None, payload: object = None) -> str:
+    """Detect the host CLI running this hook from process env.
+
+    Precedence 1-7 check host-specific session/event env vars. Never inspect
+    CLAUDE_PROJECT_DIR (a guard-lookup path hint, not a host identity signal),
+    ANTIGRAVITY_*, GEMINI_API_KEY, or CODEX_HOME.
+    """
+    del payload
+    source = os.environ if env is None else env
+    if source.get("GROK_HOOK_EVENT"):
+        return "grok"
+    if source.get("COPILOT_CLI") or any(
+        key.startswith("GITHUB_COPILOT_") and source.get(key) for key in source
+    ):
+        return "copilot"
+    if source.get("CODEX_THREAD_ID") or source.get("CODEX_SANDBOX"):
+        return "codex"
+    if source.get("CURSOR_TRACE_ID"):
+        return "cursor"
+    if source.get("CLAUDE_CODE_ENTRYPOINT"):
+        return "claude"
+    if source.get("OPENCODE_SESSION_ID") or source.get("OPENCODE_CLIENT"):
+        return "opencode"
+    if source.get("GEMINI_PROJECT_DIR"):
+        return "gemini"
+    return ""
+
+
+def _foreign_host_guard(
+    adapter: str,
+    env: dict[str, str] | None = None,
+    payload: object = None,
+) -> bool:
+    inferred = _detect_invoking_host(env, payload)
+    normalized = _HOST_ALIASES.get(adapter, adapter)
+    return bool(inferred) and inferred != normalized
+
+
 def _foreign_user_host(adapter: str) -> bool:
-    inferred = ""
-    if os.environ.get("GROK_HOOK_EVENT"):
-        inferred = "grok"
-    elif os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
-        inferred = "claude"
-    elif os.environ.get("CURSOR_TRACE_ID"):
-        inferred = "cursor"
-    return bool(inferred) and inferred != adapter
+    return _foreign_host_guard(adapter)
 
 
 def _user_payload_guard():
@@ -796,11 +827,11 @@ def main(argv: list[str]) -> None:
         except OSError:
             data = ""
     append_hook_trace(host, data, event)
+    if _foreign_host_guard(host, os.environ, data):
+        _early_exit_ok(host, event)
     start = usable_cwd()
     if layer == "user" and _project_owns_host_hook(start, host, _host_hook_roots(start, data)):
         _defer_host_hook(host, event)
-    if layer == "user" and _foreign_user_host(host):
-        _early_exit_ok(host, event)
     if layer == "user" and _user_should_defer(start, data):
         _early_exit_ok(host, event)
     if layer != "user":

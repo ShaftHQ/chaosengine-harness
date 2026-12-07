@@ -1017,7 +1017,10 @@ def gitattributes_content(before: bytes | None) -> bytes:
 
 def _owned_claude_version_record(existing: dict, entry: dict) -> bool:
     """True when the catalog row matches except for its cache version."""
-    if existing.get("skills") in (None, []):
+    if "skills" not in entry and existing.get("skills") in (None, [], ["./chaos-engine"]):
+        existing = dict(existing)
+        existing.pop("skills", None)
+    elif existing.get("skills") in (None, []):
         existing = dict(existing)
         existing["skills"] = entry.get("skills")
     versionless = dict(existing)
@@ -1054,9 +1057,11 @@ def owned_claude_plugin_version_bytes(
         return b"" if before is None else before
     if existing == entry:
         return None
-    if existing.get("skills") in (None, []):
-        existing["skills"] = entry["skills"]
     if _owned_claude_version_record(existing, entry):
+        if "skills" not in entry:
+            existing.pop("skills", None)
+        elif existing.get("skills") in (None, []):
+            existing["skills"] = entry["skills"]
         existing["version"] = plugin_version
         existing["source"] = entry.get("source", existing.get("source"))
     else:

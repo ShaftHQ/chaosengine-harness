@@ -27,13 +27,14 @@ import plan_render  # noqa: E402
 import plan_sticky  # noqa: E402
 
 USAGE = """\
-usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT] [--triage TEXT]
+usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal TEXT] [--triage TEXT] [--replace]
        tool.py plan show TASK [--format term|md|mermaid|html|json|compact] [--out PATH] [--pr-section]
        tool.py plan step TASK STEP --status STATUS [--evidence KIND:REF]... [--note TEXT]
        tool.py plan edit TASK (--add TITLE [--after ID] | --remove ID | --move ID --after ID | --retitle ID TEXT)
        tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT]
        tool.py plan approve TASK --request-code
        tool.py plan stop TASK
+       tool.py plan clear [TASK]
        tool.py plan gate TASK
        tool.py plan watch TASK
        tool.py plan watch --latest [--sentinel-key KEY]
@@ -61,9 +62,18 @@ def _write(text: str, out: str | None) -> int:
     return 0
 
 
-def _create(task: str, source: str, markdown: str, goal: str, triage: str) -> int:
+def _create(task: str, source: str, markdown: str, goal: str, triage: str, *, replace: bool = False) -> int:
     if plan_model.plan_path(task).is_file():
-        raise plan_model.PlanError(["plan exists"])
+        existing = plan_model.load(task)
+        existing_terminal = bool(
+            existing
+            and existing.get("steps")
+            and all(s.get("status") in plan_model.TERMINAL_STATUSES for s in existing["steps"])
+        )
+        if replace or existing_terminal:
+            plan_model.reset_plan(task)
+        else:
+            raise plan_model.PlanError(["plan exists"])
     if markdown:
         explanation, steps = plan_model.parse_markdown(Path(markdown).read_text(encoding="utf-8"))
         plan = plan_model.fresh_plan(task, steps, goal=goal, explanation=explanation, triage=triage)
@@ -176,6 +186,37 @@ def latest_active_task() -> str | None:
     return fallback
 
 
+def _watch_mtimes(current: str, *, latest: bool) -> tuple[int, int]:
+    """Snapshot plan file and tasks root mtimes for fast tty watch redraws."""
+    plan_ns = 0
+    root_ns = 0
+    if current:
+        try:
+            plan_ns = plan_model.plan_path(current).stat().st_mtime_ns
+        except (OSError, ValueError):
+            plan_ns = 0
+    if latest:
+        try:
+            root_ns = plan_model.task_ledger.tasks_root().stat().st_mtime_ns
+        except OSError:
+            root_ns = 0
+    return (plan_ns, root_ns)
+
+
+def _sleep_watch(poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep) -> None:
+    if not is_tty or sleep is not time.sleep or poll_s <= 0.5:
+        sleep(poll_s)
+        return
+    baseline = _watch_mtimes(current, latest=latest)
+    remaining = poll_s
+    while remaining > 0:
+        step = min(remaining, 0.5)
+        sleep(step)
+        remaining -= step
+        if _watch_mtimes(current, latest=latest) != baseline:
+            return
+
+
 def watch_task(
     task: str,
     *,
@@ -191,7 +232,12 @@ def watch_task(
     project: Path | None = None,
 ) -> int:
     sink = out if out is not None else sys.stdout
-    chosen = caps or plan_render.fixed_caps(unicode=False, width=80, tty=is_tty)
+    if caps is not None:
+        chosen = caps
+    elif is_tty:
+        chosen = plan_render.caps_for(sink)
+    else:
+        chosen = plan_render.fixed_caps(unicode=False, width=80, tty=False)
     previous = None
     loops = 0
     announced = False
@@ -234,7 +280,10 @@ def watch_task(
                     sink.flush()
                     announced = True
             else:
-                signature = tuple((step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"])
+                signature = tuple(
+                    (step["id"], step["status"], step.get("activeText") or "", step.get("note") or "")
+                    for step in plan["steps"]
+                )
                 now = time.monotonic()
                 active = any(step["status"] == "in_progress" for step in plan["steps"])
                 tick = bool(is_tty and active and now - last_draw >= 5)
@@ -268,7 +317,7 @@ def watch_task(
             if on_wait is not None:
                 on_wait()
             try:
-                sleep(poll_s)
+                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep)
             except KeyboardInterrupt:
                 return 0
     finally:
@@ -292,7 +341,23 @@ def _cmd_new(ns: argparse.Namespace) -> int:
     if bool(ns.source) == bool(ns.markdown):
         print(USAGE, end="", file=sys.stderr)
         return 2
-    return _create(ns.task, ns.source or "", ns.markdown or "", ns.goal or "", ns.triage or "")
+    return _create(
+        ns.task,
+        ns.source or "",
+        ns.markdown or "",
+        ns.goal or "",
+        ns.triage or "",
+        replace=bool(getattr(ns, "replace", False)),
+    )
+
+
+def _cmd_clear(ns: argparse.Namespace) -> int:
+    task = ns.task or latest_active_task()
+    if not task and plan_model.plan_path("session").is_file():
+        task = "session"
+    if task:
+        plan_model.reset_plan(task)
+    return 0
 
 
 def _cmd_show(ns: argparse.Namespace) -> int:
@@ -439,7 +504,11 @@ def _parser() -> argparse.ArgumentParser:
     new.add_argument("--from-md", dest="markdown")
     new.add_argument("--goal", default="")
     new.add_argument("--triage", default="")
+    new.add_argument("--replace", action="store_true")
     new.set_defaults(func=_cmd_new)
+    clear = sub.add_parser("clear")
+    clear.add_argument("task", nargs="?")
+    clear.set_defaults(func=_cmd_clear)
     show = sub.add_parser("show")
     show.add_argument("task")
     show.add_argument("--format", default="term", choices=("term", "md", "mermaid", "html", "json", "compact"))

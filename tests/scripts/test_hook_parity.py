@@ -1185,7 +1185,11 @@ class HookPathIssueTests(unittest.TestCase):
             "plugins/ponytail/.claude-plugin/plugin.json",
         ):
             document = json.loads(images[key])
-            self.assertNotIn("UserPromptSubmit", document.get("hooks") or {})
+            self.assertEqual({}, document.get("hooks"))
+        for plugin_name in ("caveman", "ponytail"):
+            payload = self.hosts.companion_plugin_payload(plugin_name)
+            document = json.loads(payload[f"plugins/{plugin_name}/.claude-plugin/plugin.json"])
+            self.assertEqual({}, document.get("hooks"))
 
     def test_safe_read_does_not_load_guard_secret_and_dotdot_do(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1343,6 +1347,234 @@ class HookPathIssueTests(unittest.TestCase):
             )
             self.assertNotEqual("read-only", manifest.get("skipped"))
             self.assertIn("hooks/launch.py", manifest["files"])
+
+    def test_universal_host_identity_guard_precedence_and_project_layer_parity(self):
+        cases = (
+            ({"GROK_HOOK_EVENT": "PreToolUse", "COPILOT_CLI": "1"}, "grok"),
+            ({"COPILOT_CLI": "1", "CODEX_THREAD_ID": "t1"}, "copilot"),
+            ({"GITHUB_COPILOT_TRACE": "1", "CODEX_THREAD_ID": "t1"}, "copilot"),
+            ({"CODEX_THREAD_ID": "t1", "CURSOR_TRACE_ID": "c1"}, "codex"),
+            ({"CODEX_SANDBOX": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"}, "codex"),
+            ({"CURSOR_TRACE_ID": "c1", "CLAUDE_CODE_ENTRYPOINT": "cli"}, "cursor"),
+            ({"CLAUDE_CODE_ENTRYPOINT": "cli", "OPENCODE_SESSION_ID": "o1"}, "claude"),
+            ({"OPENCODE_SESSION_ID": "o1", "GEMINI_PROJECT_DIR": "/tmp/g"}, "opencode"),
+            ({"OPENCODE_CLIENT": "cli", "GEMINI_PROJECT_DIR": "/tmp/g"}, "opencode"),
+            ({"GEMINI_PROJECT_DIR": "/tmp/g", "CLAUDE_PROJECT_DIR": "/tmp/c"}, "gemini"),
+            ({"CLAUDE_PROJECT_DIR": "/tmp/c"}, ""),
+            ({"ANTIGRAVITY_AGENT": "1", "GEMINI_API_KEY": "k", "CODEX_HOME": "/tmp/x"}, ""),
+        )
+        for env, expected in cases:
+            self.assertEqual(expected, self.launch._detect_invoking_host(env, {}))
+        node = shutil.which("node")
+        self.assertIsNotNone(node)
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / ".chaos-engine" / "hooks").mkdir(parents=True)
+            guard_hits = project / "guard-hits.log"
+            (project / ".chaos-engine" / "hooks" / "guard.py").write_text(
+                f"from pathlib import Path\nPath({str(guard_hits)!r}).write_text('hit\\n', encoding='utf-8')\nprint('{{}}')\n",
+                encoding="utf-8",
+            )
+            clean_env = {
+                k: v
+                for k, v in os.environ.items()
+                if k not in {
+                    "GROK_HOOK_EVENT",
+                    "COPILOT_CLI",
+                    "CODEX_THREAD_ID",
+                    "CODEX_SANDBOX",
+                    "CURSOR_TRACE_ID",
+                    "CLAUDE_CODE_ENTRYPOINT",
+                    "OPENCODE_SESSION_ID",
+                    "OPENCODE_CLIENT",
+                    "GEMINI_PROJECT_DIR",
+                    "CLAUDE_PROJECT_DIR",
+                }
+                and not k.startswith("GITHUB_COPILOT_")
+            }
+            payload = json.dumps(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "echo hi"},
+                }
+            )
+            # Project-layer foreign host exits early before guard in both launch.py and launch.js.
+            for layer_args in (["claude", "PreToolUse"], ["claude", "PreToolUse", "--layer", "user"]):
+                env = {**clean_env, "COPILOT_CLI": "1"}
+                py_res = subprocess.run(
+                    [sys.executable, str(hooks_root(ROOT) / "launch.py"), *layer_args],
+                    input=payload,
+                    capture_output=True,
+                    text=True,
+                    cwd=project,
+                    env=env,
+                    check=False,
+                )
+                self.assertEqual(0, py_res.returncode, py_res.stderr)
+                self.assertEqual("", py_res.stdout.strip())
+                js_res = subprocess.run(
+                    [node, str(hooks_root(ROOT) / "launch.js"), *layer_args],
+                    input=payload,
+                    capture_output=True,
+                    text=True,
+                    cwd=project,
+                    env=env,
+                    check=False,
+                )
+                self.assertEqual(0, js_res.returncode, js_res.stderr)
+                self.assertEqual("", js_res.stdout.strip())
+            # Antigravity foreign host returns {"decision": "allow"} on PreToolUse.
+            agy_res = subprocess.run(
+                [node, str(hooks_root(ROOT) / "launch.js"), "antigravity", "PreToolUse"],
+                input=payload,
+                capture_output=True,
+                text=True,
+                cwd=project,
+                env={**clean_env, "CODEX_THREAD_ID": "thread-1"},
+                check=False,
+            )
+            self.assertEqual(0, agy_res.returncode, agy_res.stderr)
+            self.assertEqual({"decision": "allow"}, json.loads(agy_res.stdout))
+            # ANTIGRAVITY_* env vars do NOT suppress a matching or unmarked host.
+            self.assertFalse(
+                self.launch._foreign_host_guard(
+                    "claude",
+                    {"ANTIGRAVITY_AGENT": "1", "GEMINI_API_KEY": "x", "CODEX_HOME": "/tmp/c"},
+                )
+            )
+            self.assertFalse(guard_hits.exists())
+
+    def test_wave13_lazy_loads_delegation_gate_and_delete_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine").mkdir()
+            with (
+                mock.patch.object(self.guard, "_delegation_module") as load_del,
+                mock.patch.object(self.guard, "_delete_guard") as load_dg,
+            ):
+                # Non-delegation Bash skips delegation_gate on PreToolUse & PostToolUse.
+                self.assertEqual(
+                    "",
+                    self.guard._delegation_block(
+                        {"cwd": str(root)},
+                        "PreToolUse",
+                        "Bash",
+                        {"command": "pytest -q"},
+                        ("pytest -q",),
+                    ),
+                )
+                self.assertEqual(
+                    "",
+                    self.guard._delegation_commit_review(
+                        {"cwd": str(root)},
+                        "PreToolUse",
+                        "Bash",
+                        {"command": "pytest -q"},
+                        ("pytest -q",),
+                    ),
+                )
+                self.guard._finish_delegation_diff(
+                    {"cwd": str(root)}, "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertFalse(load_del.called)
+
+                # _repair_denial skips delete_guard when "tool.py" is absent.
+                self.assertEqual("blocked", self.guard._repair_denial("blocked", {"cwd": str(root)}))
+                self.assertFalse(load_dg.called)
+
+                # _repair_denial loads delete_guard when "tool.py" is named.
+                self.guard._repair_denial("missing tool.py", {"cwd": str(root)})
+                self.assertTrue(load_dg.called)
+
+            # Writer/Edit/subagent tools and delegation tokens/state DO load delegation_gate.
+            for tool_name, tool_input, cmds in (
+                ("Edit", {"file_path": "a.py"}, ()),
+                ("Task", {"prompt": "fix a.py"}, ()),
+                ("Bash", {"command": "git commit -m x"}, ("git commit -m x",)),
+            ):
+                with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                    self.guard._delegation_block(
+                        {"cwd": str(root)}, "PreToolUse", tool_name, tool_input, cmds
+                    )
+                    self.assertTrue(load_del.called, (tool_name, tool_input))
+
+            state = root / ".chaos-engine-state"
+            state.mkdir()
+            (state / "delegation-receipt.json").write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                self.guard._delegation_block(
+                    {"cwd": str(root)}, "PreToolUse", "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertTrue(load_del.called)
+
+            (state / "diff-snapshot.json").write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                self.guard._finish_delegation_diff(
+                    {"cwd": str(root)}, "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertTrue(load_del.called)
+
+    def test_wave2_grok_gemini_deny_exit_and_antigravity_preinvocation_dedupe(self):
+        import uuid
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine").mkdir()
+            # Grok and Gemini exit 2 on Stop and PreToolUse denials per test_chaos_engine_hook.py:277,391.
+            # assert-justified: existing test_chaos_engine_hook.py:277,391 pin exit 2 on Grok and Gemini Stop
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "grok"}, clear=False):
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-grok-stop-{uuid.uuid4().hex}"},
+                        "Stop",
+                        "",
+                        "keep going",
+                    ),
+                )
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-grok-pre-{uuid.uuid4().hex}"},
+                        "PreToolUse",
+                        "Bash",
+                        "unsafe",
+                    ),
+                )
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "gemini"}, clear=False):
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-gem-stop-{uuid.uuid4().hex}"},
+                        "Stop",
+                        "",
+                        "keep going",
+                    ),
+                )
+                self.assertEqual(
+                    2,
+                    self.guard._deny(
+                        {"cwd": str(root), "session_id": f"s-gem-pre-{uuid.uuid4().hex}"},
+                        "PreToolUse",
+                        "Bash",
+                        "unsafe",
+                    ),
+                )
+            # Antigravity PreInvocation never re-injects duplicate messages for the same session.
+            session_id = f"agy-preinv-dedupe-{uuid.uuid4().hex}"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_HOST": "antigravity"}, clear=False):
+                first_event = {
+                    "hook_event_name": "UserPromptSubmit",
+                    "native_hook_event_name": "PreInvocation",
+                    "session_id": session_id,
+                    "cwd": str(root),
+                    "prompt": "build a billing system",
+                }
+                first = self.guard._prompt_entry(first_event, "UserPromptSubmit", session_id, "antigravity")
+                self.assertEqual(0, first)
+                second = self.guard._prompt_entry(first_event, "UserPromptSubmit", session_id, "antigravity")
+                self.assertIsNone(second)
 
     def test_latency_self_check_rejects_old_loader(self):
         script = ROOT / "scripts" / "ci" / "hook_latency.py"

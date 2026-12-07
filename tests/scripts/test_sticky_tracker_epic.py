@@ -174,3 +174,133 @@ def test_pane_mode_catalog_and_cli(tmp_path, monkeypatch):
     assert plan_cli.main(["pane", "status"]) == 0
     assert plan_cli.main(["pane", "open"]) == 0
     assert plan_cli.main(["pane", "close"]) == 0
+
+
+def test_render_tui_rich_ansi_and_no_color(monkeypatch):
+    import io
+    import os
+    import re
+
+    class _TtyStream(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setenv("COLORTERM", "truecolor")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(plan_render.ce_ui.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((68, 24)))
+    caps_color = plan_render.caps_for(_TtyStream())
+    assert caps_color.color != ""
+    assert caps_color.width == 68
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    caps_plain = plan_render.caps_for(_TtyStream())
+    assert caps_plain.color == ""
+
+    plan = {
+        "task": "demo-task",
+        "explanation": "Short summary",
+        "steps": [
+            {"id": "s1", "title": "Completed setup step", "status": "done"},
+            {
+                "id": "s2",
+                "title": "Implement extremely verbose step title that definitely overflows narrow pane boxes cleanly",
+                "status": "in_progress",
+                "activeText": "Running unit suite now",
+            },
+            {"id": "s3", "title": "Failing step", "status": "failed", "note": "boom assertion failed"},
+        ],
+    }
+    rich = plan_render.render_tui(plan, caps_color, elapsed_seconds=75)
+    rich_lines = rich.splitlines()
+    stripped = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in rich_lines]
+    assert stripped[0].startswith("╭") and stripped[0].endswith("╮")
+    assert "ChaosEngine Plan · demo-task" in stripped[0]
+    assert stripped[-1].startswith("╰") and stripped[-1].endswith("╯")
+    assert "\x1b[" in rich
+    assert "33%" in rich and "Active: 1" in rich and "Failed: 1" in rich and "01:15" in rich
+    assert "[1]" in rich and "[2]" in rich and "[3]" in rich
+    assert "↳ Running unit suite now (01:15)" in "\n".join(stripped)
+    assert "↳ boom assertion failed" in "\n".join(stripped)
+    assert "watching demo-task" in "\n".join(stripped)
+    assert "Ctrl+C to close" in "\n".join(stripped)
+    assert all(len(line) <= 68 for line in stripped)
+    assert "…" in "\n".join(stripped)
+
+    plain = plan_render.render_tui(plan, caps_plain, elapsed_seconds=75)
+    plain_lines = plain.splitlines()
+    assert "\x1b[" not in plain
+    assert plain_lines[0].startswith("┌")
+    assert "…" in plain
+    assert all(len(line) <= 68 for line in plain_lines)
+
+
+def test_pane_geometry_68x24_and_native_widths(tmp_path, monkeypatch):
+    popped: list[list[str]] = []
+    ran: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.subprocess, "Popen", lambda argv, **_k: popped.append(list(argv)))
+    monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: ran.append(list(argv)))
+
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "gnome-terminal" else None)
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "win", env=_env(DISPLAY=":1")) == "launched"
+    assert "--geometry=68x24" in popped[0]
+
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "tmux" else None)
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "tmux", env=_env(TMUX="1", TMUX_PANE="%1")) == "launched"
+    assert "-l" in ran[0] and ran[0][ran[0].index("-l") + 1] == "36"
+
+    popped.clear()
+    monkeypatch.setattr(plan_pane, "_windows", lambda: True)
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"C:/bin/{name}.exe" if name == "wt" else None)
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "wt", env=_env(WT_SESSION="1")) == "launched"
+    assert "-s" in popped[0] and popped[0][popped[0].index("-s") + 1] == "0.32"
+
+
+def test_watch_task_uses_caps_for_on_tty_and_fast_mtime_sleep(tmp_path, monkeypatch):
+    import io
+
+    plan_model = plan_cli.plan_model
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path))
+    plan_model.save(
+        {
+            "schema": plan_model.SCHEMA,
+            "task": "tty-job",
+            "goal": "G",
+            "explanation": "E",
+            "revision": 1,
+            "approval": {"required": False, "state": "approved", "revision": 1, "by": "", "at": "", "ref": "", "comments": []},
+            "steps": [{"id": "s1", "title": "First", "status": "in_progress"}],
+            "walkthrough": None,
+        }
+    )
+    called = {"caps_for": False}
+    real_caps_for = plan_render.caps_for
+
+    def spy_caps_for(stream=None):
+        called["caps_for"] = True
+        return real_caps_for(stream)
+
+    monkeypatch.setattr(plan_render, "caps_for", spy_caps_for)
+    buf = io.StringIO()
+    code = plan_cli.watch_task("tty-job", is_tty=True, poll_s=1.0, sleep=lambda _d: None, out=buf, max_loops=0)
+    assert code == 0
+    assert called["caps_for"] is True
+    rendered = buf.getvalue()
+    assert "\033[?2026h" in rendered and "\033[?2026l" in rendered
+
+    slept: list[float] = []
+    calls = {"n": 0}
+
+    def fake_sleep(delay: float) -> None:
+        slept.append(delay)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            plan_model.on_checkpoint("tty-job", "s1", status="done", now=5)
+
+    monkeypatch.setattr(plan_cli.time, "sleep", fake_sleep)
+    plan_cli._sleep_watch(2.0, current="tty-job", latest=False, is_tty=True, sleep=plan_cli.time.sleep)
+    assert slept == [0.5]

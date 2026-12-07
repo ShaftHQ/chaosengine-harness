@@ -1349,10 +1349,15 @@ _GROK_CONTEXT_EVENTS = frozenset({
 
 def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: str) -> None:
     """Grok reads hook text from systemMessage. SessionStart is still size-fitted."""
-    if host != "grok" or event_name not in _GROK_CONTEXT_EVENTS or "additionalContext" not in adapted:
+    if host != "grok":
+        return
+    had_system = "systemMessage" in adapted
+    if event_name not in _GROK_CONTEXT_EVENTS or "additionalContext" not in adapted:
         return
     context = adapted.get("additionalContext")
     if not isinstance(context, str) or not context:
+        if had_system:
+            adapted.pop("additionalContext", None)
         return
     if event_name == "SessionStart":
         context = _fit_grok_session_start(context)
@@ -1365,15 +1370,19 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
             adapted["systemMessage"] = existing + "\n" + context
         else:
             adapted["systemMessage"] = context
+        adapted.pop("additionalContext", None)
         return
     decision = str(adapted.get("decision") or "").casefold()
-    if decision not in {"block", "deny"} and not adapted.get("reason"):
+    if not had_system and decision not in {"block", "deny"} and not adapted.get("reason"):
         return
     existing = adapted.get("systemMessage")
     if isinstance(existing, str) and existing:
-        adapted["systemMessage"] = existing + "\n" + context
+        if context not in existing:
+            adapted["systemMessage"] = existing + "\n" + context
     else:
         adapted["systemMessage"] = context
+    if had_system or event_name != "Stop":
+        adapted.pop("additionalContext", None)
 
 
 @dataclass(frozen=True)
