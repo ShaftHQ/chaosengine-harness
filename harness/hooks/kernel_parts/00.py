@@ -1351,7 +1351,7 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
     """Grok reads hook text from systemMessage. SessionStart is still size-fitted."""
     if host != "grok":
         return
-    if "systemMessage" in adapted and event_name != "Stop":
+    if "systemMessage" in adapted:
         adapted.pop("additionalContext", None)
     if event_name not in _GROK_CONTEXT_EVENTS or "additionalContext" not in adapted:
         return
@@ -1379,8 +1379,7 @@ def _copy_grok_session_start(adapted: dict[str, object], event_name: str, host: 
         adapted["systemMessage"] = existing + "\n" + context
     else:
         adapted["systemMessage"] = context
-    if event_name != "Stop":
-        adapted.pop("additionalContext", None)
+    adapted.pop("additionalContext", None)
 
 
 @dataclass(frozen=True)

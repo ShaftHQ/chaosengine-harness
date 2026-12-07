@@ -1,0 +1,413 @@
+"""Epic #650 verification matrix: cross-host dedupe, 8-host schemas, plan reset & TUI UX."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+HARNESS = ROOT / "harness"
+if str(HARNESS) not in sys.path:
+    sys.path.insert(0, str(HARNESS))
+
+from runtime import (  # noqa: E402
+    hook_surfaces,
+    hosts,
+    plan_autoseed,
+    plan_cli,
+    plan_model,
+    plan_pane,
+    plan_render,
+    setup_optimizer,
+    user_layer,
+)
+from runtime.repo_layout import hooks_root  # noqa: E402
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _iso_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.setenv("CHAOS_ENGINE_STICKY_CHECKLIST", "1")
+    monkeypatch.chdir(tmp_path)
+
+
+def _fake_source(root: Path) -> None:
+    payload = (
+        "hooks/launch.py",
+        "hooks/launch.js",
+        "runtime/user_layer.py",
+        "companions/style-card.md",
+        "skills/chaos-engine/SKILL.md",
+        "skills/brain-retrieval/SKILL.md",
+        "identity.md",
+        "references/lifecycle-hooks.md",
+        "tool.py",
+        "install.py",
+    )
+    for rel in payload:
+        path = root / "harness" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rel + "\n", encoding="utf-8")
+
+
+# 1. Cross-tool inheritance suppression (project & user layers, launch.py & launch.js)
+def test_suite1_cross_tool_inheritance_suppression(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    launch_py = hooks_root(ROOT) / "launch.py"
+    launch_js = hooks_root(ROOT) / "launch.js"
+    launch_mod = _load(launch_py, "ce_epic650_launch")
+
+    # Python host detection & guard across project + user layers
+    for layer in ("project", "user"):
+        for foreign_env in ({"GROK_HOOK_EVENT": "PreToolUse"}, {"COPILOT_CLI": "1"}):
+            for adapter in ("claude", "cursor"):
+                env = {"CHAOS_ENGINE_LAYER": layer, "ANTIGRAVITY_AGENT": "1", **foreign_env}
+                assert launch_mod._foreign_host_guard(adapter, env=env, payload="{}") is True
+
+                completed = subprocess.run(
+                    [sys.executable, str(launch_py), adapter, "PreToolUse"],
+                    input="{}",
+                    env={**os.environ, **env},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    cwd=tmp_path,
+                )
+                assert completed.returncode == 0
+                assert completed.stdout == ""
+
+    # Native host still runs (guard returns False) even with ANTIGRAVITY_AGENT present
+    assert (
+        launch_mod._foreign_host_guard(
+            "grok",
+            env={"CHAOS_ENGINE_LAYER": "project", "GROK_HOOK_EVENT": "PreToolUse", "ANTIGRAVITY_AGENT": "1"},
+            payload="{}",
+        )
+        is False
+    )
+    assert (
+        launch_mod._foreign_host_guard(
+            "claude",
+            env={"CHAOS_ENGINE_LAYER": "user", "CLAUDE_CODE_ENTRYPOINT": "cli", "ANTIGRAVITY_AGENT": "1"},
+            payload="{}",
+        )
+        is False
+    )
+
+    node = shutil.which("node")
+    if node:
+        for layer in ("project", "user"):
+            for foreign_env in ({"GROK_HOOK_EVENT": "PreToolUse"}, {"COPILOT_CLI": "1"}):
+                completed = subprocess.run(
+                    [node, str(launch_js), "claude", "PreToolUse"],
+                    input="{}",
+                    env={**os.environ, "CHAOS_ENGINE_LAYER": layer, **foreign_env},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    cwd=tmp_path,
+                )
+                assert completed.returncode == 0
+                assert completed.stdout == ""
+
+
+# 2. Legacy hooks, companion JS hooks, duplicate skills & stale hashed cache cleanup
+def test_suite2_legacy_hooks_companion_plugins_and_stale_cache_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "proj"
+    home = tmp_path / "home"
+    src = tmp_path / "src"
+    data = tmp_path / "data"
+    project.mkdir()
+    _fake_source(src)
+
+    # Legacy global standalone hooks (regular files) + a symlink that must be kept
+    legacy_files = (
+        home / ".grok" / "hooks" / "chaos-engine.json",
+        home / ".copilot" / "hooks" / "chaos-engine.json",
+        home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js",
+    )
+    for path in legacy_files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+    sym_target = tmp_path / "keep.json"
+    sym_target.write_text("{}\n", encoding="utf-8")
+    sym = home / ".grok" / "hooks" / "custom-symlink.json"
+    sym.symlink_to(sym_target)
+
+    # Stale hashed marketplace & plugin caches + valid project/non-CE entries
+    stale_hash = "chaos-engine-0123456789ab"
+    for base in (home / ".claude" / "plugins" / "marketplaces", home / ".claude" / "plugins" / "cache"):
+        (base / stale_hash).mkdir(parents=True, exist_ok=True)
+        (base / stale_hash / "x.txt").write_text("stale", encoding="utf-8")
+        (base / "chaos-engine-project").mkdir(parents=True, exist_ok=True)
+        (base / "other-plugin").mkdir(parents=True, exist_ok=True)
+
+    known_mp = home / ".claude" / "plugins" / "known_marketplaces.json"
+    known_mp.write_text(json.dumps({stale_hash: {}, "chaos-engine-project": {}}), encoding="utf-8")
+    installed_pl = home / ".claude" / "plugins" / "installed_plugins.json"
+    installed_pl.write_text(
+        json.dumps({"plugins": {f"chaos-engine@{stale_hash}": [], "chaos-engine@chaos-engine-project": []}}),
+        encoding="utf-8",
+    )
+
+    dry = setup_optimizer.heal_upgrade_debris(project, home=home, dry_run=True)
+    assert all(path.exists() for path in legacy_files)
+    assert dry["fixed"]
+
+    setup_optimizer.heal_upgrade_debris(project, home=home, dry_run=False)
+    for path in legacy_files:
+        assert not path.exists()
+    assert sym.is_symlink()
+    assert not (home / ".claude" / "plugins" / "marketplaces" / stale_hash).exists()
+    assert not (home / ".claude" / "plugins" / "cache" / stale_hash).exists()
+    assert (home / ".claude" / "plugins" / "marketplaces" / "chaos-engine-project").is_dir()
+    assert (home / ".claude" / "plugins" / "cache" / "other-plugin").is_dir()
+    assert stale_hash not in json.loads(known_mp.read_text(encoding="utf-8"))
+    assert f"chaos-engine@{stale_hash}" not in json.loads(installed_pl.read_text(encoding="utf-8"))["plugins"]
+
+    # Also verify companion plugin payloads emit zero JS/command hooks & no duplicate skills
+    for name in ("caveman", "ponytail"):
+        payload = hosts.companion_plugin_payload(name)
+        manifest = json.loads(payload[f"plugins/{name}/.claude-plugin/plugin.json"].decode("utf-8"))
+        assert manifest.get("hooks", {}) == {}
+    mp_docs = hosts.marketplace_documents("chaos-engine-test", "1.0.0")
+    ce_entry = mp_docs[".claude-plugin/marketplace.json"]["plugins"][0]
+    skills = ce_entry.get("skills")
+    if isinstance(skills, list):
+        assert len(skills) == len(set(skills))
+    else:
+        assert skills is None
+
+    monkeypatch.setenv("CHAOS_ENGINE_USER_HOME", str(home))
+    monkeypatch.setenv("CHAOS_ENGINE_USER_DIR", str(data))
+    for env_key in ("CODEX_HOME", "COPILOT_HOME", "GROK_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(env_key, raising=False)
+    (home / ".grok" / "hooks" / "chaos-engine.json").write_text("{}\n", encoding="utf-8")
+    user_layer.install_user_layer(home=home, project=project, source=src, commit="abc", hosts=("grok",))
+    assert not (home / ".grok" / "hooks" / "chaos-engine.json").exists()
+
+
+# 3. Official 8-host event schema conformance across project + user configs
+def test_suite3_official_eight_host_schema_conformance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic650_kernel")
+
+    # Grok emits single-channel systemMessage (never paired with additionalContext when systemMessage present)
+    for ev in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"):
+        adapted = kernel.adapt_hook_output({"additionalContext": "ok", "systemMessage": "msg"}, ev, "grok")
+        assert "systemMessage" in adapted
+        assert "additionalContext" not in adapted
+
+    # User-layer native schemas for Copilot, Cursor, Gemini, Antigravity, Codex, OpenCode
+    src = tmp_path / "src"
+    home = tmp_path / "home"
+    data = tmp_path / "data"
+    _fake_source(src)
+    monkeypatch.setenv("CHAOS_ENGINE_USER_HOME", str(home))
+    monkeypatch.setenv("CHAOS_ENGINE_USER_DIR", str(data))
+    for env_key in ("CODEX_HOME", "COPILOT_HOME", "GROK_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(env_key, raising=False)
+    user_layer.install_user_layer(
+        home=home,
+        project=tmp_path / "proj",
+        source=src,
+        commit="abc",
+        hosts=("copilot", "cursor", "gemini", "antigravity", "codex", "opencode"),
+    )
+
+    copilot = json.loads((home / ".copilot" / "hooks" / "chaos-engine-user.json").read_text(encoding="utf-8"))
+    assert copilot["version"] == 1
+    assert {
+        "sessionStart",
+        "sessionEnd",
+        "userPromptSubmitted",
+        "preToolUse",
+        "postToolUse",
+        "subagentStart",
+        "subagentStop",
+        "agentStop",
+        "errorOccurred",
+    } <= set(copilot["hooks"])
+    assert "bash" in copilot["hooks"]["preToolUse"][0] and "powershell" in copilot["hooks"]["preToolUse"][0]
+
+    cursor_user = json.loads((home / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
+    assert cursor_user["version"] == 1
+    assert "sessionEnd" in cursor_user["hooks"]
+    assert cursor_user["hooks"]["preToolUse"][0].get("failClosed") is True
+
+    cursor_project = hook_surfaces.cursor_hooks_document()
+    assert cursor_project["version"] == 1
+    for ev in ("preToolUse", "beforeShellExecution", "beforeReadFile"):
+        assert cursor_project["hooks"][ev][0].get("failClosed") is True
+
+    gemini = json.loads((home / ".gemini" / "settings.json").read_text(encoding="utf-8"))
+    assert {"SessionStart", "SessionEnd", "BeforeAgent", "AfterAgent", "BeforeTool", "AfterTool"} <= set(gemini["hooks"])
+
+    ag_doc = hook_surfaces.antigravity_hooks_document()
+    assert len(hook_surfaces.antigravity_hook_events(ag_doc)) == 6
+    assert (home / ".config" / "opencode" / "plugins" / "chaos-engine-user" / "index.js").is_file()
+    assert hook_surfaces.opencode_plugin_source() != ""
+    assert (home / ".codex" / "hooks.json").is_file()
+
+
+# 4. Plan clear-before-fill & ledger epoch isolation
+def test_suite4_plan_clear_before_fill_and_epoch_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    old_steps = [
+        plan_model.blank_step(f"s{i}", f"Old auth task {i}", "done" if i <= 3 else "pending")
+        for i in range(1, 6)
+    ]
+    old = plan_model.fresh_plan("session", old_steps, now=10.0)
+    plan_model.save(old)
+    plan_model.seed_ledger(old, now=10.0)
+    assert plan_model.progress(plan_model.load("session")) == (3, 5)
+
+    # Fresh 4-step TodoWrite resets cleanly to 0/4 (never 3/9)
+    assert plan_model.apply_fold(
+        "session",
+        "TodoWrite",
+        {
+            "todos": [
+                {"content": "Design billing schema", "status": "pending"},
+                {"content": "Build invoice endpoint", "status": "pending"},
+                {"content": "Add unit tests", "status": "pending"},
+                {"content": "Open pull request", "status": "pending"},
+            ]
+        },
+    )
+    loaded = plan_model.load("session")
+    assert len(loaded["steps"]) == 4
+    assert plan_model.progress(loaded) == (0, 4)
+
+    # CLI clear & --replace
+    md = tmp_path / "p.md"
+    md.write_text("- [ ] Alpha\n- [ ] Beta\n", encoding="utf-8")
+    assert plan_cli.main(["new", "explicit-a", "--from-md", str(md)]) == 0
+    assert plan_cli.main(["new", "explicit-a", "--from-md", str(md), "--replace"]) == 0
+    assert plan_cli.main(["clear", "explicit-a"]) == 0
+    assert plan_model.load("explicit-a") is None
+
+    # SessionStart clears stale session plan, while SubagentStart preserves active plan
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard")
+    plan_model.save(plan_model.fresh_plan("session", [plan_model.blank_step("s1", "Active task", "in_progress")], now=20.0))
+    guard._sync_plan_subagent_start({"hook_event_name": "SubagentStart", "agent_id": "sub1", "description": "Active"}, tmp_path)
+    assert plan_model.load("session") is not None
+    guard._clear_stale_session_plan(tmp_path, "fresh-top-session")
+    assert plan_model.load("session") is None
+
+
+# 5. Plan TUI visual & width assertions
+def test_suite5_plan_tui_visual_width_and_geometry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Tty(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setenv("COLORTERM", "truecolor")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(plan_render.ce_ui.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((68, 24)))
+
+    plan = {
+        "task": "demo-650",
+        "steps": [
+            {"id": "s1", "title": "First completed item", "status": "done"},
+            {
+                "id": "s2",
+                "title": "Second active step with a deliberately long title for ellipsis truncation verification",
+                "status": "in_progress",
+                "activeText": "Running parity matrix",
+            },
+        ],
+    }
+    caps_ansi = plan_render.caps_for(_Tty())
+    out_ansi = plan_render.render_tui(plan, caps_ansi, elapsed_seconds=65)
+    assert "\x1b[" in out_ansi
+    stripped = [re.sub(r"\x1b\[[0-9;]*m", "", ln) for ln in out_ansi.splitlines()]
+    assert all(len(ln) <= 68 for ln in stripped)
+    assert "50%" in "\n".join(stripped)
+    assert "↳ Running parity matrix (01:05)" in "\n".join(stripped)
+    assert "…" in "\n".join(stripped)
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    out_plain = plan_render.render_tui(plan, plan_render.caps_for(_Tty()), elapsed_seconds=65)
+    assert "\x1b[" not in out_plain
+    assert all(len(ln) <= 68 for ln in out_plain.splitlines())
+
+    popped: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.subprocess, "Popen", lambda argv, **_k: popped.append(list(argv)))
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda name: "/usr/bin/gnome-terminal" if name == "gnome-terminal" else None)
+    assert plan_pane.maybe_launch_watch_pane(tmp_path, env={"DISPLAY": ":1", "CHAOS_ENGINE_PLAN_PANE_MODE": "window"}) == "launched"
+    assert "--geometry=68x24" in popped[0]
+
+
+# 6. End-to-end 0/9 -> 9/9 auto-advancement
+def test_suite6_end_to_end_nine_step_auto_advancement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+    dg = _load(hooks_root(ROOT) / "delegation_gate.py", "ce_epic650_dg")
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard")
+
+    titles = [
+        "Slice 1 host guard",
+        "Slice 2 cache cleanup",
+        "Slice 3 Grok schema",
+        "Slice 4 TUI renderer",
+        "Slice 5 reset contract",
+        "Run pytest unit suite",
+        "Git commit wave changes",
+        "Git push branch to origin",
+        "Open draft PR #654",
+    ]
+    steps = [plan_model.blank_step(f"s{i}", title, "pending") for i, title in enumerate(titles, start=1)]
+    plan_model.save(plan_model.fresh_plan("epic-650", steps, goal="Ship #650", now=10.0))
+    assert plan_model.progress(plan_model.load("epic-650")) == (0, 9)
+
+    # Slices 1-5 via delegation PreToolUse -> SubagentStop
+    for i in range(1, 6):
+        dg._open_named(tmp_path, dg._step_id("worker", f"slice {i}"), "worker", f"Slice {i}")
+        mid = plan_model.load("epic-650")
+        assert mid["steps"][i - 1]["status"] == "in_progress"
+        dg.note_subagent_stop(tmp_path, failed=False)
+
+    # Steps 6-9 via PostToolUse bash milestones
+    events = [
+        ("pytest -q tests/scripts/test_hook_parity.py", "9 passed\n"),
+        ("git commit -m 'Wave 5'", "[branch abc1234] Wave 5\n"),
+        ("git push origin ChaosEngine/epic-650", "Everything up-to-date\n"),
+        ("gh pr create --draft", "https://github.com/ShaftHQ/chaosengine-harness/pull/654\n"),
+    ]
+    for cmd, stdout in events:
+        guard._sync_plan_post_tool(
+            {"cwd": str(tmp_path), "tool_name": "Bash", "tool_response": {"stdout": stdout}},
+            "Bash",
+            {"command": cmd},
+            (cmd,),
+        )
+
+    final = plan_model.load("epic-650")
+    assert plan_model.progress(final) == (9, 9)
+    assert all(step["status"] == "done" for step in final["steps"])
+    assert final["steps"][6]["evidence"][0]["kind"] == "commit"
+    assert final["steps"][8]["evidence"][0]["ref"] == "#654"
