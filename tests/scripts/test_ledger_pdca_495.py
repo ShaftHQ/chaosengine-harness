@@ -16,6 +16,20 @@ TOOL = tool_entry(ROOT)
 GUARD = hooks_root(ROOT) / "guard.py"
 
 
+def _stamp_entry(root: Path, session_id: str) -> None:
+    import importlib.util
+
+    gate = getattr(_stamp_entry, "mod", None)
+    if gate is None:
+        spec = importlib.util.spec_from_file_location(
+            "ce_entry_stamp_495", hooks_root(ROOT) / "entry_gate.py"
+        )
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        _stamp_entry.mod = gate
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
 class LedgerPDCA495Test(unittest.TestCase):
     def _env(self, root: Path, **extra: str) -> dict[str, str]:
         tasks_dir = root / "tasks"
@@ -78,6 +92,7 @@ class LedgerPDCA495Test(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(0, receipt.returncode, receipt.stdout + receipt.stderr)
+            _stamp_entry(repo, "s-req2-ac1")
             payload = json.dumps({
                 "hook_event_name": "PreToolUse",
                 "tool_name": "Edit",

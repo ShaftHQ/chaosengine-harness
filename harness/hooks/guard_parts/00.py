@@ -1254,17 +1254,183 @@ def _open_pr_numbers(cwd: Path) -> list[int] | None:
     return numbers
 
 
+def _entry_gate_module():
+    here = Path(__file__).resolve().parent
+    path = here / "entry_gate.py"
+    if not path.is_file():
+        path = here.parent / "entry_gate.py"
+    if not path.is_file():
+        return None
+    specification = importlib.util.spec_from_file_location("chaos_engine_entry_gate", path)
+    if specification is None or specification.loader is None:
+        return None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def _event_session_id(event: dict) -> str:
+    value = event.get("session_id") or event.get("sessionId") or ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _entrypoint_ack_due(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> bool:
+    blob = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False)
+    text = f"{tool_name}\n{blob}\n" + "\n".join(commands)
+    folded = text.casefold()
+    if "skill.md" in folded:
+        return True
+    return bool(re.search(r"tool\.py\s+entry\b", folded))
+
+
+def note_entrypoint_ack(event: dict, event_name: str, commands: tuple[str, ...] = ()) -> None:
+    """PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
+    if event_name != "PostToolUse":
+        return
+    session_id = _event_session_id(event)
+    if not session_id:
+        return
+    tool_name = str(event.get("tool_name") or "")
+    tool_input = event.get("tool_input")
+    if not _entrypoint_ack_due(tool_name, tool_input, commands):
+        return
+    gate = _entry_gate_module()
+    if gate is None:
+        return
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
+def entry_gate_pretool_reason(event: dict, event_name: str) -> str:
+    """PreToolUse denial from entry_gate. Empty when the call may proceed."""
+    if event_name != "PreToolUse":
+        return ""
+    # No session id: note_entrypoint_ack cannot store an ack, so do not deny forever.
+    if not _event_session_id(event):
+        return ""
+    gate = _entry_gate_module()
+    if gate is None:
+        return ""
+    root = Path(str(event.get("cwd") or Path.cwd()))
+    reason = gate.check_pretool(
+        str(event.get("tool_name") or ""),
+        event.get("tool_input"),
+        session_id=_event_session_id(event),
+        root=root,
+    )
+    return reason or ""
+
+
+def _plan_approval_reason() -> str:
+    module = getattr(_plan_approval_reason, "module", None)
+    if module is False:
+        return ""
+    if module is None:
+        here = Path(__file__).resolve()
+        path = here.parents[1] / "runtime" / "plan_gate.py"
+        if not path.is_file():
+            path = here.parents[2] / "runtime" / "plan_gate.py"
+        if not path.is_file():
+            _plan_approval_reason.module = False
+            return ""
+        spec = importlib.util.spec_from_file_location("chaos_engine_plan_gate_pretool", path)
+        if spec is None or spec.loader is None:
+            _plan_approval_reason.module = False
+            return ""
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except (OSError, ImportError, SyntaxError, AttributeError):
+            _plan_approval_reason.module = False
+            return ""
+        _plan_approval_reason.module = module
+    if not hasattr(module, "plan_approval_block"):
+        return ""
+    try:
+        reason = module.plan_approval_block(mutation=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return ""
+    return reason or ""
+
+
+def _quality_gate_reason(event: dict, event_name: str, tool_name: str, tool_input: object) -> str:
+    """Quality deny text. The hook print stays in this buffer."""
+    host = str(os.environ.get("CHAOS_ENGINE_HOST") or "claude")
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = _test_quality_block(event, event_name, tool_name, tool_input, host)
+    if code is None:
+        return ""
+    text = buffer.getvalue().strip()
+    if not text:
+        return "Test quality gate blocked this edit"
+    try:
+        payload = json.loads(text.splitlines()[-1])
+    except json.JSONDecodeError:
+        return "Test quality gate blocked this edit"
+    if not isinstance(payload, dict):
+        return "Test quality gate blocked this edit"
+    reason = payload.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        return reason
+    specific = payload.get("hookSpecificOutput")
+    if isinstance(specific, dict):
+        detail = specific.get("permissionDecisionReason")
+        if isinstance(detail, str) and detail.strip():
+            return detail
+    return "Test quality gate blocked this edit"
+
+
+def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ...]) -> str:
+    """Specialized denies before entry_gate.check_pretool.
+
+    Order: secret_guard, delete_guard, bootstrap_parts, quality_gate, plan_gate,
+    ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
+    """
+    if not _preventive_event(event_name):
+        return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    tool_name = str(event.get("tool_name") or "")
+    tool_input = event.get("tool_input")
+    secret = pre_rebase_guard_reason(commands, cwd)
+    if secret:
+        return secret
+    deleted = delete_guard_reason(commands, cwd)
+    if deleted:
+        return deleted
+    bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
+    if bundle:
+        return bundle
+    quality = _quality_gate_reason(event, event_name, tool_name, tool_input)
+    if quality:
+        return quality
+    intake = _architect_intake()
+    if intake is not None:
+        planned = intake.write_block(tool_name, cwd, _event_session_id(event))
+        if planned:
+            return planned
+    approved = _plan_approval_reason()
+    if approved:
+        return approved
+    ledger = _decompose_first_block(event, event_name, tool_name, tool_input)
+    if ledger:
+        return ledger
+    if _open_pr_action(commands):
+        _cap, problem = _open_pr_cap(cwd)
+        if problem:
+            return problem
+    return ""
+
+
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
-    if _preventive_event(event_name):
-        bundle = generated_bundle_edit_reason(
-            str(event.get("tool_name") or ""),
-            event.get("tool_input"),
-            commands,
-            root=Path(str(event.get("cwd") or Path.cwd())),
-        )
-        if bundle:
-            return bundle, None
+    note_entrypoint_ack(event, event_name, commands)
+    safety = _safety_pretool_reason(event, event_name, commands)
+    if safety:
+        return safety, None
+    gated = entry_gate_pretool_reason(event, event_name)
+    if gated:
+        return gated, None
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))

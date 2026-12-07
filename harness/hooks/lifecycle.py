@@ -308,6 +308,25 @@ def read_stopped_companions(session_id: str) -> frozenset[str]:
     return frozenset(part for part in text.split() if part in COMPANION_CARDS)
 
 
+_PILLARS_ABSENT = (
+    "radio silence; MemPalace Graphify: tool.py brain explain <symbol> (no brain-map.md)"
+)
+
+
+def _entry_gate():
+    import importlib.util
+
+    path = Path(__file__).resolve().with_name("entry_gate.py")
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("ce_entry_gate_lifecycle", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def stamp_cards_loaded(session_id: str = "") -> None:
     """CLI twin of `tool.py entry --full`: SessionStart re-injects the cards, so write the same load stamp."""
     installed = Path(__file__).resolve().parents[1]
@@ -580,7 +599,12 @@ def session_start_context(
     with contextlib.suppress(Exception):
         stamp_cards_loaded(session_id)
     hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip()
-    if hook_event in {"SessionStart", "SubagentStart"}:
+    if session_id and hook_event in {"SessionStart", "SubagentStart"}:
+        with contextlib.suppress(Exception):
+            gate = _entry_gate()
+            if gate is not None:
+                gate.mark_session_injected(session_id, root=project if project is not None else _state_root())
+    if hook_event == "SessionStart":
         with contextlib.suppress(Exception):
             _launch_plan_pane(project if project is not None else Path.cwd())
     parts = [f"ChaosEngine: {activation}"]
@@ -692,7 +716,7 @@ def session_start_context(
             rendered = candidate
     ladder_line = (
         "Delegation ladder: skills/chaos-engine/SKILL.md. "
-        "Free writer at highest effort, then ask, then cheapest paid at low effort. "
+        "Free writer at highest effort, then ask, then cheapest paid. "
         "PreToolUse refuses a writer with no receipt."
     )
     candidate = f"{rendered}\n{ladder_line}"
@@ -704,6 +728,11 @@ def session_start_context(
     if brain_card:
         candidate = f"{rendered}\n{brain_card}"
         if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:
+            rendered = candidate
+    else:
+        candidate = f"{rendered}\n{_PILLARS_ABSENT}"
+        encoded = candidate.encode("utf-8")
+        if len(encoded) <= SESSION_START_MAX_BYTES and len(encoded) // 4 <= _SESSION_START_SOFT_TOKENS:
             rendered = candidate
     with contextlib.suppress(Exception):
         counters_path = _overlay_module("learning_counters.py")
@@ -730,6 +759,8 @@ def _dedupe_module():
     import importlib.util
 
     path = Path(__file__).resolve().with_name("hook_dedupe.py")
+    if not path.is_file():
+        return None
     spec = importlib.util.spec_from_file_location("ce_hook_dedupe", path)
     if spec is None or spec.loader is None:
         return None
@@ -760,8 +791,6 @@ def _user_hook_layer() -> bool:
 
 
 def _deduped_tool_call(event: dict, event_name: str, host: str) -> bool:
-    if not _user_hook_layer():
-        return False
     if event_name not in {"PreToolUse", "PostToolUse"}:
         return False
     call = _event_tool_call(event)
@@ -777,17 +806,16 @@ def _deduped_tool_call(event: dict, event_name: str, host: str) -> bool:
 
 
 def _deduped_start(event: dict, event_name: str, host: str, output: dict) -> bool:
-    if not _user_hook_layer():
-        return False
-    if event_name not in {"SessionStart", "SubagentStart"}:
+    if event_name not in {"SessionStart", "SubagentStart", "UserPromptSubmit"}:
         return False
     module = _dedupe_module()
     if module is None:
         return False
+    layer = "user" if _user_hook_layer() else "project"
     return bool(module.already_emitted(
         _event_project(event), host=host, event_name=event_name,
         session_id=_event_session(event) or None, tool_call_id=None,
-        content_digest=module.digest_of(output),
+        content_digest=module.digest_of(output), layer=layer,
     ))
 
 

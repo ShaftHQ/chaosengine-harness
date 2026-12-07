@@ -399,6 +399,12 @@ def desired_content(
     after["plugins/chaos-engine/hooks/lifecycle.py"] = (
         Path(__file__).resolve().parents[1] / "hooks/lifecycle.py"
     ).read_bytes()
+    after["plugins/chaos-engine/hooks/entry_gate.py"] = (
+        Path(__file__).resolve().parents[1] / "hooks/entry_gate.py"
+    ).read_bytes()
+    after["plugins/chaos-engine/hooks/hook_dedupe.py"] = (
+        Path(__file__).resolve().parents[1] / "hooks/hook_dedupe.py"
+    ).read_bytes()
     after["plugins/chaos-engine/hooks/matchers.json"] = (
         Path(__file__).resolve().parents[1] / "hooks/matchers.json"
     ).read_bytes()
@@ -848,6 +854,62 @@ def decode_images(value: object, *, nullable: bool) -> dict[str, bytes | None]:
     return result
 
 
+OS_METADATA_NAMES = frozenset({"desktop.ini", "thumbs.db", ".ds_store", "ehthumbs.db"})
+
+
+def _host_path_parts(value: str) -> tuple[str, ...]:
+    return tuple(os.path.normcase(part) for part in PurePosixPath(value).parts)
+
+
+def _same_host_path(left: str, right: str) -> bool:
+    return _host_path_parts(left) == _host_path_parts(right)
+
+
+def _host_paths_overlap(left: str, right: str) -> bool:
+    left_parts = _host_path_parts(left)
+    right_parts = _host_path_parts(right)
+    return (
+        left_parts == right_parts
+        or left_parts[: len(right_parts)] == right_parts
+        or right_parts[: len(left_parts)] == left_parts
+    )
+
+
+def is_os_metadata(path: Path) -> bool:
+    return path.name.casefold() in OS_METADATA_NAMES
+
+
+def own_directory_entries(path: Path) -> list[Path]:
+    return [entry for entry in path.iterdir() if not is_os_metadata(entry)]
+
+
+def _owned_host_paths(receipt: dict[str, object]) -> set[str]:
+    owned = set(managed_paths())
+    for key in ("before", "after"):
+        images = receipt.get(key)
+        if isinstance(images, dict):
+            owned.update(str(item) for item in images)
+    return owned
+
+
+def directory_has_only_owned_entries(
+    project: Path, receipt: dict[str, object], path: Path
+) -> bool:
+    """True when a directory holds CE-owned entries only (OS metadata ignored)."""
+    owned = _owned_host_paths(receipt)
+    entries = own_directory_entries(path)
+    if not entries:
+        return False
+    for entry in entries:
+        try:
+            relative = entry.relative_to(project).as_posix()
+        except ValueError:
+            return False
+        if not any(_host_paths_overlap(relative, candidate) for candidate in owned):
+            return False
+    return True
+
+
 def receipt_directories(receipt: dict[str, object]) -> list[str]:
     value = receipt.get("createdDirectories")
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
@@ -859,15 +921,19 @@ def receipt_directories(receipt: dict[str, object]) -> list[str]:
             recorded.update(str(item) for item in images)
     allowed = allowed_managed_directories() | directories_for_paths(recorded)
     expected_order = sorted(value, key=lambda item: (len(Path(item).parts), item))
-    if len(value) != len(set(value)) or value != expected_order:
+    if (
+        len(value) != len({_host_path_parts(item) for item in value})
+        or [_host_path_parts(item) for item in value]
+        != [_host_path_parts(item) for item in expected_order]
+    ):
         raise ValueError("ChaosEngine host receipt directory ownership is invalid")
     for relative in value:
         path = Path(relative)
         if (
             path.is_absolute()
             or ".." in path.parts
-            or path.as_posix() != relative
-            or relative not in allowed
+            or not _same_host_path(path.as_posix(), relative)
+            or not any(_same_host_path(relative, candidate) for candidate in allowed)
         ):
             raise ValueError("ChaosEngine host receipt directory ownership is invalid")
     return value
@@ -919,10 +985,16 @@ def prepare_created_directories(project: Path, receipt: dict[str, object]) -> No
             path.mkdir()
         except FileExistsError as error:
             marker_content = read_file(project, marker) if path.is_dir() else None
+            healable = (
+                path.is_dir()
+                and marker_content is None
+                and not recovering_claim
+                and directory_has_only_owned_entries(project, receipt, path)
+            )
             if (
                 not path.is_dir()
                 or marker_content not in {None, expected}
-                or (marker_content is None and not recovering_claim)
+                or (marker_content is None and not recovering_claim and not healable)
             ):
                 if read_file(project, claim) == b"":
                     claim.unlink()
@@ -951,8 +1023,15 @@ def verify_created_directories(project: Path, receipt: dict[str, object]) -> Non
     for relative in receipt_directories(receipt):
         path = project / relative
         marker = path / DIRECTORY_MARKER
-        if not path.is_dir() or read_file(project, marker) != directory_marker(project, receipt, relative):
-            raise ValueError(f"ChaosEngine host directory ownership drift detected: {path}")
+        if path.is_dir() and read_file(project, marker) == directory_marker(project, receipt, relative):
+            continue
+        if (
+            path.is_dir()
+            and read_file(project, marker) is None
+            and directory_has_only_owned_entries(project, receipt, path)
+        ):
+            raise ValueError(f"ChaosEngine host directory marker drift detected: {path}")
+        raise ValueError(f"ChaosEngine host directory ownership drift detected: {path}")
 
 
 def receipt_bytes(receipt: dict[str, object], project: Path | None = None) -> bytes:
@@ -1443,6 +1522,8 @@ PACKAGE_HOOK_FILES = (
     "launch.js",
     "launch.py",
     "lifecycle.py",
+    "entry_gate.py",
+    "hook_dedupe.py",
     "matchers.json",
     "reflection.py",
     "session_scratch.py",

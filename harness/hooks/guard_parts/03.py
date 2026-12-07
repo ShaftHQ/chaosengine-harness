@@ -1006,34 +1006,56 @@ def _scratch_root(event: dict) -> str:
     return str(event.get("session_id") or event.get("sessionId") or "").strip()
 
 
-def _scratch_project(event: dict) -> Path:
-    return Path(str(event.get("cwd") or Path.cwd()))
+def _scratch_project(event: dict) -> Path | None:
+    """Directory the event named. Never Path.cwd(), which is the parent repo."""
+    raw = event.get("cwd") if isinstance(event, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return Path(raw)
 
 
 def _scratch_agent(event: dict) -> str:
     return str(event.get("agent_id") or event.get("agentId") or "").strip() or "root"
 
 
+def _subagent_start(event: dict) -> bool:
+    """True when this start is a subagent. The alias to SessionStart hides the name."""
+    for key in ("native_hook_event_name", "hook_event_name", "hookEventName"):
+        value = event.get(key) if isinstance(event, dict) else None
+        if isinstance(value, str) and value.strip() in {
+            "SubagentStart",
+            "subagentStart",
+            "subagent_start",
+        }:
+            return True
+    agent = str(event.get("agent_id") or event.get("agentId") or "").strip() if isinstance(event, dict) else ""
+    return bool(agent) and agent != "root"
+
+
 def _prepare_scratch(event: dict) -> None:
-    """Create the shared folder once and point every later subagent at it."""
+    """Create the shared folder once. Publish the Grok rule only for a real SessionStart."""
     if session_scratch is None:
         return
     root = _scratch_root(event)
     if not root:
         return
     project = _scratch_project(event)
+    if project is None:
+        return
     agent = _scratch_agent(event)
+    subagent = _subagent_start(event)
     try:
-        created = session_scratch.ensure(project, root)
-        if agent == "root":
-            if created:
+        created = session_scratch.ensure(project, root, publish=not subagent)
+        if subagent:
+            if agent != "root":
+                session_scratch.open_agent(project, root, agent)
                 session_scratch.append_note(
-                    project, root, agent="root", kind="highlight", text="session started"
+                    project, root, agent=agent, kind="highlight", text="subagent started"
                 )
-        else:
-            session_scratch.open_agent(project, root, agent)
+            return
+        if created:
             session_scratch.append_note(
-                project, root, agent=agent, kind="highlight", text="subagent started"
+                project, root, agent="root", kind="highlight", text="session started"
             )
     except Exception:
         return
@@ -1046,6 +1068,8 @@ def _capture_scratch(event: dict, event_name: str) -> None:
     if not root:
         return
     project = _scratch_project(event)
+    if project is None:
+        return
     agent = _scratch_agent(event)
     try:
         if event_name == "SubagentStop" and agent != "root":
@@ -1067,9 +1091,12 @@ def _session_end_retrospective(event: dict, event_name: str) -> int | None:
     root = _scratch_root(event)
     if not root:
         return 0
+    project = _scratch_project(event)
+    if project is None:
+        return 0
     try:
         report = session_scratch.retrospective(
-            _scratch_project(event),
+            project,
             root,
             reflection.session_elapsed_seconds(root),
         )
@@ -1139,7 +1166,8 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
         context = f"{context}\n\n{unfinished}"
     if session_scratch is not None:
         with contextlib.suppress(Exception):
-            follow = session_scratch.prevention_followup(Path(str(event.get("cwd") or Path.cwd())))
+            project = _scratch_project(event)
+            follow = session_scratch.prevention_followup(project) if project is not None else ""
             if follow:
                 context = f"{context}\n\n{follow}"
     context = _with_memory_titles(context, cwd_path)
@@ -1181,14 +1209,16 @@ def _emit_notes(
     if advice and session_scratch is not None:
         root = _scratch_root(event)
         if root:
-            with contextlib.suppress(Exception):
-                session_scratch.append_note(
-                    _scratch_project(event),
-                    root,
-                    agent=_scratch_agent(event),
-                    kind="repetition",
-                    text=advice,
-                )
+            project = _scratch_project(event)
+            if project is not None:
+                with contextlib.suppress(Exception):
+                    session_scratch.append_note(
+                        project,
+                        root,
+                        agent=_scratch_agent(event),
+                        kind="repetition",
+                        text=advice,
+                    )
     job_note = _live_job_note(event, event_name)
     denied_ran = _note_unforced_denial(event, event_name)
     stop_note = ""

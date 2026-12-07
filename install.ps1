@@ -73,6 +73,7 @@ function Update-ChaosEngineProcessPath {
 }
 
 function Write-ChaosEngineUtf8([string]$Path, [string]$Text) {
+    # UTF-8 without BOM (#627): Windows PowerShell 5.1 would otherwise emit BOMs.
     [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
 }
 # ValidateSet on -Color breaks `Get-Content install.ps1 | iex`: an unset value is
@@ -247,7 +248,10 @@ function Get-ChaosEngineCaBundle {
 }
 
 function Invoke-ChaosEngineCurlDownload([string]$Url, [string]$Destination) {
-    $curl = Get-Command curl -ErrorAction SilentlyContinue
+    # #627: only a real curl.exe application. Windows PowerShell ships a `curl`
+    # alias for Invoke-WebRequest that cannot take curl argv; cmd.exe also has
+    # no `curl` builtin. `-CommandType Application` rejects alias/function shadows.
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
     if ($null -eq $curl) { return $false }
     $proxy = Get-ChaosEngineProxy
     $ca = Get-ChaosEngineCaBundle
@@ -326,12 +330,105 @@ function Install-ChaosEngineUv([string]$Work) {
         if ($LASTEXITCODE -ne 0) { throw "uv --version failed" }
     } catch {
         $detail = "$_"
-        if ($detail -match "4551|0x800711C7|Application Control") {
-            throw "Smart App Control blocked uv.exe (WinError 4551). fix-next: winget install --id astral-sh.uv or install system Python 3.12"
+        if (Test-ChaosEngineAppControlBlocked $detail) {
+            throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked uv.exe (WinError 4551/1260). fix-next: winget install --id Python.Python.3.14 --source winget --accept-source-agreements --accept-package-agreements --silent (signed python.org CPython) or install signed system Python; uv python install is skipped under Smart App Control"
         }
         throw
     }
     return $uv
+}
+
+function Test-ChaosEngineSmartAppControl {
+    # #627: Smart App Control (SAC) VerifiedAndReputablePolicyState=1 blocks
+    # unsigned child processes. Safe no-op off Windows or when the key is absent.
+    $isWindowsHost = ($env:OS -eq "Windows_NT") -or
+        ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows))
+    if (-not $isWindowsHost) { return $false }
+    try {
+        $value = Get-ItemPropertyValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState' -ErrorAction Stop
+        return ([int]$value -eq 1)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Test-ChaosEngineAppControlBlocked([string]$Text) {
+    # #627 AppControl test: OS code-integrity block (WinError 4551/1260, markers).
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
+    return $Text -match '(?i)4551|1260|0x800711C7|Application Control|application control policy has blocked|app_control|ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION|ERROR_ACCESS_DISABLED_BY_POLICY|os error 4551|os error 1260|failed to spawn python child process'
+}
+
+function Test-ChaosEngineSignedPython([string]$Path) {
+    # Signed python.org CPython satisfies Smart App Control; probe errors fail closed.
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    try {
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        return ($signature.Status -eq [System.Management.Automation.SignatureStatus]::Valid)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Get-ChaosEngineSignedPython {
+    # Candidate order matches Get-ChaosEnginePython, then python.org default roots.
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $existing = @(Get-ChaosEnginePython)
+    foreach ($item in $existing) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$item) -and ([string]$item -notin @("-3"))) {
+            $candidates.Add([string]$item)
+        }
+    }
+    foreach ($name in @("py", "python", "python3", "python.exe")) {
+        $found = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
+        if ($null -ne $found -and -not [string]::IsNullOrWhiteSpace([string]$found.Source)) {
+            $candidates.Add([string]$found.Source)
+        }
+    }
+    $roots = @(
+        [Environment]::GetFolderPath("ProgramFiles"),
+        [Environment]::GetFolderPath("ProgramFilesX86"),
+        [System.IO.Path]::Combine($env:LOCALAPPDATA, "Programs"),
+        $env:USERPROFILE
+    )
+    foreach ($root in $roots) {
+        if ([string]::IsNullOrWhiteSpace($root)) { continue }
+        foreach ($series in @("Python314", "Python313", "Python312", "Python311")) {
+            foreach ($rel in @($series, (Join-Path "Python" $series))) {
+                $candidates.Add((Join-Path $root (Join-Path $rel "python.exe")))
+            }
+        }
+    }
+    foreach ($series in @("314", "313", "312", "311")) {
+        $candidates.Add((Join-Path ("C:\Python" + $series) "python.exe"))
+    }
+    foreach ($candidate in $candidates) {
+        if (Test-ChaosEngineStorePython $candidate) { continue }
+        if (Test-ChaosEngineSignedPython $candidate) { return $candidate }
+    }
+    return $null
+}
+
+function Install-ChaosEngineSignedPython {
+    # #627: under Smart App Control, install signed python.org CPython with
+    # winget; otherwise fail closed with CE-OS-APP-CONTROL-BLOCKED.
+    $existing = Get-ChaosEngineSignedPython
+    if (-not [string]::IsNullOrWhiteSpace([string]$existing)) { return [string]$existing }
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($null -eq $winget) { $winget = Get-Command winget -ErrorAction SilentlyContinue }
+    if ($null -ne $winget) {
+        foreach ($packageId in @("Python.Python.3.14", "Python.Python.3.12", "Python.Python.3.11")) {
+            & $winget.Source install --id $packageId --exact --source winget --accept-source-agreements --accept-package-agreements --silent
+            if ($LASTEXITCODE -eq 0) {
+                Update-ChaosEngineProcessPath
+                $signed = Get-ChaosEngineSignedPython
+                if (-not [string]::IsNullOrWhiteSpace([string]$signed)) { return [string]$signed }
+            }
+        }
+    }
+    throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked an unsigned Python child process. Install a signed python.org CPython (winget install --id Python.Python.3.14 --source winget) or a signed system Python, set UV_PYTHON_PREFERENCE=only-system, then rerun the ChaosEngine install one-liner. fix-next: winget install --id Python.Python.3.14 --source winget --accept-source-agreements --accept-package-agreements --silent"
 }
 
 function Install-ChaosEnginePyShim([string]$Interpreter, [string]$ShimDir) {
@@ -370,6 +467,8 @@ os.execv(interpreter, [interpreter, *user])
 
 function Install-ChaosEngineManagedPython([string]$Uv) {
     # #7766: provision Python 3.11+ and a py shim before any lifecycle or download prompt.
+    # #627: Smart App Control blocks unsigned uv-managed interpreters; SAC skips uv python install.
+    if (Test-ChaosEngineSmartAppControl) { return }
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "ce\py"
     if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) {
         $pyVer = "3.14"
@@ -679,23 +778,50 @@ function Read-ChaosEngineUrl([string]$Url) {
     throw "Unable to download ChaosEngine bootstrap (network or URL). Check connectivity, then rerun the irm one-liner."
 }
 
+# #627 scoped CE surface snapshot. Rollback scope is CE-owned surface only:
+# project-root entries named `.chaos-engine*`, EXCEPT `.chaos-engine-state`
+# diagnostics, which are never snapshotted, restored, or deleted on restore.
+$script:ChaosEngineStateDirectory = ".chaos-engine-state"
+
+function Test-ChaosEngineSurfacePath([string]$Relative) {
+    if ([string]::IsNullOrWhiteSpace($Relative)) { return $false }
+    $rel = $Relative.Replace("\", "/").TrimStart("/").TrimEnd("/")
+    if ([string]::IsNullOrWhiteSpace($rel)) { return $false }
+    $top = ($rel -split "/", 2)[0]
+    if (-not $top.StartsWith(".chaos-engine", [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if ($top.Equals($script:ChaosEngineStateDirectory, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    return $true
+}
+
 function Save-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
     $root = [System.IO.Path]::GetFullPath($Project)
     $sep = [System.IO.Path]::DirectorySeparatorChar
     if (-not $root.EndsWith($sep)) { $root = $root + $sep }
-    $directory = New-Object System.IO.DirectoryInfo ($root.TrimEnd($sep))
-    foreach ($file in $directory.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
-        if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
-        $full = $file.FullName
-        if (-not $full.StartsWith($root)) { continue }
-        $relative = $full.Substring($root.Length).Replace("\", "/")
-        if ($relative -eq ".git" -or $relative.StartsWith(".git/")) { continue }
-        $dest = Join-Path $Snap ($relative.Replace("/", $sep))
-        $parent = [System.IO.Path]::GetDirectoryName($dest)
-        if (-not [string]::IsNullOrWhiteSpace($parent)) {
-            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+    $base = $root.TrimEnd($sep)
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { return }
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (-not (Test-ChaosEngineSurfacePath $entry.Name)) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            $relative = $entry.Name
+            $dest = Join-Path $Snap $relative
+            [System.IO.File]::Copy($entry.FullName, $dest, $true)
+            continue
         }
-        [System.IO.File]::Copy($full, $dest, $true)
+        $directory = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $directory.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (-not (Test-ChaosEngineSurfacePath $relative)) { continue }
+            $dest = Join-Path $Snap ($relative.Replace("/", $sep))
+            $parent = [System.IO.Path]::GetDirectoryName($dest)
+            if (-not [string]::IsNullOrWhiteSpace($parent)) {
+                [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+            }
+            [System.IO.File]::Copy($full, $dest, $true)
+        }
     }
 }
 
@@ -706,6 +832,7 @@ function Restore-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
     if (-not $root.EndsWith($sep)) { $root = $root + $sep }
     $snapRoot = [System.IO.Path]::GetFullPath($Snap)
     if (-not $snapRoot.EndsWith($sep)) { $snapRoot = $snapRoot + $sep }
+    $base = $root.TrimEnd($sep)
     $known = @{}
     $snapDir = New-Object System.IO.DirectoryInfo ($snapRoot.TrimEnd($sep))
     foreach ($file in $snapDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
@@ -715,17 +842,124 @@ function Restore-ChaosEngineProjectBytes([string]$Project, [string]$Snap) {
         $known[$relative] = $full
     }
     $extras = New-Object System.Collections.Generic.List[string]
-    $projectDir = New-Object System.IO.DirectoryInfo ($root.TrimEnd($sep))
-    foreach ($file in $projectDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
-        $full = $file.FullName
-        if (-not $full.StartsWith($root)) { continue }
-        $relative = $full.Substring($root.Length).Replace("\", "/")
-        if ($relative -eq ".git" -or $relative.StartsWith(".git/")) { continue }
-        if (-not $known.ContainsKey($relative)) { $extras.Add($full) | Out-Null }
+    # Only scan CE-owned scoped roots; .chaos-engine-state diagnostics stay untouched.
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (-not (Test-ChaosEngineSurfacePath $entry.Name)) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            $relative = $entry.Name
+            if (-not $known.ContainsKey($relative)) { $extras.Add($entry.FullName) | Out-Null }
+            continue
+        }
+        $projectDir = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $projectDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (-not (Test-ChaosEngineSurfacePath $relative)) { continue }
+            if (-not $known.ContainsKey($relative)) { $extras.Add($full) | Out-Null }
+        }
     }
-    foreach ($extra in $extras) { [System.IO.File]::Delete($extra) }
+    foreach ($extra in $extras) {
+        if ($extra -match '(?i)(^|[\\/])\.chaos-engine-state([\\/]|$)') { continue }
+        [System.IO.File]::Delete($extra)
+    }
     foreach ($relative in @($known.Keys)) {
-        $dest = Join-Path $root.TrimEnd($sep) ([string]$relative).Replace("/", $sep)
+        if (-not (Test-ChaosEngineSurfacePath ([string]$relative))) { continue }
+        $dest = Join-Path $base ([string]$relative).Replace("/", $sep)
+        $parent = [System.IO.Path]::GetDirectoryName($dest)
+        if (-not [string]::IsNullOrWhiteSpace($parent)) {
+            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        }
+        [System.IO.File]::Copy([string]$known[$relative], $dest, $true)
+    }
+}
+
+function Test-ChaosEngineRollbackLeave([string]$Relative) {
+    if ([string]::IsNullOrWhiteSpace($Relative)) { return $false }
+    $parts = $Relative.Replace("\", "/").TrimStart("/").Split("/")
+    $heavy = @("node_modules", "target", "build", "dist", ".venv", ".git", "vendor")
+    foreach ($part in $parts) {
+        if ($heavy -contains $part) { return $true }
+        if ($part -eq ".chaos-engine-state") { return $true }
+    }
+    $name = $parts[$parts.Length - 1]
+    $diag = @(
+        "failure-report.txt", "agent-prompt.md", "install-trace.json",
+        "last-install-failure.json", "doctor-failure.json", "install-console.log"
+    )
+    return $diag -contains $name
+}
+
+function Save-ChaosEngineRollbackBytes([string]$Project, [string]$Snap) {
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($Project)
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $base = $root.TrimEnd($sep)
+    if (-not (Test-Path -LiteralPath $base -PathType Container)) { return }
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (Test-ChaosEngineRollbackLeave $entry.Name) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            [System.IO.File]::Copy($entry.FullName, (Join-Path $Snap $entry.Name), $true)
+            continue
+        }
+        $directory = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $directory.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (Test-ChaosEngineRollbackLeave $relative) { continue }
+            $dest = Join-Path $Snap ($relative.Replace("/", $sep))
+            $parent = [System.IO.Path]::GetDirectoryName($dest)
+            if (-not [string]::IsNullOrWhiteSpace($parent)) {
+                [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+            }
+            [System.IO.File]::Copy($full, $dest, $true)
+        }
+    }
+}
+
+function Restore-ChaosEngineRollbackBytes([string]$Project, [string]$Snap) {
+    if (-not (Test-Path -LiteralPath $Snap)) { return }
+    $sep = [System.IO.Path]::DirectorySeparatorChar
+    $root = [System.IO.Path]::GetFullPath($Project)
+    if (-not $root.EndsWith($sep)) { $root = $root + $sep }
+    $snapRoot = [System.IO.Path]::GetFullPath($Snap)
+    if (-not $snapRoot.EndsWith($sep)) { $snapRoot = $snapRoot + $sep }
+    $base = $root.TrimEnd($sep)
+    $known = @{}
+    $snapDir = New-Object System.IO.DirectoryInfo ($snapRoot.TrimEnd($sep))
+    foreach ($file in $snapDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+        $full = $file.FullName
+        if (-not $full.StartsWith($snapRoot)) { continue }
+        $relative = $full.Substring($snapRoot.Length).Replace("\", "/")
+        $known[$relative] = $full
+    }
+    $extras = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @(Get-ChildItem -LiteralPath $base -Force -ErrorAction SilentlyContinue)) {
+        if (Test-ChaosEngineRollbackLeave $entry.Name) { continue }
+        if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if (-not $entry.PSIsContainer) {
+            if (-not $known.ContainsKey($entry.Name)) { $extras.Add($entry.FullName) | Out-Null }
+            continue
+        }
+        $projectDir = New-Object System.IO.DirectoryInfo ($entry.FullName)
+        foreach ($file in $projectDir.EnumerateFiles("*", [System.IO.SearchOption]::AllDirectories)) {
+            $full = $file.FullName
+            if (-not $full.StartsWith($root)) { continue }
+            $relative = $full.Substring($root.Length).Replace("\", "/")
+            if (Test-ChaosEngineRollbackLeave $relative) { continue }
+            if (-not $known.ContainsKey($relative)) { $extras.Add($full) | Out-Null }
+        }
+    }
+    foreach ($extra in $extras) {
+        [System.IO.File]::Delete($extra)
+    }
+    foreach ($relative in @($known.Keys)) {
+        if (Test-ChaosEngineRollbackLeave ([string]$relative)) { continue }
+        $dest = Join-Path $base ([string]$relative).Replace("/", $sep)
         $parent = [System.IO.Path]::GetDirectoryName($dest)
         if (-not [string]::IsNullOrWhiteSpace($parent)) {
             [System.IO.Directory]::CreateDirectory($parent) | Out-Null
@@ -741,9 +975,12 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-bundle-" + [guid]::NewGuid().ToString("N"))
     $snap = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-snap-" + [guid]::NewGuid().ToString("N"))
+    $rollback = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-rollback-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
     New-Item -ItemType Directory -Path $snap | Out-Null
+    New-Item -ItemType Directory -Path $rollback | Out-Null
     $snapReady = $false
+    $rollbackReady = $false
     $done = $false
     try {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($Bundle)
@@ -789,6 +1026,8 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
         } finally { $zip.Dispose() }
         Save-ChaosEngineProjectBytes -Project $Project -Snap $snap
         $snapReady = $true
+        Save-ChaosEngineRollbackBytes -Project $Project -Snap $rollback
+        $rollbackReady = $true
         $python = @(Get-ChaosEnginePython)
         $exe = ""
         if ($python.Count -ge 1) { $exe = [string]$python[0] }
@@ -803,8 +1042,12 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
         if ($snapReady -and -not $done) {
             Restore-ChaosEngineProjectBytes -Project $Project -Snap $snap
         }
+        if ($rollbackReady -and -not $done) {
+            Restore-ChaosEngineRollbackBytes -Project $Project -Snap $rollback
+        }
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $rollback -Recurse -Force -ErrorAction SilentlyContinue
     }
     if (-not $done) { exit 130 }
 }
@@ -907,7 +1150,9 @@ function Write-ChaosEngineStage0Note {
 }
 $work = $null
 $snap = $null
+$rollback = $null
 $snapReady = $false
+$rollbackReady = $false
 $done = $false
 $bootstrapExit = 0
 try {
@@ -963,6 +1208,10 @@ try {
     New-Item -ItemType Directory -Path $snap | Out-Null
     Save-ChaosEngineProjectBytes -Project $project -Snap $snap
     $snapReady = $true
+    $rollback = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-rollback-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $rollback | Out-Null
+    Save-ChaosEngineRollbackBytes -Project $project -Snap $rollback
+    $rollbackReady = $true
     $bootstrap = Join-Path $work "bootstrap.py"
     if ($PSBoundParameters.ContainsKey("Verbose")) {
         Write-ChaosEngineStage0Note
@@ -970,8 +1219,19 @@ try {
     # #7766: locate or provision Python 3.11+ before the download/lifecycle prompt.
     $managedUv = $null
     if ($null -eq $python) {
-        $managedUv = Install-ChaosEngineUv $work
-        Install-ChaosEngineManagedPython $managedUv
+        if (Test-ChaosEngineSmartAppControl) {
+            # #627: Smart App Control blocks unsigned uv-managed interpreters;
+            # SAC skips uv python install. Use signed system CPython or
+            # winget-install signed python.org CPython; else CE-OS-APP-CONTROL-BLOCKED.
+            $python = @(Install-ChaosEngineSignedPython)
+            if ($python.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$python[0])) {
+                throw "CE-OS-APP-CONTROL-BLOCKED: no signed Python available under Smart App Control."
+            }
+        }
+        else {
+            $managedUv = Install-ChaosEngineUv $work
+            Install-ChaosEngineManagedPython $managedUv
+        }
     }
     if ($interactiveRequested -and ($Yes -or $env:CI -eq "1")) {
         $interactiveRequested = $false
@@ -1005,7 +1265,7 @@ try {
                 throw
             }
         }
-        [System.IO.File]::WriteAllText($bootstrap, [string]$response.Content)
+        Write-ChaosEngineUtf8 $bootstrap ([string]$response.Content)
     }
     # The root shim runpy-loads installer/bootstrap.py beside it. Fetch that
     # sibling into the same temp dir so the shim resolves before Python starts.
@@ -1017,7 +1277,7 @@ try {
             $siblingDir = Join-Path $work "installer"
             New-Item -ItemType Directory -Path $siblingDir -Force | Out-Null
             $siblingPath = Join-Path $siblingDir "bootstrap.py"
-            [System.IO.File]::WriteAllText($siblingPath, [string]$siblingResponse.Content)
+            Write-ChaosEngineUtf8 $siblingPath ([string]$siblingResponse.Content)
         }
     }
     $arguments = @($bootstrap, "--project", $project, "--repository", $repository, "--branch", $branch)
@@ -1111,11 +1371,17 @@ finally {
     if ($snapReady -and -not $done) {
         Restore-ChaosEngineProjectBytes -Project $project -Snap $snap
     }
+    if ($rollbackReady -and -not $done) {
+        Restore-ChaosEngineRollbackBytes -Project $project -Snap $rollback
+    }
     if ($null -ne $work) {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($null -ne $snap) {
         Remove-Item -LiteralPath $snap -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($null -ne $rollback) {
+        Remove-Item -LiteralPath $rollback -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 if (-not $done -and $bootstrapExit -ne 0) {

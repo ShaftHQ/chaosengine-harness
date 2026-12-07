@@ -7,7 +7,8 @@ from pathlib import Path
 WORKER_ENTRY_MAX_BYTES = 900
 
 _BODY = """ChaosEngine Worker Entry (scoped subagent)
-Caveman ultra. Ponytail ultra. Radio silence: no mid-task narration. Speak only for architect confirm, a blocking owner decision, or the final report. Off: stop caveman, stop ponytail, verbose mode, stop radio silence, --without-caveman, --without-ponytail.
+Companions: caveman=ultra (Caveman ultra); ponytail=ultra (Ponytail ultra); radio-silence (radio silence = no mid-task narration). Speak only for architect confirm, a blocking owner decision, or the final report. Off: stop caveman, stop ponytail, verbose mode, stop radio silence, --without-caveman, --without-ponytail.
+Brain: Graphify+MemPalace anchor = tool.py brain explain <symbol>; holds even without brain-map.md.
 1. Edit ONLY files in the brief file scope. Read cited lines first.
 2. Run the brief test command. Report the raw exit code.
 3. Stop after 2 failed verification attempts and return the traceback.

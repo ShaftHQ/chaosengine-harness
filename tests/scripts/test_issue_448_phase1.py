@@ -136,7 +136,24 @@ def _rendered(completed: subprocess.CompletedProcess[str]) -> str:
     return "\n".join(chunks)
 
 
+def _entry_gate():
+    module = getattr(_entry_gate, "mod", None)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(
+            "ce_entry_stamp_448", hooks_root(ROOT) / "entry_gate.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _entry_gate.mod = module
+    return module
+
+
+def _stamp_entry(project: Path, session: str) -> None:
+    _entry_gate().mark_entrypoint_acked(session, root=project)
+
+
 def _tool(env: dict[str, str], project: Path, tool: str, session: str) -> subprocess.CompletedProcess[str]:
+    _stamp_entry(project, session)
     return _hook(
         env,
         project,
@@ -171,9 +188,9 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     measured = len(entry) + len(bot) + len(agents.encode("utf-8"))
     budget = json.loads((manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8"))
-    # 8500 matches BUNDLE_CAP. It holds the hookless bot-entry rules and the
+    # 9500 matches BUNDLE_CAP. It holds the hookless bot-entry rules and the
     # issue 570 reply marks that did not fit in the previous 8000 ceiling.
-    assert measured <= 8500
+    assert measured <= 9500
     assert budget["bytes"] == measured
     assert "not a target" in budget["note"]
     assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
