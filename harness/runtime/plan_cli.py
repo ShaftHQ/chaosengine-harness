@@ -559,7 +559,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         print(USAGE, end="", file=sys.stderr)

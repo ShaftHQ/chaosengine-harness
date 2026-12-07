@@ -164,6 +164,12 @@ def project_root(start: Path) -> Path:
     current = start.resolve()
     if current.is_file():
         current = current.parent
+    for part_name in (".chaos-engine", ".chaos-engine-state"):
+        if part_name in current.parts:
+            idx = current.parts.index(part_name)
+            if idx > 0:
+                current = Path(*current.parts[:idx])
+                break
     skill_root = None
     state_or_git_root = None
     for candidate in (current, *current.parents):
@@ -1084,6 +1090,15 @@ def _python_sources(command: str, cwd: Path) -> list[str]:
             if not script.is_absolute():
                 script = Path(cwd) / script
             try:
+                resolved_script = script.resolve()
+                root = project_root(cwd).resolve()
+                rel_parts = resolved_script.relative_to(root).parts
+                if rel_parts and rel_parts[0] in {".chaos-engine", ".chaos-engine-state"}:
+                    index += 1
+                    continue
+            except (OSError, ValueError):
+                pass
+            try:
                 sources.append(script.read_text(encoding="utf-8")[:_SCRIPT_READ_MAX])
             except (OSError, UnicodeError):
                 pass
@@ -1105,6 +1120,12 @@ def _product_edit_path(raw: str, cwd: Path) -> str | None:
         root = project_root(cwd).resolve()
     except OSError:
         return None
+    try:
+        rel = resolved.relative_to(root)
+        if rel.parts and rel.parts[0] in {".chaos-engine", ".chaos-engine-state"}:
+            return None
+    except ValueError:
+        pass
     if resolved == root or root in resolved.parents:
         return resolved.as_posix()
     for cand in (resolved, *resolved.parents):
@@ -1229,23 +1250,23 @@ def _mark_logged(root: Path, paths: list[str]) -> None:
         return
 
 
-def _log_direct(root: Path, paths: list[str]) -> None:
+def _log_direct(root: Path, paths: list[str], *, session_id: str = "") -> None:
     if not paths:
         return
     moment = time.time()
     for item in paths:
-        _append_jsonl(
-            root / DIRECT_EDITS_NAME,
-            {
-                "rung": "direct",
-                "line": f"rung=direct {item}",
-                "paths": [item],
-                "root": root.resolve().as_posix(),
-                "recorded_at": moment,
-                "free": "not-applicable",
-                "why": "script write outside a writer",
-            },
-        )
+        entry = {
+            "rung": "direct",
+            "line": f"rung=direct {item}",
+            "paths": [item],
+            "root": root.resolve().as_posix(),
+            "recorded_at": moment,
+            "free": "not-applicable",
+            "why": "script write outside a writer",
+        }
+        if session_id:
+            entry["session_id"] = session_id
+        _append_jsonl(root / DIRECT_EDITS_NAME, entry)
     _mark_logged(root, paths)
 
 
@@ -1372,6 +1393,8 @@ def finish_diff(
     tool_name: str,
     tool_input: object,
     commands: tuple[str, ...],
+    *,
+    session_id: str = "",
 ) -> list[str]:
     root = _diff_root(cwd)
     payload = _read_json(root / DIFF_SNAPSHOT_NAME)
@@ -1400,7 +1423,7 @@ def finish_diff(
     if writer:
         _append_jsonl(project / WRITER_ATTRIBUTION_NAME, {"writer": writer, "paths": changed})
         return []
-    _log_direct(project, changed)
+    _log_direct(project, changed, session_id=session_id)
     return changed
 
 
@@ -1445,9 +1468,18 @@ def _direct_rows(root: Path) -> list[dict]:
     return rows
 
 
-def stop_summary(cwd: Path) -> str:
+def stop_summary(cwd: Path, *, session_id: str = "") -> str:
     root = project_root(cwd)
-    rows = _direct_rows(root)
+    now = time.time()
+    rows = []
+    for row in _direct_rows(root):
+        recorded = row.get("recorded_at")
+        if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
+            if now - float(recorded) > TTL_SECONDS:
+                continue
+        if session_id and str(row.get("session_id") or "") != session_id:
+            continue
+        rows.append(row)
     if not rows and not _orchestrate_only(root):
         return ""
     lines: list[str] = []
@@ -1479,6 +1511,8 @@ def _orchestrate_script_denial(
     tool_input: object,
     commands: tuple[str, ...],
     cwd: Path,
+    *,
+    session_id: str = "",
 ) -> str | None:
     """In orchestrate-only, a script or mkdir/printf write into the worktree names that path.
 
@@ -1498,7 +1532,7 @@ def _orchestrate_script_denial(
     if not targets:
         return None
     if not _orchestrate_only(root):
-        _log_direct(root, targets)
+        _log_direct(root, targets, session_id=session_id)
         return None
     return (
         "delegation ladder: orchestrate-only denies a script write to "
@@ -2002,8 +2036,11 @@ def writer_block(
     *,
     commit_review: bool = True,
     is_subagent: bool = False,
+    session_id: str = "",
 ) -> str | None:
-    script_denial = _orchestrate_script_denial(tool_name, tool_input, commands, cwd)
+    script_denial = _orchestrate_script_denial(
+        tool_name, tool_input, commands, cwd, session_id=session_id
+    )
     if script_denial:
         return script_denial
     kind = classify(tool_name, tool_input, commands)
