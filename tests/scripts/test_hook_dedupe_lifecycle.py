@@ -40,41 +40,34 @@ def test_user_prompt_submit_in_start_set():
     assert "UserPromptSubmit" in module._START_EVENTS
 
 
-def test_start_burst_user_prompt_submit_bidirectional():
-    module = _load("ce_dedupe_bidi", "hooks/hook_dedupe.py")
+def test_start_events_with_the_same_digest_do_not_collide():
+    module = _load("ce_dedupe_no_collide", "hooks/hook_dedupe.py")
     with tempfile.TemporaryDirectory() as temporary:
         project = Path(temporary)
         digest = "digest-1"
-        session_a = "sess-a"
-        session_b = "sess-b"
-        # SessionStart then UserPromptSubmit dedupes (forward).
-        first = module.already_emitted(
-            project, host="grok", event_name="SessionStart",
-            session_id=session_a, tool_call_id=None, content_digest=digest,
+        session = "sess-a"
+        seen = []
+        for event in ("SessionStart", "SubagentStart", "UserPromptSubmit"):
+            seen.append(
+                module.already_emitted(
+                    project,
+                    host="grok",
+                    event_name=event,
+                    session_id=session,
+                    tool_call_id=None,
+                    content_digest=digest,
+                )
+            )
+        assert seen == [False, False, False]
+        again = module.already_emitted(
+            project,
+            host="grok",
+            event_name="SessionStart",
+            session_id=session,
+            tool_call_id=None,
+            content_digest=digest,
         )
-        assert first is False
-        forward = module.already_emitted(
-            project, host="grok", event_name="UserPromptSubmit",
-            session_id=session_a, tool_call_id=None, content_digest=digest,
-        )
-        assert forward is True
-        # UserPromptSubmit then SessionStart dedupes (reverse).
-        reverse_first = module.already_emitted(
-            project, host="grok", event_name="UserPromptSubmit",
-            session_id=session_b, tool_call_id=None, content_digest=digest,
-        )
-        assert reverse_first is False
-        reverse = module.already_emitted(
-            project, host="grok", event_name="SessionStart",
-            session_id=session_b, tool_call_id=None, content_digest=digest,
-        )
-        assert reverse is True
-        # A different session is not deduped.
-        other = module.already_emitted(
-            project, host="grok", event_name="SessionStart",
-            session_id="sess-c", tool_call_id=None, content_digest=digest,
-        )
-        assert other is False
+        assert again is True
 
 
 def test_project_layer_records_start_dedupe_without_user_layer(monkeypatch, tmp_path):

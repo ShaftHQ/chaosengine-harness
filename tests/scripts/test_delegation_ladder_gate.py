@@ -697,6 +697,8 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_an_unscoped_review_chain_stops_at_two(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             prompt = "Read-only adversarial review. Do not edit."
             self.assertIsNone(self._review(root, prompt))
             self.assertIsNone(self._review(root, prompt))
@@ -762,6 +764,8 @@ class AllHostsShareTheGateTest(unittest.TestCase):
     def test_an_unscoped_review_chain_stops_at_two(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             prompt = "Read-only adversarial review. Do not edit."
             self.assertIsNone(self._review(root, prompt))
             self.assertIsNone(self._review(root, prompt))
@@ -1336,6 +1340,53 @@ class ProjectRootReceiptTest(unittest.TestCase):
                 GATE.project_root(bare / "harness" / "runtime" / "x.py"),
             )
 
+    def _ur(self,d):
+     o=Path(d)/'user'
+     (o/'.chaos-engine-state').mkdir(parents=True)
+     n=o/'CLAUDE.md'
+     n.write_text('user\n',encoding='utf-8')
+     return(o,n)
+    def test_user_level_root_nested_and_new_files_share_one_root(self):
+     P=GATE.project_root
+     E='utf-8'
+     with tempfile.TemporaryDirectory()as d:
+      o,c=self._ur(d)
+      i=o/'sub/app.py'
+      i.parent.mkdir()
+      i.write_text('x\n',encoding=E)
+      e=o/'sub/new.py'
+      assert not e.exists();assert o.resolve()==P(c);assert o.resolve()==P(i);assert o.resolve()==P(e)
+      b=Path(d)/'payload'
+      m=b/'skills/chaos-engine'
+      m.mkdir(parents=True)
+      (m/'SKILL.md').write_text('skill\n',encoding=E)
+      a=b/'tool.py'
+      a.write_text('print(1)\n',encoding=E)
+      assert b.resolve()==P(a)
+    def test_missing_receipt_denies_user_level_and_new_files(self):
+     with tempfile.TemporaryDirectory()as d:
+      o,c=self._ur(d)
+      e=o/'pkg/new.py'
+      for j in(str(c),str(e)):
+       with self.subTest(target=j):
+        h=GATE.writer_block('Edit',{'path':j},(),o,now=1000.0)
+        assert'rung=direct'in(h or'')
+    def test_nested_git_subrepo_keeps_its_own_receipt(self):
+     with tempfile.TemporaryDirectory()as d:
+      l=Path(d)/'outer'
+      (l/'.chaos-engine').mkdir(parents=True)
+      (l/'.git').mkdir()
+      k=l/'vendor/sub'
+      k.mkdir(parents=True)
+      (k/'.git').mkdir()
+      (k/'lib.py').write_text('x\n',encoding='utf-8')
+      assert k.resolve()==GATE.project_root(k/'lib.py');assert l.resolve()==GATE.project_root(l/'app.py')
+      f={'rung':'direct','effort':'low','free':'not-applicable','why':'repair','mechanical':False,'escalated':False,'prior':'','tier':'cheapest','brief_ok':True,'brief':'','root':l.resolve().as_posix(),'recorded_at':1000.0}
+      g=GATE.receipt_path(l)
+      g.parent.mkdir(parents=True,exist_ok=True)
+      g.write_text(json.dumps(f),encoding='utf-8')
+      h=GATE.writer_block('Edit',{'path':str(k/'lib.py')},(),l,now=1000.0)
+      assert'rung=direct'in(h or'');assert GATE.writer_block('Edit',{'path':'app.py'},(),l,now=1000.0)is None
 
 if __name__ == "__main__":
     unittest.main()

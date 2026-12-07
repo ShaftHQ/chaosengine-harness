@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -88,6 +89,22 @@ def _fake_download(*_args, **_kwargs):
     _fake_download.last_root_layout = False
     _fake_download.last_actions = []
     return ROOT
+
+
+def _clean_source(dest: Path) -> Path:
+    """Tracked files only. A worktree ``entities.json`` is not portable source."""
+    listed = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
+    for raw in listed.split(b"\0"):
+        if not raw or raw == b"entities.json" or raw.endswith(b"/entities.json"):
+            continue
+        rel = raw.decode()
+        src = ROOT / rel
+        if not src.is_file():
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    return dest
 
 
 class BootstrapScopeModeTests(unittest.TestCase):
@@ -291,6 +308,13 @@ class BootstrapScopeModeTests(unittest.TestCase):
             data = root / "data"
             home.mkdir()
             data.mkdir()
+            source = _clean_source(root / "source")
+
+            def download(*_args, **_kwargs):
+                download.last_root_layout = False
+                download.last_actions = []
+                return source
+
             with _isolated(home, data):
                 code, _stdout, stderr = self._run(
                     module,
@@ -305,7 +329,7 @@ class BootstrapScopeModeTests(unittest.TestCase):
                         "--yes",
                         "--skip-tools",
                     ],
-                    download=_fake_download,
+                    download=download,
                 )
             self.assertEqual(0, code, stderr)
             self.assertEqual("keep\n", (project / "notes.txt").read_text(encoding="utf-8"))

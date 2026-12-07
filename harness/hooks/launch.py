@@ -357,6 +357,9 @@ _HOOK_NOTE = {"done": False, "event": "", "started": 0.0}
 
 def note_hook_time() -> None:
     """Append one content-free timing line. A write error does not change the decision."""
+    # User layer must not stamp a project checkout (coexistence: project wins).
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
+        return
     if _HOOK_NOTE["done"]:
         return
     _HOOK_NOTE["done"] = True
@@ -767,7 +770,8 @@ def _prepend_macos_path_if_needed() -> None:
         if pathlib.Path(directory).is_dir() and directory not in existing:
             to_prepend.append(directory)
     if to_prepend:
-        os.environ["PATH"] = os.pathsep.join(to_prepend) + os.pathsep + os.environ["PATH"]
+        current = os.environ.get("PATH", "")
+        os.environ["PATH"] = os.pathsep.join(to_prepend) + (os.pathsep + current if current else "")
 
 
 def main(argv: list[str]) -> None:

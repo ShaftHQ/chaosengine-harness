@@ -1,0 +1,262 @@
+U="utf-8"
+import contextlib,io,json,os,shutil,subprocess,sys,unittest.mock as mock
+from pathlib import Path
+import pytest
+ROOT=Path(__file__).resolve().parents[2]
+from runtime.repo_layout import installer_entry,runtime_root
+from runtime.user_layer import CURSOR_EVENTS,LIFECYCLE,_is_ce_user_command,install_user_layer
+from tests.scripts.test_chaos_engine_bootstrap import load as load_bootstrap
+A,B,C,PROJECT="a"*40,"b"*40,"c"*40,"1"*40
+FOREIGN,STALE="./my-custom-hook.sh","/opt/chaos-engine/launch.py claude PreToolUse"
+_PROBE={"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"README.md"}}
+READ,SESSION=json.dumps(_PROBE),json.dumps({"session_id":"sess-1",**_PROBE})
+STAGES=("Resolve source","Download source","Install core","Activate clients","Verify installation")
+_CLEAR=("CI","CE_HOOK_TRACE",*(f"CHAOS_ENGINE_{n}"for n in"MODE SCOPE VERSION BRANCH REPOSITORY DRY_RUN NO_INPUT SKIP_TOOLS CONSUMER HOST JSON QUIET USER_HOSTS HOOK_LAYER USER_PAYLOAD OFFLINE".split()))
+def _load(name,path):
+ import importlib.util
+ spec=importlib.util.spec_from_file_location(name,path)
+ if spec is None or spec.loader is None:
+  raise RuntimeError(f"cannot load {path}")
+ module=importlib.util.module_from_spec(spec)
+ sys.modules[name]=module
+ spec.loader.exec_module(module)
+ return module
+@pytest.fixture(scope="module")
+def bootstrap():
+ return load_bootstrap()
+@pytest.fixture(scope="module")
+def installer():
+ return _load("ce_user_scope_lifecycle_install",installer_entry(ROOT,"install.py"))
+@pytest.fixture(scope="module")
+def hosts():
+ return _load("ce_user_scope_lifecycle_hosts",runtime_root(ROOT)/"hosts.py")
+@pytest.fixture(scope="module")
+def src(tmp_path_factory):
+ dest=tmp_path_factory.mktemp("clean-source")
+ listed=subprocess.check_output(["git","-C",str(ROOT),"ls-files","-z"])
+ for raw in listed.split(b"\0"):
+  if not raw or raw==b"entities.json"or raw.endswith(b"/entities.json"):
+   continue
+  rel,src=raw.decode(),ROOT/raw.decode()
+  if src.is_file():
+   target=dest/rel
+   target.parent.mkdir(parents=True,exist_ok=True)
+   shutil.copy2(src,target)
+ assert not(dest/"entities.json").exists()
+ assert(dest/"harness/skills/chaos-engine/SKILL.md").is_file()
+ return dest
+class _Cell:
+ def __init__(self,root):
+  self.p,self.h,self.d=root/"project",root/"home",root/"data"
+  self.config,self.s,self.cache=root/"config",root/"state",root/"cache"
+  self.p.mkdir();self.h.mkdir();self.d.mkdir()
+ def overlay(self):
+  h=self.h
+  m=(("USER_HOME",h),("USER_DIR",self.d),("CONFIG_HOME",self.config),("STATE_DIR",self.s),("CACHE_DIR",self.cache))
+  env={f"CHAOS_ENGINE_{k}":str(v)for k,v in m}
+  env.update(CHAOS_ENGINE_OFFLINE="1",CODEX_HOME=str(h/".codex"),COPILOT_HOME=str(h/".copilot"),GROK_HOME=str(h/".grok"))
+  return env
+def _json_result(o):
+ text=o.strip()
+ try:
+  return json.loads(text)
+ except json.JSONDecodeError:
+  for line in reversed(text.splitlines()):
+   if line.startswith("{"):
+    return json.loads(line)
+  raise
+def _shim(data):
+ return data/"bin"/("chaosengine-harness.cmd"if os.name=="nt"else"chaosengine-harness")
+def _hook(path,body):
+ path.parent.mkdir(parents=True,exist_ok=True)
+ path.write_text(json.dumps(body)+"\n",encoding=U)
+def _ce_count(node):
+ if isinstance(node,dict):
+  command=node.get("command")
+  return(1 if isinstance(command,str)and _is_ce_user_command(command)else 0)+sum(map(_ce_count,node.values()))
+ return sum(map(_ce_count,node))if isinstance(node,list)else 0
+def _one_ce(doc,events):
+ for event in events:
+  assert _ce_count(doc["hooks"][event])==1,(event,doc["hooks"][event])
+def _argv(project,*flags):
+ return["--project",str(project),"--repository","Example/Project",*flags,"--skip-tools","--json"]
+def _help_argv(shim):
+ return["cmd","/d","/c","call",str(shim),"--help"]if os.name=="nt"else[str(shim),"--help"]
+class Life:
+ @contextlib.contextmanager
+ def isolated(self,b,c):
+  overlay=c.overlay()
+  keys=set(overlay)|set(_CLEAR)|{n for n,_ in b.IMPLICIT_CLIENT_SIGNALS}
+  saved={k:os.environ.get(k)for k in keys}
+  try:
+   os.environ.update(overlay)
+   for k in keys-overlay.keys():
+    os.environ.pop(k,None)
+   yield overlay
+  finally:
+   for k,v in saved.items():
+    os.environ.pop(k,None)if v is None else os.environ.__setitem__(k,v)
+ def run(self,b,av,*,commit,source,verify_error=None):
+  def download(*_a,**_k):
+   download.last_root_layout=False
+   download.last_actions=[]
+   return source
+  out,err=io.StringIO(),io.StringIO()
+  P=mock.patch.object
+  ps=[P(b,"resolve_latest",return_value=(commit,"main")),P(b,"download_source",download),P(b,"_prepare_shaft_addons",return_value=None),P(b.sys,"argv",["bootstrap.py",*av]),P(b.sys,"stdout",out),P(b.sys,"stderr",err)]
+  if verify_error is not None:
+   real=b.load_installer
+   def load_installer(src):
+    inst=real(src)
+    P(inst,"_verify_user_scope_install",side_effect=verify_error).start()
+    return inst
+   ps.append(P(b,"load_installer",load_installer))
+  with contextlib.ExitStack()as stack:
+   for patch in ps:
+    stack.enter_context(patch)
+   return b.main(),out.getvalue(),err.getvalue()
+ def proc(self,av,cwd,env,data=None):
+  child={k:v for k,v in env.items()if k not in("CE_HOOK_TRACE","CHAOS_ENGINE_HOOK_LAYER","CHAOS_ENGINE_USER_PAYLOAD")}
+  kw=dict(text=True,capture_output=True,cwd=cwd,env=child,check=False,timeout=60)
+  if data is not None:
+   kw["input"]=data
+  return subprocess.run(av,**kw)
+ def snap(self,root):
+  found={}
+  for path in root.rglob("*"):
+   if path.is_symlink():
+    continue
+   rel=path.relative_to(root).as_posix()
+   if path.is_file():
+    st=path.stat();found[rel]=(st.st_mtime_ns,st.st_size)
+   elif path.is_dir():
+    found[rel]=(-1,-1)
+  return found
+ def same(self,bf,after):
+  added,removed=sorted(set(after)-set(bf)),sorted(set(bf)-set(after))
+  changed=sorted(k for k in bf.keys()&after.keys()if bf[k]!=after[k])
+  assert not added and not removed and not changed,{"added":added[:30],"removed":removed[:30],"changed":changed[:30]}
+def test_fresh_user_scope(bootstrap,tmp_path):
+ life,c=Life(),_Cell(tmp_path)
+ with life.isolated(bootstrap,c)as env:
+  code,o,e=life.run(bootstrap,_argv(c.p,"--scope","user"),commit=A,source=ROOT)
+ assert code==0,e
+ r=_json_result(o)
+ assert r["status"]=="installed"
+ assert r["scope"]=="user"
+ assert list(c.p.iterdir())==[]
+ rc,ln,shim=c.d/"user-receipt.json",c.d/"current/launch.py",_shim(c.d)
+ assert rc.is_file()
+ assert ln.is_file()
+ assert shim.is_file()
+ assert(c.d/"payload"/A/"install.py").is_file()
+ assert json.loads(rc.read_text(encoding=U))["scope"]=="user"
+ rd=json.dumps(json.loads((c.s/"install-trace.json").read_text(encoding=U)).get("trace"))
+ for stage in STAGES:
+  assert stage in rd,stage
+ pb=life.proc([sys.executable,str(ln),"claude","PreToolUse","--layer","user"],c.p,env,READ)
+ assert pb.returncode==0,pb.stderr+pb.stdout
+ assert"Traceback"not in pb.stderr
+ hp=life.proc(_help_argv(shim),c.p,env)
+ assert hp.returncode==0,hp.stderr+hp.stdout
+ assert"Traceback"not in(hp.stderr+hp.stdout)
+ assert list(c.p.iterdir())==[]
+ assert(c.h/".claude/settings.json").is_file()
+ rules=c.h/".grok/rules/chaos-engine-user.md"
+ assert rules.is_file()
+ assert rules.stat().st_size>0
+def test_user_scope_upgrade(bootstrap,tmp_path):
+ life,c=Life(),_Cell(tmp_path)
+ gp,fr={"hooks":[{"type":"command","command":STALE}],"matcher":"*"},{"command":FOREIGN}
+ _hook(c.h/".claude/settings.json",{"hooks":{"PreToolUse":[gp,fr]}})
+ _hook(c.h/".codex/hooks.json",{"hooks":{"PreToolUse":[gp,fr]}})
+ _hook(c.h/".cursor/hooks.json",{"version":1,"hooks":{"preToolUse":[{"command":STALE},fr]}})
+ _hook(c.h/".grok/hooks/chaos-engine-user.json",{"hooks":{"PreToolUse":[gp]}})
+ leg=c.h/".config/opencode/plugins/chaos-engine-user.js"
+ leg.parent.mkdir(parents=True,exist_ok=True)
+ leg.write_text("legacy\n",encoding=U)
+ with life.isolated(bootstrap,c)as env:
+  for commit in(A,B,C):
+   r=install_user_layer(home=c.h,project=c.p,source=ROOT,commit=commit,hosts=("claude","codex","cursor","grok","opencode"),hooks=True)
+   assert r["status"]=="installed"
+  hp=life.proc(_help_argv(_shim(c.d)),c.p,env)
+ assert hp.returncode==0,hp.stderr+hp.stdout
+ assert(c.d/"payload"/C/"packs/java/installer.py").is_file()
+ ld=lambda rel:json.loads((c.h/rel).read_text(encoding=U))
+ claude,codex,cursor,grok=ld(".claude/settings.json"),ld(".codex/hooks.json"),ld(".cursor/hooks.json"),ld(".grok/hooks/chaos-engine-user.json")
+ _one_ce(claude,LIFECYCLE)
+ _one_ce(codex,LIFECYCLE)
+ _one_ce(cursor,list(dict.fromkeys(CURSOR_EVENTS.values())))
+ _one_ce(grok,LIFECYCLE)
+ for doc in(claude,codex,cursor):
+  assert FOREIGN in json.dumps(doc)
+  assert STALE not in json.dumps(doc)
+ assert STALE not in json.dumps(grok)
+ assert not leg.exists()
+ assert(c.h/".config/opencode/plugins/chaos-engine-user/index.js").is_file()
+ assert{p.name for p in(c.d/"payload").iterdir()if p.is_dir()}=={B,C}
+ assert json.loads((c.d/"user-receipt.json").read_text(encoding=U))["commit"]==C
+ assert list(c.p.iterdir())==[]
+def test_user_scope_coexistence(bootstrap,installer,src,tmp_path):
+ life,c=Life(),_Cell(tmp_path)
+ installer.install(c.p,src,PROJECT)
+ assert(c.p/".chaos-engine/install.py").is_file()
+ assert(c.p/".chaos-engine/hooks/launch.py").is_file()
+ st=c.p/".claude/settings.json"
+ if not st.exists():
+  _hook(st,{"hooks":{}})
+ layer=c.p/".chaos-engine-state/sessions/sess-1.layer"
+ layer.parent.mkdir(parents=True,exist_ok=True)
+ layer.write_text("project\n",encoding=U)
+ bf=life.snap(c.p)
+ with life.isolated(bootstrap,c)as env:
+  code,o,e=life.run(bootstrap,_argv(c.p,"--scope","user"),commit=B,source=src)
+ assert code==0,e
+ r=_json_result(o)
+ assert r["status"]=="installed"
+ assert r["scope"]=="user"
+ assert r["coexistence"]=="project-wins"
+ life.same(bf,life.snap(c.p))
+ pb=life.proc([sys.executable,str(c.d/"current/launch.py"),"claude","PreToolUse","--layer","user"],c.p,env,SESSION)
+ assert pb.returncode==0,pb.stderr+pb.stdout
+ ls=[line for line in pb.stdout.splitlines()if line.strip()]
+ assert len(ls)<=1
+ if ls:
+  assert json.loads(ls[0])=={}
+ assert"Traceback"not in pb.stderr
+def test_migrate_to_user(bootstrap,installer,hosts,src,tmp_path):
+ life,c=Life(),_Cell(tmp_path)
+ installer.install(c.p,src,PROJECT)
+ hosts.install(c.p,core_commit=PROJECT)
+ assert(c.p/".chaos-engine").is_dir()
+ assert(c.p/".chaos-engine-hosts.json").is_file()
+ cu=c.p/".chaos-engine-user/custom.md"
+ cu.parent.mkdir(parents=True,exist_ok=True)
+ cu.write_text("keep-me\n",encoding=U)
+ av=_argv(c.p,"--migrate-to-user","--yes")
+ with life.isolated(bootstrap,c):
+  failed,_stdout,e=life.run(bootstrap,av,commit=A,source=src,verify_error=RuntimeError("verify failed"))
+ assert failed!=0,e
+ assert"verify failed"in e
+ assert(c.p/".chaos-engine").is_dir()
+ assert(c.p/".chaos-engine-hosts.json").is_file()
+ assert cu.read_text(encoding=U)=="keep-me\n"
+ with life.isolated(bootstrap,c):
+  code,o,e=life.run(bootstrap,av,commit=B,source=src)
+ assert code==0,e
+ r=_json_result(o)
+ assert r["status"]=="installed"
+ assert r["scope"]=="user"
+ assert r.get("migratedFromProject")is True
+ assert(c.d/"user-receipt.json").is_file()
+ assert(c.d/"current/launch.py").is_file()
+ assert not(c.p/".chaos-engine").exists()
+ assert not(c.p/".chaos-engine-hosts.json").exists()
+ assert cu.read_text(encoding=U)=="keep-me\n"
+def test_macos_path_absent(monkeypatch):
+ m=_load("ce_launch_path",ROOT/"harness/hooks/launch.py")
+ monkeypatch.setattr(sys,"platform","darwin")
+ monkeypatch.delenv("PATH",raising=False)
+ monkeypatch.setattr(m.pathlib.Path,"is_dir",lambda _p:True)
+ m._prepend_macos_path_if_needed()
+ assert"/opt/homebrew/bin"in os.environ["PATH"]

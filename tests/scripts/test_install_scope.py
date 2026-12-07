@@ -81,7 +81,7 @@ class UserLayerTests(unittest.TestCase):
             self.assertNotIn("/payload/a" , command)
             self.assertNotIn("/payload/b", command)
             self.assertFalse((home / ".config" / "opencode" / "AGENTS.md").exists())
-            self.assertFalse((home / ".grok" / "rules" / "chaos-engine-user.md").exists())
+            self.assertTrue((home / ".grok" / "rules" / "chaos-engine-user.md").is_file())
             self.assertIn("name: chaos-engine-user", (home / ".claude" / "skills" / "chaos-engine-user" / "SKILL.md").read_text(encoding="utf-8"))
             self.assertNotIn("name: chaos-engine\n", (home / ".claude" / "skills" / "chaos-engine-user" / "SKILL.md").read_text(encoding="utf-8"))
             names = {path.name for path in project.iterdir()}
@@ -108,6 +108,8 @@ class UserLayerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             home = root / "home"
+            (home / ".claude").mkdir(parents=True)
+            (home / ".claude" / "CLAUDE.md").write_text("mine\n", encoding="utf-8")
             env = self._env(root)
             with mock.patch.dict(os.environ, env, clear=True):
                 LAYER.install_user_layer(
@@ -115,7 +117,7 @@ class UserLayerTests(unittest.TestCase):
                     project=root / "empty",
                     source=ROOT,
                     commit="c" * 40,
-                    hosts=("grok",),
+                    hosts=("claude", "grok", "opencode"),
                     hooks=True,
                 )
             self.assertTrue((home / ".grok" / "rules" / "chaos-engine-user.md").is_file())
@@ -142,6 +144,10 @@ class UserLayerTests(unittest.TestCase):
                 shim = Path(json.loads((root / "data" / "user-receipt.json").read_text(encoding="utf-8"))["shim"])
             shim.chmod(shim.stat().st_mode | stat.S_IEXEC)
             self.assertEqual(shim.name, "chaosengine-harness.cmd" if os.name == "nt" else "chaosengine-harness")
+            if os.name != "nt":
+                body = shim.read_text(encoding="utf-8")
+                self.assertIn(sys.executable, body)
+                self.assertIn("PY=python3", body)
             if os.name == "nt":
                 argv = ["cmd", "/d", "/c", "call", str(shim), "doctor"]
             else:
@@ -238,6 +244,38 @@ class UserLayerTests(unittest.TestCase):
             )
             self.assertEqual(0, foreign.returncode)
 
+    def _wj(self,v,p):
+     v.parent.mkdir(parents=True,exist_ok=True)
+     v.write_text(json.dumps(p),encoding='utf-8')
+    def test_stale_user_hooks_are_replaced_and_old_payloads_pruned(self):
+     E='utf-8'
+     C=LAYER._is_ce_user_command
+     with tempfile.TemporaryDirectory()as d:
+      w,r=(Path(d),Path(d)/'home')
+      o=f'{sys.executable} /tmp/old/launch.py claude PreToolUse --layer user'
+      i='echo keep-me'
+      f=r/'.claude/settings.json'
+      self._wj(f,{'hooks':{'PreToolUse':['keep-raw',{'hooks':[{'type':'command','command':o}],'matcher':'*'},{'hooks':[{'type':'command','command':i}]},{'hooks':[{'type':'command','command':'/opt/chaos-engine-user'}]}]}})
+      j=r/'.cursor/hooks.json'
+      c=f'{sys.executable} /tmp/old/launch.py cursor preToolUse --layer user'
+      self._wj(j,{'version':1,'hooks':{'preToolUse':['keep-raw',{'command':c,'timeout':5},{'command':i}]}})
+      l=r/'.config/opencode/plugins/chaos-engine-user.js'
+      l.parent.mkdir(parents=True,exist_ok=True)
+      l.write_text('legacy\n',encoding=E)
+      q,t,h=(w/'data','b'*40,'c'*40)
+      for u in('a'*40,t,h):
+       (q/'payload'/u).mkdir(parents=True)
+      (q/'user-receipt.json').write_text(json.dumps({'commit':t,'files':[]}),encoding=E)
+      with mock.patch.dict(os.environ,self._env(w),clear=True):
+       LAYER.install_user_layer(home=r,project=w/'project',source=ROOT,commit=h,hosts=('claude','cursor','opencode'),hooks=True)
+      k=json.loads(f.read_text(encoding=E))['hooks']['PreToolUse']
+      e=[s.get('command')for n in k if isinstance(n,dict)for s in n.get('hooks',[])if isinstance(s,dict)]
+      assert'keep-raw'in k;assert i in e;assert o not in e;assert'/opt/chaos-engine-user'not in e;assert 1==sum((1 for g in e if C(g)))
+      b=json.loads(j.read_text(encoding=E))['hooks']['preToolUse']
+      a=[s['command']for s in b if isinstance(s,dict)and'command'in s]
+      assert'keep-raw'in b;assert i in a;assert c not in a
+      m=[s for s in b if isinstance(s,dict)and C(s.get('command',''))]
+      assert 1==len(m);assert m[0]['failClosed'];assert not l.exists();assert(r/'.config/opencode/plugins/chaos-engine-user/index.js').is_file();assert{t,h}=={v.name for v in(q/'payload').iterdir()if v.is_dir()}
     def test_two_projects_do_not_retarget_the_store_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
