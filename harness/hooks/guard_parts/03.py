@@ -673,7 +673,13 @@ def _pre_rebase_block(event: dict, event_name: str, tool_name: str, commands: tu
 
 def _scope_session(event: dict) -> str:
     root_session_id = str(event.get("session_id") or event.get("sessionId") or "")
-    return reflection.scope_session_id(root_session_id, event.get("agent_id") or event.get("agentId"))
+    agent = (
+        event.get("agent_id")
+        or event.get("agentId")
+        or event.get("subagent_id")
+        or event.get("subagentId")
+    )
+    return reflection.scope_session_id(root_session_id, agent)
 
 
 def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: object, commands: tuple, session_id: str, host: str):
@@ -829,7 +835,10 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
         return None
     _mark_entry_injected(session_id)
     context = _lifecycle.session_start_context(
-        reflection.record_session_start(session_id), ACTIVATION, session_id=session_id
+        reflection.record_session_start(session_id),
+        ACTIVATION,
+        session_id=session_id,
+        project=Path(str(event.get("cwd") or Path.cwd())),
     )
     parts = [part for part in (intake, context, opencode_reminder) if part]
     print(json.dumps({"additionalContext": "\n".join(parts)}))
@@ -1392,8 +1401,18 @@ def _subagent_start(event: dict) -> bool:
             "subagent_start",
         }:
             return True
-    agent = str(event.get("agent_id") or event.get("agentId") or "").strip() if isinstance(event, dict) else ""
-    return bool(agent) and agent != "root"
+    if os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip() in {
+        "SubagentStart",
+        "subagentStart",
+        "subagent_start",
+    }:
+        return True
+    if isinstance(event, dict):
+        for key in ("agent_id", "agentId", "subagent_id", "subagentId", "agent_type", "subagent_type"):
+            agent = str(event.get(key) or "").strip()
+            if agent and agent != "root":
+                return True
+    return False
 
 
 def _prepare_scratch(event: dict) -> None:
@@ -1513,14 +1532,30 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     if event_name != "SessionStart":
         return None
     cwd_path = Path(str(event.get("cwd") or Path.cwd()))
-    if _subagent_start(event):
+    is_subagent = _subagent_start(event)
+    hook_event_name = "SubagentStart" if is_subagent else "SessionStart"
+    if is_subagent:
         _sync_plan_subagent_start(event, cwd_path)
     elif session_id:
         _clear_stale_session_plan(cwd_path, session_id)
     with contextlib.suppress(OSError, ValueError):
         _publish_grok_load(cwd_path)
     _schedule_store_refresh(cwd_path)
-    context = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id, project=cwd_path)
+    prev_hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT")
+    os.environ["CHAOS_ENGINE_HOOK_EVENT"] = hook_event_name
+    try:
+        context = _lifecycle.session_start_context(
+            token,
+            ACTIVATION,
+            session_id=session_id,
+            project=cwd_path,
+            hook_event=hook_event_name,
+        )
+    finally:
+        if prev_hook_event is None:
+            os.environ.pop("CHAOS_ENGINE_HOOK_EVENT", None)
+        else:
+            os.environ["CHAOS_ENGINE_HOOK_EVENT"] = prev_hook_event
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"
