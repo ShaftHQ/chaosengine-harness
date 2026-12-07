@@ -673,7 +673,13 @@ def _pre_rebase_block(event: dict, event_name: str, tool_name: str, commands: tu
 
 def _scope_session(event: dict) -> str:
     root_session_id = str(event.get("session_id") or event.get("sessionId") or "")
-    return reflection.scope_session_id(root_session_id, event.get("agent_id") or event.get("agentId"))
+    agent = (
+        event.get("agent_id")
+        or event.get("agentId")
+        or event.get("subagent_id")
+        or event.get("subagentId")
+    )
+    return reflection.scope_session_id(root_session_id, agent)
 
 
 def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: object, commands: tuple, session_id: str, host: str):
@@ -729,13 +735,8 @@ def _architect_intake():
         return _architect_intake.module
     _architect_intake.loaded = True
     _architect_intake.module = None
-    here = Path(__file__).resolve()
-    candidates = (
-        here.parents[1] / "runtime" / "architect_intake.py",
-        here.parent / "runtime" / "architect_intake.py",
-    )
-    path = next((candidate for candidate in candidates if candidate.is_file()), None)
-    if path is None:
+    path = _overlay_module("architect_intake.py")
+    if not path.is_file():
         return None
     try:
         spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
@@ -829,7 +830,10 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
         return None
     _mark_entry_injected(session_id)
     context = _lifecycle.session_start_context(
-        reflection.record_session_start(session_id), ACTIVATION, session_id=session_id
+        reflection.record_session_start(session_id),
+        ACTIVATION,
+        session_id=session_id,
+        project=Path(str(event.get("cwd") or Path.cwd())),
     )
     parts = [part for part in (intake, context, opencode_reminder) if part]
     print(json.dumps({"additionalContext": "\n".join(parts)}))
@@ -1152,6 +1156,7 @@ def _post_tool_activity(event: dict, event_name: str, commands: tuple, session_i
     if event_name != "PostToolUse" or receipt_command:
         return
     _auto_checkpoint_delivery(event, commands)
+    _record_architect_post_tool(event, commands, str(event.get("tool_name") or ""), session_id)
     _sync_plan_post_tool(event, str(event.get("tool_name") or ""), event.get("tool_input"), commands)
     _mobile_retro_post_run(event, commands)
     if any(learning_session_finalize_command(candidate) for candidate in commands):
@@ -1392,8 +1397,18 @@ def _subagent_start(event: dict) -> bool:
             "subagent_start",
         }:
             return True
-    agent = str(event.get("agent_id") or event.get("agentId") or "").strip() if isinstance(event, dict) else ""
-    return bool(agent) and agent != "root"
+    if os.environ.get("CHAOS_ENGINE_HOOK_EVENT", "").strip() in {
+        "SubagentStart",
+        "subagentStart",
+        "subagent_start",
+    }:
+        return True
+    if isinstance(event, dict):
+        for key in ("agent_id", "agentId", "subagent_id", "subagentId", "agent_type", "subagent_type"):
+            agent = str(event.get(key) or "").strip()
+            if agent and agent != "root":
+                return True
+    return False
 
 
 def _prepare_scratch(event: dict) -> None:
@@ -1513,14 +1528,30 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     if event_name != "SessionStart":
         return None
     cwd_path = Path(str(event.get("cwd") or Path.cwd()))
-    if _subagent_start(event):
+    is_subagent = _subagent_start(event)
+    hook_event_name = "SubagentStart" if is_subagent else "SessionStart"
+    if is_subagent:
         _sync_plan_subagent_start(event, cwd_path)
     elif session_id:
         _clear_stale_session_plan(cwd_path, session_id)
     with contextlib.suppress(OSError, ValueError):
         _publish_grok_load(cwd_path)
     _schedule_store_refresh(cwd_path)
-    context = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id, project=cwd_path)
+    prev_hook_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT")
+    os.environ["CHAOS_ENGINE_HOOK_EVENT"] = hook_event_name
+    try:
+        context = _lifecycle.session_start_context(
+            token,
+            ACTIVATION,
+            session_id=session_id,
+            project=cwd_path,
+            hook_event=hook_event_name,
+        )
+    finally:
+        if prev_hook_event is None:
+            os.environ.pop("CHAOS_ENGINE_HOOK_EVENT", None)
+        else:
+            os.environ["CHAOS_ENGINE_HOOK_EVENT"] = prev_hook_event
     drift = reflection.reflection_controller_drift(Path(str(event.get("cwd") or Path.cwd())))
     if drift:
         context = f"{context}\n\n{drift}"
@@ -1674,18 +1705,89 @@ def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_in
     return ""
 
 
+_ARCHITECT_WRITE_KINDS = frozenset(
+    {
+        "write",
+        "edit",
+        "multiedit",
+        "applypatch",
+        "patch",
+        "writefile",
+        "writetofile",
+        "editfile",
+        "createfile",
+        "replace",
+        "strreplace",
+        "searchreplace",
+        "notebookedit",
+        "replacefilecontent",
+        "multireplacefilecontent",
+        "replacestringinfile",
+        "multireplacestringinfile",
+    }
+)
+_ARCHITECT_SUBAGENT_KINDS = frozenset(
+    {
+        "task",
+        "agent",
+        "spawnagent",
+        "spawnsubagent",
+        "invokesubagent",
+        "collaborationspawnagent",
+    }
+)
+
+
+def _architect_pretool_block(
+    event: dict,
+    event_name: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple,
+) -> int | None:
+    if event_name != "PreToolUse" or not isinstance(event, dict):
+        return None
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if (
+        kind not in _ARCHITECT_WRITE_KINDS
+        and kind not in _ARCHITECT_SUBAGENT_KINDS
+        and "subagent" not in kind
+        and not (
+            _architect_intake() is not None
+            and hasattr(_architect_intake(), "escalation_state")
+            and _architect_intake().escalation_state(_architect_project(event), _scope_session(event)) is not None
+        )
+    ):
+        return None
+    architect = _architect_intake()
+    if architect is None:
+        return None
+    is_subagent = bool(
+        event.get("agent_id")
+        or event.get("agentId")
+        or event.get("subagent_id")
+        or event.get("subagentId")
+    )
+    reason = architect.write_block(
+        tool_name,
+        _architect_project(event),
+        _scope_session(event),
+        is_subagent=is_subagent,
+        tool_input=tool_input,
+        commands=commands,
+    )
+    if reason:
+        return _deny(event, event_name, tool_name, reason)
+    return None
+
+
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
     if event_name == "PostToolUse":
         _finish_delegation_diff(event, tool_name, tool_input, commands)
-    if event_name == "PreToolUse" and isinstance(event, dict) and (
-        re.sub(r"[^a-z]", "", str(tool_name or "").casefold()) in {"write", "edit", "multiedit"}
-    ):
-        architect = _architect_intake()
-        if architect is not None:
-            reason = architect.write_block(tool_name, _architect_project(event), _scope_session(event))
-            if reason:
-                return _deny(event, event_name, tool_name, reason)
+    architect_denied = _architect_pretool_block(event, event_name, tool_name, tool_input, commands)
+    if architect_denied is not None:
+        return architect_denied
     ethics_reason = _ethics_pretool_reason(event, commands, tool_input)
     if ethics_reason:
         return _deny(event, event_name, tool_name, ethics_reason)

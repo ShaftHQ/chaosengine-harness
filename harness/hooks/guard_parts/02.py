@@ -1305,6 +1305,106 @@ def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[
     return "tool-failure", None
 
 
+def _architect_escalation():
+    if getattr(_architect_escalation, "loaded", False):
+        return _architect_escalation.module
+    _architect_escalation.loaded = True
+    _architect_escalation.module = None
+    path = _overlay_module("architect_escalation.py")
+    if not path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("chaos_engine_architect_escalation", path)
+        if spec is None or spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None
+    _architect_escalation.module = module
+    return module
+
+
+_ARCH_EDIT_KINDS = frozenset(
+    {
+        "write",
+        "edit",
+        "multiedit",
+        "applypatch",
+        "patch",
+        "writefile",
+        "writetofile",
+        "editfile",
+        "createfile",
+        "replace",
+        "strreplace",
+        "searchreplace",
+        "notebookedit",
+        "replacefilecontent",
+        "multireplacefilecontent",
+        "replacestringinfile",
+        "multireplacestringinfile",
+    }
+)
+_EXTRA_VERIFY_MARKERS = (
+    "cargo test",
+    "go test",
+    "scripts/ci/",
+    "check_undefined_names",
+    "check_repo_hygiene",
+)
+
+
+def _is_architect_verification_command(command: str) -> bool:
+    if test_command(command):
+        return True
+    folded = str(command or "").casefold()
+    return any(marker in folded for marker in _EXTRA_VERIFY_MARKERS)
+
+
+def _failure_fingerprint(shown: dict, target: str, failure_class: str) -> str:
+    for key in ("error", "stderr", "message", "stdout", "output"):
+        raw = str(shown.get(key) or "").strip()
+        if not raw:
+            continue
+        first_line = next((line.strip() for line in raw.splitlines() if line.strip()), "")
+        if first_line:
+            return f"{failure_class}:{first_line[:120]}"
+    return f"{failure_class}:{target}"
+
+
+def _record_architect_post_tool(
+    event: dict, commands: tuple[str, ...], tool_name: str, session_id: str
+) -> None:
+    if not session_id:
+        return
+    result = event.get("tool_response", event.get("tool_result"))
+    if _tool_result_failed("PostToolUse", result):
+        return
+    esc = _architect_escalation()
+    if esc is None:
+        return
+    project = Path(str(event.get("cwd") or Path.cwd()))
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind in _ARCH_EDIT_KINDS:
+        tool_input = event.get("tool_input")
+        target_path = ""
+        try:
+            payload = _kernel.extract_file_payload(
+                str(tool_name or ""),
+                dict(tool_input) if isinstance(tool_input, dict) else {},
+            )
+            target_path = str(payload.path or "").replace("\\", "/")
+        except Exception:
+            target_path = ""
+        if ".chaos-engine-state/" not in target_path and not target_path.startswith(".chaos-engine-state"):
+            with contextlib.suppress(Exception):
+                esc.note_edit(project, session_id, target_path)
+    if commands and any(_is_architect_verification_command(cmd) for cmd in commands):
+        with contextlib.suppress(Exception):
+            esc.note_verification_pass(project, session_id)
+
+
 def _record_failed_result(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, session_id: str
 ) -> bool:
@@ -1338,6 +1438,7 @@ def _record_failed_result(
     if event.get("is_interrupt"):
         failure_class, missing_tool = "interrupted", None
         block_reason = None
+        shown: dict = {}
     else:
         failure_class, missing_tool = classify_result_failure(
             result if isinstance(result, dict) else {}, commands
@@ -1358,19 +1459,41 @@ def _record_failed_result(
         observation_id=event.get("tool_use_id") or event.get("toolUseId"),
         missing_tool=missing_tool,
     )
+    notes: list[str] = []
     if block_reason:
-        print(json.dumps({"additionalContext": block_reason}))
+        notes.append(block_reason)
     if missing_tool:
         note = reflection.env_unavailable_owner_note(session_id, missing_tool)
         if note:
-            print(json.dumps({"additionalContext": note}))
+            notes.append(note)
+    tripped = False
+    esc = _architect_escalation()
+    if esc is not None and session_id:
+        with contextlib.suppress(Exception):
+            streak_res = esc.note_verification_failure(
+                Path(str(event.get("cwd") or Path.cwd())),
+                session_id,
+                tool=tool_name,
+                command=commands[0] if commands else "",
+                target=target,
+                fingerprint=_failure_fingerprint(shown, target, failure_class),
+                failure_class=failure_class,
+                read_only=read_only,
+            )
+            if isinstance(streak_res, dict) and streak_res.get("tripped"):
+                tripped = True
+                directive = str(streak_res.get("directive") or "").strip()
+                if directive:
+                    notes.append(directive)
     _soft_significance_capture(
         event, event_name, failed=True, denied=False, tool_name=tool_name
     )
     checkpoint = reflection.pending_checkpoint(session_id)
     if checkpoint:
-        print(json.dumps({"additionalContext": checkpoint_reason(checkpoint, session_id)}))
-    return bool(checkpoint)
+        notes.append(checkpoint_reason(checkpoint, session_id))
+    if notes:
+        print(json.dumps({"additionalContext": "\n\n".join(notes)}))
+    return bool(checkpoint or tripped)
 
 
 def _unchanged_test_requested(event: dict, commands: tuple[str, ...], tool_name: str, session_id: str) -> bool:

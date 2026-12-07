@@ -79,6 +79,8 @@ writer to downshift it; apply the ladder on its next launch.
 
 An epic or high-complexity brief skips the free rung (`skip_reason=epic-skips-free`). A stall on that stream records `free=too-complex` and does not retry free (`epic-no-second-free`). A fixer for an adversarial-review or CI-investigation report uses writer tier `high` with reason `follows-adv-or-ci-report`. Reviewers and CI analysts stay `high`, never `xhigh`; a quota miss stays at `high`.
 
+Two-strike escalation: after 2 consecutive failed patch attempts, stop editing (the hook locks writes and writer/fixer dispatches). If root cause crosses the brief's file scope, return status `architect-escalation-required` with the 2 failed attempt summaries to the orchestrator; otherwise step back as Architect, run Graphify/MemPalace/Memory + RCA, and clear via `tool.py architect replan --rca "..."` plus a fresh plan before resuming edits.
+
 ## Reviewer
 
 Read-only. Reads the full diff, verifies claims, checks spec first and quality

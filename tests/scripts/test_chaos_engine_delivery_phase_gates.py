@@ -170,8 +170,11 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
             )
             self.assertNotEqual(0, joined.returncode, joined.stdout + joined.stderr)
             refused = joined.stdout + joined.stderr
+            folded = refused.casefold()
             self.assertTrue(
-                "Reflection required" in refused or "operation boundary" in refused.casefold(),
+                "Reflection required" in refused
+                or "operation boundary" in folded
+                or "architect escalation active" in folded,
                 refused,
             )
 
