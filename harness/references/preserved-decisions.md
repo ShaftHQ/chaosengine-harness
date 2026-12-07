@@ -118,6 +118,8 @@ It is not owner approval.
 
 Free models cannot do it or failed acceptance checks: record `free=too-complex`; use the cheapest qualified paid / metered models at the lowest task-appropriate effort (lowest reasoning effort sufficient).
 
+An epic or high-complexity brief skips the free rung (`skip_reason=epic-skips-free`). A stall on that stream records `free=too-complex` and does not retry free (`epic-no-second-free`). A fixer for an adversarial-review or CI-investigation report uses writer tier `high` with reason `follows-adv-or-ci-report`. Reviewers and CI analysts stay `high`, never `xhigh`; a quota miss stays at `high`.
+
 Tied cost: newer generation, never older generation.
 
 Stay on rung 4 until acceptance checks fail.

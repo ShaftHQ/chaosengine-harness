@@ -138,7 +138,7 @@ def free_rung_decision(complexity: str, *, stalled_once: bool = False) -> dict[s
 
 
 def choose_post_report_fixer_tier() -> dict[str, str]:
-    """A fixer that follows an advisory or CI report is always tier high."""
+    """A fixer that follows an adversarial or CI report is always tier high."""
     return {"tier": "high", "reason": POST_REPORT_FIXER_REASON}
 
 
