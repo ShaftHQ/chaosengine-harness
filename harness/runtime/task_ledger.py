@@ -47,7 +47,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess  # nosec B404 - fixed git argv only.
 import sys
 import time
@@ -929,6 +928,8 @@ def check_prereq(spec: str) -> tuple[bool, str]:
         except ValueError:
             return False, f"{spec}: needs a GiB number, for example {name}:2"
         if name == "disk":
+            import shutil
+
             free = shutil.disk_usage(os.environ.get("CHAOS_ENGINE_PREREQ_DISK_PATH") or ".").free / 2**30
         else:
             free = 0.0

@@ -357,6 +357,9 @@ _HOOK_NOTE = {"done": False, "event": "", "started": 0.0}
 
 def note_hook_time() -> None:
     """Append one content-free timing line. A write error does not change the decision."""
+    # User layer must not stamp a project checkout (coexistence: project wins).
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
+        return
     if _HOOK_NOTE["done"]:
         return
     _HOOK_NOTE["done"] = True

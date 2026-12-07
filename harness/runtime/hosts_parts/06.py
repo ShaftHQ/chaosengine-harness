@@ -511,8 +511,20 @@ def _install_with_existing_receipt(
         for relative in LIVE_PERSISTENT_PATHS:
             receipt_before[relative] = before[relative]
             receipt_after[relative] = after[relative]
+        live_matches = all(
+            read_file(project, project / relative) == receipt_after[relative]
+            for relative in managed_paths()
+        )
+        directories_owned = all(
+            (directory := project / relative).is_dir()
+            and read_file(project, directory / DIRECTORY_MARKER)
+            == directory_marker(project, receipt, relative)
+            for relative in receipt_directories(receipt)
+        )
         if (
             after == receipt_after
+            and live_matches
+            and directories_owned
             and receipt.get("coreCommit") == core_commit
             and receipt.get("capabilityPolicySha256") == desired_capability_digest
         ):

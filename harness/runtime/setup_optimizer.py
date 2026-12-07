@@ -32,6 +32,15 @@ def _backup(project: Path, source: Path, backups: list[str]) -> None:
     backups.append(str(dest))
 
 
+def _active_marketplace(path: Path) -> bool:
+    """Marketplace root only. Host skill dirs share the chaos-engine name."""
+    if path.name not in {"chaos-engine-project", "chaos-engine"}:
+        return False
+    if path.parent.name == "marketplaces":
+        return True
+    return path.parent.name == "plugins" and path.name == "chaos-engine"
+
+
 def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: bool = False) -> dict:
     """Repair plugin hooks, prune hashed marketplaces, and drop upgrade debris."""
     project = Path(project)
@@ -60,13 +69,23 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             root = base / host
             if not root.is_dir():
                 continue
-            for path in root.rglob("*"):
-                if path.is_dir() and _HASHED.fullmatch(path.name):
-                    if not dry_run:
-                        shutil.rmtree(path)
-                    fixed.append(f"marketplace:{path.name}")
-                elif path.is_dir() and path.name in {"chaos-engine-project", "chaos-engine"}:
-                    active.add(path.name)
+            # Live installs live at plugins/cache/<hash>. rglob would delete them.
+            for current, dirnames, _filenames in os.walk(root):
+                here = Path(current)
+                kept: list[str] = []
+                for name in dirnames:
+                    if name == "cache":
+                        continue
+                    path = here / name
+                    if _HASHED.fullmatch(name) and here.name in {"marketplaces", "client-marketplace"}:
+                        if not dry_run:
+                            shutil.rmtree(path)
+                        fixed.append(f"marketplace:{path.name}")
+                        continue
+                    if _active_marketplace(path):
+                        active.add(path.name)
+                    kept.append(name)
+                dirnames[:] = kept
     receipt = project / ".opencode" / "plugins" / "chaos-engine-receipt.js"
     for debris in (
         receipt,
