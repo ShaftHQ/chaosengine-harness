@@ -157,6 +157,13 @@ class SetupOptimizerTests(unittest.TestCase):
             self.assertNotIn("codex-one", codex.read_text(encoding="utf-8"))
             self.assertTrue(list((project / ".chaos-engine-state" / "backups").glob("*/*")))
 
+    def test_receipt_owned_mcp(self):
+     with self._tmp()as(d,r):
+      b=b'{"mcpServers":{"maven-tools-mcp":{"command":"npx"}}}\n';(p:=d/'.mcp.json').write_bytes(b)
+      (d/'.chaos-engine-hosts.json').write_text('{"after":{".mcp.json":"1"}}')
+      (r/'.cursor').mkdir();c=r/'.cursor/mcp.json';c.write_text('{"mcpServers":{"x":{}}}')
+      convert_host_mcps_to_cli(d,home=r);assert b==p.read_bytes()and{}==json.loads(c.read_text())['mcpServers']
+
     def test_default_user_scope_preserves_existing_project(self) -> None:
         scope = next(row for row in CATALOG if row.key == "install.scope")
         self.assertEqual(scope.default, "user")
