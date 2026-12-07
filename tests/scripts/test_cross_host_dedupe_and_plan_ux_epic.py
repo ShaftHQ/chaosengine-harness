@@ -472,3 +472,112 @@ def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
     assert not dg._plan_step_path(repo).exists()
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
     assert plan_model.load("named-local")["steps"][0]["status"] == "done"
+
+
+def test_review2_linked_worktree_overlay_fallback_resolves_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "wt-repo"
+    (repo / ".git").mkdir(parents=True)
+    # Copy real harness/runtime and harness/hooks, and materialize ONLY .chaos-engine/hooks/ (no .chaos-engine/runtime/)
+    shutil.copytree(ROOT / "harness" / "runtime", repo / "harness" / "runtime")
+    shutil.copytree(ROOT / "harness" / "hooks", repo / ".chaos-engine" / "hooks")
+
+    wt_hooks = repo / ".chaos-engine" / "hooks"
+    monkeypatch.syspath_prepend(str(wt_hooks))
+    wt_guard = _load(wt_hooks / "guard.py", "ce_wt_review2_guard")
+    wt_dg = _load(wt_hooks / "delegation_gate.py", "ce_wt_review2_dg")
+    wt_kernel = _load(wt_hooks / "kernel.py", "ce_wt_review2_kernel")
+
+    autoseed_mod = wt_guard._plan_autoseed_api()
+    assert autoseed_mod is not None
+    assert Path(autoseed_mod.__file__).resolve().parent == (repo / "harness" / "runtime").resolve()
+
+    dg_autoseed = wt_dg._load_runtime("runtime/plan_autoseed.py")
+    assert Path(dg_autoseed.__file__).resolve().parent == (repo / "harness" / "runtime").resolve()
+
+    old_cli = sys.modules.pop("plan_cli", None)
+    old_model = sys.modules.pop("plan_model", None)
+    try:
+        cli_mod, model_mod = wt_kernel._plan_modules()
+        assert Path(cli_mod.__file__).resolve().parent == (repo / "harness" / "runtime").resolve()
+        assert Path(model_mod.__file__).resolve().parent == (repo / "harness" / "runtime").resolve()
+    finally:
+        if old_cli is not None:
+            sys.modules["plan_cli"] = old_cli
+        if old_model is not None:
+            sys.modules["plan_model"] = old_model
+
+
+def test_review2_clear_stale_session_plan_never_stamps_marker_when_autoseed_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    plan_model.save(plan_model.fresh_plan("session", [plan_model.blank_step("s1", "Old", "done")], now=5.0))
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard_nomarker")
+    monkeypatch.setattr(guard, "_plan_autoseed_api", lambda: None)
+
+    guard._clear_stale_session_plan(tmp_path, "sess-no-autoseed")
+    marker = tmp_path / ".chaos-engine-state" / "sessions" / "sess-no-autoseed.plan-cleared"
+    assert not marker.exists()
+    assert plan_model.load("session") is not None
+
+
+def test_review2_mirror_todo_tool_does_not_overwrite_completed_named_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+    kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic650_kernel_mirror")
+
+    done_plan = plan_model.fresh_plan(
+        "completed-feat",
+        [plan_model.blank_step("s1", "Shipped feature A", "done")],
+        goal="Done feat",
+        now=10.0,
+    )
+    plan_model.save(done_plan)
+
+    assert kernel.mirror_todo_tool(
+        "TodoWrite",
+        {"todos": [{"content": "Brand new session task", "status": "in_progress"}]},
+        session_id="abc12345",
+    )
+    unchanged = plan_model.load("completed-feat")
+    assert [s["title"] for s in unchanged["steps"]] == ["Shipped feature A"]
+
+    sess = plan_model.load("session-abc12345")
+    assert sess is not None
+    assert [s["title"] for s in sess["steps"]] == ["Brand new session task"]
+
+
+def test_review2_shell_mutations_trigger_begin_diff_and_direct_edits_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard_shell_diff")
+    for idx, cmd in enumerate(
+        (
+            "sed -i 's/old/new/' README.md",
+            "python3 -c \"open('README.md','w').write('new')\"",
+        ),
+        start=1,
+    ):
+        repo = tmp_path / f"repo-{idx}"
+        repo.mkdir()
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "t"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.invalid"], check=True)
+        (repo / "README.md").write_text("old\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+        monkeypatch.chdir(repo)
+
+        guard._delegation_block({"cwd": str(repo)}, "PreToolUse", "Bash", {"command": cmd}, (cmd,))
+        snap = repo / ".chaos-engine-state" / "diff-snapshot.json"
+        assert snap.is_file(), f"missing diff-snapshot.json for {cmd}"
+
+        (repo / "README.md").write_text("new\n", encoding="utf-8")
+        guard._finish_delegation_diff({"cwd": str(repo)}, "Bash", {"command": cmd}, (cmd,))
+        log_path = repo / ".chaos-engine-state" / "direct-edits.jsonl"
+        assert log_path.is_file(), f"missing direct-edits.jsonl for {cmd}"
+        assert "README.md" in log_path.read_text(encoding="utf-8")
