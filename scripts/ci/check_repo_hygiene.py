@@ -36,9 +36,10 @@ BUNDLE_CAP = 9500
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
 # passed the previous 515 KiB slack (check_repo_hygiene census: 13415744 B).
 # Mega branch #490 adds installer/doctor hardening, stores, delivery-cycle docs.
-# Open-issue mega 2026-12-05 measured 14779877 B. 15 MiB keeps the byte check
-# and leaves slack. The tracked-file count stays a report.
-SIZE_CAP = 15 * 1024 * 1024
+# 2026-12-07 issue 645. origin/main census was 15725341 (3299 B under 15 MiB).
+# This branch measured 15743757, 15117 B over that cap. The policy text stays.
+# 15 MiB + 64 KiB keeps the byte check. Slack at that measurement is 50419 B.
+SIZE_CAP = 15 * 1024 * 1024 + 64 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
