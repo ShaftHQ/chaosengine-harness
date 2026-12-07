@@ -95,7 +95,7 @@ def apply_plugin_client_health(
         if "detail" not in components["plugins"]:
             components["plugins"]["detail"] = (
                 "Detected client marketplace/plugin activation is unhealthy. "
-                f"Run `{_doctor_python_cli()} .chaos-engine/install.py repair --project . "
+                f"Run `{_doctor_python_cli()} .chaos-engine/install.py repair "
                 "--component plugins`, restart the client, then rerun doctor."
             )
 

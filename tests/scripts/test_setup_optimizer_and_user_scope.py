@@ -318,6 +318,79 @@ class SetupOptimizerTests(unittest.TestCase):
             self.assertIn("--layer user", command)
             self.assertFalse(user_skill.exists())
 
+    def test_active_and_live_multirepo_hashed_marketplaces_survive_heal(self) -> None:
+        from runtime.hosts import activation_contract
+
+        with self._tmp() as (project, home):
+            manifest = project / "plugins" / "chaos-engine" / ".codex-plugin" / "plugin.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text(json.dumps({"name": "chaos-engine", "version": "1.2.3"}) + "\n", encoding="utf-8")
+            _bundle, active_name, _plugin_id, _ver = activation_contract(project)
+
+            repo_b = project.parent / "repo-b"
+            manifest_b = repo_b / "plugins" / "chaos-engine" / ".codex-plugin" / "plugin.json"
+            manifest_b.parent.mkdir(parents=True)
+            manifest_b.write_text(json.dumps({"name": "chaos-engine", "version": "1.2.3"}) + "\n", encoding="utf-8")
+            _bundle_b, repo_b_name, _pid_b, _ver_b = activation_contract(repo_b)
+
+            orphan_name = "chaos-engine-deadbeef1234"
+            cache_root = home / ".claude" / "plugins" / "cache"
+            for mkt in (active_name, repo_b_name, orphan_name):
+                d = cache_root / mkt / "chaos-engine" / "1.2.3"
+                d.mkdir(parents=True)
+                (d / "plugin.json").write_text("{}\n", encoding="utf-8")
+
+            known = home / ".claude" / "plugins" / "known_marketplaces.json"
+            known.parent.mkdir(parents=True, exist_ok=True)
+            known.write_text(
+                json.dumps(
+                    {
+                        active_name: {"installLocation": str(project)},
+                        repo_b_name: {"installLocation": str(repo_b)},
+                        orphan_name: {"installLocation": str(project.parent / "deleted-repo")},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            installed = home / ".claude" / "plugins" / "installed_plugins.json"
+            installed.write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "plugins": {
+                            f"chaos-engine@{active_name}": [
+                                {"projectPath": str(project), "installPath": str(cache_root / active_name)}
+                            ],
+                            f"chaos-engine@{repo_b_name}": [
+                                {"projectPath": str(repo_b), "installPath": str(cache_root / repo_b_name)}
+                            ],
+                            f"chaos-engine@{orphan_name}": [
+                                {"projectPath": str(project.parent / "deleted-repo"), "installPath": str(cache_root / orphan_name)}
+                            ],
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            healed = heal_upgrade_debris(project, home=home)
+            self.assertTrue((cache_root / active_name / "chaos-engine" / "1.2.3" / "plugin.json").is_file())
+            self.assertTrue((cache_root / repo_b_name / "chaos-engine" / "1.2.3" / "plugin.json").is_file())
+            self.assertFalse((cache_root / orphan_name).exists())
+            self.assertIn(f"plugin-cache:{orphan_name}", healed["fixed"])
+
+            known_after = json.loads(known.read_text(encoding="utf-8"))
+            self.assertIn(active_name, known_after)
+            self.assertIn(repo_b_name, known_after)
+            self.assertNotIn(orphan_name, known_after)
+
+            installed_after = json.loads(installed.read_text(encoding="utf-8"))
+            self.assertIn(f"chaos-engine@{active_name}", installed_after["plugins"])
+            self.assertIn(f"chaos-engine@{repo_b_name}", installed_after["plugins"])
+            self.assertNotIn(f"chaos-engine@{orphan_name}", installed_after["plugins"])
+
     def _tmp(self):
         import tempfile
         from contextlib import contextmanager
