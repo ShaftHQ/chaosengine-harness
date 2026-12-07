@@ -62,19 +62,33 @@ def test_user_layer_payload_and_native_schemas(tmp_path: Path, monkeypatch: pyte
         "subagentStart",
         "subagentStop",
         "stop",
+        "sessionEnd",
     }
     assert cursor["hooks"]["preToolUse"][0]["failClosed"] is True
     claude = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert set(LIFECYCLE) <= set(claude["hooks"])
+    codex = json.loads((home / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+    assert set(LIFECYCLE) <= set(codex["hooks"])
+    assert codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] == 3
     copilot = json.loads((home / ".copilot" / "hooks" / "chaos-engine-user.json").read_text(encoding="utf-8"))
     assert copilot["version"] == 1
-    assert "preToolUse" in copilot["hooks"] and "agentStop" in copilot["hooks"]
+    assert {"sessionStart", "sessionEnd", "userPromptSubmitted", "preToolUse", "postToolUse", "subagentStart", "subagentStop", "agentStop", "errorOccurred"} <= set(copilot["hooks"])
+    assert "bash" in copilot["hooks"]["sessionEnd"][0] and "powershell" in copilot["hooks"]["sessionEnd"][0]
+    assert "bash" in copilot["hooks"]["errorOccurred"][0] and "powershell" in copilot["hooks"]["errorOccurred"][0]
     gemini = json.loads((home / ".gemini" / "settings.json").read_text(encoding="utf-8"))
-    assert {"SessionStart", "BeforeTool", "AfterTool"} <= set(gemini["hooks"])
+    assert {"SessionStart", "SessionEnd", "BeforeTool", "AfterTool", "BeforeAgent", "AfterAgent"} <= set(gemini["hooks"])
     agy = json.loads((home / ".gemini" / "config" / "hooks.json").read_text(encoding="utf-8"))
-    assert set(LIFECYCLE) <= set(agy["chaos-engine-user"])
+    assert {"SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"} == set(agy["chaos-engine-user"])
+    for event_name in ("PreToolUse", "PostToolUse"):
+        assert "matcher" in agy["chaos-engine-user"][event_name][0]
+        assert "hooks" in agy["chaos-engine-user"][event_name][0]
+    for event_name in ("SessionStart", "PreInvocation", "PostInvocation", "Stop"):
+        assert "matcher" not in agy["chaos-engine-user"][event_name][0]
+        assert agy["chaos-engine-user"][event_name][0]["type"] == "command"
     plugin = (home / ".config" / "opencode" / "plugins" / "chaos-engine-user" / "index.js").read_text(encoding="utf-8")
     assert "@opencode/plugin" in plugin
     assert ".chaos-engine" in plugin
     assert "decision: 'allow'" in plugin
     assert "--layer" in plugin
+    for observe_name in ("context", "compaction", "generate", "title", "retry", "fork"):
+        assert observe_name in plugin

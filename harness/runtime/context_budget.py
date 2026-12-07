@@ -427,6 +427,8 @@ def product_read_block_reason(
     commands: tuple[str, ...] = (),
 ) -> str | None:
     """PreToolUse deny at 50 product reads. ``tool.py retrieve`` stays allowed."""
+    if not str(session_id or "").strip():
+        return None
     texts = _command_texts(tool_input, commands)
     if _is_retrieve(texts):
         return None
@@ -451,6 +453,8 @@ def product_read_post_note(
     commands: tuple[str, ...] = (),
 ) -> str:
     """Count a finished product read. Warn once at 25, before the first dispatch."""
+    if not str(session_id or "").strip():
+        return ""
     texts = _command_texts(tool_input, commands)
     if _is_retrieve(texts):
         return ""
