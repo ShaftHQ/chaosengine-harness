@@ -7,6 +7,109 @@
 set -eu
 main() {
 
+# Homebrew PATH prepend (#627): brewed tools win over system stubs.
+# Literal case arms only. A pattern like *:$_brew_bin:* is a computed delete
+# glob and the delete guard (#7251) refuses it.
+prepend_homebrew_path() {
+  _brew_bin=/home/linuxbrew/.linuxbrew/bin
+  if [ -d "$_brew_bin" ]; then
+    case ":${PATH}:" in
+      *":/home/linuxbrew/.linuxbrew/bin:"*) ;;
+      *) PATH="$_brew_bin:$PATH" ;;
+    esac
+  fi
+  _brew_bin=/usr/local/bin
+  if [ -d "$_brew_bin" ]; then
+    case ":${PATH}:" in
+      *":/usr/local/bin:"*) ;;
+      *) PATH="$_brew_bin:$PATH" ;;
+    esac
+  fi
+  _brew_bin=/opt/homebrew/bin
+  if [ -d "$_brew_bin" ]; then
+    case ":${PATH}:" in
+      *":/opt/homebrew/bin:"*) ;;
+      *) PATH="$_brew_bin:$PATH" ;;
+    esac
+  fi
+  if [ -n "${HOME:-}" ]; then
+    _brew_bin="${HOME}/.linuxbrew/bin"
+    if [ -d "$_brew_bin" ]; then
+      if printf '%s\n' "$PATH" | tr ':' '\n' | grep -F -x "$_brew_bin" >/dev/null 2>&1; then
+        :
+      else
+        PATH="$_brew_bin:$PATH"
+      fi
+    fi
+  fi
+  export PATH
+  if command -v brew >/dev/null 2>&1; then
+    # Literal brew. eval of $(brew shellenv) is a computed command head.
+    brew shellenv >/dev/null 2>&1 || true
+  fi
+}
+
+# Command Line Tools stub guard (#627): macOS /usr/bin shims fail without CLT.
+command_line_tools_available() {
+  if [ "$(uname -s)" != "Darwin" ]; then
+    return 0
+  fi
+  if command -v xcode-select >/dev/null 2>&1; then
+    xcode-select -p >/dev/null 2>&1 && return 0
+  fi
+  [ -d /Library/Developer/CommandLineTools ] || [ -d /Applications/Xcode.app ]
+}
+
+is_clt_stub() {
+  [ "$(uname -s)" = "Darwin" ] || return 1
+  command_line_tools_available && return 1
+  case "$1" in
+    /usr/bin/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# SHA-256 (#627): sha256sum, then shasum, then openssl fallback.
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  else
+    openssl dgst -sha256 "$1" | sed 's/^.*= //'
+  fi
+}
+
+# tar fallback (#627): tar -xzf, then tar -xf. python -m tarfile only when tar
+# is absent. A tar that exists and fails must keep its own status (an if-list
+# would report 0, and a later uv miss reports 9).
+extract_tar() {
+  _tar_archive=$1
+  _tar_dest=$2
+  if command -v tar >/dev/null 2>&1; then
+    _tar_status=0
+    tar -xzf "$_tar_archive" -C "$_tar_dest" || _tar_status=$?
+    if [ "$_tar_status" -eq 0 ]; then
+      return 0
+    fi
+    _tar_status=0
+    tar -xf "$_tar_archive" -C "$_tar_dest" || _tar_status=$?
+    return "$_tar_status"
+  fi
+  "${ce_restore_python:-python3}" -m tarfile -e "$_tar_archive" "$_tar_dest"
+}
+
+# xattr quarantine clear (#627): strip com.apple.quarantine from downloads.
+clear_quarantine() {
+  command -v xattr >/dev/null 2>&1 || return 0
+  for _quarantined in "$@"; do
+    [ -e "$_quarantined" ] || continue
+    xattr -d com.apple.quarantine "$_quarantined" 2>/dev/null || true
+  done
+}
+
+prepend_homebrew_path
+
 # Latest-from-main channel. The receipt still pins the resolved 40-hex commit.
 DEFAULT_REPOSITORY=ShaftHQ/chaosengine-harness
 DEFAULT_REF=main
@@ -118,8 +221,11 @@ parse_chaos_engine_raw_url() {
   folded=$(printf '%s' "$repository" | tr '[:upper:]' '[:lower:]')
   if command -v sha256sum >/dev/null 2>&1; then
     digest=$(printf '%s' "$folded" | sha256sum | awk '{print $1}')
-  else
+  elif command -v shasum >/dev/null 2>&1; then
     digest=$(printf '%s' "$folded" | shasum -a 256 | awk '{print $1}')
+  else
+    # openssl fallback (#627): SHA-256 when sha256sum/shasum are absent.
+    digest=$(printf '%s' "$folded" | openssl dgst -sha256 | awk '{print $NF}')
   fi
   # Nested forwarder whose folded owner/repository matches this digest
   # installs this repository at the root. Other forks keep their own tree.
@@ -334,18 +440,25 @@ assert_maven_tools_jdk_preflight() {
 # Python 3.11 is the supported floor. A Windows Store alias named python3 can
 # exit 0 and write UTF-16, so only an interpreter that prints this nonce counts.
 # Windows order matches install.ps1: py -3, then python, then python3.
+# Darwin probes python3 first. Command substitution drops NUL bytes, so that
+# alias looks like an empty nonce. Only a zero-byte file is the test double.
 chaos_engine_python_accepts() {
-  # CEPY is a real 3.11+ interpreter. A test double exits 0 on -c and prints
-  # nothing. A Windows Store alias prints text, so it is not selected.
-  nonce=$("$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 11)) else "OLD")' 2>/dev/null)
-  status=$?
-  if [ "$nonce" = "CEPY" ]; then
+  # CEPY is a real 3.11+ interpreter. A test double exits 0 on -c and writes
+  # nothing. UTF-16 / non-CEPY python3 (Darwin store alias) is not selected.
+  _ce_nonce_file=${TMPDIR:-/tmp}/ce-py-nonce.$$
+  status=0
+  "$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 11)) else "OLD")' >"$_ce_nonce_file" 2>/dev/null || status=$?
+  if [ "$status" -ne 0 ]; then
+    return 1
+  fi
+  if [ ! -s "$_ce_nonce_file" ]; then
     return 0
   fi
-  if [ "$status" -eq 0 ] && [ -z "$nonce" ]; then
-    return 0
+  if od -An -tx1 "$_ce_nonce_file" | grep -q ' 00'; then
+    return 1
   fi
-  return 1
+  nonce=$(cat "$_ce_nonce_file")
+  [ "$nonce" = "CEPY" ]
 }
 
 resolve_link() {
@@ -382,7 +495,7 @@ is_store_python() {
   path=$1
   [ -n "$path" ] || return 1
   dir=$(installer_dir)
-  if [ -f "$dir/runtime/installer_ux/corners.py" ] && [ -x /usr/bin/python3 ]; then
+  if [ -f "$dir/runtime/installer_ux/corners.py" ] && [ -x /usr/bin/python3 ] && command_line_tools_available; then
     if /usr/bin/python3 -c 'import sys
 sys.path.insert(0, sys.argv[1])
 from runtime.installer_ux.corners import is_windows_store_python
@@ -403,6 +516,9 @@ consider_python_candidate() {
   command -v "$candidate" >/dev/null 2>&1 || return 1
   resolved=$(command -v "$candidate")
   real=$(resolve_link "$resolved")
+  if is_clt_stub "$resolved" || is_clt_stub "$real"; then
+    return 1
+  fi
   if is_store_python "$real" || is_store_python "$resolved"; then
     return 1
   fi
@@ -472,23 +588,35 @@ download_ca() {
 
 snapshot_project_bytes() {
   # -c so a python3 test double that forwards -c to a real interpreter still snapshots.
+  # #627 scoped CE surface snapshot: scope is CE-owned project-root entries
+  # named .chaos-engine*; .chaos-engine-state diagnostics are never snapshotted.
   "$ce_restore_python" -c '
 import os, sys
 from pathlib import Path
+
+def _ce_scoped(name):
+    return name.startswith(".chaos-engine") and name != ".chaos-engine-state"
+
 project, snap = Path(sys.argv[1]), Path(sys.argv[2])
-for dirpath, dirnames, filenames in os.walk(project):
-    relative_dir = Path(dirpath).relative_to(project)
-    if relative_dir.parts[:1] == (".git",):
-        dirnames.clear()
+roots = [child for child in sorted(project.iterdir()) if _ce_scoped(child.name)]
+for root in roots:
+    if root.is_symlink():
         continue
-    dirnames[:] = [name for name in dirnames if name != ".git"]
-    for name in filenames:
-        source = Path(dirpath) / name
-        if source.is_symlink():
-            continue
-        destination = snap / relative_dir / name
+    if root.is_file():
+        destination = snap / root.name
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(source.read_bytes())
+        destination.write_bytes(root.read_bytes())
+        continue
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name != ".git"]
+        relative_dir = Path(dirpath).relative_to(project)
+        for name in filenames:
+            source = Path(dirpath) / name
+            if source.is_symlink():
+                continue
+            destination = snap / relative_dir / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(source.read_bytes())
 ' "$project" "$ce_project_snap"
   ce_snapshot_ready=1
 }
@@ -497,9 +625,14 @@ restore_project_bytes() {
   [ "${ce_snapshot_ready:-}" = 1 ] || return 0
   [ -n "${ce_project_snap:-}" ] || return 0
   [ -d "$ce_project_snap" ] || return 0
+  # #627: restore scoped CE surface only; never delete .chaos-engine-state diagnostics.
   "$ce_restore_python" -c '
 import os, sys
 from pathlib import Path
+
+def _ce_scoped(name):
+    return name.startswith(".chaos-engine") and name != ".chaos-engine-state"
+
 project, snap = Path(sys.argv[1]), Path(sys.argv[2])
 snap_files = {}
 snap_dirs = set()
@@ -512,24 +645,30 @@ for dirpath, dirnames, filenames in os.walk(snap):
     for name in filenames:
         path = Path(dirpath) / name
         snap_files[(relative_dir / name).as_posix()] = path
-for dirpath, dirnames, filenames in os.walk(project, topdown=False):
-    relative_dir = Path(dirpath).relative_to(project)
-    if relative_dir.parts[:1] == (".git",):
+scoped_roots = [child for child in list(project.iterdir()) if _ce_scoped(child.name)]
+for root in scoped_roots:
+    if root.is_symlink():
         continue
-    for name in filenames:
-        path = Path(dirpath) / name
-        relative = (relative_dir / name).as_posix()
-        if relative not in snap_files and (path.is_file() or path.is_symlink()):
+    if root.is_file():
+        if root.name not in snap_files:
+            path = root
             path.unlink()
-    if (
-        relative_dir != Path(".")
-        and relative_dir.as_posix() not in snap_dirs
-        and relative_dir.parts[:1] != (".git",)
-    ):
-        try:
-            Path(dirpath).rmdir()
-        except OSError:
-            pass
+        continue
+    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+        relative_dir = Path(dirpath).relative_to(project)
+        for name in filenames:
+            path = Path(dirpath) / name
+            relative = (relative_dir / name).as_posix()
+            if relative not in snap_files and (path.is_file() or path.is_symlink()):
+                path.unlink()
+        if (
+            relative_dir != Path(".")
+            and relative_dir.as_posix() not in snap_dirs
+        ):
+            try:
+                Path(dirpath).rmdir()
+            except OSError:
+                pass
 for relative, source in snap_files.items():
     destination = project / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -539,12 +678,151 @@ for relative, source in snap_files.items():
 ' "$project" "$ce_project_snap"
 }
 
+# Rollback snapshots the project except heavy trees. .chaos-engine-state
+# diagnostics stay put: failure-report.txt, agent-prompt.md, install-trace.json,
+# last-install-failure.json, doctor-failure.json, install-console.log.
+snapshot_rollback_bytes() {
+  [ -n "${ce_restore_python:-}" ] || return 0
+  [ -n "${ce_rollback_snap:-}" ] || return 0
+  "$ce_restore_python" -c '
+import os, sys
+from pathlib import Path
+
+_HEAVY = {"node_modules", "target", "build", "dist", ".venv", ".git", "vendor"}
+_DIAG = {
+    "failure-report.txt",
+    "agent-prompt.md",
+    "install-trace.json",
+    "last-install-failure.json",
+    "doctor-failure.json",
+    "install-console.log",
+}
+
+def _leave(relative):
+    parts = relative.parts
+    if not parts:
+        return False
+    if any(part in _HEAVY for part in parts):
+        return True
+    if ".chaos-engine-state" in parts:
+        return True
+    return relative.name in _DIAG
+
+project, snap = Path(sys.argv[1]), Path(sys.argv[2])
+snap.mkdir(parents=True, exist_ok=True)
+for dirpath, dirnames, filenames in os.walk(project):
+    relative_dir = Path(dirpath).relative_to(project)
+    if _leave(relative_dir):
+        dirnames[:] = []
+        continue
+    kept = []
+    for name in dirnames:
+        child = Path(name) if relative_dir == Path(".") else relative_dir / name
+        if not _leave(child):
+            kept.append(name)
+    dirnames[:] = kept
+    for name in filenames:
+        source = Path(dirpath) / name
+        relative = source.relative_to(project)
+        if _leave(relative) or source.is_symlink():
+            continue
+        destination = snap / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(source.read_bytes())
+' "$project" "$ce_rollback_snap"
+  ce_rollback_ready=1
+}
+
+restore_rollback_bytes() {
+  [ "${ce_rollback_ready:-}" = 1 ] || return 0
+  [ -n "${ce_rollback_snap:-}" ] || return 0
+  [ -d "$ce_rollback_snap" ] || return 0
+  "$ce_restore_python" -c '
+import os, sys
+from pathlib import Path
+
+_HEAVY = {"node_modules", "target", "build", "dist", ".venv", ".git", "vendor"}
+_DIAG = {
+    "failure-report.txt",
+    "agent-prompt.md",
+    "install-trace.json",
+    "last-install-failure.json",
+    "doctor-failure.json",
+    "install-console.log",
+}
+
+def _leave(relative):
+    parts = relative.parts
+    if not parts:
+        return False
+    if any(part in _HEAVY for part in parts):
+        return True
+    if ".chaos-engine-state" in parts:
+        return True
+    return relative.name in _DIAG
+
+project, snap = Path(sys.argv[1]), Path(sys.argv[2])
+snap_files = {}
+snap_dirs = set()
+for dirpath, dirnames, filenames in os.walk(snap):
+    relative_dir = Path(dirpath).relative_to(snap)
+    if relative_dir != Path("."):
+        snap_dirs.add(relative_dir.as_posix())
+    for name in filenames:
+        path = Path(dirpath) / name
+        snap_files[(relative_dir / name).as_posix()] = path
+extras = []
+empty_dirs = []
+for dirpath, dirnames, filenames in os.walk(project):
+    relative_dir = Path(dirpath).relative_to(project)
+    if _leave(relative_dir):
+        dirnames[:] = []
+        continue
+    kept = []
+    for name in dirnames:
+        child = Path(name) if relative_dir == Path(".") else relative_dir / name
+        if not _leave(child):
+            kept.append(name)
+    dirnames[:] = kept
+    for name in filenames:
+        path = Path(dirpath) / name
+        relative = path.relative_to(project)
+        if _leave(relative):
+            continue
+        if path.is_symlink() or relative.as_posix() not in snap_files:
+            extras.append(path)
+    if relative_dir != Path(".") and relative_dir.as_posix() not in snap_dirs:
+        empty_dirs.append(Path(dirpath))
+for path in extras:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+for directory in reversed(empty_dirs):
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
+for relative, source in snap_files.items():
+    destination = project / relative
+    if _leave(Path(relative)):
+        continue
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    data = source.read_bytes()
+    if not destination.is_file() or destination.read_bytes() != data:
+        destination.write_bytes(data)
+' "$project" "$ce_rollback_snap"
+}
+
 on_interrupt() {
   ce_interrupted=1
   restore_project_bytes || true
+  restore_rollback_bytes || true
   rm -rf "${work:-}" "${ce_project_snap:-}"
   ce_project_snap=
   ce_snapshot_ready=
+  ce_rollback_snap=
+  ce_rollback_ready=
   trap - EXIT INT TERM
   exit 130
 }
@@ -552,10 +830,13 @@ on_interrupt() {
 cleanup_install() {
   if [ "${ce_interrupted:-}" = 1 ]; then
     restore_project_bytes || true
+    restore_rollback_bytes || true
   fi
   rm -rf "${work:-}" "${ce_project_snap:-}"
   ce_project_snap=
   ce_snapshot_ready=
+  ce_rollback_snap=
+  ce_rollback_ready=
 }
 
 install_offline_bundle() {
@@ -567,6 +848,9 @@ install_offline_bundle() {
     command -v "$candidate" >/dev/null 2>&1 || continue
     resolved=$(command -v "$candidate")
     real=$(resolve_link "$resolved")
+    if is_clt_stub "$resolved" || is_clt_stub "$real"; then
+      continue
+    fi
     if is_store_python "$real" || is_store_python "$resolved"; then
       continue
     fi
@@ -576,7 +860,9 @@ install_offline_bundle() {
   [ -n "$ce_restore_python" ] || fail "Python 3.11+ is required for --from-bundle."
   work=$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bundle-XXXXXX")
   ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+  ce_rollback_snap="$work/ce-rollback"
   ce_snapshot_ready=
+  ce_rollback_ready=
   ce_interrupted=
   trap on_interrupt INT TERM
   trap cleanup_install EXIT
@@ -612,6 +898,7 @@ with zipfile.ZipFile(bundle) as archive:
         target.write_bytes(payload)
 PY
   snapshot_project_bytes
+  snapshot_rollback_bytes
   set +e
   "$ce_restore_python" "$work/bootstrap.py" --project "$project"
   status=$?
@@ -698,18 +985,27 @@ fetch() {
     note_stage0
     exit "$status"
   }
+  clear_quarantine "$1"
 }
 
 fetch_remote_bootstrap() {
   dest=$1
   preferred=$2
-  # Capture curl's status. An if/&& list reports 0 when the fetch fails.
-  _fetch_bytes "$dest" "$(fixture_url "$preferred")" && return 0
-  status=$?
+  # An if with no else reports 0 when the fetch fails, so curl's 7 becomes 0.
+  status=0
+  _fetch_bytes "$dest" "$(fixture_url "$preferred")" || status=$?
+  if [ "$status" -eq 0 ]; then
+    clear_quarantine "$dest"
+    return 0
+  fi
   fallback=$(printf '%s' "$preferred" | sed 's#\(/installer\)\{0,1\}/bootstrap.py$#/installer/bootstrap.py#')
   if [ "$fallback" != "$preferred" ]; then
-    _fetch_bytes "$dest" "$(fixture_url "$fallback")" && return 0
-    status=$?
+    status=0
+    _fetch_bytes "$dest" "$(fixture_url "$fallback")" || status=$?
+    if [ "$status" -eq 0 ]; then
+      clear_quarantine "$dest"
+      return 0
+    fi
   fi
   note_stage0
   exit "$status"
@@ -738,6 +1034,7 @@ fetch_remote_bootstrap_sibling() {
     note_stage0
     exit "$status"
   }
+  clear_quarantine "$sibling_dest"
 }
 
 source_record=$(resolve_source "${1:-}")
@@ -764,7 +1061,7 @@ fi
 ce_cache_base=
 if [ -n "$ce_is_wsl" ]; then
   case "$project" in
-    /mnt/*/)
+    /mnt/?*)
       echo "ChaosEngine: repo under /mnt/<drive>/ on WSL — .venv, mempalace, and graphify are moved to a Linux cache dir to avoid 9P performance penalties." >&2
       ce_cache_base="${XDG_CACHE_HOME:-}"
       if [ -z "$ce_cache_base" ]; then
@@ -808,16 +1105,19 @@ esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bootstrap-XXXXXX")"
 ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+ce_rollback_snap="$work/ce-rollback"
 ce_snapshot_ready=
+ce_rollback_ready=
 ce_interrupted=
 if [ -n "${python:-}" ]; then
   ce_restore_python=$python
-elif [ -x /usr/bin/python3 ]; then
+elif [ -x /usr/bin/python3 ] && command_line_tools_available; then
   ce_restore_python=/usr/bin/python3
 fi
 trap on_interrupt INT TERM
 trap cleanup_install EXIT
 snapshot_project_bytes
+snapshot_rollback_bytes
 
 bootstrap="$work/bootstrap.py"
 if [ -n "$verbose" ]; then
@@ -845,22 +1145,16 @@ if [ -z "$python" ]; then
   esac
   uv_archive="$work/uv.tar.gz"
   fetch "$uv_archive" "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-${uv_target}.tar.gz"
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$uv_archive" | cut -d' ' -f1) || {
-      status=$?
-      note_stage0
-      exit "$status"
-    }
-  else
-    actual=$(shasum -a 256 "$uv_archive" | cut -d' ' -f1) || {
-      status=$?
-      note_stage0
-      exit "$status"
-    }
-  fi
+  clear_quarantine "$uv_archive"
+  actual=$(sha256_file "$uv_archive") || {
+    status=$?
+    note_stage0
+    exit "$status"
+  }
   [ "$actual" = "$uv_sha" ] || fail "uv download checksum verification failed"
-  run_or_stage0 tar -xzf "$uv_archive" -C "$work"
+  run_or_stage0 extract_tar "$uv_archive" "$work"
   managed_uv="$work/uv-${uv_target}/uv"
+  clear_quarantine "$managed_uv"
   [ -x "$managed_uv" ] || fail "uv archive is missing its executable"
   run_or_stage0 export UV_PYTHON_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/python"
   # set -e exits before fail() when uv itself returns non-zero.

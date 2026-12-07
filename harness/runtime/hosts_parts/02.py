@@ -1064,6 +1064,8 @@ def managed_paths() -> tuple[str, ...]:
         "plugins/chaos-engine/hooks/launch.js",
         "plugins/chaos-engine/hooks/launch.py",
         "plugins/chaos-engine/hooks/lifecycle.py",
+        "plugins/chaos-engine/hooks/entry_gate.py",
+        "plugins/chaos-engine/hooks/hook_dedupe.py",
         "plugins/chaos-engine/hooks/matchers.json",
         "plugins/chaos-engine/hooks/reflection.py",
         "plugins/chaos-engine/hooks/session_scratch.py",

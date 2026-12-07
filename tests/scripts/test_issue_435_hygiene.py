@@ -255,11 +255,13 @@ def test_skill_only_diff_skips_installer_and_keeps_offline_job() -> None:
         for pattern in patterns:
             assert pattern in text
     ci = (workflows / "ci.yml").read_text(encoding="utf-8")
-    offline = ci.split("  harness-suite:", 1)[0]
+    offline = ci.split("  harness-tests:", 1)[0]
     assert "name: Offline structure and syntax checks" in offline
     assert "paths-ignore:" not in offline
-    assert "needs: heavy-schedule" in ci
-    assert "needs.heavy-schedule.outputs.core == 'true'" in ci
+    assert "python3 scripts/ci/docs_drift.py --all" in offline
+    assert "needs: offline-checks" in ci
+    assert "needs.offline-checks.outputs.core == 'true'" in ci
+    assert "run_test_shard.py" in ci
 
 
 def test_tree_size_dead_modules_and_production_loader() -> None:

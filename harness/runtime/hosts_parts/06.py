@@ -457,10 +457,13 @@ def _install_with_existing_receipt(
     maven_docker: tuple[str, str] | None,
     upgrade_snapshot: dict[str, object] | None,
     receipt_path: Path,
+    install_scope: str | None = None,
 ) -> dict[str, object]:
     """Resume or upgrade when a host receipt already exists."""
     host_anchor(project)
     receipt, raw = read_receipt(project)
+    if install_scope is not None:
+        receipt["installScope"] = install_scope
     before = decode_images(receipt["before"], nullable=True)
     after = decode_images(receipt["after"], nullable=True)
     if receipt["phase"] == "installed":
@@ -587,6 +590,7 @@ def install(
     rollback_mempalace_state: dict[str, object] | None = None,
     maven_docker: tuple[str, str] | None = None,
     upgrade_snapshot: dict[str, object] | None = None,
+    install_scope: str | None = None,
 ) -> dict[str, object]:
     project = project.resolve()
     consume_merge_handoffs()
@@ -612,6 +616,7 @@ def install(
             maven_docker=maven_docker,
             upgrade_snapshot=upgrade_snapshot,
             receipt_path=receipt_path,
+            install_scope=install_scope,
         )
 
     before = current_images(project)
@@ -641,6 +646,7 @@ def install(
         "rollbackIntent": None,
         "before": encode_images(before),
         "after": encode_images(after),
+        **({"installScope": install_scope} if install_scope is not None else {}),
     }
     _stamp_exact_rollback_fields(
         project,
@@ -1239,6 +1245,12 @@ def prepare_uninstall(
     return receipt
 
 
+def _remove_os_metadata(path: Path) -> None:
+    for entry in path.iterdir():
+        if is_os_metadata(entry) and entry.is_file() and not is_link_or_reparse(entry):
+            entry.unlink()
+
+
 def remove_created_directories(project: Path, receipt: dict[str, object]) -> None:
     for relative in reversed(receipt_directories(receipt)):
         path = project / relative
@@ -1253,7 +1265,8 @@ def remove_created_directories(project: Path, receipt: dict[str, object]) -> Non
             claim_content = read_file(project, claim)
             if marker_content is None and claim_content is None:
                 continue
-            if marker_content is None and claim_content == b"" and not any(path.iterdir()):
+            if marker_content is None and claim_content == b"" and not own_directory_entries(path):
+                _remove_os_metadata(path)
                 path.rmdir()
                 claim.unlink()
                 continue
@@ -1261,10 +1274,12 @@ def remove_created_directories(project: Path, receipt: dict[str, object]) -> Non
                 raise ValueError(f"ChaosEngine host directory ownership drift detected: {path}")
             write_directory_claim(project, receipt, relative)
             marker.unlink()
+            if not own_directory_entries(path):
+                _remove_os_metadata(path)
             try:
                 path.rmdir()
             except OSError as error:
-                if any(path.iterdir()):
+                if own_directory_entries(path):
                     if relative == ".memory":
                         claim.unlink()
                         continue

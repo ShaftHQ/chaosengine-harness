@@ -18,6 +18,53 @@ from runtime.user_paths import data_dir, home_dir
 USER_SKILL = "chaos-engine-user"
 PROJECT_SKILL = "chaos-engine"
 HOSTS = ("claude", "codex", "gemini", "copilot", "opencode", "grok", "cursor", "antigravity")
+LIFECYCLE = (
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "SubagentStart",
+    "SubagentStop",
+    "Stop",
+)
+CURSOR_EVENTS = {
+    "SessionStart": "sessionStart",
+    "UserPromptSubmit": "beforeSubmitPrompt",
+    "PreToolUse": "preToolUse",
+    "PostToolUse": "postToolUse",
+    "SubagentStart": "subagentStart",
+    "SubagentStop": "subagentStop",
+    "Stop": "stop",
+}
+COPILOT_EVENTS = {
+    "SessionStart": "sessionStart",
+    "UserPromptSubmit": "userPromptSubmitted",
+    "PreToolUse": "preToolUse",
+    "PostToolUse": "postToolUse",
+    "SubagentStart": "subagentStart",
+    "SubagentStop": "subagentStop",
+    "Stop": "agentStop",
+}
+GEMINI_EVENTS = {
+    "SessionStart": "SessionStart",
+    "UserPromptSubmit": "BeforeAgent",
+    "PreToolUse": "BeforeTool",
+    "PostToolUse": "AfterTool",
+    "SubagentStart": "BeforeAgent",
+    "SubagentStop": "AfterAgent",
+    "Stop": "AfterAgent",
+}
+_PAYLOAD_PATHS = (
+    "hooks",
+    "runtime",
+    "companions",
+    "skills/chaos-engine",
+    "skills/brain-retrieval",
+    "identity.md",
+    "references",
+    "tool.py",
+    "install.py",
+)
 
 
 def user_home() -> Path:
@@ -68,23 +115,13 @@ def _stable_command(launch: Path, host: str, event: str) -> str:
     return f"{shlex.quote(sys.executable)} {shlex.quote(str(launch))} {host} {event} --layer user"
 
 
-def _hook_document(command: str) -> str:
-    document = {
-        "hooks": {
-            "PreToolUse": [
-                {"matcher": "*", "hooks": [{"type": "command", "command": command}]}
-            ],
-            "SessionStart": [
-                {"hooks": [{"type": "command", "command": command.replace("PreToolUse", "SessionStart")}]}
-            ],
-        }
-    }
-    return json.dumps(document, indent=2, sort_keys=True) + "\n"
+def _hook_document(launch: Path, host: str) -> str:
+    return _merge_json_hooks(None, launch, host).decode()
 
 
-def _merge_json_hooks(path: Path, command: str) -> bytes:
+def _merge_json_hooks(path: Path | None, launch: Path, host: str) -> bytes:
     document: dict = {"hooks": {}}
-    if path.is_file():
+    if path is not None and path.is_file():
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -93,22 +130,67 @@ def _merge_json_hooks(path: Path, command: str) -> bytes:
             document = loaded
     hooks = document.setdefault("hooks", {})
     if not isinstance(hooks, dict):
-        return path.read_bytes() if path.is_file() else b""
-    for event in ("PreToolUse", "SessionStart"):
-        groups = hooks.setdefault(event, [])
+        return path.read_bytes() if path is not None and path.is_file() else b""
+    names = GEMINI_EVENTS if host == "gemini" else {event: event for event in LIFECYCLE}
+    seen: set[str] = set()
+    for event, name in names.items():
+        if name in seen:
+            continue
+        seen.add(name)
+        groups = hooks.setdefault(name, [])
         if not isinstance(groups, list):
             continue
-        text = command if event == "PreToolUse" else command.replace("PreToolUse", "SessionStart")
+        text = _stable_command(launch, host, event)
         if any(text in json.dumps(group) for group in groups):
             continue
         entry = {"hooks": [{"type": "command", "command": text}]}
-        if event == "PreToolUse":
+        if name in ("PreToolUse", "BeforeTool"):
             entry["matcher"] = "*"
         groups.append(entry)
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
-def _merge_antigravity_hooks(path: Path, pre_command: str, session_command: str) -> bytes:
+def _merge_cursor_hooks(path: Path, launch: Path) -> bytes:
+    document: dict = {"version": 1, "hooks": {}}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return path.read_bytes()
+        if isinstance(loaded, dict):
+            document = loaded
+    document["version"] = 1
+    hooks = document.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        return path.read_bytes() if path.is_file() else b""
+    for event, name in CURSOR_EVENTS.items():
+        entries = hooks.setdefault(name, [])
+        if not isinstance(entries, list):
+            continue
+        text = _stable_command(launch, "cursor", event)
+        if any(isinstance(item, dict) and item.get("command") == text for item in entries):
+            continue
+        entry: dict[str, object] = {"command": text, "timeout": 30}
+        if name == "preToolUse":
+            entry["failClosed"] = True
+        entries.append(entry)
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _copilot_document(launch: Path) -> bytes:
+    hooks = {}
+    for event, name in COPILOT_EVENTS.items():
+        text = _stable_command(launch, "copilot", event)
+        hooks[name] = [{
+            "type": "command",
+            "bash": text,
+            "powershell": text,
+            "timeoutSec": 30,
+        }]
+    return (json.dumps({"version": 1, "hooks": hooks}, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _merge_antigravity_hooks(path: Path, launch: Path) -> bytes:
     """Merge named user hook into ~/.gemini/config/hooks.json (Antigravity schema)."""
     document: dict = {}
     if path.is_file():
@@ -118,18 +200,79 @@ def _merge_antigravity_hooks(path: Path, pre_command: str, session_command: str)
             return path.read_bytes()
         if isinstance(loaded, dict):
             document = loaded
-    document[USER_SKILL] = {
-        "PreToolUse": [
-            {
+    spec: dict[str, object] = {}
+    for event in LIFECYCLE:
+        text = _stable_command(launch, "antigravity", event)
+        if event in ("PreToolUse", "PostToolUse"):
+            spec[event] = [{
                 "matcher": ".*",
-                "hooks": [{"type": "command", "command": pre_command}],
-            }
-        ],
-        "SessionStart": [
-            {"type": "command", "command": session_command}
-        ],
-    }
+                "hooks": [{"type": "command", "command": text}],
+            }]
+        else:
+            spec[event] = [{"type": "command", "command": text}]
+    document[USER_SKILL] = spec
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
+
+
+def _opencode_plugin(launch: Path) -> bytes:
+    """User-layer OpenCode bridge. A project ``.chaos-engine`` install wins."""
+    return (
+        "// ChaosEngine guard bridge. User layer. Project install wins.\n"
+        "import { existsSync } from 'node:fs';\n"
+        "import { spawn } from 'node:child_process';\n"
+        "import { dirname, join } from 'node:path';\n"
+        "import { Plugin } from '@opencode/plugin';\n"
+        "\n"
+        "function projectWins(start) {\n"
+        "  let dir = start || process.cwd();\n"
+        "  while (dir) {\n"
+        "    if (existsSync(join(dir, '.chaos-engine', 'hooks', 'launch.py'))) return true;\n"
+        "    const parent = dirname(dir);\n"
+        "    if (parent === dir) return false;\n"
+        "    dir = parent;\n"
+        "  }\n"
+        "  return false;\n"
+        "}\n"
+        "\n"
+        "const USER_LAUNCH = " + json.dumps(str(launch)) + ";\n"
+        "function runUser(directory, eventName, event) {\n"
+        "  if (projectWins(directory)) return Promise.resolve({ decision: 'allow' });\n"
+        "  const launch = process.env.CHAOS_ENGINE_USER_LAUNCH || USER_LAUNCH;\n"
+        "  const win = process.platform === 'win32';\n"
+        "  const command = process.env.CE_OPENCODE_PYTHON || (win ? 'py' : 'python3');\n"
+        "  const args = win ? ['-3', launch] : [launch];\n"
+        "  args.push('opencode', eventName, '--layer', 'user');\n"
+        "  return new Promise((resolve) => {\n"
+        "    const child = spawn(command, args, { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'] });\n"
+        "    let out = '';\n"
+        "    child.stdout.on('data', (chunk) => { out += chunk; });\n"
+        "    child.on('error', () => resolve({ decision: 'allow' }));\n"
+        "    child.on('close', () => {\n"
+        "      try { resolve(JSON.parse(String(out || '').trim() || '{}')); }\n"
+        "      catch (error) { resolve({ decision: 'allow' }); }\n"
+        "    });\n"
+        "    child.stdin.on('error', () => {});\n"
+        "    try {\n"
+        "      child.stdin.write(JSON.stringify(event || {}));\n"
+        "      child.stdin.end();\n"
+        "    } catch (error) {}\n"
+        "  });\n"
+        "}\n"
+        "\n"
+        "export default Plugin.define({\n"
+        "  id: 'chaos-engine-user',\n"
+        "  async setup(ctx) {\n"
+        "    const directory = (ctx && ctx.location && ctx.location.directory) || process.cwd();\n"
+        "    await ctx.tool.hook('execute.before', (event) => runUser(directory, 'PreToolUse', event));\n"
+        "    await ctx.tool.hook('execute.after', (event) => runUser(directory, 'PostToolUse', event));\n"
+        "    await ctx.session.hook('prompt', (event) => runUser(directory, 'UserPromptSubmit', event));\n"
+        "    await ctx.session.hook('start', (event) => runUser(directory, 'SessionStart', event));\n"
+        "    await ctx.session.hook('idle', (event) => runUser(directory, 'Stop', event));\n"
+        "    await ctx.session.hook('subagent.start', (event) => runUser(directory, 'SubagentStart', event));\n"
+        "    await ctx.session.hook('subagent.stop', (event) => runUser(directory, 'SubagentStop', event));\n"
+        "  },\n"
+        "});\n"
+    ).encode()
 
 
 def _write_merge(
@@ -178,14 +321,14 @@ def _checkout_path(source: Path, relative: str) -> Path:
 
 def _copy_payload(source: Path, payload: Path) -> None:
     payload.mkdir(parents=True, exist_ok=True)
-    hooks = _checkout_path(source, "hooks")
-    if hooks.is_dir():
-        shutil.copytree(hooks, payload / "hooks", dirs_exist_ok=True)
-    for relative in ("skills/chaos-engine/SKILL.md", "install.py"):
+    for relative in _PAYLOAD_PATHS:
         origin = _checkout_path(source, relative)
-        if not origin.is_file():
+        if not origin.exists():
             continue
         target = payload / relative
+        if origin.is_dir():
+            shutil.copytree(origin, target, dirs_exist_ok=True)
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.is_file() or target.read_bytes() != origin.read_bytes():
             shutil.copyfile(origin, target)
@@ -197,14 +340,17 @@ def _write_launcher(data: Path) -> Path:
     launch = current / "launch.py"
     text = (
         "#!/usr/bin/env python3\n"
-        "import json, os, sys\n"
+        "import json, os, subprocess, sys\n"
         "from pathlib import Path\n"
         "root = Path(__file__).resolve().parents[1]\n"
         "receipt = json.loads((root / 'user-receipt.json').read_text(encoding='utf-8'))\n"
         "payload = root / 'payload' / receipt['commit']\n"
         "os.environ['CHAOS_ENGINE_USER_PAYLOAD'] = str(payload)\n"
         "target = payload / 'hooks' / 'launch.py'\n"
-        "os.execv(sys.executable, [sys.executable, str(target), *sys.argv[1:]])\n"
+        "argv = [sys.executable, str(target), *sys.argv[1:]]\n"
+        "if os.name == 'nt':\n"
+        "    raise SystemExit(subprocess.call(argv))\n"
+        "os.execv(sys.executable, argv)\n"
     )
     if not launch.is_file() or launch.read_text(encoding="utf-8") != text:
         launch.write_text(text, encoding="utf-8")
@@ -321,9 +467,8 @@ def install_user_layer(
         _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
         if hooks:
             settings = home / ".claude" / "settings.json"
-            command = _stable_command(launch, "claude", "PreToolUse")
             previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, command), records, prior)
+            _store(settings, previous, _merge_json_hooks(settings, launch, "claude"), records, prior)
         claude_written = True
     if "codex" in selected:
         codex = _host_dir(home, "codex")
@@ -334,40 +479,33 @@ def install_user_layer(
         _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
         if hooks:
             hooks_path = codex / "hooks.json"
-            command = _stable_command(launch, "codex", "PreToolUse")
             previous = hooks_path.read_bytes() if hooks_path.is_file() else None
-            _store(hooks_path, previous, _merge_json_hooks(hooks_path, command), records, prior)
+            _store(hooks_path, previous, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
     if "cursor" in selected and "codex" not in selected:
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
         _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
     if "cursor" in selected and hooks:
         cursor_hooks = home / ".cursor" / "hooks.json"
-        command = _stable_command(launch, "cursor", "PreToolUse")
         previous = cursor_hooks.read_bytes() if cursor_hooks.is_file() else None
-        _store(cursor_hooks, previous, _merge_json_hooks(cursor_hooks, command), records, prior)
+        _store(cursor_hooks, previous, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
     if "gemini" in selected:
         gemini = home / ".gemini"
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
         if hooks:
             settings = gemini / "settings.json"
-            command = _stable_command(launch, "gemini", "PreToolUse")
             previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, command), records, prior)
+            _store(settings, previous, _merge_json_hooks(settings, launch, "gemini"), records, prior)
     if "copilot" in selected:
         copilot = _host_dir(home, "copilot")
         _write_merge(copilot / "copilot-instructions.md", _pointer(payload), records, prior)
         if hooks:
             hook = copilot / "hooks" / "chaos-engine-user.json"
-            command = _stable_command(launch, "copilot", "PreToolUse")
             previous = hook.read_bytes() if hook.is_file() else None
-            _store(hook, previous, _hook_document(command).encode(), records, prior)
+            _store(hook, previous, _copilot_document(launch), records, prior)
     if "opencode" in selected:
         opencode = _host_dir(home, "opencode")
-        plugin = opencode / "plugins" / "chaos-engine-user.js"
-        body = (
-            "process.env.CHAOS_ENGINE_HOOK_LAYER = \"user\";\n"
-            "/* If this repository already has `.chaos-engine/`, follow the project overlay only; do not reload twice. */\n"
-        ).encode()
+        plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
+        body = _opencode_plugin(launch)
         _store(plugin, plugin.read_bytes() if plugin.is_file() else None, body, records, prior)
         agents = opencode / "AGENTS.md"
         if not (agents.is_file() or (home / ".claude" / "CLAUDE.md").is_file()):
@@ -375,9 +513,8 @@ def install_user_layer(
     if "grok" in selected and hooks:
         grok = _host_dir(home, "grok")
         hook = grok / "hooks" / "chaos-engine-user.json"
-        command = _stable_command(launch, "grok", "PreToolUse")
         previous = hook.read_bytes() if hook.is_file() else None
-        _store(hook, previous, _hook_document(command).encode(), records, prior)
+        _store(hook, previous, _hook_document(launch, "grok").encode(), records, prior)
         if not claude_written:
             _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
     if "antigravity" in selected:
@@ -386,16 +523,8 @@ def install_user_layer(
         _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
         if hooks:
             agy_hooks = agy_root / "hooks.json"
-            pre_command = _stable_command(launch, "antigravity", "PreToolUse")
-            session_command = _stable_command(launch, "antigravity", "SessionStart")
             previous = agy_hooks.read_bytes() if agy_hooks.is_file() else None
-            _store(
-                agy_hooks,
-                previous,
-                _merge_antigravity_hooks(agy_hooks, pre_command, session_command),
-                records,
-                prior,
-            )
+            _store(agy_hooks, previous, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
     receipt = {
         "scope": "user",
         "commit": commit,

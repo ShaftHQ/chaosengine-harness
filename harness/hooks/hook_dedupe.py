@@ -11,7 +11,7 @@ from pathlib import Path
 _TTL_S = 600.0
 _CAP = 64
 _TOOL_EVENTS = frozenset({"PreToolUse", "PostToolUse"})
-_START_EVENTS = frozenset({"SessionStart", "SubagentStart"})
+_START_EVENTS = frozenset({"SessionStart", "SubagentStart", "UserPromptSubmit"})
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -30,7 +30,7 @@ def _key(host: str, event_name: str, session_id: str | None, tool_call_id: str |
     if event_name in _TOOL_EVENTS and tool_call_id:
         return f"{host}|{event_name}|{tool_call_id}"
     if event_name in _START_EVENTS and session_id:
-        return f"{host}|{event_name}|{session_id}|{digest}"
+        return f"{host}|{session_id}|{digest}"
     bucket = int(time.time() // window_s) if window_s else 0
     return f"{host}|{event_name}|{bucket}|{digest}"
 
@@ -44,8 +44,15 @@ def already_emitted(
     tool_call_id: str | None,
     content_digest: str,
     window_s: float = 5.0,
+    layer: str | None = None,
 ) -> bool:
-    """Return True when this key was already emitted. Record it otherwise."""
+    """Return True when this key was already emitted. Record it otherwise.
+
+    ``layer`` records project and user separately. Project rows are not
+    suppressed. A user row is suppressed only when the project row for the
+    same key is already present, including a project SessionStart that had
+    no session id.
+    """
     if event_name in _TOOL_EVENTS and not tool_call_id:
         return False
     if event_name not in _TOOL_EVENTS and event_name not in _START_EVENTS:
@@ -60,13 +67,19 @@ def already_emitted(
                 rows = [row for row in loaded["rows"] if isinstance(row, dict)]
         fresh = [row for row in rows if now - float(row.get("t") or 0) <= _TTL_S]
         key = _key(host, event_name, session_id or "", tool_call_id or "", content_digest, window_s)
-        if any(row.get("k") == key for row in fresh):
-            return True
-        fresh.append({"k": key, "t": now})
-        _write(path, {"rows": fresh[-_CAP:]})
+        record_key = f"{layer}|{key}" if layer in {"user", "project"} else key
+        seen = any(row.get("k") == record_key for row in fresh)
+        project_seen = any(row.get("k") == f"project|{key}" for row in fresh)
+        if not seen:
+            fresh.append({"k": record_key, "t": now})
+            _write(path, {"rows": fresh[-_CAP:]})
+        if layer == "user":
+            return project_seen
+        if layer == "project":
+            return False
+        return seen
     except (OSError, ValueError, TypeError):
         return False
-    return False
 
 
 def digest_of(payload: object) -> str:

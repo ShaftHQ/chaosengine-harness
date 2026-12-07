@@ -3,7 +3,7 @@
 
 ``main`` fails when banned tracked paths, the line ceiling, purity
 failures, dead modules, prose-pin tests, the byte cap, a bundle over
-8500 bytes, a missing required invariant phrase, or a forbidden phrase
+9500 bytes, a missing required invariant phrase, or a forbidden phrase
 in another always-loaded file are present. The tracked-file delta versus
 the base branch is printed for reviewers and is not a failure.
 """
@@ -29,7 +29,8 @@ from runtime.repo_layout import harness_root, references_root, skills_root, tool
 
 
 LINE_CEILING = 1700
-BUNDLE_CAP = 8500
+# Owner 2026-12-07. Measured bundle 8911. Cuts drop waste only.
+BUNDLE_CAP = 9500
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.
 # Org lessons hub (#474), Windows SAC fixes (#471), and v3 architect evals (#466)
