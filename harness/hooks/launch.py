@@ -742,10 +742,9 @@ def _defer_host_hook(host: str, event: str | None) -> None:
 def _detect_invoking_host(env: dict[str, str] | None = None, payload: object = None) -> str:
     """Detect the host CLI running this hook from process env.
 
-    Precedence 1-7 check host-specific session/event env vars; 8 falls back to
-    CLAUDE_PROJECT_DIR only when 1-7 did not match. Never inspect
-    ANTIGRAVITY_*, GEMINI_API_KEY, or CODEX_HOME because Antigravity agent
-    shells export ANTIGRAVITY_* into child environments.
+    Precedence 1-7 check host-specific session/event env vars. Never inspect
+    CLAUDE_PROJECT_DIR (a guard-lookup path hint, not a host identity signal),
+    ANTIGRAVITY_*, GEMINI_API_KEY, or CODEX_HOME.
     """
     del payload
     source = os.environ if env is None else env
@@ -765,8 +764,6 @@ def _detect_invoking_host(env: dict[str, str] | None = None, payload: object = N
         return "opencode"
     if source.get("GEMINI_PROJECT_DIR"):
         return "gemini"
-    if source.get("CLAUDE_PROJECT_DIR"):
-        return "claude"
     return ""
 
 

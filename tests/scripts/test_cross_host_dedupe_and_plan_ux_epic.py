@@ -411,3 +411,64 @@ def test_suite6_end_to_end_nine_step_auto_advancement(tmp_path: Path, monkeypatc
     assert all(step["status"] == "done" for step in final["steps"])
     assert final["steps"][6]["evidence"][0]["kind"] == "commit"
     assert final["steps"][8]["evidence"][0]["ref"] == "#654"
+
+
+def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard")
+    dg = _load(hooks_root(ROOT) / "delegation_gate.py", "ce_epic650_dg")
+
+    repo = tmp_path / "repo"
+    sub = repo / "src" / "pkg"
+    sub.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    local_tasks = repo / ".chaos-engine-state" / "tasks"
+    local_tasks.mkdir(parents=True)
+
+    # 1) Named repo-local plan active + absent session.plan.json -> SessionStart preserves active-checklist.md
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("CHAOS_ENGINE_STICKY_CHECKLIST", "1")
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
+    named = plan_model.fresh_plan(
+        "named-local",
+        [plan_model.blank_step("s1", "Repo local slice 1", "pending")],
+        goal="Repo local goal",
+        now=10.0,
+    )
+    plan_model.save(named)
+    checklist_md = repo / ".chaos-engine-state" / "active-checklist.md"
+    assert "Repo local goal" in checklist_md.read_text(encoding="utf-8")
+
+    # Even with CHAOS_ENGINE_TASKS_DIR unset, SessionStart / SubagentStart / Stop use repo-local tasks
+    monkeypatch.delenv("CHAOS_ENGINE_TASKS_DIR", raising=False)
+    guard._clear_stale_session_plan(repo, "sess-named-1")
+    assert "Repo local goal" in checklist_md.read_text(encoding="utf-8")
+
+    # 2) SubagentStart + Stop plan sync work on repo-local plans when CHAOS_ENGINE_TASKS_DIR is unset
+    guard._sync_plan_subagent_start(
+        {"hook_event_name": "SubagentStart", "agent_id": "sub-local", "description": "Repo local slice 1"},
+        sub,
+    )
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
+    assert plan_model.load("named-local")["steps"][0]["status"] == "in_progress"
+    monkeypatch.delenv("CHAOS_ENGINE_TASKS_DIR", raising=False)
+
+    capsys.readouterr()
+    guard._emit_notes({"cwd": str(sub), "session_id": "sess-named-1"}, "Stop", "sess-named-1", False, "", {}, ())
+    stop_out = capsys.readouterr().out
+    assert "named-local" in stop_out
+
+    # 3) Subdirectory cwd cleans root/.chaos-engine-state/delegation-plan-step.json on PostToolUse subagent
+    dg._remember_step(repo, "s1", "named-local")
+    assert dg._plan_step_path(repo).is_file()
+    guard._sync_plan_post_tool(
+        {"cwd": str(sub), "tool_name": "Task", "tool_response": {"stdout": "done"}},
+        "Task",
+        {"description": "Repo local slice 1"},
+        (),
+    )
+    assert not dg._plan_step_path(repo).exists()
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
+    assert plan_model.load("named-local")["steps"][0]["status"] == "done"

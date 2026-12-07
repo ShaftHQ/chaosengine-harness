@@ -278,7 +278,7 @@ def _popen(argv: list[str], **kwargs: object) -> str:
 def _spawn_native(cmd: list[str], env: Mapping[str, str]) -> str:
     quoted = _quoted(cmd)
     if env.get("TMUX") and shutil.which("tmux"):
-        return _run(["tmux", "split-window", "-h", "-l", "52", "-d", quoted])
+        return _run(["tmux", "split-window", "-h", "-l", "36", "-d", quoted])
     if env.get("ZELLIJ") and shutil.which("zellij"):
         return _run(["zellij", "action", "new-pane", "--direction", "right", "--", *cmd])
     if env.get("KITTY_WINDOW_ID") and shutil.which("kitty"):

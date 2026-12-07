@@ -356,7 +356,6 @@ function detectInvokingHost(env, _rawInput) {
   if (source.CLAUDE_CODE_ENTRYPOINT) return "claude";
   if (source.OPENCODE_SESSION_ID || source.OPENCODE_CLIENT) return "opencode";
   if (source.GEMINI_PROJECT_DIR) return "gemini";
-  if (source.CLAUDE_PROJECT_DIR) return "claude";
   return "";
 }
 
