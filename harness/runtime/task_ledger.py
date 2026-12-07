@@ -1474,6 +1474,20 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
             if text is None:
                 print(f"{args[0]}: no ledger", file=sys.stderr)
                 return 6
+            try:
+                import importlib
+
+                pm = sys.modules.get("plan_model") or sys.modules.get("runtime.plan_model")
+                if pm is None:
+                    try:
+                        pm = importlib.import_module("plan_model")
+                    except ImportError:
+                        pm = _load_sibling("plan_model")
+                local_plan = Path.cwd() / ".chaos-engine-state" / "tasks" / f"{args[0]}.plan.json"
+                if pm.plan_path(args[0]).is_file() or local_plan.is_file():
+                    pm.bind_active_task(args[0], root=Path.cwd())
+            except Exception:
+                pass
             print(text)
             return 0
         # Check for --conversation before argparse to give a clear hint.

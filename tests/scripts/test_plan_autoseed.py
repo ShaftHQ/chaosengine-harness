@@ -296,3 +296,30 @@ def test_smart_matching_explicit_plan_delegation_and_post_tool_sync(tmp_path, mo
     plan_model.save(sess_new)
     guard._clear_stale_session_plan(tmp_path, "top-sess-1")
     assert plan_model.load("session") is not None
+
+
+def test_universal_host_todo_payloads_and_low_overlap_replace(tmp_path, monkeypatch):
+    _iso_env(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    p = plan_model.fresh_plan(
+        "uni-job",
+        [plan_model.blank_step("s1", "Old alpha step", "in_progress")],
+        now=10.0,
+    )
+    plan_model.save(p)
+    # Antigravity-style steps / items / tasks payloads fold cleanly and replace on <40% overlap
+    for tool_name, key in (
+        ("set_plan", "steps"),
+        ("update_todo_list", "items"),
+        ("plan_steps", "tasks"),
+    ):
+        payload = {
+            key: [
+                {"title": f"{tool_name} step one", "status": "done"},
+                {"title": f"{tool_name} step two", "status": "in_progress"},
+            ]
+        }
+        assert plan_model.apply_fold("uni-job", tool_name, payload) is True
+        loaded = plan_model.load("uni-job")
+        assert [s["title"] for s in loaded["steps"]] == [f"{tool_name} step one", f"{tool_name} step two"]
+        assert [s["status"] for s in loaded["steps"]] == ["done", "in_progress"]

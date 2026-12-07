@@ -71,16 +71,25 @@ HOST_STATUS = {
 }
 _IN_STATUS = {
     "pending": "pending",
+    "todo": "pending",
+    "not_started": "pending",
+    "notstarted": "pending",
+    "open": "pending",
     "inprogress": "in_progress",
     "in_progress": "in_progress",
     "in-progress": "in_progress",
+    "active": "in_progress",
+    "running": "in_progress",
+    "working": "in_progress",
     "completed": "done",
     "complete": "done",
     "done": "done",
+    "finished": "done",
     "failed": "failed",
     "skipped": "skipped",
     "blocked": "blocked",
 }
+ACTIVE_SESSION_FILE = ".active-session.json"
 
 
 class PlanError(ValueError):
@@ -425,6 +434,98 @@ def _sticky_checklist_enabled(root: Path) -> bool:
 
 def _atomic_text(path: Path, text: str) -> None:
     atomic_io.atomic_write_text(path, text)
+
+
+def _repo_tasks_dir_from_cwd() -> Path | None:
+    try:
+        cur = Path.cwd().resolve()
+    except OSError:
+        return None
+    for cand in (cur, *cur.parents):
+        tasks_dir = cand / ".chaos-engine-state" / "tasks"
+        if (tasks_dir / ACTIVE_SESSION_FILE).is_file():
+            return tasks_dir
+        if (cand / ".chaos-engine").is_dir() or (cand / ".chaos-engine-state").is_dir() or (cand / ".git").exists():
+            return tasks_dir
+    return None
+
+
+def active_session_path(*, root: Path | None = None) -> Path:
+    """Path to `.active-session.json` in CHAOS_ENGINE_TASKS_DIR or repo-local tasks."""
+    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip()
+    if override:
+        return Path(override) / ACTIVE_SESSION_FILE
+    if root is not None:
+        return Path(root) / ".chaos-engine-state" / "tasks" / ACTIVE_SESSION_FILE
+    repo_tasks = _repo_tasks_dir_from_cwd()
+    if repo_tasks is not None:
+        return repo_tasks / ACTIVE_SESSION_FILE
+    return task_ledger.tasks_root() / ACTIVE_SESSION_FILE
+
+
+def read_active_session(*, root: Path | None = None) -> dict | None:
+    """Return the active-session pointer dict, or None when absent/invalid."""
+    candidates: list[Path] = [active_session_path(root=root)]
+    if root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+        fallback = task_ledger.tasks_root() / ACTIVE_SESSION_FILE
+        if fallback not in candidates:
+            candidates.append(fallback)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(doc, dict) and "sessionId" in doc:
+            return doc
+    return None
+
+
+def begin_session(session_id: str, *, root: Path | None = None, now: float | None = None) -> dict:
+    """Start a fresh top-level session with an unbound (empty) active task."""
+    payload = {
+        "sessionId": str(session_id or "").strip(),
+        "task": "",
+        "startedAt": round(time.time() if now is None else float(now), 3),
+    }
+    atomic_io.atomic_write_json(active_session_path(root=root), payload, indent=2, sort_keys=True)
+    return payload
+
+
+def bind_active_task(
+    task: str,
+    *,
+    session_id: str = "",
+    root: Path | None = None,
+    now: float | None = None,
+) -> dict:
+    """Bind the current active-session pointer to *task* (or '' to clear)."""
+    clean_task = str(task or "").strip()
+    if clean_task and not task_ledger.NAME_RE.match(clean_task):
+        raise PlanError([f"invalid task name: {clean_task!r}"])
+    existing = read_active_session(root=root) or {}
+    sid = str(session_id or "").strip() or str(existing.get("sessionId") or "").strip()
+    started = existing.get("startedAt")
+    if not isinstance(started, (int, float)) or isinstance(started, bool):
+        started = round(time.time() if now is None else float(now), 3)
+    payload = {
+        "sessionId": sid,
+        "task": clean_task,
+        "startedAt": started,
+    }
+    atomic_io.atomic_write_json(active_session_path(root=root), payload, indent=2, sort_keys=True)
+    return payload
+
+
+def write_empty_checklist_projection(*, root: Path | None = None) -> None:
+    """Write the empty-state sticky checklist files for a fresh unbound session."""
+    base = Path.cwd() if root is None else Path(root)
+    if not _sticky_checklist_enabled(base):
+        return
+    state = base / ".chaos-engine-state"
+    _atomic_text(state / "active-checklist.md", "# Plan: Waiting for task (0/0)\n")
+    _atomic_text(state / "active-checklist.txt", "[Plan: Ready | 0/0]\n")
 
 
 def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -> None:
@@ -820,7 +921,16 @@ def _incoming_status(value: object) -> str:
 
 
 def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
-    title = item.get("content") or item.get("subject") or item.get("step") or item.get("title") or item.get("text")
+    title = (
+        item.get("content")
+        or item.get("subject")
+        or item.get("step")
+        or item.get("title")
+        or item.get("text")
+        or item.get("name")
+        or item.get("description")
+        or item.get("label")
+    )
     status = _incoming_status(item.get("status") or "pending")
     if not str(title or "").strip() or not status:
         return None
@@ -834,29 +944,42 @@ def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
     return step
 
 
+_FULL_LIST_TODO_TOOLS_FOLDED = frozenset({
+    "todowrite",
+    "write_todos",
+    "update_todos",
+    "update_todo_list",
+    "manage_todo_list",
+    "update_plan",
+    "set_plan",
+    "plan_steps",
+    "task_boundary",
+    "plan",
+    "session/update",
+})
+
+
+def _extract_list_entries(payload: dict) -> list | None:
+    for key in ("todos", "steps", "items", "tasks", "entries", "plan"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return value
+    return None
+
+
 def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] | None:
     """Map one host plan payload onto steps. Unknown shapes return None."""
     if not isinstance(payload, dict):
         return None
     name = tool.strip()
-    if name in {"TodoWrite", "todowrite", "write_todos", "manage_todo_list", "update_todos"} and isinstance(payload.get("todos"), list):
-        used: set[str] = set()
-        folded = []
-        for index, item in enumerate(payload["todos"], start=1):
-            if not isinstance(item, dict):
-                return None
-            step = _fold_step(item, index, used)
-            if step is None:
-                return None
-            folded.append(step)
-        return folded or None
-    if name == "TaskCreate":
+    folded_name = name.casefold()
+    if folded_name == "taskcreate":
         used = {step["id"] for step in steps}
         step = _fold_step(payload, len(steps) + 1, used)
         if step is None:
             return None
         return [*steps, step]
-    if name == "TaskUpdate":
+    if folded_name == "taskupdate":
         step_id = str(payload.get("taskId") or payload.get("id") or "")
         if not step_id:
             return None
@@ -883,11 +1006,21 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
                 copied["activeText"] = collapse(active)
             updated.append(copied)
         return updated if found else None
-    entries = None
-    if name == "update_plan" and isinstance(payload.get("plan"), list):
-        entries = payload["plan"]
-    elif name in {"plan", "session/update"} and payload.get("sessionUpdate", "plan") == "plan":
-        entries = payload.get("entries") if isinstance(payload.get("entries"), list) else payload.get("plan")
+    if folded_name not in _FULL_LIST_TODO_TOOLS_FOLDED:
+        return None
+    if folded_name in {"plan", "session/update"} and payload.get("sessionUpdate", "plan") != "plan":
+        return None
+    entries = _extract_list_entries(payload)
+    if entries is None and folded_name == "task_boundary":
+        task_name = str(payload.get("TaskName") or "").strip()
+        if task_name:
+            entries = [
+                {
+                    "title": task_name,
+                    "status": payload.get("TaskStatus") or "in_progress",
+                    "activeText": payload.get("TaskSummary") or "",
+                }
+            ]
     if isinstance(entries, list):
         used = set()
         folded = []
@@ -907,14 +1040,7 @@ def _is_delegation_step(step: dict) -> bool:
     return sid.startswith("dlg-") or bool(step.get("delegation"))
 
 
-_FULL_LIST_TODO_TOOLS = frozenset({
-    "TodoWrite",
-    "update_plan",
-    "todowrite",
-    "write_todos",
-    "manage_todo_list",
-    "update_todos",
-})
+_FULL_LIST_TODO_TOOLS = _FULL_LIST_TODO_TOOLS_FOLDED
 
 
 def _title_tokens(steps: list[dict]) -> set[str]:
@@ -985,15 +1111,12 @@ def apply_fold(task: str, tool: str, payload: dict) -> bool:
     if folded is None:
         print(f"plan fold ignored unknown tool payload: {tool}", file=sys.stderr)
         return False
-    if tool.strip() in _FULL_LIST_TODO_TOOLS and folded:
+    if tool.strip().casefold() in _FULL_LIST_TODO_TOOLS_FOLDED and folded:
         existing = plan.get("steps") or []
         all_existing_terminal = bool(existing) and all(
             isinstance(step, dict) and step.get("status") in TERMINAL_STATUSES for step in existing
         )
-        all_new_open = all(
-            isinstance(step, dict) and step.get("status") not in TERMINAL_STATUSES for step in folded
-        )
-        if all_existing_terminal or (all_new_open and _title_overlap(existing, folded) < 0.40):
+        if all_existing_terminal or _title_overlap(existing, folded) < 0.40:
             reset_plan(task)
             new_plan = fresh_plan(task, folded, goal=plan.get("goal") or "Active session checklist")
             save(new_plan)

@@ -94,6 +94,10 @@ def _create(task: str, source: str, markdown: str, goal: str, triage: str, *, re
         plan = plan_model.normalize(payload)
     plan_model.save(plan)
     plan_model.seed_ledger(plan)
+    try:
+        plan_model.bind_active_task(task, root=Path.cwd())
+    except (OSError, plan_model.PlanError):
+        pass
     return 0
 
 
@@ -163,12 +167,25 @@ def materialize_after_scope(
         path.unlink(missing_ok=True)
 
 
-def latest_active_task() -> str | None:
-    """Newest plan that still has an open step, else the newest plan."""
-    root = plan_model.task_ledger.tasks_root()
-    if not root.is_dir():
+def latest_active_task(*, root: Path | None = None) -> str | None:
+    """Bound session task when .active-session.json exists, else newest open plan."""
+    active = plan_model.read_active_session(root=root)
+    if active is not None:
+        bound = str(active.get("task") or "").strip()
+        if not bound:
+            return None
+        if plan_model.task_ledger.NAME_RE.match(bound):
+            if plan_model.plan_path(bound).is_file():
+                return bound
+            if root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+                local = Path(root) / ".chaos-engine-state" / "tasks" / f"{bound}.plan.json"
+                if local.is_file():
+                    return bound
         return None
-    paths = [path for path in root.glob("*.plan.json") if path.is_file()]
+    tasks_dir = plan_model.task_ledger.tasks_root()
+    if not tasks_dir.is_dir():
+        return None
+    paths = [path for path in tasks_dir.glob("*.plan.json") if path.is_file()]
     paths.sort(key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
     fallback = None
     for path in paths:
@@ -186,10 +203,11 @@ def latest_active_task() -> str | None:
     return fallback
 
 
-def _watch_mtimes(current: str, *, latest: bool) -> tuple[int, int]:
-    """Snapshot plan file and tasks root mtimes for fast tty watch redraws."""
+def _watch_mtimes(current: str, *, latest: bool, root: Path | None = None) -> tuple[int, int, int]:
+    """Snapshot plan file, tasks root, and active-session mtimes for fast tty watch redraws."""
     plan_ns = 0
     root_ns = 0
+    session_ns = 0
     if current:
         try:
             plan_ns = plan_model.plan_path(current).stat().st_mtime_ns
@@ -200,20 +218,26 @@ def _watch_mtimes(current: str, *, latest: bool) -> tuple[int, int]:
             root_ns = plan_model.task_ledger.tasks_root().stat().st_mtime_ns
         except OSError:
             root_ns = 0
-    return (plan_ns, root_ns)
+        try:
+            session_ns = plan_model.active_session_path(root=root).stat().st_mtime_ns
+        except OSError:
+            session_ns = 0
+    return (plan_ns, root_ns, session_ns)
 
 
-def _sleep_watch(poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep) -> None:
+def _sleep_watch(
+    poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep, root: Path | None = None
+) -> None:
     if not is_tty or sleep is not time.sleep or poll_s <= 0.5:
         sleep(poll_s)
         return
-    baseline = _watch_mtimes(current, latest=latest)
+    baseline = _watch_mtimes(current, latest=latest, root=root)
     remaining = poll_s
     while remaining > 0:
         step = min(remaining, 0.5)
         sleep(step)
         remaining -= step
-        if _watch_mtimes(current, latest=latest) != baseline:
+        if _watch_mtimes(current, latest=latest, root=root) != baseline:
             return
 
 
@@ -266,16 +290,53 @@ def watch_task(
     try:
         while True:
             if latest:
-                found = latest_active_task()
+                found = latest_active_task(root=root)
                 if found != current:
                     previous = None
+                    announced = False
                 current = found or ""
-            plan = plan_model.load(current) if current else None
+            plan = None
+            if current:
+                try:
+                    plan = plan_model.load(current)
+                except (OSError, plan_model.PlanError):
+                    plan = None
+                if plan is None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+                    local_path = root / ".chaos-engine-state" / "tasks" / f"{current}.plan.json"
+                    if local_path.is_file():
+                        prev_tasks = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+                        os.environ["CHAOS_ENGINE_TASKS_DIR"] = (root / ".chaos-engine-state" / "tasks").as_posix()
+                        try:
+                            plan = plan_model.load(current)
+                        except (OSError, plan_model.PlanError):
+                            plan = None
+                        finally:
+                            if prev_tasks is None:
+                                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+                            else:
+                                os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev_tasks
+            now = time.monotonic()
             if plan is None:
                 if not latest:
                     print("plan: no plan", file=sys.stderr)
                     return 6
-                if not announced:
+                tick = bool(is_tty and now - last_draw >= 5)
+                if is_tty:
+                    if not announced or tick:
+                        active_sess = plan_model.read_active_session(root=root) or {}
+                        sink.write("\033[?2026h\033[2J\033[H")
+                        sink.write(
+                            plan_render.render_empty_tui(
+                                chosen,
+                                session_id=str(active_sess.get("sessionId") or ""),
+                                elapsed_seconds=max(0.0, now - started_at),
+                            )
+                        )
+                        sink.write("\033[?2026l")
+                        sink.flush()
+                        announced = True
+                        last_draw = now
+                elif not announced:
                     sink.write("Waiting for active ChaosEngine plan...\n")
                     sink.flush()
                     announced = True
@@ -284,7 +345,6 @@ def watch_task(
                     (step["id"], step["status"], step.get("activeText") or "", step.get("note") or "")
                     for step in plan["steps"]
                 )
-                now = time.monotonic()
                 active = any(step["status"] == "in_progress" for step in plan["steps"])
                 tick = bool(is_tty and active and now - last_draw >= 5)
                 if signature != previous or tick:
@@ -317,7 +377,7 @@ def watch_task(
             if on_wait is not None:
                 on_wait()
             try:
-                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep)
+                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep, root=root)
             except KeyboardInterrupt:
                 return 0
     finally:
