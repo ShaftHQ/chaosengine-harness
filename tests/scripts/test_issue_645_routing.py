@@ -190,6 +190,14 @@ class TestIssue645Routing(unittest.TestCase):
             self.assertEqual(receipt["escalation_reason"], "follows-adv-or-ci-report")
             self.assertTrue(receipt["follows_report"])
             self.assertEqual(receipt["effort"], "low")
+            self.assertIsNone(GATE.audit_writer_tier(receipt, {"model": "grok-4.7-high"}))
+            forged = dict(receipt)
+            forged["follows_report"] = False
+            denied = GATE.audit_writer_tier(forged, {"model": "grok-4.7-high"})
+            self.assertIsNotNone(denied)
+            self.assertIn("unnecessary top-tier", denied or "")
+            xhigh = GATE.audit_writer_tier(receipt, {"model": "grok-4.7-xhigh"})
+            self.assertIsNotNone(xhigh)
 
     def test_validate_rejects_low_writer_tier_on_follows_report(self) -> None:
         problem = GATE.validate(

@@ -1629,7 +1629,12 @@ def audit_writer_tier(receipt: dict, tool_input: object = None) -> str | None:
     tops = {item for item in (requested, recorded) if item}
     if not tops:
         return None
-    if "xhigh" in tops or ("high" in tops and reason not in _LEGIT_ESCALATION):
+    post_report = (
+        receipt.get("follows_report") is True
+        and reason == "follows-adv-or-ci-report"
+    )
+    high_allowed = reason in _LEGIT_ESCALATION or post_report
+    if "xhigh" in tops or ("high" in tops and not high_allowed):
         return (
             "delegation ladder: unnecessary top-tier writer. "
             "Escalate only after failure or for complex scope."
