@@ -2464,6 +2464,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
 
     def test_known_claude_plugin_version_is_normalized_without_losing_foreign_plugins(self):
         module = load(HOSTS, "chaos_engine_claude_version_migration")
+        module.consume_merge_handoffs()
         before = {relative: None for relative in module.managed_paths()}
         before[".claude-plugin/marketplace.json"] = json.dumps(
             {
@@ -2490,6 +2491,8 @@ class ChaosEngineHostsTest(unittest.TestCase):
         self.assertEqual({"name": "user-plugin", "source": "./user", "permissions": ["keep"]}, rendered["plugins"][0])
         self.assertEqual("2.0.0", rendered["plugins"][1]["version"])
         self.assertEqual("./plugins/chaos-engine", rendered["plugins"][1]["source"])
+        self.assertNotIn("skills", rendered["plugins"][1])
+        self.assertEqual([], module.consume_merge_handoffs())
         for item in rendered["plugins"]:
             if item["name"] in {"chaos-engine", "caveman", "ponytail", "icm-architect"}:
                 self.assertTrue(

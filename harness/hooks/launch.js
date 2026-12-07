@@ -232,11 +232,6 @@ function matchesHook() {
   }
 }
 
-if (!matchesHook()) {
-  process.stdout.write("{}\n");
-  process.exit(0);
-}
-
 const HOST_ALIASES = { agy: "antigravity" };
 const HOST_HOOK_FILES = {
   grok: ".grok/hooks/lifecycle.json",
@@ -252,6 +247,15 @@ const HOST_HOOK_FILES = {
 const launchOptions = parseLaunchOptions();
 process.env.CHAOS_ENGINE_HOST = launchOptions.host;
 process.env.CHAOS_ENGINE_HOOK_LAYER = launchOptions.layer;
+if (foreignHostGuard(launchOptions.host, process.env, inputText)) {
+  earlyExitOk(launchOptions.host, launchOptions.event);
+}
+
+if (!matchesHook()) {
+  process.stdout.write("{}\n");
+  process.exit(0);
+}
+
 if (launchOptions.layer === "user") {
   const start = currentRoot();
   const roots = hostHookRoots(start, input);
@@ -338,12 +342,32 @@ function hostHookRoots(cwd, buf) {
   return roots;
 }
 
+function detectInvokingHost(env, _rawInput) {
+  const source = env || process.env;
+  if (source.GROK_HOOK_EVENT) return "grok";
+  if (
+    source.COPILOT_CLI ||
+    Object.keys(source).some((key) => key.startsWith("GITHUB_COPILOT_") && Boolean(source[key]))
+  ) {
+    return "copilot";
+  }
+  if (source.CODEX_THREAD_ID || source.CODEX_SANDBOX) return "codex";
+  if (source.CURSOR_TRACE_ID) return "cursor";
+  if (source.CLAUDE_CODE_ENTRYPOINT) return "claude";
+  if (source.OPENCODE_SESSION_ID || source.OPENCODE_CLIENT) return "opencode";
+  if (source.GEMINI_PROJECT_DIR) return "gemini";
+  if (source.CLAUDE_PROJECT_DIR) return "claude";
+  return "";
+}
+
+function foreignHostGuard(host, env, rawInput) {
+  const inferred = detectInvokingHost(env, rawInput);
+  const normalized = HOST_ALIASES[host] || host;
+  return Boolean(inferred) && inferred !== normalized;
+}
+
 function foreignUserHost(host) {
-  let inferred = "";
-  if (process.env.GROK_HOOK_EVENT) inferred = "grok";
-  else if (process.env.CLAUDE_CODE_ENTRYPOINT) inferred = "claude";
-  else if (process.env.CURSOR_TRACE_ID) inferred = "cursor";
-  return Boolean(inferred) && inferred !== host;
+  return foreignHostGuard(host);
 }
 
 function userPayloadGuard() {

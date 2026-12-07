@@ -508,6 +508,13 @@ def install_user_layer(
     _copy_payload(source, payload)
     launch = _write_launcher(data)
     shim = _write_shim(data)
+    for legacy_file in (
+        _host_dir(home, "grok") / "hooks" / "chaos-engine.json",
+        _host_dir(home, "copilot") / "hooks" / "chaos-engine.json",
+        _host_dir(home, "opencode") / "plugins" / "chaos-engine-user.js",
+    ):
+        if legacy_file.is_file() and not legacy_file.is_symlink():
+            legacy_file.unlink()
     records: list[dict[str, object]] = []
     if "claude" in selected:
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)
