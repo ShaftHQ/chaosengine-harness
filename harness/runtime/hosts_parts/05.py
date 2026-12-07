@@ -176,7 +176,6 @@ def desired_content(
         "source": local_plugin_path("chaos-engine"),
         "description": "Neutral project-local agent harness.",
         "version": plugin_version,
-        "skills": ["./chaos-engine"],
     }
     claude_marketplace_before = before[".claude-plugin/marketplace.json"]
     if claude_marketplace_before is None:
@@ -533,19 +532,7 @@ def desired_content(
                 "version": CAVEMAN_PLUGIN_VERSION,
                 "description": caveman_manifest["description"],
                 "author": caveman_manifest["author"],
-                "hooks": {
-                    "UserPromptSubmit": [
-                        {
-                            "hooks": [
-                                {
-                                    "type": "command",
-                                    "command": 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/caveman-mode-tracker.js"',
-                                    "timeout": 5,
-                                }
-                            ]
-                        }
-                    ],
-                },
+                "hooks": {},
             },
             indent=2,
             sort_keys=True,
@@ -576,13 +563,6 @@ def desired_content(
     after["plugins/ponytail/.codex-plugin/plugin.json"] = (
         json.dumps(ponytail_manifest, indent=2, sort_keys=True) + "\n"
     ).encode()
-    ponytail_hooks = json.loads(
-        (
-            _layout_vendor_root() / "ponytail/hooks/claude-codex-hooks.json"
-        ).read_text(encoding="utf-8")
-    )
-    published_ponytail_hooks = dict(ponytail_hooks.get("hooks", ponytail_hooks))
-    published_ponytail_hooks.pop("SessionStart", None)
     after["plugins/ponytail/.claude-plugin/plugin.json"] = (
         json.dumps(
             {
@@ -590,7 +570,7 @@ def desired_content(
                 "version": PONYTAIL_PLUGIN_VERSION,
                 "description": ponytail_manifest["description"],
                 "author": ponytail_manifest["author"],
-                "hooks": published_ponytail_hooks,
+                "hooks": {},
             },
             indent=2,
             sort_keys=True,

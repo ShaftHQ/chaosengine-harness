@@ -61,15 +61,118 @@ class SetupOptimizerTests(unittest.TestCase):
             self.assertTrue((plugin / "SKILL.md").is_file())
 
     def test_plugin_cache_survives_hashed_marketplace_sweep(self):
-     with self._tmp()as(d,r):
-      f='chaos-engine-5c3cbffcf7ef'
-      g=r/'.claude/plugins/marketplaces'/f
-      j=r/'.claude/plugins/cache'/f
-      g.mkdir(parents=True)
-      j.mkdir(parents=True)
-      (j/'plugin.json').write_text('{}\n',encoding='utf-8')
-      h=heal_upgrade_debris(d,home=r)
-      assert not g.exists();assert(j/'plugin.json').is_file();assert[f'marketplace:{f}']==[s for s in h['fixed']if s.startswith('marketplace:')]
+        with self._tmp() as (project, home):
+            hashed = "chaos-engine-5c3cbffcf7ef"
+            market_hashed = home / ".claude" / "plugins" / "marketplaces" / hashed
+            cache_root = home / ".claude" / "plugins" / "cache"
+            cache_hashed = cache_root / hashed
+            cache_project = cache_root / "chaos-engine-project"
+            cache_other = cache_root / "other-plugin"
+            for directory in (market_hashed, cache_hashed, cache_project, cache_other):
+                directory.mkdir(parents=True)
+            (cache_hashed / "plugin.json").write_text("{}\n", encoding="utf-8")
+            (cache_project / "plugin.json").write_text("{}\n", encoding="utf-8")
+            (cache_other / "plugin.json").write_text("{}\n", encoding="utf-8")
+            known = home / ".claude" / "plugins" / "known_marketplaces.json"
+            known.write_text(
+                json.dumps(
+                    {
+                        hashed: {"installLocation": str(market_hashed)},
+                        "chaos-engine-project": {"installLocation": str(project)},
+                        "claude-plugins-official": {"installLocation": "/tmp/official"},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            installed = home / ".claude" / "plugins" / "installed_plugins.json"
+            installed.write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "plugins": {
+                            f"chaos-engine@{hashed}": [{"installPath": str(cache_hashed)}],
+                            f"caveman@{hashed}": [{"installPath": str(cache_hashed)}],
+                            "chaos-engine@chaos-engine-project": [{"installPath": str(cache_project)}],
+                            "other@claude-plugins-official": [{"installPath": str(cache_other)}],
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            healed = heal_upgrade_debris(project, home=home)
+            self.assertFalse(market_hashed.exists())
+            self.assertFalse(cache_hashed.exists())
+            self.assertTrue((cache_project / "plugin.json").is_file())
+            self.assertTrue((cache_other / "plugin.json").is_file())
+            self.assertEqual([f"marketplace:{hashed}"], [s for s in healed["fixed"] if s.startswith("marketplace:")])
+            self.assertEqual([f"plugin-cache:{hashed}"], [s for s in healed["fixed"] if s.startswith("plugin-cache:")])
+            known_after = json.loads(known.read_text(encoding="utf-8"))
+            self.assertNotIn(hashed, known_after)
+            self.assertIn("chaos-engine-project", known_after)
+            self.assertIn("claude-plugins-official", known_after)
+            installed_after = json.loads(installed.read_text(encoding="utf-8"))
+            self.assertNotIn(f"chaos-engine@{hashed}", installed_after["plugins"])
+            self.assertNotIn(f"caveman@{hashed}", installed_after["plugins"])
+            self.assertIn("chaos-engine@chaos-engine-project", installed_after["plugins"])
+            self.assertIn("other@claude-plugins-official", installed_after["plugins"])
+
+    def test_legacy_global_hooks_pruned_and_symlinks_and_dry_run_respected(self) -> None:
+        with self._tmp() as (project, home):
+            legacy_files = (
+                home / ".grok" / "hooks" / "chaos-engine.json",
+                home / ".copilot" / "hooks" / "chaos-engine.json",
+                home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js",
+            )
+            for path in legacy_files:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}\n", encoding="utf-8")
+            target_dir = home / "real-target"
+            target_dir.mkdir()
+            (target_dir / "keep.txt").write_text("keep\n", encoding="utf-8")
+            symlink_cache = home / ".claude" / "plugins" / "cache" / "chaos-engine-abcdef123456"
+            symlink_cache.parent.mkdir(parents=True, exist_ok=True)
+            symlink_cache.symlink_to(target_dir, target_is_directory=True)
+
+            dry = heal_upgrade_debris(project, home=home, dry_run=True)
+            for path in legacy_files:
+                self.assertTrue(path.is_file())
+                self.assertIn(f"legacy-hook:{path.relative_to(home).as_posix()}", dry["fixed"])
+            self.assertTrue(symlink_cache.is_symlink())
+
+            real = heal_upgrade_debris(project, home=home, dry_run=False)
+            for path in legacy_files:
+                self.assertFalse(path.exists())
+                self.assertIn(f"legacy-hook:{path.relative_to(home).as_posix()}", real["fixed"])
+            self.assertTrue(symlink_cache.is_symlink())
+            self.assertTrue((target_dir / "keep.txt").is_file())
+
+    def test_install_user_layer_prunes_legacy_global_hook_files(self) -> None:
+        with self._tmp() as (project, home):
+            data = project.parent / "data"
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if not k.startswith("CHAOS_ENGINE_") and k not in {"CODEX_HOME", "COPILOT_HOME", "GROK_HOME"}
+            }
+            env.update(
+                {
+                    "CHAOS_ENGINE_USER_HOME": str(home),
+                    "CHAOS_ENGINE_USER_DIR": str(data),
+                }
+            )
+            grok_legacy = home / ".grok" / "hooks" / "chaos-engine.json"
+            copilot_legacy = home / ".copilot" / "hooks" / "chaos-engine.json"
+            opencode_legacy = home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js"
+            for path in (grok_legacy, copilot_legacy, opencode_legacy):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}\n", encoding="utf-8")
+            with unittest.mock.patch.dict(os.environ, env, clear=True):
+                install_user_layer(home=home, project=project, source=ROOT, commit="cd" * 20, hosts=("claude",), hooks=False)
+            self.assertFalse(grok_legacy.exists())
+            self.assertFalse(copilot_legacy.exists())
+            self.assertFalse(opencode_legacy.exists())
     def test_receipt_owned_project_skills_survive_marketplace_heal(self):
      H=heal_upgrade_debris
      E='utf-8'
