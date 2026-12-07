@@ -125,8 +125,13 @@ def mirror_todo_tool(
     if not isinstance(tool_input, dict):
         return False
     try:
+        import os as _os
+
         plan_cli, plan_model = _plan_modules()
-        chosen = task or plan_cli.latest_active_task()
+        explicit = _os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+        if explicit and not plan_model.task_ledger.NAME_RE.match(explicit):
+            explicit = ""
+        chosen = task or explicit or plan_cli.latest_active_task()
         if not chosen:
             folded = plan_model.fold_tool_call(tool_name, tool_input, [])
             if not folded:

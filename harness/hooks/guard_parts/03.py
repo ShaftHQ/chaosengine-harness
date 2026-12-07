@@ -909,11 +909,201 @@ def _auto_checkpoint_delivery(event: dict, commands: tuple) -> None:
         return
 
 
+def _plan_autoseed_api():
+    cached = getattr(_plan_autoseed_api, "module", None)
+    if cached is not None:
+        return cached
+    here = Path(__file__).resolve()
+    for base in (here.parents[1] / "runtime", here.parent / "runtime"):
+        path = base / "plan_autoseed.py"
+        if not path.is_file():
+            continue
+        base_str = str(base)
+        if base_str not in sys.path:
+            sys.path.insert(0, base_str)
+        try:
+            spec = importlib.util.spec_from_file_location("plan_autoseed", path)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules.setdefault("plan_autoseed", module)
+            spec.loader.exec_module(module)
+            _plan_autoseed_api.module = module
+            return module
+        except Exception:
+            return None
+    return None
+
+
+def _has_candidate_plan(cwd_path: Path) -> bool:
+    """Fast stat-only check before lazy-loading plan_autoseed/plan_model."""
+    if os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip():
+        return True
+    checklist = cwd_path / ".chaos-engine-state" / "active-checklist.txt"
+    with contextlib.suppress(OSError):
+        if checklist.stat().st_size > 0:
+            return True
+    dirs: list[Path] = []
+    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    if override:
+        dirs.append(Path(override))
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+        dirs.append(Path(base) / "chaos-engine" / "tasks")
+        dirs.append(cwd_path / ".chaos-engine-state" / "tasks")
+    for directory in dirs:
+        try:
+            if directory.is_dir() and any(entry.name.endswith(".plan.json") for entry in os.scandir(directory)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
+    """Clear any leftover 'session' plan once per top-level SessionStart."""
+    if not session_id:
+        return
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", session_id.strip())[:80] or "session"
+    marker = cwd_path / ".chaos-engine-state" / "sessions" / f"{safe}.plan-cleared"
+    if marker.is_file():
+        return
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError:
+        return
+    if not _has_candidate_plan(cwd_path):
+        return
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    with contextlib.suppress(Exception):
+        autoseed.plan_model.reset_plan("session", root=cwd_path)
+    if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+        local_session = cwd_path / ".chaos-engine-state" / "tasks" / "session.plan.json"
+        if local_session.is_file():
+            os.environ["CHAOS_ENGINE_TASKS_DIR"] = (cwd_path / ".chaos-engine-state" / "tasks").as_posix()
+            try:
+                with contextlib.suppress(Exception):
+                    autoseed.plan_model.reset_plan("session", root=cwd_path)
+            finally:
+                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+
+
+def _sync_plan_subagent_start(event: dict, cwd_path: Path) -> None:
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    role = str(event.get("agent_type") or event.get("subagent_type") or event.get("agent_id") or "subagent").strip()
+    target = str(event.get("description") or event.get("prompt") or event.get("name") or role).strip()[:80]
+    with contextlib.suppress(Exception):
+        task = autoseed.resolve_active_plan(cwd_path)
+        if autoseed.plan_model.load(task) is not None:
+            autoseed.advance_matching_step(
+                task,
+                f"{role} {target}",
+                to_status="in_progress",
+                active_text=f"{role}/{target}",
+                allow_sequential=True,
+            )
+
+
+def _sync_plan_subagent_stop(event: dict, event_name: str) -> None:
+    if event_name != "SubagentStop":
+        return
+    gate = _delegation_module()
+    if gate is None or not hasattr(gate, "note_subagent_stop"):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    failed = bool(event.get("failed") or event.get("error") or event.get("is_error"))
+    with contextlib.suppress(Exception):
+        gate.note_subagent_stop(cwd, failed=failed)
+
+
+def _sync_plan_post_tool(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    result = event.get("tool_response", event.get("tool_result"))
+    if _tool_result_failed("PostToolUse", result):
+        return
+    commit_cmd = next((c for c in commands if git_commit_command(c)), "")
+    push_cmd = next((c for c in commands if git_push_command(c)), "")
+    pr_cmd = next((c for c in commands if gh_pr_command(c)), "")
+    test_cmd = next((c for c in commands if test_command(c)), "")
+    is_subagent = bool(_DELEGATION_WRITER_OR_SUBAGENT.search(str(tool_name or "")))
+    if not (commit_cmd or push_cmd or pr_cmd or test_cmd or is_subagent):
+        return
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if is_subagent:
+        gate = _delegation_module()
+        if gate is not None and hasattr(gate, "_plan_step_path") and gate._plan_step_path(cwd).is_file():
+            with contextlib.suppress(Exception):
+                gate.note_subagent_stop(cwd, failed=False)
+            return
+    autoseed = _plan_autoseed_api()
+    if autoseed is None:
+        return
+    stdout = _tool_stdout(event)
+    if not stdout and isinstance(result, dict):
+        stdout = str(result.get("stdout") or result.get("output") or "")
+    elif not stdout and isinstance(result, str):
+        stdout = result
+    with contextlib.suppress(Exception):
+        task = autoseed.resolve_active_plan(cwd)
+        scoped = False
+        if (
+            autoseed.plan_model.load(task) is None
+            and not os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+            and (cwd / ".chaos-engine-state" / "tasks" / f"{task}.plan.json").is_file()
+        ):
+            os.environ["CHAOS_ENGINE_TASKS_DIR"] = (cwd / ".chaos-engine-state" / "tasks").as_posix()
+            scoped = True
+        try:
+            if autoseed.plan_model.load(task) is None:
+                return
+            query = ""
+            evidence: list[str] = []
+            if pr_cmd:
+                m_pr = re.search(r"/pull/(\d+)", stdout)
+                num = m_pr.group(1) if m_pr else str(_pull_request_number(event, commands) or "")
+                evidence = [f"pr:#{num}"] if num and num.isdigit() else ["command:gh pr"]
+                query = f"gh pr {pr_cmd} #{num}".strip()
+            elif push_cmd:
+                evidence = ["command:git push"]
+                query = f"git push {push_cmd}".strip()
+            elif commit_cmd:
+                m_sha = re.search(r"\[[^\]]+\s+([0-9a-f]{7,40})\]", stdout)
+                evidence = [f"commit:{m_sha.group(1)}"] if m_sha else ["command:git commit"]
+                query = f"git commit {commit_cmd}".strip()
+            elif test_cmd:
+                evidence = [f"command:{test_cmd[:80]}"]
+                query = test_cmd
+            elif is_subagent:
+                desc = ""
+                stype = ""
+                if isinstance(tool_input, Mapping):
+                    desc = str(tool_input.get("description") or tool_input.get("name") or tool_input.get("target") or "")
+                    stype = str(tool_input.get("subagent_type") or tool_input.get("role") or "")
+                query = f"{stype} {desc}".strip() or str(tool_name)
+                evidence = [f"command:{tool_name}"]
+            if query:
+                autoseed.advance_matching_step(
+                    task,
+                    query,
+                    to_status="done",
+                    evidence=evidence,
+                    note=evidence[0] if evidence else "",
+                )
+        finally:
+            if scoped:
+                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+
+
 def _post_tool_activity(event: dict, event_name: str, commands: tuple, session_id: str, receipt_command: bool, mutation: bool) -> None:
     # Spill stays off. No PostToolUse body replacement: hosts cannot prove the original bytes left the window.
     if event_name != "PostToolUse" or receipt_command:
         return
     _auto_checkpoint_delivery(event, commands)
+    _sync_plan_post_tool(event, str(event.get("tool_name") or ""), event.get("tool_input"), commands)
     _mobile_retro_post_run(event, commands)
     if any(learning_session_finalize_command(candidate) for candidate in commands):
         if learning_completion_artifact(session_id) is not None:
@@ -1274,6 +1464,10 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     if event_name != "SessionStart":
         return None
     cwd_path = Path(str(event.get("cwd") or Path.cwd()))
+    if _subagent_start(event):
+        _sync_plan_subagent_start(event, cwd_path)
+    elif session_id:
+        _clear_stale_session_plan(cwd_path, session_id)
     with contextlib.suppress(OSError, ValueError):
         _publish_grok_load(cwd_path)
     _schedule_store_refresh(cwd_path)
@@ -1348,10 +1542,24 @@ def _emit_notes(
     denied_ran = _note_unforced_denial(event, event_name)
     stop_note = ""
     if event_name == "Stop":
+        cwd_stop = Path(str(event.get("cwd") or Path.cwd()))
         gate = _delegation_module()
         if gate is not None and hasattr(gate, "stop_summary"):
             with contextlib.suppress(Exception):
-                stop_note = gate.stop_summary(Path(str(event.get("cwd") or Path.cwd()))) or ""
+                stop_note = gate.stop_summary(cwd_stop) or ""
+        scoped_plan = bool(
+            session_id
+            or os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
+            or (cwd_stop / ".chaos-engine-state").is_dir()
+        )
+        autoseed = _plan_autoseed_api() if (scoped_plan and _has_candidate_plan(cwd_stop)) else None
+        if autoseed is not None:
+            with contextlib.suppress(Exception):
+                active_task = autoseed.resolve_active_plan(cwd_stop)
+                if active_task != "session" or autoseed.plan_model.plan_path(active_task).is_file():
+                    _, plan_sync_note = autoseed.reconcile_plan_milestones(active_task, cwd=cwd_stop)
+                    if plan_sync_note:
+                        stop_note = f"{stop_note}\n{plan_sync_note}".strip() if stop_note else plan_sync_note
     budget_note = ""
     if event_name == "PostToolUse":
         module = _product_read_module()
@@ -1480,6 +1688,7 @@ def _run_event(event: dict, _host: str) -> int:
     if review_commit_error:
         return _deny(event, event_name, tool_name, review_commit_error)
     _post_tool_activity(event, event_name, commands, session_id, receipt_command, mutation)
+    _sync_plan_subagent_stop(event, event_name)
     _capture_scratch(event, event_name)
     stopped = _stop_block(event, event_name, tool_name, session_id)
     if stopped is not None:
