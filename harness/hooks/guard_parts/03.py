@@ -71,7 +71,7 @@ def _powershell_delete_forms(text: str) -> list[str]:
     return [body, *rewrites]
 
 
-_FAST_SKIP_READ_OR_SHELL_TOOLS = frozenset({
+_FAST_SKIP_READ_TOOLS = frozenset({
     "read",
     "read_file",
     "readfile",
@@ -89,6 +89,8 @@ _FAST_SKIP_READ_OR_SHELL_TOOLS = frozenset({
     "web_fetch",
     "websearch",
     "web_search",
+})
+_FAST_SKIP_SHELL_TOOLS = frozenset({
     "bash",
     "shell",
     "powershell",
@@ -102,44 +104,52 @@ _FAST_SKIP_READ_OR_SHELL_TOOLS = frozenset({
     "executecommand",
     "terminal",
 })
-_DELEGATION_FAST_TOKENS = (
-    "opencode",
-    "grok",
-    "codex",
-    "claude",
-    "gemini",
-    "aider",
-    "delegation_gate",
-    "dispatch",
-    "orchestrate",
-    "git push",
-    "git commit",
-    "gh pr",
-    ">>",
-    ">",
-    "tee",
-    "cp ",
-    "mv ",
-    "mkdir",
-    "printf",
-    ".py",
-    "sh ",
-    "bash ",
-)
+_SAFE_READONLY_SHELL_CMDS = frozenset({
+    "ls", "pwd", "rg", "grep", "cat", "head", "tail", "wc", "which", "true", "echo", "pytest",
+})
+_SAFE_READONLY_GIT_SUBCMDS = frozenset({
+    "status", "diff", "log", "show", "branch", "rev-parse", "remote",
+})
+_SHELL_META_TOKENS = (">", "|", ";", "&", "$(", "`", "\n", "\r")
 _DELEGATION_WRITER_OR_SUBAGENT = re.compile(
     r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$|subagent",
     re.IGNORECASE,
 )
 
 
-def _command_blob(tool_input: object, commands: tuple) -> str:
-    chunks = [item for item in commands if isinstance(item, str)]
+def _shell_commands_from_input(tool_input: object, commands: tuple) -> list[str]:
+    found = [item.strip() for item in commands if isinstance(item, str) and item.strip()]
+    if found:
+        return found
     if isinstance(tool_input, Mapping):
         for key in ("command", "cmd", "CommandLine"):
             value = tool_input.get(key)
-            if isinstance(value, str) and value:
-                chunks.append(value)
-    return "\n".join(chunks).casefold()
+            if isinstance(value, str) and value.strip():
+                found.append(value.strip())
+    return found
+
+
+def _is_safe_readonly_shell_command(command: str) -> bool:
+    """True only for plain read-only/test commands with zero shell metacharacters."""
+    if not command or any(tok in command for tok in _SHELL_META_TOKENS):
+        return False
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return False
+    if not tokens:
+        return False
+    head = tokens[0].rsplit("/", 1)[-1].casefold()
+    if head in _SAFE_READONLY_SHELL_CMDS:
+        return True
+    if head == "git" and len(tokens) >= 2:
+        sub = tokens[1].casefold()
+        if sub == "branch":
+            return not any(tok in {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy"} for tok in tokens[2:])
+        return sub in _SAFE_READONLY_GIT_SUBCMDS
+    if head == "python" or head == "python3" or re.fullmatch(r"python3\.\d+", head):
+        return len(tokens) >= 3 and tokens[1] == "-m" and tokens[2].casefold() in {"pytest", "unittest"}
+    return False
 
 
 def _has_delegation_state(cwd: Path) -> bool:
@@ -195,9 +205,11 @@ def _delegation_block(
         return ""
     cwd = Path(str(event.get("cwd") or Path.cwd()))
     folded_tool = str(tool_name or "").strip().casefold()
-    if folded_tool in _FAST_SKIP_READ_OR_SHELL_TOOLS:
-        blob = _command_blob(tool_input, commands)
-        if not any(token in blob for token in _DELEGATION_FAST_TOKENS) and not _has_delegation_state(cwd):
+    if folded_tool in _FAST_SKIP_READ_TOOLS and not _has_delegation_state(cwd):
+        return ""
+    if folded_tool in _FAST_SKIP_SHELL_TOOLS and not _has_delegation_state(cwd):
+        cmds = _shell_commands_from_input(tool_input, commands)
+        if cmds and all(_is_safe_readonly_shell_command(cmd) for cmd in cmds):
             return ""
     module = _delegation_module()
     if module is None:
@@ -913,26 +925,23 @@ def _plan_autoseed_api():
     cached = getattr(_plan_autoseed_api, "module", None)
     if cached is not None:
         return cached
-    here = Path(__file__).resolve()
-    for base in (here.parents[1] / "runtime", here.parent / "runtime"):
-        path = base / "plan_autoseed.py"
-        if not path.is_file():
-            continue
-        base_str = str(base)
-        if base_str not in sys.path:
-            sys.path.insert(0, base_str)
-        try:
-            spec = importlib.util.spec_from_file_location("plan_autoseed", path)
-            if spec is None or spec.loader is None:
-                continue
-            module = importlib.util.module_from_spec(spec)
-            sys.modules.setdefault("plan_autoseed", module)
-            spec.loader.exec_module(module)
-            _plan_autoseed_api.module = module
-            return module
-        except Exception:
+    path = _overlay_module("plan_autoseed.py")
+    if not path.is_file():
+        return None
+    base_str = str(path.parent)
+    if base_str not in sys.path:
+        sys.path.insert(0, base_str)
+    try:
+        spec = importlib.util.spec_from_file_location("plan_autoseed", path)
+        if spec is None or spec.loader is None:
             return None
-    return None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules.setdefault("plan_autoseed", module)
+        spec.loader.exec_module(module)
+        _plan_autoseed_api.module = module
+        return module
+    except Exception:
+        return None
 
 
 def _plan_repo_root(cwd_path: Path) -> Path:
@@ -1014,28 +1023,29 @@ def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
     marker = root / ".chaos-engine-state" / "sessions" / f"{safe}.plan-cleared"
     if marker.is_file():
         return
+    if _has_candidate_plan(cwd_path):
+        autoseed = _plan_autoseed_api()
+        if autoseed is None:
+            return
+        try:
+            cleared = _reset_session_if_present(autoseed, root)
+            if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
+                with _scoped_tasks_dir(cwd_path):
+                    cleared = _reset_session_if_present(autoseed, root) or cleared
+            if cleared:
+                with _scoped_tasks_dir(cwd_path):
+                    active_task = autoseed.resolve_active_plan(root)
+                    if active_task != "session":
+                        active_plan = autoseed.plan_model.load(active_task)
+                        if active_plan is not None:
+                            autoseed.plan_model.write_active_checklist_projection(active_plan, root=root)
+        except Exception:
+            return
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("1\n", encoding="utf-8")
     except OSError:
         return
-    if not _has_candidate_plan(cwd_path):
-        return
-    autoseed = _plan_autoseed_api()
-    if autoseed is None:
-        return
-    with contextlib.suppress(Exception):
-        cleared = _reset_session_if_present(autoseed, root)
-        if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
-            with _scoped_tasks_dir(cwd_path):
-                cleared = _reset_session_if_present(autoseed, root) or cleared
-        if cleared:
-            with _scoped_tasks_dir(cwd_path):
-                active_task = autoseed.resolve_active_plan(root)
-                if active_task != "session":
-                    active_plan = autoseed.plan_model.load(active_task)
-                    if active_plan is not None:
-                        autoseed.plan_model.write_active_checklist_projection(active_plan, root=root)
 
 
 def _sync_plan_subagent_start(event: dict, cwd_path: Path) -> None:

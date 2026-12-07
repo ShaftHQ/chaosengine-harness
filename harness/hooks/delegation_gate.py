@@ -1945,7 +1945,14 @@ def writer_block(
 
 
 def _load_runtime(relative: str):
-    path = Path(__file__).resolve().parents[1] / relative
+    base = Path(__file__).resolve().parents[1]
+    path = base / relative
+    if not path.is_file() and base.name == ".chaos-engine":
+        for root in (base.parent / "harness", base.parent):
+            candidate = root / relative
+            if candidate.is_file():
+                path = candidate
+                break
     spec = importlib.util.spec_from_file_location(
         "ce_" + relative.replace("/", "_").removesuffix(".py"),
         path,
