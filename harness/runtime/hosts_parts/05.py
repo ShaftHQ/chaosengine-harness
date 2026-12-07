@@ -399,6 +399,12 @@ def desired_content(
     after["plugins/chaos-engine/hooks/lifecycle.py"] = (
         Path(__file__).resolve().parents[1] / "hooks/lifecycle.py"
     ).read_bytes()
+    after["plugins/chaos-engine/hooks/entry_gate.py"] = (
+        Path(__file__).resolve().parents[1] / "hooks/entry_gate.py"
+    ).read_bytes()
+    after["plugins/chaos-engine/hooks/hook_dedupe.py"] = (
+        Path(__file__).resolve().parents[1] / "hooks/hook_dedupe.py"
+    ).read_bytes()
     after["plugins/chaos-engine/hooks/matchers.json"] = (
         Path(__file__).resolve().parents[1] / "hooks/matchers.json"
     ).read_bytes()
@@ -1516,6 +1522,8 @@ PACKAGE_HOOK_FILES = (
     "launch.js",
     "launch.py",
     "lifecycle.py",
+    "entry_gate.py",
+    "hook_dedupe.py",
     "matchers.json",
     "reflection.py",
     "session_scratch.py",

@@ -31,6 +31,19 @@ DENIAL = "ChaosEngine rejected destructive broad scope."
 ORIGIN_DENIAL_MARKERS = ("GitHub origin", "Download the script")
 
 
+def _stamp_entry(project: Path, session_id: str) -> None:
+    gate = getattr(_stamp_entry, "mod", None)
+    if gate is None:
+        spec = importlib.util.spec_from_file_location(
+            "ce_entry_stamp_installer", hooks_root(ROOT) / "entry_gate.py"
+        )
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        _stamp_entry.mod = gate
+    gate.mark_session_injected(session_id, root=project)
+    gate.mark_entrypoint_acked(session_id, root=project)
+
+
 def load_guard():
     spec = importlib.util.spec_from_file_location("ce_guard_documented_installer", GUARD)
     module = importlib.util.module_from_spec(spec)
@@ -224,6 +237,7 @@ class DocumentedInstallerGuardTest(unittest.TestCase):
             "tool_name": "Bash",
             "tool_input": {"command": command},
         }
+        _stamp_entry(project, session_id)
         with contextlib.redirect_stdout(buf):
             code = self.guard._guarded_event(event, "claude")
         return code, buf.getvalue()

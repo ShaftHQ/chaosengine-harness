@@ -80,12 +80,17 @@ def test_start_burst_user_prompt_submit_bidirectional():
 def test_project_layer_records_start_dedupe_without_user_layer(monkeypatch, tmp_path):
     monkeypatch.delenv("CHAOS_ENGINE_HOOK_LAYER", raising=False)
     lifecycle = _load("ce_lifecycle_project_dedupe", "hooks/lifecycle.py")
-    event = {"session_id": "sess-1", "cwd": str(tmp_path)}
     output = {"additionalContext": "x"}
+    bare = {"cwd": str(tmp_path)}
+    assert lifecycle._deduped_start(bare, "SessionStart", "claude", output) is False
+    assert lifecycle._deduped_start(bare, "SessionStart", "claude", output) is False
+    event = {"session_id": "sess-1", "cwd": str(tmp_path)}
     assert lifecycle._deduped_start(event, "SessionStart", "claude", output) is False
-    # Bidirectional at the lifecycle layer: UserPromptSubmit inherits the SessionStart emission.
-    assert lifecycle._deduped_start(event, "UserPromptSubmit", "claude", output) is True
+    assert lifecycle._deduped_start(event, "SessionStart", "claude", output) is False
+    assert lifecycle._deduped_start(event, "UserPromptSubmit", "claude", output) is False
+    monkeypatch.setenv("CHAOS_ENGINE_HOOK_LAYER", "user")
     assert lifecycle._deduped_start(event, "SessionStart", "claude", output) is True
+    assert lifecycle._deduped_start(bare, "SessionStart", "claude", output) is True
 
 
 def test_project_layer_records_tool_call_dedupe_without_user_layer(monkeypatch, tmp_path):

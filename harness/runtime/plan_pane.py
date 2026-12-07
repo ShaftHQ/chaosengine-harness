@@ -11,9 +11,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 
-_Path = Path
+# Path() follows live os.name and cannot construct WindowsPath on POSIX.
+_Path = WindowsPath if os.name == "nt" else PosixPath
 _DIR = str(Path(__file__).resolve().parent)
 _ROOT = str(Path(_DIR).parent)
 for _entry in (_DIR, _ROOT):

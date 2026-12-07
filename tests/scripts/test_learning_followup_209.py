@@ -899,11 +899,15 @@ class Followup209DocAlignmentTest(unittest.TestCase):
         self.assertIn("gh pr merge --auto", text)
 
     def test_delivery_cycle_notes_truncated_pr_file_list_fails_closed(self):
-        lines = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8").splitlines()
-        line31 = lines[30]
-        self.assertIn("installer-contract", line31)
-        self.assertIn("truncated", line31.casefold())
-        self.assertIn("fails closed", line31.casefold())
+        text = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
+        sentence = next(
+            line
+            for line in text.splitlines()
+            if "installer-contract" in line
+            and "truncated" in line.casefold()
+            and "fails closed" in line.casefold()
+        )
+        self.assertIn("installer-contract", sentence)
 
 
 if __name__ == "__main__":

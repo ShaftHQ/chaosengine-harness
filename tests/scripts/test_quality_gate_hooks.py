@@ -632,6 +632,14 @@ class QualityGateTests(unittest.TestCase):
         self.assertTrue(kept["ok"], kept)
 
 
+def _stamp_entry(root: Path, session_id: str) -> None:
+    gate = getattr(_stamp_entry, "mod", None)
+    if gate is None:
+        gate = load(hooks_root(ROOT) / "entry_gate.py", "ce_entry_stamp_quality")
+        _stamp_entry.mod = gate
+    gate.mark_entrypoint_acked(session_id, root=root)
+
+
 class GuardParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -639,6 +647,7 @@ class GuardParityTests(unittest.TestCase):
         cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_kernel_quality_231")
 
     def _block(self, event_name: str, tool_name: str, tool_input: dict, host: str = "claude"):
+        _stamp_entry(ROOT, "ws3")
         event = {"hook_event_name": event_name, "cwd": str(ROOT), "session_id": "ws3"}
         buffer = io.StringIO()
         with redirect_stdout(buffer):
@@ -696,10 +705,12 @@ class GuardParityTests(unittest.TestCase):
         tool_input: dict,
         cwd: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
+        root = Path(cwd or str(ROOT))
+        _stamp_entry(root, "ws3-quality")
         payload = {
             "hook_event_name": "PreToolUse",
             "session_id": "ws3-quality",
-            "cwd": cwd or str(ROOT),
+            "cwd": str(root),
             "tool_name": tool_name,
             "tool_input": tool_input,
         }
@@ -1009,6 +1020,7 @@ class GuardParityTests(unittest.TestCase):
             target = project / "tests" / "test_keep.py"
             target.parent.mkdir(parents=True)
             target.write_text(fn_with("    assertEqual(1, 1)"), encoding="utf-8")
+            _stamp_entry(project, "f1")
             event = {"hook_event_name": "PreToolUse", "cwd": str(project), "session_id": "f1"}
             missing = {"file_path": "tests/test_keep.py"}
             self.assertIsNone(

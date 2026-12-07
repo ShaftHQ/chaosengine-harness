@@ -371,6 +371,8 @@ LAUNCH_INVOCATION_PREFIXES = ("if($p){& $c[0]", "$d|& $c[0]")
 HOOK_CONTROLLER_NAMES = (
     "guard.py",
     "lifecycle.py",
+    "entry_gate.py",
+    "hook_dedupe.py",
     "kernel.py",
     "_part_loader.py",
     "launch.js",
