@@ -128,17 +128,14 @@ def _install_operations(skip_tools: bool, with_maven_tools: bool) -> list[str]:
     return operations
 
 
-def _optimizer_module(project: Path, extra_roots: tuple[Path, ...] = ()):
+def _optimizer_module(project: Path):
     """Load setup_optimizer from the installed overlay. Ambient sys.path is not required."""
     import importlib.util
 
-    candidates = [
+    candidates = (
         Path(project) / ".chaos-engine" / "runtime" / "setup_optimizer.py",
         Path(project) / ".chaos-engine-user" / "runtime" / "setup_optimizer.py",
-    ]
-    for root in extra_roots:
-        candidates.append(Path(root) / "runtime" / "setup_optimizer.py")
-        candidates.append(Path(root) / "harness" / "runtime" / "setup_optimizer.py")
+    )
     path = next((item for item in candidates if item.is_file()), None)
     if path is None:
         return None
@@ -377,14 +374,7 @@ def _install_args_user_scope(install_args: object | None) -> bool:
     return bool(install_args is not None and getattr(install_args, "_user_scope", False))
 
 
-def _bootstrap_scope_mode(
-    installer,
-    install_args,
-    project: Path,
-    commit: str,
-    *,
-    source: Path | None = None,
-) -> str | None:
+def _bootstrap_scope_mode(installer, install_args, project: Path, commit: str, *, source: Path | None = None) -> str | None:
     """Apply one-liner scope and mode. ``user`` means the project install is skipped."""
     if install_args is None:
         return None
@@ -491,17 +481,12 @@ def _run_core_install(
         project=project,
     )
     root_layout = bool(getattr(download_source, "last_root_layout", False))
-    if not _install_args_user_scope(install_args):
-        _prepare_shaft_addons(
-            project,
-            source,
-            opener,
-            requested=addons_requested,
-            removed=addons_removed,
-        )
+    user_scope = _install_args_user_scope(install_args)
+    if not user_scope:
+        _prepare_shaft_addons(project, source, opener, requested=addons_requested, removed=addons_removed)
     source_url = source_tree_url(repository, commit, root_layout=root_layout)
     reporter.detail = source_url
-    if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1" and not _install_args_user_scope(install_args):
+    if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1" and not user_scope:
         if getattr(download_source, "last_manifest_used", False):
             actions = list(getattr(download_source, "last_actions", []) or [])
             reason = None
@@ -524,13 +509,15 @@ def _run_core_install(
             raise SyncKeepEdits(drifted)
     reporter.complete("Download source", remaining=remaining("Download source"))
     installer = load_installer(source)
-    if _install_args_user_scope(install_args):
-        confirm("Install core")
-        reporter.start("Install core", remaining=remaining("Install core"))
+    if user_scope:
+        label = "Install core"
+        confirm(label)
+        rem = remaining(label)
+        reporter.start(label, remaining=rem)
         reporter.trace(f"install core commit={commit} scope=user")
         if _bootstrap_scope_mode(installer, install_args, project, commit, source=source) != "user":
             raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
-        reporter.complete("Install core", remaining=remaining("Install core"))
+        reporter.complete(label, remaining=rem)
         scratch["_bootstrap_user_only"] = True
         return source, commit, installer
     if _bootstrap_scope_mode(installer, install_args, project, commit, source=source) == "user":
@@ -932,379 +919,6 @@ def lift_consumer_project(project: Path) -> Path:
     return Path(project).resolve()
 
 
-def _user_scope_paths() -> tuple[Path, Path, Path]:
-    module = sys.modules.get("ce_user_paths") or sys.modules.get("runtime.user_paths")
-    if module is None or not hasattr(module, "data_dir"):
-        _load_install_catalog()
-        module = sys.modules["ce_user_paths"]
-    return module.home_dir(), module.data_dir(), module.state_dir()
-
-
-def _write_user_scope_trace(result: dict[str, object], traces: list) -> Path:
-    _home, _data, state = _user_scope_paths()
-    path = state / "install-trace.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"result": result, "trace": list(traces)}
-    path.write_text(json.dumps(payload, sort_keys=True, default=str) + "\n", encoding="utf-8")
-    return path
-
-
-def _step_remaining(remaining, label: str) -> tuple[str, ...]:
-    try:
-        found = remaining(label)
-    except (ValueError, KeyError):
-        return ()
-    return tuple(found)
-
-
-def _disabled_bundle_names(bundle_options: dict | None) -> list[str]:
-    if not isinstance(bundle_options, dict):
-        return []
-    names = ("memory", "mempalace", "graphify", "ponytail", "caveman", "icm-architect")
-    disabled: list[str] = []
-    for name in names:
-        if bundle_options.get(f"without_{name}") or bundle_options.get(name) is False:
-            disabled.append(name)
-    return disabled
-
-
-def _user_dependencies_spec(payload_root: Path, source: Path) -> Path | None:
-    candidates = (
-        payload_root / "manifests" / "dependencies.json",
-        payload_root / "dependencies.json",
-        payload_root / "harness" / "manifests" / "dependencies.json",
-        source / "harness" / "manifests" / "dependencies.json",
-        source / "manifests" / "dependencies.json",
-        source / "dependencies.json",
-    )
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
-
-
-def _user_dependencies_controller(installer, payload_root: Path):
-    installed = getattr(installer, "load_installed_controller", None)
-    if callable(installed) and (payload_root / "runtime" / "dependencies.py").is_file():
-        try:
-            return installed(payload_root, "dependencies")
-        except (ImportError, FileNotFoundError, OSError, RuntimeError):
-            pass
-    source_loader = getattr(installer, "load_source_controller", None)
-    if not callable(source_loader):
-        return None
-    try:
-        return source_loader("dependencies")
-    except (ImportError, FileNotFoundError, OSError, RuntimeError):
-        return None
-
-
-def _ensure_user_payload_packs(payload_root: Path, source: Path) -> None:
-    """User payload omits packs/. install.py imports packs/java at load."""
-    if (payload_root / "packs" / "java" / "installer.py").is_file():
-        return
-    origin = next(
-        (
-            candidate
-            for candidate in (source / "harness" / "packs", source / "packs")
-            if (candidate / "java" / "installer.py").is_file()
-        ),
-        None,
-    )
-    if origin is None:
-        return
-    shutil.copytree(origin, payload_root / "packs", dirs_exist_ok=True)
-
-
-def _close_install_terminal(terminal_context) -> None:
-    if terminal_context is not None:
-        terminal_context.__exit__(None, None, None)
-
-
-def _provision_user_dependencies(
-    *,
-    installer,
-    payload_root: Path,
-    source: Path,
-    user_data: Path,
-    bundle_options: dict | None,
-    reporter: InstallReporter,
-    remaining,
-) -> object | None:
-    label = "Provision dependencies"
-    rem = _step_remaining(remaining, label)
-    reporter.start(label, remaining=rem)
-    try:
-        spec_path = _user_dependencies_spec(payload_root, source)
-        controller = _user_dependencies_controller(installer, payload_root)
-        install = getattr(controller, "install_account_dependencies", None) if controller is not None else None
-        load_spec = getattr(controller, "load_specification", None) if controller is not None else None
-        if spec_path is None or controller is None or not callable(install) or not callable(load_spec):
-            reporter.detail = "skipped (no account dependency controller)"
-            return None
-        specification = load_spec(spec_path)
-        install(
-            user_data,
-            specification,
-            disabled_components=_disabled_bundle_names(bundle_options),
-        )
-        return controller
-    finally:
-        reporter.complete(label, remaining=rem)
-
-
-def _verify_account_health(controller, user_data: Path) -> None:
-    if controller is None:
-        return
-    receipt_path = user_data / ".chaos-engine-dependencies.json"
-    if not receipt_path.is_file():
-        raise RuntimeError("account dependency receipt is missing")
-    reader = getattr(controller, "read_account_receipt", None)
-    if not callable(reader):
-        return
-    receipt = reader(user_data)
-    components = receipt.get("components") if isinstance(receipt, dict) else None
-    if not isinstance(components, dict):
-        raise RuntimeError("account dependency receipt is invalid")
-    unhealthy = [
-        str(name)
-        for name, item in components.items()
-        if isinstance(item, dict) and item.get("healthy") is False and item.get("taskImpact") != "advisory"
-    ]
-    if unhealthy:
-        raise RuntimeError("dependency verification failed: " + ", ".join(unhealthy))
-
-
-def _verify_user_scope_install(
-    project: Path,
-    payload_root: Path,
-    user_data: Path,
-    source: Path,
-    *,
-    skip_tools: bool,
-    provisioner,
-    controller,
-) -> dict[str, object]:
-    receipt = user_data / "user-receipt.json"
-    launch = user_data / "current" / "launch.py"
-    shim_name = "chaosengine-harness.cmd" if os.name == "nt" else "chaosengine-harness"
-    shim = user_data / "bin" / shim_name
-    missing = [str(path) for path in (receipt, launch, shim) if not path.is_file()]
-    if missing:
-        raise RuntimeError("user install is incomplete: " + ", ".join(missing))
-    probe = json.dumps(
-        {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Read",
-            "tool_input": {"file_path": "README.md"},
-        }
-    )
-    env = os.environ.copy()
-    env["CHAOS_ENGINE_USER_PAYLOAD"] = str(payload_root)
-    # A project install wins --help, and that import must not write bytecode into the checkout.
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    cwd = project if project.exists() else user_data
-    completed = subprocess.run(
-        [sys.executable, str(launch), "claude", "PreToolUse", "--layer", "user"],
-        input=probe,
-        text=True,
-        capture_output=True,
-        cwd=str(cwd),
-        env=env,
-        check=False,
-        timeout=60,
-    )
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "").strip()
-        raise RuntimeError(f"user hook probe failed ({completed.returncode}): {detail}")
-    install_py = payload_root / "install.py"
-    if install_py.is_file():
-        _ensure_user_payload_packs(payload_root, source)
-        if os.name == "nt":
-            help_argv = ["cmd", "/d", "/c", "call", str(shim), "--help"]
-        else:
-            help_argv = [str(shim), "--help"]
-        helped = subprocess.run(
-            help_argv,
-            capture_output=True,
-            text=True,
-            cwd=str(cwd),
-            env=env,
-            check=False,
-            timeout=60,
-        )
-        if helped.returncode != 0:
-            detail = (helped.stderr or helped.stdout or "").strip()
-            raise RuntimeError(f"chaosengine-harness --help failed ({helped.returncode}): {detail}")
-    if not skip_tools and provisioner is None:
-        _verify_account_health(controller, user_data)
-    checked: dict[str, object] = {"shim": str(shim), "launch": str(launch)}
-    if (project / ".chaos-engine").is_dir():
-        checked["coexistence"] = "project-wins"
-    return checked
-
-
-def _optimize_user_scope(
-    project: Path,
-    user_home: Path,
-    payload_root: Path,
-    *,
-    migrate: bool,
-    reporter: InstallReporter,
-    remaining,
-) -> None:
-    label = "Optimize existing setup"
-    rem = _step_remaining(remaining, label)
-    reporter.start(label, remaining=rem)
-    skipped = os.environ.get("CHAOS_ENGINE_NO_OPTIMIZE", "").strip().casefold() in {"1", "true", "yes"}
-    if skipped:
-        reporter.detail = "skipped (--no-optimize)"
-        reporter.complete(label, remaining=rem)
-        return
-    try:
-        module = _optimizer_module(project, extra_roots=(payload_root,))
-        if module is None:
-            reporter.detail = "skipped (no setup_optimizer)"
-        else:
-            stamp = getattr(module, "_stamp_user_hook_layer", None)
-            if callable(stamp):
-                stamp(user_home, dry_run=False)
-            if migrate:
-                heal = getattr(module, "heal_upgrade_debris", None)
-                convert = getattr(module, "convert_host_mcps_to_cli", None)
-                if callable(heal):
-                    heal(Path(project), home=user_home)
-                if callable(convert):
-                    convert(Path(project), home=user_home, scope="user")
-            reporter.detail = "user layer"
-    except Exception as error:
-        reporter.detail = f"skipped: {error}"
-    reporter.complete(label, remaining=rem)
-
-
-def _publish_user_shim(shim: str, install_args) -> None:
-    if install_args is not None and getattr(install_args, "no_modify_path", False):
-        return
-    flag = os.environ.get("CHAOS_ENGINE_MODIFY_PATH", "").strip().casefold()
-    if flag in {"0", "false", "no", "off"}:
-        return
-    try:
-        import runtime.dependencies as dependencies
-    except ImportError:
-        return
-    publish = getattr(dependencies, "publish_user_tool_paths", None)
-    if callable(publish):
-        publish({"chaosengine-harness": shim}, {})
-
-
-def _migrate_project_to_user(installer, project: Path) -> bool:
-    if not (project / ".chaos-engine").is_dir():
-        return False
-    overlay = project / ".chaos-engine-user"
-    snapshot = None
-    if overlay.exists():
-        snapshot = Path(tempfile.mkdtemp(prefix="ce-user-overlay-"))
-        shutil.copytree(overlay, snapshot / "overlay", dirs_exist_ok=True)
-    uninstall = getattr(installer, "uninstall_with_dependencies", None)
-    if not callable(uninstall):
-        uninstall = getattr(installer, "uninstall", None)
-    if not callable(uninstall):
-        raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
-    try:
-        uninstall(project)
-    finally:
-        if snapshot is not None:
-            if not overlay.exists():
-                shutil.copytree(snapshot / "overlay", overlay)
-            shutil.rmtree(snapshot, ignore_errors=True)
-    return True
-
-
-def _complete_user_scope_install(
-    project: Path,
-    *,
-    source: Path,
-    commit: str,
-    installer,
-    reporter: InstallReporter,
-    remaining,
-    skip_tools: bool,
-    provisioner,
-    bundle_options: dict | None,
-    install_args,
-    terminal_context,
-) -> dict[str, object]:
-    """Finish a user-scope one-liner. The project directory stays untouched unless migrating."""
-    layer = getattr(install_args, "_user_layer_result", None) if install_args is not None else None
-    if isinstance(layer, dict) and layer.get("status") == "dry-run":
-        _close_install_terminal(terminal_context)
-        terminal_context = None
-        reporter.close()
-        return layer
-    user_home, user_data, _state = _user_scope_paths()
-    payload_root = user_data / "payload" / commit
-    migrate = bool(install_args is not None and getattr(install_args, "migrate_to_user", False))
-    controller = None
-    try:
-        if not skip_tools and provisioner is None:
-            controller = _provision_user_dependencies(
-                installer=installer,
-                payload_root=payload_root,
-                source=source,
-                user_data=user_data,
-                bundle_options=bundle_options,
-                reporter=reporter,
-                remaining=remaining,
-            )
-        label = "Activate clients"
-        rem = _step_remaining(remaining, label)
-        reporter.start(label, remaining=rem)
-        if not (user_data / "user-receipt.json").is_file():
-            raise RuntimeError("user-receipt.json is missing")
-        reporter.complete(label, remaining=rem)
-        label = "Verify installation"
-        rem = _step_remaining(remaining, label)
-        reporter.start(label, remaining=rem)
-        checked = _verify_user_scope_install(
-            project,
-            payload_root,
-            user_data,
-            source,
-            skip_tools=skip_tools,
-            provisioner=provisioner,
-            controller=controller,
-        )
-        reporter.complete(label, remaining=rem)
-        if not skip_tools:
-            _optimize_user_scope(
-                project,
-                user_home,
-                payload_root,
-                migrate=migrate,
-                reporter=reporter,
-                remaining=remaining,
-            )
-        shim = str(checked.get("shim") or "")
-        if shim:
-            _publish_user_shim(shim, install_args)
-        result: dict[str, object] = {
-            "status": "installed",
-            "scope": "user",
-            "root": str(user_data),
-            "commit": commit,
-            "shim": shim,
-            "launch": str(checked.get("launch") or ""),
-        }
-        if checked.get("coexistence") == "project-wins":
-            result["coexistence"] = "project-wins"
-        if migrate and (project / ".chaos-engine").is_dir():
-            if _migrate_project_to_user(installer, project):
-                result["migratedFromProject"] = True
-        return result
-    finally:
-        _close_install_terminal(terminal_context)
-
-
 def install_latest(
     project: Path,
     *,
@@ -1444,20 +1058,14 @@ def install_latest(
         raise
     if user_only:
         try:
-            return _complete_user_scope_install(
-                project,
-                source=target,
-                commit=commit,
-                installer=installer,
-                reporter=reporter,
-                remaining=remaining,
-                skip_tools=skip_tools,
-                provisioner=provisioner,
-                bundle_options=bundle_options,
-                install_args=install_args,
-                terminal_context=terminal_context,
-            )
+            finish = getattr(installer, "complete_user_scope_install", None)
+            if not callable(finish):
+                reporter.close()
+                return {"status": "installed", "scope": "user", "root": str(project), "commit": commit}
+            return finish(project, source=target, commit=commit, installer=installer, reporter=reporter, remaining=remaining, skip_tools=skip_tools, provisioner=provisioner, bundle_options=bundle_options, install_args=install_args)
         finally:
+            if terminal_context is not None:
+                terminal_context.__exit__(None, None, None)
             if scratch["temporary"] is not None:
                 scratch["temporary"].cleanup()
     if skip_tools or provisioner is not None:
@@ -1731,49 +1339,31 @@ def classify_install_error(error: BaseException) -> str:
     return "CE-INSTALL-FAILED"
 
 
+
 _BARE_LAUNCHER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
-
 def _internal_missing_path(value: str) -> bool:
-    """Project and scratch files are not CLI launchers."""
     name = PurePosixPath(value.replace("\\", "/")).name.casefold()
-    if "chaos-engine-write-claim" in name:
-        return True
-    return name == "skill.md" or name.endswith((".json", ".py"))
-
+    return "chaos-engine-write-claim" in name or name == "skill.md" or name.endswith((".json", ".py"))
 
 def _spawned_command(error: BaseException) -> bool:
     frame = error.__traceback__
-    while frame is not None:
-        module = frame.tb_frame.f_globals.get("__name__", "")
-        if module == "subprocess" or module.startswith("subprocess."):
+    while frame:
+        mod = frame.tb_frame.f_globals.get("__name__", "")
+        if mod == "subprocess" or mod.startswith("subprocess."):
             return True
         frame = frame.tb_next
     return False
 
-
 def _missing_launcher(error: BaseException) -> str | None:
-    """Bare command name, or the program a failed spawn could not exec."""
     if not isinstance(error, FileNotFoundError) and getattr(error, "winerror", None) != 2:
         return None
     filename = getattr(error, "filename", None)
-    if isinstance(filename, bytes):
-        raw = os.fsdecode(filename)
-    elif filename:
-        raw = str(filename)
-    elif error.args:
-        raw = str(error.args[-1])
-    else:
-        return None
-    if not raw or _internal_missing_path(raw):
-        return None
-    spawned = _spawned_command(error)
-    if ("/" in raw or "\\" in raw) and not spawned:
+    raw = os.fsdecode(filename) if isinstance(filename, bytes) else (str(filename) if filename else (str(error.args[-1]) if error.args else ""))
+    if not raw or _internal_missing_path(raw) or (("/" in raw or "\\" in raw) and not _spawned_command(error)):
         return None
     name = PurePosixPath(raw.replace("\\", "/")).name
-    if not name or _internal_missing_path(name) or _BARE_LAUNCHER.fullmatch(name) is None:
-        return None
-    return name
+    return name if name and not _internal_missing_path(name) and _BARE_LAUNCHER.fullmatch(name) else None
 
 
 def one_line_cause(error: BaseException) -> str:

@@ -60,119 +60,64 @@ class SetupOptimizerTests(unittest.TestCase):
             self.assertFalse(skill.exists())
             self.assertTrue((plugin / "SKILL.md").is_file())
 
-    def test_plugin_cache_survives_hashed_marketplace_sweep(self) -> None:
-        with self._tmp() as (project, home):
-            hashed = "chaos-engine-5c3cbffcf7ef"
-            market = home / ".claude" / "plugins" / "marketplaces" / hashed
-            cache = home / ".claude" / "plugins" / "cache" / hashed
-            market.mkdir(parents=True)
-            cache.mkdir(parents=True)
-            (cache / "plugin.json").write_text("{}\n", encoding="utf-8")
-            result = heal_upgrade_debris(project, home=home)
-            self.assertFalse(market.exists())
-            self.assertTrue((cache / "plugin.json").is_file())
-            self.assertEqual([f"marketplace:{hashed}"], [item for item in result["fixed"] if item.startswith("marketplace:")])
-
-    def test_receipt_owned_project_skills_survive_marketplace_heal(self) -> None:
-        with self._tmp() as (project, home):
-            market = home / ".claude" / "plugins" / "marketplaces" / "chaos-engine-project"
-            market.mkdir(parents=True)
-            owned = (
-                project / ".claude" / "skills" / "chaos-engine",
-                project / ".agents" / "skills" / "chaos-engine",
-                project / ".grok" / "skills" / "chaos-engine",
-            )
-            for skill in owned:
-                skill.mkdir(parents=True)
-                (skill / "SKILL.md").write_text("owned\n", encoding="utf-8")
-            codex = project / ".codex" / "skills" / "chaos-engine"
-            codex.mkdir(parents=True)
-            (codex / "SKILL.md").write_text("copy\n", encoding="utf-8")
-            receipt = {
-                "createdDirectories": [path.relative_to(project).as_posix() for path in owned],
-                "after": {
-                    f"{path.relative_to(project).as_posix()}/SKILL.md": None for path in owned
-                },
-            }
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps(receipt), encoding="utf-8"
-            )
-            result = heal_upgrade_debris(project, home=home)
-            self.assertNotIn("skills", result["skipped"])
-            for skill in owned:
-                self.assertEqual("owned\n", (skill / "SKILL.md").read_text(encoding="utf-8"))
-            self.assertFalse(codex.exists())
-            self.assertTrue(market.is_dir())
-        with self._tmp() as (project, home):
-            skill = project / ".claude" / "skills" / "chaos-engine"
-            skill.mkdir(parents=True)
-            (skill / "SKILL.md").write_text("local\n", encoding="utf-8")
-            result = heal_upgrade_debris(project, home=home)
-            self.assertNotIn("skills", result["skipped"])
-            self.assertEqual("local\n", (skill / "SKILL.md").read_text(encoding="utf-8"))
-            self.assertFalse(any("skills/chaos-engine" in item for item in result["fixed"]))
-
-    def test_user_payload_stages_scope_paths_and_runs_outside_a_repo(self) -> None:
-        staged = ("installer", "VERSION", "rules", "schemas", "manifests", "profiles")
-        with self._tmp() as (project, home):
-            root = project.parent
-            outside = root / "outside"
-            outside.mkdir()
-            data = root / "data"
-            env = os.environ.copy()
-            for key in list(env):
-                if key.startswith("CHAOS_ENGINE_") or key in {"CODEX_HOME", "COPILOT_HOME", "GROK_HOME"}:
-                    env.pop(key, None)
-            env["CHAOS_ENGINE_USER_HOME"] = str(home)
-            env["CHAOS_ENGINE_USER_DIR"] = str(data)
-            env["CHAOS_ENGINE_CONFIG_HOME"] = str(root / "config")
-            env["CHAOS_ENGINE_STATE_DIR"] = str(root / "state")
-            env["CHAOS_ENGINE_CACHE_DIR"] = str(root / "cache")
-            commit = "ab" * 20
-            with unittest.mock.patch.dict(os.environ, env, clear=True):
-                result = install_user_layer(
-                    home=home,
-                    project=project,
-                    source=ROOT,
-                    commit=commit,
-                    hosts=("claude",),
-                    hooks=False,
-                )
-            self.assertEqual("installed", result["status"])
-            payload = data / "payload" / commit
-            for relative in staged:
-                self.assertTrue((payload / relative).exists(), relative)
-            self.assertFalse((outside / ".chaos-engine").exists())
-            tool = subprocess.run(
-                [sys.executable, str(payload / "tool.py"), "--help"],
-                cwd=outside,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(0, tool.returncode, tool.stderr)
-            self.assertNotIn("Traceback", tool.stderr)
-            launch = data / "current" / "launch.py"
-            event = json.dumps(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Read",
-                    "tool_input": {"file_path": "README.md"},
-                }
-            )
-            ran = subprocess.run(
-                [sys.executable, str(launch), "claude", "PreToolUse", "--layer", "user"],
-                cwd=outside,
-                env=env,
-                input=event,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertNotIn("Traceback", ran.stderr + ran.stdout)
-            self.assertEqual(0, ran.returncode, ran.stderr + ran.stdout)
-
+    def test_plugin_cache_survives_hashed_marketplace_sweep(self):
+     with self._tmp()as(d,r):
+      f='chaos-engine-5c3cbffcf7ef'
+      g=r/'.claude/plugins/marketplaces'/f
+      j=r/'.claude/plugins/cache'/f
+      g.mkdir(parents=True)
+      j.mkdir(parents=True)
+      (j/'plugin.json').write_text('{}\n',encoding='utf-8')
+      h=heal_upgrade_debris(d,home=r)
+      assert not g.exists();assert(j/'plugin.json').is_file();assert[f'marketplace:{f}']==[s for s in h['fixed']if s.startswith('marketplace:')]
+    def test_receipt_owned_project_skills_survive_marketplace_heal(self):
+     H=heal_upgrade_debris
+     E='utf-8'
+     with self._tmp()as(d,r):
+      g=r/'.claude/plugins/marketplaces/chaos-engine-project'
+      g.mkdir(parents=True)
+      n=tuple((d/ab/'chaos-engine'for ab in('.claude/skills','.agents/skills','.grok/skills')))
+      for o in n:
+       o.mkdir(parents=True)
+       (o/'SKILL.md').write_text('owned\n',encoding=E)
+      l=d/'.codex/skills/chaos-engine'
+      l.mkdir(parents=True)
+      (l/'SKILL.md').write_text('copy\n',encoding=E)
+      u=[t.relative_to(d).as_posix()for t in n]
+      (d/'.chaos-engine-hosts.json').write_text(json.dumps({'createdDirectories':u,'after':{f'{ab}/SKILL.md':None for ab in u}}),encoding=E)
+      h=H(d,home=r)
+      assert'skills'not in h['skipped']
+      for o in n:
+       assert'owned\n'==(o/'SKILL.md').read_text(encoding=E)
+      assert not l.exists();assert g.is_dir()
+     with self._tmp()as(d,r):
+      o=d/'.claude/skills/chaos-engine'
+      o.mkdir(parents=True)
+      (o/'SKILL.md').write_text('local\n',encoding=E)
+      h=H(d,home=r)
+      assert'skills'not in h['skipped'];assert'local\n'==(o/'SKILL.md').read_text(encoding=E);assert not any(('skills/chaos-engine'in s for s in h['fixed']))
+    def _x(self,p,y,z,q=None):
+     return subprocess.run(p,cwd=y,env=z,input=q,capture_output=True,text=True,check=False)
+    def test_user_payload_stages_scope_paths_and_runs_outside_a_repo(self):
+     i=('installer','VERSION','rules','schemas','manifests','profiles')
+     with self._tmp()as(d,r):
+      w,b,q=(d.parent,d.parent/'outside',d.parent/'data')
+      b.mkdir()
+      z={k:v for k,v in os.environ.items()if not k.startswith('CHAOS_ENGINE_')and k not in{'CODEX_HOME','COPILOT_HOME','GROK_HOME'}}
+      z.update({'CHAOS_ENGINE_USER_HOME':str(r),'CHAOS_ENGINE_USER_DIR':str(q),'CHAOS_ENGINE_CONFIG_HOME':str(w/'config'),'CHAOS_ENGINE_STATE_DIR':str(w/'state'),'CHAOS_ENGINE_CACHE_DIR':str(w/'cache')})
+      e='ab'*20
+      with unittest.mock.patch.dict(os.environ,z,clear=True):
+       h=install_user_layer(home=r,project=d,source=ROOT,commit=e,hosts=('claude',),hooks=False)
+      assert'installed'==h['status']
+      c=q/'payload'/e
+      for a in i:
+       assert(c/a).exists(),a
+      assert not(b/'.chaos-engine').exists()
+      x=self._x([sys.executable,str(c/'tool.py'),'--help'],b,z)
+      assert 0==x.returncode,x.stderr;assert'Traceback'not in x.stderr
+      m=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Read','tool_input':{'file_path':'README.md'}})
+      aa=self._x([sys.executable,str(q/'current/launch.py'),'claude','PreToolUse','--layer','user'],b,z,m)
+      assert'Traceback'not in aa.stderr+aa.stdout;assert 0==aa.returncode,aa.stderr+aa.stdout
     def test_cross_host_mcp_conversion_keeps_native(self) -> None:
         with self._tmp() as (project, home):
             (project / ".chaos-engine.toml").write_text(
