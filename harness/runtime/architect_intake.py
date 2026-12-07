@@ -213,12 +213,19 @@ _ESCALATION_SUBAGENT_TOOLS = frozenset(
     }
 )
 _ARCHITECT_ALLOWED_CMD = _LazyPattern(
-    r"^(?:python(?:3(?:\.\d+)?)?\s+)?"
+    r"^(?:\S*python(?:3(?:\.\d+)?)?\s+)?"
     r"\S*(?:tool\.py|architect_escalation\.py)\s+"
     r"(?:brain|retrieve|memory|plan|architect\s+replan|entry|env-memory|doctor|ce-version)\b",
     re.IGNORECASE,
 )
-_SHELL_COMPOSITION = _LazyPattern(r"&&|\|\||[;&|]|\$\(|`", re.IGNORECASE)
+_SHELL_COMPOSITION = _LazyPattern(
+    r"&&|\|\||[;&|]|\r|\n|\$\(|`|<\(|>\(",
+    re.IGNORECASE,
+)
+_REFLECTION_RECEIPT = _LazyPattern(
+    r"^(?:\S*python(?:3(?:\.\d+)?)?\s+)?\S*reflection\.py\s+receipt(?:\s|$)",
+    re.IGNORECASE,
+)
 _READ_ONLY_DIAGNOSTIC_CMD = _LazyPattern(
     r"^\s*(?:git\s+(?:status|diff|log|show|branch|rev-parse|ls-files)\b|(?:ls|pwd|rg|grep|ag|cat|head|tail|wc|which|echo|find)\b)",
     re.IGNORECASE,
@@ -460,30 +467,26 @@ def escalation_state(project: Path, session_id: str) -> dict | None:
     return payload
 
 
-def _unquoted_shell(text: str) -> str:
-    return re.sub(r"'(?:\\'|[^'])*'|\"(?:\\.|[^\"\\])*\"", " ", text)
-
-
-def _reflection_receipt(text: str) -> bool:
-    folded = text.casefold()
-    if "reflection.py" not in folded:
-        return False
-    return re.search(r"(?:^|\s)receipt(?:\s|$)", folded) is not None
+def _single_quoted_stripped(text: str) -> str:
+    # Single quotes suppress expansion. Double quotes still run $(...) and backticks.
+    return re.sub(r"'(?:\\'|[^'])*'", " ", text)
 
 
 def _architect_diagnostic_command(command: str) -> bool:
     text = str(command or "").strip()
     if not text:
         return True
-    visible = _unquoted_shell(text)
+    visible = _single_quoted_stripped(text)
     if _SHELL_COMPOSITION.search(visible):
         return False
-    if _reflection_receipt(text):
+    if _SHELL_MUTATION_MARKER.search(visible):
+        return False
+    if _REFLECTION_RECEIPT.match(visible):
         return True
-    if _ARCHITECT_ALLOWED_CMD.match(text):
-        return _SHELL_MUTATION_MARKER.search(visible) is None
-    if _READ_ONLY_DIAGNOSTIC_CMD.match(text):
-        return _SHELL_MUTATION_MARKER.search(visible) is None
+    if _ARCHITECT_ALLOWED_CMD.match(visible):
+        return True
+    if _READ_ONLY_DIAGNOSTIC_CMD.match(visible):
+        return True
     return False
 
 
