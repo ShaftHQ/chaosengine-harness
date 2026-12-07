@@ -85,6 +85,7 @@ class WorkerEntryCommandTest(unittest.TestCase):
                 "Implement the worker entry.",
                 "ce_load: required",
                 "Before editing, run: python3 .chaos-engine/tool.py entry",
+                GATE.ESSENTIAL_SUBAGENT_PILLARS,
             ]
         )
         with tempfile.TemporaryDirectory() as temporary:
@@ -125,6 +126,7 @@ class WorkerEntryCommandTest(unittest.TestCase):
                 "stop: stop after the review",
                 "Run tool.py entry --full",
                 "Implement nothing.",
+                GATE.ESSENTIAL_SUBAGENT_PILLARS,
             ]
         )
         with tempfile.TemporaryDirectory() as temporary:

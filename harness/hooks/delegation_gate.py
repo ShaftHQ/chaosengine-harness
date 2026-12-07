@@ -61,7 +61,7 @@ FREE_STATES = ("selected", "unreachable-declined", "too-complex", "owner-approve
 TIERS = ("cheapest", "standard", "premium")
 
 _WRITER_TOOL = re.compile(
-    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$",
+    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$|subagent",
     re.IGNORECASE,
 )
 _SHELL_TOOL = re.compile(
@@ -330,9 +330,23 @@ def _unquoted(text: str) -> str:
     return "".join(out)
 
 
+_TWO_STRIKE_BOILERPLATE_RE = re.compile(
+    r"two-strike architect rule:\s*after 2 consecutive failed patch/fix attempts,\s*"
+    r"stop editing,\s*step back as architect,\s*run rca \+ graphify/mempalace,\s*"
+    r"and replan before a 3rd edit\.?",
+    re.IGNORECASE,
+)
+
+
+def _strip_pillar_boilerplate(text: str) -> str:
+    cleaned = text.replace(ESSENTIAL_SUBAGENT_PILLARS, " ")
+    cleaned = cleaned.replace(_ESSENTIAL_SUBAGENT_PILLARS_JSON, " ")
+    return _TWO_STRIKE_BOILERPLATE_RE.sub(" ", cleaned)
+
+
 def _editing(text: str) -> bool:
     """True when a change verb remains after a negated instruction is removed."""
-    return _EDIT_VERB.search(_NEGATED_EDIT.sub(" ", text)) is not None
+    return _EDIT_VERB.search(_NEGATED_EDIT.sub(" ", _strip_pillar_boilerplate(text))) is not None
 
 
 def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
@@ -371,7 +385,7 @@ def _prompt_only(tool_input: object, text: str) -> str:
 
 def _review_instruction(text: str) -> bool:
     """True when a reviewer prompt still contains a change instruction."""
-    cleaned = _NEGATED_EDIT.sub(" ", text)
+    cleaned = _NEGATED_EDIT.sub(" ", _strip_pillar_boilerplate(text))
     return any(_verb_is_instruction(cleaned, match) for match in _EDIT_VERB.finditer(cleaned))
 
 
@@ -479,7 +493,7 @@ def classify(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> s
         )
         if _has_real_free_command(raw_input):
             return "free-writer"
-    if _WRITER_TOOL.match(tool_name or ""):
+    if _WRITER_TOOL.search(tool_name or ""):
         kind = _subagent_type(tool_input)
         text = _blob(tool_input)
         reviewer = _REVIEW_TYPE.search(kind) is not None
@@ -1582,12 +1596,38 @@ def _micro_worker_entry_denial(tool_input: object, commands: tuple[str, ...]) ->
     return _WORKER_ENTRY_DENIAL
 
 
-COMPANION_INHERIT = (
-    "Companions: caveman=ultra; ponytail=ultra; radio silence. "
-    "Off: stop caveman, stop ponytail, verbose mode, stop radio silence, "
-    "--without-caveman, --without-ponytail."
+ESSENTIAL_SUBAGENT_PILLARS = (
+    "Essential Pillars: caveman=ultra; ponytail=ultra; radio silence "
+    "(Off only: stop caveman, stop ponytail, verbose mode, stop radio silence, "
+    "normal mode, --without-caveman, --without-ponytail).\n"
+    "Graphify: `python3 .chaos-engine/tool.py brain explain <symbol>` "
+    "(or `retrieve --store graphify`). "
+    'MemPalace: `python3 .chaos-engine/tool.py retrieve --store mempalace "<question>"`. '
+    'Memory: `python3 .chaos-engine/tool.py memory query "<constraint>"`.\n'
+    "Two-Strike Architect Rule: after 2 consecutive failed patch/fix attempts, "
+    "STOP editing, step back as Architect, run RCA + Graphify/MemPalace, "
+    "and replan before a 3rd edit."
 )
+_ESSENTIAL_SUBAGENT_PILLARS_JSON = json.dumps(ESSENTIAL_SUBAGENT_PILLARS)[1:-1]
+COMPANION_INHERIT = ESSENTIAL_SUBAGENT_PILLARS
 
+_REQUIRED_PILLAR_TOKENS = (
+    "caveman=ultra",
+    "ponytail=ultra",
+    "radio silence",
+    "graphify",
+    "mempalace",
+    "memory",
+)
+_INLINE_PILLAR_REMEDIATION = (
+    "Include: Essential Pillars: caveman=ultra; ponytail=ultra; radio silence; "
+    "Graphify (tool.py brain explain); MemPalace (tool.py retrieve --store mempalace); "
+    "Memory (tool.py memory query)."
+)
+_OFF_CATALOG_RE = re.compile(
+    r"off(?:\s+only)?:\s*stop caveman,\s*stop ponytail[^.\n)]*",
+    re.IGNORECASE,
+)
 
 
 _COMPANION_OFF = (
@@ -1602,22 +1642,23 @@ _LEGIT_ESCALATION = frozenset({"escalated-after-fail", "complex-scope"})
 
 
 def companion_flags_denied(text: str) -> str | None:
-    """Micro-worker briefs keep caveman=ultra, ponytail=ultra, and radio silence.
+    """Subagent prompts and briefs keep all 5 pillars and reject unrequested opt-outs.
 
-    The Off catalog line is the inheritance stamp, not a request to disable them.
+    The Off/Off only catalog clause is the inheritance stamp, not a request to disable them.
     """
     folded = text.casefold()
-    body = folded.split("off:", 1)[0]
+    body = _OFF_CATALOG_RE.sub("", folded)
     if any(token in body for token in _COMPANION_OFF):
         return (
-            "delegation ladder: a micro-worker brief keeps "
+            "delegation ladder: a subagent brief keeps "
             "caveman=ultra, ponytail=ultra, and radio silence."
         )
-    if "caveman=ultra" in folded and "ponytail=ultra" in folded and "radio silence" in folded:
+    missing = [token for token in _REQUIRED_PILLAR_TOKENS if token not in folded]
+    if not missing:
         return None
     return (
-        "delegation ladder: a micro-worker brief needs "
-        "caveman=ultra, ponytail=ultra, and radio silence."
+        "delegation ladder: subagent dispatch missing essential pillars "
+        f"({', '.join(missing)}). {_INLINE_PILLAR_REMEDIATION}"
     )
 
 
@@ -1817,6 +1858,91 @@ def _open_named(root: Path, step_id: str, role: str, target: str) -> None:
             os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
 
 
+def _is_brief_candidate_path(path: Path, raw: str, receipts: list[dict]) -> bool:
+    if any(_brief_path(raw, receipt) for receipt in receipts) or _brief_path(raw, None):
+        return True
+    if path.suffix.casefold() != ".md" or "brief" not in path.name.casefold():
+        return False
+    return not any(
+        part in {"docs", "skills", "references", "companions", "harness", "tests"}
+        for part in path.parts
+    )
+
+
+def _referenced_brief_paths(
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+    receipts: list[dict],
+) -> list[Path]:
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for receipt in receipts:
+        raw = str(receipt.get("brief") or "").strip()
+        if not raw:
+            continue
+        path = Path(raw)
+        if path.is_file():
+            resolved = path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(path)
+    corpus = "\n".join([_blob(tool_input), *[item for item in commands if isinstance(item, str)]])
+    root = project_root(cwd)
+    for match in _ABS_PATH.finditer(corpus):
+        raw = match.group(1)
+        if not raw.endswith(".md"):
+            continue
+        path = Path(raw)
+        if path.is_file() and _is_brief_candidate_path(path, raw, receipts):
+            resolved = path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(path)
+    for token in corpus.replace("\\", "/").split():
+        cand = token.strip("\"'`,;()[]")
+        if "=" in cand:
+            cand = cand.split("=", 1)[1].strip("\"'`,;()[]")
+        if not cand or not cand.endswith(".md"):
+            continue
+        path = Path(cand)
+        if not path.is_absolute():
+            path = root / cand
+        if path.is_file() and _is_brief_candidate_path(path, cand, receipts):
+            resolved = path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(path)
+    return found
+
+
+def _subagent_pillars_denial(
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path,
+    receipts: list[dict],
+) -> str | None:
+    brief_paths = _referenced_brief_paths(tool_input, commands, cwd, receipts)
+    for path in brief_paths:
+        _stamp_companion_brief_path(path)
+    brief_texts: list[str] = []
+    for path in brief_paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if text:
+            brief_texts.append(text)
+    if brief_texts:
+        for text in brief_texts:
+            denied = companion_flags_denied(text)
+            if denied:
+                return denied
+        return None
+    corpus = _dispatch_corpus(tool_input, commands)
+    return companion_flags_denied(corpus)
+
+
 def _writer_allow(
     kind: str,
     tool_input: object,
@@ -1826,22 +1952,9 @@ def _writer_allow(
 ) -> str | None:
     if kind not in {"host-writer", "free-writer"}:
         return None
-    corpus = _dispatch_corpus(tool_input, commands)
-    if _micro_worker_dispatch(tool_input, commands):
-        for receipt in receipts:
-            _stamp_companion_brief(receipt)
-        brief = ""
-        for receipt in receipts:
-            brief = _brief_text(receipt)
-            if brief:
-                break
-        checked = brief or corpus
-        # A prompt with no brief file is stamped only when it already opts out
-        # or already carries the flags. Legacy prompts stay allowed.
-        if brief or any(token in corpus.casefold() for token in ("caveman=", "ponytail=", "radio silence", *_COMPANION_OFF)):
-            denied = companion_flags_denied(checked if brief else corpus)
-            if denied:
-                return denied
+    denied = _subagent_pillars_denial(tool_input, commands, cwd, receipts)
+    if denied:
+        return denied
     for receipt in receipts:
         denied = audit_writer_tier(receipt, tool_input)
         if denied:
@@ -1854,18 +1967,14 @@ def _writer_allow(
 
 
 def stamp_companion_inheritance(text: str) -> str:
-    """Append the always-on companion clause when a writer brief lacks it."""
+    """Append the always-on 5-pillar clause when a subagent brief lacks any pillar."""
     folded = text.casefold()
-    if "caveman=ultra" in folded and "ponytail=ultra" in folded and "radio silence" in folded:
+    if all(token in folded for token in _REQUIRED_PILLAR_TOKENS):
         return text
-    return text.rstrip() + "\n\n" + COMPANION_INHERIT + "\n"
+    return text.rstrip() + "\n\n" + ESSENTIAL_SUBAGENT_PILLARS + "\n"
 
 
-def _stamp_companion_brief(receipt: dict) -> None:
-    raw = str(receipt.get("brief") or "").strip()
-    if not raw:
-        return
-    path = Path(raw)
+def _stamp_companion_brief_path(path: Path) -> None:
     if not path.is_file():
         return
     try:
@@ -1875,6 +1984,13 @@ def _stamp_companion_brief(receipt: dict) -> None:
     stamped = stamp_companion_inheritance(body)
     if stamped != body:
         path.write_text(stamped, encoding="utf-8")
+
+
+def _stamp_companion_brief(receipt: dict) -> None:
+    raw = str(receipt.get("brief") or "").strip()
+    if not raw:
+        return
+    _stamp_companion_brief_path(Path(raw))
 
 
 def writer_block(
@@ -1891,7 +2007,10 @@ def writer_block(
     if script_denial:
         return script_denial
     kind = classify(tool_name, tool_input, commands)
+    subagent_spawn = _WRITER_TOOL.search(tool_name or "") is not None or kind == "free-writer"
     if kind is None:
+        if subagent_spawn:
+            return _subagent_pillars_denial(tool_input, commands, cwd, [])
         return None
     if kind in {"host-writer", "free-writer"}:
         missing_entry = _micro_worker_entry_denial(tool_input, commands)
@@ -1902,6 +2021,9 @@ def writer_block(
         and _recorded_tier(cwd) == "small"
         and _readonly_same_host_reviewer(tool_input)
     ):
+        denied = _subagent_pillars_denial(tool_input, commands, cwd, [])
+        if denied:
+            return denied
         return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
     root = project_root(cwd)
     receipts = live_receipts(root, now)

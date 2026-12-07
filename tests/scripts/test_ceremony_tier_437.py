@@ -199,7 +199,8 @@ class CeremonyTierTest(unittest.TestCase):
             TIER.record_tier(root, {"tier": "small", "reasons": ["test"]})
             readonly = {
                 "subagent_type": "chaos-engine-reviewer",
-                "prompt": "This is an adversarial review. Read only. Do not edit product files.",
+                "prompt": "This is an adversarial review. Read only. Do not edit product files.\n\n"
+                + GATE.ESSENTIAL_SUBAGENT_PILLARS,
             }
             allowed = GATE.writer_block("spawn_subagent", readonly, (), root, now=1_000.0)
             self.assertIsNone(allowed)
