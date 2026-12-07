@@ -1626,11 +1626,7 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
         command = resolve_maven_tools_command(installed_root)
         environment = quiet_environment(os.environ.copy())
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        return subprocess.call(  # nosec B603
-            [*command, *arguments],
-            env=environment,
-            cwd=shared_project_root(installed_root.resolve().parent),
-        )
+        return subprocess.call([*command, *arguments], env=environment, cwd=shared_project_root(installed_root.resolve().parent))  # nosec B603
     command = resolve_command(installed_root, tool, arguments)
     environment = quiet_environment(os.environ.copy())
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -1643,12 +1639,7 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
     invocation = bind_store_invocation(tool, invocation, project, installed_root)
     if tool in _CAPTURE_STORES:
         completed = subprocess.run(  # nosec B603
-            invocation,
-            env=environment,
-            cwd=project,
-            capture_output=True,
-            text=True,
-            check=False,
+            invocation, env=environment, cwd=project, capture_output=True, text=True, check=False
         )
         text_out = completed.stdout
         if os.environ.get("CHAOS_ENGINE_RETRIEVE") == "1" and tool in {"graphify", "mempalace"}:
@@ -1661,20 +1652,12 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
         sys.stderr.write(completed.stderr)
         if completed.returncode == 0:
             try:
-                _record_store_output(
-                    installed_root,
-                    tool,
-                    completed.stdout + "\n" + completed.stderr,
-                )
+                _record_store_output(installed_root, tool, completed.stdout + "\n" + completed.stderr)
             except (OSError, RuntimeError, ValueError):
                 # The store text already printed. A ledger write must not hide it.
                 pass
         return completed.returncode
-    return subprocess.call(  # nosec B603
-        invocation,
-        env=environment,
-        cwd=project,
-    )
+    return subprocess.call(invocation, env=environment, cwd=project)  # nosec B603
 
 
 def _configure_utf8_streams() -> None:
