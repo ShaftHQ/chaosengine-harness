@@ -1600,3 +1600,217 @@ def _instruction_replace(args) -> str | None:
 
     args._replace_present = instruction_mode.relative_files(Path(args.project))
     return "replaced"
+
+
+_DEP_ERR=(ImportError,FileNotFoundError,OSError,RuntimeError)
+def user_scope_paths():
+ m=sys.modules.get("ce_user_paths")or sys.modules.get("runtime.user_paths")
+ if m is None or not hasattr(m,"data_dir"):
+  import runtime.user_paths as m
+ return m.home_dir(),m.data_dir(),m.state_dir()
+def write_user_scope_trace(result,traces):
+ path=user_scope_paths()[2]/"install-trace.json"
+ path.parent.mkdir(parents=True,exist_ok=True)
+ path.write_text(json.dumps({"result":result,"trace":list(traces)},sort_keys=True,default=str)+"\n",encoding="utf-8")
+ return path
+def _disabled_bundle_names(opts):
+ if not isinstance(opts,dict):
+  return[]
+ names=("memory","mempalace","graphify","ponytail","caveman","icm-architect")
+ return[n for n in names if opts.get(f"without_{n}")or opts.get(n)is False]
+def _dep_spec(pay,source):
+ order=(pay/"manifests/dependencies.json",pay/"dependencies.json",pay/"harness/manifests/dependencies.json",source/"harness/manifests/dependencies.json",source/"manifests/dependencies.json",source/"dependencies.json")
+ return next((p for p in order if p.is_file()),None)
+def _dep_ctl(inst,pay):
+ load=getattr(inst,"load_installed_controller",None)
+ if callable(load)and(pay/"runtime/dependencies.py").is_file():
+  try:
+   return load(pay,"dependencies")
+  except _DEP_ERR:
+   pass
+ load=getattr(inst,"load_source_controller",None)
+ if not callable(load):
+  return None
+ try:
+  return load("dependencies")
+ except _DEP_ERR:
+  return None
+def _packs(pay,source):
+ if(pay/"packs/java/installer.py").is_file():
+  return
+ for origin in(source/"harness/packs",source/"packs"):
+  if(origin/"java/installer.py").is_file():
+   shutil.copytree(origin,pay/"packs",dirs_exist_ok=True)
+   return
+def _proc(argv,cwd,env,data,fail):
+ done=subprocess.run(argv,input=data,text=True,capture_output=True,cwd=str(cwd),env=env,check=False,timeout=60)
+ if done.returncode:
+  raise RuntimeError(f"{fail} ({done.returncode}): {(done.stderr or done.stdout or'').strip()}")
+def _verify_account_health(ctl,data):
+ if ctl is None:
+  return
+ if not(data/".chaos-engine-dependencies.json").is_file():
+  raise RuntimeError("account dependency receipt is missing")
+ reader=getattr(ctl,"read_account_receipt",None)
+ if not callable(reader):
+  return
+ receipt=reader(data)
+ parts=receipt.get("components")if isinstance(receipt,dict)else None
+ if not isinstance(parts,dict):
+  raise RuntimeError("account dependency receipt is invalid")
+ bad=[str(n)for n,item in parts.items()if isinstance(item,dict)and item.get("healthy")is False and item.get("taskImpact")!="advisory"]
+ if bad:
+  raise RuntimeError("dependency verification failed: "+", ".join(bad))
+def _verify_user_scope_install(project,pay,data,source,*,skip_tools,provisioner,controller):
+ receipt,launch=data/"user-receipt.json",data/"current/launch.py"
+ shim=data/"bin"/("chaosengine-harness.cmd"if os.name=="nt"else"chaosengine-harness")
+ missing=[str(p)for p in(receipt,launch,shim)if not p.is_file()]
+ if missing:
+  raise RuntimeError("user install is incomplete: "+", ".join(missing))
+ env=os.environ.copy()
+ env["CHAOS_ENGINE_USER_PAYLOAD"]=str(pay)
+ # A project install wins --help, and that import must not write bytecode into the checkout.
+ env["PYTHONDONTWRITEBYTECODE"]="1"
+ cwd=project if project.exists()else data
+ probe=json.dumps({"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"README.md"}})
+ _proc([sys.executable,str(launch),"claude","PreToolUse","--layer","user"],cwd,env,probe,"user hook probe failed")
+ if(pay/"install.py").is_file():
+  _packs(pay,source)
+  argv=["cmd","/d","/c","call",str(shim),"--help"]if os.name=="nt"else[str(shim),"--help"]
+  _proc(argv,cwd,env,None,"chaosengine-harness --help failed")
+ if not skip_tools and provisioner is None:
+  _verify_account_health(controller,data)
+ checked={"shim":str(shim),"launch":str(launch)}
+ if(project/".chaos-engine").is_dir():
+  checked["coexistence"]="project-wins"
+ return checked
+def _call(mod,name,*args,**kw):
+ fn=getattr(mod,name,None)
+ if callable(fn):
+  fn(*args,**kw)
+def _step(rep,remaining,label):
+ try:
+  rem=tuple(remaining(label))
+ except(ValueError,KeyError):
+  rem=()
+ rep.start(label,remaining=rem)
+ return rem
+def _optim(project,extra=()):
+ import importlib.util
+ cands=[Path(project)/".chaos-engine/runtime/setup_optimizer.py",Path(project)/".chaos-engine-user/runtime/setup_optimizer.py"]
+ for root in extra:
+  cands+=[Path(root)/"runtime/setup_optimizer.py",Path(root)/"harness/runtime/setup_optimizer.py"]
+ path=next((p for p in cands if p.is_file()),None)
+ if path is None:
+  return None
+ spec=importlib.util.spec_from_file_location("ce_setup_optimizer_user",path)
+ if spec is None or spec.loader is None:
+  return None
+ mod=importlib.util.module_from_spec(spec)
+ folder=str(path.parent)
+ sys.path.insert(0,folder)
+ try:
+  spec.loader.exec_module(mod)
+ finally:
+  try:
+   sys.path.remove(folder)
+  except ValueError:
+   pass
+ return mod
+def _optimize_user_scope(project,home,pay,*,migrate,reporter,remaining):
+ label="Optimize existing setup"
+ rem=_step(reporter,remaining,label)
+ if os.environ.get("CHAOS_ENGINE_NO_OPTIMIZE","").strip().casefold()in{"1","true","yes"}:
+  reporter.detail="skipped (--no-optimize)"
+  reporter.complete(label,remaining=rem)
+  return
+ try:
+  mod=_optim(project,(pay,))
+  if mod is None:
+   reporter.detail="skipped (no setup_optimizer)"
+  else:
+   _call(mod,"_stamp_user_hook_layer",home,dry_run=False)
+   if migrate:
+    _call(mod,"heal_upgrade_debris",Path(project),home=home)
+    _call(mod,"convert_host_mcps_to_cli",Path(project),home=home,scope="user")
+   reporter.detail="user layer"
+ except Exception as error:
+  reporter.detail=f"skipped: {error}"
+ reporter.complete(label,remaining=rem)
+def _publish_user_shim(shim,args):
+ if args is not None and getattr(args,"no_modify_path",False):
+  return
+ if os.environ.get("CHAOS_ENGINE_MODIFY_PATH","").strip().casefold()in{"0","false","no","off"}:
+  return
+ try:
+  import runtime.dependencies as deps
+ except ImportError:
+  return
+ pub=getattr(deps,"publish_user_tool_paths",None)
+ if callable(pub):
+  pub({"chaosengine-harness":shim},{})
+def _migrate_project_to_user(inst,project):
+ if not(project/".chaos-engine").is_dir():
+  return False
+ overlay=project/".chaos-engine-user"
+ snap=None
+ if overlay.exists():
+  snap=Path(tempfile.mkdtemp(prefix="ce-user-overlay-"))
+  shutil.copytree(overlay,snap/"overlay",dirs_exist_ok=True)
+ uninstall=getattr(inst,"uninstall_with_dependencies",None)or getattr(inst,"uninstall",None)
+ if not callable(uninstall):
+  raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
+ try:
+  uninstall(project)
+ finally:
+  if snap is not None:
+   if not overlay.exists():
+    shutil.copytree(snap/"overlay",overlay)
+   shutil.rmtree(snap,ignore_errors=True)
+ return True
+def _provision(inst,pay,source,data,opts,reporter,remaining):
+ label="Provision dependencies"
+ rem=_step(reporter,remaining,label)
+ try:
+  spec=_dep_spec(pay,source)
+  ctl=_dep_ctl(inst,pay)
+  install=getattr(ctl,"install_account_dependencies",None)if ctl is not None else None
+  load=getattr(ctl,"load_specification",None)if ctl is not None else None
+  if spec is None or ctl is None or not callable(install)or not callable(load):
+   reporter.detail="skipped (no account dependency controller)"
+   return None
+  install(data,load(spec),disabled_components=_disabled_bundle_names(opts))
+  return ctl
+ finally:
+  reporter.complete(label,remaining=rem)
+def complete_user_scope_install(project,*,source,commit,installer,reporter,remaining,skip_tools,provisioner,bundle_options,install_args):
+ layer=getattr(install_args,"_user_layer_result",None)if install_args is not None else None
+ if isinstance(layer,dict)and layer.get("status")=="dry-run":
+  reporter.close()
+  return layer
+ home,data,_state=user_scope_paths()
+ pay=data/"payload"/commit
+ migrate=bool(install_args is not None and getattr(install_args,"migrate_to_user",False))
+ ctl=None
+ if not skip_tools and provisioner is None:
+  ctl=_provision(installer,pay,source,data,bundle_options,reporter,remaining)
+ rem=_step(reporter,remaining,"Activate clients")
+ if not(data/"user-receipt.json").is_file():
+  raise RuntimeError("user-receipt.json is missing")
+ reporter.complete("Activate clients",remaining=rem)
+ rem=_step(reporter,remaining,"Verify installation")
+ verify=getattr(installer,"_verify_user_scope_install",None)or _verify_user_scope_install
+ checked=verify(project,pay,data,source,skip_tools=skip_tools,provisioner=provisioner,controller=ctl)
+ reporter.complete("Verify installation",remaining=rem)
+ if not skip_tools:
+  _optimize_user_scope(project,home,pay,migrate=migrate,reporter=reporter,remaining=remaining)
+ shim=str(checked.get("shim")or"")
+ if shim:
+  _publish_user_shim(shim,install_args)
+ result={"status":"installed","scope":"user","root":str(data),"commit":commit,"shim":shim,"launch":str(checked.get("launch")or"")}
+ if checked.get("coexistence")=="project-wins":
+  result["coexistence"]="project-wins"
+ if migrate and(project/".chaos-engine").is_dir()and _migrate_project_to_user(installer,project):
+  result["migratedFromProject"]=True
+ reporter.close()
+ return result

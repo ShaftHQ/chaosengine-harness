@@ -349,6 +349,10 @@ def _store(
     path.write_bytes(data)
 
 
+def _put(path, data, records, prior):
+    _store(path, path.read_bytes() if path.is_file() else None, data, records, prior)
+
+
 def _checkout_path(source: Path, relative: str) -> Path:
     """Prefer harness/<relative> on a source checkout, then the flat package root."""
     preferred = source / "harness" / relative
@@ -508,51 +512,45 @@ def install_user_layer(
     if "claude" in selected:
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)
         skill = home / ".claude" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             settings = home / ".claude" / "settings.json"
-            previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, launch, "claude"), records, prior)
+            _put(settings, _merge_json_hooks(settings, launch, "claude"), records, prior)
     if "codex" in selected:
         codex = _host_dir(home, "codex")
         if (codex / "AGENTS.override.md").is_file():
             print("CE_USER_CODEX_OVERRIDE Codex reads only AGENTS.override.md", flush=True)
         _write_merge(codex / "AGENTS.md", _pointer(payload), records, prior)
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             hooks_path = codex / "hooks.json"
-            previous = hooks_path.read_bytes() if hooks_path.is_file() else None
-            _store(hooks_path, previous, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
+            _put(hooks_path, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
     if "cursor" in selected and "codex" not in selected:
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
     if "cursor" in selected and hooks:
         cursor_hooks = home / ".cursor" / "hooks.json"
-        previous = cursor_hooks.read_bytes() if cursor_hooks.is_file() else None
-        _store(cursor_hooks, previous, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
+        _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
     if "gemini" in selected:
         gemini = home / ".gemini"
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
         if hooks:
             settings = gemini / "settings.json"
-            previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, launch, "gemini"), records, prior)
+            _put(settings, _merge_json_hooks(settings, launch, "gemini"), records, prior)
     if "copilot" in selected:
         copilot = _host_dir(home, "copilot")
         _write_merge(copilot / "copilot-instructions.md", _pointer(payload), records, prior)
         if hooks:
             hook = copilot / "hooks" / "chaos-engine-user.json"
-            previous = hook.read_bytes() if hook.is_file() else None
-            _store(hook, previous, _copilot_document(launch), records, prior)
+            _put(hook, _copilot_document(launch), records, prior)
     if "opencode" in selected:
         opencode = _host_dir(home, "opencode")
         legacy_plugin = opencode / "plugins" / "chaos-engine-user.js"
         if legacy_plugin.is_file() and not legacy_plugin.is_symlink():
             legacy_plugin.unlink()
         plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
-        body = _opencode_plugin(launch)
-        _store(plugin, plugin.read_bytes() if plugin.is_file() else None, body, records, prior)
+        _put(plugin, _opencode_plugin(launch), records, prior)
         agents = opencode / "AGENTS.md"
         if not (agents.is_file() or (home / ".claude" / "CLAUDE.md").is_file()):
             _write_merge(agents, _pointer(payload), records, prior)
@@ -560,17 +558,15 @@ def install_user_layer(
         grok = _host_dir(home, "grok")
         if hooks:
             hook = grok / "hooks" / "chaos-engine-user.json"
-            previous = hook.read_bytes() if hook.is_file() else None
-            _store(hook, previous, _hook_document(launch, "grok").encode(), records, prior)
+            _put(hook, _hook_document(launch, "grok").encode(), records, prior)
         _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
     if "antigravity" in selected:
         agy_root = home / ".gemini" / "config"
         skill = agy_root / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             agy_hooks = agy_root / "hooks.json"
-            previous = agy_hooks.read_bytes() if agy_hooks.is_file() else None
-            _store(agy_hooks, previous, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
+            _put(agy_hooks, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
     receipt = {
         "scope": "user",
         "commit": commit,
@@ -582,14 +578,11 @@ def install_user_layer(
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     payload_root = data / "payload"
-    keep_commits = {commit}
-    if previous_commit and previous_commit != commit:
-        keep_commits.add(previous_commit)
+    keep = {commit, previous_commit} - {""}
     if payload_root.is_dir():
         for child in payload_root.iterdir():
-            if child.name in keep_commits or child.is_symlink() or not child.is_dir():
-                continue
-            shutil.rmtree(child)
+            if child.is_dir() and not child.is_symlink() and child.name not in keep:
+                shutil.rmtree(child)
     return {"status": "installed", "scope": "user", "root": str(data), "files": [item["path"] for item in records]}
 
 
