@@ -64,6 +64,13 @@ _PAYLOAD_PATHS = (
     "references",
     "tool.py",
     "install.py",
+    "installer",
+    "VERSION",
+    "rules",
+    "schemas",
+    "manifests",
+    "profiles",
+    "packs",
 )
 
 
@@ -119,6 +126,31 @@ def _hook_document(launch: Path, host: str) -> str:
     return _merge_json_hooks(None, launch, host).decode()
 
 
+def _is_ce_user_command(command: str) -> bool:
+    """True for a ChaosEngine user-layer command, including a stale launch path."""
+    text = command.casefold()
+    if "chaos-engine-user" in text:
+        return True
+    return "launch.py" in text and (
+        "--layer user" in text or "chaos-engine" in text or "chaosengine" in text
+    )
+
+
+def _is_ce_user_hook_entry(entry: object) -> bool:
+    if isinstance(entry, str):
+        return _is_ce_user_command(entry)
+    if not isinstance(entry, dict):
+        return False
+    for key in ("command", "bash", "powershell"):
+        value = entry.get(key)
+        if isinstance(value, str) and _is_ce_user_command(value):
+            return True
+    nested = entry.get("hooks")
+    if isinstance(nested, list):
+        return any(_is_ce_user_hook_entry(item) for item in nested)
+    return False
+
+
 def _merge_json_hooks(path: Path | None, launch: Path, host: str) -> bytes:
     document: dict = {"hooks": {}}
     if path is not None and path.is_file():
@@ -140,9 +172,8 @@ def _merge_json_hooks(path: Path | None, launch: Path, host: str) -> bytes:
         groups = hooks.setdefault(name, [])
         if not isinstance(groups, list):
             continue
+        groups[:] = [group for group in groups if not _is_ce_user_hook_entry(group)]
         text = _stable_command(launch, host, event)
-        if any(text in json.dumps(group) for group in groups):
-            continue
         entry = {"hooks": [{"type": "command", "command": text}]}
         if name in ("PreToolUse", "BeforeTool"):
             entry["matcher"] = "*"
@@ -167,9 +198,16 @@ def _merge_cursor_hooks(path: Path, launch: Path) -> bytes:
         entries = hooks.setdefault(name, [])
         if not isinstance(entries, list):
             continue
+        entries[:] = [
+            item
+            for item in entries
+            if not (
+                isinstance(item, dict)
+                and isinstance(item.get("command"), str)
+                and _is_ce_user_command(item["command"])
+            )
+        ]
         text = _stable_command(launch, "cursor", event)
-        if any(isinstance(item, dict) and item.get("command") == text for item in entries):
-            continue
         entry: dict[str, object] = {"command": text, "timeout": 30}
         if name == "preToolUse":
             entry["failClosed"] = True
@@ -311,6 +349,10 @@ def _store(
     path.write_bytes(data)
 
 
+def _put(path, data, records, prior):
+    _store(path, path.read_bytes() if path.is_file() else None, data, records, prior)
+
+
 def _checkout_path(source: Path, relative: str) -> Path:
     """Prefer harness/<relative> on a source checkout, then the flat package root."""
     preferred = source / "harness" / relative
@@ -393,18 +435,22 @@ def _write_shim(data: Path) -> Path:
             destination.write_text(text, encoding="utf-8")
         return destination
     destination = destination_dir / "chaosengine-harness"
-    text = """#!/bin/sh
+    text = f"""#!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+PY={shlex.quote(sys.executable)}
+if [ ! -x "$PY" ]; then
+  PY=python3
+fi
 dir=$PWD
 while [ "$dir" != "/" ]; do
   if [ -f "$dir/.chaos-engine/install.py" ]; then
-    exec python3 "$dir/.chaos-engine/install.py" "$@"
+    exec "$PY" "$dir/.chaos-engine/install.py" "$@"
   fi
   dir=$(dirname "$dir")
 done
-COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "$ROOT/user-receipt.json")
-exec python3 "$ROOT/payload/$COMMIT/install.py" "$@"
+COMMIT=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "$ROOT/user-receipt.json")
+exec "$PY" "$ROOT/payload/$COMMIT/install.py" "$@"
 """
     if not destination.is_file() or destination.read_text(encoding="utf-8") != text:
         destination.write_text(text, encoding="utf-8")
@@ -443,12 +489,15 @@ def install_user_layer(
     selected = _selected_hosts(hosts)
     data = data_dir()
     prior: dict[str, dict[str, object]] = {}
+    previous_commit = ""
     receipt_path = data / "user-receipt.json"
     if receipt_path.is_file():
         try:
             previous_receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             previous_receipt = {}
+        if isinstance(previous_receipt, dict):
+            previous_commit = str(previous_receipt.get("commit") or "")
         for item in previous_receipt.get("files", []):
             if isinstance(item, dict) and item.get("path"):
                 prior[str(item["path"])] = item
@@ -460,71 +509,64 @@ def install_user_layer(
     launch = _write_launcher(data)
     shim = _write_shim(data)
     records: list[dict[str, object]] = []
-    claude_written = False
     if "claude" in selected:
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)
         skill = home / ".claude" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             settings = home / ".claude" / "settings.json"
-            previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, launch, "claude"), records, prior)
-        claude_written = True
+            _put(settings, _merge_json_hooks(settings, launch, "claude"), records, prior)
     if "codex" in selected:
         codex = _host_dir(home, "codex")
         if (codex / "AGENTS.override.md").is_file():
             print("CE_USER_CODEX_OVERRIDE Codex reads only AGENTS.override.md", flush=True)
         _write_merge(codex / "AGENTS.md", _pointer(payload), records, prior)
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             hooks_path = codex / "hooks.json"
-            previous = hooks_path.read_bytes() if hooks_path.is_file() else None
-            _store(hooks_path, previous, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
+            _put(hooks_path, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
     if "cursor" in selected and "codex" not in selected:
         skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
     if "cursor" in selected and hooks:
         cursor_hooks = home / ".cursor" / "hooks.json"
-        previous = cursor_hooks.read_bytes() if cursor_hooks.is_file() else None
-        _store(cursor_hooks, previous, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
+        _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
     if "gemini" in selected:
         gemini = home / ".gemini"
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
         if hooks:
             settings = gemini / "settings.json"
-            previous = settings.read_bytes() if settings.is_file() else None
-            _store(settings, previous, _merge_json_hooks(settings, launch, "gemini"), records, prior)
+            _put(settings, _merge_json_hooks(settings, launch, "gemini"), records, prior)
     if "copilot" in selected:
         copilot = _host_dir(home, "copilot")
         _write_merge(copilot / "copilot-instructions.md", _pointer(payload), records, prior)
         if hooks:
             hook = copilot / "hooks" / "chaos-engine-user.json"
-            previous = hook.read_bytes() if hook.is_file() else None
-            _store(hook, previous, _copilot_document(launch), records, prior)
+            _put(hook, _copilot_document(launch), records, prior)
     if "opencode" in selected:
         opencode = _host_dir(home, "opencode")
+        legacy_plugin = opencode / "plugins" / "chaos-engine-user.js"
+        if legacy_plugin.is_file() and not legacy_plugin.is_symlink():
+            legacy_plugin.unlink()
         plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
-        body = _opencode_plugin(launch)
-        _store(plugin, plugin.read_bytes() if plugin.is_file() else None, body, records, prior)
+        _put(plugin, _opencode_plugin(launch), records, prior)
         agents = opencode / "AGENTS.md"
         if not (agents.is_file() or (home / ".claude" / "CLAUDE.md").is_file()):
             _write_merge(agents, _pointer(payload), records, prior)
-    if "grok" in selected and hooks:
+    if "grok" in selected:
         grok = _host_dir(home, "grok")
-        hook = grok / "hooks" / "chaos-engine-user.json"
-        previous = hook.read_bytes() if hook.is_file() else None
-        _store(hook, previous, _hook_document(launch, "grok").encode(), records, prior)
-        if not claude_written:
-            _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
+        if hooks:
+            hook = grok / "hooks" / "chaos-engine-user.json"
+            _put(hook, _hook_document(launch, "grok").encode(), records, prior)
+        _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
     if "antigravity" in selected:
         agy_root = home / ".gemini" / "config"
         skill = agy_root / "skills" / USER_SKILL / "SKILL.md"
-        _store(skill, skill.read_bytes() if skill.is_file() else None, _skill_text().encode(), records, prior)
+        _put(skill, _skill_text().encode(), records, prior)
         if hooks:
             agy_hooks = agy_root / "hooks.json"
-            previous = agy_hooks.read_bytes() if agy_hooks.is_file() else None
-            _store(agy_hooks, previous, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
+            _put(agy_hooks, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
     receipt = {
         "scope": "user",
         "commit": commit,
@@ -535,6 +577,12 @@ def install_user_layer(
     receipt_path = data / "user-receipt.json"
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    payload_root = data / "payload"
+    keep = {commit, previous_commit} - {""}
+    if payload_root.is_dir():
+        for child in payload_root.iterdir():
+            if child.is_dir() and not child.is_symlink() and child.name not in keep:
+                shutil.rmtree(child)
     return {"status": "installed", "scope": "user", "root": str(data), "files": [item["path"] for item in records]}
 
 

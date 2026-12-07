@@ -1165,6 +1165,9 @@ def atomic_write(  # noqa: MC0001 - one descriptor-bound transaction protects us
     project: Path, path: Path, content: bytes, expected: bytes | None
 ) -> None:
     validate_path(project, path)
+    # Claim is a sibling of path. The parent has to exist before os.open.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    validate_path(project, path.parent)
     scratch = path.with_name(f".{path.name}.chaos-engine-old")
     temporary = path.with_name(f".{path.name}.chaos-engine-new")
     claim_base = path.with_name(f".{path.name}.chaos-engine-write-claim")
@@ -1215,8 +1218,6 @@ def atomic_write(  # noqa: MC0001 - one descriptor-bound transaction protects us
             raise ValueError(f"ChaosEngine host publication scratch recovery collision: {path}")
     if read_file(project, path) != expected:
         raise ValueError(f"ChaosEngine host path changed before publication: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    validate_path(project, path.parent)
     if not temporary.exists():
         descriptor = os.open(
             temporary,
@@ -1283,6 +1284,9 @@ def atomic_remove(project: Path, path: Path, expected: bytes) -> None:
         if read_file(project, claim) != b"":
             raise ValueError(f"ChaosEngine host removal scratch collision: {scratch}")
     else:
+        # Claim is a sibling. os.open in a missing parent raises FileNotFoundError.
+        if not path.parent.exists():
+            raise ValueError(f"ChaosEngine host path changed before removal: {path}")
         claim = ensure_claim(project, claim_base, "host-remove", claim_payload)
     if scratch.exists() or is_link_or_reparse(scratch):
         if is_link_or_reparse(scratch) or read_file(project, scratch) != expected:

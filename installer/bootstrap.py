@@ -7491,12 +7491,18 @@ def _prepare_shaft_addons(
     )
 
 
-def _bootstrap_scope_mode(installer, install_args, project: Path, commit: str) -> str | None:
+def _install_args_user_scope(install_args: object | None) -> bool:
+    return bool(install_args is not None and getattr(install_args, "_user_scope", False))
+
+
+def _bootstrap_scope_mode(installer, install_args, project: Path, commit: str, *, source: Path | None = None) -> str | None:
     """Apply one-liner scope and mode. ``user`` means the project install is skipped."""
     if install_args is None:
         return None
     install_args.project = project
     install_args.commit = commit
+    if source is not None:
+        install_args.source = source
     mode = getattr(install_args, "_resolved_mode", None) or "merge"
     scope = getattr(install_args, "_resolved_scope", None) or "project"
     if mode == "replace" and scope != "user":
@@ -7510,7 +7516,7 @@ def _bootstrap_scope_mode(installer, install_args, project: Path, commit: str) -
         user_install = getattr(installer, "_install_user_scope", None)
         if not callable(user_install):
             raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
-        user_install(install_args)
+        install_args._user_layer_result = user_install(install_args)
         return "user"
     return None
 
@@ -7596,16 +7602,12 @@ def _run_core_install(
         project=project,
     )
     root_layout = bool(getattr(download_source, "last_root_layout", False))
-    _prepare_shaft_addons(
-        project,
-        source,
-        opener,
-        requested=addons_requested,
-        removed=addons_removed,
-    )
+    user_scope = _install_args_user_scope(install_args)
+    if not user_scope:
+        _prepare_shaft_addons(project, source, opener, requested=addons_requested, removed=addons_removed)
     source_url = source_tree_url(repository, commit, root_layout=root_layout)
     reporter.detail = source_url
-    if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1":
+    if os.environ.get("CHAOS_ENGINE_DRY_RUN") == "1" and not user_scope:
         if getattr(download_source, "last_manifest_used", False):
             actions = list(getattr(download_source, "last_actions", []) or [])
             reason = None
@@ -7628,9 +7630,20 @@ def _run_core_install(
             raise SyncKeepEdits(drifted)
     reporter.complete("Download source", remaining=remaining("Download source"))
     installer = load_installer(source)
-    if _bootstrap_scope_mode(installer, install_args, project, commit) == "user":
+    if user_scope:
+        label = "Install core"
+        confirm(label)
+        rem = remaining(label)
+        reporter.start(label, remaining=rem)
+        reporter.trace(f"install core commit={commit} scope=user")
+        if _bootstrap_scope_mode(installer, install_args, project, commit, source=source) != "user":
+            raise RuntimeError("CE_SCOPE_USER_UNSUPPORTED")
+        reporter.complete(label, remaining=rem)
         scratch["_bootstrap_user_only"] = True
-        return project, commit, installer
+        return source, commit, installer
+    if _bootstrap_scope_mode(installer, install_args, project, commit, source=source) == "user":
+        scratch["_bootstrap_user_only"] = True
+        return source, commit, installer
     addons: tuple[str, ...] = ()
     plan = getattr(installer, "plan_install", None)
     planned = plan(project, source, addons_requested or set(), addons_removed or set()) if callable(plan) else None
@@ -8104,7 +8117,9 @@ def install_latest(
             install_args=install_args,
         )
         user_only = bool(scratch.get("_bootstrap_user_only"))
-        scratch["temporary"].cleanup()
+        if not user_only and scratch["temporary"] is not None:
+            scratch["temporary"].cleanup()
+            scratch["temporary"] = None
     except DryRunDone as done:
         if scratch["temporary"] is not None:
             scratch["temporary"].cleanup()
@@ -8147,10 +8162,11 @@ def install_latest(
                 terminal_context.__exit__(*sys.exc_info())
             reporter.close()
             raise
-        try:
-            write_last_install_failure(project, error, step=getattr(reporter, "current", "") or "install")
-        except Exception:
-            pass
+        if not _install_args_user_scope(install_args):
+            try:
+                write_last_install_failure(project, error, step=getattr(reporter, "current", "") or "install")
+            except Exception:
+                pass
         trace_upstream_failure(reporter, error)
         defer = _defer_installed_upgrade(prior_install, reporter, error)
         reporter.close()
@@ -8162,15 +8178,17 @@ def install_latest(
             return installed_upgrade_deferred(project, reporter, error)
         raise
     if user_only:
-        if terminal_context is not None:
-            terminal_context.__exit__(None, None, None)
-        reporter.close()
-        return {
-            "status": "installed",
-            "scope": "user",
-            "root": str(project),
-            "commit": commit,
-        }
+        try:
+            finish = getattr(installer, "complete_user_scope_install", None)
+            if not callable(finish):
+                reporter.close()
+                return {"status": "installed", "scope": "user", "root": str(project), "commit": commit}
+            return finish(project, source=target, commit=commit, installer=installer, reporter=reporter, remaining=remaining, skip_tools=skip_tools, provisioner=provisioner, bundle_options=bundle_options, install_args=install_args)
+        finally:
+            if terminal_context is not None:
+                terminal_context.__exit__(None, None, None)
+            if scratch["temporary"] is not None:
+                scratch["temporary"].cleanup()
     if skip_tools or provisioner is not None:
         if terminal_context is not None:
             terminal_context.__exit__(None, None, None)
@@ -8442,6 +8460,33 @@ def classify_install_error(error: BaseException) -> str:
     return "CE-INSTALL-FAILED"
 
 
+
+_BARE_LAUNCHER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+
+def _internal_missing_path(value: str) -> bool:
+    name = PurePosixPath(value.replace("\\", "/")).name.casefold()
+    return "chaos-engine-write-claim" in name or name == "skill.md" or name.endswith((".json", ".py"))
+
+def _spawned_command(error: BaseException) -> bool:
+    frame = error.__traceback__
+    while frame:
+        mod = frame.tb_frame.f_globals.get("__name__", "")
+        if mod == "subprocess" or mod.startswith("subprocess."):
+            return True
+        frame = frame.tb_next
+    return False
+
+def _missing_launcher(error: BaseException) -> str | None:
+    if not isinstance(error, FileNotFoundError) and getattr(error, "winerror", None) != 2:
+        return None
+    filename = getattr(error, "filename", None)
+    raw = os.fsdecode(filename) if isinstance(filename, bytes) else (str(filename) if filename else (str(error.args[-1]) if error.args else ""))
+    if not raw or _internal_missing_path(raw) or (("/" in raw or "\\" in raw) and not _spawned_command(error)):
+        return None
+    name = PurePosixPath(raw.replace("\\", "/")).name
+    return name if name and not _internal_missing_path(name) and _BARE_LAUNCHER.fullmatch(name) else None
+
+
 def one_line_cause(error: BaseException) -> str:
     text = str(error).strip() or error.__class__.__name__
     cause = getattr(error, "__cause__", None)
@@ -8449,18 +8494,13 @@ def one_line_cause(error: BaseException) -> str:
         extra = str(cause).strip() or cause.__class__.__name__
         if extra and extra not in text:
             text = f"{text} | cause: {extra}"
-    if isinstance(error, FileNotFoundError) or getattr(error, "winerror", None) == 2:
-        missing = None
-        if getattr(error, "filename", None):
-            missing = Path(str(error.filename)).name
-        elif error.args:
-            missing = str(error.args[-1])
-        if missing and "dependency launcher not found" not in text:
-            text = (
-                f"dependency launcher not found: {missing} "
-                f"(WinError 2 / file not found). fix-next: install `{missing}` on PATH "
-                f"then rerun the ChaosEngine install one-liner"
-            )
+    missing = _missing_launcher(error)
+    if missing and "dependency launcher not found" not in text:
+        text = (
+            f"dependency launcher not found: {missing} "
+            f"(WinError 2 / file not found). fix-next: install `{missing}` on PATH "
+            f"then rerun the ChaosEngine install one-liner"
+        )
     text = " ".join(text.split())
     try:
         return redact(text)
@@ -9393,6 +9433,20 @@ def utf8_text_stream(stream) -> None:
             pass
 
 
+
+def _log():
+ try:return load_installer(checkout_root()).user_scope_paths()[2]
+ except Exception:_load_install_catalog();return sys.modules["ce_user_paths"].state_dir()
+def _trace(result,traces):
+ try:return load_installer(checkout_root()).write_user_scope_trace(result,traces)
+ except Exception:
+  try:
+   p=_log()/"install-trace.json"
+   p.parent.mkdir(parents=True,exist_ok=True)
+   p.write_text(json.dumps({"result":result,"trace":list(traces)},sort_keys=True,default=str)+"\n",encoding="utf-8")
+   return p
+  except Exception:return
+
 def main() -> int:
     global _EXTERNAL_DERIVED_VERSION, _DERIVED_VERSION_FROM_STARTUP
     _EXTERNAL_DERIVED_VERSION = derived_version_override()
@@ -9516,21 +9570,12 @@ def main() -> int:
             hosts=",".join(args.hosts) if args.hosts else None,
             install_args=args,
         )
-        if isinstance(result, dict) and result.get("scope") == "user":
-            reporter.close()
-            return 0
-        # A dry-run prints the plan and leaves the project untouched.
-        if not (isinstance(result, dict) and result.get("status") in {"dry-run", "manifest-missing"}):
-            write_install_trace(Path(args.project).resolve(), result, reporter.traces)
-            record_install_source(Path(args.project).resolve(), args.repository, args.branch)
-        if isinstance(result, dict) and result.get("status") not in {
-            "upgrade-skipped",
-            "upgrade-failed",
-            "dry-run",
-            "manifest-missing",
-        }:
-            post_install_code = post_install_packs(args, result)
-            _run_framework_offers(Path(args.project).resolve())
+        user=isinstance(result,dict)and result.get("scope")=="user"
+        if user:_trace(result,reporter.traces)
+        elif not(isinstance(result,dict)and result.get("status")in{"dry-run","manifest-missing"}):
+            root=Path(args.project).resolve();write_install_trace(root,result,reporter.traces);record_install_source(root,args.repository,args.branch)
+        if not user and isinstance(result,dict)and result.get("status")not in{"upgrade-skipped","upgrade-failed","dry-run","manifest-missing"}:
+            post_install_code=post_install_packs(args,result);_run_framework_offers(Path(args.project).resolve())
     except SyncKeepEdits as error:
         reporter.close()
         for path in error.paths:
@@ -9544,19 +9589,14 @@ def main() -> int:
         reporter.fail(one_line_cause(error))
         reporter.close()
         code = classify_install_error(error)
-        write_install_trace(
-            Path(args.project).resolve(),
-            failed_install_result(error),
-            reporter.traces,
-        )
-        emit_install_failure(
-            code,
-            error,
-            args.repository,
-            reporter=reporter,
-            project=Path(args.project).resolve(),
-        )
-        print(f"log: {(Path(args.project) / '.chaos-engine-state' / 'logs').as_posix()}/", file=sys.stderr)
+        user=bool(getattr(args,"_user_scope",False))
+        failed=failed_install_result(error)
+        root=None if user else Path(args.project).resolve()
+        (_trace(failed,reporter.traces)if user else write_install_trace(root,failed,reporter.traces))
+        emit_install_failure(code,error,args.repository,reporter=reporter,project=root)
+        try:print(f"log: {(_log()if user else Path(args.project)/'.chaos-engine-state'/'logs').as_posix()}/",file=sys.stderr)
+        except Exception:
+            if not user:raise
         return 1
     finally:
         restore_install_flags(flag_env)
@@ -9574,6 +9614,11 @@ def main() -> int:
     want_json = json_mode or not stdout_tty
     if want_json:
         print(json.dumps(result, sort_keys=True))
+    elif isinstance(result,dict)and result.get("scope")=="user"and result.get("status")=="installed"and not quiet_mode and not getattr(reporter,"summary_printed",False):
+        shim=result.get("shim")or"chaosengine-harness"
+        print("Next:",file=sys.stderr)
+        print(f"  1. Run `{shim}` from data/bin/chaosengine-harness.",file=sys.stderr)
+        print("  2. This folder has .chaos-engine/. The project install wins over the user layer."if result.get("coexistence")=="project-wins"else"  2. Open a host and invoke `/chaos-engine`.",file=sys.stderr)
     elif not quiet_mode and not getattr(reporter, "summary_printed", False):
         detected_hosts = detect_install_hosts()
         any_agent = any(found for _host, _label, found in detected_hosts) or bool(

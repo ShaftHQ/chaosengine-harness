@@ -639,6 +639,26 @@ def strip_unsupported_plugin_hook_fields(doc: dict) -> tuple[dict, int]:
     return doc, removed
 
 
+def _receipt_keeps_project_skill(project: Path, relative: str) -> bool:
+    """Keep a project skill dir the host receipt still requires."""
+    if not (project / RECEIPT_NAME).is_file():
+        return False
+    skill = f"{relative}/SKILL.md"
+    if skill in receipt_owned_paths():
+        return True
+    try:
+        document = json.loads((project / RECEIPT_NAME).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(document, dict):
+        return False
+    created = document.get("createdDirectories")
+    if isinstance(created, list) and relative in created:
+        return True
+    after = document.get("after")
+    return isinstance(after, dict) and skill in after
+
+
 def deduplicate_host_skills(
     project: Path,
     home: Path,
@@ -658,6 +678,8 @@ def deduplicate_host_skills(
             ".grok/skills/chaos-engine",
             ".cursor/skills/chaos-engine",
         ):
+            if root == project and _receipt_keeps_project_skill(project, relative):
+                continue
             path = root / relative
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)

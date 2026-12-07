@@ -5167,6 +5167,27 @@ class ChaosEngineHostsTest(unittest.TestCase):
                 target.with_name(f".{target.name}.chaos-engine-write-claim").exists()
             )
 
+    def _ms(self,b,h):
+     e=load(HOSTS,h)
+     c=Path(b)/'consumer'
+     c.mkdir()
+     e.host_anchor(c,create=True)
+     f=c/'.agents/skills/chaos-engine/SKILL.md'
+     assert not f.parent.exists()
+     return(e,c,f)
+    def test_atomic_write_creates_missing_parent_before_claim(self):
+     with tempfile.TemporaryDirectory()as b:
+      e,c,f=self._ms(b,'chaos_engine_hosts_missing_parent')
+      e.atomic_write(c,f,b'skill\n',None)
+      assert b'skill\n'==f.read_bytes()
+      a=[g.name for g in f.parent.iterdir()if'chaos-engine-write-claim'in g.name or g.name.endswith(('.chaos-engine-new','.chaos-engine-old'))]
+      assert[]==a
+    def test_atomic_remove_missing_parent_raises_value_error(self):
+     with tempfile.TemporaryDirectory()as b:
+      e,c,f=self._ms(b,'chaos_engine_hosts_remove_missing_parent')
+      with self.assertRaises(ValueError)as d:
+       e.atomic_remove(c,f,b'skill\n')
+      assert'changed before removal'in str(d.exception);assert not isinstance(d.exception,FileNotFoundError)
     def test_partial_fixed_transaction_claim_never_bricks_install_retry(self):
         module = load(HOSTS, "chaos_engine_hosts")
         with tempfile.TemporaryDirectory() as temporary:
