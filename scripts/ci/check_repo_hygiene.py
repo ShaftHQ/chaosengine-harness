@@ -29,7 +29,7 @@ from runtime.repo_layout import harness_root, references_root, skills_root, tool
 
 
 LINE_CEILING = 1700
-# Owner 2026-12-07. Measured bundle 8903. Cuts drop waste only.
+# Owner 2026-12-07. Measured bundle 8911. Cuts drop waste only.
 BUNDLE_CAP = 9500
 # Mega branch #491/#492/#493/#495 adds small-window continuation/KV/AB artifacts.
 # Explore fixtures for the user-owned overlay raised the census from 1300.

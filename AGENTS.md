@@ -3,5 +3,5 @@ Before every task, follow the canonical ChaosEngine skill at `.chaos-engine/skil
 <!-- CHAOSENGINE:END -->
 # ChaosEngine
 
-Read `.chaos-engine/skills/chaos-engine/SKILL.md` or `harness/skills/chaos-engine/SKILL.md`. Read one, never both. Compare `coreCommit`. Source CLI is `harness/tool.py`; root `tool.py` forwards. Installed CLI is `.chaos-engine/tool.py`. `.chaos-engine/` stays synced via `harness/tool.py maintain`. Python 3.11+ hosts. Installer managed pin: 3.14.0. Defaults on: caveman=ultra, ponytail=ultra, radio silence, MemPalace, Graphify, sticky tracker. User and project layers coexist; project wins automatically.
+Read `.chaos-engine/skills/chaos-engine/SKILL.md` or `harness/skills/chaos-engine/SKILL.md`. Read one, never both. Compare `coreCommit`. Source CLI is `harness/tool.py`; root `tool.py` forwards. Installed CLI is `.chaos-engine/tool.py`. `.chaos-engine/` stays synced via `harness/tool.py maintain`. Python 3.11+ hosts. Installer managed pin: 3.14.0. Defaults on: caveman=ultra, ponytail=ultra, radio silence, Memory, MemPalace, Graphify, sticky tracker. User and project layers coexist; project wins automatically.
 

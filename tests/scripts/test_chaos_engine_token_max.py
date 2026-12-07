@@ -354,8 +354,13 @@ class TokenMaxTests(TestCase):
             references_root(ROOT) / "host-parity-matrix.md"
         ).read_text(encoding="utf-8")
         self.assertIn("GAP-GROK-CAVEMAN", matrix)
-        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertNotIn("caveman=ultra", agents)
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8").casefold()
+        self.assertIn("caveman=ultra", agents)
+        self.assertIn("ponytail=ultra", agents)
+        self.assertIn("radio silence", agents)
+        self.assertIn("memory", agents)
+        self.assertIn("mempalace", agents)
+        self.assertIn("graphify", agents)
 
     def test_no_proxy_rule_forbids_wrap_as_health(self):
         rule = (references_root(ROOT) / "no-proxy.md").read_text(encoding="utf-8")
