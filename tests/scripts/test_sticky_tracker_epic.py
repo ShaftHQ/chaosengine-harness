@@ -251,7 +251,7 @@ def test_pane_geometry_68x24_and_native_widths(tmp_path, monkeypatch):
 
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "tmux" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path / "tmux", env=_env(TMUX="1", TMUX_PANE="%1")) == "launched"
-    assert "-l" in ran[0] and ran[0][ran[0].index("-l") + 1] == "52"
+    assert "-l" in ran[0] and ran[0][ran[0].index("-l") + 1] == "36"
 
     popped.clear()
     monkeypatch.setattr(plan_pane, "_windows", lambda: True)

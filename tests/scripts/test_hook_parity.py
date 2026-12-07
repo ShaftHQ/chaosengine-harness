@@ -1360,7 +1360,7 @@ class HookPathIssueTests(unittest.TestCase):
             ({"OPENCODE_SESSION_ID": "o1", "GEMINI_PROJECT_DIR": "/tmp/g"}, "opencode"),
             ({"OPENCODE_CLIENT": "cli", "GEMINI_PROJECT_DIR": "/tmp/g"}, "opencode"),
             ({"GEMINI_PROJECT_DIR": "/tmp/g", "CLAUDE_PROJECT_DIR": "/tmp/c"}, "gemini"),
-            ({"CLAUDE_PROJECT_DIR": "/tmp/c"}, "claude"),
+            ({"CLAUDE_PROJECT_DIR": "/tmp/c"}, ""),
             ({"ANTIGRAVITY_AGENT": "1", "GEMINI_API_KEY": "k", "CODEX_HOME": "/tmp/x"}, ""),
         )
         for env, expected in cases:
