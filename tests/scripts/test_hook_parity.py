@@ -1445,6 +1445,76 @@ class HookPathIssueTests(unittest.TestCase):
             )
             self.assertFalse(guard_hits.exists())
 
+    def test_wave13_lazy_loads_delegation_gate_and_delete_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine").mkdir()
+            with (
+                mock.patch.object(self.guard, "_delegation_module") as load_del,
+                mock.patch.object(self.guard, "_delete_guard") as load_dg,
+            ):
+                # Non-delegation Bash skips delegation_gate on PreToolUse & PostToolUse.
+                self.assertEqual(
+                    "",
+                    self.guard._delegation_block(
+                        {"cwd": str(root)},
+                        "PreToolUse",
+                        "Bash",
+                        {"command": "pytest -q"},
+                        ("pytest -q",),
+                    ),
+                )
+                self.assertEqual(
+                    "",
+                    self.guard._delegation_commit_review(
+                        {"cwd": str(root)},
+                        "PreToolUse",
+                        "Bash",
+                        {"command": "pytest -q"},
+                        ("pytest -q",),
+                    ),
+                )
+                self.guard._finish_delegation_diff(
+                    {"cwd": str(root)}, "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertFalse(load_del.called)
+
+                # _repair_denial skips delete_guard when "tool.py" is absent.
+                self.assertEqual("blocked", self.guard._repair_denial("blocked", {"cwd": str(root)}))
+                self.assertFalse(load_dg.called)
+
+                # _repair_denial loads delete_guard when "tool.py" is named.
+                self.guard._repair_denial("missing tool.py", {"cwd": str(root)})
+                self.assertTrue(load_dg.called)
+
+            # Writer/Edit/subagent tools and delegation tokens/state DO load delegation_gate.
+            for tool_name, tool_input, cmds in (
+                ("Edit", {"file_path": "a.py"}, ()),
+                ("Task", {"prompt": "fix a.py"}, ()),
+                ("Bash", {"command": "git commit -m x"}, ("git commit -m x",)),
+            ):
+                with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                    self.guard._delegation_block(
+                        {"cwd": str(root)}, "PreToolUse", tool_name, tool_input, cmds
+                    )
+                    self.assertTrue(load_del.called, (tool_name, tool_input))
+
+            state = root / ".chaos-engine-state"
+            state.mkdir()
+            (state / "delegation-receipt.json").write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                self.guard._delegation_block(
+                    {"cwd": str(root)}, "PreToolUse", "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertTrue(load_del.called)
+
+            (state / "diff-snapshot.json").write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(self.guard, "_delegation_module", return_value=None) as load_del:
+                self.guard._finish_delegation_diff(
+                    {"cwd": str(root)}, "Bash", {"command": "pytest -q"}, ("pytest -q",)
+                )
+                self.assertTrue(load_del.called)
+
     def test_latency_self_check_rejects_old_loader(self):
         script = ROOT / "scripts" / "ci" / "hook_latency.py"
         completed = subprocess.run(

@@ -71,6 +71,107 @@ def _powershell_delete_forms(text: str) -> list[str]:
     return [body, *rewrites]
 
 
+_FAST_SKIP_READ_OR_SHELL_TOOLS = frozenset({
+    "read",
+    "read_file",
+    "readfile",
+    "view_file",
+    "viewfile",
+    "view_file_outline",
+    "view_code_item",
+    "grep",
+    "grep_search",
+    "glob",
+    "find_by_name",
+    "list_dir",
+    "ls",
+    "webfetch",
+    "web_fetch",
+    "websearch",
+    "web_search",
+    "bash",
+    "shell",
+    "powershell",
+    "exec_command",
+    "execcommand",
+    "run_command",
+    "runcommand",
+    "run_terminal_command",
+    "runterminalcommand",
+    "execute_command",
+    "executecommand",
+    "terminal",
+})
+_DELEGATION_FAST_TOKENS = (
+    "opencode",
+    "grok",
+    "codex",
+    "claude",
+    "gemini",
+    "aider",
+    "delegation_gate",
+    "dispatch",
+    "orchestrate",
+    "git push",
+    "git commit",
+    "gh pr",
+    ">>",
+    ">",
+    "tee",
+    "cp ",
+    "mv ",
+    "mkdir",
+    "printf",
+    ".py",
+    "sh ",
+    "bash ",
+)
+_DELEGATION_WRITER_OR_SUBAGENT = re.compile(
+    r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$|subagent",
+    re.IGNORECASE,
+)
+
+
+def _command_blob(tool_input: object, commands: tuple) -> str:
+    chunks = [item for item in commands if isinstance(item, str)]
+    if isinstance(tool_input, Mapping):
+        for key in ("command", "cmd", "CommandLine"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value:
+                chunks.append(value)
+    return "\n".join(chunks).casefold()
+
+
+def _has_delegation_state(cwd: Path) -> bool:
+    for candidate in (cwd, *cwd.parents):
+        state = candidate / ".chaos-engine-state"
+        if state.is_dir():
+            if (
+                (state / "delegation-receipt.json").is_file()
+                or (state / "session-mode.json").is_file()
+                or (state / "diff-snapshot.json").is_file()
+            ):
+                return True
+            receipts_dir = state / "delegation-receipts"
+            try:
+                if receipts_dir.is_dir() and any(receipts_dir.iterdir()):
+                    return True
+            except OSError:
+                return True
+        if (candidate / ".git").exists() or (candidate / ".chaos-engine").is_dir():
+            break
+    return False
+
+
+def _has_diff_snapshot(cwd: Path) -> bool:
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".chaos-engine-state" / "diff-snapshot.json").is_file():
+            return True
+        if (candidate / ".git").exists() or (candidate / ".chaos-engine").is_dir():
+            return False
+    return False
+
+
 def _delegation_module():
     module = getattr(_delegation_block, "module", None)
     if module is None and not getattr(_delegation_block, "missing", False):
@@ -92,10 +193,15 @@ def _delegation_block(
     """PreToolUse writer gate. One module, every hook host. Missing file fails open."""
     if not _preventive_event(event_name):
         return ""
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    folded_tool = str(tool_name or "").strip().casefold()
+    if folded_tool in _FAST_SKIP_READ_OR_SHELL_TOOLS:
+        blob = _command_blob(tool_input, commands)
+        if not any(token in blob for token in _DELEGATION_FAST_TOKENS) and not _has_delegation_state(cwd):
+            return ""
     module = _delegation_module()
     if module is None:
         return ""
-    cwd = Path(str(event.get("cwd") or Path.cwd()))
     if hasattr(module, "begin_diff"):
         with contextlib.suppress(Exception):
             module.begin_diff(cwd, tool_name, tool_input, commands)
@@ -119,6 +225,14 @@ def _delegation_commit_review(
     """Record a review round only after all downstream PreToolUse checks pass."""
     if not _preventive_event(event_name):
         return ""
+    folded_tool = str(tool_name or "")
+    if not _DELEGATION_WRITER_OR_SUBAGENT.search(folded_tool) and "agent" not in folded_tool.casefold():
+        if isinstance(tool_input, Mapping):
+            blob = json.dumps(dict(tool_input), ensure_ascii=False).casefold()
+        else:
+            blob = str(tool_input or "").casefold()
+        if "review" not in blob and "adversarial" not in blob:
+            return ""
     module = _delegation_module()
     if module is None or not hasattr(module, "record_review_round"):
         return ""
@@ -135,10 +249,12 @@ def _delegation_commit_review(
 
 
 def _finish_delegation_diff(event: dict, tool_name: str, tool_input: object, commands: tuple) -> None:
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    if not _has_diff_snapshot(cwd):
+        return
     module = _delegation_module()
     if module is None or not hasattr(module, "finish_diff"):
         return
-    cwd = Path(str(event.get("cwd") or Path.cwd()))
     with contextlib.suppress(Exception):
         module.finish_diff(cwd, tool_name, tool_input, commands)
 
@@ -1295,7 +1411,9 @@ def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
     if event_name == "PostToolUse":
         _finish_delegation_diff(event, tool_name, tool_input, commands)
-    if event_name == "PreToolUse" and isinstance(event, dict):
+    if event_name == "PreToolUse" and isinstance(event, dict) and (
+        re.sub(r"[^a-z]", "", str(tool_name or "").casefold()) in {"write", "edit", "multiedit"}
+    ):
         architect = _architect_intake()
         if architect is not None:
             reason = architect.write_block(tool_name, _architect_project(event), _scope_session(event))
