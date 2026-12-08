@@ -1296,30 +1296,40 @@ def _event_session_id(event: dict) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _entrypoint_ack_due(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> bool:
+def _entrypoint_ack_due(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    *,
+    event_name: str = "PostToolUse",
+) -> bool:
+    gate = _entry_gate_module()
+    if gate is not None and hasattr(gate, "is_entrypoint_ack"):
+        return bool(gate.is_entrypoint_ack(tool_name, tool_input, commands, event_name=event_name))
     blob = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False)
-    text = f"{tool_name}\n{blob}\n" + "\n".join(commands)
-    folded = text.casefold()
+    folded = f"{tool_name}\n{blob}\n" + "\n".join(commands)
+    folded = folded.casefold()
     if "skill.md" in folded:
         return True
-    return bool(re.search(r"tool\.py\s+entry\b", folded))
+    return bool(re.search(r"""(?:^|[\s"'/\\])tool\.py["']?\s+["']?entry(?:\b|$)""", folded))
 
 
 def note_entrypoint_ack(event: dict, event_name: str, commands: tuple[str, ...] = ()) -> None:
-    """PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
-    if event_name != "PostToolUse":
+    """PreToolUse/PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
+    if event_name not in {"PreToolUse", "PostToolUse"}:
         return
     session_id = _event_session_id(event)
     if not session_id:
         return
     tool_name = str(event.get("tool_name") or "")
     tool_input = event.get("tool_input")
-    if not _entrypoint_ack_due(tool_name, tool_input, commands):
+    if not _entrypoint_ack_due(tool_name, tool_input, commands, event_name=event_name):
         return
     gate = _entry_gate_module()
     if gate is None:
         return
-    root = Path(str(event.get("cwd") or Path.cwd()))
+    raw_root = Path(str(event.get("cwd") or Path.cwd()))
+    root = gate.resolve_entry_root(raw_root) if hasattr(gate, "resolve_entry_root") else raw_root
     gate.mark_entrypoint_acked(session_id, root=root)
 
 
@@ -1333,7 +1343,8 @@ def entry_gate_pretool_reason(event: dict, event_name: str) -> str:
     gate = _entry_gate_module()
     if gate is None:
         return ""
-    root = Path(str(event.get("cwd") or Path.cwd()))
+    raw_root = Path(str(event.get("cwd") or Path.cwd()))
+    root = gate.resolve_entry_root(raw_root) if hasattr(gate, "resolve_entry_root") else raw_root
     reason = gate.check_pretool(
         str(event.get("tool_name") or ""),
         event.get("tool_input"),
@@ -1452,13 +1463,13 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
 
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
-    note_entrypoint_ack(event, event_name, commands)
     safety = _safety_pretool_reason(event, event_name, commands)
     if safety:
         return safety, None
     gated = entry_gate_pretool_reason(event, event_name)
     if gated:
         return gated, None
+    note_entrypoint_ack(event, event_name, commands)
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))

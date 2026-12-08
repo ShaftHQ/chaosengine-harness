@@ -56,6 +56,8 @@ def safe_read(payload: dict, cwd: Path | None = None) -> bool:
     if path.is_absolute() or ".." in path.parts:
         return False
     folded = path.as_posix().casefold()
+    if folded.endswith("skill.md"):
+        return False
     if any(token in folded for token in _SECRET):
         return False
     root = Path.cwd() if cwd is None else cwd

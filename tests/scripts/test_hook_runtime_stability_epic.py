@@ -176,6 +176,8 @@ class HookRuntimeStability668Tests(unittest.TestCase):
             ce_dir.mkdir(parents=True)
             (project / ".chaos-engine-state").mkdir(parents=True)
             env = self._env(tmp)
+            entry_gate = _load("ce_entry_gate_668", hooks_root(ROOT) / "entry_gate.py")
+            entry_gate.mark_entrypoint_acked("nested-cwd-sess", root=project)
 
             # Hook invoked with cwd = <repo>/.chaos-engine
             res = self._run_hook(
