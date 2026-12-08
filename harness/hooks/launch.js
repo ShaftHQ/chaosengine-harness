@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+const os = require("os");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -18,8 +19,28 @@ const INSTALL_MARKERS = [
   ".chaos-engine.transaction.json",
   ".chaos-engine.backup.next",
 ];
+const HOST_ALIASES = { agy: "antigravity" };
+
+function antigravityDenyPayload(message, event) {
+  if (event === "PreInvocation") {
+    return {
+      injectSteps: [{ errorMessage: { userMessage: message } }],
+      terminationBehavior: "terminate",
+    };
+  }
+  if (event === "Stop") return { decision: "continue", reason: message };
+  if (["PostToolUse", "SessionStart", "PostInvocation"].includes(event)) return {};
+  return { decision: "deny", reason: message };
+}
 
 function deny(message, code = 2) {
+  const host = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
+  const event = process.env.CHAOS_ENGINE_HOOK_EVENT || null;
+  if (host === "antigravity") {
+    process.stdout.write(JSON.stringify(antigravityDenyPayload(message, event)) + "\n");
+    process.exit(0);
+  }
+  process.stderr.write(message + "\n");
   process.stdout.write(JSON.stringify({ decision: "block", reason: message }) + "\n");
   process.exit(code);
 }
@@ -220,19 +241,22 @@ function matchesHook() {
     const observational = policy.observational.join("|");
     const eventName = event.hook_event_name || event.hookEventName || "";
     const toolName = event.tool_name || event.toolName || "";
-    const matcher = ["PreToolUse", "preToolUse", "BeforeTool"].includes(eventName)
-      ? preventive
+    const key = ["PreToolUse", "preToolUse", "BeforeTool"].includes(eventName)
+      ? "preventive"
       : ["PostToolUse", "postToolUse", "PostToolUseFailure", "postToolUseFailure", "AfterTool"].includes(eventName)
-        ? observational
+        ? "observational"
         : null;
-    return matcher === null || new RegExp(`^(?:${matcher})$`, "i").test(toolName);
+    const matcher = key === "preventive" ? preventive : key === "observational" ? observational : null;
+    if (matcher === null || new RegExp(`^(?:${matcher})$`, "i").test(toolName)) {
+      return { matched: true, key };
+    }
+    return { matched: false, key };
   } catch (error) {
     if (unavailableError(error)) deny(CWD_UNAVAILABLE);
-    return true;
+    return { matched: true, key: null };
   }
 }
 
-const HOST_ALIASES = { agy: "antigravity" };
 const HOST_HOOK_FILES = {
   grok: ".grok/hooks/lifecycle.json",
   claude: ".claude/settings.json",
@@ -247,21 +271,34 @@ const HOST_HOOK_FILES = {
 const launchOptions = parseLaunchOptions();
 process.env.CHAOS_ENGINE_HOST = launchOptions.host;
 process.env.CHAOS_ENGINE_HOOK_LAYER = launchOptions.layer;
+if (launchOptions.event !== null) {
+  process.env.CHAOS_ENGINE_HOOK_EVENT = launchOptions.event;
+}
 if (foreignHostGuard(launchOptions.host, process.env, inputText)) {
   earlyExitOk(launchOptions.host, launchOptions.event);
 }
 
-if (!matchesHook()) {
-  process.stdout.write("{}\n");
+const matchResult = matchesHook();
+if (!matchResult.matched) {
+  if (matchResult.key === "preventive" && launchOptions.host === "antigravity") {
+    process.stdout.write(JSON.stringify({ decision: "allow" }) + "\n");
+  } else {
+    process.stdout.write("{}\n");
+  }
   process.exit(0);
 }
 
+const startRoot = currentRoot();
 if (launchOptions.layer === "user") {
-  const start = currentRoot();
-  const roots = hostHookRoots(start, input);
-  if (ownsHostHook(start, launchOptions.host, roots)) {
+  const roots = hostHookRoots(startRoot, input);
+  if (ownsHostHook(startRoot, launchOptions.host, roots)) {
     deferHostHook(launchOptions.host, launchOptions.event);
   }
+  if (userShouldDefer(startRoot, input)) {
+    earlyExitOk(launchOptions.host, launchOptions.event);
+  }
+} else {
+  noteProjectLayer(startRoot, input);
 }
 
 function parseLaunchOptions() {
@@ -369,12 +406,125 @@ function foreignUserHost(host) {
   return foreignHostGuard(host);
 }
 
+function homeDir() {
+  const override = String(process.env.CHAOS_ENGINE_USER_HOME || "").trim();
+  if (override) return override;
+  try {
+    const hd = os.homedir();
+    if (hd) return hd;
+  } catch (_) {}
+  for (const key of ["HOME", "USERPROFILE"]) {
+    const val = String(process.env[key] || "").trim();
+    if (val) return val;
+  }
+  const drive = String(process.env.HOMEDRIVE || "").trim();
+  const homePath = String(process.env.HOMEPATH || "").trim();
+  if (drive || homePath) return drive + homePath;
+  return path.join(os.tmpdir(), "chaos-engine-home");
+}
+
+function userDataDir() {
+  const override = String(process.env.CHAOS_ENGINE_USER_DIR || "").trim();
+  if (override) return override;
+  if (process.platform === "win32") {
+    const local = String(process.env.LOCALAPPDATA || "").trim();
+    return path.join(local || path.join(homeDir(), "AppData", "Local"), "chaos-engine");
+  }
+  if (process.platform === "darwin") {
+    return path.join(homeDir(), "Library", "Application Support", "chaos-engine");
+  }
+  const xdg = String(process.env.XDG_DATA_HOME || "").trim();
+  return path.join(xdg || path.join(homeDir(), ".local", "share"), "chaos-engine");
+}
+
+function sessionIdFrom(buf) {
+  try {
+    const event = JSON.parse(decodeInput(buf) || "{}");
+    if (!event || typeof event !== "object" || Array.isArray(event)) return "";
+    const sid = event.session_id || event.sessionId || "";
+    if (typeof sid === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(sid)) return sid;
+  } catch (_) {}
+  return "";
+}
+
+function projectRootForLayer(start, buf) {
+  for (const origin of hostHookRoots(start, buf)) {
+    for (const candidate of hostHookChain(origin)) {
+      try {
+        if (fs.existsSync(path.join(candidate, ".chaos-engine", "install.py"))) return candidate;
+      } catch (_) {}
+    }
+  }
+  return null;
+}
+
+function noteProjectLayer(start, buf) {
+  const sid = sessionIdFrom(buf);
+  const root = projectRootForLayer(start, buf);
+  if (!sid || !root) return;
+  const layerPath = path.join(root, ".chaos-engine-state", "sessions", `${sid}.layer`);
+  try {
+    if (!fs.existsSync(layerPath)) {
+      fs.mkdirSync(path.dirname(layerPath), { recursive: true });
+      fs.writeFileSync(layerPath, "project\n", "utf8");
+    }
+  } catch (_) {}
+}
+
+function userShouldDefer(start, buf) {
+  const sid = sessionIdFrom(buf);
+  const root = projectRootForLayer(start, buf);
+  if (!sid || !root) return false;
+  try {
+    return fs.existsSync(path.join(root, ".chaos-engine-state", "sessions", `${sid}.layer`));
+  } catch (_) {
+    return false;
+  }
+}
+
 function userPayloadGuard() {
   const raw = String(process.env.CHAOS_ENGINE_USER_PAYLOAD || "").trim();
-  if (!raw) return null;
-  const root = require("path").resolve(raw);
-  const guard = require("path").join(root, "hooks", "guard.py");
-  if (fs.existsSync(guard)) return guard;
+  if (raw) {
+    const root = path.resolve(raw);
+    const guard = path.join(root, "hooks", "guard.py");
+    if (fs.existsSync(guard)) return guard;
+  }
+  const receiptPath = path.join(userDataDir(), "user-receipt.json");
+  try {
+    if (fs.existsSync(receiptPath) && !fs.lstatSync(receiptPath).isSymbolicLink()) {
+      const receipt = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+      const commit = String((receipt && receipt.commit) || "").trim();
+      if (commit) {
+        const guard = path.join(userDataDir(), "payload", commit, "hooks", "guard.py");
+        if (fs.existsSync(guard)) return guard;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function userLinkGuard(start, buf) {
+  for (const origin of hostHookRoots(start, buf)) {
+    for (const candidate of hostHookChain(origin)) {
+      const link = path.join(candidate, ".chaos-engine-state", "user-link.json");
+      try {
+        if (!fs.existsSync(link) && !fs.lstatSync(link)) continue;
+        if (fs.lstatSync(link).isSymbolicLink()) deny(GUARD_SYMLINK);
+        if (!fs.statSync(link).isFile()) continue;
+        const doc = JSON.parse(fs.readFileSync(link, "utf8"));
+        if (doc && typeof doc === "object" && doc.scope === "user") {
+          const custom = String(doc.payload || "").trim();
+          if (custom) {
+            const guard = path.join(custom, "hooks", "guard.py");
+            if (fs.existsSync(guard) && !fs.lstatSync(guard).isSymbolicLink()) return guard;
+          }
+          return userPayloadGuard();
+        }
+      } catch (err) {
+        if (err && err.code === "ENOENT") continue;
+      }
+    }
+  }
   return null;
 }
 
@@ -428,55 +578,136 @@ function waitForGuard() {
   return found;
 }
 
-let guard = waitForGuard();
-if (!guard) {
-  if (launchOptions.layer === "user") {
-    const userGuard = userPayloadGuard();
-    if (userGuard) {
-      guard = userGuard;
-    } else {
-      // Outside ChaosEngine with no user payload: loaded in every workspace, so do not deny.
-      earlyExitOk(launchOptions.host, launchOptions.event);
-    }
-  }
-}
-if (!guard) {
-  deny(GUARD_UNAVAILABLE);
+function isWindowsStorePythonStub(command) {
+  if (process.platform !== "win32") return false;
+  const normalized = String(command || "").replace(/\//g, "\\").toLowerCase();
+  if (normalized.includes("\\microsoft\\windowsapps\\")) return true;
+  try {
+    if (path.isAbsolute(command) && fs.statSync(command).size === 0) return true;
+  } catch (_) {}
+  return false;
 }
 
-// #6199: the managed interpreter lives in the untracked hook-python pointer,
-// never in tracked host files.
+function seedDelegateHooksIfWorktree(start) {
+  try {
+    if (installInProgress(start)) return;
+  } catch (_) {
+    return;
+  }
+  let gitRoot = null;
+  for (const candidate of hostHookChain(start)) {
+    try {
+      const dotGit = path.join(candidate, ".git");
+      if (fs.existsSync(dotGit) && fs.statSync(dotGit).isFile()) {
+        gitRoot = candidate;
+        break;
+      }
+      if (fs.existsSync(dotGit)) break;
+    } catch (_) {}
+  }
+  if (!gitRoot) return;
+  const siblingLaunchPy = path.join(__dirname, "launch.py");
+  if (!fs.existsSync(siblingLaunchPy)) return;
+  for (const [command, prefix] of candidatePythons(null)) {
+    if (!usable(command, prefix)) continue;
+    spawnSync(
+      command,
+      [
+        ...prefix,
+        "-c",
+        "import importlib.util,pathlib,sys;s=importlib.util.spec_from_file_location('l',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.seed_delegate_hooks_if_guard_missing(pathlib.Path(sys.argv[2]))",
+        siblingLaunchPy,
+        start,
+      ],
+      { stdio: "ignore", timeout: 10000 }
+    );
+    break;
+  }
+}
+
 function pointerPython(guardFile) {
+  if (!guardFile) return [];
   const base = path.resolve(path.dirname(guardFile), "..", "..");
   try {
     const recorded = fs.readFileSync(path.join(base, ".chaos-engine-state/hook-python"), "utf8").trim();
-    return recorded && fs.existsSync(recorded) ? [[recorded, []]] : [];
+    return recorded && fs.existsSync(recorded) && !isWindowsStorePythonStub(recorded) ? [[recorded, []]] : [];
   } catch (error) {
     return [];
   }
 }
 
-const candidates = [
-  ...pointerPython(guard),
-  ...(process.platform === "win32"
-    ? [["py", ["-3"]], ["python3", []], ["python", []]]
-    : [["python3", []], ["python", []]]),
-];
+function candidatePythons(guardFile) {
+  return [
+    ...pointerPython(guardFile),
+    ...(process.platform === "win32"
+      ? [["py", ["-3"]], ["python3", []], ["python", []]]
+      : [["python3", []], ["python", []]]),
+  ];
+}
+
 // #6632: skip interpreters that are missing, older than 3.11, or the Windows
 // Store `python3`/`python` alias stub (it exits 9009 instead of running).
 function usable(command, prefix) {
-  const probe = spawnSync(command, [...prefix, "-c", "import sys;sys.exit(sys.version_info<(3,11))"], {
-    stdio: "ignore",
-    timeout: 10000,
-  });
+  if (isWindowsStorePythonStub(command)) return false;
+  const probe = spawnSync(
+    command,
+    [
+      ...prefix,
+      "-c",
+      "import sys;p=sys.executable.lower().replace('/','\\\\');sys.exit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,11)) else 0)",
+    ],
+    {
+      stdio: "ignore",
+      timeout: 10000,
+    }
+  );
   return !probe.error && probe.status === 0;
 }
 
+if (!guardPath()) {
+  seedDelegateHooksIfWorktree(startRoot);
+}
+
+let guard = waitForGuard();
+if (!guard && launchOptions.layer === "user") {
+  guard = userPayloadGuard();
+}
+if (!guard) {
+  guard = userLinkGuard(startRoot, input);
+}
+if (!guard && launchOptions.layer === "user") {
+  // Outside ChaosEngine with no user payload: loaded in every workspace, so do not deny.
+  earlyExitOk(launchOptions.host, launchOptions.event);
+}
+if (!guard) {
+  deny(GUARD_UNAVAILABLE);
+}
+
+function realLaunchPyFor(guardFile) {
+  const candidate = path.join(path.dirname(guardFile), "launch.py");
+  try {
+    if (!fs.existsSync(candidate) || fs.lstatSync(candidate).isSymbolicLink()) return null;
+    const text = fs.readFileSync(candidate, "utf8");
+    return text.includes("def main(") ? candidate : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const launchPyTarget = process.env.CHAOS_ENGINE_LAUNCH_JS_DIRECT === "1" ? null : realLaunchPyFor(guard);
+const candidates = candidatePythons(guard);
+
 for (const [command, prefix] of candidates) {
   if (!usable(command, prefix)) continue;
-  const result = spawnSync(command, [...prefix, guard], {
+  const targetArgs = launchPyTarget ? [launchPyTarget, ...process.argv.slice(2)] : [guard];
+  const result = spawnSync(command, [...prefix, ...targetArgs], {
     input,
-    env: { ...process.env, CHAOS_ENGINE_HOST: launchOptions.host },
+    env: {
+      ...process.env,
+      PYTHONUTF8: "1",
+      CHAOS_ENGINE_HOST: launchOptions.host,
+      CHAOS_ENGINE_HOOK_LAYER: launchOptions.layer,
+    },
     encoding: "buffer",
   });
   if (result.error && result.error.code === "ENOENT") continue;

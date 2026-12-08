@@ -885,6 +885,29 @@ def _git_untracked(root: Path) -> list[str]:
     return [relative for relative in paths if not relative.startswith(_HOST_PREFIXES)]
 
 
+def unencoded_file_io(root: Path) -> list[str]:
+    """AST check: .read_text() / .write_text() in harness/ and installer/ must set encoding=."""
+    root = Path(root)
+    flagged: list[str] = []
+    for sub in ("harness", "installer"):
+        base = root / sub
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            try:
+                tree = ast.parse(_read(path), filename=str(path))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    if node.func.attr in ("read_text", "write_text"):
+                        if not any(kw.arg == "encoding" for kw in node.keywords):
+                            flagged.append(f"{_relative(root, path)}:{node.lineno}:{node.func.attr}")
+    return flagged
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=None)
@@ -925,6 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         ("purity_failures", purity_failures),
         ("dead_modules", dead_modules),
         ("prose_pin_files", prose_pin_files),
+        ("unencoded_file_io", unencoded_file_io),
     ):
         for failure in check(root):
             exit_code = 1

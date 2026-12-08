@@ -5,8 +5,10 @@ The clock is an argument. Tests advance it. The process does not sleep for the c
 
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -41,9 +43,13 @@ class Worker:
 
 
 def socket_path(session: str, root: Path | None = None) -> Path:
-    base = root or Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+    base = root or Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     safe = "".join(char for char in session if char.isalnum() or char in "-_")[:80] or "session"
-    return base / f"ce-hook-{safe}.sock"
+    candidate = base / f"ce-hook-{safe}.sock"
+    if len(str(candidate).encode("utf-8")) >= 96:
+        digest = hashlib.sha256(session.encode("utf-8")).hexdigest()[:16]
+        candidate = base / f"ce-{digest}.sock"
+    return candidate
 
 
 def worker_up(path: Path) -> bool:

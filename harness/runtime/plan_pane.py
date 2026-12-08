@@ -21,6 +21,8 @@ for _entry in (_DIR, _ROOT):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
+import proc_utils  # noqa: E402
+
 PANE_MODES = ("auto", "split-only", "window", "off")
 LOCK_SECONDS = 10.0
 IDE_TERM_PROGRAMS = frozenset({"vscode", "cursor", "antigravity", "jetbrains-jediterm"})
@@ -138,17 +140,7 @@ def _is_ide(env: Mapping[str, str]) -> bool:
 
 
 def _pid_alive(pid: object) -> bool:
-    try:
-        number = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if number <= 0:
-        return False
-    try:
-        os.kill(number, 0)
-    except OSError:
-        return False
-    return True
+    return proc_utils.pid_alive(pid)
 
 
 def sentinel_path(project: _Path) -> _Path:
@@ -243,10 +235,7 @@ def close_watch(project: _Path) -> str:
         return "idle"
     pid = payload.get("pid")
     if _pid_alive(pid) and int(pid) != os.getpid():
-        try:
-            os.kill(int(pid), 15)
-        except OSError:
-            pass
+        proc_utils.terminate_process(int(pid), tree=True, timeout=0.5)
     try:
         path.unlink()
     except OSError:

@@ -255,6 +255,27 @@ class LaunchLayerParityTests(unittest.TestCase):
             self.assertEqual(py_outside.returncode, js_outside.returncode)
             self.assertEqual(json.loads(py_outside.stdout), json.loads(js_outside.stdout))
 
+    def test_launch_js_antigravity_unmatched_and_windowsapps_stub_parity(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is required")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine" / "hooks").mkdir(parents=True)
+            (root / ".chaos-engine" / "hooks" / "guard.py").write_text(
+                'import json; print(json.dumps({"decision":"allow"}))\n', encoding="utf-8"
+            )
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "totally_unknown_tool"}
+            py_res = _run_python(["antigravity", "PreToolUse"], cwd=root, payload=payload)
+            js_res = _run_node(["antigravity", "PreToolUse"], cwd=root, payload=payload)
+            self.assertEqual(0, py_res.returncode)
+            self.assertEqual(0, js_res.returncode)
+            self.assertEqual(json.loads(py_res.stdout), json.loads(js_res.stdout))
+            self.assertEqual({"decision": "allow"}, json.loads(js_res.stdout))
+        js_src = LAUNCH_JS.read_text(encoding="utf-8")
+        self.assertIn("microsoft\\\\windowsapps", js_src.casefold())
+        self.assertIn("PYTHONUTF8", js_src)
+
 
 if __name__ == "__main__":
     unittest.main()

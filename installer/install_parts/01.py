@@ -536,18 +536,18 @@ _LIVE_SNAPSHOTS: set[Path] = set()
 
 
 def _pid_alive(pid: int) -> bool:
-    """Probe a pid without signalling it."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        return True  # never reap on a probe Windows cannot answer safely.
+    """Probe a pid safely across POSIX and Windows (no NT snapshot leak)."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+        from runtime.proc_utils import pid_alive
+    except ImportError:
+        runtime_dir = Path(__file__).resolve().parents[1] / "harness" / "runtime"
+        if not runtime_dir.is_dir():
+            runtime_dir = Path(__file__).resolve().parents[1] / "runtime"
+        if str(runtime_dir) not in sys.path:
+            sys.path.insert(0, str(runtime_dir))
+        from proc_utils import pid_alive
+
+    return pid_alive(pid)
 
 
 def _snapshot_owner(name: str) -> int | None:
