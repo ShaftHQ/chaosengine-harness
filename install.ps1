@@ -1,4 +1,4 @@
-# Install or upgrade ChaosEngine into the current directory.
+﻿# Install or upgrade ChaosEngine into the current directory.
 # Run this from the target project folder:
 #   irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex
 [CmdletBinding(PositionalBinding = $false)]
@@ -215,6 +215,9 @@ function Test-ChaosEngineStorePython([string]$Path) {
     foreach ($candidate in $candidates) {
         $name = $candidate.Replace("\", "/").ToLowerInvariant()
         if ($name -match '(^|/)windowsapps/python(3(\.\d+)?)?\.exe$') {
+            return $true
+        }
+        if ($null -ne $item -and $name -like "*microsoft/windowsapps*" -and (-not $item.PSIsContainer) -and $item.Length -eq 0) {
             return $true
         }
         if ((-not $isWindowsHost) -and (-not [string]::IsNullOrWhiteSpace($helper)) -and (Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $checker)) {

@@ -740,6 +740,41 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             self.assertEqual("installed", receipt.get("phase"))
             self.assertEqual("1" * 40, receipt.get("coreCommit"))
 
+    def test_issue_692_missing_anchor_self_heals_crlf_and_state_anchor(self):
+        install = load(INSTALL, "chaos_engine_install_692")
+        hosts = load(ROOT / "harness" / "runtime" / "hosts.py", "chaos_engine_hosts_692")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            project.mkdir()
+            source = root / "chaos-engine-source"
+            _copy_checkout(source)
+            install.install_with_dependencies(project, source, "1" * 40)
+            # Newly created anchors live under .chaos-engine-state/hosts.active-*
+            state_anchors = list((project / ".chaos-engine-state").glob("hosts.active-*"))
+            self.assertEqual(1, len(state_anchors))
+            self.assertEqual([], list(project.glob(".chaos-engine-hosts.active-*")))
+            # Preserve foreign MCP server and simulate CRLF checkout + deleted anchor (#692).
+            mcp_path = project / ".mcp.json"
+            mcp_doc = json.loads(mcp_path.read_text(encoding="utf-8"))
+            mcp_doc.setdefault("mcpServers", {})["custom-foreign"] = {"command": "echo", "args": ["ok"]}
+            mcp_path.write_text(json.dumps(mcp_doc, indent=2) + "\n", encoding="utf-8")
+            agents = project / "AGENTS.md"
+            if agents.is_file():
+                agents.write_bytes(agents.read_bytes().replace(b"\n", b"\r\n"))
+            state_anchors[0].unlink()
+            self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
+            self.assertTrue(install._is_healable_host_drift(ValueError("ChaosEngine host anchor is missing")))
+            result = install.repair_component(project, "hosts")
+            self.assertEqual("repaired", result["status"])
+            self.assertEqual(1, len(list((project / ".chaos-engine-state").glob("hosts.active-*"))))
+            repaired_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
+            self.assertIn("custom-foreign", repaired_mcp.get("mcpServers", {}))
+            # CRLF on AGENTS.md does not trigger false host adapter drift.
+            if agents.is_file():
+                agents.write_bytes(agents.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+                self.assertEqual("healthy", hosts.verify(project)["status"])
+
 
 if __name__ == "__main__":
     unittest.main()

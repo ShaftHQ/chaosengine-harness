@@ -442,10 +442,30 @@ assert_maven_tools_jdk_preflight() {
 # Windows order matches install.ps1: py -3, then python, then python3.
 # Darwin probes python3 first. Command substitution drops NUL bytes, so that
 # alias looks like an empty nonce. Only a zero-byte file is the test double.
+resolve_ce_tmpdir() {
+  for _cand in "${TMPDIR:-}" /tmp; do
+    [ -n "$_cand" ] || continue
+    [ -d "$_cand" ] && [ -w "$_cand" ] || continue
+    _probe="$_cand/.ce-exec-probe.$$"
+    if (printf '#!/bin/sh\nexit 0\n' >"$_probe" && chmod +x "$_probe" && "$_probe" >/dev/null 2>&1); then
+      rm -f "$_probe"
+      printf '%s\n' "$_cand"
+      return 0
+    fi
+    rm -f "$_probe" 2>/dev/null || true
+  done
+  _fallback="${XDG_CACHE_HOME:-${HOME:-.}/.cache}/chaos-engine/tmp"
+  mkdir -p "$_fallback"
+  printf '%s\n' "$_fallback"
+}
+
+ce_tmp_root=$(resolve_ce_tmpdir)
+export TMPDIR="$ce_tmp_root"
+
 chaos_engine_python_accepts() {
   # CEPY is a real 3.11+ interpreter. A test double exits 0 on -c and writes
   # nothing. UTF-16 / non-CEPY python3 (Darwin store alias) is not selected.
-  _ce_nonce_file=${TMPDIR:-/tmp}/ce-py-nonce.$$
+  _ce_nonce_file=${ce_tmp_root:-${TMPDIR:-/tmp}}/ce-py-nonce.$$
   status=0
   "$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 11)) else "OLD")' >"$_ce_nonce_file" 2>/dev/null || status=$?
   if [ "$status" -ne 0 ]; then
@@ -858,8 +878,8 @@ install_offline_bundle() {
     break
   done
   [ -n "$ce_restore_python" ] || fail "Python 3.11+ is required for --from-bundle."
-  work=$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bundle-XXXXXX")
-  ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+  work=$(mktemp -d "${ce_tmp_root}/chaos-engine-bundle-XXXXXX")
+  ce_project_snap=$(mktemp -d "${ce_tmp_root}/ce-snap-XXXXXX")
   ce_rollback_snap="$work/ce-rollback"
   ce_snapshot_ready=
   ce_rollback_ready=
@@ -1103,8 +1123,8 @@ case "${1:-}" in
     ;;
 esac
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bootstrap-XXXXXX")"
-ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
+work="$(mktemp -d "${ce_tmp_root}/chaos-engine-bootstrap-XXXXXX")"
+ce_project_snap=$(mktemp -d "${ce_tmp_root}/ce-snap-XXXXXX")
 ce_rollback_snap="$work/ce-rollback"
 ce_snapshot_ready=
 ce_rollback_ready=
