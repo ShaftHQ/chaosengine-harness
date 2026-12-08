@@ -10,7 +10,7 @@ license: MIT
 
 Abstract rules first. Locator order: accessible role and name, then label, then test id, then one CSS attribute. Auto-wait on that condition. Do not sleep. Check the accessibility tree for WCAG 2.2 keyboard, name, and contrast signals before any screenshot. Seed data through [e2e-scenario-orchestration](../e2e-scenario-orchestration/SKILL.md), then act in the browser. Playwright and Selenium BiDi stay in one L2 card below.
 
-Load exactly one L2 reference per turn. Leave the other three unloaded.
+Load exactly one L2 reference per turn. Keep other references unloaded.
 
 | Turn is about | Load |
 | --- | --- |
@@ -18,6 +18,7 @@ Load exactly one L2 reference per turn. Leave the other three unloaded.
 | Route mocking, fault injection, HAR, GraphQL, BiDi intercept completion, console/network failure bundles | [network-console.md](references/network-console.md) |
 | Playwright Test fixtures, `storageState`, traces, clock, `playwright-cli` vs MCP, Test Agents healer gate | [playwright.md](references/playwright.md) |
 | Selenium 4.54 WebDriver BiDi modules, CDP retirement boundary, browser matrix | [selenium-bidi.md](references/selenium-bidi.md) |
+| Selenium 4 + Manager + Grid 4 topologies, `LocalFileDetector`, `/graphql` | [selenium-grid.md](references/selenium-grid.md) |
 
 ## Deferred
 

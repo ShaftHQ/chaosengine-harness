@@ -87,6 +87,6 @@ XCUITest WebDriverAgent needs a signing identity. The doctor does not pick a tea
 
 ## Playwright and Testcontainers
 
-After approval, `npx playwright install`. `npx playwright install --with-deps` also installs OS packages. That step fails in some root images and when the proxy reaches Node but not apt or dnf. Bake the OS libraries into the image, then install browsers without `--with-deps`. Cache directory: `PLAYWRIGHT_BROWSERS_PATH`. The doctor runs `npx --no-install playwright --version` and requires a non-empty cache.
+After approval, `npx playwright install`. `npx playwright install --with-deps` installs OS packages and can fail behind restricted proxies or rootless containers; bake OS libs into the image first and set `PLAYWRIGHT_BROWSERS_PATH` for `npx --no-install playwright --version`.
 
-Testcontainers is ready when `docker info` is ready. The doctor records the Docker context. Colima, OrbStack, and rootless engines need `DOCKER_HOST` on that socket. Set `TESTCONTAINERS_RYUK_DISABLED=true` when Ryuk cannot see containers.
+Testcontainers needs `docker info` ready (`DOCKER_HOST` on Colima/OrbStack/rootless; `TESTCONTAINERS_RYUK_DISABLED=true` when Ryuk cannot reach containers). Deep Appium/AVD/`simctl` & Cloud Grids: [appium-server-drivers.md](../../mobile-testing/references/appium-server-drivers.md), [mobile-devices-emulators.md](../../mobile-testing/references/mobile-devices-emulators.md), [browserstack.md](browserstack.md), [lambdatest.md](lambdatest.md).

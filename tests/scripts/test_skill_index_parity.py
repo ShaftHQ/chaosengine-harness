@@ -360,6 +360,61 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
                 self.assertEqual(skill_listing_chars(root, host_patterns), count)
                 self.assertGreater(count, ceiling)
 
+    def test_l2_skill_cards_links_orphans_and_caps(self):
+        skills_dir = skills_root(SOURCE)
+        added_cards = (
+            "pre-done-self-review/references/iteration-diff-gap-analysis.md",
+            "incident-rca/references/pipeline-forensic-audit.md",
+            "work-item/references/backlog-grooming-and-specs.md",
+            "ci-cd/references/pr-ci-triage.md",
+            "architect/references/multi-epic-delivery.md",
+            "architect/references/adr-and-tradeoffs.md",
+            "ci-cd/references/release-and-dependency-hygiene.md",
+            "engineering-craft/references/performance-and-budgets.md",
+            "engineering-craft/references/cross-os-portability.md",
+            "api-integration-testing/references/compatibility-and-migrations.md",
+            "self-improve/references/meta-skill-calibration.md",
+            "engineering-craft/references/oop-principles.md",
+            "engineering-craft/references/java-coding.md",
+            "engineering-craft/references/typescript-coding.md",
+            "engineering-craft/references/vscode.md",
+            "engineering-craft/references/intellij-idea-mcp.md",
+            "test-engineering/references/domain-mindmap.md",
+            "test-engineering/references/json-test-data.md",
+            "test-engineering/references/properties-config.md",
+            "test-engineering/references/testng.md",
+            "test-engineering/references/junit.md",
+            "test-engineering/references/maven-surefire.md",
+            "test-engineering/references/allure-reporting.md",
+            "web-e2e-automation/references/selenium-grid.md",
+            "mobile-testing/references/appium-server-drivers.md",
+            "mobile-testing/references/mobile-devices-emulators.md",
+            "test-env-setup/references/browserstack.md",
+            "test-env-setup/references/lambdatest.md",
+            "ci-cd/references/github-actions-workflows.md",
+        )
+        link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+        linked_files: set[Path] = set()
+        for md in sorted(skills_dir.rglob("*.md")):
+            text = md.read_text(encoding="utf-8")
+            for target in link_re.findall(text):
+                if "://" in target or target.startswith("#") or "<" in target:
+                    continue
+                rel_part = target.split("#", 1)[0].strip()
+                if not rel_part:
+                    continue
+                resolved = (md.parent / rel_part).resolve()
+                self.assertTrue(resolved.exists(), f"{md}: broken link {target}")
+                linked_files.add(resolved)
+        for rel in added_cards:
+            card = (skills_dir / rel).resolve()
+            with self.subTest(card=rel):
+                self.assertTrue(card.is_file(), rel)
+                self.assertLessEqual(card.stat().st_size, 4608, rel)
+                self.assertIn(card, linked_files, f"orphan card {rel}")
+        mm = (skills_dir / "test-engineering/references/domain-mindmap.md").read_text(encoding="utf-8")
+        self.assertIn("```mermaid\nmindmap", mm)
+
 
 if __name__ == "__main__":
     unittest.main()
