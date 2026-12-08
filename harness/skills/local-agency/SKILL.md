@@ -1,6 +1,6 @@
 ---
 name: local-agency
-description: "Free-first writer path: use a free/local model before a paid host writer."
+description: "Use in orchestrated mode for a free/local writer before paid subagents."
 license: MIT
 permissions:
   - bash
@@ -12,11 +12,11 @@ permissions:
 
 # Local agency (OpenCode)
 
-Free-first writer path under the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder); select workflow in [execution workflows](../../references/execution-workflows.md) first. Full rails & modes: [dispatch-and-rails.md](references/dispatch-and-rails.md).
+Opt-in `orchestrated`-mode free-first writer path under the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder) (default execution mode is `single`); select workflow in [execution workflows](../../references/execution-workflows.md) first. Full rails & modes: [dispatch-and-rails.md](references/dispatch-and-rails.md).
 
 |Path / Mode|Use when|Reference|
 |-|-|-|
-|Local agency (OpenCode)|Default writer when free model or READY local runtime exists|[dispatch-and-rails.md](references/dispatch-and-rails.md)|
+|Local agency (OpenCode)|Opt-in `orchestrated` writer when free model or READY local runtime exists|[dispatch-and-rails.md](references/dispatch-and-rails.md)|
 |Session subagents / Task|Paid rung of delegation ladder after ask rung|[delegation](../../references/execution-workflows.md#delegation)|
 |`--mode mechanical` / `design`|7B bounded apply default vs locator-only design turn|[mechanical-dispatch.md](references/mechanical-dispatch.md), [design-turn-contract.md](references/design-turn-contract.md)|
 |Coach loop & direct edit|Supervising local writer or small reversible direct edit|[coach-loop.md](references/coach-loop.md), [when-to-use-local.md](references/when-to-use-local.md)|

@@ -50,14 +50,7 @@ class EntryParityTests(unittest.TestCase):
         ).decode()
         self.assertEqual([], outside_block(merged, self.hosts.START, self.hosts.END))
 
-    def test_tracked_pointer_files_do_not_restate_policy(self):
-        for relative in self.hosts.IMPORT_POINTER_FILES:
-            self.assertEqual("@AGENTS.md\n", (ROOT / relative).read_text(encoding="utf-8"), relative)
-        copilot = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
-        extra = outside_block(copilot, self.hosts.START, self.hosts.END)
-        allowed = {"# SHAFT_ENGINE Copilot Instructions",
-                   "Follow `AGENTS.md` as the canonical repository policy."}
-        self.assertEqual([], [line for line in extra if line not in allowed])
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_tracked_pointer_files_do_not_restate_policy.
 
     def test_ethics_card_is_in_bot_entry_and_linked_from_core_card(self):
         tool = load(tool_entry(ROOT), "ce_tool_7242")

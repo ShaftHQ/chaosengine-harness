@@ -158,6 +158,7 @@ Version 1.20261206.15.
 | `CHAOS_ENGINE_RELEASE_FEED` | user | value | `unset` | unknown — see read site | [owner](../../harness/hooks/lifecycle.py#L434) |
 | `CHAOS_ENGINE_RELEASE_VERSION` | user | value | `unset` | unknown — see read site | [owner](../../harness/hooks/lifecycle.py#L435) |
 | `CHAOS_ENGINE_REVIEW_CAP_LIFT` | user | opt-in | `unset` | Owner lift of the two-rev… | [owner](../../harness/hooks/delegation_gate.py#L23) |
+| `CHAOS_ENGINE_SHAFT_AUTO_TOOLS` | user | value | `unset` | When 1, allow automatic S… | [owner](../../harness/packs/shaft/sync.py#L659) |
 | `CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN` | maint | value | `unset` | unknown — see read site | [owner](../../harness/packs/shaft/sync.py#L55) |
 | `CHAOS_ENGINE_SHIM_INTERPRETER` | maint | value | `unset` | unknown — see read site | [owner](../../install.ps1#L508) |
 | `CHAOS_ENGINE_SIGNIFICANCE_CAPTURE` | user | opt-in | `unset` | Set to 1 to capture signi… | [owner](../../harness/runtime/significance.py#L241) |

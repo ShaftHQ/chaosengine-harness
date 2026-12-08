@@ -59,10 +59,16 @@ class InstructionDoctorTests(unittest.TestCase):
                 self.assertTrue(item["fix"])
 
             args = install.parser().parse_args(["doctor", "--project", str(project)])
-            with mock.patch.object(
-                install,
-                "_doctor_result",
-                return_value={"status": "healthy", "commit": "a" * 40, "components": {}},
+            with (
+                mock.patch.dict(
+                    "os.environ",
+                    {"CHAOS_ENGINE_USER_DIR": str(project / ".ce-user")},
+                ),
+                mock.patch.object(
+                    install,
+                    "_doctor_result",
+                    return_value={"status": "healthy", "commit": "a" * 40, "components": {}},
+                ),
             ):
                 result = install._command_result(args, [])
             merge = result["instructions_merge"]

@@ -2043,33 +2043,7 @@ class InstallerUxTests(unittest.TestCase):
             self.assertTrue((outside / "doctor-failure.json").is_file())
             self.assertTrue((outside / "install-console.log").is_file())
 
-    def test_pr_gate_runs_fresh_installer_on_exact_three_os_matrix(self):
-        workflow = (ROOT / ".github/workflows/pr-gate.yml").read_text(encoding="utf-8")
-        self.assertIn("chaos_installer: ${{ steps.filter.outputs.chaos_installer }}", workflow)
-        self.assertIn("chaos-engine/bootstrap.py", workflow)
-        self.assertIn("chaos-engine/hosts.py", workflow)
-        self.assertIn("tests/scripts/test_chaos_engine_installer_ux.py", workflow)
-        block = workflow[workflow.index("  chaos-installer-acceptance:"):workflow.index("  summary:")]
-        self.assertIn("needs.changes.outputs.chaos_installer == 'true'", block)
-        # Issue #6187: macOS joins on main pushes, nightly, and labelled PRs.
-        self.assertIn("os: ${{ fromJSON(needs.changes.outputs.installer_os) }}", block)
-        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", block)
-        self.assertIn("scripts/ci/chaos_engine_live_installer_acceptance.py", block)
-        self.assertIn(
-            "--candidate-sha ${{ github.event.pull_request.head.sha || github.sha }}",
-            block,
-        )
-        self.assertIn(
-            "--base-sha 1dec809c7c43709a8fcceef5e53690d124012eb3", block
-        )
-        # Issue #6186: the UX contracts run in their own parallel job.
-        contracts = workflow[workflow.index("  chaos-installer-contracts:"):workflow.index("  summary:")]
-        self.assertIn("tests.scripts.test_chaos_engine_bootstrap", contracts)
-        self.assertIn("tests.scripts.test_chaos_engine_install_wrappers", contracts)
-        self.assertNotIn("tests.scripts.test_chaos_engine_live_installer_acceptance", block)
-        summary = workflow[workflow.index("  summary:"):]
-        self.assertIn("- chaos-installer-acceptance", summary)
-        self.assertIn("- chaos-installer-contracts", summary)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_pr_gate_runs_fresh_installer_on_exact_three_os_matrix.
 
     def test_doctor_human_healthy_report_stays_short(self):
         document = {

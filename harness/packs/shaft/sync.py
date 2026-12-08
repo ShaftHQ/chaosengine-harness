@@ -7,8 +7,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
+import tempfile
 import urllib.error
 import urllib.parse
+from collections.abc import Mapping
 from pathlib import Path
 
 import bootstrap
@@ -532,9 +536,216 @@ def _install_into(project, source, opener, info, *, dry_run: bool, offline: bool
     }
     for name, files in written.items():
         _write_addon(source, name, files, receipt)
+    compliance = validate_synced_skills(source / "addons")
+    if not compliance["ok"]:
+        receipt["compliance"] = {
+            key: len(compliance[key])
+            for key in ("bad_frontmatter", "oversized", "broken_links", "rule_contradictions")
+            if compliance[key]
+        }
+        if USER in written:
+            _write_addon(source, USER, written[USER], receipt)
+        if not _quiet():
+            summary = ", ".join(f"{k}={v}" for k, v in receipt["compliance"].items())
+            print(f"warning: SHAFT skill compliance findings ({summary})", flush=True)
     if not _quiet():
         print(
             f"SHAFT skills {tag} ({origin}): {user_counts['updated']} updated, {user_counts['unchanged']} unchanged",
             flush=True,
         )
-    return {"status": "installed", "downloads": downloads, "tag": tag, "files": user_count, "receipt": receipt}
+    return {
+        "status": "installed",
+        "downloads": downloads,
+        "tag": tag,
+        "files": user_count,
+        "receipt": receipt,
+        "compliance": compliance,
+    }
+
+
+_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+_FRONTMATTER_RE = re.compile(r"(?ms)^---\n(.*?)\n---(?:\n|$)")
+_CONTRADICTION_PATTERNS = (
+    ("stale-installer-boundary", re.compile(r"must not publish\s+`?shaft-mcp`?\s+into\s+ce", re.I)),
+    ("unconditional-two-reviews", re.compile(r"two independent adversarial reviews", re.I)),
+    ("stale-ce-reference", re.compile(r"(?:consult-first|reflection-checkpoints|tdd-failure-modes)\.md", re.I)),
+    ("delegation-first-contradiction", re.compile(r"\b(?:act as orchestrator|delegation-first)\b", re.I)),
+)
+_HOST_CLIENT_MARKERS = (
+    ("claude", (".claude", ".mcp.json", "CLAUDE.md")),
+    ("codex", (".codex",)),
+    ("cursor", (".cursor",)),
+    ("grok", (".grok",)),
+    ("gemini", (".gemini", "GEMINI.md")),
+    ("opencode", (".opencode", "opencode.json")),
+    ("copilot", (".github/copilot-instructions.md", ".github/hooks")),
+    ("vscode", (".vscode",)),
+)
+
+
+def _valid_skill_frontmatter(text: str) -> bool:
+    match = _FRONTMATTER_RE.match(text)
+    if match is None:
+        return False
+    block = match.group(1)
+    has_name = bool(re.search(r"(?m)^name:\s*\S+", block))
+    has_desc = bool(re.search(r"(?m)^description:\s*\S+", block))
+    return has_name and has_desc
+
+
+def validate_synced_skills(addons_root: Path, *, max_ref_bytes: int = 16384) -> dict[str, object]:
+    """Validate synced SHAFT skill trees for frontmatter, size cap, links, and CE coherence."""
+    addons_root = Path(addons_root)
+    bad_frontmatter: list[str] = []
+    oversized: list[str] = []
+    broken_links: list[str] = []
+    rule_contradictions: list[str] = []
+    if not addons_root.is_dir():
+        return {
+            "ok": True,
+            "bad_frontmatter": bad_frontmatter,
+            "oversized": oversized,
+            "broken_links": broken_links,
+            "rule_contradictions": rule_contradictions,
+        }
+    for pack_dir in sorted(addons_root.glob("shaft-*")):
+        if not pack_dir.is_dir() or pack_dir.is_symlink():
+            continue
+        for md in sorted(pack_dir.rglob("*.md")):
+            if md.is_symlink() or not md.is_file():
+                continue
+            rel = md.relative_to(addons_root).as_posix()
+            text = md.read_text(encoding="utf-8", errors="replace")
+            if md.name == "SKILL.md" and not _valid_skill_frontmatter(text):
+                bad_frontmatter.append(rel)
+            if md.name not in {"ADDON.md", "README.md", "INVENTORY.md"} and len(text.encode("utf-8")) > max_ref_bytes:
+                oversized.append(f"{rel} ({len(text.encode('utf-8'))} B)")
+            for target in _LINK_RE.findall(text):
+                if "://" in target or target.startswith("#") or "<" in target:
+                    continue
+                rel_part = target.split("#", 1)[0].strip()
+                if not rel_part:
+                    continue
+                resolved = (md.parent / rel_part).resolve()
+                try:
+                    inside = resolved.is_relative_to(pack_dir.resolve())
+                except ValueError:
+                    inside = False
+                if not inside or not resolved.exists():
+                    broken_links.append(f"{rel} -> {target}")
+            for label, pattern in _CONTRADICTION_PATTERNS:
+                if pattern.search(text):
+                    rule_contradictions.append(f"{rel} ({label})")
+    return {
+        "ok": not (bad_frontmatter or oversized or broken_links or rule_contradictions),
+        "bad_frontmatter": bad_frontmatter,
+        "oversized": oversized,
+        "broken_links": broken_links,
+        "rule_contradictions": rule_contradictions,
+    }
+
+
+def _detect_host_client(project: Path, env: Mapping[str, str]) -> str | None:
+    explicit = str(env.get("CHAOS_ENGINE_HOST") or "").strip().lower()
+    if explicit and explicit in {item[0] for item in _HOST_CLIENT_MARKERS} | {"antigravity"}:
+        return explicit
+    for client, markers in _HOST_CLIENT_MARKERS:
+        if any((project / marker).exists() for marker in markers):
+            return client
+    return None
+
+
+def _in_ci_or_no_input(env: Mapping[str, str]) -> bool:
+    if str(env.get("CHAOS_ENGINE_SHAFT_AUTO_TOOLS", "")).strip() == "1":
+        return False
+    if str(env.get("CHAOS_ENGINE_NO_INPUT", "")).strip() == "1":
+        return True
+    return any(bool(env.get(name)) for name in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILDKITE", "JENKINS_URL"))
+
+
+def provision_agentic_tools(
+    project: Path,
+    opener,
+    *,
+    skip_tools: bool = False,
+    skip_pack_post_install: bool = False,
+    offline: bool = False,
+    dry_run: bool = False,
+    runner=subprocess.run,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, object]:
+    """Idempotently install/update ``shaft-cli`` and ``shaft-mcp`` in SHAFT projects only."""
+    project = Path(project)
+    env = os.environ if environ is None else environ
+    env_dict = {str(k): str(v) for k, v in env.items()}
+    if detect.no_auto(env_dict) or USER in detect.denied(project):
+        return {"status": "opt-out"}
+    info = detect.detect(project)
+    kind = str(info.get("kind") or "none")
+    if kind not in {"user", "core"}:
+        return {"status": "absent"}
+    if skip_tools or str(env_dict.get("CHAOS_ENGINE_SKIP_TOOLS", "")).strip() == "1" or skip_pack_post_install:
+        return {"status": "skipped", "reason": "skip-tools"}
+    if offline or str(env_dict.get("CHAOS_ENGINE_OFFLINE", "")).strip() == "1":
+        return {"status": "skipped", "reason": "offline"}
+    if dry_run or str(env_dict.get("CHAOS_ENGINE_DRY_RUN", "")).strip() == "1":
+        return {"status": "dry-run"}
+    if _in_ci_or_no_input(env_dict):
+        return {"status": "skipped", "reason": "ci"}
+
+    receipt = _stored(project)
+    tag = str(receipt.get("tag") or info.get("version") or "")
+    commit = str(receipt.get("commit") or "")
+    readiness = detect.doctor_readiness(project, environ=env_dict) or {}
+    cli_ok = (readiness.get("shaft-cli") or {}).get("status") == "healthy"
+    mcp_ok = (readiness.get("shaft-mcp") or {}).get("status") == "healthy"
+    if cli_ok and mcp_ok:
+        return {"status": "unchanged", "version": tag or "current"}
+
+    client = _detect_host_client(project, env_dict)
+    argv_tail = ["--install-shaft-cli", "--skip-shaft-skills", "--json"]
+    if client:
+        argv_tail.extend(["--client", client])
+    if detect.TAG.fullmatch(tag):
+        argv_tail.extend(["--version", tag])
+
+    local_script = project / "scripts" / "mcp" / "install_shaft_agentic_tools.py"
+    if local_script.is_file() and not local_script.is_symlink():
+        completed = runner(
+            [sys.executable, str(local_script), *argv_tail],
+            cwd=str(project),
+            env=env_dict,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    else:
+        ref = commit if bootstrap.COMMIT.fullmatch(commit) else (tag if detect.TAG.fullmatch(tag) else "main")
+        url = f"https://raw.githubusercontent.com/{REPOSITORY}/{ref}/scripts/mcp/install_shaft_agentic_tools.py"
+        try:
+            content = _read(opener, url)
+        except (OSError, urllib.error.URLError, ValueError) as error:
+            print(f"warning: SHAFT agentic tools script fetch failed ({error}).", flush=True)
+            return {"status": "failed", "error": str(error)}
+        with tempfile.TemporaryDirectory(prefix="ce-shaft-tools-") as tmpdir:
+            script = Path(tmpdir) / "install_shaft_agentic_tools.py"
+            script.write_bytes(content)
+            completed = runner(
+                [sys.executable, str(script), *argv_tail],
+                cwd=str(project),
+                env=env_dict,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+    if getattr(completed, "returncode", 1) != 0:
+        detail = (getattr(completed, "stderr", "") or getattr(completed, "stdout", "")).strip()
+        print(
+            f"warning: SHAFT agentic tools install exited {completed.returncode}"
+            + (f" ({detail[:200]})" if detail else ""),
+            flush=True,
+        )
+        return {"status": "failed", "returncode": int(completed.returncode)}
+    if not _quiet():
+        print(f"SHAFT agentic tools ({tag or 'latest'}): shaft-cli + shaft-mcp provisioned", flush=True)
+    return {"status": "installed", "version": tag or "latest", "client": client or "cli-only"}

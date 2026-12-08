@@ -69,15 +69,7 @@ class ChaosEngineResearchTest(unittest.TestCase):
         self.assertIn("Private-runtime alternative", content)
         self.assertIn("latest-main", content)
 
-    def test_versioned_release_keeps_shaft_skills_but_retires_act_as_mohab(self):
-        release = json.loads(
-            (agent_plugins_root(ROOT) / "release.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(["shaft-skills"], [item["name"] for item in release["packages"]])
-        builder = importlib.import_module("scripts.ci.agent_plugin_release")
-        self.assertEqual(("shaft-skills",), builder.REQUIRED_PACKAGES)
-        workflow = (ROOT / ".github/workflows/mavenCentral_cd.yml").read_text(encoding="utf-8")
-        self.assertNotIn("act-as-mohab-*.zip", workflow)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_versioned_release_keeps_shaft_skills_but_retires_act_as_mohab.
 
 
 if __name__ == "__main__":

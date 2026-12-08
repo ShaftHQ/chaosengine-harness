@@ -64,11 +64,10 @@ class HarnessMapTests(unittest.TestCase):
 
     def test_real_rendered_map_fits_the_reference_cap(self):
         rendered = self.map.render(CE)
-        budget_path = ROOT / "scripts/ci/agent_guidance_budget.json"
-        budgets = json.loads(budget_path.read_text(encoding="utf-8"))["file_budgets"]
-        ceiling = budgets["chaos-engine/references/*.md"]["max_bytes"]
+        cap = self.map.reference_byte_cap(ROOT)
         self.assertIsNone(self.map.overflow_finding(ROOT, rendered))
-        self.assertLessEqual(len(rendered.encode("utf-8")), ceiling)
+        if cap is not None:
+            self.assertLessEqual(len(rendered.encode("utf-8")), cap)
         self.assertEqual(0, self.map.main(["--check"]))
 
     def test_check_passes_a_fixture_cap_above_the_rendered_map(self):

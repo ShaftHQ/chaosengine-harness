@@ -1567,6 +1567,19 @@
         "runtime/delete_guard.py:114"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_SHAFT_AUTO_TOOLS",
+      "class": "user",
+      "type": "bool",
+      "default": "unset",
+      "values": "1|0",
+      "optin": "value",
+      "effect": "When 1, allow automatic SHAFT agentic tool provisioning (shaft-cli and shaft-mcp) in non-interactive/CI installs; when 0, skip it.",
+      "read_at": [
+        "packs/shaft/sync.py:659"
+      ],
+      "since": "1.20261206.15"
     }
   ]
 }

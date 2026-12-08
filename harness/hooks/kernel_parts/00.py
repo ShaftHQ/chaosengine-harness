@@ -1296,7 +1296,7 @@ def _session_start_max_bytes() -> int:
 
 
 def _grok_session_bytes(context: str) -> int:
-    payload = {"additionalContext": context, "systemMessage": context}
+    payload = {"systemMessage": context}
     return len(json.dumps(payload).encode("utf-8"))
 
 
@@ -1309,7 +1309,7 @@ def _degrade_identity_to_path(context: str) -> str:
 
 
 def _fit_grok_session_start(context: str) -> str:
-    """Keep the doubled Grok payload inside SESSION_START_MAX_BYTES.
+    """Keep the Grok systemMessage payload inside SESSION_START_MAX_BYTES.
 
     Drop the identity body to its path line before cutting the tail. Drift and
     unfinished-task lines are the tail, so the path line survives that cut.
