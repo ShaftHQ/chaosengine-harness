@@ -1460,8 +1460,9 @@ def _record_failed_result(
     read_only = tool_name in {"Read", "Grep", "Glob", "WebSearch", "WebFetch", "Skill"} or bool(
         commands and all(read_only_diagnostic_command(command) for command in commands)
     )
+    event_cwd = Path(str(event.get("cwd") or Path.cwd()))
     # A denied receipt adapter must not enlarge the fingerprint set the next receipt has to list.
-    if commands and any(denied_reflection_retry(command) for command in commands):
+    if commands and any(denied_reflection_retry(command, cwd=event_cwd) for command in commands):
         return False
     remember_github_permission_denied(session_id, event, commands)
     if session_scratch is not None and not read_only:
@@ -1572,7 +1573,7 @@ def _command_guard_state(
     project = Path(str(event.get("cwd") or Path.cwd()))
     original = commands
     commands, uninspected_found = _inspect_command_text(commands, project)
-    receipt_command = any(reflection_recovery(candidate) for candidate in commands)
+    receipt_command = any(reflection_recovery(candidate, cwd=project) for candidate in commands)
     if event_name == "PostToolUse" and not receipt_command:
         _record_observed_pull_request_merge(event, commands, session_id)
     mutation = (
@@ -1589,7 +1590,7 @@ def _command_guard_state(
             return receipt_command, mutation, post_block
     checkpoint = reflection.pending_checkpoint(session_id)
     unchanged_test = _unchanged_test_requested(event, commands, tool_name, session_id)
-    reflection_only = reflection_only_commands(commands)
+    reflection_only = reflection_only_commands(commands, cwd=project)
     if _preventive_event(event_name) and not reflection_only:
         project = Path(str(event.get("cwd") or Path.cwd()))
         boundary_block = _operation_boundary_block(commands, project)

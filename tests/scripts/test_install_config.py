@@ -500,6 +500,10 @@ class PathAllowlistTests(unittest.TestCase):
                     self.assertTrue(str(user_paths.state_dir()))
                     self.assertTrue(str(user_paths.cache_dir()))
                     self.assertTrue(mcp_policy.user_mcp_paths())
+                    launch = load(ROOT / "harness/hooks/launch.py", "ce_launch_win_minenv")
+                    self.assertTrue(str(launch._user_data_dir()))
+                    err_path = BOOTSTRAP.write_last_install_failure(Path(tmp), RuntimeError("boom"))
+                    self.assertTrue(err_path.is_file())
                 # Missing binaries on empty PATH degrade cleanly instead of raising FileNotFoundError.
                 self.assertEqual("", client_name_scrub.current_branch(Path(tmp)))
                 self.assertFalse(instruction_mode._tracked(Path(tmp), "README.md"))

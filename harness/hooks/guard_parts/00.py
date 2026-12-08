@@ -1447,6 +1447,43 @@ def _red_head_ci_analyst_block(
         return ""
 
 
+def _command_segments(command: str) -> list[list[str]]:
+    segments: list[list[str]] = []
+    current: list[str] = []
+    for token in shell_tokens(command):
+        if token in {";", "&&", "||", "|", "&", "\n"}:
+            if current:
+                segments.append(current)
+                current = []
+        else:
+            current.append(token)
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _segment_subcommands(tokens_list: list[str]) -> list[str]:
+    """Extract leading command head and positional subcommands before any message flag."""
+    head, args = command_head(tokens_list)
+    if not head:
+        return []
+    result = [head]
+    skip_next = False
+    for tok in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in {"-m", "--message", "-C", "--git-dir", "--work-tree", "-c"}:
+            skip_next = True
+            continue
+        if tok.startswith("-"):
+            continue
+        result.append(tok.casefold())
+        if len(result) >= 4:
+            break
+    return result
+
+
 def _unpushed_mode_reason(event: dict, commands: tuple[str, ...], cwd: Path) -> str:
     if not commands:
         return ""
@@ -1457,10 +1494,16 @@ def _unpushed_mode_reason(event: dict, commands: tuple[str, ...], cwd: Path) -> 
     if not gate.is_unpushed(session_id, root=cwd):
         return ""
     for command in commands:
-        if git_push_command(command) or re.search(r"\bgit\b[^;\n|&]*\bpush\b", command, re.IGNORECASE):
+        if git_push_command(command):
             return "unpushed mode: git push is blocked for this local-only session."
-        if re.search(r"\bgh\s+pr\s+create\b", command, re.IGNORECASE):
-            return "unpushed mode: gh pr create is blocked for this local-only session."
+        for segment in _command_segments(command):
+            words = _segment_subcommands(segment)
+            if not words:
+                continue
+            if words[:2] == ["git", "push"]:
+                return "unpushed mode: git push is blocked for this local-only session."
+            if words[:3] == ["gh", "pr", "create"]:
+                return "unpushed mode: gh pr create is blocked for this local-only session."
     return ""
 
 

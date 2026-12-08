@@ -81,7 +81,7 @@ def installed_host_probes(project: Path) -> dict[str, dict]:
     texts: list[str] = []
     candidates = [project / ".codex" / "config.toml"]
     home = os.environ.get("CODEX_HOME")
-    candidates.append((Path(home) if home else Path.home() / ".codex") / "config.toml")
+    candidates.append((Path(home) if home else _bootstrap_home_dir() / ".codex") / "config.toml")
     for candidate in candidates:
         if not candidate.is_file():
             continue
@@ -96,6 +96,25 @@ def installed_host_probes(project: Path) -> dict[str, dict]:
     if isinstance(codex, dict) and codex.get("status") not in {None, "absent"}:
         probes["codex"] = codex
     return probes
+
+
+def _bootstrap_home_dir() -> Path:
+    """Resolve user home without raising RuntimeError in minimal containers/Windows env."""
+    override = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+    if override:
+        return Path(os.path.expandvars(os.path.expanduser(override)))
+    try:
+        return Path.home()
+    except RuntimeError:
+        for key in ("HOME", "USERPROFILE"):
+            val = os.environ.get(key, "").strip()
+            if val:
+                return Path(os.path.expandvars(os.path.expanduser(val)))
+        drive = os.environ.get("HOMEDRIVE", "").strip()
+        path = os.environ.get("HOMEPATH", "").strip()
+        if drive or path:
+            return Path(f"{drive}{path}")
+        return Path(tempfile.gettempdir()) / "chaos-engine-home"
 
 
 def runtime_module(root: Path, name: str) -> Path:
@@ -154,7 +173,7 @@ def disjoint_download_parent(project: Path) -> Path:
     local = os.environ.get("LOCALAPPDATA")
     if local:
         candidates.append(Path(local))
-    candidates.append(Path.home() / ".cache")
+    candidates.append(_bootstrap_home_dir() / ".cache")
     for candidate in candidates:
         try:
             candidate.mkdir(parents=True, exist_ok=True)
@@ -5178,11 +5197,11 @@ def core_blob_cache_root() -> Path:
     if override:
         base = Path(override)
     elif os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "chaos-engine"
+        base = Path(os.environ.get("LOCALAPPDATA") or _bootstrap_home_dir() / "AppData/Local") / "chaos-engine"
     elif sys.platform == "darwin":
-        base = Path.home() / "Library/Caches/chaos-engine"
+        base = _bootstrap_home_dir() / "Library/Caches/chaos-engine"
     else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "chaos-engine"
+        base = Path(os.environ.get("XDG_CACHE_HOME") or _bootstrap_home_dir() / ".cache") / "chaos-engine"
     return base / "downloads"
 
 
@@ -6652,9 +6671,9 @@ def _write_verified_file(
 def _tarball_cache_dir() -> Path:
     """Commit tarball cache. Three newest files stay; older files are removed."""
     if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        base = os.environ.get("LOCALAPPDATA") or str(_bootstrap_home_dir())
         return Path(base) / "ce" / "cache" / "tarballs"
-    return Path.home() / ".cache" / "chaos-engine" / "tarballs"
+    return _bootstrap_home_dir() / ".cache" / "chaos-engine" / "tarballs"
 
 
 def _cached_tarball(commit: str) -> bytes | None:
@@ -8297,7 +8316,7 @@ def write_last_install_failure(project: Path, error: BaseException, *, step: str
         secret = (os.environ.get(name) or "").strip()
         if secret:
             text = text.replace(secret, "<redacted>")
-    home = str(Path.home())
+    home = str(_bootstrap_home_dir())
     if home:
         text = text.replace(home, "<USER>")
     version, fallback = product_version_info()

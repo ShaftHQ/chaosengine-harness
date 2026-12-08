@@ -1445,6 +1445,10 @@ class SingleModeDelivery679Test(unittest.TestCase):
             self.assertTrue(gate.is_unpushed("s679", root=root))
             for cmd, blocked in (
                 ("git push origin HEAD", True),
+                ("git status && git push", True),
+                ('git commit -m "fix push guard"', False),
+                ("git log --grep=push -n 1", False),
+                ('echo "gh pr create"', False),
                 ("gh pr create --draft --title x --body y", True),
                 ("git commit -m local", False),
             ):
@@ -1452,6 +1456,28 @@ class SingleModeDelivery679Test(unittest.TestCase):
                     ev = {"hook_event_name": "PreToolUse", "cwd": str(root), "session_id": "s679", "tool_name": "Bash", "tool_input": {"command": cmd}}
                     reason = guard._safety_pretool_reason(ev, "PreToolUse", (cmd,))
                     self.assertEqual(blocked, "unpushed mode" in reason)
+
+            # MAJOR 2 & 3: negated prompt directives do not arm single mode or unpushed; default fallback catches explicit sid
+            guard._prompt_entry(
+                {"hook_event_name": "UserPromptSubmit", "cwd": str(root), "session_id": "fresh-sid", "prompt": "do not use single mode, act as orchestrator; never push without tests"},
+                "UserPromptSubmit",
+                "fresh-sid",
+                "claude",
+            )
+            self.assertEqual("orchestrated", GATE.execution_mode(root))
+            self.assertFalse(gate.is_unpushed("fresh-sid", root=root))
+            gate.arm_unpushed("default", root=root)
+            self.assertTrue(gate.is_unpushed("other-session", root=root))
+
+            # MINOR 5: --direct and --orchestrated are rejected when passed together
+            import sys
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "harness" / "tool.py"), "entry", "--project", str(root), "--direct", "--orchestrated"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(2, proc.returncode)
 
 if __name__ == "__main__":
     unittest.main()

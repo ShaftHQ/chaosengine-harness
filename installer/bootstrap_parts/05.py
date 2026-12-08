@@ -1176,7 +1176,7 @@ def write_last_install_failure(project: Path, error: BaseException, *, step: str
         secret = (os.environ.get(name) or "").strip()
         if secret:
             text = text.replace(secret, "<redacted>")
-    home = str(Path.home())
+    home = str(_bootstrap_home_dir())
     if home:
         text = text.replace(home, "<USER>")
     version, fallback = product_version_info()

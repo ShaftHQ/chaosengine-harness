@@ -1067,9 +1067,9 @@ def _write_verified_file(
 def _tarball_cache_dir() -> Path:
     """Commit tarball cache. Three newest files stay; older files are removed."""
     if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        base = os.environ.get("LOCALAPPDATA") or str(_bootstrap_home_dir())
         return Path(base) / "ce" / "cache" / "tarballs"
-    return Path.home() / ".cache" / "chaos-engine" / "tarballs"
+    return _bootstrap_home_dir() / ".cache" / "chaos-engine" / "tarballs"
 
 
 def _cached_tarball(commit: str) -> bytes | None:

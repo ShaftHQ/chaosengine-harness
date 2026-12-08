@@ -223,8 +223,8 @@ _SHELL_COMPOSITION = _LazyPattern(
     re.IGNORECASE,
 )
 _REFLECTION_RECEIPT = _LazyPattern(
-    r"^(?:(?:cd(?:\s+/d)?|chdir|Set-Location(?:\s+-Path)?)\s+[^\s;&|<>`$()]+\s*(?:&&|;)\s*)?"
-    r"(?:\S*(?:py(?:\s+-3)?|python(?:3(?:\.\d+)?)?)\s+)?\S*reflection\.py\s+receipt(?:\s+[^;&|`$()\r\n<>]*)?$",
+    r"^(?:(?:cd(?:\s+/d)?|chdir|Set-Location(?:\s+-Path)?)\s+(?:\"[^\"\r\n;&|`$()]+\"|[^\s;&|<>`$()]+)\s*(?:&&|;)\s*)?"
+    r"(?:\S*(?:py(?:\s+(?:-3|-u|-B))*|python(?:3(?:\.\d+)?)?(?:\s+(?:-u|-B))*)\s+)?\S*reflection\.py\s+receipt(?:\s+[^;&|`$()\r\n<>]*)?$",
     re.IGNORECASE,
 )
 _READ_ONLY_DIAGNOSTIC_CMD = _LazyPattern(

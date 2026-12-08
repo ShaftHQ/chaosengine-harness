@@ -9,6 +9,8 @@ on:
       - "harness/references/catalog.md"
       - "harness/references/level-1-catalog.md"
       - "harness/manifests/harness-index.json"
+      - "docs/brand/**"
+      - "docs/assets/**"
 
 concurrency:
   group: install-windows-${{ github.workflow }}-${{ github.ref }}

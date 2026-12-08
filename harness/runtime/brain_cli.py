@@ -74,6 +74,9 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
     except (OSError, RuntimeError, ValueError, TypeError):
         pass
     cleaned_args, flag_sid, direct, orchestrated = _split_entry_flags(list(arguments))
+    if direct and orchestrated:
+        print("entry: --direct and --orchestrated are mutually exclusive", file=sys.stderr)
+        return 2
     full, project, request, tier, phrase, role = entry_cli(cleaned_args)
     project_path = Path(project) if project else None
     text = entry_output(

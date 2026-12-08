@@ -179,6 +179,17 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
                 refused,
             )
 
+    def test_reflection_receipt_cwd_and_quoted_cd(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ce_guard_cwd", hooks_root(ROOT) / "guard.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        spec2 = importlib.util.spec_from_file_location("ce_arch_cwd", ROOT / "harness/runtime/architect_intake.py")
+        arch = importlib.util.module_from_spec(spec2)
+        spec2.loader.exec_module(arch)
+        self.assertEqual("receipt", guard.reflection_recovery("python3 hooks/reflection.py receipt --session-id s1", cwd=hooks_root(ROOT).parent))
+        self.assertIsNotNone(arch._REFLECTION_RECEIPT.match('cd "my repo" && python3 -u -B hooks/reflection.py receipt --session-id s1'))
+
 
 if __name__ == "__main__":
     unittest.main()
