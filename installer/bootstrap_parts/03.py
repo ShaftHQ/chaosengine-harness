@@ -1176,11 +1176,11 @@ def core_blob_cache_root() -> Path:
     if override:
         base = Path(override)
     elif os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "chaos-engine"
+        base = Path(os.environ.get("LOCALAPPDATA") or _bootstrap_home_dir() / "AppData/Local") / "chaos-engine"
     elif sys.platform == "darwin":
-        base = Path.home() / "Library/Caches/chaos-engine"
+        base = _bootstrap_home_dir() / "Library/Caches/chaos-engine"
     else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "chaos-engine"
+        base = Path(os.environ.get("XDG_CACHE_HOME") or _bootstrap_home_dir() / ".cache") / "chaos-engine"
     return base / "downloads"
 
 

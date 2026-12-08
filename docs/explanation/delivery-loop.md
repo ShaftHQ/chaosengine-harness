@@ -2,7 +2,7 @@
 
 Source of truth: [router](../../harness/skills/chaos-engine/SKILL.md#check-and-deliver), [overview](../guides/overview.md).
 
-Work defaults to **single mode**: an autonomous solo engineer plans, researches, implements on a fresh branch from `origin/main`, pushes regularly, opens one **Draft PR**, runs one **fresh-context adversarial review** beside CI, fixes findings, and promotes to **Ready for Review** once checks pass. A pending check is never done. Multi-agent orchestration is opt-in (`--orchestrated` / `orchestrated_mode=true`).
+Work defaults to **single mode**: an autonomous solo engineer plans, researches, implements on a fresh branch from `origin/main`, pushes regularly, opens one **Draft PR**, runs one **fresh-context adversarial review** beside CI, fixes findings, and promotes to **Ready for Review** once checks pass. A pending check is never done. Multi-agent orchestration is opt-in (`--orchestrated`, `CHAOS_ENGINE_EXECUTION_MODE=orchestrated`, or `[execution] mode = "orchestrated"`).
 
 ![5-Layer Portable Hook Pipeline](../assets/chaosengine-hook-pipeline.svg)
 

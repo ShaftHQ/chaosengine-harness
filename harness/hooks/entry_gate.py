@@ -170,16 +170,28 @@ def arm_unpushed(session_id: str, *, root: Path | None = None, now: float | None
     return path
 
 
+def clear_unpushed(session_id: str, *, root: Path | None = None) -> None:
+    """Disarm session-scoped unpushed guard when owner explicitly requests push/PR."""
+    for sid in dict.fromkeys(s for s in (str(session_id or "").strip(), read_latest_session(root), "default") if s):
+        path = unpushed_state_path(root, sid)
+        if path.is_file():
+            try:
+                path.unlink()
+            except OSError:
+                _write_entry_state(path, {"schemaVersion": STATE_VERSION, "sessionId": sid, "armed": False})
+
+
 def is_unpushed(session_id: str, *, root: Path | None = None) -> bool:
-    candidates = [str(session_id or "").strip()]
-    if not candidates[0]:
-        latest = read_latest_session(root)
-        if latest:
-            candidates.append(latest)
+    candidates: list[str] = []
+    explicit = str(session_id or "").strip()
+    if explicit:
+        candidates.append(explicit)
+    latest = read_latest_session(root)
+    if latest and latest not in candidates:
+        candidates.append(latest)
+    if "default" not in candidates:
         candidates.append("default")
     for sid in candidates:
-        if not sid:
-            continue
         path = unpushed_state_path(root, sid)
         if not path.is_file():
             continue

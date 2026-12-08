@@ -821,12 +821,24 @@ _NO_DELEGATION_PROMPT_RE = _LazyPattern(
     r"\b(?:do not delegate|don't delegate|without delegation|no delegation|work alone|single mode|solo mode)\b",
     re.IGNORECASE,
 )
+_NEGATED_SINGLE_MODE_RE = _LazyPattern(
+    r"\b(?:do not|don't|don\u2019t|not|never|avoid|skip)\s+(?:use\s+|run\s+in\s+|work\s+in\s+)?(?:single mode|solo mode|work alone)\b",
+    re.IGNORECASE,
+)
 _ORCHESTRATED_PROMPT_RE = _LazyPattern(
     r"\b(?:act as orchestrator|orchestrate-only|orchestrated mode|use subagents|delegate this)\b",
     re.IGNORECASE,
 )
+_NEGATED_ORCHESTRATED_RE = _LazyPattern(
+    r"\b(?:do not|don't|don\u2019t|not|never|avoid)\s+(?:act as orchestrator|use subagents|orchestrated mode)\b",
+    re.IGNORECASE,
+)
 _UNPUSHED_PROMPT_RE = _LazyPattern(
-    r"\b(?:keep unpushed|do not push|don't push|local only|local-only|never push)\b",
+    r"\b(?:keep unpushed|do not push|don't push|local only|local-only|never push this|never push commits)\b",
+    re.IGNORECASE,
+)
+_ALLOW_PUSH_PROMPT_RE = _LazyPattern(
+    r"\b(?:ok to push|allow push|push now|create draft pr|open pr)\b",
     re.IGNORECASE,
 )
 
@@ -839,10 +851,19 @@ def _apply_prompt_execution_directives(prompt: str, session_id: str, project: Pa
     if _UNPUSHED_PROMPT_RE.search(prompt) and gate is not None and hasattr(gate, "arm_unpushed"):
         with contextlib.suppress(Exception):
             gate.arm_unpushed(session_id or "default", root=project)
+    elif _ALLOW_PUSH_PROMPT_RE.search(prompt) and gate is not None and hasattr(gate, "clear_unpushed"):
+        with contextlib.suppress(Exception):
+            gate.clear_unpushed(session_id or "default", root=project)
     deleg = _delegation_module()
     if deleg is None:
         return
-    if _NO_DELEGATION_PROMPT_RE.search(prompt):
+    orchestrated_hit = bool(_ORCHESTRATED_PROMPT_RE.search(prompt) and not _NEGATED_ORCHESTRATED_RE.search(prompt))
+    single_hit = bool(_NO_DELEGATION_PROMPT_RE.search(prompt) and not _NEGATED_SINGLE_MODE_RE.search(prompt))
+    if orchestrated_hit and not single_hit:
+        with contextlib.suppress(Exception):
+            if hasattr(deleg, "set_execution_mode"):
+                deleg.set_execution_mode(project, "orchestrated")
+    elif single_hit:
         with contextlib.suppress(Exception):
             if hasattr(deleg, "set_execution_mode"):
                 deleg.set_execution_mode(project, "single")
@@ -853,10 +874,6 @@ def _apply_prompt_execution_directives(prompt: str, session_id: str, project: Pa
             if not (isinstance(existing, dict) and existing.get("rung") == "direct" and existing.get("files")):
                 if hasattr(deleg, "write_direct_receipt"):
                     deleg.write_direct_receipt(project, why="owner prompt requested no-delegation single mode")
-    elif _ORCHESTRATED_PROMPT_RE.search(prompt):
-        with contextlib.suppress(Exception):
-            if hasattr(deleg, "set_execution_mode"):
-                deleg.set_execution_mode(project, "orchestrated")
 
 
 def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
