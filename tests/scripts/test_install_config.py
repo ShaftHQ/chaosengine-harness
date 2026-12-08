@@ -514,6 +514,8 @@ class PathAllowlistTests(unittest.TestCase):
 
     def test_module_from_temp_handles_orphaned_namespace_path(self):
         import sys
+        import tempfile
+        import types
         import scripts.ci.run_test_shard as _mod  # noqa: F401
         import tests.conftest as conftest_mod
 
@@ -525,6 +527,9 @@ class PathAllowlistTests(unittest.TestCase):
         finally:
             if saved_scripts is not None:
                 sys.modules["scripts"] = saved_scripts
+        fake_temp = types.ModuleType("ce_fake_temp_mod")
+        fake_temp.__file__ = str(Path(tempfile.gettempdir()) / "consumer" / "mod.py")
+        self.assertTrue(conftest_mod._module_from_temp(fake_temp, conftest_mod._temp_prefixes()))
 
 
 if __name__ == "__main__":
