@@ -362,6 +362,19 @@
       "since": "1.20261201.0"
     },
     {
+      "name": "CHAOS_ENGINE_COMPACT_REACK",
+      "class": "user",
+      "type": "bool",
+      "default": "0",
+      "values": "0|1",
+      "optin": "opt-in",
+      "effect": "Set to 1 to reset entrypoint ack on duplicate SessionStart (compaction).",
+      "read_at": [
+        "hooks/lifecycle.py:673"
+      ],
+      "since": "1.20261206.15"
+    },
+    {
       "name": "CHAOS_ENGINE_CONFIG_HOME",
       "class": "internal",
       "type": "str",

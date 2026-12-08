@@ -125,6 +125,51 @@ class EntryGateTest(unittest.TestCase):
             ENTRY_GATE.check_pretool("Write", {"file_path": "x"}, session_id="   ", root=self.root)
         )
 
+    def test_cross_host_and_windows_quoted_entry_parity(self) -> None:
+        for tool in ("read_file", "view_file", "read_many_files", "grep_search", "list_dir", "find_by_name"):
+            self.assertIsNone(ENTRY_GATE.check_pretool(tool, {"path": "x"}, session_id="sess-ro2", root=self.root), tool)
+        for tool, payload in (
+            ("write_to_file", {"TargetFile": "x.py"}),
+            ("replace_file_content", {"TargetFile": "x.py"}),
+            ("multi_replace_file_content", {"TargetFile": "x.py"}),
+            ("PowerShell", {"CommandLine": "Set-Content a.txt hi"}),
+        ):
+            reason = ENTRY_GATE.check_pretool(tool, payload, session_id="sess-mut2", root=self.root)
+            self.assertIsNotNone(reason, tool)
+            self.assertIn("SKILL.md", reason)
+            self.assertIn("tool.py entry", reason)
+
+        quoted = r'py -3 "C:\Users\clean\update\.chaos-engine\tool.py" entry --full'
+        self.assertTrue(ENTRY_GATE.is_protected_shell_command({"CommandLine": quoted}))
+        self.assertIsNone(ENTRY_GATE.check_pretool("PowerShell", {"CommandLine": quoted}, session_id="sess-win", root=self.root))
+        self.assertFalse(ENTRY_GATE.is_protected_shell_command({"command": "rm -rf . && python3 tool.py entry"}))
+        self.assertIsNotNone(ENTRY_GATE.check_pretool("Bash", {"command": "rm -rf . && python3 tool.py entry"}, session_id="sess-win", root=self.root))
+
+        for tool, inp, ev, expected in (
+            ("read_file", {"AbsolutePath": r"C:\repo\.chaos-engine\skills\chaos-engine\SKILL.md"}, "PreToolUse", True),
+            ("Edit", {"file_path": "harness/skills/chaos-engine/SKILL.md"}, "PreToolUse", False),
+            ("read_file", {"AbsolutePath": "docs/not-skill.md"}, "PreToolUse", False),
+            ("PowerShell", {"CommandLine": quoted}, "PreToolUse", True),
+            ("Bash", {"command": quoted}, "PostToolUse", True),
+        ):
+            self.assertEqual(expected, ENTRY_GATE.is_entrypoint_ack(tool, inp, event_name=ev), (tool, ev))
+
+    def test_resolve_entry_root_and_reset_ack(self) -> None:
+        repo = self.root / "repo"
+        (repo / ".git").mkdir(parents=True)
+        agents = repo / ".agents" / "skills"
+        agents.mkdir(parents=True)
+        sub = repo / "src" / "pkg"
+        sub.mkdir(parents=True)
+        self.assertEqual(repo, ENTRY_GATE.resolve_entry_root(agents))
+        self.assertEqual(repo, ENTRY_GATE.resolve_entry_root(sub))
+        ENTRY_GATE.mark_session_injected("sess-keep", root=repo, now=1.0)
+        ENTRY_GATE.mark_entrypoint_acked("sess-keep", root=repo, now=2.0)
+        kept = ENTRY_GATE.mark_session_injected("sess-keep", root=sub, now=3.0, reset_ack=False)
+        self.assertTrue(kept["acked"])
+        cleared = ENTRY_GATE.mark_session_injected("sess-keep", root=sub, now=4.0, reset_ack=True)
+        self.assertFalse(cleared["acked"])
+
 
 if __name__ == "__main__":
     unittest.main()
