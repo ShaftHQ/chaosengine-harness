@@ -2,22 +2,33 @@
 
 Source of truth: [execution workflows](../../harness/references/execution-workflows.md).
 
-Say the phrase that matches the shape of the work. The glossary owns the words. This page only helps you pick.
+ChaosEngine defaults to **single mode**: one engineer explores, implements, tests, opens a Draft PR, triggers one fresh-context adversarial review beside CI, and promotes to Ready when green. Multi-agent execution stays strictly opt-in.
 
 ```mermaid
 flowchart TD
     accTitle: Workflow selection
-    accDescr: A tight change stays solo. The default is one implementer. Parallel implementers are an owner opt-in.
-    A[How wide is the change?] --> B{One coupled edit?}
-    B -->|yes| C[SOLO]
-    B -->|no| D{File-disjoint units?}
-    D -->|no| E[ORCHESTRATOR + SINGLE IMPLEMENTER]
-    D -->|yes, owner asks| F[ORCHESTRATOR + PARALLEL IMPLEMENTERS]
+    accDescr: A tight change stays solo. Large multi-epic work runs solo wave-by-wave by default, or orchestrated only when the owner opts in.
+    Start[Incoming Task] --> Intake{External ticket or greenfield?}
+    Intake -->|Ticket URL / key| Hydrate[tool.py intake URL --seed-plan]
+    Intake -->|Local task| Scope{Scope & coupling}
+    Hydrate --> Scope
+    Scope -->|1 file / bugfix| Direct[Solo Direct Fix + Verify]
+    Scope -->|Feature / multi-wave| Single[Solo Waves + Fresh Review on Draft PR]
+    Scope -->|Disjoint parallel slices + owner opt-in| Orch[--orchestrated Team + Wave Merge]
 ```
 
-Say `SOLO` for one tightly coupled change. Say `work as orchestrator` for the default single implementer. Add `parallelize` only when the owner wants file-disjoint units.
+## Decision matrix
+
+| Work shape | Recommended command / posture | Why |
+| --- | --- | --- |
+| **Single file / clear regression** | Direct fix + focused `pytest` / test run | Zero orchestration overhead |
+| **Multi-wave feature or epic** | Default **single mode**: commit green waves on a fresh branch, open Draft PR, then run one fresh-context review | Eliminates subagent drift and merge conflicts |
+| **Ticket from Jira / Azure / GitHub / GitLab** | `python3 .chaos-engine/tool.py intake <ref> --seed-plan` | Normalizes ACs and seeds live `ce-plan` steps |
+| **Independent disjoint modules (opt-in)** | Add `--orchestrated` (`execution.mode = "orchestrated"`) | Bounded parallel implementers with shared plan |
+| **Domain / endpoint blast radius check** | `tool.py kb impact <symbol-or-route>` | Lists rules, journeys, and missing test pyramid layers |
 
 ## Next steps
 
-- [Keywords glossary](../reference/keywords.md)
+- [Delivery loop](../explanation/delivery-loop.md)
 - [How ChaosEngine thinks](../explanation/how-chaosengine-thinks.md)
+- [Keywords glossary](../reference/keywords.md)

@@ -2,13 +2,15 @@
 
 Host id: `gemini`.
 
-Install as in [INSTALL.md](../../install.md). Inference never selects Gemini. Name it with `--hosts gemini` or `CHAOS_ENGINE_HOST=gemini`. The hook launcher is Node.js (`hooks/launch.js`).
+Install following [INSTALL.md](../../install.md). Auto-detection never silently enables Gemini; opt in explicitly via `--hosts gemini` or `CHAOS_ENGINE_HOST=gemini`. Hook dispatch runs natively through the cross-OS Node launcher (`hooks/launch.js`) with 1:1 parity to `hooks/launch.py` (including linked-worktree guard seeding, fast-path `SKILL.md` / L2 reference reads, single-mode budget exemptions, and optional `< 5 ms` `hook_daemon.py` forwarding).
 
-Gemini reads `GEMINI.md` and the shared skill adapter `.agents/skills/chaos-engine/SKILL.md`. ChaosEngine does not also write `.gemini/skills/chaos-engine/SKILL.md`. `.gemini/settings.json` mcpServers entries use `command` and `args` only. Registered events are SessionStart, SessionEnd, BeforeAgent, AfterAgent, BeforeModel, AfterModel, BeforeToolSelection, BeforeTool, AfterTool, PreCompress, and Notification. BeforeAgent maps to UserPromptSubmit, BeforeTool and BeforeModel map to PreToolUse, AfterTool maps to PostToolUse, AfterAgent maps to Stop, and PreCompress maps to PreCompact. BeforeModel denies with exit 2 for the same cases as PreToolUse. BeforeToolSelection omits a denied tool and exits 0. AfterModel and Notification only observe. Exit code 2 is honored.
+## Installed files & event mapping
 
-Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles).
+- **Instructions:** `GEMINI.md` at repository root and shared `.agents/skills/chaos-engine/SKILL.md` (ChaosEngine intentionally avoids duplicating `.gemini/skills/chaos-engine/SKILL.md`).
+- **MCP config (`.gemini/settings.json`):** Emits portable `command` and `args` keys cleanly without overwriting non-ChaosEngine user servers.
+- **Hook events:** Registers `SessionStart`, `SessionEnd`, `BeforeAgent` (`UserPromptSubmit`), `AfterAgent` (`Stop`), `BeforeModel`/`BeforeTool` (`PreToolUse`, exit `2` enforces block), `AfterTool` (`PostToolUse`), `BeforeToolSelection`, `PreCompress` (`PreCompact`), and `Notification`.
 
-Example, checked by the offline conformance job: install into a repository of test plans, then follow [the tester start](../start-tester.md). No Java is required.
+Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles) and the [tester start](../start-tester.md) guide (no Java required).
 
 <!-- host-doc-example: gemini
 entry: GEMINI.md

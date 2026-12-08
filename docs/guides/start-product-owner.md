@@ -1,21 +1,17 @@
 # Product owner, five minutes
 
-You do not need Java, and you do not need a SHAFT checkout. Stories and acceptance criteria are the artefact.
+You do not need Java, and you do not need a SHAFT checkout. Stories, acceptance criteria, and verified Domain Vault briefs are the core artefacts.
 
 ## Start
 
-1. Install ChaosEngine into the repository that holds the stories. Follow [INSTALL.md](../install.md). Any supported host is enough.
-2. Write one story. State the user-visible intent and the bounds. One problem only.
-3. Add acceptance criteria. Each criterion is a check someone can fail. "Make it nice" is not a criterion.
-4. Leave the item not ready until those criteria exist. Open questions stay open questions. Do not hide a second problem in the same item. Split it or reject it.
+1. Install ChaosEngine into the repository holding your specs ([INSTALL.md](../install.md)). Any supported host works cleanly.
+2. Pull an existing Jira, Azure DevOps, GitHub, or GitLab ticket automatically via `python3 .chaos-engine/tool.py intake <ref-or-url> --seed-plan`, or author one crisp problem statement with user-visible bounds.
+3. Add falsifiable acceptance criteria (`AC-1..AC-n`). Ambiguous adjectives without measurable numbers (`fast`, `clean UX`, `TBD`) stay flagged under `## Ambiguities & Open Questions`.
+4. Leave the item not ready until acceptance criteria pass refinement without mixing independent problems.
 
 ## Gates
 
-The ready gate fails with a named reason when criteria are missing (`missing-criteria`), a criterion is not testable (`untestable-criteria`), or the item mixes problems (`mixed-problems`). The check is `sdlc_flows.ready_gate` and `sdlc_flows.refine`.
-
-An intent-match review is still required after criteria exist, including a typo-sized edit. A green test job cannot waive it. High-stakes work (public contract, irreversible, or outbound) needs two reviews.
-
-Hand the ready story to a [tester](start-tester.md). Flow and status sit with the [scrum master](start-scrum-master.md).
+The ready gate rejects items with named diagnostics: missing criteria (`missing-criteria`), untestable wording (`untestable-criteria`), or mixed unrelated work (`mixed-problems`) via `sdlc_flows.ready_gate` and `sdlc_flows.refine`. One adversarial intent-match review applies even to small edits; high-stakes changes require two reviews. Hand ready items to a [tester](start-tester.md); flow cadence belongs with the [scrum master](start-scrum-master.md).
 
 ## Proof in this repo
 

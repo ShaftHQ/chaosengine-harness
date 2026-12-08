@@ -800,6 +800,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_LAUNCH_JS_DIRECT",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "1",
+      "optin": "opt-in",
+      "effect": "Force Node hook launcher direct JS path in parity tests (#696).",
+      "read_at": [
+        "harness/hooks/launch.js:697"
+      ],
+      "since": "1.20261208.0"
+    },
+    {
       "name": "CHAOS_ENGINE_LEARNING_PREAUTHORIZED",
       "class": "user",
       "type": "str",
@@ -850,6 +863,19 @@
         "install.ps1:371"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_MEMORY",
+      "class": "user",
+      "type": "str",
+      "default": "unset",
+      "values": "0|off|disabled",
+      "optin": "opt-out",
+      "effect": "Override or disable configured memory store pointer during offline retrieval (#700).",
+      "read_at": [
+        "harness/runtime/retrieve_parts/00.py:887"
+      ],
+      "since": "1.20261208.0"
     },
     {
       "name": "CHAOS_ENGINE_MEMPALACE",
