@@ -255,19 +255,27 @@ def run_check_command(
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Run a harness-owned Check command in ``workdir`` and bind working-tree fingerprint."""
-    completed = _run_configured_shell_check(command, cwd=workdir, timeout=timeout)
-    combined = "\n".join(
-        part for part in (completed.stdout or "", completed.stderr or "") if part.strip()
-    )
+    try:
+        completed = _run_configured_shell_check(command, cwd=workdir, timeout=timeout)
+        returncode = int(completed.returncode)
+        combined = "\n".join(
+            part for part in (completed.stdout or "", completed.stderr or "") if part.strip()
+        )
+    except subprocess.TimeoutExpired as exc:
+        returncode = 124
+        combined = f"check command timed out after {timeout}s: {exc}"
+    except OSError as exc:
+        returncode = 127
+        combined = f"check command failed to launch: {exc}"
     lines = [line for line in combined.splitlines() if line.strip()]
     tail = lines[-5:]
     fp = working_tree_fingerprint(workdir, item_files)
     fail_hash = ""
-    if completed.returncode != 0:
+    if returncode != 0:
         fail_hash = hashlib.sha256("\n".join(tail).encode("utf-8")).hexdigest()[:12]
     return {
         "command": command,
-        "returncode": int(completed.returncode),
+        "returncode": returncode,
         "tail": tail,
         "fingerprint": fp,
         "fail_hash": fail_hash,

@@ -200,3 +200,17 @@ def test_recent_checkpoint_has_no_cause(ledger, monkeypatch):
     monkeypatch.setenv("CHAOS_ENGINE_BOOT_TIME", "1")
     ledger.record("t1", "review", next_action="merge")
     assert "cause:" not in ledger.brief("t1")
+
+
+def test_tasks_root_falls_back_when_path_home_fails(ledger, monkeypatch, tmp_path):
+    monkeypatch.delenv("CHAOS_ENGINE_TASKS_DIR", raising=False)
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.delenv("CHAOS_ENGINE_USER_HOME", raising=False)
+    monkeypatch.delenv("CHAOS_ENGINE_STATE_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: (_ for _ in ()).throw(RuntimeError("no home"))))
+    monkeypatch.chdir(tmp_path)
+    assert ledger.tasks_root() == tmp_path / ".chaos-engine-state" / "tasks"
+    monkeypatch.setenv("CHAOS_ENGINE_STATE_DIR", str(tmp_path / "st"))
+    assert ledger.tasks_root() == tmp_path / "st" / "tasks"
+    monkeypatch.setenv("CHAOS_ENGINE_USER_HOME", str(tmp_path / "uh"))
+    assert ledger.tasks_root() == tmp_path / "uh" / ".local" / "state" / "chaos-engine" / "tasks"

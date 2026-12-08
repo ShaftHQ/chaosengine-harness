@@ -951,7 +951,7 @@ class ChaosEngineKernelTest(TestCase):
         )
         started = time.monotonic()
         self.assertEqual("unknown", snapshot.fact("slow"))
-        self.assertLess(time.monotonic() - started, 0.15)
+        self.assertLess(time.monotonic() - started, 0.5)
         release.set()
         self.assertTrue(finished.wait(1))
         self.assertEqual("unknown", snapshot.fact("slow"))

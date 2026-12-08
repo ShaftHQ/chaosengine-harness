@@ -23,7 +23,7 @@ HOST_FILES = {
     "copilot": Path(".github/hooks/chaos-engine.json"),
     "gemini": Path(".gemini/settings.json"),
     "opencode": Path(".opencode/plugins"),
-    "antigravity": Path(".antigravity"),
+    "antigravity": Path(".agents/hooks.json"),
 }
 
 
@@ -40,21 +40,33 @@ class HookDedupeTests(unittest.TestCase):
         launch = hooks_root(ROOT) / "launch.py"
         for host, relative in HOST_FILES.items():
             with self.subTest(host=host), tempfile.TemporaryDirectory() as temporary:
-                project = Path(temporary)
+                root = Path(temporary)
+                project = root / "project"
+                payload = root / "user-payload"
+                (payload / "hooks").mkdir(parents=True)
+                # Guard would deny if reached without project-wins short-circuit.
+                (payload / "hooks" / "guard.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
                 (project / ".chaos-engine" / "hooks").mkdir(parents=True)
                 (project / ".chaos-engine" / "hooks" / "launch.py").write_text("#\n", encoding="utf-8")
                 target = project / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                if relative.name == "plugins" or host == "antigravity":
+                if relative.name == "plugins":
                     target.mkdir(parents=True, exist_ok=True)
                 else:
                     target.write_text("{}\n", encoding="utf-8")
+                env = {
+                    **os.environ,
+                    "CHAOS_ENGINE_USER_PAYLOAD": str(payload),
+                    "CHAOS_ENGINE_USER_HOME": str(root / "home"),
+                    "CHAOS_ENGINE_USER_DIR": str(root / "data"),
+                }
                 completed = subprocess.run(
                     [sys.executable, str(launch), host, "SessionStart", "--layer", "user"],
                     cwd=project,
                     input="{}",
                     capture_output=True,
                     text=True,
+                    env=env,
                     check=False,
                 )
                 self.assertEqual(0, completed.returncode, completed.stderr)
@@ -63,6 +75,7 @@ class HookDedupeTests(unittest.TestCase):
     def test_user_layer_runs_without_project_overlay(self):
         launch = hooks_root(ROOT) / "launch.py"
         with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
             completed = subprocess.run(
                 [sys.executable, str(launch), "claude", "SessionStart", "--layer", "user"],
                 cwd=temporary,
@@ -70,7 +83,12 @@ class HookDedupeTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 check=False,
-                env={**os.environ, "CHAOS_ENGINE_USER_PAYLOAD": ""},
+                env={
+                    **os.environ,
+                    "CHAOS_ENGINE_USER_PAYLOAD": "",
+                    "CHAOS_ENGINE_USER_HOME": str(root / "home"),
+                    "CHAOS_ENGINE_USER_DIR": str(root / "data"),
+                },
             )
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertNotIn("Traceback", completed.stderr)
