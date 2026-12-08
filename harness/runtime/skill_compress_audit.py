@@ -34,9 +34,11 @@ FENCE = re.compile(r"^```")
 def project_root(start: Path | None = None) -> Path:
     here = (start or Path.cwd()).resolve()
     for candidate in (here, *here.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
+        if (
+            (candidate / ".chaos-engine" / "install.py").is_file()
+            or (candidate / "chaos-engine" / "install.py").is_file()
+            or ((candidate / "harness" / "skills").is_dir() and (candidate / "harness" / "tool.py").is_file())
+        ):
             return candidate
     return here
 
@@ -45,9 +47,10 @@ def discover_skills(root: Path | None = None) -> list[Path]:
     """Locate ChaosEngine overlay SKILL.md files (portable skills only)."""
     base = project_root(root)
     skills_root = base / "chaos-engine" / "skills"
-    if not skills_root.is_dir():
-        installed = base / ".chaos-engine" / "skills"
-        skills_root = installed if installed.is_dir() else skills_root
+    for candidate in (base / ".chaos-engine" / "skills", base / "harness" / "skills", base / "chaos-engine" / "skills"):
+        if candidate.is_dir():
+            skills_root = candidate
+            break
     found: list[Path] = []
     if skills_root.is_dir():
         for path in sorted(skills_root.glob("*/SKILL.md")):
