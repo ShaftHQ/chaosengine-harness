@@ -54,13 +54,15 @@ def copy_source(destination: Path) -> Path:
         ):
             raise
         copied = Path(destination)
-    # CE-10: the project pack ships beside the core tree.
-    shutil.copytree(
-        SOURCE.parent / "shaft-skills/ce-pack",
-        copied.parent / "shaft-skills/ce-pack",
-        ignore=ignored,
-        dirs_exist_ok=True,
-    )
+    # CE-10: the project pack ships beside the core tree when present.
+    ce_pack = SOURCE.parent / "shaft-skills/ce-pack"
+    if ce_pack.is_dir():
+        shutil.copytree(
+            ce_pack,
+            copied.parent / "shaft-skills/ce-pack",
+            ignore=ignored,
+            dirs_exist_ok=True,
+        )
     return copied
 
 
@@ -100,7 +102,7 @@ class SameCommitPayloadHeal5839Test(unittest.TestCase):
             MODULE.verify_install(installed)
 
             # Distinct bytes at the same SOURCE commit (network vs overlay).
-            drifted = source_b / "identity.md"
+            drifted = (source_b / "harness" if (source_b / "harness").is_dir() else source_b) / "identity.md"
             drifted.write_text(drifted.read_text(encoding="utf-8") + "\n# resolved-source\n", encoding="utf-8")
 
             healed = MODULE.install(
@@ -115,7 +117,7 @@ class SameCommitPayloadHeal5839Test(unittest.TestCase):
             self.assertEqual(host_token, after["hostToken"])
             self.assertEqual(TEST_COMMIT, after["source"]["commit"])
             self.assertEqual(
-                MODULE.file_sha256(source_b / "identity.md"),
+                MODULE.file_sha256(drifted),
                 after["files"]["identity.md"],
             )
             self.assertIn("# resolved-source", (healed / "identity.md").read_text(encoding="utf-8"))

@@ -1,6 +1,6 @@
 ---
 name: mobile-testing
-description: "Use when authoring or running Android or iOS UI tests: probe the host, then apply locator, deep-link, permission, and reset patterns."
+description: "Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset."
 license: MIT
 ---
 

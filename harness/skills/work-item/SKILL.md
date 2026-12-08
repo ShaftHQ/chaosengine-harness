@@ -1,8 +1,6 @@
 ---
 name: work-item
-description: >-
-  Use when opening or rewriting a work item on any git-based SCM. Source-control
-  agnostic; GitHub, GitLab, and Azure Boards are adapters only.
+description: "Use for work items on any git SCM: GitHub, GitLab, Azure Boards are adapters."
 license: MIT
 permissions:
   - read

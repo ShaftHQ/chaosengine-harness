@@ -435,3 +435,10 @@ def test_issue_673_efficiency_gates_duplicate_stems_and_size_cap_discipline(tmp_
     assert pre_done_review.sibling_entrypoint_checklist(["README.md"]) == []
     lines, rc = pre_done_review.render_efficiency_summary(ROOT, run_shards=False)
     assert rc == 0 and any("diff-efficiency" in line for line in lines)
+    lat = pre_done_review.hook_latency_summary(
+        ROOT,
+        samples=1,
+        measure_fn=lambda _n: {"pre_read": {"p50": 42.1, "p95": 55.2}, "stop": {"p50": 120.4, "p95": 150.0}},
+    )
+    assert lat == ["pre-done: hook-latency p50/p95: pre_read=42.1/55.2ms, stop=120.4/150.0ms"]
+    assert pre_done_review.hook_latency_summary(Path("/nonexistent/root")) == []

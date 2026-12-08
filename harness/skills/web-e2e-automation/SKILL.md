@@ -1,8 +1,8 @@
 ---
 name: web-e2e-automation
 description: >-
-  Use when writing web end-to-end tests: locators, network faults,
-  Playwright, and Selenium BiDi. Load one reference per turn.
+  Use when writing web E2E tests: locators, network faults, Playwright, and
+  Selenium BiDi; one ref per turn.
 license: MIT
 ---
 

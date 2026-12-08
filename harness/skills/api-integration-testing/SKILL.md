@@ -1,8 +1,6 @@
 ---
 name: api-integration-testing
-description: >-
-  Use when testing an HTTP, event, or contract API. Delegate installed pack
-  client syntax via route() and keep coverage, schema, and review gates here.
+description: "Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates."
 license: MIT
 ---
 

@@ -780,7 +780,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.cmd in {"collect", "learn"} and args.home is None:
-        from runtime.user_paths import home_dir
+        try:
+            from runtime.user_paths import home_dir
+        except ImportError:
+            from user_paths import home_dir
 
         args.home = home_dir()
     if args.cmd == "collect":

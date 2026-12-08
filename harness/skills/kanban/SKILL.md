@@ -1,8 +1,6 @@
 ---
 name: kanban
-description: >-
-  Use when work has several deliverables, tickets, or delegates: board, WIP 1
-  writer + 2 review, pull rule, Definition of Done, findings fixed or filed.
+description: "Use for multi-deliverable work: board, WIP 1 writer + 2 review, pull rule, DoD."
 license: MIT
 permissions:
   - read
