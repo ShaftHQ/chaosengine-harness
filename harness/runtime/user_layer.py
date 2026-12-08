@@ -64,8 +64,7 @@ _PAYLOAD_PATHS = (
     "hooks",
     "runtime",
     "companions",
-    "skills/chaos-engine",
-    "skills/brain-retrieval",
+    "skills",
     "identity.md",
     "references",
     "tool.py",
@@ -77,6 +76,7 @@ _PAYLOAD_PATHS = (
     "manifests",
     "profiles",
     "packs",
+    "vendor",
 )
 
 
@@ -663,3 +663,144 @@ def project_skill_wins(project: Path) -> Path:
         if path.is_file():
             return path
     return candidates[-1]
+
+
+def active_user_payload(data: Path | None = None) -> Path | None:
+    """Return the active user payload root from ``user-receipt.json``, if present."""
+    root = data or data_dir()
+    receipt_path = root / "user-receipt.json"
+    if not receipt_path.is_file():
+        return None
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    commit = str((receipt if isinstance(receipt, dict) else {}).get("commit") or "").strip()
+    if not commit:
+        return None
+    payload = root / "payload" / commit
+    return payload if payload.is_dir() else None
+
+
+def list_user_skills(project: Path | None = None, *, data: Path | None = None) -> dict[str, Path]:
+    """Return all discoverable portable skills (project overlay wins per skill)."""
+    skills: dict[str, Path] = {}
+    payload = active_user_payload(data)
+    if payload is not None and (payload / "skills").is_dir():
+        for skill_md in sorted((payload / "skills").glob("*/SKILL.md")):
+            skills[skill_md.parent.name] = skill_md
+    if project is not None:
+        proj_skills = Path(project) / ".chaos-engine" / "skills"
+        if proj_skills.is_dir():
+            for skill_md in sorted(proj_skills.glob("*/SKILL.md")):
+                skills[skill_md.parent.name] = skill_md
+    return skills
+
+
+def resolve_user_skill(name: str, *, project: Path | None = None, data: Path | None = None) -> Path | None:
+    """Resolve one skill directory, preferring project overlay over user payload."""
+    return list_user_skills(project, data=data).get(name)
+
+
+def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) -> dict[str, object]:
+    """Verify user-only install integrity, skills inventory, hosts, and runtime probe (#655)."""
+    import subprocess
+    import sys
+
+    data = data_dir()
+    receipt_path = data / "user-receipt.json"
+    launch = data / "current" / "launch.py"
+    shim = data / "bin" / ("chaosengine-harness.cmd" if os.name == "nt" else "chaosengine-harness")
+    payload = active_user_payload(data)
+    skills = list_user_skills(project, data=data)
+    components: dict[str, dict[str, object]] = {}
+
+    missing = [str(p) for p in (receipt_path, launch, shim) if not p.is_file()]
+    if payload is None or not (payload / "hooks" / "guard.py").is_file() or not (payload / "tool.py").is_file():
+        missing.append(str(payload or (data / "payload")))
+    if missing:
+        components["core"] = {
+            "status": "recovery-required",
+            "detail": "missing user payload artifact(s): " + ", ".join(missing),
+            "fixNext": "Rerun the ChaosEngine user-scope installer (`--scope user`).",
+        }
+    else:
+        components["core"] = {"status": "healthy", "detail": f"payload={payload.name}"}
+
+    skill_ok = bool(skills) and (payload is None or (len(skills) >= 2 and (payload / "skills" / "chaos-engine" / "SKILL.md").is_file()))
+    components["skills"] = {
+        "status": "healthy" if skill_ok else "recovery-required",
+        "count": len(skills),
+        "detail": f"{len(skills)} portable skills resolved from user payload",
+    }
+
+    receipt_files = []
+    if receipt_path.is_file():
+        try:
+            receipt_files = list(json.loads(receipt_path.read_text(encoding="utf-8")).get("files") or [])
+        except (OSError, json.JSONDecodeError, TypeError):
+            receipt_files = []
+    missing_host_files = [
+        str(item["path"])
+        for item in receipt_files
+        if isinstance(item, dict) and item.get("path") and not Path(str(item["path"])).is_file()
+    ]
+    components["hosts"] = {
+        "status": "recovery-required" if missing_host_files else "healthy",
+        "registeredFiles": len(receipt_files),
+        "detail": (
+            "missing registered user host file(s): " + ", ".join(missing_host_files[:5])
+            if missing_host_files
+            else f"{len(receipt_files)} user host file(s) present"
+        ),
+    }
+
+    hook_status = "healthy"
+    hook_detail = "probe skipped"
+    if probe_hooks and launch.is_file():
+        env = os.environ.copy()
+        if payload is not None:
+            env["CHAOS_ENGINE_USER_PAYLOAD"] = str(payload)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        cwd = Path(project) if project is not None and Path(project).is_dir() else data
+        probe = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+        done = subprocess.run(
+            [sys.executable, str(launch), "claude", "PreToolUse", "--layer", "user"],
+            cwd=str(cwd),
+            env=env,
+            input=probe,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        if done.returncode != 0:
+            hook_status = "recovery-required"
+            hook_detail = (done.stderr or done.stdout or f"rc={done.returncode}").strip()
+        else:
+            hook_detail = "user-layer hook probe ok"
+    components["hooks"] = {"status": hook_status, "detail": hook_detail}
+
+    if project is not None:
+        link_path = Path(project) / ".chaos-engine-state" / "user-link.json"
+        if link_path.is_symlink():
+            components["user-link"] = {"status": "recovery-required", "detail": "symlink workspace pointer refused"}
+        elif link_path.is_file():
+            components["user-link"] = {"status": "healthy", "detail": str(link_path)}
+        has_project = (Path(project) / ".chaos-engine").is_dir()
+        components["dual-layer"] = {
+            "status": "healthy",
+            "taskImpact": "advisory",
+            "detail": "project wins; user active" if has_project else "user-only",
+        }
+
+    bad = [k for k, v in components.items() if v.get("status") not in {"healthy", "advisory", "compatible-legacy"}]
+    return {
+        "status": "recovery-required" if bad else "healthy",
+        "scope": "user",
+        "commit": payload.name if payload is not None else "",
+        "root": str(data),
+        "payload": str(payload) if payload is not None else "",
+        "skillsCount": len(skills),
+        "components": components,
+    }

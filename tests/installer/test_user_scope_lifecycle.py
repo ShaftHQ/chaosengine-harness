@@ -252,3 +252,44 @@ def test_macos_path_absent(monkeypatch):
  monkeypatch.setattr(m.pathlib.Path,"is_dir",lambda _p:True)
  m._prepend_macos_path_if_needed()
  assert"/opt/homebrew/bin"in os.environ["PATH"]
+def test_issue_655_user_only_skills_doctor_gates_and_stores_cwd(bootstrap,installer,tmp_path,monkeypatch):
+ life,c=Life(),_Cell(tmp_path)
+ repo=c.p/"consumer";repo.mkdir(parents=True)
+ subprocess.run(["git","init","-q",str(repo)],check=True,capture_output=True)
+ with life.isolated(bootstrap,c)as env:
+  code,o,e=life.run(bootstrap,_argv(repo,"--scope","user"),commit=A,source=ROOT)
+  assert code==0,e
+  pay=c.d/"payload"/A
+  assert(pay/"skills/explore/SKILL.md").is_file()
+  from runtime import mcp_policy,user_layer
+  assert mcp_policy.user_skill_collision_error(c.h)is None
+  expected_skills={p.parent.name for p in(ROOT/"harness/skills").glob("*/SKILL.md")}
+  skills=user_layer.list_user_skills(repo,data=c.d)
+  assert set(skills)==expected_skills and"explore"in skills
+  doc=subprocess.run([sys.executable,str(pay/"install.py"),"doctor","--project",str(repo),"--scope","user","--json"],cwd=repo,env=env,capture_output=True,text=True,check=False)
+  assert doc.returncode==0,doc.stderr+doc.stdout
+  dj=_json_result(doc.stdout)
+  assert dj["status"]=="healthy"and dj["scope"]=="user"and dj["skillsCount"]==len(expected_skills)
+  auto_doc=subprocess.run([sys.executable,str(pay/"install.py"),"doctor","--project",str(repo),"--json"],cwd=repo,env=env,capture_output=True,text=True,check=False)
+  assert auto_doc.returncode==0 and _json_result(auto_doc.stdout)["scope"]=="user"
+  # Non-symlink user-link pointer + safety gate enforcement (entry_gate blocks Edit before ack)
+  link=repo/".chaos-engine-state/user-link.json";link.parent.mkdir(parents=True,exist_ok=True)
+  link.write_text(json.dumps({"scope":"user"})+"\n",encoding=U)
+  deny_res=life.proc([sys.executable,str(c.d/"current/launch.py"),"claude","PreToolUse"],repo,env,json.dumps({"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"app.py"},"session_id":"u655","cwd":str(repo)}))
+  assert deny_res.returncode==2 and("rung=direct"in deny_res.stderr or"ChaosEngine"in deny_res.stderr)
+  # tool.py stores status from user payload resolves consumer repo, not <data>/payload
+  st=life.proc([sys.executable,str(pay/"tool.py"),"stores","status"],repo,env)
+  assert"payload"not in st.stdout.lower()or str(repo)in st.stdout
+  st_flag=life.proc([sys.executable,str(pay/"tool.py"),"stores","status","--project",str(repo)],c.d,env)
+  assert st_flag.returncode in(0,1)
+  # Project overlay wins precedence once .chaos-engine is added
+  (repo/".chaos-engine/skills/explore").mkdir(parents=True)
+  (repo/".chaos-engine/skills/explore/SKILL.md").write_text("# local\n",encoding=U)
+  assert user_layer.resolve_user_skill("explore",project=repo,data=c.d)==repo/".chaos-engine/skills/explore/SKILL.md"
+  # Cross-OS user data dir resolution
+  monkeypatch.delenv("CHAOS_ENGINE_USER_DIR",raising=False)
+  launch_mod=_load("ce_launch_655",ROOT/"harness/hooks/launch.py")
+  monkeypatch.setattr(sys,"platform","win32");monkeypatch.setenv("LOCALAPPDATA",str(tmp_path/"local"))
+  assert launch_mod._user_data_dir()==tmp_path/"local/chaos-engine"
+  monkeypatch.setattr(sys,"platform","darwin");monkeypatch.setenv("CHAOS_ENGINE_USER_HOME",str(tmp_path/"mac"))
+  assert launch_mod._user_data_dir()==tmp_path/"mac/Library/Application Support/chaos-engine"
