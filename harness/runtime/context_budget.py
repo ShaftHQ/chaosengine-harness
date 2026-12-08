@@ -420,13 +420,90 @@ def _save_product_reads(session_id: str, state: Mapping[str, object]) -> None:
     path.write_text(json.dumps(dict(state), separators=(",", ":")), encoding="utf-8")
 
 
+_SESSION_MODE_REL = Path(".chaos-engine-state") / "session-mode.json"
+
+
+def _budget_project_root(start: Path) -> Path:
+    current = start.resolve()
+    if current.is_file():
+        current = current.parent
+    for part_name in (".chaos-engine", ".chaos-engine-state"):
+        if part_name in current.parts:
+            idx = current.parts.index(part_name)
+            if idx > 0:
+                current = Path(*current.parts[:idx])
+                break
+    for candidate in (current, *current.parents):
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / ".chaos-engine-state").is_dir()
+            or (candidate / ".git").exists()
+        ):
+            return candidate
+    return current
+
+
+def execution_mode(root: Path | str | None = None) -> str:
+    """Return ``single`` (default) or ``orchestrated`` for *root*."""
+    env_mode = os.environ.get("CHAOS_ENGINE_EXECUTION_MODE", "").strip().casefold()
+    if env_mode in {"single", "orchestrated"}:
+        return env_mode
+    if root is None:
+        return "single"
+    project = _budget_project_root(Path(root))
+    for base in (Path(root), project):
+        mode_file = base / _SESSION_MODE_REL
+        try:
+            payload = json.loads(mode_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeError):
+            payload = None
+        if isinstance(payload, dict):
+            raw = str(payload.get("mode") or "").strip().casefold()
+            if raw in {"orchestrated", "orchestrate-only"}:
+                return "orchestrated"
+            if raw == "single":
+                return "single"
+    for base in (Path(root), project):
+        for candidate in (base / ".chaos-engine.toml", base / ".chaos-engine" / "config.toml"):
+            if not candidate.is_file():
+                continue
+            try:
+                import tomllib
+
+                with candidate.open("rb") as handle:
+                    doc = tomllib.load(handle)
+            except Exception:
+                continue
+            sec = doc.get("execution") if isinstance(doc, dict) else None
+            if isinstance(sec, dict):
+                raw = str(sec.get("mode") or "").strip().casefold()
+                if raw in {"single", "orchestrated"}:
+                    return raw
+    return "single"
+
+
+def _effective_mode(mode: str | None, root: Path | str | None) -> str:
+    if mode is not None:
+        normalized = str(mode).strip().casefold()
+        if normalized in {"orchestrated", "orchestrate-only"}:
+            return "orchestrated"
+        if normalized == "single":
+            return "single"
+    return execution_mode(root)
+
+
 def product_read_block_reason(
     session_id: str,
     tool_name: str,
     tool_input: object,
     commands: tuple[str, ...] = (),
+    *,
+    execution_mode: str | None = None,
+    root: Path | str | None = None,
 ) -> str | None:
-    """PreToolUse deny at 50 product reads. ``tool.py retrieve`` stays allowed."""
+    """PreToolUse deny at 50 product reads in orchestrated mode. ``tool.py retrieve`` stays allowed."""
+    if _effective_mode(execution_mode, root) != "orchestrated":
+        return None
     if not str(session_id or "").strip():
         return None
     texts = _command_texts(tool_input, commands)
@@ -451,8 +528,13 @@ def product_read_post_note(
     tool_name: str,
     tool_input: object,
     commands: tuple[str, ...] = (),
+    *,
+    execution_mode: str | None = None,
+    root: Path | str | None = None,
 ) -> str:
-    """Count a finished product read. Warn once at 25, before the first dispatch."""
+    """Count a finished product read in orchestrated mode. Warn once at 25, before the first dispatch."""
+    if _effective_mode(execution_mode, root) != "orchestrated":
+        return ""
     if not str(session_id or "").strip():
         return ""
     texts = _command_texts(tool_input, commands)

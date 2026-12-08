@@ -619,6 +619,7 @@ def _product_read_block(event: dict, tool_name: str, tool_input: object) -> str 
         str(tool_name or ""),
         tool_input,
         _event_commands(str(tool_name or ""), tool_input),
+        root=_architect_project(event),
     )
     return reason or None
 
@@ -1759,6 +1760,7 @@ def _emit_notes(
                 tool_name,
                 tool_input,
                 commands,
+                root=_architect_project(event),
             )
     notes = [
         item
