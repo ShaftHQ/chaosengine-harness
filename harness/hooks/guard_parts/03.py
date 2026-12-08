@@ -1514,6 +1514,28 @@ def _subagent_start(event: dict) -> bool:
     return False
 
 
+def _is_protected_scratch_project(project: Path) -> bool:
+    protected = [
+        item for item in os.environ.get("CHAOS_ENGINE_PROTECTED_CHECKOUTS", "").split(os.pathsep) if item
+    ]
+    if not protected:
+        return False
+    try:
+        resolved = project.resolve()
+    except OSError:
+        resolved = project
+    for item in protected:
+        candidate = Path(item)
+        if project == candidate:
+            return True
+        try:
+            if resolved == candidate.resolve():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _prepare_scratch(event: dict) -> None:
     """Create the shared folder once. Publish the Grok rule only for a real SessionStart."""
     if session_scratch is None:
@@ -1522,7 +1544,7 @@ def _prepare_scratch(event: dict) -> None:
     if not root:
         return
     project = _scratch_project(event)
-    if project is None:
+    if project is None or _is_protected_scratch_project(project):
         return
     agent = _scratch_agent(event)
     subagent = _subagent_start(event)
@@ -1550,7 +1572,7 @@ def _capture_scratch(event: dict, event_name: str) -> None:
     if not root:
         return
     project = _scratch_project(event)
-    if project is None:
+    if project is None or _is_protected_scratch_project(project):
         return
     agent = _scratch_agent(event)
     try:
@@ -1574,7 +1596,7 @@ def _session_end_retrospective(event: dict, event_name: str) -> int | None:
     if not root:
         return 0
     project = _scratch_project(event)
-    if project is None:
+    if project is None or _is_protected_scratch_project(project):
         return 0
     try:
         report = session_scratch.retrospective(
