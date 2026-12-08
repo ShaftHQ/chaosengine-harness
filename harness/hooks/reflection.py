@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import re
+import tempfile
 
 class _LazyPattern:
     """Compile this pattern on first use so other rule groups stay unbuilt."""
@@ -98,7 +99,7 @@ def ledger_path(session_id: str) -> Path:
     key = hashlib.sha256(session_id.strip().encode("utf-8")).hexdigest()[:32]
     base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isabs(base):
-        base = os.environ.get("TEMP", ".") if os.name == "nt" else "/tmp"
+        base = tempfile.gettempdir()
     return Path(base, "agent-session-ledger", f"{key}.json")
 
 

@@ -224,6 +224,37 @@ class DurableJobsIdleStallTest(unittest.TestCase):
                 self.assertEqual(1, code, bad)
                 self.assertIn("--idle-timeout must be positive", err)
 
+    def test_proc_utils_shared_liveness_and_termination(self):
+        import subprocess
+        from unittest import mock
+        from runtime import proc_utils
+
+        for bad in (None, False, True, 0, -5, "abc"):
+            self.assertFalse(proc_utils.pid_alive(bad), repr(bad))
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+            stdin=subprocess.PIPE,
+        )
+        try:
+            self.assertTrue(proc_utils.pid_alive(proc.pid))
+            self.assertTrue(proc_utils.terminate_process(proc.pid, tree=False, timeout=2.0))
+        finally:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+        self.assertFalse(proc_utils.pid_alive(proc.pid))
+        with mock.patch.object(proc_utils, "_posix_zombie", return_value=True), mock.patch.object(
+            proc_utils.os, "kill", return_value=None
+        ):
+            self.assertFalse(proc_utils.pid_alive(12345))
+        with mock.patch.object(proc_utils.os, "name", "nt"), mock.patch.object(
+            proc_utils, "_windows_pid_alive", side_effect=[True, False]
+        ):
+            self.assertTrue(proc_utils.pid_alive(4321))
+            self.assertFalse(proc_utils.pid_alive(4321))
+
 
 if __name__ == "__main__":
     unittest.main()

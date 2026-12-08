@@ -1234,6 +1234,23 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
             documents.append(
                 {"name": entry.get("name"), "path": entry.get("path"), "source": "harness-index", "text": text}
             )
+        for ref in payload.get("references") or []:
+            if not isinstance(ref, dict):
+                continue
+            keywords = " ".join(str(k) for k in (ref.get("keywords") or []))
+            text = " ".join(
+                str(ref.get(key) or "") for key in ("title", "parent_skill", "path", "kind")
+            ) + " " + keywords
+            documents.append(
+                {
+                    "name": ref.get("title") or ref.get("path"),
+                    "path": ref.get("path"),
+                    "parent_skill": ref.get("parent_skill"),
+                    "kind": ref.get("kind") or "skill-reference",
+                    "source": "harness-index",
+                    "text": text,
+                }
+            )
     catalog = _hroot / "references" / "level-1-catalog.md"
     if not catalog.is_file():
         catalog = project / ".chaos-engine" / "references" / "level-1-catalog.md"

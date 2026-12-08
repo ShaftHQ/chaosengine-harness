@@ -527,8 +527,10 @@ def seed_delegate_hooks_if_guard_missing(start: pathlib.Path) -> None:
         return
     session = origin
     for root in (origin, *origin.parents):
-        guard = root / ".chaos-engine" / "hooks" / "guard.py"
-        if guard.is_file() and not guard.is_symlink():
+        if any(
+            (root / rel).is_file() and not (root / rel).is_symlink()
+            for rel in (".chaos-engine/hooks/guard.py", "harness/hooks/guard.py")
+        ):
             return
         if (root / ".git").exists():
             session = root
@@ -539,8 +541,10 @@ def seed_delegate_hooks_if_guard_missing(start: pathlib.Path) -> None:
     if module is None:
         return
     session = module.checkout_root(session)
-    guard = session / ".chaos-engine" / "hooks" / "guard.py"
-    if guard.is_file() and not guard.is_symlink():
+    if any(
+        (session / rel).is_file() and not (session / rel).is_symlink()
+        for rel in (".chaos-engine/hooks/guard.py", "harness/hooks/guard.py")
+    ):
         return
     primary = module.primary_checkout(session)
     if primary is None:

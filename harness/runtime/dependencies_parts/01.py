@@ -1804,27 +1804,14 @@ def mempalace_mine_mode(environ=None) -> str:
 
 
 def _process_alive(pid: int) -> bool:
-    """Probe a pid without signalling it (Windows os.kill would terminate it)."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel32.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return False
-        code = ctypes.wintypes.DWORD(0)
-        try:
-            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        finally:
-            kernel32.CloseHandle(handle)
-        return bool(ok) and code.value == 259
+    """Probe a pid using shared cross-OS proc_utils."""
     try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+        from runtime.proc_utils import pid_alive as _shared_pid_alive
+    except ImportError:
+        import proc_utils as _pu
+
+        _shared_pid_alive = _pu.pid_alive
+    return _shared_pid_alive(pid)
 
 
 def _write_index_status(project: Path, document: dict[str, object]) -> None:
