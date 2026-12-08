@@ -1647,6 +1647,19 @@ def raw_vault_immutable_reason(
     root: Path | None = None,
 ) -> str:
     """Block edits, writes, patches, or destructive shell commands on existing <overlay>/raw/** files (#635)."""
+    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
+    edit_like = kind in _EDIT_TOOL_KINDS
+    if not edit_like and not commands:
+        return ""
+    if not edit_like and not any("raw" in str(cmd).casefold() for cmd in commands):
+        return ""
+    if edit_like and isinstance(tool_input, dict):
+        has_raw_hint = any(
+            isinstance(tool_input.get(k), str) and "raw" in str(tool_input.get(k)).casefold()
+            for k in (*_PATH_KEYS, "patch", "diff", "input")
+        )
+        if not has_raw_hint:
+            return ""
     proj = Path(root) if root is not None else Path.cwd()
     uo_path = Path(__file__).resolve().parents[1] / "runtime" / "user_overlay.py"
     if not uo_path.is_file():
@@ -1662,8 +1675,7 @@ def raw_vault_immutable_reason(
         return ""
     if not raw_root.is_dir():
         return ""
-    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
-    if isinstance(tool_input, dict) and kind in _EDIT_TOOL_KINDS:
+    if isinstance(tool_input, dict) and edit_like:
         for key in _PATH_KEYS:
             value = tool_input.get(key)
             if isinstance(value, str) and _existing_raw_vault_target(value, raw_root, proj):

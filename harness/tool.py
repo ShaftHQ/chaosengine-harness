@@ -1304,8 +1304,12 @@ def tools_command(installed_root: Path, arguments: list[str]) -> int:
 
 
 def _resolve_invocation_project(installed_root: Path, arguments: list[str] | None = None) -> tuple[Path, list[str]]:
-    rl = _runpy(Path(__file__).resolve().parent / "runtime" / "repo_layout.py", "_ce_repo_layout")
-    return rl["resolve_invocation_project"](installed_root, arguments)
+    rl_path = Path(__file__).resolve().parent / "runtime" / "repo_layout.py"
+    if rl_path.is_file():
+        return _runpy(rl_path, "_ce_repo_layout")["resolve_invocation_project"](installed_root, arguments)
+    resolved = Path(installed_root).resolve()
+    proj = resolved.parent if resolved.name in {".chaos-engine", "harness"} else Path.cwd().resolve()
+    return proj, list(arguments or ())
 
 
 def stores_command(installed_root: Path, arguments: list[str]) -> int:

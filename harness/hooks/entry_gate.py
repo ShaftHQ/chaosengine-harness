@@ -198,10 +198,10 @@ def mark_entrypoint_acked(session_id: str, *, root: Path | None = None, now: flo
 
 
 _MUTATION_MARKER = re.compile(
-    r"\b(?:write|writefile|edit|editfile|multiedit|applypatch|patch|strreplace|creat|create|"
+    r"(?<![a-z0-9_-])(?:write|writefile|edit|editfile|multiedit|applypatch|patch|strreplace|creat|create|"
     r"delete|remove|move|copy|drop|push|commit|deploy|destroy|truncate|chmod|chown|mkdir|touch|rm|mv|cp|"
     r"tee|apply|insert|update|replace|install|uninstall|reload|restart|kill|halt|wipe|clean|fetch|pull|push|"
-    r"(?:set|add|clear)-content|out-file|new-item|rename-item)\b"
+    r"(?:set|add|clear)-content|out-file|new-item|rename-item)(?![a-z0-9_-])"
 )
 _SHELL_LIKE = frozenset(
     {
