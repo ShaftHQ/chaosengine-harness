@@ -33,6 +33,7 @@ Principal Architect contract: [bigger-picture-first](../../references/work-githu
 | 8 | Security by design | [08](references/08-security-by-design.md) |
 | 9 | Legacy evolution | [09](references/09-legacy-evolution.md) |
 | 10 | ADR and design review | [10](references/10-adr-and-design-review.md) |
+| 11 | Multi-epic execution planning | [11](references/multi-epic-delivery.md) |
 
 Load ONE card per turn.
 
