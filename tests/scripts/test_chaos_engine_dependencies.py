@@ -1295,6 +1295,18 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         )
         if os.name == "nt":
             self.assertIn(str(Path(temporary) / "npm-prefix"), search)
+        with tempfile.TemporaryDirectory() as split_root, mock.patch.dict(
+            module.os.environ,
+            {
+                "HOME": str(Path(split_root) / "real-home"),
+                "CHAOS_ENGINE_USER_HOME": str(Path(split_root) / "ce-home"),
+                "PATH": "/system/bin",
+            },
+            clear=True,
+        ):
+            split_search = module._account_search_path().split(os.pathsep)
+            self.assertIn(str(Path(split_root) / "real-home" / ".local/bin"), split_search)
+            self.assertIn(str(Path(split_root) / "ce-home" / ".local/bin"), split_search)
 
     def test_npm_uses_standard_account_prefix_when_system_prefix_is_not_writable(self):
         module = load_controller()

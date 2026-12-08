@@ -475,7 +475,7 @@ def _commit_retrieve_receipt(root: Path, store: str, query: str, receipt: dict) 
 
 
 def _tool_py(project: Path) -> Path | None:
-    for relative in (".chaos-engine/tool.py", "chaos-engine/tool.py"):
+    for relative in (".chaos-engine/tool.py", "chaos-engine/tool.py", "harness/tool.py", "tool.py"):
         path = project / relative
         if path.is_file():
             return path

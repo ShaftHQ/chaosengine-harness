@@ -632,6 +632,12 @@ def _account_search_path() -> str:
                 candidate = root / relative
                 if candidate.is_dir():
                     java_bins.append(candidate)
+    extra_uv_bins: list[Path] = []
+    for env_key in ("HOME", "USERPROFILE"):
+        raw_home = os.environ.get(env_key, "").strip()
+        if raw_home:
+            env_home = Path(os.path.expandvars(os.path.expanduser(raw_home)))
+            extra_uv_bins.extend((env_home / ".local/bin", env_home / ".cargo/bin"))
     candidates = [
         *greenlit_bins,
         *java_bins,
@@ -641,6 +647,7 @@ def _account_search_path() -> str:
         npm_bin,
         home / ".local/bin",
         home / ".cargo/bin",
+        *extra_uv_bins,
     ]
     if sys.platform == "darwin":
         brew_bins = [
