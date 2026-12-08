@@ -119,18 +119,10 @@ def _module_from_temp(module: object, prefixes: tuple[str, ...]) -> bool:
     mod_dict = getattr(module, "__dict__", None)
     if not isinstance(mod_dict, dict):
         return False
-    if _path_in_temp(mod_dict.get("__file__"), prefixes):
-        return True
-    mod_path = mod_dict.get("__path__")
-    if isinstance(mod_path, (list, tuple)):
-        return any(_path_in_temp(item, prefixes) for item in mod_path)
-    if mod_path is not None:
-        try:
-            items = list(mod_path)
-        except (TypeError, KeyError, AttributeError, RuntimeError, OSError):
-            return False
-        return any(_path_in_temp(item, prefixes) for item in items)
-    return False
+    mod_file = mod_dict.get("__file__")
+    if mod_file is None:
+        return False
+    return _path_in_temp(mod_file, prefixes)
 
 
 @pytest.fixture(autouse=True)
@@ -145,6 +137,13 @@ def _isolate_temp_imports():
         for name, module in list(sys.modules.items()):
             if _module_from_temp(module, prefixes):
                 sys.modules.pop(name, None)
+                parent_name, _, attr = name.rpartition(".")
+                parent = sys.modules.get(parent_name) if parent_name else None
+                if parent is not None and getattr(parent, attr, None) is module:
+                    try:
+                        delattr(parent, attr)
+                    except AttributeError:
+                        pass
 
 
 def pytest_configure(config):
