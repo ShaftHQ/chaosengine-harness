@@ -407,3 +407,31 @@ def test_issue_653_ci_hygiene_workflows_and_red_head_analyst_gate(tmp_path: Path
     assert pr_watch.red_head_edit_block(proj, tool_name="Write", tool_input={"file_path": info["analyst_report"]}) == ""
     (proj / str(info["analyst_report"])).write_text("# RCA\n", encoding="utf-8")
     assert pr_watch.red_head_edit_block(proj, tool_name="Edit", tool_input={"file_path": "harness/a.py"}) == ""
+
+
+def test_issue_673_efficiency_gates_duplicate_stems_and_size_cap_discipline(tmp_path: Path) -> None:
+    stems = hygiene.duplicate_test_stem_findings(ROOT)
+    assert stems["consolidated_reintroduced"] == []
+    assert hygiene.size_cap_bump_failures(ROOT) == []
+
+    # Reintroducing a consolidated test file or omitting pruning justification fails size_cap_bump_failures
+    fake = tmp_path / "repo"
+    (fake / "tests" / "scripts").mkdir(parents=True)
+    (fake / "scripts" / "ci").mkdir(parents=True)
+    (fake / "tests" / "scripts" / "test_delete_guard.py").write_text("def test_x():\n    pass\n", encoding="utf-8")
+    (fake / "scripts" / "ci" / "check_repo_hygiene.py").write_text("# arbitrary bump\nSIZE_CAP = 99999999\n", encoding="utf-8")
+    bad = hygiene.size_cap_bump_failures(fake, byte_cap=99999999, base_cap=100)
+    assert any("Measured census" in f for f in bad)
+    assert any("consolidated redundant tests" in f for f in bad)
+
+    # Pre-done diff efficiency + sibling checklist on real root
+    sys.path.insert(0, str(ROOT / "harness"))
+    from runtime import pre_done_review  # noqa: E402
+
+    eff = pre_done_review.diff_efficiency_summary(ROOT)
+    assert isinstance(eff["net_tracked_bytes"], int)
+    assert "add_delete_ratio" in eff and eff["bundle_cap"] == 9500
+    assert len(pre_done_review.sibling_entrypoint_checklist(["harness/hooks/guard_parts/00.py"])) == 3
+    assert pre_done_review.sibling_entrypoint_checklist(["README.md"]) == []
+    lines, rc = pre_done_review.render_efficiency_summary(ROOT, run_shards=False)
+    assert rc == 0 and any("diff-efficiency" in line for line in lines)
