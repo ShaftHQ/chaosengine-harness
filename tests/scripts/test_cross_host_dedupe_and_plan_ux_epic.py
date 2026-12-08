@@ -697,3 +697,86 @@ def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without
         "tok",
     )
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
+
+
+# 8. Issue #674: Unified Grok Build / Cursor plan & todo_write mirroring parity
+def test_issue_674_unified_grok_cursor_plan_mirroring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    (tmp_path / ".chaos-engine").mkdir()
+    kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic674_kernel")
+    matchers = json.loads((hooks_root(ROOT) / "matchers.json").read_text(encoding="utf-8"))
+    obs_re = re.compile("(?:" + "|".join(matchers["observational"]) + ")", re.I)
+
+    # (a) Every tool in kernel._TODO_TOOLS must match matchers.json["observational"]
+    for tool_name in sorted(kernel._TODO_TOOLS):
+        assert obs_re.fullmatch(tool_name), f"{tool_name!r} missing from matchers.json['observational']"
+        assert tool_name.casefold() in plan_model._FULL_LIST_TODO_TOOLS_FOLDED or tool_name.casefold() in {"taskcreate", "taskupdate"}
+
+    # (b) todo_write: merge=false create, merge=true single-step update, cancelled/canceled -> skipped
+    guard_clear_payload = {
+        "merge": False,
+        "title": "Unified Grok Fix",
+        "todos": [
+            {"id": "1", "content": "Inspect matcher", "status": "completed"},
+            {"id": "2", "content": "Patch plan_model", "status": "in_progress"},
+            {"id": "3", "content": "Verify tests", "status": "pending"},
+        ],
+    }
+    assert kernel.mirror_todo_tool("todo_write", guard_clear_payload, session_id="grok-u1") is True
+    loaded = plan_model.load("session-grok-u1")
+    assert loaded["goal"] == "Unified Grok Fix"
+    assert [s["status"] for s in loaded["steps"]] == ["done", "in_progress", "pending"]
+
+    assert kernel.mirror_todo_tool(
+        "todo_write",
+        {"merge": True, "todos": [{"id": "2", "status": "cancelled"}]},
+        session_id="grok-u1",
+    ) is True
+    loaded = plan_model.load("session-grok-u1")
+    assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "pending"]
+
+    assert kernel.mirror_todo_tool(
+        "cursor/update_todos",
+        {"merge": True, "todos": [{"id": "3", "content": "Verify tests", "status": "canceled"}]},
+        session_id="grok-u1",
+    ) is True
+    loaded = plan_model.load("session-grok-u1")
+    assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "skipped"]
+
+    # (c) create_plan / CreatePlan / cursor/create_plan with Markdown-only plan string
+    for tool_name, sid in (
+        ("create_plan", "grok-cp1"),
+        ("CreatePlan", "grok-cp2"),
+        ("cursor/create_plan", "grok-cp3"),
+    ):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        ok = kernel.mirror_todo_tool(
+            tool_name,
+            {"name": f"Plan {sid}", "plan": "---\nname: Ignored\n---\n- [x] Step A\n- [ ] Step B\n"},
+            session_id=sid,
+        )
+        assert ok is True
+        cp_plan = plan_model.load(f"session-{sid}")
+        assert cp_plan["goal"] == f"Plan {sid}"
+        assert [s["status"] for s in cp_plan["steps"]] == ["done", "pending"]
+
+    # (d) .cursor/plans/*.plan.md & .grok/plans/*.plan.md Write fallback (non-plan .md ignored)
+    assert kernel.mirror_todo_tool("Write", {"file_path": "docs/notes.md", "content": "- [ ] Nope"}, session_id="grok-md") is False
+    for tool_name, path, sid in (
+        ("Write", ".cursor/plans/fix-auth.plan.md", "grok-md1"),
+        ("write_file", ".grok/plans/ship-it.plan.md", "grok-md2"),
+    ):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        assert kernel.mirror_todo_tool(
+            tool_name,
+            {"file_path": path, "content": "---\nname: Disk Plan\n---\n- [ ] Read\n- [x] Ship\n"},
+            session_id=sid,
+        ) is True
+        md_plan = plan_model.load(f"session-{sid}")
+        assert [s["status"] for s in md_plan["steps"]] == ["pending", "done"]
