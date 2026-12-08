@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 NAMES = ("shaft-engine-users", "shaft-core-developers")
@@ -363,3 +364,123 @@ def _receipt(project: Path) -> dict[str, object]:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     return document if isinstance(document, dict) else {}
+
+
+def shaft_agentic_data_root(environ: dict[str, str] | None = None) -> Path:
+    """Match ``install_shaft_agentic_tools.py:application_data_root()`` across OSes."""
+    env = os.environ if environ is None else environ
+    home_override = (env.get("CHAOS_ENGINE_USER_HOME") or "").strip()
+    user_home = Path(home_override).expanduser() if home_override else Path.home()
+    if os.name == "nt":
+        base = Path(env.get("LOCALAPPDATA") or (user_home / "AppData" / "Local"))
+        return base / "ShaftHQ" / "shaft-mcp"
+    if sys.platform == "darwin":
+        return user_home / "Library" / "Application Support" / "ShaftHQ" / "shaft-mcp"
+    base = Path(env.get("XDG_DATA_HOME") or (user_home / ".local" / "share"))
+    return base / "shafthq" / "shaft-mcp"
+
+
+def shaft_agentic_receipt(environ: dict[str, str] | None = None) -> dict[str, object]:
+    path = shaft_agentic_data_root(environ) / "install-receipt.json"
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def doctor_readiness(
+    project: Path, *, environ: dict[str, str] | None = None
+) -> dict[str, object] | None:
+    """Readiness rows for SHAFT skills, ``shaft-cli``, and ``shaft-mcp`` in SHAFT projects."""
+    import shutil
+
+    project = Path(project)
+    info = detect(project)
+    kind = str(info.get("kind") or "none")
+    if kind == "none":
+        return None
+    expected_version = str(info.get("version") or "")
+    skills_receipt = _receipt(project)
+    skills_tag = str(skills_receipt.get("tag") or "")
+    if USER in denied(project):
+        skills_row: dict[str, object] = {"status": "opt-out"}
+    elif kind == "core" and (project / ".chaos-engine" / "addons" / CORE).is_dir():
+        skills_row = {"status": "healthy", "tag": skills_tag or "local"}
+    elif skills_tag and (not _known(expected_version) or skills_tag == expected_version):
+        skills_row = {"status": "healthy", "tag": skills_tag}
+    elif skills_tag:
+        skills_row = {
+            "status": "outdated",
+            "tag": skills_tag,
+            "expected": expected_version,
+            "fixNext": f"rerun installer or pass --shaft-skills-version {expected_version}",
+        }
+    else:
+        skills_row = {
+            "status": "missing",
+            "fixNext": "rerun the ChaosEngine installer or pass --with-shaft-engine-users",
+        }
+
+    agentic = shaft_agentic_receipt(environ)
+    components = agentic.get("components") if isinstance(agentic.get("components"), dict) else {}
+    installed_ver = str(agentic.get("version") or "")
+
+    env = os.environ if environ is None else environ
+    search_path = env.get("PATH")
+    cli_comp = components.get("shaft-cli") if isinstance(components.get("shaft-cli"), dict) else {}
+    cli_path = str(cli_comp.get("path") or "")
+    cli_on_path = (
+        (shutil.which("shaft", path=search_path) or shutil.which("shaft-cli", path=search_path))
+        if search_path != ""
+        else None
+    )
+    cli_present = bool((cli_path and Path(cli_path).is_file()) or cli_on_path)
+    if USER in denied(project) and not cli_present:
+        cli_row: dict[str, object] = {"status": "opt-out"}
+    elif cli_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
+        cli_row = {"status": "healthy", "version": installed_ver or "path"}
+    elif cli_present:
+        cli_row = {
+            "status": "outdated",
+            "version": installed_ver,
+            "expected": expected_version,
+            "fixNext": f"rerun install_shaft_agentic_tools.py --install-shaft-cli --version {expected_version}",
+        }
+    else:
+        cli_row = {
+            "status": "missing",
+            "fixNext": "run scripts/mcp/install_shaft_agentic_tools.py --install-shaft-cli",
+        }
+
+    mcp_comp = components.get("shaft-mcp") if isinstance(components.get("shaft-mcp"), dict) else {}
+    mcp_path = str(mcp_comp.get("path") or "")
+    mcp_present = bool(mcp_path and Path(mcp_path).is_file())
+    if USER in denied(project) and not mcp_present:
+        mcp_row: dict[str, object] = {"status": "opt-out"}
+    elif mcp_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
+        mcp_row = {
+            "status": "healthy",
+            "version": installed_ver,
+            "client": str(agentic.get("client") or mcp_comp.get("client") or ""),
+        }
+    elif mcp_present:
+        mcp_row = {
+            "status": "outdated",
+            "version": installed_ver,
+            "expected": expected_version,
+            "fixNext": f"rerun install_shaft_agentic_tools.py --version {expected_version}",
+        }
+    else:
+        mcp_row = {
+            "status": "missing",
+            "fixNext": "run scripts/mcp/install_shaft_agentic_tools.py --client <host>",
+        }
+
+    return {
+        "kind": kind,
+        "version": expected_version,
+        "shaft-skills": skills_row,
+        "shaft-cli": cli_row,
+        "shaft-mcp": mcp_row,
+    }

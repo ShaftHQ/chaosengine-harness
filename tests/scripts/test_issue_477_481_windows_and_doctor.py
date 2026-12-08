@@ -180,7 +180,8 @@ class TestIssue477CDocotorMainMapsTimeoutSubprocessAndGenericErrorToBlockedJson(
             try:
                 stdout_capture = io.StringIO()
 
-                with mock.patch.object(install_mod, "_doctor_result", side_effect=error), \
+                with mock.patch.dict("os.environ", {"CHAOS_ENGINE_USER_DIR": os.path.join(td, ".ce-user")}), \
+                     mock.patch.object(install_mod, "_doctor_result", side_effect=error), \
                      mock.patch.object(sys, "argv", ["install.py", "doctor", "--json", "--project", td]), \
                      mock.patch("builtins.print", side_effect=print) as mock_print:
                     # Capture what print outputs
@@ -366,7 +367,8 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
             for name in ("graphify", "memory", "mempalace"):
                 self.assertNotEqual("recovery-required", base["components"][name]["status"])
             args = install.parser().parse_args(["doctor", "--project", str(project)])
-            with mock.patch.object(install, "_doctor_result", return_value=base):
+            with mock.patch.dict("os.environ", {"CHAOS_ENGINE_USER_DIR": str(project / ".ce-user")}), \
+                 mock.patch.object(install, "_doctor_result", return_value=base):
                 result = install._command_result(args, [])
             self.assertEqual("healthy", result["status"])
             self.assertEqual("warn", result["instructions_merge"]["status"])

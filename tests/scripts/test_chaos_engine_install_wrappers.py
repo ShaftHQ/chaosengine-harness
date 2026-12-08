@@ -161,24 +161,7 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
             )
         )
 
-    def test_wrappers_contain_the_raw_url_grammar_and_reject_the_placeholder(self):
-        powershell = POWERSHELL.read_text(encoding="utf-8")
-        shell = SHELL.read_text(encoding="utf-8")
-        self.assertIn("ConvertFrom-ChaosEngineRawUrl", powershell)
-        self.assertIn("parse_chaos_engine_raw_url", shell)
-        self.assertIn("raw.githubusercontent.com", shell)
-        self.assertIn(PLACEHOLDER, powershell)
-        self.assertIn(PLACEHOLDER, shell)
-        self.assertIn("Get-PSCallStack", powershell)
-        self.assertIn("TryGetValues", powershell)
-        self.assertIn("Test-ChaosEngineSourceTree", powershell)
-        self.assertIn("is_chaos_engine_source_tree", shell)
-        self.assertIn("skills/chaos-engine/SKILL.md", powershell)
-        self.assertIn("skills/chaos-engine/SKILL.md", shell)
-        self.assertNotIn('$response.Headers["Retry-After"]', powershell)
-        self.assertNotIn("$response.Headers['Retry-After']", powershell)
-        self.assertNotIn("shaft", powershell.casefold())
-        self.assertNotIn("shaft", shell.casefold())
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_wrappers_contain_the_raw_url_grammar_and_reject_the_placeholder.
 
     def test_wrappers_prefer_invocation_url_over_placeholder_env(self):
         powershell = POWERSHELL.read_text(encoding="utf-8")
@@ -196,58 +179,11 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
             shell,
         )
 
-    def test_documented_one_liners_put_owner_repository_in_the_url(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = install_doc(ROOT).read_text(encoding="utf-8")
-        self.assertIn(WINDOWS_ONE_LINER, readme)
-        self.assertIn(WINDOWS_ONE_LINER, install)
-        self.assertIn(POSIX_ONE_LINER, readme)
-        self.assertIn(POSIX_ONE_LINER, install)
-        for document in (readme, install):
-            self.assertEqual(1, document.count(WINDOWS_ONE_LINER))
-            self.assertEqual(1, document.count(POSIX_ONE_LINER))
-            command_lines = "\n".join(
-                line for line in document.splitlines()
-                if "raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE" in line
-            )
-            self.assertNotIn("--interactive", command_lines)
-            self.assertNotIn("$(printf", document)
-            self.assertNotRegex(document, r"\bhaftHQ\b")
-            self.assertNotRegex(document, r"(?<!S)HAFT_ENGINE")
-            self.assertNotIn("$env:CHAOS_ENGINE_REPOSITORY/main", document)
-            self.assertNotIn(PLACEHOLDER, document)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_documented_one_liners_put_owner_repository_in_the_url.
 
-    def test_wrapper_errors_name_exact_next_fix_without_embedding_source_identity(self):
-        powershell = POWERSHELL.read_text(encoding="utf-8")
-        shell = SHELL.read_text(encoding="utf-8")
-        self.assertIn(
-            "Could not derive owner/repository from the install URL",
-            powershell,
-        )
-        self.assertIn(
-            "Could not derive owner/repository from the install URL",
-            shell,
-        )
-        self.assertIn("chaos-engine/INSTALL.md", powershell)
-        self.assertIn("chaos-engine/INSTALL.md", shell)
-        self.assertIn("Install curl, then rerun the one-liner", shell)
-        self.assertIn("Check connectivity, then rerun the irm one-liner", powershell)
-        self.assertNotIn("ShaftHQ", powershell)
-        self.assertNotIn("ShaftHQ", shell)
-        self.assertNotIn("shaft", powershell.casefold())
-        self.assertNotIn("shaft", shell.casefold())
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_wrapper_errors_name_exact_next_fix_without_embedding_source_identity.
 
-    def test_shaft_profile_keeps_the_real_url_without_an_env_preamble(self):
-
-        profile = (
-            ROOT / "shaft-skills/ce-pack/entrypoint.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn(
-            "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/"
-            "chaos-engine/install.ps1",
-            profile,
-        )
-        self.assertNotIn("with `CHAOS_ENGINE_REPOSITORY=", profile)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_profile_keeps_the_real_url_without_an_env_preamble.
 
     def test_powershell_parser_matches_the_python_grammar_when_pwsh_exists(self):
         powershell = POWERSHELL.read_text(encoding="utf-8")

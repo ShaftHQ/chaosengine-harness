@@ -1036,6 +1036,19 @@
       "since": "1.20261201.0"
     },
     {
+      "name": "CHAOS_ENGINE_PROTECTED_CHECKOUTS",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "see read site",
+      "read_at": [
+        "hooks/guard_parts/03.py:1519"
+      ],
+      "since": "1.20261206.15"
+    },
+    {
       "name": "CHAOS_ENGINE_PROTECTED_GROK_HOME",
       "class": "internal",
       "type": "str",
@@ -1567,6 +1580,20 @@
         "runtime/delete_guard.py:114"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_SHAFT_AUTO_TOOLS",
+      "class": "user",
+      "type": "bool",
+      "default": "unset",
+      "values": "1|0",
+      "optin": "value",
+      "effect": "When 1, allow automatic SHAFT agentic tool provisioning (shaft-cli and shaft-mcp) in non-interactive/CI installs; when 0, skip it.",
+      "read_at": [
+        "packs/shaft/sync.py:685",
+        "packs/shaft/sync.py:756"
+      ],
+      "since": "1.20261206.15"
     }
   ]
 }

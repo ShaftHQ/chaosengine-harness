@@ -7467,15 +7467,7 @@ def _finish_host_completion(installer, project: Path, targets, *, already_wired:
         apply(project, targets)
 
 
-def _prepare_shaft_addons(
-    project: Path,
-    source: Path,
-    opener,
-    *,
-    requested: set[str] | None,
-    removed: set[str] | None,
-) -> None:
-    """Version-pinned SHAFT skills. Empty projects do not touch the network."""
+def _load_shaft_sync_module(project: Path, source: Path):
     import importlib.util
 
     try:
@@ -7491,10 +7483,10 @@ def _prepare_shaft_addons(
     )
     module_path = next((item for item in candidates if item.is_file()), None)
     if module_path is None:
-        return
+        return None
     spec = importlib.util.spec_from_file_location("ce_shaft_sync", module_path)
     if spec is None or spec.loader is None:
-        return
+        return None
     module = importlib.util.module_from_spec(spec)
     holder = sys.modules.get(__name__)
     if holder is None:
@@ -7502,6 +7494,21 @@ def _prepare_shaft_addons(
         holder.__dict__.update({key: value for key, value in globals().items() if key != "__builtins__"})
     sys.modules["bootstrap"] = holder
     spec.loader.exec_module(module)
+    return module
+
+
+def _prepare_shaft_addons(
+    project: Path,
+    source: Path,
+    opener,
+    *,
+    requested: set[str] | None,
+    removed: set[str] | None,
+) -> None:
+    """Version-pinned SHAFT skills. Empty projects do not touch the network."""
+    module = _load_shaft_sync_module(project, source)
+    if module is None:
+        return
     module.prepare(
         project,
         source,
@@ -7509,6 +7516,31 @@ def _prepare_shaft_addons(
         requested=set(requested or ()),
         removed=set(removed or ()),
     )
+
+
+def _provision_shaft_agentic_tools(
+    project: Path,
+    source: Path,
+    opener,
+    *,
+    skip_tools: bool,
+    skip_pack_post_install: bool,
+    clients: tuple[str, ...] | list[str] | None = None,
+) -> None:
+    """Idempotently install/update ``shaft-cli`` & ``shaft-mcp`` in SHAFT-detected projects."""
+    try:
+        module = _load_shaft_sync_module(project, source)
+        fn = getattr(module, "provision_agentic_tools", None) if module is not None else None
+        if callable(fn):
+            fn(
+                project,
+                opener,
+                skip_tools=skip_tools,
+                skip_pack_post_install=skip_pack_post_install,
+                clients=clients,
+            )
+    except Exception as error:  # noqa: BLE001 - optional agentic tool provisioning must not fail core install.
+        print(f"warning: SHAFT agentic tools provisioning skipped ({error}).", file=sys.stderr)
 
 
 def _install_args_user_scope(install_args: object | None) -> bool:
@@ -7694,6 +7726,12 @@ def _run_core_install(
         }
     legacy_layout = getattr(installer, "legacy_profile_layout", None)
     legacy_packs = legacy_layout(project / ".chaos-engine") if callable(legacy_layout) else []
+    pre_shaft_clients: tuple[str, ...] | None = completion_targets
+    if pre_shaft_clients is None:
+        sync_mod = _load_shaft_sync_module(project, source)
+        detect_fn = getattr(sync_mod, "_detect_host_clients", None) if sync_mod is not None else None
+        if callable(detect_fn):
+            pre_shaft_clients = tuple(detect_fn(project, os.environ))
     confirm("Install core")
     reporter.start("Install core", remaining=remaining("Install core"))
     reporter.trace(f"install core commit={commit} distribution={distribution}")
@@ -7740,6 +7778,14 @@ def _run_core_install(
         )
         _complete_dependency_steps(reporter, remaining, with_maven_tools=with_maven_tools)
     _wire_post_install_side_effects(installer, project)
+    _provision_shaft_agentic_tools(
+        project,
+        source,
+        opener,
+        skip_tools=skip_tools,
+        skip_pack_post_install=bool(getattr(install_args, "skip_pack_post_install", False)),
+        clients=pre_shaft_clients,
+    )
     _finish_host_completion(installer, project, completion_targets, already_wired=not skip_tools)
     suggest = getattr(installer, "suggest_addons", None)
     tips = suggest(project, source, addons) if callable(suggest) else []

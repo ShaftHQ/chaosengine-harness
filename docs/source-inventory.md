@@ -82,7 +82,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | binascii | stdlib | 232 | required | all | python | runtime | fails closed |
 | bisect | stdlib | 289 | required | all | python | runtime | fails closed |
 | calendar | stdlib | 212 | required | all | python | runtime | fails closed |
-| collections | stdlib | 54,58,64,102,118,127,135,172,182,214,217,218,230,238,254,260,292,293 | required | all | python | runtime | fails closed |
+| collections | stdlib | 54,58,64,79,102,118,127,135,172,182,214,217,218,230,238,254,260,292,293 | required | all | python | runtime | fails closed |
 | concurrent | stdlib | 19,292,293 | required | all | python | runtime | fails closed |
 | contextlib | stdlib | 54,61,64,70,76,77,106,127,141,153,170,173,175,208,228,238,242,251,269,285,292,293,299 | required | all | python | runtime | fails closed |
 | contextvars | stdlib | 125 | required | all | python | runtime | fails closed |
@@ -123,7 +123,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | runpy | stdlib | 31,32,56,128,144,227,251,291,292,293,297,299,302,307 | required | all | python | runtime | fails closed |
 | secrets | stdlib | 67,77,125,127,153,180,196,205,212,242,269,299 | required | all | python | runtime | fails closed |
 | shlex | stdlib | 13,49,50,54,67,70,90,125,127,153,177,214,243,251,255,267,269,285,292,293 | required | all | python | runtime | fails closed |
-| shutil | stdlib | 13,19,20,26,32,36,44,54,76,77,79,80,104,109,113,127,131,133,140,141,146,153,160,166,170,176,177,188,191,196,199,204,214,218,219,232,236,242,247,255,259,261,265,267,269,273,275,276,279,281,285,286,292,293,297,299,303 | required | all | python | runtime | fails closed |
+| shutil | stdlib | 13,19,20,26,32,36,44,54,76,77,78,79,80,104,109,113,127,131,133,140,141,146,153,160,166,170,176,177,188,191,196,199,204,214,218,219,232,236,242,247,255,259,261,265,267,269,273,275,276,279,281,285,286,292,293,297,299,303 | required | all | python | runtime | fails closed |
 | signal | stdlib | 77,170,211,243,267,269,285,292,293,299 | required | all | python | runtime | fails closed |
 | socket | stdlib | 58,109,170,244,266,271,272,292,293 | required | all | python | runtime | fails closed |
 | sqlite3 | stdlib | 106,120,127,153,185,186,205,227,242,244,250,251 | required | all | python | runtime | fails closed |
@@ -131,14 +131,14 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | stat | stdlib | 76,77,125,127,140,146,153,177,229,255,261,285 | required | all | python | runtime | fails closed |
 | statistics | stdlib | 10,36,44,123 | required | all | python | runtime | fails closed |
 | struct | stdlib | 10,22 | required | all | python | runtime | fails closed |
-| subprocess | stdlib | 10,13,19,20,32,36,38,44,49,50,54,67,70,72,75,76,77,80,90,95,104,109,111,112,113,116,120,125,127,131,133,137,140,141,146,153,167,170,173,175,176,177,180,181,182,188,196,199,205,213,214,216,217,218,219,227,229,232,236,238,240,242,247,255,259,261,262,265,267,269,272,273,278,279,285,286,292,293,297,299,303,304 | required | all | python | runtime | fails closed |
-| sys | stdlib | 8,9,11,12,13,14,15,19,23,24,26,27,28,29,30,32,38,39,44,48,50,54,58,60,61,62,63,64,66,67,68,70,73,76,77,80,83,88,90,92,95,96,99,100,101,104,105,106,107,108,109,113,114,115,117,121,123,125,127,131,132,133,137,143,144,145,153,154,157,160,163,165,166,168,170,171,173,175,177,178,179,180,182,184,185,186,188,191,193,199,200,205,208,210,211,212,213,214,215,216,218,219,220,224,225,227,228,230,232,235,238,240,242,245,247,251,255,257,258,261,262,265,266,267,269,270,271,272,273,274,275,276,278,279,280,281,282,285,286,287,288,289,290,292,293,297,299,303,306,307 | required | all | python | runtime | fails closed |
+| subprocess | stdlib | 10,13,19,20,32,36,38,44,49,50,54,67,70,72,75,76,77,79,80,90,95,104,109,111,112,113,116,120,125,127,131,133,137,140,141,146,153,167,170,173,175,176,177,180,181,182,188,196,199,205,213,214,216,217,218,219,227,229,232,236,238,240,242,247,255,259,261,262,265,267,269,272,273,278,279,285,286,292,293,297,299,303,304 | required | all | python | runtime | fails closed |
+| sys | stdlib | 8,9,11,12,13,14,15,19,23,24,26,27,28,29,30,32,38,39,44,48,50,54,58,60,61,62,63,64,66,67,68,70,73,76,77,78,79,80,83,88,90,92,95,96,99,100,101,104,105,106,107,108,109,113,114,115,117,121,123,125,127,131,132,133,137,143,144,145,153,154,157,160,163,165,166,168,170,171,173,175,177,178,179,180,182,184,185,186,188,191,193,199,200,205,208,210,211,212,213,214,215,216,218,219,220,224,225,227,228,230,232,235,238,240,242,245,247,251,255,257,258,261,262,265,266,267,269,270,271,272,273,274,275,276,278,279,280,281,282,285,286,287,288,289,290,292,293,297,299,303,306,307 | required | all | python | runtime | fails closed |
 | tarfile | stdlib | 127,205,292,293 | required | all | python | runtime | fails closed |
-| tempfile | stdlib | 10,13,20,36,39,44,50,55,63,70,71,76,117,125,141,146,173,176,177,205,211,219,242,257,267,269,285,286,292,293,299,303 | required | all | python | runtime | fails closed |
+| tempfile | stdlib | 10,13,20,36,39,44,50,55,63,70,71,76,79,117,125,141,146,173,176,177,205,211,219,242,257,267,269,285,286,292,293,299,303 | required | all | python | runtime | fails closed |
 | textwrap | stdlib | 36,94,109,292,293 | required | all | python | runtime | fails closed |
 | threading | stdlib | 61,77,103,173,180,181,219,244,267,285,292,293 | required | all | python | runtime | fails closed |
 | time | stdlib | 13,39,44,50,51,54,57,58,59,61,63,64,66,70,72,74,76,77,90,101,102,103,104,125,127,133,135,136,141,146,148,159,170,173,174,180,181,183,187,188,189,193,196,204,209,210,211,212,213,214,215,216,217,219,232,235,236,237,242,247,251,261,264,265,267,269,282,285,286,292,293,299 | required | all | python | runtime | fails closed |
-| tomllib | stdlib | 50,115,141,160,176,182,205,213,236 | required | all | python | runtime | fails closed |
+| tomllib | stdlib | 50,115,118,141,160,176,182,205,213,236 | required | all | python | runtime | fails closed |
 | traceback | stdlib | 163,292,293 | required | all | python | runtime | fails closed |
 | types | stdlib | 61,99,208,269,292,293,299 | required | all | python | runtime | fails closed |
 | typing | stdlib | 1,2,3,4,5,6,7,16,17,18,20,21,25,26,30,33,34,41,42,44,47,49,61,82,84,85,87,90,91,93,94,95,96,97,98,106,112,115,118,119,125,133,135,136,138,139,146,148,159,170,174,176,177,181,183,187,188,189,190,191,195,197,199,200,201,202,203,204,209,222,227,232,233,237,238,239,240,242,252,259,264,267,279,280,282,283,285 | required | all | python | runtime | fails closed |
@@ -186,7 +186,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | incident-rca | Use for scientific debugging: reproduce, isolate, hypothesize, prove root cause, regression-proof. | harness/skills/incident-rca/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
 | kanban | Use for multi-deliverable work: board, WIP 1 writer + 2 review, pull rule, DoD. | harness/skills/kanban/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
 | learn-from-external-harnesses | Use to scan, analyze, or learn from external repos, skill sets, or agent harnesses. | harness/skills/learn-from-external-harnesses/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
-| local-agency | Free-first writer path: use a free/local model before a paid host writer. | harness/skills/local-agency/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
+| local-agency | Use in orchestrated mode for a free/local writer before paid subagents. | harness/skills/local-agency/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
 | local-runtimes | Use when the delegation ladder has already selected a local runtime. | harness/skills/local-runtimes/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
 | mcp-cli | Use tool.py mcp to call one MCP server. A lease is opt-in only. | harness/skills/mcp-cli/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |
 | mobile-testing | Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset. | harness/skills/mobile-testing/SKILL.md | optional routed | all hosts | core or pinned vendor installer | skill package | required skill blocks routing; optional skill reports capability gap |

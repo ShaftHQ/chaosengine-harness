@@ -43,7 +43,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | e2e-scenario-orchestration | Use for one journey across web, mobile, API, and database with deterministic data. | `skills/e2e-scenario-orchestration/SKILL.md` | [portable](../skills/e2e-scenario-orchestration/SKILL.md) |
 | unit-and-component-testing | Use for isolated unit tests, mounted component tests, and in-process service checks. | `skills/unit-and-component-testing/SKILL.md` | [portable](../skills/unit-and-component-testing/SKILL.md) |
 | owner-consult | Use for a read-only product decision before any scope is cut. | `skills/owner-consult/SKILL.md` | [portable](../skills/owner-consult/SKILL.md) |
-| local-agency | Free-first writer path: use a free/local model before a paid host writer. | `skills/local-agency/SKILL.md` | [portable](../skills/local-agency/SKILL.md) |
+| local-agency | Use in orchestrated mode for a free/local writer before paid subagents. | `skills/local-agency/SKILL.md` | [portable](../skills/local-agency/SKILL.md) |
 | local-runtimes | Use when the delegation ladder has already selected a local runtime. | `skills/local-runtimes/SKILL.md` | [portable](../skills/local-runtimes/SKILL.md) |
 | brain-retrieval | Use when tracing callers, impact, and why a decision was made. | `skills/brain-retrieval/SKILL.md` | [portable](../skills/brain-retrieval/SKILL.md) |
 | mcp-cli | Use tool.py mcp to call one MCP server. A lease is opt-in only. | `skills/mcp-cli/SKILL.md` | [portable](../skills/mcp-cli/SKILL.md) |

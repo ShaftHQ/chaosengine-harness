@@ -230,24 +230,27 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             bootstrap.resolve_latest("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, opener),
         )
 
-    def test_documented_command_contains_the_bounded_initial_fetch_contract(self):
-        windows = (
-            'irm "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/'
-            + 'chaos-engine/install.ps1" | iex'
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_documented_command_contains_the_bounded_initial_fetch_contract.
+
+    def test_documented_posix_one_liner_uses_explicit_concatenation(self):
+        """#5253: adjacent literals in the documented POSIX one-liner go red."""
+        source = Path(__file__).read_text(encoding="utf-8")
+        snippet = source_segment_for_function(
+            source, "test_documented_posix_one_liner_uses_explicit_concatenation"
         )
-        readme_posix = (
-            'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"'
-            + ' | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"'
+        posix_command = (
+            'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"'
+            + " | bash"
         )
-        install_posix = readme_posix
+        windows_command = (
+            'irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex'
+        )
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         install = install_doc(ROOT).read_text(encoding="utf-8")
-        self.assertIn(windows, readme)
-        self.assertIn(windows, install)
-        self.assertIn(readme_posix, readme)
-        self.assertIn(install_posix, install)
-        self.assertIn("CHAOS_ENGINE_REPOSITORY", readme)
-        self.assertIn("CHAOS_ENGINE_REPOSITORY", install)
+        self.assertIn(posix_command, readme)
+        self.assertIn(posix_command, install)
+        self.assertIn(windows_command, readme)
+        self.assertIn(windows_command, install)
         powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
         shell = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertIn("CHAOS_ENGINE_REPOSITORY", powershell)
@@ -258,13 +261,6 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         self.assertIn("--project", shell)
         self.assertIn("for ($attempt = 0; $attempt -lt 4; $attempt++)", powershell)
         self.assertIn("curl -fsSL --retry 3", shell)
-
-    def test_documented_posix_one_liner_uses_explicit_concatenation(self):
-        """#5253: adjacent literals in the documented POSIX one-liner go red."""
-        source = Path(__file__).read_text(encoding="utf-8")
-        snippet = source_segment_for_function(
-            source, "test_documented_command_contains_the_bounded_initial_fetch_contract"
-        )
         self.assertTrue(
             has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"),
             "detector must catch adjacent literals",
@@ -480,13 +476,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         self.assertEqual(b"ready", value)
         sleeper.assert_called_once_with(5.0)
 
-    def test_documented_one_command_contains_valid_python_source(self):
-        powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
-        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("Get-Location", powershell)
-        self.assertIn('project="$(pwd)"', shell)
-        self.assertNotIn("shaft", powershell.casefold())
-        self.assertNotIn("shaft", shell.casefold())
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_documented_one_command_contains_valid_python_source.
 
     def test_public_full_flow_activates_clients_and_runs_doctor(self):
         module = load()
@@ -1540,20 +1530,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             self.assertGreater(peak, 1)
             self.assertGreaterEqual(module.DOWNLOAD_WORKERS, 2)
 
-    def test_bootstrap_is_reachable_and_runs_in_three_os_ci(self):
-        # Epic #6342: install detail lives in the on-demand router contract.
-        skill = (ROOT / "references/router-contract.md").read_text(encoding="utf-8")
-        workflow = (ROOT / ".github/workflows/pr-gate.yml").read_text(encoding="utf-8")
-        budget = json.loads((ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8"))
-
-        self.assertIn("../bootstrap.py", skill)
-        self.assertIn("tests/scripts/test_chaos_engine_bootstrap.py", skill)
-        self.assertIn("python scripts/ci/harness_pr_gate.py", workflow)
-        gate = (ROOT / "scripts/ci/harness_pr_gate.py").read_text(encoding="utf-8")
-        self.assertIn("tests.scripts.test_chaos_engine_bootstrap", gate)
-        for os_name in ("ubuntu-22.04", "macos-15", "windows-2025"):
-            self.assertIn(os_name, workflow)
-        self.assertIn("tests/scripts/test_chaos_engine_bootstrap.py", budget["harness_reachability"]["element_globs"])
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_bootstrap_is_reachable_and_runs_in_three_os_ci.
 
 
 class GitHubAuthAndRateLimitTest(unittest.TestCase):

@@ -48,7 +48,8 @@ BUNDLE_CAP = 9500
 # test_worktree_overlay.py, test_hook_runtime_stability_epic.py; 0 dead_modules).
 # Policy: generated installer/bootstrap.py counts in the tracked census; step SIZE_CAP
 # only in clean 256 KiB increments with justification after dead code/test pruning.
-SIZE_CAP = 15 * 1024 * 1024 + 520 * 1024
+# 2026-12-08 issue #690: ratcheted SIZE_CAP down to measured census + ~64 KiB buffer.
+SIZE_CAP = 15 * 1024 * 1024 + 332 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

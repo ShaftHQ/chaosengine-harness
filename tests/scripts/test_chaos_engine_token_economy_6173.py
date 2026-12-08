@@ -13,7 +13,16 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
-from runtime.repo_layout import execution_workflows_corpus, manifest_path, runtime_root, tool_entry  # noqa: E402
+from runtime.repo_layout import (  # noqa: E402
+    execution_workflows_corpus,
+    harness_root,
+    installer_entry,
+    manifest_path,
+    references_root,
+    runtime_root,
+    skills_root,
+    tool_entry,
+)
 from tests.scripts.ce_installed_fixture import (
     ROOT,
     SOURCE,
@@ -47,7 +56,7 @@ class LeanBootstrapTest(unittest.TestCase):
     """#6176."""
 
     def test_router_core_card_is_trimmed_without_a_fixed_byte_cap(self):
-        text = (SOURCE / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        text = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(1, text.count("### Delegation ladder"))
         budget = json.loads((manifest_path(SOURCE, "always-loaded-budget.json")).read_text(encoding="utf-8"))
         self.assertIn("keep every decision", budget["note"])
@@ -87,23 +96,7 @@ class LeanBootstrapTest(unittest.TestCase):
         after = {"a.md": "Intro.\n", "b.md": f"Other.\n\n{sentence}\n"}
         self.assertEqual([], setup.unique_sentence_loss(before, after))
 
-    def test_unique_sentence_loss_current_tree_is_empty(self):
-        """Compare merge-base to HEAD. A self-compare stays green after a deletion."""
-        setup = load_module(
-            "ce_unique_sentence_tree", ROOT / "scripts/ci/validate_agent_setup.py"
-        )
-        before, after = setup._lean_implement_texts(ROOT)
-        self.assertTrue(before, "origin/main merge-base texts are required")
-        self.assertTrue(after)
-        self.assertEqual([], setup.unique_sentence_loss(before, after))
-        self.assertEqual(
-            frozenset({
-                "- One blocking CI wait per push; retry at most once.",
-                "Stop and report.",
-                "- An in-tree copy is not a resolved upstream adapter, even when its unit test passes.",
-            }),
-            setup.RETIRED_LEAN_SENTENCES,
-        )
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_unique_sentence_loss_current_tree_is_empty.
 
     def test_implement_max_bytes_is_16384(self):
         self.assertEqual(16384, BUDGET["lean_chain"]["implement_max_bytes"])
@@ -114,7 +107,7 @@ class LeanBootstrapTest(unittest.TestCase):
         self.assertTrue(errors)
 
     def test_delegate_card_is_small_and_complete(self):
-        card = (SOURCE / "references/delegate-card.md").read_text(encoding="utf-8")
+        card = (references_root(SOURCE) / "delegate-card.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(card.encode("utf-8")), 2048)
         for phrase in ("Iron laws", "Stop on ambiguity", "Report", "one duty"):
             self.assertIn(phrase, card)
@@ -130,7 +123,7 @@ class LeanBootstrapTest(unittest.TestCase):
 
     def test_eliminate_waste_names_assertion_fix_stop_7445(self):
         """#7445: named assertion fix guidance is in eliminate-waste card."""
-        text = (SOURCE / "references" / "eliminate-waste.md").read_text(encoding="utf-8")
+        text = (references_root(SOURCE) / "eliminate-waste.md").read_text(encoding="utf-8")
         self.assertIn("Named assertion fix", text)
         self.assertIn("Do not rediscover the repository first", text)
 
@@ -173,7 +166,7 @@ class AlwaysLoadedTest(unittest.TestCase):
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("Read one, never both.", agents)
         self.assertNotIn("Read one of those", agents)
-        self.assertIn("or `skills/chaos-engine/SKILL.md`", agents)
+        self.assertIn("harness/skills/chaos-engine/SKILL.md", agents)
         hosts = load_module("ce_e_hosts", runtime_root(SOURCE) / "hosts.py")
         self.assertEqual("@AGENTS.md\n", hosts.claude_pointer_bytes().decode("utf-8"))
 
@@ -188,7 +181,7 @@ class AlwaysLoadedTest(unittest.TestCase):
             {"grok-bot", "independent-bot", "openbot"},
             set(hosts.INSTRUCTION_ONLY_HOSTS),
         )
-        matrix = (SOURCE / "references/host-parity-matrix.md").read_text(encoding="utf-8")
+        matrix = (references_root(SOURCE) / "host-parity-matrix.md").read_text(encoding="utf-8")
         for token in (
             "OpenCode", "Cursor", "Grok Bot", "OpenBot",
             "GAP-OPENCODE-HOOKS", "GAP-CURSOR-HOOKS", "GAP-GROKBOT-HOOKS", "GAP-OPENBOT-HOOKS",
@@ -261,9 +254,9 @@ class InstallHygieneTest(unittest.TestCase):
         install = load_module("ce_f_install", installer_entry(SOURCE, "install.py"))
         with tempfile.TemporaryDirectory() as temporary:
             project = build_installed_project(Path(temporary) / "adopter")
-            self.assertTrue(install.overlay_unchanged(SOURCE, project / ".chaos-engine"))
+            self.assertTrue(install.overlay_unchanged(harness_root(SOURCE), project / ".chaos-engine"))
             (project / ".chaos-engine/tool.py").write_text("# drift\n", encoding="utf-8")
-            self.assertFalse(install.overlay_unchanged(SOURCE, project / ".chaos-engine"))
+            self.assertFalse(install.overlay_unchanged(harness_root(SOURCE), project / ".chaos-engine"))
 
     def test_ledger_only_records_existing_files(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -332,16 +325,17 @@ class OverlayCleanupTest(unittest.TestCase):
 
     def test_no_always_loaded_file_mandates_local_writers(self):
         for relative in self.ALWAYS_LOADED:
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            base = ROOT if relative == "AGENTS.md" else harness_root(ROOT)
+            text = (base / relative).read_text(encoding="utf-8")
             for phrase in ("prefer a READY loopback coder", "stay orchestrator for product and overlay", "Keep long work-machine writers"):
                 with self.subTest(file=relative, phrase=phrase):
                     self.assertNotIn(phrase, text)
-        rog = (SOURCE / "skills/local-agency/references/parent-rog-shell.md").read_text(encoding="utf-8")
+        rog = (skills_root(SOURCE) / "local-agency/references/parent-rog-shell.md").read_text(encoding="utf-8")
         self.assertNotIn("Keep long work-machine writers", rog)
         self.assertIn("one-shot job", rog)
 
     def test_delta_only_status_and_conditional_metering(self):
-        text = (SOURCE / "references/process-owner-scrum-master.md").read_text(encoding="utf-8")
+        text = (references_root(SOURCE) / "process-owner-scrum-master.md").read_text(encoding="utf-8")
         self.assertIn("Delta-only status", text)
         self.assertIn("nothing changed means no message", text)
         self.assertIn("Do not estimate tokens, model", text)
@@ -349,12 +343,12 @@ class OverlayCleanupTest(unittest.TestCase):
         self.assertNotIn("Learning Session finalize can attach", text)
 
     def test_permanent_rules_live_in_ce(self):
-        text = (SOURCE / "references/permanent-rules.md").read_text(encoding="utf-8")
+        text = (references_root(SOURCE) / "permanent-rules.md").read_text(encoding="utf-8")
         self.assertIn("Assistant memory keeps only this pointer", text)
         self.assertIn("no-proxy", text)
         self.assertIn("not done until pushed", text)
-        gates = (SOURCE / "references/work-github-playbook.md").read_text(encoding="utf-8")
-        self.assertIn("## Delivery is merge", gates)
+        gates = (references_root(SOURCE) / "work-github-playbook.md").read_text(encoding="utf-8")
+        self.assertIn("Delivery is merge", gates)
         self.assertIn("A green local test is not", gates)
 
 

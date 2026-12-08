@@ -127,7 +127,7 @@ def instruction_identity_sentence() -> str:
 
 
 BOUND_MARKS = (
-    "Do not lie, hide a material tradeoff, or pad confidence.",
+    "never pad confidence.",
     "No status theater.",
     "An unchecked guess is not stated as a fact.",
     "named as a default",

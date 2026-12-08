@@ -37,26 +37,50 @@ class Issue545OrchestratorBudgetTest(unittest.TestCase):
         self.budget.product_read_state_path(session).unlink(missing_ok=True)
         read = {"file_path": "harness/runtime/context_budget.py"}
         for _ in range(24):
-            self.budget.product_read_post_note(session, "Read", read)
-        warned = self.budget.product_read_post_note(session, "Grep", {"pattern": "budget"})
+            self.budget.product_read_post_note(session, "Read", read, execution_mode="orchestrated")
+        warned = self.budget.product_read_post_note(
+            session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated"
+        )
         self.assertIn("25", warned)
         self.assertIn("dispatch a scoped writer or consultant", warned.casefold())
-        early = self.budget.product_read_block_reason(session, "Read", read)
+        early = self.budget.product_read_block_reason(
+            session, "Read", read, execution_mode="orchestrated"
+        )
         self.assertIsNone(early)
         for _ in range(24):
-            self.budget.product_read_post_note(session, "Grep", {"pattern": "budget"})
-        denied = self.budget.product_read_block_reason(session, "Read", read)
+            self.budget.product_read_post_note(
+                session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated"
+            )
+        denied = self.budget.product_read_block_reason(
+            session, "Read", read, execution_mode="orchestrated"
+        )
         self.assertIsNotNone(denied)
         self.assertIn("50", denied or "")
+        self.assertIsNone(
+            self.budget.product_read_block_reason(session, "Read", read, execution_mode="single")
+        )
         retrieve = {
             "command": "python3 harness/tool.py retrieve --store graphify",
         }
         self.assertIsNone(
-            self.budget.product_read_block_reason(session, "Shell", retrieve)
+            self.budget.product_read_block_reason(
+                session, "Shell", retrieve, execution_mode="orchestrated"
+            )
         )
-        self.assertEqual("", self.budget.product_read_post_note(session, "Shell", retrieve))
-        self.budget.product_read_post_note(session, "Task", {"prompt": "writer"})
-        self.assertIsNone(self.budget.product_read_block_reason(session, "Read", read))
+        self.assertEqual(
+            "",
+            self.budget.product_read_post_note(
+                session, "Shell", retrieve, execution_mode="orchestrated"
+            ),
+        )
+        self.budget.product_read_post_note(
+            session, "Task", {"prompt": "writer"}, execution_mode="orchestrated"
+        )
+        self.assertIsNone(
+            self.budget.product_read_block_reason(
+                session, "Read", read, execution_mode="orchestrated"
+            )
+        )
 
     def test_session_memory_card_lists_at_most_five_titles(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

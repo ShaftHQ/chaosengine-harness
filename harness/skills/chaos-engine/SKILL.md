@@ -22,22 +22,26 @@ Hosts: Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, 
 |Scoped|Short plan, 2 options.|
 |Big/Vague/Contract|Architect Rephrase→Respec→Replan→Confirm; `ce-plan/v1`.|
 
-Sticky task tracker is enabled by default (`plan.pane_mode`: auto, split-only, window, off). 2+ steps/scoped/big: `tool.py plan new`, pin `.chaos-engine-state/active-checklist.md`.
+Issue-first: read `gh issue view <N>`, verify steps vs live code.
+
+Sticky task tracker is enabled by default (`plan.pane_mode`: auto/split-only/window/off). 2+ steps: `tool.py plan new`, pin `.chaos-engine-state/active-checklist.md`.
 
 Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)). MemPalace: `tool.py retrieve --store mempalace`. Graphify: `tool.py brain explain`.
 
 ## Implement
 
-Every agent and subagent runs with all 5 essential pillars active: caveman=ultra, ponytail=ultra, radio silence, mempalace, graphify, memory (off: `stop caveman`, `stop ponytail`, `normal mode`, `verbose mode`, `stop radio silence`).
-Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman fragments stay between bots. Architect briefs, respec/replan text, and owner questions stay full prose. Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.
+All 5 pillars active: caveman=ultra, ponytail=ultra, radio silence, mempalace, graphify, memory (off: `stop caveman`, `stop ponytail`, `normal mode`, `verbose mode`, `stop radio silence`).
+Architect sets design boundary; Ponytail minimizes inside it; Caveman fragments stay between bots. Briefs, respec/replan, owner questions stay full prose. Authority: ethics/safety, fact-grounded push-back, owner on reversible trade-offs.
+
+Lean parity: refactor/delete superseded code first, consolidate tests, keep 8-host/cross-OS parity & budgets.
 
 ### Delegation ladder
 
-Default `single` (edit+review; `tool.py entry --full [--direct|--orchestrated]`). `orchestrated`: 1. Free writer, highest available reasoning effort. 2. Brief: goal, scope, checks. 3. OpenCode needs hardware-fit+owner yes (`free=unreachable-declined` if no). 4. `free=too-complex`: cheapest paid, low; lowest viable tier first, escalate fail. 5. `rung=direct` if brief>edit. Stall: no product-file change or delegate-log progress. Epic/high skips free (`skip_reason=epic-skips-free`; stall->`free=too-complex`, `epic-no-second-free`). Adv/CI fixer: `high` (`follows-adv-or-ci-report`). Reviewer: `high`, not `xhigh`; quota miss stays at `high`.
+Default `single` (`--direct`|`--orchestrated`). Opt-in `orchestrated` ([cycle](../../references/delivery-cycle.md)): free-first at highest available reasoning effort (`free=unreachable-declined`|`free=too-complex`->cheapest paid, lowest viable tier); epic skips free (`epic-skips-free`, `epic-no-second-free`); fixer `high` (`follows-adv-or-ci-report`); reviewer `high`, not xhigh (quota miss stays at `high`).
 
 ## Check and deliver
 
-PDCA cap is 3, not a quota. Do review 1 with the self-accept push ([cycle](../../references/delivery-cycle.md)). Reversible: one fresh-context adversarial review; hard-to-reverse: two in sequence. Do not start both reviewers in one step. The gate refuses another. A second failed review ends the chain. A pending check is not success. Stop at `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`. Two-Strike Architect Rule: 2 consecutive failed hotfix attempts lock edits until Architect RCA via Graphify/MemPalace/Memory plus `tool.py architect replan` and a fresh plan.
+Flow: Plan -> Goal -> branch `origin/<base>` (or worktree) -> commit/push -> Draft PR (`Closes #N`) -> fresh adversarial review -> Ready (`unpushed`: local review). Run `tool.py pre-done`/checks/shards pre-push; red CI: inspect every red job. PDCA cap is 3, not a quota. Do review 1 with the self-accept push. Reversible: one fresh-context adversarial review; hard-to-reverse: 2 sequential (Do not start both reviewers in one step). A second failed review ends the chain. The gate refuses another. Review with no product-file change is not a stall while delegate-log progress counts. A pending check is not success; stop at `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`. Two-Strike: 2 failed hotfixes lock edits until Architect RCA + `tool.py architect replan`.
 
 ## Route
 

@@ -161,7 +161,7 @@ SKILLS = (
      "Use for a read-only product decision before any scope is cut.",
      "on-demand"),
     ("local-agency", "portable", "skills/local-agency/SKILL.md",
-     "Free-first writer path: use a free/local model before a paid host writer.", "delegation"),
+     "Use in orchestrated mode for a free/local writer before paid subagents.", "delegation"),
     ("local-runtimes", "portable", "skills/local-runtimes/SKILL.md",
      "Use when the delegation ladder has already selected a local runtime.", "local-runtime"),
     ("brain-retrieval", "portable", "skills/brain-retrieval/SKILL.md",

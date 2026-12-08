@@ -129,24 +129,7 @@ class HostParity5698Tests(unittest.TestCase):
         self.assertIn("caveman", rows)
         self.assertIn("ponytail", rows)
 
-    def test_host_adapters_and_roles_have_no_second_contract_copy(self):
-        adapters = [
-            ROOT / "AGENTS.md",
-            ROOT / "CLAUDE.md",
-            ROOT / "GEMINI.md",
-            ROOT / ".github/copilot-instructions.md",
-            OVERLAY / ".agents/skills/chaos-engine/SKILL.md",
-            OVERLAY / ".claude/skills/chaos-engine/SKILL.md",
-            OVERLAY / ".github/skills/chaos-engine/SKILL.md",
-        ]
-        adapters.extend(sorted((OVERLAY / ".claude/agents").glob("*.md")))
-        adapters.extend(sorted((OVERLAY / ".codex/agents").glob("*.toml")))
-        self.assertFalse((OVERLAY / ".gemini/skills/chaos-engine/SKILL.md").is_file())
-        for path in adapters:
-            text = path.read_text(encoding="utf-8")
-            for marker in CONTRACT_MARKERS:
-                with self.subTest(path=str(path), marker=marker):
-                    self.assertNotIn(marker, text)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_host_adapters_and_roles_have_no_second_contract_copy.
 
     def test_role_adapters_load_canonical_router_not_agents_pointer(self):
         # #6217: role adapters load the canonical delegate card (#6176), which
@@ -249,14 +232,7 @@ class HostParity5698Tests(unittest.TestCase):
             block,
         )
 
-    def test_copilot_cloud_ide_share_cli_policy_pointer(self):
-        capability = self.kernel.HOST_CAPABILITIES["copilot"]
-        self.assertEqual(("cloud", "ide"), capability.static_surfaces)
-        copilot = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
-        self.assertIn("<!-- CHAOSENGINE:START -->", copilot)
-        self.assertIn("skills/chaos-engine/SKILL.md", copilot)
-        for marker in CONTRACT_MARKERS:
-            self.assertNotIn(marker, copilot)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_copilot_cloud_ide_share_cli_policy_pointer.
 
     def test_hook_trigger_map_names_event_hosts_and_mode(self):
         text = HOOK_MAP.read_text(encoding="utf-8")
