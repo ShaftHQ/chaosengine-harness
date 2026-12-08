@@ -19,6 +19,7 @@ Load exactly one L2 reference per turn. Keep other references unloaded.
 | Playwright Test fixtures, `storageState`, traces, clock, `playwright-cli` vs MCP, Test Agents healer gate | [playwright.md](references/playwright.md) |
 | Selenium 4.54 WebDriver BiDi modules, CDP retirement boundary, browser matrix | [selenium-bidi.md](references/selenium-bidi.md) |
 | Selenium 4 + Manager + Grid 4 topologies, `LocalFileDetector`, `/graphql` | [selenium-grid.md](references/selenium-grid.md) |
+| Guided product walkthrough video, VTT/SRT captions, & illustrated Markdown docs | [guided-video-docs.md](references/guided-video-docs.md) |
 
 ## Deferred
 

@@ -9,9 +9,12 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -256,6 +259,136 @@ class AgnixBarePlaceholderTest(unittest.TestCase):
         self.assertEqual([], bare_unclosed_tags(clean))
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_agnix_staged_markdown_has_no_bare_placeholders.
+
+
+class GuideVideoFlowTests(unittest.TestCase):
+    def test_guide_video_e2e_local_server_redaction_script_only_and_fail_fast(self):
+        import runtime.guide_video as guide_video
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                html_doc = "<html><body><h1>Demo Portal</h1><input type='password' class='secret-box'/><p class='pii'>alice@example.com</p></body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html_doc.encode("utf-8"))
+
+            def log_message(self, format, *args):
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                flow_file = root / "login-walkthrough.yaml"
+                flow_file.write_text(
+                    "schemaVersion: ce-web-flow/v1\n"
+                    "title: Demo Login Walkthrough\n"
+                    f"baseUrl: http://127.0.0.1:{port}\n"
+                    "redactSelectors:\n"
+                    "  - .pii\n"
+                    "steps:\n"
+                    "  - id: open-home\n"
+                    "    title: Open portal home\n"
+                    "    action: goto\n"
+                    "    url: /\n"
+                    "    narration: Navigate with key ${DEMO_API_SECRET} for alice@example.com.\n"
+                    "  - id: verify-title\n"
+                    "    title: Verify heading\n"
+                    "    action: assert_text\n"
+                    "    text: Demo Portal\n"
+                    "    narration: Confirm Demo Portal heading renders cleanly.\n",
+                    encoding="utf-8",
+                )
+                old_secret = sys.modules["os"].environ.get("DEMO_API_SECRET")
+                sys.modules["os"].environ["DEMO_API_SECRET"] = "SuperSecretToken_998877"
+                try:
+                    # 1. --script-only mode
+                    out_script = root / "out-script"
+                    script_res = guide_video.run_flow(flow_file, out_dir=out_script, script_only=True)
+                    self.assertEqual("script-only", script_res["status"])
+                    self.assertTrue(Path(script_res["script_path"]).is_file())
+                    self.assertIn('data-geometry="quantum-mandate-v4"', Path(script_res["intro_slate"]).read_text(encoding="utf-8"))
+
+                    # 2. Full run with mock fallback driver + script override + redaction check
+                    out_full = root / "out-full"
+                    edited_script = out_script / "narration-script.json"
+                    res = guide_video.run_flow(
+                        flow_file,
+                        out_dir=out_full,
+                        script_path=edited_script,
+                        driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"),
+                    )
+                    self.assertEqual("ok", res["status"])
+                    self.assertEqual(2, res["steps_completed"])
+                    self.assertIn("-16", " ".join(res["mux_command"]))
+                    cue_text = Path(res["cue_sheet"]).read_text(encoding="utf-8")
+                    vtt_text = Path(res["vtt"]).read_text(encoding="utf-8")
+                    srt_text = Path(res["srt"]).read_text(encoding="utf-8")
+                    guide_text = Path(res["guide"]).read_text(encoding="utf-8")
+                    for txt in (cue_text, vtt_text, srt_text, guide_text):
+                        self.assertNotIn("SuperSecretToken_998877", txt)
+                        self.assertNotIn("alice@example.com", txt)
+                    self.assertIn(".pii", cue_text)
+                    self.assertTrue(vtt_text.startswith("WEBVTT"))
+                    self.assertIn("-->", srt_text)
+                    self.assertIn("![Open portal home](frames/01-open-home.png)", guide_text)
+
+                    # 3. Fail-fast at step 3 stops before step 4
+                    bad_flow = root / "fail-step3.yaml"
+                    bad_flow.write_text(
+                        "schemaVersion: ce-web-flow/v1\n"
+                        "title: Fail Fast Demo\n"
+                        f"baseUrl: http://127.0.0.1:{port}\n"
+                        "steps:\n"
+                        "  - id: s1\n"
+                        "    action: goto\n"
+                        "    url: /\n"
+                        "  - id: s2\n"
+                        "    action: assert_text\n"
+                        "    text: Demo Portal\n"
+                        "  - id: s3\n"
+                        "    action: assert_text\n"
+                        "    text: NONEXISTENT_WIDGET_TEXT\n"
+                        "  - id: s4\n"
+                        "    action: screenshot\n",
+                        encoding="utf-8",
+                    )
+                    out_fail = root / "out-fail"
+                    fail_res = guide_video.run_flow(
+                        bad_flow,
+                        out_dir=out_fail,
+                        driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"),
+                    )
+                    self.assertEqual("failed", fail_res["status"])
+                    self.assertEqual("s3", fail_res["failed_step"])
+                    self.assertEqual(2, fail_res["completed_steps"])
+                    self.assertTrue(Path(fail_res["failure_report"]).is_file())
+                    self.assertFalse((out_fail / "frames" / "04-s4.png").exists())
+
+                    # 4. Paid TTS guard + tool.py CLI wiring
+                    with self.assertRaises(PermissionError):
+                        guide_video.run_flow(flow_file, out_dir=root / "paid-deny", tts_provider="elevenlabs", driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"))
+                    cli = subprocess.run(
+                        [sys.executable, str(harness_root(ROOT) / "tool.py"), "guide-video", str(flow_file), "--out-dir", str(root / "cli-out"), "--script-only"],
+                        cwd=str(ROOT),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(0, cli.returncode, cli.stderr)
+                    self.assertEqual("script-only", json.loads(cli.stdout)["status"])
+                finally:
+                    if old_secret is None:
+                        sys.modules["os"].environ.pop("DEMO_API_SECRET", None)
+                    else:
+                        sys.modules["os"].environ["DEMO_API_SECRET"] = old_secret
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":
