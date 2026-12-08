@@ -14,10 +14,12 @@ Baseline **median (p50)**, **tail (p95 / p99)**, **interpreter/VM floor**, and *
 | Go | `pprof` CPU & trace (`go test -bench -cpuprofile`) | `pprof -alloc_space`, `GODEBUG=gctrace=1` |
 | Rust | `cargo flamegraph`, `perf`, `criterion` | `dhat`, `heaptrack` |
 
-## 2. Cold-Start & Hook Path Discipline
+## 2. Cold-Start, Daemonization & Fallback Discipline
 
 - Measure bare runtime spawn cost (`floor_ms`) separately from module import and I/O cost.
-- Keep hot CLI/hook entrypoints dependency-free (stdlib only, lazy-import heavy submodules on the slow path only).
+- Keep hot CLI/hook entrypoints dependency-free (stdlib only, lazy capability imports over eager multi-shard `eval()` loaders).
+- For repeated per-tool hook invocations, use a persistent per-session worker (`hook_daemon.py` via `AF_UNIX` / authenticated `127.0.0.1` loopback) with `mtime` cache invalidation, bounded idle auto-exit (`IDLE_S = 300.0`), and fail-open direct fallback.
+- Provide zero-dependency local lexical (BM25) fallback over `harness-index.json` + local `wiki/*.md` before failing on optional external vector/graph stores.
 - Replace repeated subprocess calls inside loops with batched in-process checks or short-lived cached indexes.
 
 ## 3. Common Bottleneck Checklist

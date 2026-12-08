@@ -14,10 +14,11 @@ Walk the request or event across all five boundaries in order:
 | 4. Guard / business logic | Order-of-checks inversion, catch-22 self-blocks, wrong TTL/epoch scoping | Does rule A block the recovery command for rule B? |
 | 5. CLI / UI presentation | Tight character banners, JSON-vs-text stdout/stderr, log truncation | Can the caller actually read the full actionable command? |
 
-## 2. Explicit Catch-22 & State-Root Checks
+## 2. Explicit Catch-22, Parity & TUI Lifecycle Checks
 
 - **Self-blocking gates (catch-22):** verify the gate parses and permits its own recovery/receipt/ack command across POSIX shells (`&&`, `;`), PowerShell (`Set-Location`), `cmd.exe`, and `py -3`/python launchers while rejecting chained arbitrary commands.
-- **State-root drift:** confirm state paths resolve consistently when executed from subdirectories, nested symlinks, or linked `git worktree` checkouts (`git-common-dir` vs `cwd`).
+- **State-root drift & L2 reachability:** confirm state paths resolve consistently from subdirectories, symlinks, or linked `git worktree` checkouts (`git-common-dir` vs `cwd`), all L2 `references/*.md` cards appear in `harness-index.json`, and `launch.js` matches `launch.py` under differential payloads.
+- **Terminal / TUI lifecycle:** verify Alternate Screen Buffer (`\033[?1049h` / `\033[?1049l`), hidden cursor (`\033[?25l` / `\033[?25h`), `term_lines - 1` row clamping (zero primary scrollback growth), `SIGWINCH` resize redraw, `SIGHUP`/Windows `SIGBREAK` sentinel cleanup, and explicit user override of IDE-terminal auto-suppression (`ce-plan`).
 - **Presentation & truncation limits:** verify error banners and JSON outputs keep all required flags within host UI truncation windows (e.g., first 200-240 characters).
 
 ## 3. Escalation Rule

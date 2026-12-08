@@ -1,13 +1,21 @@
-"""Opt-in per-session hook worker. CE_HOOK_DAEMON=1. Idle cutoff is 5 minutes.
+"""Cross-OS per-session hook worker. CE_HOOK_DAEMON=1. Idle cutoff is 5 minutes.
 
 The clock is an argument. Tests advance it. The process does not sleep for the cutoff.
+POSIX uses AF_UNIX sockets (0600); Windows uses authenticated 127.0.0.1 loopback.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import hmac
+import importlib.util
+import io
+import json
 import os
+import secrets
 import socket
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -21,14 +29,147 @@ def idle_expired(last: float, now: float, idle_s: float = IDLE_S) -> bool:
     return (now - last) >= idle_s
 
 
+def _tracked_mtimes(hooks_dir: Path, project: Path | None = None) -> tuple[tuple[str, int], ...]:
+    watched: list[Path] = []
+    for sub in ("guard.py", "fast_path.py", "kernel.py"):
+        watched.append(hooks_dir / sub)
+    for parts_dir in (hooks_dir / "guard_parts", hooks_dir / "kernel_parts"):
+        if parts_dir.is_dir():
+            watched.extend(sorted(parts_dir.glob("*.py")))
+    if project is not None:
+        watched.append(project / ".chaos-engine-hosts.json")
+    sig: list[tuple[str, int]] = []
+    for path in watched:
+        try:
+            sig.append((str(path), path.stat().st_mtime_ns))
+        except OSError:
+            sig.append((str(path), -1))
+    return tuple(sig)
+
+
+class _GuardDispatcher:
+    """In-memory cached guard runner with mtime invalidation."""
+
+    def __init__(self, hooks_dir: Path | None = None) -> None:
+        self.hooks_dir = hooks_dir or Path(__file__).resolve().parent
+        self._mtimes: tuple[tuple[str, int], ...] = ()
+        self._code = None
+        self._fast_code = None
+
+    def _ensure_loaded(self, project: Path | None = None) -> None:
+        sig = _tracked_mtimes(self.hooks_dir, project)
+        if self._code is not None and sig == self._mtimes:
+            return
+        guard_path = self.hooks_dir / "guard.py"
+        if guard_path.is_file():
+            self._code = compile(guard_path.read_bytes(), str(guard_path), "exec")
+        fast_path = self.hooks_dir / "fast_path.py"
+        if fast_path.is_file():
+            self._fast_code = compile(fast_path.read_bytes(), str(fast_path), "exec")
+        else:
+            self._fast_code = None
+        self._mtimes = sig
+
+    def is_stale(self, project: Path | None = None) -> bool:
+        return bool(self._mtimes) and _tracked_mtimes(self.hooks_dir, project) != self._mtimes
+
+    def run(
+        self,
+        raw_payload: str,
+        *,
+        cwd: str | None = None,
+        host: str = "",
+        event: str = "",
+    ) -> tuple[int, str, str]:
+        project = Path(cwd) if cwd else Path.cwd()
+        self._ensure_loaded(project)
+        if self._code is None:
+            return 1, "", "ChaosEngine guard.py missing"
+
+        overlay_root = str(self.hooks_dir.parent)
+        if overlay_root not in sys.path:
+            sys.path.insert(0, overlay_root)
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        old_stdin, old_stdout, old_stderr = sys.stdin, sys.stdout, sys.stderr
+        old_cwd = os.getcwd()
+        old_env = {
+            k: os.environ.get(k)
+            for k in ("CHAOS_ENGINE_HOST", "CHAOS_ENGINE_HOOK_EVENT")
+        }
+        code = 0
+        try:
+            if cwd and Path(cwd).is_dir():
+                os.chdir(cwd)
+            if host:
+                os.environ["CHAOS_ENGINE_HOST"] = host
+            if event:
+                os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
+            if self._fast_code is not None and raw_payload:
+                fast_ns: dict[str, object] = {
+                    "__name__": "_ce_daemon_fast_path",
+                    "__file__": str(self.hooks_dir / "fast_path.py"),
+                }
+                exec(self._fast_code, fast_ns)  # noqa: S102
+                fn = fast_ns.get("handled")
+                if callable(fn) and fn(raw_payload, project):
+                    if host.strip().casefold() == "antigravity":
+                        return 0, json.dumps({"decision": "allow"}) + "\n", ""
+                    return 0, "{}\n", ""
+
+            sys.stdin = io.StringIO(raw_payload)
+            sys.stdout = out_buf
+            sys.stderr = err_buf
+            guard_path = self.hooks_dir / "guard.py"
+            main_globals = {
+                "__name__": "__main__",
+                "__file__": str(guard_path),
+                "__package__": None,
+            }
+            try:
+                exec(self._code, main_globals)  # noqa: S102
+            except SystemExit as exc:
+                raw_code = exc.code
+                if raw_code is None:
+                    code = 0
+                elif isinstance(raw_code, int):
+                    code = int(raw_code)
+                else:
+                    err_buf.write(str(raw_code) + "\n")
+                    code = 1
+        except Exception as exc:
+            err_buf.write(f"hook_daemon error: {exc}\n")
+            code = 1
+        finally:
+            sys.stdin, sys.stdout, sys.stderr = old_stdin, old_stdout, old_stderr
+            with contextlib.suppress(OSError):
+                os.chdir(old_cwd)
+            for key, prior in old_env.items():
+                if prior is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = prior
+        return code, out_buf.getvalue(), err_buf.getvalue()
+
+
 class Worker:
     """In-process worker. ``clock`` returns seconds. ``poll`` stops it at the cutoff."""
 
-    def __init__(self, clock: Callable[[], float], idle_s: float = IDLE_S) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float],
+        idle_s: float = IDLE_S,
+        *,
+        token: str = "",
+        hooks_dir: Path | None = None,
+    ) -> None:
         self.clock = clock
         self.idle_s = idle_s
+        self.token = token
         self.last = clock()
         self.alive = True
+        self.dispatcher = _GuardDispatcher(hooks_dir)
 
     def poll(self) -> bool:
         if idle_expired(self.last, self.clock(), self.idle_s):
@@ -39,12 +180,45 @@ class Worker:
         if not self.poll():
             return ""
         self.last = self.clock()
-        return payload
+        stripped = payload.lstrip()
+        if not stripped.startswith("{"):
+            return payload
+        try:
+            doc = json.loads(payload)
+        except ValueError:
+            return payload
+        if not isinstance(doc, dict):
+            return payload
+        if doc.get("__ce_daemon_v1__"):
+            if self.token and not hmac.compare_digest(str(doc.get("token") or ""), self.token):
+                return json.dumps({"exit_code": 2, "stdout": "", "stderr": "unauthorized hook daemon token"})
+            raw_payload = str(doc.get("payload") or "")
+            cwd = doc.get("cwd")
+            host = str(doc.get("host") or "")
+            event = str(doc.get("event") or "")
+        elif "hook_event_name" in doc or "hookEventName" in doc:
+            raw_payload = payload
+            cwd = doc.get("cwd")
+            host = ""
+            event = str(doc.get("hook_event_name") or doc.get("hookEventName") or "")
+        else:
+            return payload
+        code, stdout, stderr = self.dispatcher.run(
+            raw_payload,
+            cwd=str(cwd) if isinstance(cwd, str) and cwd else None,
+            host=host,
+            event=event,
+        )
+        return json.dumps({"exit_code": code, "stdout": stdout, "stderr": stderr})
+
+
+def _safe_session(session: str) -> str:
+    return "".join(char for char in session if char.isalnum() or char in "-_")[:80] or "session"
 
 
 def socket_path(session: str, root: Path | None = None) -> Path:
     base = root or Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
-    safe = "".join(char for char in session if char.isalnum() or char in "-_")[:80] or "session"
+    safe = _safe_session(session)
     candidate = base / f"ce-hook-{safe}.sock"
     if len(str(candidate).encode("utf-8")) >= 96:
         digest = hashlib.sha256(session.encode("utf-8")).hexdigest()[:16]
@@ -52,8 +226,49 @@ def socket_path(session: str, root: Path | None = None) -> Path:
     return candidate
 
 
+def endpoint_path(session: str, project: Path | None = None) -> Path:
+    safe = _safe_session(session)
+    if project is not None:
+        return Path(project) / ".chaos-engine-state" / f"hook-daemon-{safe}.json"
+    return Path(tempfile.gettempdir()) / f"ce-hook-{safe}.json"
+
+
+def _write_endpoint(path: Path, *, port: int, token: str, pid: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps({"host": "127.0.0.1", "port": port, "token": token, "pid": pid}).encode("utf-8")
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, body)
+    finally:
+        os.close(fd)
+
+
+def _read_endpoint(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    if not isinstance(doc.get("port"), int) or not isinstance(doc.get("token"), str):
+        return None
+    return doc
+
+
 def worker_up(path: Path) -> bool:
-    if not path.exists():
+    if path.suffix == ".json":
+        info = _read_endpoint(path)
+        if not info:
+            return False
+        try:
+            client = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=0.05)
+            client.close()
+            return True
+        except OSError:
+            return False
+    if not path.exists() or not hasattr(socket, "AF_UNIX"):
         return False
     try:
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -65,12 +280,22 @@ def worker_up(path: Path) -> bool:
     return True
 
 
-def ask(path: Path, payload: str) -> str | None:
+def ask(path: Path, payload: str, *, tcp_port: int | None = None) -> str | None:
     """Send one payload. None when the worker is absent, so the caller cold-starts."""
     try:
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(0.2)
-        client.connect(str(path))
+        if tcp_port is not None:
+            client = socket.create_connection(("127.0.0.1", int(tcp_port)), timeout=0.5)
+        elif path.suffix == ".json":
+            info = _read_endpoint(path)
+            if not info:
+                return None
+            client = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=0.5)
+        else:
+            if not hasattr(socket, "AF_UNIX"):
+                return None
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(0.5)
+            client.connect(str(path))
         client.sendall(payload.encode("utf-8"))
         client.shutdown(socket.SHUT_WR)
         chunks = []
@@ -85,17 +310,40 @@ def ask(path: Path, payload: str) -> str | None:
     return b"".join(chunks).decode("utf-8")
 
 
-def serve(path: Path, clock: Callable[[], float] | None = None) -> None:
+def serve(
+    path: Path,
+    clock: Callable[[], float] | None = None,
+    *,
+    token: str = "",
+    use_tcp: bool | None = None,
+    hooks_dir: Path | None = None,
+    ready_event=None,
+) -> None:
     """One session worker. Stops after the idle cutoff with no request."""
     clock = clock or time.monotonic
+    tcp_mode = (os.name == "nt" or not hasattr(socket, "AF_UNIX") or path.suffix == ".json") if use_tcp is None else use_tcp
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         path.unlink()
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(str(path))
-    server.listen(8)
-    server.settimeout(0.05)
-    worker = Worker(clock)
+    if tcp_mode:
+        auth_token = token or secrets.token_hex(24)
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(8)
+        server.settimeout(0.05)
+        port = int(server.getsockname()[1])
+        _write_endpoint(path, port=port, token=auth_token, pid=os.getpid())
+        worker = Worker(clock, token=auth_token, hooks_dir=hooks_dir)
+    else:
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o600)
+        server.listen(8)
+        server.settimeout(0.05)
+        worker = Worker(clock, token=token, hooks_dir=hooks_dir)
+    if ready_event is not None:
+        ready_event.set()
     try:
         while worker.poll():
             try:
@@ -114,20 +362,81 @@ def serve(path: Path, clock: Callable[[], float] | None = None) -> None:
     finally:
         server.close()
         if path.exists():
-            path.unlink()
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+def dispatch_via_daemon(
+    raw: str,
+    *,
+    cwd: Path | None = None,
+    host: str = "",
+    event: str = "",
+) -> tuple[int, str, str] | None:
+    """Query active daemon socket/endpoint if CE_HOOK_DAEMON=1. Fail open (None) on miss."""
+    if os.environ.get("CE_HOOK_DAEMON") != "1" or not raw:
+        return None
+    session = os.environ.get("CE_HOOK_SESSION") or "session"
+    explicit = os.environ.get("CE_HOOK_DAEMON_SOCK")
+    if explicit:
+        path = Path(explicit)
+    elif os.name == "nt":
+        path = endpoint_path(session, cwd)
+    else:
+        path = socket_path(session)
+        if not path.exists() and cwd is not None:
+            alt = endpoint_path(session, cwd)
+            if alt.is_file():
+                path = alt
+    token = ""
+    if path.suffix == ".json":
+        info = _read_endpoint(path)
+        if not info:
+            return None
+        token = str(info.get("token") or "")
+    envelope = json.dumps(
+        {
+            "__ce_daemon_v1__": True,
+            "token": token,
+            "payload": raw,
+            "cwd": str(cwd or Path.cwd()),
+            "host": host or os.environ.get("CHAOS_ENGINE_HOST", ""),
+            "event": event or os.environ.get("CHAOS_ENGINE_HOOK_EVENT", ""),
+        }
+    )
+    answer = ask(path, envelope)
+    if answer is None or not answer.strip():
+        return None
+    try:
+        resp = json.loads(answer)
+    except ValueError:
+        return None
+    if not isinstance(resp, dict) or "exit_code" not in resp:
+        return None
+    return int(resp["exit_code"]), str(resp.get("stdout") or ""), str(resp.get("stderr") or "")
 
 
 def handled(raw: str) -> bool:
     """When the daemon is requested and a worker answers, the cold path is skipped."""
     if os.environ.get("CE_HOOK_DAEMON") != "1" or not raw:
         return False
-    path = Path(os.environ["CE_HOOK_DAEMON_SOCK"]) if os.environ.get("CE_HOOK_DAEMON_SOCK") else socket_path(
-        os.environ.get("CE_HOOK_SESSION") or "session"
-    )
-    answer = ask(path, raw)
-    if answer is None:
+    res = dispatch_via_daemon(raw)
+    if res is None:
+        # Backward compat: if custom non-JSON test daemon answers raw echo
+        session = os.environ.get("CE_HOOK_SESSION") or "session"
+        path = Path(os.environ["CE_HOOK_DAEMON_SOCK"]) if os.environ.get("CE_HOOK_DAEMON_SOCK") else socket_path(session)
+        answer = ask(path, raw)
+        if answer is None:
+            return False
+        if answer and not answer.lstrip().startswith("{"):
+            sys.stdout.write(answer)
+            return True
         return False
-    import sys
-
-    sys.stdout.write(answer)
+    code, stdout, stderr = res
+    if stdout:
+        sys.stdout.write(stdout)
+    if stderr:
+        sys.stderr.write(stderr)
+    if code != 0:
+        raise SystemExit(code)
     return True
