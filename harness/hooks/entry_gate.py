@@ -13,6 +13,8 @@ from pathlib import Path
 STATE_VERSION = 1
 STATE_DIR_NAME = "sessions"
 ENTRY_SUFFIX = ".entry.json"
+UNPUSHED_SUFFIX = ".unpushed"
+LATEST_SESSION_FILE = "latest"
 DEFAULT_ACTIVE_PILLARS = (
     "caveman=ultra",
     "ponytail=ultra",
@@ -119,6 +121,75 @@ def session_hash(session_id: str) -> str:
 def entry_state_path(root: Path | None, session_id: str) -> Path:
     base = resolve_entry_root(root)
     return base / ".chaos-engine-state" / STATE_DIR_NAME / f"{session_hash(session_id)}{ENTRY_SUFFIX}"
+
+
+def latest_session_path(root: Path | None = None) -> Path:
+    base = resolve_entry_root(root)
+    return base / ".chaos-engine-state" / STATE_DIR_NAME / LATEST_SESSION_FILE
+
+
+def persist_latest_session(session_id: str, *, root: Path | None = None) -> Path | None:
+    """Persist the latest active session_id atomically for subshell entry ack fallback (#675)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return None
+    path = latest_session_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}")
+    tmp.write_text(sid + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def read_latest_session(root: Path | None = None) -> str:
+    path = latest_session_path(root)
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def unpushed_state_path(root: Path | None, session_id: str) -> Path:
+    base = resolve_entry_root(root)
+    key = session_hash(session_id or "default")
+    return base / ".chaos-engine-state" / STATE_DIR_NAME / f"{key}{UNPUSHED_SUFFIX}"
+
+
+def arm_unpushed(session_id: str, *, root: Path | None = None, now: float | None = None) -> Path:
+    """Arm session-scoped PreToolUse deny on git push and gh pr create (#679)."""
+    path = unpushed_state_path(root, session_id or "default")
+    _write_entry_state(
+        path,
+        {
+            "schemaVersion": STATE_VERSION,
+            "sessionId": str(session_id or "default"),
+            "armed": True,
+            "updatedAt": float(time.time() if now is None else now),
+        },
+    )
+    return path
+
+
+def is_unpushed(session_id: str, *, root: Path | None = None) -> bool:
+    candidates = [str(session_id or "").strip()]
+    if not candidates[0]:
+        latest = read_latest_session(root)
+        if latest:
+            candidates.append(latest)
+        candidates.append("default")
+    for sid in candidates:
+        if not sid:
+            continue
+        path = unpushed_state_path(root, sid)
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        if not isinstance(payload, dict) or payload.get("armed", True):
+            return True
+    return False
 
 
 def _canonical(tool_name: str) -> str:

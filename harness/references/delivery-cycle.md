@@ -6,6 +6,10 @@ A failing test flags an investigation, not a product change. The rule is in [tes
 
 ## Order
 
+Default execution mode is **`single`** (solo implementation + fresh-context adversarial review). `orchestrated` (delegation-first) is opt-in via config (`[execution] mode = "orchestrated"`) or explicit owner prompt.
+
+0. **Single-mode lifecycle:** Plan -> Goal -> `git fetch origin` -> fresh branch from `origin/<base>` (worktree-isolated when primary checkout is dirty/active) -> solo slice implementation + local checks -> frequent commit & push -> open **Draft PR** on final implementation push -> fresh-context adversarial review (parallel with first CI; Round 2 sequentially only if hard-to-reverse) -> fix findings, push, and mark Ready once reviews and required checks are green.
+   - **Enforced `unpushed` mode:** When the owner asks to keep work local/unpushed, `.chaos-engine-state/sessions/<hash>.unpushed` arms a session-scoped `PreToolUse` deny on `git push` and `gh pr create`; run all requested fresh-context adversarial review rounds locally against `<base>...HEAD` before reporting done.
 1. Architect. Bigger picture first, then the architect tier for the blast radius.
 2. Run at most 3 PDCA iterations (Plan, Do, Check, Act). Stop when Check accepts. Do not start a fourth iteration. Two failed attempts on one approach: step back and re-plan. "At most 3" is a cap, not a quota.
 3. Self-accept, then push and start adversarial review 1 together. Do not wait for CI before review 1. Do not start review 1 and review 2 in the same step. Do not run the two reviews in parallel.
