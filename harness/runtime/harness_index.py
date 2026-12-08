@@ -171,6 +171,9 @@ SKILLS = (
     ("mcp-cli", "portable", "skills/mcp-cli/SKILL.md",
      "Use tool.py mcp to call one MCP server. A lease is opt-in only.",
      "on-demand"),
+    ("requirements-intake", "portable", "skills/requirements-intake/SKILL.md",
+     "Use when pulling Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and acceptance criteria.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",
@@ -845,6 +848,10 @@ def render_tool_help_text(names: str) -> str:
         "local-runtime (verify smoke test and budget analysis for local OpenAI-compat runtimes):\n"
         "  tool.py local-runtime verify [--base-url URL] [--model NAME] [--receipt PATH]\n"
         "  tool.py local-runtime budget [--context N] [--headroom PCT] [--hardware-json PATH]\n"
+        "\n"
+        "intake / kb (requirements intake and code-backed domain KB):\n"
+        "  tool.py intake REF [--seed-plan] [--plan-task NAME]\n"
+        "  tool.py kb build-kb [--dry-run] | impact QUERY | lint\n"
     )
 
 

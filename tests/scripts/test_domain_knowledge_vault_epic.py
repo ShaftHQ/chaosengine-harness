@@ -18,6 +18,9 @@ ensure_import_path(ROOT)
 import runtime.brain_bridge as brain_bridge  # noqa: E402
 import runtime.domain_vault as domain_vault  # noqa: E402
 import runtime.explore as explore  # noqa: E402
+import runtime.intake as intake  # noqa: E402
+import runtime.plan_model as plan_model  # noqa: E402
+import runtime.pre_done_review as pre_done_review  # noqa: E402
 import runtime.user_overlay as user_overlay  # noqa: E402
 
 
@@ -144,3 +147,115 @@ def test_vault_engine_lint_file_back_retrieval_and_sessionstart_indicator(tmp_pa
     # CLI wiring via tool.py vault status
     cli = subprocess.run([sys.executable, str(tool_entry(ROOT)), "vault", "status", "--project", str(proj)], cwd=str(ROOT), capture_output=True, text=True, check=False)
     assert cli.returncode == 0 and json.loads(cli.stdout)["wiki_pages"] >= 4
+
+
+def test_issue_698_intake_business_kb_impact_lint_and_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    proj = tmp_path / "app"
+    (proj / "src").mkdir(parents=True)
+    (proj / "tests").mkdir(parents=True)
+    (proj / ".chaos-engine").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CHAOS_ENGINE_STATE_ROOT", str(tmp_path / "ce-state"))
+    monkeypatch.chdir(proj)
+
+    (proj / "src" / "pricing.py").write_text(
+        "@app.get('/api/pricing/quote')\n"
+        "class OrderQuote:\n"
+        "    pass\n"
+        "def quote_total(total: int) -> int:\n"
+        "    if total < 50:  # minimum basket threshold\n"
+        "        raise ValueError('minimum basket')\n"
+        "    return total\n",
+        encoding="utf-8",
+    )
+    (proj / "tests" / "test_pricing.py").write_text("def test_quote_total():\n    assert True\n", encoding="utf-8")
+
+    # 1. Ref parsing + needs-auth fail-safe without tokens
+    assert intake.parse_work_item_ref("https://acme.atlassian.net/browse/PAY-42")["provider"] == "jira"
+    assert intake.parse_work_item_ref("AB#99")["provider"] == "azure-boards"
+    assert intake.parse_work_item_ref("ShaftHQ/chaosengine-harness#698")["provider"] == "github"
+    assert intake.parse_work_item_ref("gl#17")["provider"] == "gitlab"
+    for var in ("JIRA_API_TOKEN", "JIRA_BASE_URL", "AZURE_DEVOPS_EXT_PAT", "ADO_PAT", "GITLAB_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    blocked = intake.hydrate_work_item(proj, "PAY-42", transport=lambda p: intake._default_transport({"provider": "jira", "id": "PAY-42", "url": "PAY-42"}))
+    assert blocked["status"] == "needs-auth"
+
+    # 2. Jira ADF + Azure HTML + GitHub --seed-plan hydration with secret scrubbing
+    fake_tok = "ghp_" + ("A" * 24)
+    jira_res = intake.hydrate_work_item(
+        proj,
+        "https://acme.atlassian.net/browse/PAY-42",
+        transport=lambda p: {
+            "status": "ok",
+            "source": "mock:jira",
+            "payload": {
+                "key": "PAY-42",
+                "fields": {
+                    "summary": "Checkout minimum basket quote",
+                    "status": {"name": "Ready"},
+                    "description": {
+                        "type": "doc",
+                        "content": [
+                            {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Acceptance Criteria"}]},
+                            {"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": f"Return quote under 200ms token {fake_tok}"}]}]}]},
+                            {"type": "paragraph", "content": [{"type": "text", "text": "Should provide clean UX."}]},
+                        ],
+                    },
+                },
+            },
+        },
+        seed_plan=True,
+        plan_task="pay-42",
+    )
+    assert jira_res["status"] == "ok" and jira_res["seeded_plan"] == "pay-42"
+    assert fake_tok not in Path(jira_res["raw_path"]).read_text(encoding="utf-8")
+    assert any("AC-1" == ac["id"] for ac in jira_res["acceptance_criteria"])
+    assert any("ambiguous" in q.casefold() or "clean" in q.casefold() for q in jira_res["open_questions"])
+    assert (proj / ".chaos-engine-state" / "plans" / "pay-42.json").is_file() or plan_model.load("pay-42") is not None
+
+    ado_res = intake.hydrate_work_item(
+        proj,
+        "AB#77",
+        transport=lambda p: {
+            "status": "ok",
+            "source": "mock:ado",
+            "payload": {
+                "id": 77,
+                "fields": {
+                    "System.Title": "Quote endpoint HTML spec",
+                    "System.State": "Active",
+                    "System.Description": "<p>Compute <strong>order</strong> quote &amp; validate.</p>",
+                    "Microsoft.VSTS.Common.AcceptanceCriteria": "<ul><li>Reject total &lt; 50 with HTTP 400</li></ul>",
+                },
+            },
+        },
+    )
+    assert ado_res["id"] == "AB#77" and any("Reject total < 50" in ac["text"] for ac in ado_res["acceptance_criteria"])
+
+    # 3. build_kb + kb_impact + new lint codes
+    kb = domain_vault.build_kb(proj)
+    assert kb["counts"]["routes"] >= 1 and any("capabilities/" in p for p in kb["written"])
+    assert any("rules/" in p for p in kb["written"])
+    impact = domain_vault.kb_impact(proj, "/api/pricing/quote")
+    assert impact["query"] == "/api/pricing/quote" and impact["touched_capabilities"] and impact["code_entrypoints"]
+
+    overlay = user_overlay.project_overlay(proj)
+    (overlay / "wiki" / "rules" / "bad-rule.md").write_text(
+        "---\ntitle: Bad Rule\ntype: rule\ntags: []\nsources: []\nupdated_at: 2026-12-08\nverified_by: x\nstatus: active\n---\nMissing file `src/missing.py:99`.\n[[index]] [[traceability-matrix]]\n",
+        encoding="utf-8",
+    )
+    (overlay / "wiki" / "rules" / "orphan-rule.md").write_text(
+        "---\ntitle: Orphan Rule\ntype: rule\ntags: []\nsources: []\nupdated_at: 2026-12-08\nverified_by: x\nstatus: active\n---\nUnanchored invariant prose without citation.\n[[index]] [[traceability-matrix]]\n",
+        encoding="utf-8",
+    )
+    codes = {f["code"] for f in domain_vault.lint(proj)}
+    assert {"broken-code-citation", "orphan-rule"} <= codes
+
+    # 4. Pre-done mechanical gate + CLI wiring
+    problems = pre_done_review.mechanical_problems(
+        {"project_root": str(proj), "product_domain_changed": True, "kb_synced": False, "kb_lint_clean": False}
+    )
+    assert any("business-kb:" in p for p in problems) and any("vault lint" in p for p in problems)
+    cli_kb = subprocess.run([sys.executable, str(tool_entry(ROOT)), "kb", "impact", "/api/pricing/quote", "--project", str(proj)], cwd=str(ROOT), capture_output=True, text=True, check=False)
+    assert cli_kb.returncode == 0 and "src/pricing.py" in cli_kb.stdout
