@@ -68,6 +68,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |
 | Model routing | Configure user-owned tier routing profiles, cache-stable prefixes, and quota-aware fallback | [`model-routing.md`](model-routing.md) |
 | No proxy | A task would install or wrap a traffic proxy; never install one | [`no-proxy.md`](no-proxy.md) |
+| Non-functional testing | Load (k6/JMeter), WCAG 2.2 AA, visual regression, and chaos fault injection | [`../skills/non-functional-testing/SKILL.md`](../skills/non-functional-testing/SKILL.md) |
 | OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/local-runtimes/references/omniroute.md`](../skills/local-runtimes/references/omniroute.md) |
 | OpenCode delegate | One free local OpenCode writer pass from a preflighted brief | [`../skills/opencode-delegate/SKILL.md`](../skills/opencode-delegate/SKILL.md) |
 | Org lessons hub | Propose redacted lessons to an org-owned Git hub and sync reviewed packs into the overlay | [`../docs/guides/org-lessons-hub.md`](../../docs/guides/org-lessons-hub.md) |

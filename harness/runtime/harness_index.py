@@ -174,6 +174,9 @@ SKILLS = (
     ("requirements-intake", "portable", "skills/requirements-intake/SKILL.md",
      "Use when pulling Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and acceptance criteria.",
      "on-demand"),
+    ("non-functional-testing", "portable", "skills/non-functional-testing/SKILL.md",
+     "Use when designing performance, load, WCAG accessibility, visual regression, or chaos engineering test suites.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",

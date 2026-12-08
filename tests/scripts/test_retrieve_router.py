@@ -557,6 +557,9 @@ class RetrieveRouterTest(unittest.TestCase):
                     ("selenium bidi", "selenium-bidi.md"),
                     ("testng parallel", "testng.md"),
                     ("tiered enterprise pricing", "pricing.md"),
+                    ("wcag contrast axe", "accessibility-wcag.md"),
+                    ("toxiproxy fault injection", "chaos-and-fault-injection.md"),
+                    ("pact consumer async", "consumer-contracts-and-async.md"),
                 ):
                     t0 = time.perf_counter()
                     receipt = self.retrieve.retrieve(query, project=project, account=False)
