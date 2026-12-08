@@ -41,8 +41,9 @@ BUNDLE_CAP = 9500
 # 15 MiB + 128 KiB covers #645 + #650 parity/TUI/plan-sync waves and test suites.
 # 2026-12-07 issue 652. Census was 15893766 (34054 over that cap) after the
 # two-strike gate and tests/scripts/test_subagent_pillars_and_two_strike_architect.py.
-# 15 MiB + 168 KiB covers that tree.
-SIZE_CAP = 15 * 1024 * 1024 + 168 * 1024
+# 2026-12-07 mega PR (#657, #667, #668, #658). Census measured 15982141 (81469 over
+# the #652 cap). 15 MiB + 264 KiB covers the combined fixes and regression suites.
+SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {

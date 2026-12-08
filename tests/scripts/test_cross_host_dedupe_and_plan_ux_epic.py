@@ -441,10 +441,15 @@ def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
     checklist_md = repo / ".chaos-engine-state" / "active-checklist.md"
     assert "Repo local goal" in checklist_md.read_text(encoding="utf-8")
 
-    # Even with CHAOS_ENGINE_TASKS_DIR unset, SessionStart / SubagentStart / Stop use repo-local tasks
+    # Even with CHAOS_ENGINE_TASKS_DIR unset, fresh SessionStart isolates the session
+    # by resetting active-checklist.md to empty and binding .active-session.json to "".
     monkeypatch.delenv("CHAOS_ENGINE_TASKS_DIR", raising=False)
     guard._clear_stale_session_plan(repo, "sess-named-1")
-    assert "Repo local goal" in checklist_md.read_text(encoding="utf-8")
+    assert "Waiting for task (0/0)" in checklist_md.read_text(encoding="utf-8")
+
+    # Explicit resume rebinds the active session to named-local, after which
+    # SubagentStart / Stop / PostToolUse operate on repo-local tasks even with CHAOS_ENGINE_TASKS_DIR unset.
+    plan_model.bind_active_task("named-local", session_id="sess-named-1", root=repo)
 
     # 2) SubagentStart + Stop plan sync work on repo-local plans when CHAOS_ENGINE_TASKS_DIR is unset
     guard._sync_plan_subagent_start(
@@ -581,3 +586,114 @@ def test_review2_shell_mutations_trigger_begin_diff_and_direct_edits_log(
         log_path = repo / ".chaos-engine-state" / "direct-edits.jsonl"
         assert log_path.is_file(), f"missing direct-edits.jsonl for {cmd}"
         assert "README.md" in log_path.read_text(encoding="utf-8")
+
+
+# 7. Issue #658: Session-scoped plan isolation, Antigravity native todo mirroring, and empty-state TUI
+def test_issue_658_fresh_session_hides_stale_named_plan_and_renders_empty_tui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    (tmp_path / ".chaos-engine").mkdir()
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic658_guard")
+
+    stale_steps = [
+        plan_model.blank_step(f"s{i}", f"Policy step {i}", "done" if i <= 5 else "pending")
+        for i in range(1, 10)
+    ]
+    plan_model.save(plan_model.fresh_plan("policy-645", stale_steps, goal="Old policy 645", now=10.0))
+    assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
+
+    # Fresh top-level SessionStart hides stale named plan and resets active-checklist.md
+    guard._clear_stale_session_plan(tmp_path, "fresh-agy-session")
+    assert plan_cli.latest_active_task(root=tmp_path) is None
+    checklist_md = (tmp_path / ".chaos-engine-state" / "active-checklist.md").read_text(encoding="utf-8")
+    assert "Waiting for task (0/0)" in checklist_md
+
+    # watch_task(--latest) in TTY mode renders empty TUI box (never policy-645)
+    class _Tty(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    sink = _Tty()
+    caps = plan_render.fixed_caps(unicode=True, width=72, tty=True, color="truecolor")
+    rc = plan_cli.watch_task("", latest=True, is_tty=True, caps=caps, out=sink, max_loops=0, project=tmp_path)
+    assert rc == 0
+    rendered = sink.getvalue()
+    assert "ChaosEngine Plan" in rendered
+    assert "Ready" in rendered
+    assert "0/0 done" in rendered
+    assert "policy-645" not in rendered
+
+
+def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without_hijack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    (tmp_path / ".chaos-engine").mkdir()
+    guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic658_guard2")
+    kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic658_kernel")
+
+    stale = plan_model.fresh_plan(
+        "policy-645",
+        [plan_model.blank_step("s1", "Old policy step", "pending")],
+        goal="Old policy 645",
+        now=10.0,
+    )
+    plan_model.save(stale)
+
+    # Fresh SessionStart
+    guard._clear_stale_session_plan(tmp_path, "agy-sess-77")
+    assert plan_cli.latest_active_task(root=tmp_path) is None
+
+    # 1) Subagent in fresh session creates a new session plan, leaving policy-645 untouched
+    assert plan_autoseed.resolve_active_plan(tmp_path) == "session-agy-sess-77"
+    plan_autoseed.record_delegation_start("session-agy-sess-77", "dlg-1", "host-writer/paid-brief.md")
+    assert plan_model.load("policy-645")["steps"][0]["status"] == "pending"
+    assert len(plan_model.load("policy-645")["steps"]) == 1
+    assert plan_cli.latest_active_task(root=tmp_path) == "session-agy-sess-77"
+
+    # 2) Clear session and replay Antigravity native 7-step list via PostToolUse
+    guard._clear_stale_session_plan(tmp_path, "agy-sess-88")
+    assert plan_cli.latest_active_task(root=tmp_path) is None
+    steps_payload = {
+        "steps": [
+            {"title": f"Wave {i}: native step {i}", "status": "in_progress" if i == 1 else "pending"}
+            for i in range(1, 8)
+        ]
+    }
+    assert kernel.mirror_todo_tool("set_plan", steps_payload, session_id="agy-sess-88") is True
+    bound = plan_cli.latest_active_task(root=tmp_path)
+    assert bound == "session-agy-sess-88"
+    loaded = plan_model.load(bound)
+    assert len(loaded["steps"]) == 7
+    assert loaded["steps"][0]["status"] == "in_progress"
+
+    # 3) Explicit tool.py resume rebinds to policy-645
+    from runtime import task_ledger
+
+    task_ledger.record(
+        "policy-645",
+        "s1",
+        next_action="Resume policy 645",
+        now=50.0,
+    )
+    assert task_ledger.main(["policy-645"], command="resume") == 0
+    assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
+
+    # 4) SubagentStart & PreCompact/PostCompact preserve bound plan
+    guard._session_start_output(
+        {"hook_event_name": "SessionStart", "native_hook_event_name": "SubagentStart", "agent_id": "sub-1", "session_id": "agy-sess-88", "cwd": str(tmp_path)},
+        "SessionStart",
+        "agy-sess-88",
+        "tok",
+    )
+    assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
+    guard._session_start_output(
+        {"hook_event_name": "PreCompact", "session_id": "agy-sess-88", "cwd": str(tmp_path)},
+        "PreCompact",
+        "agy-sess-88",
+        "tok",
+    )
+    assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"

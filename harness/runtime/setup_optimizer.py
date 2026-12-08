@@ -46,8 +46,113 @@ def _active_marketplace(path: Path) -> bool:
     return path.parent.name == "plugins" and path.name == "chaos-engine"
 
 
+def _has_valid_marketplace_manifest(path: Path) -> bool:
+    """True when *path* holds a live ChaosEngine marketplace or plugin bundle."""
+    if not path.is_dir():
+        return False
+    return any(
+        candidate.exists()
+        for candidate in (
+            path / ".claude-plugin" / "marketplace.json",
+            path / ".agents" / "plugins" / "marketplace.json",
+            path / "plugins" / "chaos-engine" / ".codex-plugin" / "plugin.json",
+            path / "plugins" / "chaos-engine" / ".claude-plugin" / "plugin.json",
+            path / "plugins" / "chaos-engine",
+        )
+    )
+
+
+def _hashed_marketplace_name(key: str) -> str | None:
+    tail = key.rsplit("@", 1)[-1]
+    return tail if _HASHED.fullmatch(tail) else None
+
+
+def _entry_has_live_backing(entry: object) -> bool:
+    """True when a marketplace/plugin registry record points to an existing bundle/project."""
+    items = entry if isinstance(entry, list) else [entry]
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for field in ("projectPath", "installLocation", "path"):
+            raw = item.get(field)
+            if isinstance(raw, str) and raw.strip():
+                if _has_valid_marketplace_manifest(Path(raw)):
+                    return True
+        source = item.get("source")
+        if isinstance(source, dict):
+            raw_src = source.get("path")
+            if isinstance(raw_src, str) and raw_src.strip():
+                src_path = Path(raw_src)
+                if src_path.is_dir() and _has_valid_marketplace_manifest(src_path.parent.parent):
+                    return True
+    return False
+
+
+def _protected_hashed_marketplaces(project: Path, home_path: Path) -> set[str]:
+    """Return active project and live multi-repo hashed marketplace names to preserve."""
+    protected: set[str] = set()
+    try:
+        from runtime.hosts import activation_contract
+
+        _root, active_name, _plugin_id, _version = activation_contract(project)
+        if _HASHED.fullmatch(active_name):
+            protected.add(active_name)
+    except Exception:
+        pass
+    receipt_path = project / ".chaos-engine-hosts.json"
+    if receipt_path.is_file():
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            receipt = None
+        if isinstance(receipt, dict):
+            act = receipt.get("clientActivation")
+            if isinstance(act, dict):
+                name = act.get("marketplaceName")
+                if isinstance(name, str) and _HASHED.fullmatch(name):
+                    protected.add(name)
+    for base in (project, home_path):
+        for host in _HOST_DIRS:
+            root = base / host
+            if not root.is_dir():
+                continue
+            for fname in ("known_marketplaces.json", "installed_plugins.json"):
+                for path in (root / "plugins" / fname, root / fname):
+                    if not (path.is_file() and not path.is_symlink()):
+                        continue
+                    try:
+                        doc = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(doc, dict):
+                        continue
+                    sources: list[dict] = [doc]
+                    if isinstance(doc.get("marketplaces"), dict):
+                        sources.append(doc["marketplaces"])
+                    if isinstance(doc.get("plugins"), dict):
+                        sources.append(doc["plugins"])
+                    for mapping in sources:
+                        for key, entry in mapping.items():
+                            if not isinstance(key, str):
+                                continue
+                            hashed = _hashed_marketplace_name(key)
+                            if hashed and _entry_has_live_backing(entry):
+                                protected.add(hashed)
+                    if fname == "installed_plugins.json" and isinstance(doc.get("plugins"), list):
+                        for item in doc["plugins"]:
+                            if not isinstance(item, dict):
+                                continue
+                            for field in ("id", "name", "marketplace", "plugin"):
+                                val = item.get(field)
+                                if isinstance(val, str):
+                                    hashed = _hashed_marketplace_name(val)
+                                    if hashed and _entry_has_live_backing(item):
+                                        protected.add(hashed)
+    return protected
+
+
 def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: bool = False) -> dict:
-    """Repair plugin hooks, prune hashed marketplaces, and drop upgrade debris."""
+    """Repair plugin hooks, prune orphaned hashed marketplaces, and drop upgrade debris."""
     project = Path(project)
     home_path = _home(home)
     fixed: list[str] = []
@@ -68,6 +173,7 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             manifest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         if count:
             fixed.append(f"hooks:{manifest.parent.name}")
+    protected = _protected_hashed_marketplaces(project, home_path)
     active: set[str] = set()
     seen_roots: set[Path] = set()
     for base in (project, home_path):
@@ -92,6 +198,10 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
                         here.name == "cache" and here.parent.name == "plugins"
                     )
                     if _HASHED.fullmatch(name) and in_hashed_dir and not path.is_symlink():
+                        if name in protected:
+                            active.add(name)
+                            kept.append(name)
+                            continue
                         if not dry_run:
                             shutil.rmtree(path)
                         prefix = "plugin-cache" if here.name == "cache" else "marketplace"
@@ -103,7 +213,9 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
                         active.add(path.name)
                     kept.append(name)
                 dirnames[:] = kept
-            _prune_hashed_plugin_registries(root, dry_run=dry_run, fixed=fixed, skipped=skipped)
+            _prune_hashed_plugin_registries(
+                root, dry_run=dry_run, fixed=fixed, skipped=skipped, protected=protected
+            )
     for relative in _LEGACY_GLOBAL_HOOK_FILES:
         legacy = home_path / relative
         if legacy.is_file() and not legacy.is_symlink():
@@ -144,8 +256,9 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
     return {"fixed": fixed, "skipped": skipped, "backups": backups}
 
 
-def _is_hashed_ce_id(key: str) -> bool:
-    return bool(_HASHED.fullmatch(key.rsplit("@", 1)[-1]))
+def _is_hashed_ce_id(key: str, *, protected: set[str] | frozenset[str] = frozenset()) -> bool:
+    tail = key.rsplit("@", 1)[-1]
+    return bool(_HASHED.fullmatch(tail)) and tail not in protected
 
 
 def _prune_hashed_plugin_registries(
@@ -154,6 +267,7 @@ def _prune_hashed_plugin_registries(
     dry_run: bool,
     fixed: list[str],
     skipped: list[str],
+    protected: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     for fname in ("known_marketplaces.json", "installed_plugins.json"):
         for path in (root / "plugins" / fname, root / fname):
@@ -168,19 +282,19 @@ def _prune_hashed_plugin_registries(
                 continue
             changed = False
             for key in list(doc.keys()):
-                if isinstance(key, str) and _is_hashed_ce_id(key):
+                if isinstance(key, str) and _is_hashed_ce_id(key, protected=protected):
                     doc.pop(key, None)
                     changed = True
             if fname == "known_marketplaces.json" and isinstance(doc.get("marketplaces"), dict):
                 for key in list(doc["marketplaces"].keys()):
-                    if isinstance(key, str) and _is_hashed_ce_id(key):
+                    if isinstance(key, str) and _is_hashed_ce_id(key, protected=protected):
                         doc["marketplaces"].pop(key, None)
                         changed = True
             if fname == "installed_plugins.json":
                 plugins = doc.get("plugins")
                 if isinstance(plugins, dict):
                     for key in list(plugins.keys()):
-                        if isinstance(key, str) and _is_hashed_ce_id(key):
+                        if isinstance(key, str) and _is_hashed_ce_id(key, protected=protected):
                             plugins.pop(key, None)
                             changed = True
                 elif isinstance(plugins, list):
@@ -190,7 +304,8 @@ def _prune_hashed_plugin_registries(
                         if not (
                             isinstance(item, dict)
                             and any(
-                                isinstance(item.get(field), str) and _is_hashed_ce_id(item[field])
+                                isinstance(item.get(field), str)
+                                and _is_hashed_ce_id(item[field], protected=protected)
                                 for field in ("id", "name", "marketplace", "plugin")
                             )
                         )

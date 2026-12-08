@@ -82,7 +82,7 @@ def emit_install_failure(
     copied = copy_install_prompt(prompt, mode=mode, stream=stream)
     step_index, step_total, step_name = _failure_step(reporter)
     if not step_name and cause.startswith("Doctor "):
-        step_name = cause
+        step_name = "Verify installation"
     panel = format_install_failure_panel(
         step_index=step_index,
         step_total=step_total,

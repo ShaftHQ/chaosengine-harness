@@ -836,11 +836,36 @@ def _dedupe_module():
     return module
 
 
+def resolve_project_root(start: Path | str | None = None) -> Path:
+    """Resolve the project root, walking up out of `.chaos-engine` or `.chaos-engine-state`."""
+    raw_path = Path(start) if start is not None and str(start).strip() else Path.cwd()
+    try:
+        current = raw_path.resolve()
+    except OSError:
+        current = raw_path
+    if current.is_file():
+        current = current.parent
+    for part_name in (".chaos-engine", ".chaos-engine-state"):
+        if part_name in current.parts:
+            idx = current.parts.index(part_name)
+            if idx > 0:
+                current = Path(*current.parts[:idx])
+                break
+    for candidate in (current, *current.parents):
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / ".chaos-engine-state").is_dir()
+            or (candidate / ".git").exists()
+        ):
+            return candidate
+    return current
+
+
 def _event_project(event: dict) -> Path:
     raw = event.get("cwd")
     if isinstance(raw, str) and raw.strip():
-        return Path(raw)
-    return Path.cwd()
+        return resolve_project_root(raw)
+    return resolve_project_root(Path.cwd())
 
 
 def _event_session(event: dict) -> str:

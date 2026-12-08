@@ -82,13 +82,18 @@ _TODO_TOOLS = frozenset({
     "TaskCreate",
     "TaskUpdate",
     "update_plan",
+    "set_plan",
+    "plan_steps",
+    "task_boundary",
     "todowrite",
     "write_todos",
     "manage_todo_list",
     "update_todos",
+    "update_todo_list",
     "plan",
     "session/update",
 })
+_TODO_TOOLS_FOLDED = frozenset(item.casefold() for item in _TODO_TOOLS)
 
 
 def _plan_modules():
@@ -123,7 +128,7 @@ def mirror_todo_tool(
     session_id: str | None = None,
 ) -> bool:
     """Fold one native todo payload into the active plan. Other tools do no work."""
-    if tool_name not in _TODO_TOOLS:
+    if str(tool_name or "").strip().casefold() not in _TODO_TOOLS_FOLDED:
         return False
     if not isinstance(tool_input, dict):
         return False
@@ -150,12 +155,21 @@ def mirror_todo_tool(
                 return False
             chosen = _session_task_name(session_id)
             if plan_model.load(chosen) is not None:
-                return bool(plan_model.apply_fold(chosen, tool_name, tool_input))
-            plan = plan_model.fresh_plan(chosen, folded, goal="Active session checklist")
-            plan_model.save(plan)
-            plan_model.seed_ledger(plan)
-            return True
-        return bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+                ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+            else:
+                plan = plan_model.fresh_plan(chosen, folded, goal="Active session checklist")
+                plan_model.save(plan)
+                plan_model.seed_ledger(plan)
+                ok = True
+            if ok:
+                plan_model.bind_active_task(chosen, session_id=session_id or "")
+            return ok
+        ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+        if ok:
+            active = plan_model.read_active_session()
+            if active is not None and not str(active.get("task") or "").strip():
+                plan_model.bind_active_task(chosen, session_id=session_id or "")
+        return ok
     except Exception:
         # Observer only. A plan write must not fail the host tool.
         return False

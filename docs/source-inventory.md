@@ -99,7 +99,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | functools | stdlib | 187,207 | required | all | python | runtime | fails closed |
 | glob | stdlib | 13,125 | required | all | python | runtime | fails closed |
 | grp | stdlib | 284 | required | all | python | runtime | fails closed |
-| hashlib | stdlib | 7,8,11,13,21,23,44,45,49,50,51,54,59,61,67,70,72,77,80,83,87,100,101,102,104,114,115,118,119,125,127,134,135,138,145,147,152,158,163,166,172,174,188,195,197,202,203,204,211,212,213,221,232,236,241,244,246,249,251,252,254,255,263,264,272,284,285,291,292,298 | required | all | python | runtime | fails closed |
+| hashlib | stdlib | 7,8,11,13,21,23,44,45,49,50,51,54,57,59,61,67,70,72,77,80,83,87,100,101,102,104,114,115,118,119,125,127,134,135,138,145,147,152,158,163,166,172,174,188,195,197,202,203,204,211,212,213,221,232,236,241,244,246,249,251,252,254,255,263,264,272,284,285,291,292,298 | required | all | python | runtime | fails closed |
 | hmac | stdlib | 67,125,152 | required | all | python | runtime | fails closed |
 | html | stdlib | 16,20,22,134,214 | required | all | python | runtime | fails closed |
 | http | stdlib | 179 | required | all | python | runtime | fails closed |
@@ -122,7 +122,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | re | stdlib | 5,10,13,16,19,20,21,22,24,25,26,27,28,30,33,34,36,39,44,46,50,51,54,55,61,63,64,65,67,70,72,73,74,76,77,78,79,81,82,84,86,87,89,90,93,94,95,97,98,100,101,102,109,110,113,114,115,117,118,119,120,122,125,127,131,133,134,135,138,140,141,144,145,147,148,152,158,166,167,168,169,170,171,172,174,175,178,181,182,185,188,193,194,199,201,202,204,206,208,209,212,214,215,217,218,221,224,226,227,228,229,230,231,232,234,235,236,238,239,241,244,246,248,251,253,258,259,261,263,266,267,268,269,272,273,278,284,285,286,287,288,289,291,292,298 | required | all | python | runtime | fails closed |
 | runpy | stdlib | 31,32,56,128,143,226,250,290,291,292,296,298,301,306 | required | all | python | runtime | fails closed |
 | secrets | stdlib | 67,77,125,127,152,179,195,204,211,241,268,298 | required | all | python | runtime | fails closed |
-| shlex | stdlib | 13,49,50,54,67,70,125,127,152,176,213,242,250,254,266,268,284,291,292 | required | all | python | runtime | fails closed |
+| shlex | stdlib | 13,49,50,54,67,70,90,125,127,152,176,213,242,250,254,266,268,284,291,292 | required | all | python | runtime | fails closed |
 | shutil | stdlib | 13,19,20,26,32,36,44,54,76,77,79,80,104,109,113,127,131,132,139,140,145,152,159,165,169,175,176,187,190,195,198,203,213,217,218,231,235,241,246,254,258,260,264,266,268,272,274,275,278,280,284,285,291,292,296,298,302 | required | all | python | runtime | fails closed |
 | signal | stdlib | 169,210,242,266,268,284,291,292,298 | required | all | python | runtime | fails closed |
 | socket | stdlib | 58,109,169,243,265,270,271,291,292 | required | all | python | runtime | fails closed |

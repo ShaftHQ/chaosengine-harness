@@ -50,6 +50,18 @@ TREE = ".chaos-engine"
 ROUTER = f"{TREE}/skills/chaos-engine/SKILL.md"
 GUARD = f"{TREE}/hooks/guard.py"
 MANIFEST_REL = f"{TREE}/.overlay-materialize.json"
+ADOPTED_MANIFEST_REL = ".chaos-engine-state/adopted-paths.json"
+ADOPTED_HOST_PREFIXES = (
+    ".agents/",
+    ".claude/",
+    ".gemini/",
+    ".github/skills/",
+    ".github/hooks/",
+    ".grok/",
+    ".cursor/",
+    ".codex/",
+    ".opencode/",
+)
 VERSION_REL = f"{TREE}/VERSION"
 HOOK_HOSTS = (
     "claude",
@@ -71,7 +83,7 @@ HOST_FILES = {
     "codex": (".codex/config.toml", ".codex/hooks.json", ".agents/skills/chaos-engine/SKILL.md"),
     "copilot": (".github/hooks/chaos-engine.json", ".github/skills/chaos-engine/SKILL.md"),
     "gemini": (".gemini/settings.json", ".gemini/skills/chaos-engine/SKILL.md", "GEMINI.md"),
-    "grok": (".grok/hooks",),
+    "grok": (".grok/hooks", ".grok/rules"),
     "opencode": ("AGENTS.md", ".opencode/plugins/chaos-engine/index.js"),
     "cursor": ("AGENTS.md", ".cursor/hooks.json"),
     "grok-bot": (BOT_ENTRY,),
@@ -215,6 +227,175 @@ def _save_manifest(session: Path, files: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"schema": 1, "files": dict(sorted(files.items()))}
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _adopted_manifest_path(session: Path) -> Path:
+    return Path(session).resolve() / ADOPTED_MANIFEST_REL
+
+
+def _is_adopted_host_rel(rel: str) -> bool:
+    norm = _normalize_owned_rel(rel)
+    if norm in CONSUMER_EDITABLE:
+        return False
+    return any(norm.startswith(prefix) for prefix in ADOPTED_HOST_PREFIXES)
+
+
+def _atomic_write_json_compat(path: Path, payload: object) -> None:
+    try:
+        from runtime import atomic_io
+
+        atomic_io.atomic_write_json(path, payload, indent=2, sort_keys=True)
+    except Exception:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+
+
+def _load_adopted_manifest(session: Path) -> dict[str, str]:
+    path = _adopted_manifest_path(session)
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key, value in files.items():
+        if isinstance(key, str) and isinstance(value, str) and value:
+            out[_normalize_owned_rel(key)] = value
+    return out
+
+
+def _save_adopted_manifest(session: Path, files: dict[str, str]) -> None:
+    path = _adopted_manifest_path(session)
+    payload = {
+        "schema": 1,
+        "files": dict(sorted((_normalize_owned_rel(k), v) for k, v in files.items())),
+    }
+    _atomic_write_json_compat(path, payload)
+
+
+def _record_adopted_from_manifest(session: Path, manifest: dict[str, str]) -> dict[str, str]:
+    session_r = Path(session).resolve()
+    adopted = _load_adopted_manifest(session_r)
+    for rel, sha in manifest.items():
+        norm = _normalize_owned_rel(rel)
+        if not _is_adopted_host_rel(norm):
+            continue
+        target = session_r / norm
+        if target.is_file() and not target.is_symlink():
+            adopted[norm] = _file_sha256(target) if not sha else sha
+    if adopted:
+        _save_adopted_manifest(session_r, adopted)
+    return adopted
+
+
+def _safe_within_session(session_r: Path, rel: str) -> Path:
+    norm = _normalize_owned_rel(rel)
+    if not norm or norm.startswith("/") or ".." in norm.split("/"):
+        raise OverlayLocalEditError(f"unadopt refused {rel}: path escapes worktree root")
+    candidate = session_r
+    for part in norm.split("/"):
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise OverlayLocalEditError(f"unadopt refused {norm}: symlink inside worktree")
+    resolved = candidate.resolve() if candidate.exists() else Path(os.path.normpath(str(candidate)))
+    try:
+        resolved.relative_to(session_r)
+    except ValueError as exc:
+        raise OverlayLocalEditError(f"unadopt refused {norm}: escapes worktree root") from exc
+    if os.path.normcase(str(resolved)).startswith(os.path.normcase(str(session_r))) is False:
+        raise OverlayLocalEditError(f"unadopt refused {norm}: case-folded path escape")
+    return candidate
+
+
+def unadopt(session: Path, *, primary: Path | None = None) -> list[str]:
+    """Remove CE-adopted host files listed in adopted-paths.json only if unmodified.
+
+    Refuses fail-closed (naming the exact modified or unrecorded path) when any
+    adopted file was modified or an unrecorded untracked file was placed inside
+    an adopted host directory.
+    """
+    session_r = Path(session).resolve()
+    manifest_path = _adopted_manifest_path(session_r)
+    if manifest_path.is_symlink():
+        raise OverlayLocalEditError(f"unadopt refused: {ADOPTED_MANIFEST_REL} is a symlink")
+    if not manifest_path.is_file():
+        return []
+    entries = _load_adopted_manifest(session_r)
+    primary_r = Path(primary).resolve() if primary is not None else primary_checkout(session_r)
+    tracked_raw = _git(session_r, "ls-files")
+    tracked = (
+        {_normalize_owned_rel(line.strip()) for line in tracked_raw.splitlines() if line.strip()}
+        if tracked_raw
+        else set()
+    )
+    adopted_dirs: set[Path] = set()
+    verified_targets: list[tuple[str, Path]] = []
+    for rel, expected_sha in sorted(entries.items()):
+        target = _safe_within_session(session_r, rel)
+        adopted_dirs.add(target.parent)
+        if not target.exists():
+            continue
+        if not target.is_file():
+            raise OverlayLocalEditError(f"unadopt refused {rel}: expected regular file")
+        actual_sha = _file_sha256(target)
+        matches = actual_sha == expected_sha
+        if not matches and primary_r is not None:
+            src = primary_r / rel
+            if src.is_file() and not src.is_symlink() and actual_sha == _file_sha256(src):
+                matches = True
+        if not matches:
+            raise OverlayLocalEditError(f"unadopt refused {rel}: modified after adoption")
+        verified_targets.append((rel, target))
+
+    # Check for unrecorded untracked files inside any adopted directory tree.
+    recorded_set = {_normalize_owned_rel(k) for k in entries}
+    checked_roots: set[Path] = set()
+    for rel in recorded_set:
+        parts = rel.split("/")
+        if len(parts) >= 2:
+            # Walk from the adopted top-level host subtree (e.g., .grok or .claude/skills)
+            top = session_r / parts[0]
+            if parts[0] in {".github"} and len(parts) >= 3:
+                top = session_r / parts[0] / parts[1]
+            if top.is_dir():
+                checked_roots.add(top)
+    for root_dir in sorted(checked_roots):
+        for item in sorted(root_dir.rglob("*")):
+            if item.is_symlink():
+                rel_item = item.relative_to(session_r).as_posix()
+                raise OverlayLocalEditError(f"unadopt refused {rel_item}: symlink inside adopted directory")
+            if item.is_dir():
+                continue
+            rel_item = item.relative_to(session_r).as_posix()
+            if rel_item in recorded_set or rel_item in tracked:
+                continue
+            raise OverlayLocalEditError(f"unadopt refused {rel_item}: unrecorded file in adopted directory")
+
+    removed: list[str] = []
+    for rel, target in verified_targets:
+        if target.exists():
+            target.unlink()
+            removed.append(rel)
+    for folder in sorted(adopted_dirs, key=lambda p: len(p.parts), reverse=True):
+        current = folder
+        while current != session_r and current.is_dir():
+            try:
+                current.rmdir()
+            except OSError:
+                break
+            current = current.parent
+    manifest_path.unlink(missing_ok=True)
+    return removed
 
 
 def _rel_key(session: Path, target: Path) -> str:
@@ -431,6 +612,7 @@ def materialize(primary: Path, session: Path, *, transactional: bool = True) -> 
         _clean_stale_leftovers(primary, session, manifest, removed)
         _host_skill_pointers(primary, session, manifest, copied, upgraded, unchanged)
         _save_manifest(session, manifest)
+        _record_adopted_from_manifest(session, manifest)
         return copied + upgraded
 
     # --- transactional path ---
@@ -500,6 +682,7 @@ def materialize(primary: Path, session: Path, *, transactional: bool = True) -> 
         _clean_stale_leftovers(primary, session, manifest, removed)
         _host_skill_pointers(primary, session, manifest, copied, upgraded, unchanged)
         _save_manifest(session, manifest)
+        _record_adopted_from_manifest(session, manifest)
     except Exception:
         if backup_root is not None:
             _restore_session_backup(session, backup_root)
@@ -1210,6 +1393,7 @@ def _adopt_ce_owned(primary: Path, session: Path, *, force: bool = False) -> lis
             adopted.append(relative)
     if dirty:
         _save_manifest(session, manifest)
+    _record_adopted_from_manifest(session, manifest)
     return adopted
 
 
@@ -1506,9 +1690,23 @@ def main(argv: list[str] | None = None) -> int:
         help="Copy the primary launcher and guard into this checkout.",
     )
     adopt.add_argument("--session", type=Path, default=None)
+    unadopt_cmd = commands.add_parser(
+        "unadopt",
+        help="Remove verified unmodified CE-adopted host files.",
+    )
+    unadopt_cmd.add_argument("--session", type=Path, default=Path.cwd())
+    unadopt_cmd.add_argument("--primary", type=Path, default=None)
     args = parser.parse_args(argv)
     if args.command == "adopt":
         return adopt_delegate_hooks(args.session)
+    if args.command == "unadopt":
+        try:
+            removed = unadopt(args.session, primary=args.primary)
+        except OverlayLocalEditError as error:
+            print(f"unadopt refused: {error}", file=sys.stderr)
+            return 2
+        print(f"unadopted {len(removed)} file(s)")
+        return 0
     if args.command == "verify":
         report = verify_ce_loads(args.cwd)
         failing = {host: reason for host, reason in report.items() if reason != "ok"}
