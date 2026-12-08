@@ -49,7 +49,10 @@ BUNDLE_CAP = 9500
 # Policy: generated installer/bootstrap.py counts in the tracked census; step SIZE_CAP
 # only in clean 256 KiB increments with justification after dead code/test pruning.
 # 2026-12-08 issue #690: ratcheted SIZE_CAP down to measured census + ~64 KiB buffer.
-SIZE_CAP = 15 * 1024 * 1024 + 332 * 1024
+# 2026-12-08 mega PR (#692, #696, #700, #695, #698, #699, #694): Measured census 16240806 B
+# after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB step
+# covers proc_utils, installer self-healing, Plan TUI v2, hook daemon, intake/KB, NFT skills, guide-video & Diataxis docs.
+SIZE_CAP = 15 * 1024 * 1024 + 588 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

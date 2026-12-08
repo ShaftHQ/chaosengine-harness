@@ -135,11 +135,13 @@ Version 1.20261206.15.
 | `CHAOS_ENGINE_INSTALL_URL` | maint | value | `unset` | unknown — see read site | [owner](../../install.sh#L105) |
 | `CHAOS_ENGINE_JOBS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/jobs.py#L45) |
 | `CHAOS_ENGINE_JSON` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L790) |
+| `CHAOS_ENGINE_LAUNCH_JS_DIRECT` | maint | opt-in | `unset` | Force Node hook launcher… | [owner](../../harness/hooks/launch.js#L697) |
 | `CHAOS_ENGINE_LEARNING_PREAUTHORIZED` | user | opt-in | `unset` | Set to 1 to allow a Learn… | [owner](../../harness/hooks/session_scratch.py#L574) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L169) |
 | `CHAOS_ENGINE_LOCAL_RUNTIME_SERVICE` | user | value | `unset` | Optional path to supervis… | [owner](../../harness/skills/local-runtimes/scripts/local-openai-compat/budget.py#L1) |
 | `CHAOS_ENGINE_LOOPBACK_URL` | user | value | `unset` | Optional loopback base UR… | [owner](../../harness/runtime/context_budget.py#L92) |
 | `CHAOS_ENGINE_MANAGED_PYTHON_VERSION` | user | value | `unset` | Python version uv install… | [owner](../../install.ps1#L371) |
+| `CHAOS_ENGINE_MEMORY` | user | opt-out | `unset` | Override or disable confi… | [owner](../../harness/runtime/retrieve_parts/00.py#L887) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/hosts.py#L1043) |
 | `CHAOS_ENGINE_MEMPALACE_BACKEND` | user | value | `unset` | Palace backend. hybrid, c… | [owner](../../harness/runtime/stores_parts/00.py#L195) |
 | `CHAOS_ENGINE_MEMPALACE_MINE_CODE` | user | opt-in | `unset` | Set to 0 to keep raw sour… | [owner](../../harness/runtime/corpus_split.py#L21) |
