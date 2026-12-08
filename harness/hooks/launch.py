@@ -440,6 +440,33 @@ def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
 
 
 def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
+    if os.environ.get("CE_HOOK_DAEMON") == "1" and data:
+        daemon_path = path.with_name("hook_daemon.py")
+        if daemon_path.is_file():
+            try:
+                import importlib.util as _ilu
+
+                spec = _ilu.spec_from_file_location("_ce_hook_daemon_launch", daemon_path)
+                if spec is not None and spec.loader is not None:
+                    dmod = _ilu.module_from_spec(spec)
+                    spec.loader.exec_module(dmod)
+                    res = dmod.dispatch_via_daemon(
+                        data,
+                        cwd=pathlib.Path.cwd(),
+                        host=os.environ.get("CHAOS_ENGINE_HOST", ""),
+                        event=os.environ.get("CHAOS_ENGINE_HOOK_EVENT", ""),
+                    )
+                    if res is not None:
+                        code, out, err = res
+                        if out:
+                            sys.stdout.write(out)
+                        if err:
+                            sys.stderr.write(err)
+                        raise SystemExit(code)
+            except SystemExit:
+                raise
+            except Exception:
+                pass
     overlay_root = _overlay_root(path)
     ptr = base / HOOK_PYTHON_POINTER
     py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""

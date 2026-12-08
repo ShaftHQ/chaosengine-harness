@@ -5,6 +5,8 @@ Load when writing filesystem, subprocess, shell, path, hook, installer, or CLI c
 ## 1. Minimal-Env Home, Path & Launcher Rules
 
 - **Never assume `Path.home()` succeeds:** stripped CI containers or Windows service accounts missing `HOME`/`USERPROFILE` raise `RuntimeError`. Route through one central helper: override env -> `Path.home()` -> `HOME`/`USERPROFILE` -> `HOMEDRIVE+HOMEPATH` -> temp/cwd fallback (respecting strict callers that want explicit fallback).
+- **Portable process liveness & tree termination:** never use raw `os.kill(pid, 0)` or `SIGTERM` on Windows; share `proc_utils.pid_alive()` (Win32 `ctypes` `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `GetExitCodeProcess == 259` vs POSIX zombie-aware `/proc/<pid>/stat`) and `proc_utils.terminate_process()` (`taskkill /T /F` vs process-group `SIGTERM` -> `SIGKILL`).
+- **Explicit UTF-8 & temp-root safety:** specify `encoding="utf-8"` on every `.read_text()`/`.write_text()` call, use `tempfile.gettempdir()` instead of `TEMP="."` or hardcoded `"/tmp"`, filter `Microsoft\WindowsApps` stubs, and fall back to `${XDG_CACHE_HOME:-$HOME/.cache}` when `/tmp` is mounted `noexec`.
 - **Never hardcode `/` or bare `python3`:** use `pathlib.Path`, `sys.executable` for re-spawning Python, and explicit macOS Apple Silicon `/opt/homebrew/bin` / `/usr/local/bin` fallback when `PATH` is minimal.
 - **Guard `subprocess.run` on missing executables:** catch `(FileNotFoundError, OSError)` (including `[WinError 2]` on Windows) and return clear diagnostic status rather than crashing callers.
 

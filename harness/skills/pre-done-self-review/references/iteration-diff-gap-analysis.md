@@ -29,6 +29,7 @@ For every ticket, wave, or checklist item:
 3. **Boundary & error paths:** check empty/missing env, unset `HOME`/`PATH`, symlinked roots, invalid partitions, and permission errors.
 4. **Partial-fix detection:** flag `TODO` stubs, un-wired flags, silently swallowed exceptions, or fallback branches that mask broken primary logic.
 5. **Refactor before append:** merge duplicated validation/normalization helpers and remove obsolete flags or dead modules rather than layering compatibility shims forever.
+6. **Carbon AST & sync pre-done checks:** confirm zero unencoded `.read_text()`/`.write_text()` calls, zero raw Windows `os.kill(pid, 0)` (use `proc_utils`), zero `TEMP="."` or hardcoded `"/tmp"` fallbacks, `harness-index.json` synced with all L1 + L2 `references/*.md` cards, Business KB (`wiki/*.md`) + `traceability-matrix.md` synced when domain logic changes, and `docs/source-inventory.md` + `bootstrap.py` regenerated.
 
 ## 3. Output Format
 
