@@ -2,6 +2,8 @@
 
 Origin-only engineering map for this repository. Adopter installs omit `docs/guides/`. Overview: [overview.md](overview.md). Project install and removal: [INSTALL.md](../install.md). The operating-loop diagram is in that overview.
 
+![5-Layer Portable Hook Pipeline](../assets/chaosengine-hook-pipeline.svg)
+
 ## Install
 
 **First run:** change into your project, run the one-liner below, then `python3 .chaos-engine/install.py doctor --project .` (Windows: `py -3`). Stop there unless you need advanced flags — details live in [INSTALL.md § Golden path](../install.md#golden-path-first-run).

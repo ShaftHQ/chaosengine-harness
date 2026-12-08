@@ -76,6 +76,9 @@ curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/i
 
 ## Flags
 
+<details>
+<summary><strong>CLI &amp; PowerShell install flags reference</strong></summary>
+
 The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShell passes them on the scriptblock form.
 
 | sh / bootstrap.py | PowerShell | Effect |
@@ -105,6 +108,8 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 | `--skip-pack-post-install` | `-SkipPackPostInstall` | Do not run the selected pack postInstall |
 | `verify` / `uninstall` | the same subcommands | Check the payload, or remove it and keep edited files |
 
+</details>
+
 `install.sh` and `install.ps1` print `Installing ChaosEngine into …` and `Download:` only with `--verbose` / `-Verbose`, or when Stage-0 itself fails. `CHAOS_ENGINE_JSON=1` matches `--json`. After a successful install the summary is at most 18 lines: a readiness line, active hosts, the trace and guide, a receipt link on a TTY, and two Next steps (open a host and invoke `/chaos-engine`, then doctor). Log mode still prints the four `Receipt` lines. `--verbose` adds the first-session brief and host cards. Uninstall stays `python3 .chaos-engine/install.py uninstall --project .`.
 
 On a TTY the checklist hides the cursor while it is live and shows it again when the run finishes, including after Ctrl+C. A certificate verification failure names the macOS `Install Certificates.command` (or `SSL_CERT_FILE`) instead of a bare `URLError`.
@@ -121,6 +126,9 @@ The catalog, the precedence, and the telemetry statement are in [docs/configurat
 | `user` | Home files only. The target folder gains nothing. Receipt: `<data>/user-receipt.json` |
 | `both` | Project first, then the user layer |
 
+<details>
+<summary><strong>User-layer per-host file map</strong></summary>
+
 User-layer files, when that host is selected:
 
 | Host | Instructions | Skill | Hooks |
@@ -132,6 +140,8 @@ User-layer files, when that host is selected:
 | Cursor | no `~/.cursor/hooks.json` | `~/.agents/skills/chaos-engine-user/` |  |
 | OpenCode | `~/.config/opencode/plugins/chaos-engine-user.js`. `AGENTS.md` is not created when `~/.claude/CLAUDE.md` already exists |  |  |
 | Grok | `~/.grok/hooks/chaos-engine-user.json`. Rules text only when the Claude block was not written |  |  |
+
+</details>
 
 The skill name is `chaos-engine-user`. A project skill named `chaos-engine` wins. Hook commands point at `<data>/current/launch.py` and stay byte-identical across upgrades. `CODEX_HOME`, `COPILOT_HOME`, and `GROK_HOME` override those host directories.
 

@@ -1,4 +1,4 @@
-# Port quarantine for tests copied from SHAFT_ENGINE (#8065, burned down 144 -> 46 in #684).
+# Port quarantine for tests copied from SHAFT_ENGINE (#8065, burned down 144 -> 45 in #684/#687).
 # Whole files (#8065 / #684): remaining mixed/cwd-isolation suites to unquarantine cleanly later.
 tests/scripts/test_chaos_engine_hook.py  # issue-684 (3/63 fail; cwd isolation & reachability)
 tests/scripts/test_chaos_engine_token_economy_6173.py  # issue-684 (12/36 fail; SHAFT-only modules)
@@ -32,7 +32,6 @@ tests/scripts/test_chaos_engine_installer.py::ChaosEngineInstallerTest::test_rea
 tests/scripts/test_chaos_engine_installer.py::ChaosEngineInstallerTest::test_real_controller_rollback_accepts_new_runtime_receipt
 tests/scripts/test_chaos_engine_installer.py::ReceiptShimWiring6230Test::test_checked_in_ignore_files_match_the_generators
 tests/scripts/test_chaos_engine_installer_ux.py::InstallerUxTests::test_pr_gate_runs_fresh_installer_on_exact_three_os_matrix
-tests/scripts/test_chaos_engine_portable_core.py::ChaosEnginePortableCoreTest::test_brand_v4_uses_the_polished_quantum_mandate_geometry_and_palette
 tests/scripts/test_chaos_engine_portable_core.py::ChaosEnginePortableCoreTest::test_generic_core_has_no_shaft_or_machine_specific_paths
 tests/scripts/test_chaos_engine_portable_core.py::ChaosEnginePortableCoreTest::test_portable_contract_is_scanned_and_run_by_scheduled_acceptance
 tests/scripts/test_chaos_engine_portable_core.py::ChaosEnginePortableCoreTest::test_portable_local_coding_delegate_is_optional_and_routed

@@ -10,6 +10,8 @@ Published context and instruction caps are `unknown`. See [capability profiles](
 
 Example, checked by the offline conformance job: install into a repository of stories, then follow [the developer start](../start-developer.md). No Java is required.
 
+Default execution mode is **single mode** (`--orchestrated` is opt-in), with user-level install support (`--scope user`; project wins automatically) and Domain Vault search alongside MemPalace and Graphify via `tool.py retrieve`.
+
 <!-- host-doc-example: cursor
 entry: AGENTS.md
 paths: AGENTS.md

@@ -179,44 +179,53 @@ class PrecedenceTests(unittest.TestCase):
             self.assertEqual(both.sources["hosts.enabled"], "cli")
 
     def test_copied_bootstrap_flag_beats_env(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            target = root / "bootstrap.py"
-            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
-            copied = load(target, "copied_bootstrap_flag_beats_env")
-            project = root / "project"
-            project.mkdir()
-            args = copied.parser().parse_args(
-                [
-                    "--repository",
-                    "ShaftHQ/chaosengine-harness",
-                    "--project",
-                    str(project),
-                    "--hosts",
-                    "cursor",
-                ]
-            )
-            previous = sys.modules.get("ce_install_config")
-            for name in (
-                "ce_user_paths",
-                "ce_install_options",
-                "ce_install_config",
-                "runtime.user_paths",
-                "runtime.install_options",
-            ):
-                sys.modules.pop(name, None)
-            _options, config = copied._load_install_catalog()
-            self.assertIsNot(config, previous)
-            resolved = config.resolve_config(
-                project,
-                args=args,
-                environ={
-                    "CHAOS_ENGINE_HOST": "gemini",
-                    "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"),
-                },
-            )
-        self.assertEqual(resolved.values["hosts.enabled"], ("cursor",))
-        self.assertEqual(resolved.sources["hosts.enabled"], "cli")
+        module_keys = (
+            "ce_user_paths",
+            "ce_install_options",
+            "ce_install_config",
+            "runtime.user_paths",
+            "runtime.install_options",
+        )
+        saved_modules = {k: sys.modules[k] for k in module_keys if k in sys.modules}
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                target = root / "bootstrap.py"
+                target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
+                copied = load(target, "copied_bootstrap_flag_beats_env")
+                project = root / "project"
+                project.mkdir()
+                args = copied.parser().parse_args(
+                    [
+                        "--repository",
+                        "ShaftHQ/chaosengine-harness",
+                        "--project",
+                        str(project),
+                        "--hosts",
+                        "cursor",
+                    ]
+                )
+                previous = sys.modules.get("ce_install_config")
+                for name in module_keys:
+                    sys.modules.pop(name, None)
+                _options, config = copied._load_install_catalog()
+                self.assertIsNot(config, previous)
+                resolved = config.resolve_config(
+                    project,
+                    args=args,
+                    environ={
+                        "CHAOS_ENGINE_HOST": "gemini",
+                        "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"),
+                    },
+                )
+            self.assertEqual(resolved.values["hosts.enabled"], ("cursor",))
+            self.assertEqual(resolved.sources["hosts.enabled"], "cli")
+        finally:
+            for name in module_keys:
+                if name in saved_modules:
+                    sys.modules[name] = saved_modules[name]
+                else:
+                    sys.modules.pop(name, None)
 
     def test_replace_from_a_file_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
