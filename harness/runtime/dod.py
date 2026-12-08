@@ -95,7 +95,10 @@ def fetch(number: str) -> dict:
         raise ValueError("gh is required for tool.py dod")
 
     def run(*args: str) -> str:
-        return subprocess.run([gh, *args], capture_output=True, text=True, check=False).stdout or "[]"  # nosec B603
+        try:
+            return subprocess.run([gh, *args], capture_output=True, text=True, check=False).stdout or "[]"  # nosec B603
+        except OSError:
+            return "[]"
 
     pr = json.loads(run("pr", "view", number, "--json", "labels,body,files"))
     checks = json.loads(run("pr", "checks", number, "--required", "--json", "name,state"))

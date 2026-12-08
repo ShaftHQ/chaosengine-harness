@@ -311,7 +311,7 @@ def _graphify_uv_tool_roots() -> list[Path]:
     local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
     if local_appdata:
         add(Path(local_appdata) / "uv" / "tools")
-    home = Path.home()
+    home = _user_home()
     add(home / "AppData" / "Roaming" / "uv" / "tools")
     add(home / ".local" / "share" / "uv" / "tools")
     return roots
@@ -596,7 +596,7 @@ def _probe_graphify_extra_import(
 
 
 def _account_search_path() -> str:
-    home = Path.home()
+    home = _user_home()
     node_bins = sorted(
         (
             root if os.name == "nt" else root / "bin"
@@ -1338,7 +1338,7 @@ def ensure_mempalace_exact_target(project: Path) -> Path:
 
 def default_mempalace_palace() -> Path:
     """MemPalace default palace when CLI/env palace binding is ignored."""
-    return Path.home() / ".mempalace" / "palace"
+    return _user_home() / ".mempalace" / "palace"
 
 
 def _project_palace_accepts_home_adopt(palace: Path) -> bool:

@@ -129,10 +129,17 @@ def _git(project: Path, *args: str, missing_ok: bool = False) -> str:
     """Run git in ``project``; with ``missing_ok`` any failure reads as empty output."""
     executable = shutil.which("git")
     if not executable:
+        if missing_ok:
+            return ""
         raise FileNotFoundError("git is not on PATH")
-    completed = subprocess.run(  # nosec B603 - fixed git argv, no shell
-        [executable, "-C", str(project), *args], capture_output=True, text=True, check=False
-    )
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed git argv, no shell
+            [executable, "-C", str(project), *args], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        if missing_ok:
+            return ""
+        raise
     if completed.returncode not in (0, 1) and not missing_ok:
         raise subprocess.CalledProcessError(completed.returncode, args, completed.stderr)
     return completed.stdout.strip() if completed.returncode == 0 else ""

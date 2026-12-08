@@ -241,8 +241,10 @@ def _consent_path() -> Path:
     override = os.environ.get("CHAOS_ENGINE_CONSENT_PATH", "").strip()
     if override:
         return Path(override)
+    from runtime.user_paths import home_dir
+
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    root = Path(xdg) if xdg else Path.home() / ".config"
+    root = Path(xdg) if xdg else home_dir() / ".config"
     return root / "chaos-engine" / "upstream-ticket-consent.json"
 
 

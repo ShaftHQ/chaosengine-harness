@@ -696,7 +696,11 @@ def learn(
     run_dir = run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     if collect_first or not (run_dir / "manifest.json").is_file():
-        collect_fn(home or Path.home(), run_dir)
+        if home is None:
+            from runtime.user_paths import home_dir
+
+            home = home_dir()
+        collect_fn(home, run_dir)
     layout = prepare(run_dir)
     if offline:
         offline_map_reduce_verify(run_dir)

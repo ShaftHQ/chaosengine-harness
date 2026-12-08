@@ -1168,7 +1168,7 @@ def _schedule_argv() -> list[str]:
 
 def install_schedule(project: Path, *, home: Path | None = None) -> Path:
     """Write the user-level daily refresh timer. Does not start it."""
-    root = (home or Path.home()).resolve()
+    root = (home or _user_home()).resolve()
     project = project.resolve()
     del project
     argv = _schedule_argv()
@@ -1218,7 +1218,7 @@ def install_schedule(project: Path, *, home: Path | None = None) -> Path:
 
 def schedule_installed(home: Path | None = None) -> bool:
     """Return whether a user-level timer file is present. Does not query the OS."""
-    root = (home or Path.home()).resolve()
+    root = (home or _user_home()).resolve()
     candidates = (
         root / ".config/systemd/user/chaosengine-stores.timer",
         root / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist",

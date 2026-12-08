@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -29,7 +30,18 @@ def home_dir() -> Path:
     override = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
     if override:
         return _expand(override)
-    return Path.home()
+    try:
+        return Path.home()
+    except RuntimeError:
+        for key in ("HOME", "USERPROFILE"):
+            val = os.environ.get(key, "").strip()
+            if val:
+                return _expand(val)
+        drive = os.environ.get("HOMEDRIVE", "").strip()
+        path = os.environ.get("HOMEPATH", "").strip()
+        if drive or path:
+            return Path(f"{drive}{path}")
+        return Path(tempfile.gettempdir()) / "chaos-engine-home"
 
 
 def config_dir() -> Path:
@@ -39,12 +51,12 @@ def config_dir() -> Path:
         return _expand(override)
     if _windows():
         base = os.environ.get("APPDATA", "").strip()
-        root = _expand(base) if base else Path.home() / "AppData" / "Roaming"
+        root = _expand(base) if base else home_dir() / "AppData" / "Roaming"
         return root / "chaos-engine"
     if _darwin():
-        return Path.home() / ".config" / "chaos-engine"
+        return home_dir() / ".config" / "chaos-engine"
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    root = _expand(xdg) if xdg else Path.home() / ".config"
+    root = _expand(xdg) if xdg else home_dir() / ".config"
     return root / "chaos-engine"
 
 
@@ -55,12 +67,12 @@ def data_dir() -> Path:
         return _expand(override)
     if _windows():
         base = os.environ.get("LOCALAPPDATA", "").strip()
-        root = _expand(base) if base else Path.home() / "AppData" / "Local"
+        root = _expand(base) if base else home_dir() / "AppData" / "Local"
         return root / "chaos-engine"
     if _darwin():
-        return Path.home() / "Library" / "Application Support" / "chaos-engine"
+        return home_dir() / "Library" / "Application Support" / "chaos-engine"
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    root = _expand(xdg) if xdg else Path.home() / ".local" / "share"
+    root = _expand(xdg) if xdg else home_dir() / ".local" / "share"
     return root / "chaos-engine"
 
 
@@ -71,12 +83,12 @@ def state_dir() -> Path:
         return _expand(override)
     if _windows():
         base = os.environ.get("LOCALAPPDATA", "").strip()
-        root = _expand(base) if base else Path.home() / "AppData" / "Local"
+        root = _expand(base) if base else home_dir() / "AppData" / "Local"
         return root / "chaos-engine" / "state"
     if _darwin():
-        return Path.home() / "Library" / "Application Support" / "chaos-engine" / "state"
+        return home_dir() / "Library" / "Application Support" / "chaos-engine" / "state"
     xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    root = _expand(xdg) if xdg else Path.home() / ".local" / "state"
+    root = _expand(xdg) if xdg else home_dir() / ".local" / "state"
     return root / "chaos-engine"
 
 
@@ -87,25 +99,25 @@ def cache_dir() -> Path:
         return _expand(override)
     if _windows():
         base = os.environ.get("LOCALAPPDATA", "").strip()
-        root = _expand(base) if base else Path.home() / "AppData" / "Local"
+        root = _expand(base) if base else home_dir() / "AppData" / "Local"
         return root / "chaos-engine" / "cache"
     if _darwin():
-        return Path.home() / "Library" / "Caches" / "chaos-engine"
+        return home_dir() / "Library" / "Caches" / "chaos-engine"
     xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
-    root = _expand(xdg) if xdg else Path.home() / ".cache"
+    root = _expand(xdg) if xdg else home_dir() / ".cache"
     return root / "chaos-engine"
 
 
 def legacy_config_dir() -> Path:
-    return Path.home() / ".config" / "chaos-engine"
+    return home_dir() / ".config" / "chaos-engine"
 
 
 def legacy_data_dir() -> Path:
-    return Path.home() / ".local" / "share" / "chaos-engine"
+    return home_dir() / ".local" / "share" / "chaos-engine"
 
 
 def legacy_state_dir() -> Path:
-    return Path.home() / ".local" / "state" / "chaos-engine"
+    return home_dir() / ".local" / "state" / "chaos-engine"
 
 
 def download_cache_dir() -> Path:
@@ -117,7 +129,7 @@ def download_cache_dir() -> Path:
     preferred = cache_dir() / "downloads"
     if _windows() and not os.environ.get("CHAOS_ENGINE_CACHE_DIR", "").strip():
         base = os.environ.get("LOCALAPPDATA", "").strip()
-        root = _expand(base) if base else Path.home() / "AppData" / "Local"
+        root = _expand(base) if base else home_dir() / "AppData" / "Local"
         return prefer_existing(preferred, root / "chaos-engine" / "downloads")
     return preferred
 

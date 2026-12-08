@@ -20,7 +20,11 @@ _LEGACY_GLOBAL_HOOK_FILES = (
 
 
 def _home(home: Path | None) -> Path:
-    return home if home is not None else Path.home()
+    if home is not None:
+        return home
+    from runtime.user_paths import home_dir
+
+    return home_dir()
 
 
 def _stamp() -> str:
