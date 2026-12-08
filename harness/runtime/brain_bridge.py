@@ -182,8 +182,31 @@ def _graphify_explain(project: Path, symbol: str) -> dict[str, Any]:
     return {"symbol": symbol, "project": str(project), "degraded": False}
 
 
+def _vault_anchor_notes(project: Path, symbol: str) -> list[dict[str, str]]:
+    """Find domain wiki notes referencing ``path::symbol`` code anchors (#635)."""
+    try:
+        from runtime import user_overlay
+
+        overlay = user_overlay.project_overlay(Path(project))
+    except (OSError, ImportError):
+        return []
+    wiki = overlay / "wiki"
+    if not wiki.is_dir() or not str(symbol or "").strip():
+        return []
+    anchor = canonical_anchor(symbol) if "::" in symbol else symbol.strip()
+    short_sym = anchor.split("::", 1)[-1]
+    notes: list[dict[str, str]] = []
+    for path in sorted(wiki.rglob("*.md")):
+        if not path.is_file() or path.name in {"index.md", "log.md"}:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if anchor in text or (short_sym and f"::{short_sym}" in text):
+            notes.append({"path": path.relative_to(overlay).as_posix()})
+    return notes
+
+
 def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
-    """One object joining a Graphify explain with MemPalace triples."""
+    """One object joining a Graphify explain with MemPalace triples and wiki vault anchors."""
     anchor = canonical_anchor(symbol) if "::" in symbol else symbol
     structural = _graphify_explain(project, symbol)
     decisions = kg_query(project, anchor)
@@ -207,6 +230,7 @@ def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
         "structural": structural,
         "decisions": decisions,
         "tunnels": tunnels,
+        "vault_notes": _vault_anchor_notes(project, symbol),
         "degraded": degraded,
     }
 

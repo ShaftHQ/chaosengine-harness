@@ -79,6 +79,18 @@ class CiShardRunnerTest(unittest.TestCase):
             shards = runner.partition(files, 2)
             self.assertIn(heavy, shards[0])  # heaviest first onto shard 1
 
+    def test_affected_shards_maps_hook_and_test_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hook_test = root / "tests/test_entry_gate.py"
+            other_test = root / "tests/test_alpha.py"
+            hook_test.parent.mkdir(parents=True)
+            hook_test.write_text("import entry_gate\ndef test_a(): pass\n", encoding="utf-8")
+            other_test.write_text("def test_b(): pass\n", encoding="utf-8")
+            mapped = self.runner.affected_shards(root, ["harness/hooks/entry_gate.py"], total=2)
+            all_hits = {p for paths in mapped.values() for p in paths}
+            self.assertEqual({hook_test}, all_hits)
+
 
 if __name__ == "__main__":
     unittest.main()

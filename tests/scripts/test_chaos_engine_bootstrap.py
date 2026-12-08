@@ -103,19 +103,81 @@ _SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
 )
 
 
+def _tracked_rel_paths(root: Path) -> list[str] | None:
+    env = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}}
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=env,
+        )
+        if Path(top.stdout.strip()).resolve() != root.resolve():
+            return None
+        listed = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+            env=env,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [item.decode("utf-8", "surrogateescape").replace("\\", "/") for item in listed.stdout.split(b"\0") if item]
+
+
+def copy_tracked_source(root: Path, dest: Path, *, skip: tuple[str, ...] = ("entities.json",)) -> Path:
+    """Copy only git-tracked source files into ``dest`` (avoids untracked state)."""
+    import shutil
+
+    rels = _tracked_rel_paths(root)
+    if rels is None:
+        rels = [
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path.suffix != ".pyc"
+            and path.relative_to(root).parts[0] not in (_SOURCE_PAYLOAD_SKIP_ROOTS - {"tests"})
+        ]
+    skip_set = set(skip)
+    for rel in rels:
+        if rel in skip_set or rel.rsplit("/", 1)[-1] in skip_set:
+            continue
+        src = root / rel
+        if not src.is_file():
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    return dest
+
+
 def source_payload(marker: str) -> dict[str, bytes]:
     cached = _SOURCE_PAYLOAD_CACHE.get(marker)
     if cached is not None:
         return cached
-    payload = {
-        path.relative_to(ROOT).as_posix(): path.read_bytes()
-        for path in (ROOT).rglob("*")
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.suffix != ".pyc"
-        and path.relative_to(ROOT).parts[0] not in _SOURCE_PAYLOAD_SKIP_ROOTS
-        and not path.relative_to(ROOT).parts[0].startswith(".chaos-engine-hosts.active-")
-    }
+    tracked = _tracked_rel_paths(ROOT)
+    if tracked is not None:
+        payload = {
+            rel: (ROOT / rel).read_bytes()
+            for rel in tracked
+            if (ROOT / rel).is_file()
+            and "__pycache__" not in Path(rel).parts
+            and not rel.endswith(".pyc")
+            and rel.split("/", 1)[0] not in _SOURCE_PAYLOAD_SKIP_ROOTS
+            and not rel.split("/", 1)[0].startswith(".chaos-engine-hosts.active-")
+        }
+    else:
+        payload = {
+            path.relative_to(ROOT).as_posix(): path.read_bytes()
+            for path in (ROOT).rglob("*")
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path.suffix != ".pyc"
+            and path.relative_to(ROOT).parts[0] not in _SOURCE_PAYLOAD_SKIP_ROOTS
+            and not path.relative_to(ROOT).parts[0].startswith(".chaos-engine-hosts.active-")
+        }
     if marker:
         payload["bootstrap-marker.txt"] = marker.encode()
     _SOURCE_PAYLOAD_CACHE[marker] = payload

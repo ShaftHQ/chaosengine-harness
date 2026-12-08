@@ -668,10 +668,14 @@ def session_start_context(
         with contextlib.suppress(Exception):
             gate = _entry_gate()
             if gate is not None:
+                raw_root = project if project is not None else _state_root()
+                root = gate.resolve_entry_root(raw_root) if hasattr(gate, "resolve_entry_root") else raw_root
+                reack = os.environ.get("CHAOS_ENGINE_COMPACT_REACK", "").strip() == "1"
                 gate.mark_session_injected(
                     session_id,
-                    root=project if project is not None else _state_root(),
+                    root=root,
                     active_pillars=active_pillars(session_id),
+                    reset_ack=reack,
                 )
     if effective_event == "SessionStart":
         with contextlib.suppress(Exception):

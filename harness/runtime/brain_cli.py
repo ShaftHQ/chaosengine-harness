@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -49,6 +51,23 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
     overlay_project = project_path or (
         installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
     )
+    for env_key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
+        session_id = os.environ.get(env_key, "").strip()
+        if not session_id:
+            continue
+        try:
+            gate_path = Path(installed_root) / "hooks" / "entry_gate.py"
+            if not gate_path.is_file():
+                gate_path = Path(__file__).resolve().parents[1] / "hooks" / "entry_gate.py"
+            if gate_path.is_file():
+                spec = importlib.util.spec_from_file_location("ce_entry_gate_cli", gate_path)
+                if spec is not None and spec.loader is not None:
+                    gate_mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(gate_mod)
+                    gate_mod.mark_entrypoint_acked(session_id, root=overlay_project)
+        except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+            pass
+        break
     try:
         if not ((overlay_project / ".chaos-engine-user").is_dir() or (overlay_project / ".chaos-engine-state" / "user-overlay.json").is_file()):
             raise ImportError("no user overlay present")

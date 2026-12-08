@@ -87,6 +87,8 @@ _IN_STATUS = {
     "finished": "done",
     "failed": "failed",
     "skipped": "skipped",
+    "cancelled": "skipped",
+    "canceled": "skipped",
     "blocked": "blocked",
 }
 ACTIVE_SESSION_FILE = ".active-session.json"
@@ -920,6 +922,13 @@ def _incoming_status(value: object) -> str:
     return _IN_STATUS.get(raw) or _IN_STATUS.get(compact) or ""
 
 
+def _canonical_step_id(raw: object) -> str:
+    text = str(raw or "").strip()
+    if text.isdigit():
+        return f"s{text}"
+    return text
+
+
 def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
     title = (
         item.get("content")
@@ -934,7 +943,7 @@ def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
     status = _incoming_status(item.get("status") or "pending")
     if not str(title or "").strip() or not status:
         return None
-    raw_id = str(item.get("id") or item.get("taskId") or f"s{index}")
+    raw_id = _canonical_step_id(item.get("id") or item.get("taskId") or f"s{index}")
     while not ID_RE.match(raw_id) or raw_id in used:
         index += 1
         raw_id = f"s{index}"
@@ -946,17 +955,56 @@ def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
 
 _FULL_LIST_TODO_TOOLS_FOLDED = frozenset({
     "todowrite",
+    "todo_write",
     "write_todos",
     "update_todos",
     "update_todo_list",
     "manage_todo_list",
     "update_plan",
+    "create_plan",
+    "createplan",
+    "cursor/create_plan",
+    "cursor/update_todos",
     "set_plan",
     "plan_steps",
     "task_boundary",
     "plan",
     "session/update",
 })
+
+
+def _strip_frontmatter_meta(text: str) -> tuple[str, str]:
+    lines = text.splitlines()
+    title = ""
+    if lines and lines[0].strip() == "---":
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() in {"---", "..."}:
+                for meta in lines[1:idx]:
+                    match = re.match(r"^\s*(?:name|title)\s*:\s*(.+?)\s*$", meta)
+                    if match and not title:
+                        title = match.group(1).strip().strip("\"'")
+                return title, "\n".join(lines[idx + 1 :])
+    return title, text
+
+
+def extract_payload_goal(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    explicit = str(payload.get("name") or payload.get("title") or "").strip()
+    if explicit:
+        return collapse(explicit)
+    plan_text = payload.get("plan")
+    if isinstance(plan_text, str):
+        meta_title, body = _strip_frontmatter_meta(plan_text)
+        if meta_title:
+            return collapse(meta_title)
+        for line in body.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                heading = stripped.lstrip("#").strip()
+                if heading:
+                    return collapse(heading)
+    return ""
 
 
 def _extract_list_entries(payload: dict) -> list | None:
@@ -1011,6 +1059,10 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
     if folded_name in {"plan", "session/update"} and payload.get("sessionUpdate", "plan") != "plan":
         return None
     entries = _extract_list_entries(payload)
+    if entries is None and isinstance(payload.get("plan"), str):
+        _, body = _strip_frontmatter_meta(payload["plan"])
+        _, parsed_steps = parse_markdown(body)
+        return parsed_steps or None
     if entries is None and folded_name == "task_boundary":
         task_name = str(payload.get("TaskName") or "").strip()
         if task_name:
@@ -1023,10 +1075,23 @@ def fold_tool_call(tool: str, payload: object, steps: list[dict]) -> list[dict] 
             ]
     if isinstance(entries, list):
         used = set()
+        by_id = {
+            str(step.get("id")): step
+            for step in steps
+            if isinstance(step, dict) and step.get("id")
+        }
+        is_merge = payload.get("merge") is True
         folded = []
         for index, item in enumerate(entries, start=1):
             if not isinstance(item, dict):
                 return None
+            if is_merge and not any(
+                item.get(k)
+                for k in ("content", "subject", "step", "title", "text", "name", "description", "label")
+            ):
+                cid = _canonical_step_id(item.get("id") or item.get("taskId") or "")
+                if cid in by_id:
+                    item = {**item, "title": by_id[cid]["title"]}
             step = _fold_step(item, index, used)
             if step is None:
                 return None
@@ -1062,34 +1127,56 @@ def _title_overlap(existing: list[dict], folded: list[dict]) -> float:
     return len(old_words & new_words) / len(union)
 
 
-def merge_folded_steps(existing: list[dict], folded: list[dict]) -> list[dict]:
+def _preserve_terminal_delegation(old: dict | None, step: dict) -> dict:
+    if old and _is_delegation_step(old) and old.get("status") in TERMINAL_STATUSES:
+        kept = copy.deepcopy(step)
+        kept["status"] = old.get("status", kept.get("status"))
+        if old.get("evidence"):
+            kept["evidence"] = copy.deepcopy(old["evidence"])
+        if old.get("note") and not kept.get("note"):
+            kept["note"] = old["note"]
+        if old.get("activeText") and not kept.get("activeText"):
+            kept["activeText"] = old["activeText"]
+        kept["delegation"] = True
+        return kept
+    return step
+
+
+def merge_folded_steps(
+    existing: list[dict],
+    folded: list[dict],
+    *,
+    preserve_missing: bool = False,
+) -> list[dict]:
     """Merge folded todo steps into existing steps.
 
     Keeps delegation steps missing from folded payload so a todo snapshot
     cannot wipe completed/failed delegation history, while letting removed
-    non-delegation steps drop cleanly.
+    non-delegation steps drop cleanly unless ``preserve_missing`` is True.
     """
+    if preserve_missing:
+        by_folded = {str(step.get("id")): step for step in folded if isinstance(step, dict)}
+        merged: list[dict] = []
+        seen: set[str] = set()
+        for old in existing:
+            if not isinstance(old, dict):
+                continue
+            sid = str(old.get("id"))
+            seen.add(sid)
+            incoming = by_folded.get(sid)
+            merged.append(_preserve_terminal_delegation(old, incoming) if incoming is not None else old)
+        for step in folded:
+            if isinstance(step, dict) and str(step.get("id")) not in seen:
+                merged.append(step)
+        return merged
     folded_ids = {str(step.get("id")) for step in folded if isinstance(step, dict)}
     by_existing = {str(step.get("id")): step for step in existing if isinstance(step, dict)}
-    merged: list[dict] = []
+    merged = []
     for step in folded:
         if not isinstance(step, dict):
             continue
         sid = str(step.get("id"))
-        old = by_existing.get(sid)
-        if old and _is_delegation_step(old) and old.get("status") in TERMINAL_STATUSES:
-            kept = copy.deepcopy(step)
-            kept["status"] = old.get("status", kept.get("status"))
-            if old.get("evidence"):
-                kept["evidence"] = copy.deepcopy(old["evidence"])
-            if old.get("note") and not kept.get("note"):
-                kept["note"] = old["note"]
-            if old.get("activeText") and not kept.get("activeText"):
-                kept["activeText"] = old["activeText"]
-            kept["delegation"] = True
-            merged.append(kept)
-            continue
-        merged.append(step)
+        merged.append(_preserve_terminal_delegation(by_existing.get(sid), step))
     for step in existing:
         if not isinstance(step, dict):
             continue
@@ -1111,18 +1198,23 @@ def apply_fold(task: str, tool: str, payload: dict) -> bool:
     if folded is None:
         print(f"plan fold ignored unknown tool payload: {tool}", file=sys.stderr)
         return False
+    goal_override = extract_payload_goal(payload)
+    is_merge = payload.get("merge") is True
+    existing = plan.get("steps") or []
+    all_existing_terminal = bool(existing) and all(
+        isinstance(step, dict) and step.get("status") in TERMINAL_STATUSES for step in existing
+    )
     if tool.strip().casefold() in _FULL_LIST_TODO_TOOLS_FOLDED and folded:
-        existing = plan.get("steps") or []
-        all_existing_terminal = bool(existing) and all(
-            isinstance(step, dict) and step.get("status") in TERMINAL_STATUSES for step in existing
-        )
-        if all_existing_terminal or _title_overlap(existing, folded) < 0.40:
+        if all_existing_terminal or (not is_merge and _title_overlap(existing, folded) < 0.40):
             reset_plan(task)
-            new_plan = fresh_plan(task, folded, goal=plan.get("goal") or "Active session checklist")
+            goal = goal_override or plan.get("goal") or "Active session checklist"
+            new_plan = fresh_plan(task, folded, goal=goal)
             save(new_plan)
             seed_ledger(new_plan)
             return True
-    folded = merge_folded_steps(plan["steps"], folded)
+    folded = merge_folded_steps(plan["steps"], folded, preserve_missing=is_merge and not all_existing_terminal)
+    if goal_override and plan.get("goal") in ("", "Active session checklist"):
+        plan["goal"] = goal_override
     old_structure = [(step["id"], step["title"]) for step in plan["steps"]]
     new_structure = [(step["id"], step["title"]) for step in folded]
     old_status = [(step["id"], step["status"], step.get("activeText") or "") for step in plan["steps"]]

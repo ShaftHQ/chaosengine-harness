@@ -32,6 +32,10 @@ ROOMS = {
     "knowledge/app": "kb_app",
     "knowledge/technical": "kb_technical",
     "skills": "kb_skills",
+    "wiki/domain": "kb_domain",
+    "wiki/entities": "kb_domain",
+    "wiki/concepts": "kb_domain",
+    "wiki/decisions": "kb_app",
 }
 PACK_LINKS = (
     "packs/java",
@@ -645,7 +649,7 @@ def reindex(project: Path) -> dict:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.md")):
-            if "_drafts" in path.parts:
+            if "_drafts" in path.parts or (folder.startswith("wiki/") and path.name == "log.md"):
                 continue
             documents.append(
                 {
@@ -707,11 +711,13 @@ def retrieve_overlay(project: Path, query: str, *, limit: int = 3, index_stale: 
         for path in sorted(knowledge.rglob("*.md")):
             documents[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
     # #474 REQ-14: user overlay tiers (instructions/, knowledge/, skills/)
-    for tier in ("instructions", "skills"):
+    for tier in ("wiki", "instructions", "skills"):
         base = root / tier
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.md")):
+            if tier == "wiki" and path.name in {"log.md"}:
+                continue
             documents.setdefault(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
     org_items = _org_lesson_items(project)
     if not documents and not org_items:

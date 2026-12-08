@@ -858,6 +858,15 @@ def build_catalog() -> tuple[InstallOption, ...]:
             effect="Commit the user overlay. Default false gitignores it.",
         ),
         _opt(
+            key="overlay.vault_mode",
+            default=True,
+            kind="bool",
+            levels="UP",
+            help="Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635).",
+            optin="opt-out",
+            effect="Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635).",
+        ),
+        _opt(
             key="freshness.maxAgeDays",
             default=30,
             kind="int",

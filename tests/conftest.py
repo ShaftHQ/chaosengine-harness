@@ -95,6 +95,58 @@ def _isolate_harness_env():
         os.environ.update(before)
 
 
+def _temp_prefixes() -> tuple[str, ...]:
+    raw = tempfile.gettempdir()
+    candidates = {os.path.normcase(os.path.abspath(raw))}
+    try:
+        candidates.add(os.path.normcase(str(Path(raw).resolve())))
+    except OSError:
+        pass
+    return tuple(p if p.endswith(os.sep) else p + os.sep for p in candidates)
+
+
+def _path_in_temp(candidate: object, prefixes: tuple[str, ...]) -> bool:
+    if not isinstance(candidate, (str, os.PathLike)):
+        return False
+    try:
+        norm = os.path.normcase(os.path.abspath(os.fspath(candidate)))
+    except (OSError, TypeError, ValueError):
+        return False
+    return norm.startswith(prefixes)
+
+
+def _module_from_temp(module: object, prefixes: tuple[str, ...]) -> bool:
+    mod_dict = getattr(module, "__dict__", None)
+    if not isinstance(mod_dict, dict):
+        return False
+    if _path_in_temp(mod_dict.get("__file__"), prefixes):
+        return True
+    mod_path = mod_dict.get("__path__")
+    if isinstance(mod_path, (list, tuple)):
+        return any(_path_in_temp(item, prefixes) for item in mod_path)
+    if mod_path is not None:
+        try:
+            items = list(mod_path)
+        except (TypeError, KeyError, AttributeError, RuntimeError, OSError):
+            return False
+        return any(_path_in_temp(item, prefixes) for item in items)
+    return False
+
+
+@pytest.fixture(autouse=True)
+def _isolate_temp_imports():
+    """Drop temp-dir sys.path entries and sys.modules cached from temporary overlays."""
+    saved_path = list(sys.path)
+    try:
+        yield
+    finally:
+        prefixes = _temp_prefixes()
+        sys.path[:] = saved_path
+        for name, module in list(sys.modules.items()):
+            if _module_from_temp(module, prefixes):
+                sys.modules.pop(name, None)
+
+
 def pytest_configure(config):
     worker = getattr(config, "workerinput", None)
     worker_id = None

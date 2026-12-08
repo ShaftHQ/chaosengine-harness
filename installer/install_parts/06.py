@@ -125,6 +125,12 @@ def parser() -> argparse.ArgumentParser:
                 help="Remove one scope. Others are untouched.",
             )
         if name in {"status", "doctor"}:
+            command.add_argument(
+                "--scope",
+                choices=("auto", "project", "user"),
+                default="auto",
+                help="Inspect project overlay, user install, or auto-detect (#655).",
+            )
             command.add_argument("--json", action="store_true")
             command.add_argument(
                 "--agent-summary",

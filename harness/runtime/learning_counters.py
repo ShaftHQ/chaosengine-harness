@@ -16,7 +16,7 @@ MAX_DIGESTS = 32
 def project_root(start: Path | None = None) -> Path:
     here = (start or Path.cwd()).resolve()
     for candidate in (here, *here.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
+        if (candidate / ".chaos-engine").is_dir() or (
             candidate / "chaos-engine" / "install.py"
         ).is_file():
             return candidate

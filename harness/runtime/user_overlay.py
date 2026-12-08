@@ -13,12 +13,26 @@ import os
 from pathlib import Path
 
 DEFAULT_REL = ".chaos-engine-user"
-SKELETON_DIRS = ("knowledge", "skills", "instructions", "sources")
+SKELETON_DIRS = (
+    "knowledge",
+    "skills",
+    "instructions",
+    "sources",
+    "raw",
+    "raw/assets",
+    "wiki",
+    "wiki/domain",
+    "wiki/entities",
+    "wiki/concepts",
+    "wiki/decisions",
+)
 README = (
     "# User overlay\n\n"
     "ChaosEngine creates this skeleton when it is missing and does not edit files that already exist.\n"
-    "Knowledge, skills, instructions, and sources stay here across install, upgrade, rollback, and uninstall.\n"
+    "Knowledge, skills, instructions, raw sources, and compiled wiki pages stay here across install, upgrade, rollback, and uninstall.\n"
 )
+WIKI_INDEX_TEMPLATE = "# Wiki Index\n\nMaster catalog of compiled domain notes (`wiki/`). Regenerate with `tool.py vault rebuild-index`.\n\n| Page | Type | Tags | Summary |\n| :--- | :--- | :--- | :--- |\n"
+WIKI_LOG_TEMPLATE = "# Vault Log\n\nAppend-only chronological audit trail of `raw/` ingests, `file-back`, and `lint` passes.\n"
 IGNORE_START = "# CHAOSENGINE-USER-OVERLAY:START"
 IGNORE_END = "# CHAOSENGINE-USER-OVERLAY:END"
 POINTER_NAME = ".chaos-engine-state/user-overlay-pointer.md"
@@ -35,15 +49,41 @@ def _clean_rel(value: str) -> str:
     return text
 
 
-def overlay_rel(project: Path) -> str:
-    """Config ``overlay.path``, or ``.chaos-engine-user``."""
+def _raw_overlay_setting(project: Path) -> str:
     try:
         import runtime.install_config as install_config
 
         resolved = install_config.resolve_config(Path(project))
-        return _clean_rel(str(resolved.values.get("overlay.path") or DEFAULT_REL))
+        return str(resolved.values.get("overlay.path") or DEFAULT_REL).strip()
     except (OSError, RuntimeError, ValueError, TypeError, ImportError):
         return DEFAULT_REL
+
+
+def _is_external_vault(raw: str) -> bool:
+    if not raw:
+        return False
+    normalized = raw.replace("\\", "/")
+    return raw.startswith("~") or Path(raw).is_absolute() or (len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha())
+
+
+def overlay_rel(project: Path) -> str:
+    """Config ``overlay.path``, or ``.chaos-engine-user``."""
+    raw = _raw_overlay_setting(project)
+    if _is_external_vault(raw):
+        return str(Path(raw).expanduser().resolve())
+    return _clean_rel(raw)
+
+
+def vault_mode(project: Path) -> bool:
+    """True unless ``overlay.vault_mode`` is explicitly false (#635)."""
+    try:
+        import runtime.install_config as install_config
+
+        resolved = install_config.resolve_config(Path(project))
+        val = resolved.values.get("overlay.vault_mode")
+        return True if val is None else bool(val)
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+        return True
 
 
 def overlay_commit(project: Path) -> bool:
@@ -68,7 +108,10 @@ def max_age_days(project: Path) -> int:
 
 
 def project_overlay(project: Path) -> Path:
-    return Path(project) / overlay_rel(project)
+    raw = _raw_overlay_setting(project)
+    if _is_external_vault(raw):
+        return Path(raw).expanduser().resolve()
+    return Path(project) / _clean_rel(raw)
 
 
 def user_scope_overlay() -> Path:
@@ -105,12 +148,18 @@ def ensure_skeleton(root: Path) -> list[str]:
         path = root / name
         if path.exists() or path.is_symlink():
             continue
-        path.mkdir()
+        path.mkdir(parents=True, exist_ok=True)
         created.append(name + "/")
-    readme = root / "README.md"
-    if not readme.exists() and not readme.is_symlink():
-        readme.write_text(README, encoding="utf-8")
-        created.append("README.md")
+    for rel, template in (
+        ("README.md", README),
+        ("wiki/index.md", WIKI_INDEX_TEMPLATE),
+        ("wiki/log.md", WIKI_LOG_TEMPLATE),
+    ):
+        target = root / rel
+        if not target.exists() and not target.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(template, encoding="utf-8")
+            created.append(rel)
     return created
 
 
@@ -225,6 +274,8 @@ def apply_ignore(project: Path, *, commit: bool | None = None) -> None:
     """
     project = Path(project)
     rel = overlay_rel(project)
+    if _is_external_vault(rel):
+        return
     enabled = overlay_commit(project) if commit is None else commit
     exclude = _exclude_path(project)
     owns = _host_owns_gitignore(project)
@@ -340,6 +391,26 @@ def entry_lines(project: Path) -> str:
         for line in pointer.read_text(encoding="utf-8").splitlines():
             if line.startswith("skill:"):
                 lines.append("overlay-skill: " + line.split(":", 1)[1].strip())
+    overlay = project_overlay(project)
+    if vault_mode(project) and overlay.is_dir() and ((overlay / "wiki" / "index.md").is_file() or (overlay / "raw").is_dir()):
+        try:
+            import runtime.domain_vault as domain_vault
+
+            v_stat = domain_vault.status(project)
+            wiki_pages = int(v_stat.get("wiki_pages") or 0)
+            unprocessed = int(v_stat.get("unprocessed_raw") or 0)
+        except (OSError, ImportError, ValueError, TypeError):
+            wiki_dir = overlay / "wiki"
+            wiki_pages = (
+                sum(1 for p in wiki_dir.rglob("*.md") if p.is_file() and p.name not in {"index.md", "log.md"})
+                if wiki_dir.is_dir()
+                else 0
+            )
+            unprocessed = 0
+        if wiki_pages or unprocessed or (overlay / "wiki" / "index.md").is_file():
+            lines.append(
+                f"Domain vault: {wiki_pages} wiki pages ({unprocessed} unprocessed in raw/); query via MemPalace kb_domain or wiki/index.md."
+            )
     if not lines:
         return ""
     return "\n".join(lines) + "\n"

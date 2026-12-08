@@ -19,7 +19,8 @@ Commands:
 - `tool.py explore crawl <url>`
 - `tool.py explore inventory <repo>`
 - `tool.py explore eval`
+- `tool.py vault status|scan-raw|rebuild-index|lint|file-back|ingest` (Ingest -> Compile -> Query -> File-Back -> Lint loop; `<overlay>/raw/` is immutable, compiled notes live in `<overlay>/wiki/` with `[[wikilinks]]` and YAML frontmatter)
 
-`overlay.commit` defaults to false. `freshness.maxAgeDays` defaults to 30. There is no live model call.
+`overlay.commit` defaults to false. `overlay.vault_mode` defaults to true. `freshness.maxAgeDays` defaults to 30. There is no live model call.
 
 Guide: [explore.md](../../../docs/guides/explore.md). Hosts: [explore-hosts.md](../../../docs/guides/explore-hosts.md).

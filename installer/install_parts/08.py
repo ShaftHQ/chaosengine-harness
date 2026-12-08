@@ -377,8 +377,31 @@ def _command_result(args, extra) -> object:
     elif args.command == "cache":
         result = _cache_result(args)
     elif args.command == "status":
-        result = status_json(args.project)
+        import runtime.user_layer as user_layer
+
+        scope = getattr(args, "scope", "auto") or "auto"
+        proj = Path(args.project)
+        user_only = scope == "user" or (
+            scope == "auto"
+            and not (proj / INSTALL_DIRECTORY).is_dir()
+            and (user_layer.data_dir() / "user-receipt.json").is_file()
+        )
+        if user_only:
+            result = user_layer.doctor_user_scope(proj, probe_hooks=False)
+        else:
+            result = status_json(args.project)
     elif args.command == "doctor":
+        import runtime.user_layer as user_layer
+
+        scope = getattr(args, "scope", "auto") or "auto"
+        proj = Path(args.project)
+        user_only = scope == "user" or (
+            scope == "auto"
+            and not (proj / INSTALL_DIRECTORY).is_dir()
+            and (user_layer.data_dir() / "user-receipt.json").is_file()
+        )
+        if user_only:
+            return user_layer.doctor_user_scope(proj, probe_hooks=True)
         result = attach_engine_doctor(_doctor_result(args.project), args.project)
         followups = runtime_module(checkout_root(), "harness_mindset.py")
         followup_spec = importlib.util.spec_from_file_location(

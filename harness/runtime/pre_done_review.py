@@ -765,8 +765,176 @@ def mechanical_problems(obs: dict) -> list[str]:
             found.append(f"session close: leftover merged branch(es) after merged PR: {', '.join(left_br)}")
     if obs.get("edited_always_loaded_or_refs") and not obs.get("contract_tests_run"):
         found.append("contract-test grep skipped before always-loaded or reference-file edit (#486)")
+    if root and obs.get("run_affected_shards") is True:
+        proj = Path(str(root))
+        _, shard_rc = render_efficiency_summary(proj, run_shards=True, base=obs.get("base_ref"))
+        if shard_rc != 0:
+            found.append("affected-shards: one or more affected test shards failed (#673)")
     found.extend(_stale_test_evidence(obs))
     return found
+
+
+def _load_script_module(path: Path, name: str):
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return None
+    return module
+
+
+def _changed_files_and_numstat(root: Path, base: str | None = None) -> tuple[list[str], int, int]:
+    """Return (changed_paths, lines_added, lines_removed) against base or HEAD."""
+    ref = str(base or "").strip() or "origin/main"
+    diff_out = _git_bytes(root, ["diff", "--numstat", f"{ref}...HEAD"]).decode("utf-8", errors="replace")
+    if not diff_out.strip():
+        diff_out = _git_bytes(root, ["diff", "--numstat", "HEAD"]).decode("utf-8", errors="replace")
+    changed: list[str] = []
+    added = 0
+    removed = 0
+    for row in diff_out.splitlines():
+        parts = row.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        ins, dels, rel = parts
+        rel = rel.replace("\\", "/").strip()
+        if rel:
+            changed.append(rel)
+        if ins.isdigit():
+            added += int(ins)
+        if dels.isdigit():
+            removed += int(dels)
+    if diff_out.strip():
+        wt_out = _git_bytes(root, ["diff", "--numstat"]).decode("utf-8", errors="replace")
+        for row in wt_out.splitlines():
+            parts = row.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            ins, dels, rel = parts
+            rel = rel.replace("\\", "/").strip()
+            if rel and rel not in changed:
+                changed.append(rel)
+            if ins.isdigit():
+                added += int(ins)
+            if dels.isdigit():
+                removed += int(dels)
+    return changed, added, removed
+
+
+def diff_efficiency_summary(root: Path, base: str | None = None) -> dict[str, object]:
+    """Compute tracked net byte delta, add:delete ratio, test share, and cap headroom (#673)."""
+    proj = Path(root)
+    changed, added, removed = _changed_files_and_numstat(proj, base=base)
+    ratio = round(added / max(removed, 1), 2)
+    ref = str(base or "").strip() or "origin/main"
+    net_bytes = 0
+    test_bytes = 0
+    for rel in changed:
+        cur = proj / rel
+        cur_size = cur.stat().st_size if cur.is_file() else 0
+        old_raw = _git_bytes(proj, ["show", f"{ref}:{rel}"])
+        if not old_raw and ref != "HEAD":
+            old_raw = _git_bytes(proj, ["show", f"HEAD:{rel}"])
+        delta = cur_size - len(old_raw)
+        net_bytes += delta
+        if rel.startswith("tests/") or "/tests/" in rel:
+            test_bytes += max(cur_size, 0)
+    total_abs = sum((proj / r).stat().st_size for r in changed if (proj / r).is_file())
+    test_pct = round(100.0 * test_bytes / max(total_abs, 1), 1)
+    hygiene = _load_script_module(proj / "scripts" / "ci" / "check_repo_hygiene.py", "ce_pre_done_hygiene")
+    size_cap = getattr(hygiene, "SIZE_CAP", None)
+    bundle_cap = getattr(hygiene, "BUNDLE_CAP", None)
+    size_slack = None
+    bundle_slack = None
+    if hygiene is not None:
+        try:
+            census = sum(
+                (proj / rel).stat().st_size
+                for rel in hygiene._census_paths(proj, include_untracked=False)
+                if (proj / rel).is_file()
+            )
+            size_slack = int(size_cap) - census if size_cap is not None else None
+            b_bytes = int(hygiene.bundle_bytes(proj))
+            bundle_slack = int(bundle_cap) - b_bytes if bundle_cap is not None else None
+        except (OSError, TypeError, ValueError, AttributeError):
+            pass
+    return {
+        "changed_files": changed,
+        "lines_added": added,
+        "lines_removed": removed,
+        "add_delete_ratio": ratio,
+        "net_tracked_bytes": net_bytes,
+        "test_byte_pct": test_pct,
+        "size_cap": size_cap,
+        "size_slack": size_slack,
+        "bundle_cap": bundle_cap,
+        "bundle_slack": bundle_slack,
+    }
+
+
+def sibling_entrypoint_checklist(changed_paths: list[str]) -> list[str]:
+    """Emit sibling-path audit items when hook, runtime, or installer files changed (#673)."""
+    touched = [
+        p.replace("\\", "/")
+        for p in changed_paths
+        if p.replace("\\", "/").startswith(("harness/hooks/", "harness/runtime/", "installer/"))
+    ]
+    if not touched:
+        return []
+    return [
+        "cross-OS quoting & paths (Windows PowerShell/cmd, macOS, Linux)",
+        "canonical root resolution (resolve_entry_root / project_root)",
+        "8-host matcher & adapter parity (launch.py / launch.js / matchers.json)",
+    ]
+
+
+def affected_shards_for_changes(root: Path, changed_paths: list[str], total: int = 8) -> dict[int, list[Path]]:
+    """Map changed paths onto affected 1-based shard indices via run_test_shard.py."""
+    runner = _load_script_module(Path(root) / "scripts" / "ci" / "run_test_shard.py", "ce_pre_done_shards")
+    if runner is None or not hasattr(runner, "affected_shards"):
+        return {}
+    return runner.affected_shards(Path(root), changed_paths, total=total)
+
+
+def render_efficiency_summary(
+    root: Path, *, run_shards: bool = False, total: int = 8, base: str | None = None
+) -> tuple[list[str], int]:
+    """Format diff-efficiency telemetry, sibling checklist, and optional affected-shard run."""
+    proj = Path(root)
+    summary = diff_efficiency_summary(proj, base=base)
+    lines = [
+        (
+            f"pre-done: diff-efficiency net={summary['net_tracked_bytes']}B "
+            f"+{summary['lines_added']}/-{summary['lines_removed']} "
+            f"ratio={summary['add_delete_ratio']}:1 test_share={summary['test_byte_pct']}% "
+            f"size_slack={summary['size_slack']} bundle_slack={summary['bundle_slack']}"
+        )
+    ]
+    checklist = sibling_entrypoint_checklist(summary["changed_files"])
+    if checklist:
+        lines.append("pre-done: sibling-checklist: " + "; ".join(checklist))
+    shards_map = affected_shards_for_changes(proj, summary["changed_files"], total=total)
+    if shards_map:
+        lines.append(f"pre-done: affected-shards ({total}): {', '.join(str(k) for k in sorted(shards_map))}")
+    rc = 0
+    if run_shards and shards_map:
+        shard_script = proj / "scripts" / "ci" / "run_test_shard.py"
+        if shard_script.is_file():
+            cmd = [
+                sys.executable,
+                str(shard_script),
+                "--total",
+                str(total),
+                "--affected",
+                *summary["changed_files"],
+            ]
+            rc = subprocess.run(cmd, cwd=str(proj), check=False).returncode
+    return lines, rc
 
 
 def _test_run_recorder():
@@ -923,6 +1091,11 @@ def _gate_main(path: Path) -> int:
         return 2
     found = mechanical_problems(obs)
     _print_test_summary(obs)
+    root = obs.get("project_root") or obs.get("root")
+    if root and Path(str(root)).is_dir():
+        eff_lines, _ = render_efficiency_summary(Path(str(root)), base=obs.get("base_ref"))
+        for line in eff_lines:
+            print(line)
     for item in found:
         print(f"pre-done: {item}")
     print(f"pre-done: {'fail' if found else 'pass'} ({len(found)} finding(s))")
@@ -935,6 +1108,17 @@ def main(argv: list[str]) -> int:
             print("usage: pre_done_review.py --gate OBS.json", file=sys.stderr)
             return 2
         return _gate_main(Path(argv[1]))
+    if argv[:1] == ["--efficiency"]:
+        run_shards = "--run-affected-shards" in argv[1:]
+        pos = [a for a in argv[1:] if a != "--run-affected-shards"]
+        if len(pos) > 1 or any(a.startswith("--") for a in pos):
+            print("usage: pre_done_review.py --efficiency [PROJECT_ROOT] [--run-affected-shards]", file=sys.stderr)
+            return 2
+        root = Path(pos[0]) if pos else Path.cwd()
+        lines, shard_rc = render_efficiency_summary(root, run_shards=run_shards)
+        for line in lines:
+            print(line)
+        return 1 if shard_rc != 0 else 0
     if argv[:1] == ["--shell-check"]:
         if len(argv) > 2 or (len(argv) == 2 and argv[1].startswith("--")):
             print("usage: pre_done_review.py --shell-check [PROJECT_ROOT]", file=sys.stderr)

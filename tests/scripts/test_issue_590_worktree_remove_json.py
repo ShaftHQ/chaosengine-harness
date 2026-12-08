@@ -136,3 +136,83 @@ class WorktreeRemoveJsonTest(unittest.TestCase):
         self.assertTrue(reason.startswith("overlay pre-push contract failed:"))
         self.assertIn("boom overlay", reason)
         self.assertNotIn(GENERIC, reason)
+
+
+class WorktreeOverlayUnadoptTests(unittest.TestCase):
+    """Consolidated #667 Wave 1 worktree_overlay unadopt tests (#673)."""
+
+    def _seed(self) -> tuple[Path, Path, object]:
+        sys.path.insert(0, str(ROOT / "harness"))
+        from runtime import worktree_overlay as wo
+
+        base = Path(self.temp.name) if hasattr(self, "temp") else None
+        if base is None:
+            td = tempfile.TemporaryDirectory()
+            self.addCleanup(td.cleanup)
+            base = Path(td.name)
+        origin = base / "origin-ov.git"
+        primary = base / "repo-ov"
+        subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(origin), str(primary)], check=True, capture_output=True)
+        _git(primary, "checkout", "-B", "main")
+        _git(primary, "config", "user.email", "t@example.invalid")
+        _git(primary, "config", "user.name", "Test")
+        (primary / "README.md").write_text("base\n", encoding="utf-8")
+        _git(primary, "add", "README.md")
+        _git(primary, "commit", "-m", "init")
+        _git(primary, "push", "-u", "origin", "main")
+        _git(primary, "remote", "set-head", "origin", "main")
+        for rel, body in (
+            (".chaos-engine/skills/chaos-engine/SKILL.md", "# CE\n"),
+            (".chaos-engine/VERSION", "1.20261206.15\n"),
+            (".grok/rules/companions.md", "# companions\n"),
+            (".claude/skills/chaos-engine/SKILL.md", "# claude\n"),
+            (".agents/skills/chaos-engine/SKILL.md", "# agents\n"),
+        ):
+            p = primary / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body, encoding="utf-8")
+        wt = primary / ".chaos-engine-state" / "worktrees" / "epic-652"
+        wt.parent.mkdir(parents=True)
+        subprocess.run(["git", "-C", str(primary), "worktree", "add", "-b", "epic-652", str(wt), "origin/main"], check=True, capture_output=True)
+        wo.materialize(primary, wt, transactional=True)
+        return primary, wt, wo
+
+    def test_materialize_records_adopted_paths_and_unadopt_cleans_unmodified(self) -> None:
+        import hashlib
+
+        primary, wt, wo = self._seed()
+        manifest_path = wt / ".chaos-engine-state" / "adopted-paths.json"
+        self.assertTrue(manifest_path.is_file())
+        files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
+        for rel in (".grok/rules/companions.md", ".claude/skills/chaos-engine/SKILL.md", ".agents/skills/chaos-engine/SKILL.md"):
+            self.assertIn(rel, files)
+        self.assertEqual(hashlib.sha256((wt / ".grok/rules/companions.md").read_bytes()).hexdigest(), files[".grok/rules/companions.md"])
+        removed = wo.unadopt(wt, primary=primary)
+        self.assertIn(".grok/rules/companions.md", removed)
+        self.assertFalse((wt / ".grok/rules/companions.md").exists())
+        self.assertFalse(manifest_path.exists())
+
+    def test_unadopt_refuses_fail_closed_on_user_edit_or_extra_file(self) -> None:
+        primary, wt, wo = self._seed()
+        companions = wt / ".grok" / "rules" / "companions.md"
+        companions.write_text("# user edited\n", encoding="utf-8")
+        with self.assertRaises(wo.OverlayLocalEditError) as ctx:
+            wo.unadopt(wt, primary=primary)
+        self.assertIn(".grok/rules/companions.md", str(ctx.exception))
+        self.assertTrue(companions.is_file())
+        companions.write_text("# companions\n", encoding="utf-8")
+        extra = wt / ".grok" / "notes.txt"
+        extra.write_text("user notes\n", encoding="utf-8")
+        with self.assertRaises(wo.OverlayLocalEditError) as ctx2:
+            wo.unadopt(wt, primary=primary)
+        self.assertIn(".grok/notes.txt", str(ctx2.exception))
+        self.assertTrue(extra.is_file() and companions.is_file())
+
+    def test_unadopt_cli_returns_nonzero_on_modified_file(self) -> None:
+        primary, wt, wo = self._seed()
+        companions = wt / ".grok" / "rules" / "companions.md"
+        companions.write_text("# modified\n", encoding="utf-8")
+        self.assertEqual(2, wo.main(["unadopt", "--session", str(wt), "--primary", str(primary)]))
+        companions.write_text("# companions\n", encoding="utf-8")
+        self.assertEqual(0, wo.main(["unadopt", "--session", str(wt), "--primary", str(primary)]))

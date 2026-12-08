@@ -160,5 +160,69 @@ class ManagedMavenRebuild177Tests(unittest.TestCase):
             self.assertEqual(b"keep", (target / "keep").read_bytes())
 
 
+class SurefireRootCauseStop664Tests(unittest.TestCase):
+    def test_consecutive_identical_token_stops_with_exit_5(self):
+        with tempfile.TemporaryDirectory() as raw:
+            log = Path(raw) / "mvn.log"
+            log.write_text(
+                '[ERROR] Root cause: "AssertionError: DEF-004: archive hint kept reappearing"\n'
+                "[INFO] retrying sign-in noise...\n"
+                '[ERROR] Root cause: "AssertionError: DEF-004: archive hint kept reappearing"\n',
+                encoding="utf-8",
+            )
+            stopped = []
+            code, token = HOSTS.watch_surefire_log(log, pid=424242, stopper=stopped.append)
+            self.assertEqual(5, code)
+            self.assertEqual("DEF-004", token)
+            self.assertEqual([424242], stopped)
+
+            # CLI integration via subprocess exits 5 with Resume at: + --keep-results guidance
+            import subprocess, sys
+            from runtime.repo_layout import tool_entry
+
+            cli = subprocess.run(
+                [sys.executable, str(tool_entry(ROOT)), "surefire-watch", "--log", str(log)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(5, cli.returncode)
+            self.assertIn("DEF-004", cli.stderr)
+            self.assertIn("Resume at:", cli.stderr)
+            self.assertIn("--keep-results", cli.stderr)
+
+    def test_distinct_tokens_and_env_limit_and_windows_taskkill(self):
+        with tempfile.TemporaryDirectory() as raw:
+            log = Path(raw) / "distinct.log"
+            log.write_text(
+                "\n".join(
+                    [
+                        "Root cause: DEF-004 timeout",
+                        "Root cause: G51 locator missing",
+                        "Root cause: DEF-004 timeout again",
+                        "Root cause: SHAFT#7059 assertion",
+                        "Root cause: FUNC-12 button disabled",
+                        "Root cause: J14-BUG-3 wrong label",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            code, tok = HOSTS.watch_surefire_log(log)
+            self.assertEqual((0, None), (code, tok))
+            # --within-suite catches non-consecutive repeats of DEF-004
+            code_ws, tok_ws = HOSTS.watch_surefire_log(log, within_suite=True)
+            self.assertEqual((5, "DEF-004"), (code_ws, tok_ws))
+            with mock.patch.dict(os.environ, {"CE_SAME_ROOT_LIMIT": "3"}, clear=False):
+                self.assertEqual((0, None), HOSTS.watch_surefire_log(log, within_suite=True))
+
+            # Cross-OS Windows taskkill branch
+            with mock.patch("os.name", "nt"), mock.patch("subprocess.run") as mock_run:
+                HOSTS.terminate_process_tree(9876)
+                mock_run.assert_called_once()
+                self.assertEqual(["taskkill", "/T", "/F", "/PID", "9876"], mock_run.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()

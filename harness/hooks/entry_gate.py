@@ -24,18 +24,45 @@ DEFAULT_ACTIVE_PILLARS = (
 
 PROTECTED_TOOL_NAMES = frozenset({"entry", "retrieve", "brain", "graphify", "memory", "plan"})
 READ_ONLY_TOOL_NAMES = frozenset(
-    {"read", "readfile", "view", "list", "glob", "grep", "search", "find", "ls", "cat", "notebookread"}
+    {
+        "read",
+        "readfile",
+        "view",
+        "viewfile",
+        "readmanyfiles",
+        "list",
+        "listdir",
+        "glob",
+        "grep",
+        "grepsearch",
+        "search",
+        "find",
+        "findbyname",
+        "ls",
+        "cat",
+        "notebookread",
+        "viewfileoutline",
+        "viewcodeitem",
+    }
 )
 MUTATING_TOOL_NAMES = frozenset(
     {
         "write",
         "writefile",
+        "writetofile",
         "edit",
         "editfile",
         "multiedit",
         "applypatch",
         "patch",
         "strreplace",
+        "searchreplace",
+        "replace",
+        "replacefilecontent",
+        "multireplacefilecontent",
+        "replacestringinfile",
+        "multireplacestringinfile",
+        "notebookedit",
         "creat",
         "createfile",
         "delete",
@@ -47,13 +74,41 @@ MUTATING_TOOL_NAMES = frozenset(
         "commit",
         "bash",
         "shell",
+        "powershell",
         "exec",
+        "execcommand",
+        "shellcommand",
         "runcmd",
         "run",
+        "runcommand",
+        "runterminalcommand",
+        "runshellcommand",
+        "runinterminal",
         "apply",
     }
 )
-DENY_REASON = "entry gate: mutating tool blocked before session entry injection and entrypoint ack"
+DENY_REASON = (
+    "entry gate: mutating tool blocked before session entry injection and entrypoint ack "
+    "(read .chaos-engine/skills/chaos-engine/SKILL.md or run tool.py entry --full)"
+)
+
+
+def resolve_entry_root(root: Path | None = None) -> Path:
+    """Resolve canonical repo root for entry-gate state (strips .agents/, walks to .chaos-engine/.git)."""
+    base = Path(root) if root is not None else Path.cwd()
+    try:
+        resolved = Path(os.path.abspath(str(base)))
+    except OSError:
+        resolved = base
+    parts = resolved.parts
+    if ".agents" in parts:
+        idx = parts.index(".agents")
+        if idx > 0:
+            resolved = Path(*parts[:idx])
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
+            return candidate
+    return resolved
 
 
 def session_hash(session_id: str) -> str:
@@ -62,7 +117,7 @@ def session_hash(session_id: str) -> str:
 
 
 def entry_state_path(root: Path | None, session_id: str) -> Path:
-    base = Path(root) if root is not None else Path.cwd()
+    base = resolve_entry_root(root)
     return base / ".chaos-engine-state" / STATE_DIR_NAME / f"{session_hash(session_id)}{ENTRY_SUFFIX}"
 
 
@@ -118,10 +173,12 @@ def mark_session_injected(
     root: Path | None = None,
     now: float | None = None,
     active_pillars: tuple[str, ...] | list[str] | None = None,
+    reset_ack: bool = True,
 ) -> dict:
     state = load_entry_state(root, session_id, now=now)
     state["injected"] = True
-    state["acked"] = False
+    if reset_ack:
+        state["acked"] = False
     if active_pillars is not None:
         state["activePillars"] = [str(item) for item in active_pillars if str(item).strip()]
     elif not state.get("activePillars"):
@@ -141,16 +198,104 @@ def mark_entrypoint_acked(session_id: str, *, root: Path | None = None, now: flo
 
 
 _MUTATION_MARKER = re.compile(
-    r"\b(?:write|writefile|edit|editfile|multiedit|multiedit|applypatch|patch|strreplace|creat|create|"
+    r"(?<![a-z0-9_-])(?:write|writefile|edit|editfile|multiedit|applypatch|patch|strreplace|creat|create|"
     r"delete|remove|move|copy|drop|push|commit|deploy|destroy|truncate|chmod|chown|mkdir|touch|rm|mv|cp|"
-    r"tee|apply|insert|update|replace|install|uninstall|reload|restart|kill|halt|wipe|clean|fetch|pull|push)\b"
+    r"tee|apply|insert|update|replace|install|uninstall|reload|restart|kill|halt|wipe|clean|fetch|pull|push|"
+    r"(?:set|add|clear)-content|out-file|new-item|rename-item)(?![a-z0-9_-])"
 )
-_SHELL_LIKE = frozenset({"bash", "shell", "exec", "runcmd", "run", "terminal", "console"})
+_SHELL_LIKE = frozenset(
+    {
+        "bash",
+        "shell",
+        "powershell",
+        "exec",
+        "execcommand",
+        "shellcommand",
+        "runcmd",
+        "run",
+        "runcommand",
+        "runterminalcommand",
+        "runshellcommand",
+        "runinterminal",
+        "terminal",
+        "console",
+    }
+)
+_TOOL_PY_ENTRY_RE = re.compile(r"""(?:^|[\s"'/\\])tool\.py["']?\s+["']?entry(?:\b|$)""")
+_TOOL_PY_PROTECTED_RE = re.compile(
+    r"""(?:^|[\s"'/\\])tool\.py["']?\s+["']?(?:entry|retrieve|brain|graphify|memory|plan)(?:\b|$)"""
+)
+_SKILL_MD_RE = re.compile(r"""(?:^|[\s"'/\\])skill\.md(?:["'\s]|$)""")
+_CHAIN_SPLIT_RE = re.compile(r"(?:&&|\|\||;|\n)+")
+_CD_PREFIX_RE = re.compile(r"^\s*(?:cd|pushd|set-location)\b")
+
+
+def _flatten_text(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return "\n".join(part for item in value.values() if (part := _flatten_text(item)))
+    if isinstance(value, (list, tuple, set)):
+        return "\n".join(part for item in value if (part := _flatten_text(item)))
+    return str(value)
+
+
+def _shell_command_text(tool_input: object) -> str:
+    if isinstance(tool_input, dict):
+        for key in ("command", "cmd", "CommandLine", "command_line", "script"):
+            value = tool_input.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return _flatten_text(tool_input)
+
+
+def is_protected_shell_command(tool_input: object) -> bool:
+    """True when shell command only runs protected tool.py entrypoints (and optional cd)."""
+    text = _shell_command_text(tool_input).strip().casefold()
+    if not text or not _TOOL_PY_PROTECTED_RE.search(text):
+        return False
+    segments = [seg.strip() for seg in _CHAIN_SPLIT_RE.split(text) if seg.strip()]
+    if not segments:
+        return False
+    saw_protected = False
+    for segment in segments:
+        if _TOOL_PY_PROTECTED_RE.search(segment):
+            saw_protected = True
+            continue
+        if _CD_PREFIX_RE.match(segment):
+            continue
+        return False
+    return saw_protected
+
+
+def is_entrypoint_ack(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+    *,
+    event_name: str = "PostToolUse",
+) -> bool:
+    """True when tool call reads SKILL.md or invokes tool.py entry."""
+    canonical = _canonical(tool_name)
+    text = "\n".join(part for part in (_flatten_text(tool_input), *commands) if part).casefold()
+    has_skill = bool(_SKILL_MD_RE.search(text))
+    has_entry = bool(_TOOL_PY_ENTRY_RE.search(text))
+    if event_name == "PostToolUse":
+        return has_skill or has_entry
+    if event_name == "PreToolUse":
+        return (canonical in READ_ONLY_TOOL_NAMES and has_skill) or (
+            canonical in _SHELL_LIKE and has_entry
+        )
+    return False
 
 
 def _mutating(canonical: str, tool_input: object) -> bool:
     if canonical in _SHELL_LIKE:
-        text = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False)
+        if is_protected_shell_command(tool_input):
+            return False
+        text = _shell_command_text(tool_input)
         return bool(_MUTATION_MARKER.search(str(text or "").casefold()))
     return canonical in MUTATING_TOOL_NAMES
 
