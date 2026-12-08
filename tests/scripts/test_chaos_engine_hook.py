@@ -1015,6 +1015,16 @@ process.stderr.write(result.stderr || '');
     def test_failed_read_only_agent_diagnostics_do_not_open_portable_checkpoint(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}
+            self.run_hook({"hook_event_name": "SessionStart", "session_id": "portable-readonly"}, environment)
+            self.run_hook(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": ".chaos-engine/skills/chaos-engine/SKILL.md"},
+                    "session_id": "portable-readonly",
+                },
+                environment,
+            )
             failure = {
                 "hook_event_name": "PostToolUseFailure",
                 "tool_name": "PowerShell",
@@ -1407,6 +1417,17 @@ process.stderr.write(result.stderr || '');
     def test_reflection_checkpoint_blocks_only_mutation_and_unchanged_rerun(self):
         with tempfile.TemporaryDirectory() as temporary:
             environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}
+            self.run_hook({"hook_event_name": "SessionStart", "cwd": temporary, "session_id": "portable-reflection"}, environment)
+            self.run_hook(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "cwd": temporary,
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": ".chaos-engine/skills/chaos-engine/SKILL.md"},
+                    "session_id": "portable-reflection",
+                },
+                environment,
+            )
             failure = {
                 "hook_event_name": "PostToolUse",
                 "cwd": temporary,
@@ -1418,6 +1439,9 @@ process.stderr.write(result.stderr || '');
             self.run_hook(failure, environment)
             second = self.run_hook(failure, environment)
             third = self.run_hook(failure, environment)
+            # Clear #652 two-strike lock so this test isolates reflection's unchanged-rerun gate.
+            intake = load_module("ce_hook_intake_clear", runtime_root(ROOT) / "architect_intake.py")
+            intake.clear_escalation(Path(temporary), "portable-reflection")
             unchanged = self.run_hook(
                 {**failure, "hook_event_name": "PreToolUse", "tool_response": {}},
                 environment,

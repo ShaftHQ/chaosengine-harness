@@ -79,6 +79,7 @@ def _env(tmp_path: Path, origin: str) -> dict[str, str]:
         "CHAOS_ENGINE_KEEP_EDITS",
         "CHAOS_ENGINE_PREREQUISITES",
         "CHAOS_ENGINE_OFFLINE",
+        "JAVA_HOME",
     ):
         env.pop(key, None)
     env.update(
@@ -120,6 +121,7 @@ def _run(project: Path, args: list[str], env: dict[str, str]) -> subprocess.Comp
 def _cli(project: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     if env is None:
         env = os.environ.copy()
+        env.pop("JAVA_HOME", None)
         env["PATH"] = _path_without_agent_clis()
     return subprocess.run(
         [sys.executable, str(project / ".chaos-engine" / "install.py"), *args, "--project", str(project)],

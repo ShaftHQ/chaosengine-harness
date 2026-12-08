@@ -237,9 +237,9 @@ class ProductReadBudget545Test(unittest.TestCase):
                 os.environ[key] = value
         self._tmpdir.cleanup()
 
-    def _read(self, name: str = "Read") -> None:
+    def _read(self, name: str = "Read", mode: str = "orchestrated") -> None:
         note = self.cb.product_read_post_note(
-            self.session, name, {"file_path": "harness/identity.md"}, ()
+            self.session, name, {"file_path": "harness/identity.md"}, (), execution_mode=mode
         )
         self.notes.append(note)
 
@@ -250,24 +250,34 @@ class ProductReadBudget545Test(unittest.TestCase):
         self.assertTrue(all(note == "" for note in self.notes))
         self.assertIsNone(
             self.cb.product_read_block_reason(
-                self.session, "Read", {"file_path": "harness/identity.md"}, ()
+                self.session,
+                "Read",
+                {"file_path": "harness/identity.md"},
+                (),
+                execution_mode="orchestrated",
             )
         )
         warning = self.cb.product_read_post_note(
-            self.session, "Read", {"file_path": "harness/identity.md"}, ()
+            self.session,
+            "Read",
+            {"file_path": "harness/identity.md"},
+            (),
+            execution_mode="orchestrated",
         )
         self.assertIn("25", warning)
         self.assertIn("dispatch a scoped writer or consultant", warning.casefold())
         self.assertEqual(
             "",
             self.cb.product_read_post_note(
-                self.session, "Grep", {"pattern": "budget"}, ()
+                self.session, "Grep", {"pattern": "budget"}, (), execution_mode="orchestrated"
             ),
         )
         for _ in range(23):
-            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+            self.cb.product_read_post_note(
+                self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
+            )
         denied = self.cb.product_read_block_reason(
-            self.session, "Read", {"file_path": "README.md"}, ()
+            self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
         )
         self.assertIsNotNone(denied)
         assert denied is not None
@@ -276,26 +286,48 @@ class ProductReadBudget545Test(unittest.TestCase):
 
     def test_retrieve_is_exempt_and_does_not_consume_the_deny(self) -> None:
         for _ in range(49):
-            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
+            self.cb.product_read_post_note(
+                self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
+            )
         command = ("python3 harness/tool.py retrieve --store graphify",)
         self.assertIsNone(
-            self.cb.product_read_block_reason(self.session, "Shell", {"command": command[0]}, command)
+            self.cb.product_read_block_reason(
+                self.session,
+                "Shell",
+                {"command": command[0]},
+                command,
+                execution_mode="orchestrated",
+            )
         )
         self.assertEqual(
             "",
-            self.cb.product_read_post_note(self.session, "Shell", {"command": command[0]}, command),
+            self.cb.product_read_post_note(
+                self.session,
+                "Shell",
+                {"command": command[0]},
+                command,
+                execution_mode="orchestrated",
+            ),
         )
         denied = self.cb.product_read_block_reason(
-            self.session, "Read", {"file_path": "README.md"}, ()
+            self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
         )
         self.assertIsNotNone(denied)
 
     def test_dispatch_stops_the_budget(self) -> None:
         for _ in range(49):
-            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
-        self.assertIsNone(self.cb.product_read_block_reason(self.session, "Task", {}, ()))
+            self.cb.product_read_post_note(
+                self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
+            )
         self.assertIsNone(
-            self.cb.product_read_block_reason(self.session, "Read", {"file_path": "README.md"}, ())
+            self.cb.product_read_block_reason(
+                self.session, "Task", {}, (), execution_mode="orchestrated"
+            )
+        )
+        self.assertIsNone(
+            self.cb.product_read_block_reason(
+                self.session, "Read", {"file_path": "README.md"}, (), execution_mode="orchestrated"
+            )
         )
 
     def test_session_card_lists_titles_and_loads_at_most_five_topics(self) -> None:
@@ -315,21 +347,31 @@ class ProductReadBudget545Test(unittest.TestCase):
         self.assertNotIn("SECRET-6", note["text"])
         self.assertNotIn("SECRET-7", note["text"])
 
-    def test_fast_read_reaches_the_guard_at_the_hard_budget(self) -> None:
+    def test_fast_read_respects_execution_mode_at_the_hard_budget(self) -> None:
         launch = _load(hooks_root(ROOT) / "launch.py", "ce_launch_fast_budget")
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "notes.txt").write_text("hi\n", encoding="utf-8")
-            payload = {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Read",
-                "session_id": "fast-budget",
-                "tool_input": {"file_path": "notes.txt"},
-            }
-            for _ in range(49):
-                self.cb.product_read_post_note("fast-budget", "Read", payload["tool_input"])
-            allowed = launch._fast_handled(json.dumps(payload), root)
-        self.assertFalse(allowed)
+        for mode, expect_allowed in (("single", True), ("orchestrated", False)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "notes.txt").write_text("hi\n", encoding="utf-8")
+                if mode == "orchestrated":
+                    state = root / ".chaos-engine-state"
+                    state.mkdir()
+                    (state / "session-mode.json").write_text(
+                        '{"mode": "orchestrated"}\n', encoding="utf-8"
+                    )
+                session_id = f"fast-budget-{mode}"
+                payload = {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "session_id": session_id,
+                    "tool_input": {"file_path": "notes.txt"},
+                }
+                for _ in range(55):
+                    self.cb.product_read_post_note(
+                        session_id, "Read", payload["tool_input"], execution_mode="orchestrated"
+                    )
+                allowed = launch._fast_handled(json.dumps(payload), root)
+                self.assertEqual(expect_allowed, allowed)
 
     def _hook_env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -352,45 +394,88 @@ class ProductReadBudget545Test(unittest.TestCase):
             cwd=str(ROOT),
         )
 
-    def test_hook_warns_at_25_denies_at_50_and_allows_retrieve(self) -> None:
-        for _ in range(24):
-            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
-        warned = self._run_hook(
-            {
-                "hook_event_name": "PostToolUse",
-                "tool_name": "Read",
-                "tool_input": {"file_path": "README.md"},
-                "session_id": self.session,
-                "cwd": str(ROOT),
-            }
-        )
-        self.assertEqual(0, warned.returncode, warned.stderr)
-        self.assertIn("25", warned.stdout)
-        self.assertIn("dispatch a scoped writer or consultant", warned.stdout.casefold())
-        for _ in range(24):
-            self.cb.product_read_post_note(self.session, "Read", {"file_path": "README.md"}, ())
-        denied = self._run_hook(
-            {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Read",
-                "tool_input": {"file_path": "README.md"},
-                "session_id": self.session,
-                "cwd": str(ROOT),
-            }
-        )
-        self.assertEqual(2, denied.returncode, denied.stdout + denied.stderr)
-        self.assertIn("50", denied.stdout)
-        retrieve = self._run_hook(
-            {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Shell",
-                "tool_input": {"command": "python3 harness/tool.py retrieve --store graphify"},
-                "session_id": self.session,
-                "cwd": str(ROOT),
-            }
-        )
-        self.assertEqual(0, retrieve.returncode, retrieve.stdout + retrieve.stderr)
-        self.assertNotIn("product read budget", retrieve.stdout.casefold())
+    def test_hook_warns_at_25_denies_at_50_in_orchestrated_and_exempts_single(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            state = project / ".chaos-engine-state"
+            state.mkdir()
+            (state / "session-mode.json").write_text(
+                '{"mode": "orchestrated"}\n', encoding="utf-8"
+            )
+            for _ in range(24):
+                self.cb.product_read_post_note(
+                    self.session, "Read", {"file_path": "README.md"}, (), root=project
+                )
+            warned = self._run_hook(
+                {
+                    "hook_event_name": "PostToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "README.md"},
+                    "session_id": self.session,
+                    "cwd": str(project),
+                }
+            )
+            self.assertEqual(0, warned.returncode, warned.stderr)
+            self.assertIn("25", warned.stdout)
+            self.assertIn("dispatch a scoped writer or consultant", warned.stdout.casefold())
+            for _ in range(24):
+                self.cb.product_read_post_note(
+                    self.session, "Read", {"file_path": "README.md"}, (), root=project
+                )
+            denied = self._run_hook(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "README.md"},
+                    "session_id": self.session,
+                    "cwd": str(project),
+                }
+            )
+            self.assertEqual(2, denied.returncode, denied.stdout + denied.stderr)
+            self.assertIn("50", denied.stdout)
+            retrieve = self._run_hook(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Shell",
+                    "tool_input": {"command": "python3 harness/tool.py retrieve --store graphify"},
+                    "session_id": self.session,
+                    "cwd": str(project),
+                }
+            )
+            self.assertEqual(0, retrieve.returncode, retrieve.stdout + retrieve.stderr)
+            self.assertNotIn("product read budget", retrieve.stdout.casefold())
+            # Switch back to single mode (default): >50 reads and rg shells succeed without budget block.
+            for tool_name, tool_input in (
+                ("Read", {"file_path": "README.md"}),
+                ("Shell", {"command": "rg README.md"}),
+            ):
+                blocked = self._run_hook(
+                    {
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": tool_name,
+                        "tool_input": tool_input,
+                        "session_id": self.session,
+                        "cwd": str(project),
+                    }
+                )
+                self.assertEqual(2, blocked.returncode, blocked.stdout + blocked.stderr)
+            (state / "session-mode.json").write_text('{"mode": "single"}\n', encoding="utf-8")
+            for tool_name, tool_input in (
+                ("Read", {"file_path": "README.md"}),
+                ("Shell", {"command": "rg README.md"}),
+            ):
+                with self.subTest(tool=tool_name):
+                    allowed = self._run_hook(
+                        {
+                            "hook_event_name": "PreToolUse",
+                            "tool_name": tool_name,
+                            "tool_input": tool_input,
+                            "session_id": self.session,
+                            "cwd": str(project),
+                        }
+                    )
+                    self.assertEqual(0, allowed.returncode, allowed.stdout + allowed.stderr)
+                    self.assertNotIn("product read budget", allowed.stdout.casefold())
 
     def test_hook_session_start_lists_memory_titles(self) -> None:
         with tempfile.TemporaryDirectory() as td:

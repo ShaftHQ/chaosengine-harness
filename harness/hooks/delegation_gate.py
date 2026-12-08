@@ -1409,16 +1409,15 @@ def _tracked_names(root: Path) -> tuple[str, ...]:
     return names
 
 
-def _stat_map(root: Path, names: tuple[str, ...]) -> dict[str, str]:
-    base = str(root.resolve())
-    found: dict[str, str] = {}
-    join = os.path.join
+def _stat_map(root: Path, names: tuple[str, ...]) -> dict[str, int]:
+    prefix = str(root.resolve()) + os.sep
+    found: dict[str, int] = {}
     stat = os.stat
     for name in names:
         try:
-            found[name] = str(stat(join(base, name)).st_mtime_ns)
+            found[name] = stat(prefix + name).st_mtime_ns
         except OSError:
-            found[name] = "-1"
+            found[name] = -1
     return found
 
 
@@ -1473,7 +1472,7 @@ def finish_diff(
     logged = {str(item) for item in payload.get("logged") or [] if isinstance(item, str)}
     changed: list[str] = []
     for name, stamp in after.items():
-        if str(times.get(name)) == stamp:
+        if times.get(name) == stamp:
             continue
         resolved = (root / name).resolve().as_posix()
         if resolved in logged or name in logged:

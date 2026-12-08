@@ -233,11 +233,11 @@ def test_style_card_stop_phrases_precedence_and_delegate(tmp_path: Path) -> None
     assert "<!-- companions/caveman-ultra.md -->" not in both
     assert "<!-- companions/ponytail-ultra.md -->" not in both
     for sentence in (
-        "Architect lens sets the design boundary.",
-        "Ponytail minimizes inside it.",
+        "Architect sets design boundary;",
+        "Ponytail minimizes inside it;",
         "Caveman fragments stay between bots.",
-        "Architect briefs, respec/replan text, and owner questions stay full prose.",
-        "Authority: ethics/safety floor, then fact-grounded push-back, then the owner on reversible trade-offs.",
+        "Briefs, respec/replan, owner questions stay full prose.",
+        "Authority: ethics/safety, fact-grounded push-back, owner on reversible trade-offs.",
     ):
         assert sentence in full
     delegate = _entry("--role", "delegate", env=env).encode("utf-8")

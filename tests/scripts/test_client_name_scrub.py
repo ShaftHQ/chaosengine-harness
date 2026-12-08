@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
+from runtime.repo_layout import execution_workflows_corpus, references_root, runtime_root  # noqa: E402
 sys.path.insert(0, str(runtime_root(ROOT)))
 
 import client_name_scrub  # noqa: E402
@@ -140,14 +140,15 @@ class ScrubSurfacesTest(unittest.TestCase):
 
 class LessonAndWiringTest(unittest.TestCase):
     def test_lesson_and_map_exist(self) -> None:
-        lesson = (ROOT / "references/client-name-scrub.md").read_text(encoding="utf-8")
+        lesson = execution_workflows_corpus(ROOT)
         self.assertIn("CHAOS_ENGINE_CLIENT_NAME_DENYLIST", lesson)
         self.assertTrue("fail closed" in lesson.casefold() or "fails closed" in lesson.casefold())
         self.assertIn("added lines", lesson.casefold())
-        harness_map = (ROOT / "references/harness-map.md").read_text(encoding="utf-8")
-        self.assertIn("client-name-scrub.md", harness_map)
-        agents = (ROOT / ".agents/skills/README.md").read_text(encoding="utf-8")
-        self.assertIn("client-name-scrub.md", agents)
+        harness_map = (references_root(ROOT) / "harness-map.md").read_text(encoding="utf-8")
+        self.assertIn("execution-workflows.md", harness_map)
+        self.assertIn("client_name_scrub.py", harness_map)
+        playbook = (references_root(ROOT) / "work-github-playbook.md").read_text(encoding="utf-8")
+        self.assertIn("execution-workflows.md#client-name-scrub-public-repos", playbook)
 
     def test_overlay_calls_client_name_scrub_failures(self) -> None:
         src = (ROOT / "scripts/ci/overlay_pre_push.py").read_text(encoding="utf-8")

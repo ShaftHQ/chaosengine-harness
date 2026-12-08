@@ -326,9 +326,11 @@ def _fast_budget_note(data: str, cwd: pathlib.Path) -> str | None:
     tool_name = str(payload.get("tool_name") or payload.get("toolName") or "")
     tool_input = payload.get("tool_input") or payload.get("toolInput") or {}
     session = str(payload.get("session_id") or payload.get("sessionId") or "")
-    if module.product_read_block_reason(session, tool_name, tool_input):
+    raw_cwd = payload.get("cwd")
+    project_dir = pathlib.Path(str(raw_cwd)) if isinstance(raw_cwd, str) and raw_cwd.strip() else cwd
+    if module.product_read_block_reason(session, tool_name, tool_input, root=project_dir):
         return None
-    return module.product_read_post_note(session, tool_name, tool_input)
+    return module.product_read_post_note(session, tool_name, tool_input, root=project_dir)
 
 
 def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:

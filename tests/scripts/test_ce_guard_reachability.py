@@ -189,6 +189,8 @@ class GuardReachabilityTest(unittest.TestCase):
                 if "://" in target:
                     continue
                 resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target))
+                if resolved.startswith("manifests/") and resolved.count("/") == 1:
+                    resolved = resolved.removeprefix("manifests/")
                 paths.append(f".chaos-engine/{resolved}")
         return list(dict.fromkeys(paths))
 

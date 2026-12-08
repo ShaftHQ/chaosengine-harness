@@ -37,11 +37,14 @@ def _env(**overrides):
         "CLAUDE_CODE_ENTRYPOINT",
         "CURSOR_TRACE_ID",
         "CHAOS_ENGINE_USER_PAYLOAD",
+        "CHAOS_ENGINE_USER_DIR",
+        "CHAOS_ENGINE_USER_HOME",
         "CHAOS_ENGINE_HOOK_LAYER",
         "CHAOS_ENGINE_HOST",
         "CHAOS_ENGINE_HOOK_EVENT",
     ):
         env.pop(key, None)
+    env["CHAOS_ENGINE_USER_DIR"] = str(Path(os.environ.get("TMPDIR") or "/tmp") / "ce-nonexistent-user-dir")
     env.update(overrides)
     return env
 

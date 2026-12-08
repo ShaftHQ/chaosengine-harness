@@ -442,17 +442,7 @@ class HookInstallTest(SecretGuardTestCase):
         self.assertNotIn(app_value, reason)
 
 
-class TemplateParityTest(unittest.TestCase):
-    def test_shaft_template_ships_the_same_guard_and_hooks(self):
-        self.assertEqual(GUARD.read_bytes(), (TEMPLATE / "secret_guard.py").read_bytes())
-        for name, flag in (("pre-commit", "--staged"), ("pre-push", "--push")):
-            text = (TEMPLATE / name).read_text(encoding="utf-8")
-            self.assertIn(f'secret_guard.py" {flag}', text)
-            self.assertTrue(os.access(TEMPLATE / name, os.X_OK))
-            self.assertIn("SECRET_GUARD_PATHS=", text)
-        self.assertIn("allure-(results|report)", (ROOT / ".secret-guard-paths").read_text(encoding="utf-8"))
-        for gitignore in (ROOT / "shaft-engine/src/main/resources/examples").glob("*/*/.gitignore"):
-            self.assertIn("*allure*.html", gitignore.read_text(encoding="utf-8"), str(gitignore))
+# assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_template_ships_the_same_guard_and_hooks.
 
 
 if __name__ == "__main__":

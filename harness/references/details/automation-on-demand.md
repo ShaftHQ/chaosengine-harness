@@ -41,3 +41,7 @@ CI, no TTY, and offline print the launcher command and do not install. A failed 
 ## Report
 
 Prefer CLI over MCP when both exist. Emit one short status line. Do not write cookies, storage-state files, or keyring material.
+
+## Automatic provisioning in SHAFT projects
+
+When the ChaosEngine installer (`bootstrap.py` / `install.sh` / `install.ps1`) detects a SHAFT project via `harness/packs/shaft/detect.py` (excluding CI, non-TTY without `CHAOS_ENGINE_SHAFT_AUTO_TOOLS=1`, `--skip-tools`, `--skip-pack-post-install`, `--without-shaft-engine-users`, `CHAOS_ENGINE_NO_AUTO_ADDONS=1`, `CHAOS_ENGINE_SHAFT_AUTO_TOOLS=0`, and offline runs), ChaosEngine idempotently syncs SHAFT skills into `.chaos-engine/addons/` and invokes the commit-verified `scripts/mcp/install_shaft_agentic_tools.py` (passing `--skip-shaft-skills` and the pinned tag) for `shaft-cli` and `shaft-mcp` in that SHAFT project only. Non-SHAFT repositories remain zero-touch.
