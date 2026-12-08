@@ -93,18 +93,9 @@ def _fake_download(*_args, **_kwargs):
 
 def _clean_source(dest: Path) -> Path:
     """Tracked files only. A worktree ``entities.json`` is not portable source."""
-    listed = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
-    for raw in listed.split(b"\0"):
-        if not raw or raw == b"entities.json" or raw.endswith(b"/entities.json"):
-            continue
-        rel = raw.decode()
-        src = ROOT / rel
-        if not src.is_file():
-            continue
-        target = dest / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, target)
-    return dest
+    from tests.scripts.test_chaos_engine_bootstrap import copy_tracked_source
+
+    return copy_tracked_source(ROOT, dest)
 
 
 class BootstrapScopeModeTests(unittest.TestCase):

@@ -2,7 +2,7 @@ name: install-windows
 
 on:
   push:
-    branches: [main, ChaosEngine/installer-revamp]
+    branches: [main]
   pull_request:
     paths-ignore:
       - "harness/skills/**"
@@ -33,7 +33,6 @@ jobs:
           }
           $env:CHAOS_ENGINE_BASH = "$gitBash\bash.exe"
           python -m pytest -q -p no:cacheprovider tests/installer
-          python -m pytest -v -p no:cacheprovider tests/installer/test_hook_parity.py
         env:
           CHAOS_ENGINE_SKIP_TOOLS: "1"
       - uses: actions/setup-node@v7
@@ -48,7 +47,6 @@ jobs:
         shell: pwsh
         run: |
           $env:CHAOS_ENGINE_PYTHON_PROBE_ONLY = '1'
-          python -m pip install pytest pyyaml > $null
           pwsh -NoProfile -Command '$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY=''1''; Get-Content -Raw install.ps1 | iex'; if ($LASTEXITCODE -ne 0) { exit 1 }
           if (Get-Command powershell.exe -ErrorAction SilentlyContinue) {
             $env:CHAOS_ENGINE_PYTHON_PROBE_ONLY = '1'

@@ -376,11 +376,76 @@ def _python_syntax_failures(root: Path) -> list[str]:
     return failures
 
 
+_PRUNE_DIRS = frozenset(
+    {
+        ".git",
+        "node_modules",
+        ".opencode",
+        ".chaos-engine-state",
+        ".chaos-engine",
+        ".venv",
+        "__pycache__",
+        ".chaos-engine-user",
+        "graphify-out",
+    }
+)
+
+
+def _tracked_repo_files(
+    root: Path,
+    *,
+    suffix: str | None = None,
+    prune_vendor: bool = False,
+) -> list[Path]:
+    """Tracked repository files via ``git ls-files -z``, falling back to pruned walk."""
+    root = Path(root)
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=env,
+        )
+        if Path(top.stdout.strip()).resolve() == root.resolve():
+            listed = subprocess.run(
+                ["git", "-C", str(root), "ls-files", "-z"],
+                capture_output=True,
+                check=True,
+                env=env,
+            )
+            results: list[Path] = []
+            for raw in listed.stdout.split(b"\0"):
+                if not raw:
+                    continue
+                rel = raw.decode("utf-8", "surrogateescape").replace("\\", "/")
+                if prune_vendor and "vendor" in rel.split("/"):
+                    continue
+                if suffix and not rel.endswith(suffix):
+                    continue
+                candidate = root / rel
+                if candidate.is_file():
+                    results.append(candidate)
+            return results
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    prune = _PRUNE_DIRS | ({"vendor"} if prune_vendor else set())
+    results = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(name for name in dirnames if name not in prune)
+        for name in sorted(filenames):
+            if suffix and not name.endswith(suffix):
+                continue
+            results.append(Path(dirpath) / name)
+    return results
+
+
 def _json_syntax_failures(root: Path) -> list[str]:
     failures: list[str] = []
-    for path in root.rglob("*.json"):
-        if ".git" in path.parts:
-            continue
+    for path in _tracked_repo_files(root, suffix=".json"):
         try:
             json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, UnicodeError) as exc:
@@ -435,19 +500,15 @@ def _shell_syntax_failures(root: Path) -> list[str]:
 
 def _markdown_link_failures(root: Path) -> list[str]:
     failures: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [name for name in dirnames if name not in {".git", "vendor"}]
-        for name in filenames:
-            if not name.endswith(".md"):
+    for path in _tracked_repo_files(root, suffix=".md", prune_vendor=True):
+        dirpath = str(path.parent)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for match in _MD_LINK.finditer(text):
+            target = match.group(1)
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("/") or "{" in target:
                 continue
-            path = Path(dirpath) / name
-            text = path.read_text(encoding="utf-8", errors="replace")
-            for match in _MD_LINK.finditer(text):
-                target = match.group(1)
-                if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("/") or "{" in target:
-                    continue
-                if not os.path.exists(os.path.normpath(os.path.join(dirpath, target))):
-                    failures.append(f"{path}: {target}")
+            if not os.path.exists(os.path.normpath(os.path.join(dirpath, target))):
+                failures.append(f"{path}: {target}")
     return failures
 
 

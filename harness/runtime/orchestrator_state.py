@@ -49,3 +49,54 @@ def load(root: Path) -> dict[str, list]:
         "ci": [str(c) for c in raw.get("ci") or []],
         "ci_analyst": [str(a) for a in raw.get("ci_analyst") or []],
     }
+
+
+def head_ci_status_path(root: Path) -> Path:
+    return Path(root) / ".chaos-engine-state" / "ci-head-status.json"
+
+
+def default_ci_analyst_report(sha: str) -> str:
+    short = str(sha or "").strip()[:12] or "head"
+    return f".chaos-engine-state/ci-analyst-{short}.md"
+
+
+def record_head_ci_status(
+    root: Path,
+    *,
+    sha: str,
+    status: str,
+    red_checks: list[str] | tuple[str, ...] = (),
+    report_path: str | None = None,
+) -> dict[str, object]:
+    """Persist watched-head CI status for the red-head analyst edit gate (#653/#665)."""
+    normalized = str(status or "").strip().casefold()
+    clean_sha = str(sha or "").strip()
+    report = str(report_path or "").strip() or default_ci_analyst_report(clean_sha)
+    payload: dict[str, object] = {
+        "sha": clean_sha,
+        "status": normalized if normalized in {"red", "green", "pending", "merged"} else "pending",
+        "red_checks": [str(item) for item in red_checks if str(item).strip()],
+        "analyst_report": report,
+    }
+    path = head_ci_status_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+def load_head_ci_status(root: Path) -> dict[str, object]:
+    path = head_ci_status_path(root)
+    if not path.is_file():
+        return {"sha": "", "status": "pending", "red_checks": [], "analyst_report": ""}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"sha": "", "status": "pending", "red_checks": [], "analyst_report": ""}
+    if not isinstance(raw, dict):
+        return {"sha": "", "status": "pending", "red_checks": [], "analyst_report": ""}
+    return {
+        "sha": str(raw.get("sha") or ""),
+        "status": str(raw.get("status") or "pending").casefold(),
+        "red_checks": [str(item) for item in raw.get("red_checks") or [] if str(item).strip()],
+        "analyst_report": str(raw.get("analyst_report") or ""),
+    }
