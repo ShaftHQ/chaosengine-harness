@@ -86,14 +86,29 @@ _TODO_TOOLS = frozenset({
     "plan_steps",
     "task_boundary",
     "todowrite",
+    "todo_write",
     "write_todos",
     "manage_todo_list",
     "update_todos",
     "update_todo_list",
+    "create_plan",
+    "CreatePlan",
+    "cursor/create_plan",
+    "cursor/update_todos",
     "plan",
     "session/update",
 })
 _TODO_TOOLS_FOLDED = frozenset(item.casefold() for item in _TODO_TOOLS)
+_WRITE_PLAN_TOOLS_FOLDED = frozenset({
+    "write",
+    "write_file",
+    "writefile",
+    "write_to_file",
+    "writetofile",
+    "create_file",
+    "createfile",
+})
+_PLAN_MD_PATH_RE = re.compile(r"(?:^|/)\.(?:cursor|grok)/plans/([^/]+)\.plan\.md$", re.IGNORECASE)
 
 
 def _plan_modules():
@@ -120,6 +135,36 @@ def _session_task_name(session_id: str | None) -> str:
     return cleaned
 
 
+def _extract_plan_md_payload(tool_name: str, tool_input: dict) -> tuple[str, dict] | None:
+    if str(tool_name or "").strip().casefold() not in _WRITE_PLAN_TOOLS_FOLDED:
+        return None
+    raw_path = ""
+    for key in ("file_path", "path", "TargetFile", "AbsolutePath", "target_file"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            raw_path = value.strip()
+            break
+    if not raw_path:
+        return None
+    normalized = raw_path.replace("\\", "/")
+    match = _PLAN_MD_PATH_RE.search(normalized)
+    if not match:
+        return None
+    content = ""
+    for key in ("content", "contents", "CodeContent", "text"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            content = value
+            break
+    if not content:
+        candidate = Path(raw_path)
+        if candidate.is_file():
+            content = candidate.read_text(encoding="utf-8", errors="replace")
+    if not content.strip():
+        return None
+    return "create_plan", {"plan": content, "title": match.group(1)}
+
+
 def mirror_todo_tool(
     tool_name: str,
     tool_input: dict,
@@ -128,10 +173,14 @@ def mirror_todo_tool(
     session_id: str | None = None,
 ) -> bool:
     """Fold one native todo payload into the active plan. Other tools do no work."""
-    if str(tool_name or "").strip().casefold() not in _TODO_TOOLS_FOLDED:
-        return False
     if not isinstance(tool_input, dict):
         return False
+    folded_name = str(tool_name or "").strip().casefold()
+    if folded_name not in _TODO_TOOLS_FOLDED:
+        extracted = _extract_plan_md_payload(tool_name, tool_input)
+        if extracted is None:
+            return False
+        tool_name, tool_input = extracted
     try:
         import os as _os
 
@@ -157,7 +206,8 @@ def mirror_todo_tool(
             if plan_model.load(chosen) is not None:
                 ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input))
             else:
-                plan = plan_model.fresh_plan(chosen, folded, goal="Active session checklist")
+                goal = plan_model.extract_payload_goal(tool_input) or "Active session checklist"
+                plan = plan_model.fresh_plan(chosen, folded, goal=goal)
                 plan_model.save(plan)
                 plan_model.seed_ledger(plan)
                 ok = True
