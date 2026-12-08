@@ -125,7 +125,16 @@ def tasks_root(project: Path | None = None) -> Path:
             state = user_scoped_project_state(Path(project))
             if state is not None:
                 return state / "tasks"
-    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    home_raw = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+    if home_raw:
+        home_dir = Path(home_raw)
+    else:
+        try:
+            home_dir = Path.home()
+        except (RuntimeError, OSError):
+            state_dir = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+            return Path(state_dir) / "tasks" if state_dir else Path.cwd() / ".chaos-engine-state" / "tasks"
+    base = os.environ.get("XDG_STATE_HOME") or str(home_dir / ".local" / "state")
     return Path(base) / "chaos-engine" / "tasks"
 
 
