@@ -14,8 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import hooks_root, references_root, runtime_root  # noqa: E402
 CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
-SIG_DOC = references_root(ROOT) / "significance-capture.md"
-COMPRESS_DOC = references_root(ROOT) / "skill-compress-audit.md"
+SIG_DOC = references_root(ROOT) / "harness-learn.md"
+COMPRESS_DOC = references_root(ROOT) / "harness-learn.md"
 
 
 def load(path: Path, name: str):

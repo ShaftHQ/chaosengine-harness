@@ -28,7 +28,7 @@ from tests.scripts.ce_installed_fixture import (  # noqa: E402
     load_module,
     parity_hosts,
 )
-from runtime.repo_layout import manifest_path, references_root, runtime_root, skills_root, vendor_root  # noqa: E402
+from runtime.repo_layout import harness_root, manifest_path, references_root, runtime_root, skills_root, vendor_root  # noqa: E402
 
 INDEX = manifest_path(SOURCE, "harness-index.json")
 BUDGET = ROOT / "scripts/ci/agent_guidance_budget.json"
@@ -412,8 +412,25 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
                 self.assertTrue(card.is_file(), rel)
                 self.assertLessEqual(card.stat().st_size, 4608, rel)
                 self.assertIn(card, linked_files, f"orphan card {rel}")
+        # #690: enforce zero orphan L2 cards across all harness/skills/*/references/*.md.
+        all_l2 = sorted(skills_dir.glob("*/references/*.md"))
+        orphans = [p.relative_to(skills_dir).as_posix() for p in all_l2 if p.resolve() not in linked_files]
+        self.assertEqual([], orphans, f"orphan L2 skill cards: {orphans}")
         mm = (skills_dir / "test-engineering/references/domain-mindmap.md").read_text(encoding="utf-8")
         self.assertIn("```mermaid\nmindmap", mm)
+
+    def test_zero_delegation_first_or_identity_contradictions(self):
+        # #691 Wave 1: no duplicate line in identity.md, and no unqualified delegation-first prose.
+        identity = (harness_root(SOURCE) / "identity.md").read_text(encoding="utf-8")
+        self.assertNotIn("Do not lie, hide a material tradeoff, or pad confidence.", identity)
+        for rel, banned in (
+            ("local-agency/SKILL.md", "Free-first writer path under"),
+            ("local-agency/SKILL.md", "Default writer when free"),
+            ("opencode-delegate/SKILL.md", "The orchestrator delegates a free writer instead of editing the tree."),
+        ):
+            text = (skills_root(SOURCE) / rel).read_text(encoding="utf-8")
+            self.assertNotIn(banned, text, rel)
+            self.assertIn("single", text.casefold(), rel)
 
 
 if __name__ == "__main__":

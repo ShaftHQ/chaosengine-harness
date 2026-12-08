@@ -5,7 +5,7 @@ description: "Use when delegating one free local OpenCode writer pass instead of
 
 # OpenCode delegate
 
-The orchestrator delegates a free writer instead of editing the tree. Do these steps in order:
+In opt-in `orchestrated` mode, the orchestrator delegates a free writer instead of editing the tree directly (default execution mode is `single`). Do these steps in order:
 
 1. Write the brief.
 2. Preflight it.

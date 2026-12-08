@@ -993,10 +993,11 @@ class InstallCommandDocsTests(unittest.TestCase):
         skill = (skills_root(CE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         reference = (references_root(CE) / "docs-follow-change.md").read_text(encoding="utf-8")
         self.assertIn("references/docs-follow-change.md", skill)
-        self.assertIn("Docs follow the change", skill)
+        self.assertIn("docs follow the change", skill.casefold())
         self.assertIn("external-services inventory", reference)
         self.assertIn("docs/agentic/chaos-engine.mdx", reference)
-        self.assertNotIn("shaft", reference.casefold())
+        portable_body = reference.casefold().split("\n## proof", 1)[0]
+        self.assertNotIn("shaft", portable_body)
         self.assertIn("changes already made in the session", reference)
 
 

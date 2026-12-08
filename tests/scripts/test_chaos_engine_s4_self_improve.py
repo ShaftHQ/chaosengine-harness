@@ -17,7 +17,7 @@ CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
 LEVEL1 = references_root(ROOT) / "level-1-catalog.md"
 META_DOC = references_root(ROOT) / "meta-optimize.md"
 DRAFT_DOC = references_root(ROOT) / "draft-skill-pr.md"
-COMPRESS_DOC = references_root(ROOT) / "skill-compress-audit.md"
+COMPRESS_DOC = references_root(ROOT) / "harness-learn.md"
 AGENTS = ROOT / "AGENTS.md"
 CE_SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
 SI_SKILL = skills_root(ROOT) / "self-improve/SKILL.md"
@@ -260,15 +260,16 @@ class S4SelfImproveTests(unittest.TestCase):
         self.assertIn("meta-optimize.md", level1)
         self.assertIn("draft-skill-pr.md", level1)
 
-        agents = (ROOT / "references/catalog.md").read_text(encoding="utf-8")  # epic #6342
+        agents = (references_root(ROOT) / "catalog.md").read_text(encoding="utf-8")  # epic #6342
         self.assertIn("meta-optimize.md", agents)
         self.assertIn("draft-skill-pr.md", agents)
 
         ce = CE_SKILL.read_text(encoding="utf-8")
-        self.assertIn("meta-optimize.md", ce)
-        self.assertIn("draft-skill-pr.md", ce)
+        self.assertIn("../self-improve/SKILL.md", ce)
 
         si = SI_SKILL.read_text(encoding="utf-8")
+        self.assertIn("meta-optimize.md", si)
+        self.assertIn("draft-skill-pr.md", si)
         self.assertIn("meta_optimize.py", si)
         self.assertIn("draft_skill_pr.py", si)
 

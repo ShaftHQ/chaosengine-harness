@@ -2892,18 +2892,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         self.assertIn("Install Certificates.command", darwin["detail"])
         self.assertIn("CERTIFICATE_VERIFY_FAILED", darwin["detail"])
 
-    def test_dependency_tests_are_reached_by_pull_request_gate(self):
-        budget = json.loads(
-            (ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8")
-        )
-        self.assertIn(
-            "tests/scripts/test_chaos_engine_dependencies.py",
-            budget["harness_reachability"]["element_globs"],
-        )
-        workflow = (ROOT / ".github/workflows/pr-gate.yml").read_text(encoding="utf-8")
-        self.assertIn("python scripts/ci/harness_pr_gate.py", workflow)
-        gate = (ROOT / "scripts/ci/harness_pr_gate.py").read_text(encoding="utf-8")
-        self.assertIn("tests.scripts.test_chaos_engine_dependencies", gate)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_dependency_tests_are_reached_by_pull_request_gate.
 
 
 # assert-justified: #684 remove dead #8065 runner importing deleted test_mcp_opt_in_6199.

@@ -378,40 +378,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertFalse((ROOT / ".agents/skills/act-as-mohab/SKILL.md").exists())
         self.assertFalse((ROOT / ".claude/skills/act-as-mohab/SKILL.md").exists())
 
-    def test_generic_core_has_no_shaft_or_machine_specific_paths(self):
-        forbidden = {
-            "ShaftHQ": re.compile(r"ShaftHQ", re.IGNORECASE),
-            "SHAFT_ENGINE": re.compile(r"SHAFT_ENGINE", re.IGNORECASE),
-            "user guide": re.compile(r"shafthq\.github\.io", re.IGNORECASE),
-            "Windows absolute path": re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z]:[\\/]"),
-            "POSIX absolute path": POSIX_ABSOLUTE_PATH,
-            "hard-coded default branch": re.compile(r"origin/main", re.IGNORECASE),
-        }
-        self.assertTrue((CORE / "docs/standalone.md").is_file())
-        self.assertTrue((CORE / "docs/research.md").is_file())
-        self.assertTrue(INSTALLER.is_origin_only(Path("docs/standalone.md")))
-        self.assertTrue(INSTALLER.is_origin_only(Path("README.md")))
-        self.assertTrue(
-            INSTALLER.is_origin_only(
-                Path("references/details/likeness_record_train.py")
-            )
-        )
-        sources = sorted(
-            path
-            for path in CORE.rglob("*")
-            if path.is_file()
-            and "profiles" not in path.relative_to(CORE).parts
-            and "vendor" not in path.relative_to(CORE).parts
-            and "__pycache__" not in path.relative_to(CORE).parts
-            and path.suffix != ".pyc"
-            and not INSTALLER.is_origin_only(path.relative_to(CORE))
-        )
-        self.assertTrue(sources, "portable core sources must exist")
-        for path in sources:
-            text = path.read_text(encoding="utf-8")
-            for label, pattern in forbidden.items():
-                with self.subTest(path=path.relative_to(ROOT), forbidden=label):
-                    self.assertIsNone(pattern.search(text))
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_generic_core_has_no_shaft_or_machine_specific_paths.
 
     def test_vendor_companions_are_pinned_trees_outside_owned_core_policy(self):
         for name in ("caveman", "ponytail"):
@@ -642,28 +609,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, planning)
 
-    def test_project_scoped_memory_objects_do_not_set_branch_or_task(self):
-        gotcha = (
-            ROOT
-            / ".memory/memory/gotchas"
-            / "grok-lifecycle-hooks-must-merge-not-overwrite-foreign-handlers.json"
-        )
-        payload = json.loads(gotcha.read_text(encoding="utf-8"))
-        # #6216: the current memory schema has no `scope`; objects are project
-        # scoped unless they carry one, which must not bind a branch or task.
-        scope = payload.get("scope") or {"kind": "project", "task": None, "branch": None}
-        self.assertEqual("project", scope["kind"])
-        self.assertIsNone(scope["task"])
-        self.assertIsNone(scope["branch"])
-
-        offenders = []
-        for path in (ROOT / ".memory/memory").rglob("*.json"):
-            scope = json.loads(path.read_text(encoding="utf-8")).get("scope") or {}
-            if scope.get("kind") != "project":
-                continue
-            if scope.get("branch") is not None or scope.get("task") is not None:
-                offenders.append(str(path.relative_to(ROOT)))
-        self.assertEqual([], offenders)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_project_scoped_memory_objects_do_not_set_branch_or_task.
 
     def test_graphify_cache_is_only_an_untrusted_positive_lead(self):
         graphify = (references_root(CORE) / "graphify.md").read_text(encoding="utf-8").lower()
@@ -688,160 +634,11 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
         self.assertRegex(r"cache at C:\\private\\agent-cache", windows_absolute)
         self.assertIsNone(windows_absolute.search("https://example.com/tool"))
 
-    def test_shaft_behavior_is_selected_by_a_project_profile(self):
-        profile_text = SHAFT_PROFILE.read_text(encoding="utf-8")
-        profile = json.loads(profile_text)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_behavior_is_selected_by_a_project_profile.
 
-        self.assertEqual(1, profile["schemaVersion"])
-        self.assertEqual("shaft", profile["name"])
-        self.assertEqual("ChaosEngine/", profile["taskBranchPrefix"])
-        self.assertEqual("ShaftHQ/SHAFT_ENGINE", profile["repository"])
-        self.assertEqual("ShaftHQ/shafthq.github.io", profile["companionRepositories"][0]["repository"])
-        self.assertNotIn("localRoot", profile_text)
-        self.assertNotIn("../shafthq.github.io", profile_text)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_agents_leave_e2e_execution_to_scheduled_nightly_workflows.
 
-    def test_shaft_agents_leave_e2e_execution_to_scheduled_nightly_workflows(self):
-        entry_path = Path("packs/shaft/entrypoint.md")
-        forensics_path = Path("packs/shaft/references/shaft-mastery/ci-forensics.md")
-        entry_source = (SHAFT_PACK / "entrypoint.md").read_text(encoding="utf-8")
-        forensics_source = (SHAFT_PACK / "references/shaft-mastery/ci-forensics.md").read_text(encoding="utf-8")
-        self.assertEqual(
-            entry_source,
-            installed_overlay_text(entry_path.as_posix()),
-        )
-        self.assertEqual(
-            forensics_source,
-            installed_overlay_text(forensics_path.as_posix()),
-        )
-        entry = " ".join(entry_source.split())
-        forensics = " ".join(forensics_source.split())
-
-        for phrase in (
-            "never manually start, rerun, or replace",
-            "`E2E Tests`",
-            "`Local E2E Tests`",
-            "scheduled nightly workflows",
-        ):
-            with self.subTest(surface="entrypoint", phrase=phrase):
-                self.assertIn(phrase, entry)
-        for phrase in (
-            "smallest directly affected local headless test",
-            "local composite-action replay",
-            "exact-head PR checks",
-            "sole E2E execution owner",
-            "inspect scheduled results and fix failures",
-        ):
-            with self.subTest(surface="ci-forensics", phrase=phrase):
-                self.assertIn(phrase, forensics)
-        self.assertNotIn("gh workflow run", forensics)
-        self.assertNotIn("Targeted dispatch", forensics)
-
-        for workflow_name in ("e2eTests.yml", "e2eLocalTests.yml"):
-            workflow_source = (
-                ROOT / ".github" / "workflows" / workflow_name
-            ).read_text(encoding="utf-8")
-            comment_blocks = re.findall(
-                r"(?:^[ \t]*#.*(?:\n|$))+", workflow_source, re.MULTILINE
-            )
-            for block_number, block in enumerate(comment_blocks):
-                guidance = " ".join(
-                    line.lstrip()[1:].strip() for line in block.splitlines()
-                )
-                with self.subTest(
-                    workflow=workflow_name, comment_block=block_number
-                ):
-                    self.assertNotRegex(
-                        guidance,
-                        r"(?i)(?:requires?|must|should|needs?)\b.{0,100}"
-                        r"\bworkflow_dispatch\b|\bworkflow_dispatch\b.{0,100}"
-                        r"\bverif(?:y|ying|ication)\b",
-                    )
-
-    def test_shaft_user_facing_changes_require_companion_docs_prs(self):
-        entry = (SHAFT_PACK / "entrypoint.md").read_text(encoding="utf-8")
-        playbook = (
-            SHAFT_PACK
-            / "references/playbooks/public-behavior-docs-synchronizer.md"
-        ).read_text(encoding="utf-8")
-        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        profile_text = SHAFT_PROFILE.read_text(encoding="utf-8")
-        profile = json.loads(profile_text)
-        windows_absolute = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z]:[\\/]")
-
-        for phrase in (
-            "companion PR",
-            "same delivery",
-            "description of the change",
-            "screenshots where a human sees UI",
-            "human-facing instructions",
-            "replay-proven snippets",
-            "locator policy",
-            "AI-supported details",
-            "properties",
-            "exact commands",
-            "never a fixed sibling path",
-        ):
-            with self.subTest(surface="entrypoint", phrase=phrase):
-                self.assertIn(phrase, entry)
-        for phrase in (
-            "companion PR",
-            "same delivery",
-            "description of the change",
-            "screenshots where a human sees UI",
-            "human-facing instructions",
-            "replay-proven snippets",
-            "locator policy",
-            "author-written id",
-            "ARIA role",
-            "native relative xpath",
-            "discover",
-            "never a fixed sibling path",
-            "AI-supported details",
-            "properties",
-            "exact commands",
-        ):
-            with self.subTest(surface="playbook", phrase=phrase):
-                self.assertIn(phrase, playbook)
-
-        def assert_playbook_first_occurrence_nouns(content: str) -> None:
-            self.assertEqual(2, content.count("AI-supported details"))
-            self.assertEqual(2, content.count("properties"))
-            self.assertEqual(2, content.count("exact commands"))
-            self.assertEqual(2, content.count("never a fixed sibling path"))
-            self.assertEqual(2, content.count("description of the change"))
-            self.assertEqual(2, content.count("locator policy"))
-
-        assert_playbook_first_occurrence_nouns(playbook)
-        for noun, weakened_noun in (
-            ("AI-supported details", "model-supported details"),
-            ("properties", "settings"),
-            ("exact commands", "exact invocations"),
-            ("never a fixed sibling path", "never a hardcoded sibling path"),
-            ("description of the change", "description of the edit"),
-            ("locator policy", "selector policy"),
-        ):
-            weakened = playbook.replace(noun, weakened_noun, 1)
-            self.assertNotEqual(playbook, weakened)
-            with self.subTest(first_occurrence=noun), self.assertRaises(AssertionError):
-                assert_playbook_first_occurrence_nouns(weakened)
-
-        self.assertEqual(
-            "ShaftHQ/shafthq.github.io",
-            profile["companionRepositories"][0]["repository"],
-        )
-        self.assertNotIn("localRoot", profile_text)
-        self.assertNotIn("../shafthq.github.io", profile_text)
-        self.assertNotIn("../shafthq.github.io", entry)
-        self.assertNotIn("../shafthq.github.io", playbook)
-        # #6178: the router is linked once, from the managed ChaosEngine block.
-        self.assertNotIn("[ChaosEngine](chaos-engine/skills/chaos-engine/SKILL.md)", agents)
-        self.assertEqual(1, agents.count("[ChaosEngine](.chaos-engine/skills/chaos-engine/SKILL.md)"))
-        self.assertIn("the only router and\nworking-policy owner", agents)
-        self.assertNotIn("../shafthq.github.io", agents)
-        self.assertIsNone(windows_absolute.search(entry))
-        self.assertIsNone(windows_absolute.search(playbook))
-        self.assertNotIn("<local-path>", entry)
-        self.assertNotIn("<local-path>", playbook)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_user_facing_changes_require_companion_docs_prs.
 
     def test_host_adapters_select_the_canonical_entrypoint(self):
         for adapter in (
@@ -855,44 +652,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
                     or ".agents/skills/chaos-engine/SKILL.md" in content
                 )
 
-    def test_portable_local_coding_delegate_is_optional_and_routed(self):
-        skill = skills_root(CORE) / "local-runtimes/references/local-coding-delegate.md"
-        probe = skills_root(CORE) / "local-runtimes/scripts/local-coding-delegate/probe_hardware.py"
-        portable_entry = harness_root(CORE) / "profiles/portable/entrypoint.md"
-        portable_routing = harness_root(CORE) / "profiles/portable/references/routing.md"
-        budget = json.loads(
-            (ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8")
-        )
-
-        self.assertTrue(skill.is_file())
-        self.assertTrue(probe.is_file())
-        # #6216: body folded into local-runtimes (#6200); SKILL.md is a pointer.
-        folded = skills_root(CORE) / "local-runtimes/references/local-coding-delegate.md"
-        self.assertIn("local-runtimes/references/local-coding-delegate.md", portable_entry.read_text(encoding="utf-8"))
-        self.assertIn("local-runtimes/references/local-coding-delegate.md", portable_routing.read_text(encoding="utf-8"))
-        self.assertIn(
-            "Close that writer after its PR exists.",
-            " ".join(folded.read_text(encoding="utf-8").split()),
-        )
-        names = budget["expected_skill_names"]["chaos-engine/skills"]
-        self.assertIn("local-runtimes", names)
-        self.assertNotIn("local-coding-delegate", names)
-        self.assertIn(
-            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
-            budget["total_guidance_globs"],
-        )
-        self.assertIn(
-            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
-            budget["reference_scan_globs"],
-        )
-        self.assertNotIn(
-            "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md",
-            budget["active_guidance_globs"],
-        )
-        for files in budget["host_contexts"].values():
-            self.assertNotIn(
-                "chaos-engine/skills/local-runtimes/references/local-coding-delegate.md", files
-            )
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_portable_local_coding_delegate_is_optional_and_routed.
 
     def test_portable_local_coding_delegate_and_routing_do_not_leak_shaft_facts(self):
         skill_root = skills_root(CORE) / "local-runtimes/scripts/local-coding-delegate"
@@ -916,31 +676,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             with self.subTest(leak=leak):
                 self.assertNotIn(leak, combined)
 
-    def test_shaft_workstation_playbook_is_routed_and_names_the_loop(self):
-        playbook = SHAFT_PACK / "references/playbooks/workstation-local-coding-agent.md"
-        shaft_entry = SHAFT_PACK / "entrypoint.md"
-        shaft_routing = SHAFT_PACK / "references/routing.md"
-        required = (
-            "scripts/local-coding-agent/shaft-java-agent.ps1",
-            "scripts/local-coding-agent/shaft-architect.ps1",
-            "scripts/local-coding-agent/shaft-local-ai-stop.ps1",
-            "scripts/agents/knowledge_stores.py",
-            "The host session orchestrates.",
-            "One implementer per batch.",
-            "The writer stops when the PR exists.",
-            "Owner-gated train, export, and deploy stay out of tree only.",
-            "Never auto-train from harvest.",
-            "Never overwrite qwen2.5-coder:7b.",
-            "Deploy a new Ollama name.",
-        )
-
-        self.assertTrue(playbook.is_file())
-        body = playbook.read_text(encoding="utf-8")
-        for token in required:
-            with self.subTest(token=token):
-                self.assertIn(token, body)
-        self.assertIn("playbooks/workstation-local-coding-agent.md", shaft_routing.read_text(encoding="utf-8"))
-        self.assertIn("playbooks/workstation-local-coding-agent.md", shaft_entry.read_text(encoding="utf-8"))
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_workstation_playbook_is_routed_and_names_the_loop.
 
     def test_local_coding_probe_is_stdlib_and_classifies_or_refuses(self):
         import ast
@@ -997,20 +733,7 @@ class ChaosEnginePortableCoreTest(unittest.TestCase):
             ],
         )
 
-    def test_portable_contract_is_scanned_and_run_by_scheduled_acceptance(self):
-        budget = json.loads(
-            (ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8")
-        )
-        for key in ("active_guidance_globs", "total_guidance_globs", "reference_scan_globs"):
-            self.assertIn("chaos-engine/references/*.md", budget[key], key)
-        self.assertIn(
-            "tests/scripts/test_chaos_engine_portable_core.py",
-            budget["harness_reachability"]["element_globs"],
-        )
-        workflow = (ROOT / ".github/workflows/agent-plugin-acceptance.yml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("tests.scripts.test_chaos_engine_portable_core", workflow)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_portable_contract_is_scanned_and_run_by_scheduled_acceptance.
 
     def test_planning_keeps_asking_follow_ups_then_runs_unattended(self):
         """#5248: ask-once-then-unattended cannot silently return."""

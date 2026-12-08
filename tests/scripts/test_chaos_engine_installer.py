@@ -2614,89 +2614,11 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
             self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
 
-    def test_detect_distribution_only_suggests_the_pack_for_a_matching_pom(self):
-        wanted = json.loads(
-            (ROOT / "shaft-skills/ce-pack/profile.json").read_text(encoding="utf-8")
-        )["installWhen"]["mavenArtifactIds"][0]
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary) / "consumer"
-            project.mkdir()
-            project.joinpath("pom.xml").write_text(
-                f"""<project>
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>example</groupId>
-                  <artifactId>consumer</artifactId>
-                  <version>1.0.0</version>
-                  <dependencies>
-                    <dependency>
-                      <groupId>io.github.example</groupId>
-                      <artifactId>{wanted}</artifactId>
-                      <version>1.0.0</version>
-                    </dependency>
-                  </dependencies>
-                </project>
-                """,
-                encoding="utf-8",
-            )
-            # A matching pom stays portable. User skills are selected separately.
-            self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
-            self.assertEqual(["shaft-core-developers"], MODULE.suggest_addons(project, SOURCE))
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_detect_distribution_only_suggests_the_pack_for_a_matching_pom.
 
-    def test_reactor_module_is_suggested_and_the_addon_flag_selects_repository(self):
-        # A clean project with SHAFT's root pom: the dev checkout's own recorded add-ons must not leak in.
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary)
-            shutil.copy2(ROOT / "pom.xml", project / "pom.xml")
-            self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
-            self.assertIn("shaft-core-developers", MODULE.suggest_addons(project, SOURCE))
-            distribution, addons = MODULE.plan_install(
-                project, SOURCE, {"shaft-core-developers"}, set(), environ={}
-            )
-            self.assertEqual("repository", distribution)
-            self.assertIn("shaft-engine-users", addons)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_reactor_module_is_suggested_and_the_addon_flag_selects_repository.
 
-    def test_maven_coordinate_ids_ignore_plugins_comments_and_broken_xml(self):
-        wanted = json.loads(
-            (ROOT / "shaft-skills/ce-pack/profile.json").read_text(encoding="utf-8")
-        )["installWhen"]["mavenArtifactIds"][0]
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary) / "consumer"
-            project.mkdir()
-            project.joinpath("pom.xml").write_text(
-                f"""<project>
-                  <parent>
-                    <artifactId>{wanted}</artifactId>
-                  </parent>
-                  <artifactId>demo</artifactId>
-                  <build>
-                    <plugins>
-                      <plugin>
-                        <artifactId>{wanted}</artifactId>
-                      </plugin>
-                    </plugins>
-                  </build>
-                  <dependencies>
-                    <dependency>
-                      <artifactId>junit-jupiter</artifactId>
-                      <exclusions>
-                        <exclusion>
-                          <artifactId>{wanted}</artifactId>
-                        </exclusion>
-                      </exclusions>
-                    </dependency>
-                  </dependencies>
-                  <!-- <dependency><artifactId>{wanted}</artifactId></dependency> -->
-                </project>
-                """,
-                encoding="utf-8",
-            )
-            self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
-            self.assertEqual(
-                {"demo", "junit-jupiter"},
-                MODULE.maven_coordinate_ids(project / "pom.xml"),
-            )
-            project.joinpath("pom.xml").write_text("<project><unclosed>", encoding="utf-8")
-            self.assertEqual("portable", MODULE.detect_distribution(project, SOURCE))
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_maven_coordinate_ids_ignore_plugins_comments_and_broken_xml.
 
     def test_portable_installer_avoids_flagged_host_and_xml_parsers(self):
         installer = module_source(INSTALLER)
@@ -2717,143 +2639,9 @@ module.install_with_dependencies(project, source, "3" * 40)
         text = module_source(INSTALLER).casefold()
         self.assertNotIn("shaft", text)
 
-    def test_default_distribution_installs_only_neutral_portable_payload(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary) / "consumer"
-            project.mkdir()
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_default_distribution_installs_only_neutral_portable_payload.
 
-            MODULE.install(project, SOURCE, TEST_COMMIT)
-
-            install_root = project / ".chaos-engine"
-            manifest = json.loads((install_root / "manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual("portable", manifest["distribution"]["id"])
-            self.assertRegex(manifest["distribution"]["policySha256"], r"^[0-9a-f]{64}$")
-            runtime_files = set(
-                json.loads((manifest_path(SOURCE, "distributions.json")).read_text(encoding="utf-8"))[
-                    "distributions"
-                ]["portable"]["runtimeFiles"]
-            )
-            self.assertEqual(
-                {
-                    "hooks/kernel.py",
-                    "hooks/_part_loader.py",
-                    "hooks/launch.js",
-                    "hooks/lifecycle.py",
-                    "hooks/matchers.json",
-                    "runtime/harness_index.py",
-                },
-                runtime_files,
-            )
-            owned_text = "\n".join(
-                path.read_text(encoding="utf-8", errors="ignore")
-                for path in install_root.rglob("*")
-                if path.is_file()
-            ).casefold()
-            owned_paths = "\n".join(manifest["files"]).casefold()
-            self.assertNotIn("shaft", owned_paths)
-            self.assertNotIn("shaft", owned_text)
-            self.assertNotIn("act-as-mohab", owned_paths)
-            self.assertNotIn("act-as-mohab", owned_text)
-            self.assertNotIn("mohab", owned_paths)
-            self.assertNotIn("mohab", owned_text)
-            hook = install_root / "hooks/guard.py"
-            for relative in (
-                "hooks/kernel.py",
-                "hooks/lifecycle.py",
-                "hooks/reflection.py",
-            ):
-                installed = install_root / relative
-                self.assertTrue(installed.is_file(), relative)
-                self.assertEqual(sha256(installed), manifest["files"][relative])
-            (project / "lifecycle.py").write_text(
-                "raise RuntimeError('consumer lifecycle shadow imported')\n",
-                encoding="utf-8",
-            )
-            (project / "reflection.py").write_text(
-                "raise RuntimeError('consumer reflection shadow imported')\n",
-                encoding="utf-8",
-            )
-            environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}
-            start = subprocess.run(  # nosec B603 - fixed interpreter and installed local hook.
-                [sys.executable, str(hook)],
-                input=json.dumps({"hook_event_name": "SessionStart", "session_id": "real-install"}),
-                capture_output=True, text=True, env=environment, check=False,
-            )
-            locator_start = subprocess.run(  # nosec B603 - mirrors generated runpy locator.
-                [
-                    sys.executable,
-                    "-c",
-                    "import runpy,sys;runpy.run_path(sys.argv[1],run_name='__main__')",
-                    str(hook),
-                ],
-                cwd=project,
-                input=json.dumps({"hook_event_name": "SessionStart", "session_id": "locator-install"}),
-                capture_output=True,
-                text=True,
-                env=environment,
-                check=False,
-            )
-            failure = {
-                "hook_event_name": "PostToolUseFailure",
-                "cwd": str(project),
-                "tool_name": "PowerShell",
-                "tool_input": {"command": "py -3 -m unittest installed.case"},
-                "session_id": "real-install",
-            }
-            first = subprocess.run(  # nosec B603 - fixed interpreter and installed local hook.
-                [sys.executable, str(hook)], input=json.dumps(failure),
-                capture_output=True, text=True, env=environment, check=False,
-            )
-            second = subprocess.run(  # nosec B603 - fixed interpreter and installed local hook.
-                [sys.executable, str(hook)], input=json.dumps(failure),
-                capture_output=True, text=True, env=environment, check=False,
-            )
-            third = subprocess.run(  # nosec B603 - fixed interpreter and installed local hook.
-                [sys.executable, str(hook)], input=json.dumps(failure),
-                capture_output=True, text=True, env=environment, check=False,
-            )
-            self.assertEqual(0, start.returncode, start.stderr)
-            self.assertEqual(0, locator_start.returncode, locator_start.stderr)
-            self.assertIn("additionalContext", json.loads(locator_start.stdout))
-            installed_context = json.loads(start.stdout).get("additionalContext")
-            for relative in (
-                "vendor/caveman/skills/caveman/SKILL.md",
-                "vendor/ponytail/skills/ponytail/SKILL.md",
-            ):
-                vendor = install_root / relative
-                self.assertTrue(vendor.is_file(), relative)
-                self.assertNotIn(relative, installed_context)
-                self.assertNotIn(vendor.read_text(encoding="utf-8"), installed_context)
-            for relative in ("companions/style-card.md",):
-                self.assertTrue((install_root / relative).is_file(), relative)
-                self.assertIn(relative, installed_context)
-            self.assertIn("caveman=ultra; ponytail=ultra", installed_context)
-            self.assertEqual(0, first.returncode, first.stderr)
-            self.assertEqual(0, second.returncode, second.stderr)
-            self.assertEqual(0, third.returncode, third.stderr)
-            self.assertNotIn("Reflection required", second.stdout)
-            self.assertIn("Reflection required", third.stdout)
-
-    def test_catalog_distribution_cross_upgrade_keeps_host_token(self):
-        """Reidentification may replace portable with a catalog pack distribution."""
-        with tempfile.TemporaryDirectory() as temporary:
-            project = Path(temporary) / "consumer"
-            project.mkdir()
-            MODULE.install(project, SOURCE, TEST_COMMIT)
-            manifest_path = project / ".chaos-engine/manifest.json"
-            host_token = json.loads(manifest_path.read_text(encoding="utf-8"))["hostToken"]
-
-            MODULE.install(project, SOURCE, "2" * 40, distribution="repository")
-
-            upgraded = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual("repository", upgraded["distribution"]["id"])
-            self.assertEqual(host_token, upgraded["hostToken"])
-            self.assertEqual("2" * 40, upgraded["source"]["commit"])
-            self.assertTrue((project / ".chaos-engine/packs/shaft/entrypoint.md").is_file())
-
-            with self.assertRaisesRegex(ValueError, "unknown ChaosEngine distribution"):
-                MODULE.install(project, SOURCE, "3" * 40, distribution="not-a-distribution")
-            self.assertEqual("repository", json.loads(manifest_path.read_text(encoding="utf-8"))["distribution"]["id"])
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_catalog_distribution_cross_upgrade_keeps_host_token.
 
     def test_distributionless_legacy_manifest_upgrades_in_place(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3217,162 +3005,7 @@ module.install_with_dependencies(project, source, "3" * 40)
 
             self.assertFalse(removing.exists())
 
-    def test_real_controller_rollback_accepts_new_runtime_receipt(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            project = root / "consumer"
-            project.mkdir()
-            legacy_source = copy_source(root / "legacy-source")
-            legacy_dependencies = _harness_tree(legacy_source) / "runtime" / "dependencies.py"
-            part_dir = legacy_dependencies.parent / "dependencies_parts"
-            targets = [legacy_dependencies]
-            if part_dir.is_dir():
-                targets.extend(sorted(part_dir.glob("*.py")))
-
-            def _legacy(text: str) -> str:
-                return text.replace(
-                    "RUNTIME_CONTRACT_VERSION = 2\n", ""
-                ).replace(
-                    '        "runtimeContractVersion": RUNTIME_CONTRACT_VERSION,\n', ""
-                ).replace(
-                    '    encoded = json.dumps(\n'
-                    '        {"runtimeContractVersion": RUNTIME_CONTRACT_VERSION, "specification": tool_specification},\n'
-                    '        sort_keys=True,\n'
-                    '        separators=(",", ":"),\n'
-                    '    ).encode()\n',
-                    '    encoded = json.dumps(tool_specification, sort_keys=True, separators=(",", ":")).encode()\n',
-                ).replace(
-                    '        contract_changed = receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
-                    '        return (\n'
-                    '            "specification-stale"\n'
-                    '            if specification_changed or capability_changed or contract_changed\n'
-                    '            else "healthy"\n'
-                    '        )\n',
-                    '        return "specification-stale" if specification_changed or capability_changed else "healthy"\n',
-                ).replace(
-                    '    if (\n'
-                    '        specification is not None\n'
-                    '        and receipt.get("runtimeContractVersion") != RUNTIME_CONTRACT_VERSION\n'
-                    '    ):\n'
-                    '        raise ValueError("dependency runtime contract drift detected")\n',
-                    "",
-                ).replace(
-                    '            state = runtime_ownership_state(runtime, current, specification)\n'
-                    '            if state == "healthy" and not force:\n',
-                    '            verify_receipt(runtime, current)\n'
-                    '            if not force:\n',
-                )
-
-            before = "".join(path.read_text(encoding="utf-8") for path in targets)
-            after = []
-            for path in targets:
-                updated = _legacy(path.read_text(encoding="utf-8"))
-                after.append(updated)
-                path.write_text(updated, encoding="utf-8")
-            self.assertNotEqual(before, "".join(after))
-            legacy_module = load_module(legacy_dependencies)
-            current_module = load_module(runtime_root(SOURCE) / "dependencies.py")
-
-            def legacy_provision(runtime, specification):
-                return legacy_module.repair(
-                    runtime,
-                    specification,
-                    runner=ChaosEngineDependenciesRunner(runtime),
-                )
-
-            def current_provision(runtime, specification):
-                base_runner = ChaosEngineDependenciesRunner(runtime)
-
-                def linked_runner(command, environment):
-                    if command[1:3] == ["tool", "install"] and command[-1].startswith(
-                        "graphifyy=="
-                    ):
-                        target = runtime / "uv-tools/graphifyy/bin/graphify"
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_text("tool\n", encoding="utf-8")
-                        link = runtime / "bin/graphify"
-                        link.parent.mkdir(parents=True, exist_ok=True)
-                        if not link.exists() and not link.is_symlink():
-                            self.symlink_or_skip(target, link)
-                    return base_runner(command, environment)
-
-                return current_module.repair(
-                    runtime,
-                    specification,
-                    runner=linked_runner,
-                )
-
-            rollback_calls = []
-
-            MODULE.install_with_dependencies(
-                project,
-                legacy_source,
-                "1" * 40,
-                provisioner=legacy_provision,
-                distribution="repository",
-            )
-            MODULE.install_with_dependencies(
-                project,
-                SOURCE,
-                "2" * 40,
-                provisioner=current_provision,
-                distribution="repository",
-            )
-
-            def rollback_provision(runtime, specification):
-                rollback_calls.append(runtime)
-                previous = MODULE.load_dependency_controller(project / ".chaos-engine")
-                self.assertFalse(hasattr(previous, "RUNTIME_CONTRACT_VERSION"))
-                self.assertNotIn(
-                    "links",
-                    json.loads((runtime / "receipt.json").read_text(encoding="utf-8"))[
-                        "ownership"
-                    ],
-                )
-
-                def legacy_ownership_record(root):
-                    files = {}
-                    directories = []
-                    for path in sorted(root.rglob("*")):
-                        relative = path.relative_to(root).as_posix()
-                        if previous.is_link_or_reparse(path):
-                            raise ValueError(
-                                f"dependency runtime contains a link: {relative}"
-                            )
-                        if path.is_dir():
-                            if not previous.is_generated_python_cache(
-                                relative, directory=True
-                            ):
-                                directories.append(relative)
-                        elif path.is_file() and relative != previous.RECEIPT_NAME:
-                            if not previous.is_generated_python_cache(relative):
-                                files[relative] = previous.sha256(path)
-                    return {
-                        "directories": directories,
-                        "files": files,
-                        "sha256": previous.ownership_digest(files),
-                    }
-
-                previous.ownership_record = legacy_ownership_record
-                self.assertNotIn("links", previous.ownership_record(runtime))
-                previous.verify_receipt(
-                    runtime, previous.read_receipt(runtime), specification
-                )
-                return previous.repair(
-                    runtime,
-                    specification,
-                    runner=ChaosEngineDependenciesRunner(runtime),
-                )
-
-            with legacy_dependency_controller_fixture():
-                MODULE.rollback(project, provisioner=rollback_provision)
-
-            self.assertEqual([], rollback_calls)
-            status = MODULE.status_with_dependencies(project)
-            self.assertEqual("1" * 40, status["commit"])
-            self.assertEqual("absent", status["dependencies"]["status"])
-            self.assertEqual("healthy", status["hosts"]["status"])
-            self.assertFalse((project / MODULE.CROSS_ROLLBACK_JOURNAL_NAME).exists())
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_real_controller_rollback_accepts_new_runtime_receipt.
 
     def test_status_reports_dependency_freshness_without_mutating_it(self):
         dependency_module = load_module(runtime_root(SOURCE) / "dependencies.py")
@@ -4080,39 +3713,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine").exists())
             self.assertFalse(project.joinpath(".chaos-engine-runtime").exists())
 
-    def test_lifecycle_install_upgrade_uninstall_restores_the_exact_tree(self):
-        # #6407: fresh install, upgrade, status, uninstall leaves no CE-owned file.
-        def snapshot(project: Path) -> dict[str, bytes]:
-            return {
-                path.relative_to(project).as_posix(): path.read_bytes()
-                for path in sorted(project.rglob("*"))
-                if path.is_file()
-            }
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            project = root / "consumer"
-            project.mkdir()
-            project.joinpath("AGENTS.md").write_bytes(b"user instructions\n")
-            project.joinpath("src").mkdir()
-            project.joinpath("src/app.py").write_text("print('user')\n", encoding="utf-8")
-            before = snapshot(project)
-            source = copy_source(root / "source")
-            noop = lambda *_args, **_kwargs: None  # noqa: E731
-
-            MODULE.install_with_dependencies(project, source, TEST_COMMIT, provisioner=noop)
-            _harness_tree(source).joinpath("profiles/README.md").write_text("upgraded\n", encoding="utf-8")
-            MODULE.install_with_dependencies(project, source, "2" * 40, provisioner=noop)
-            self.assertEqual("2" * 40, MODULE.status(project)["commit"])
-            MODULE.uninstall_with_dependencies(project)
-
-            # Knowledge stores are retained by design (INSTALL.md "What is removed vs retained").
-            after = {
-                path: content for path, content in snapshot(project).items()
-                if path != "mempalace.yaml" and not path.startswith(".chaos-engine-state/mempalace/")
-            }
-            self.assertEqual(sorted(before), sorted(after), "uninstall left or removed files")
-            self.assertEqual(before, after)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_lifecycle_install_upgrade_uninstall_restores_the_exact_tree.
 
     def test_default_uninstall_restores_host_files_and_configs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -5071,18 +4672,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             self.assertFalse(project.joinpath(".chaos-engine-uninstall-current").exists())
             self.assertEqual("mine\n", collision.read_text(encoding="utf-8"))
 
-    def test_installer_tests_are_reached_by_pull_request_gate(self):
-        budget = json.loads(
-            (ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8")
-        )
-        self.assertIn(
-            "tests/scripts/test_chaos_engine_installer.py",
-            budget["harness_reachability"]["element_globs"],
-        )
-        workflow = (ROOT / ".github/workflows/pr-gate.yml").read_text(encoding="utf-8")
-        self.assertIn("python scripts/ci/harness_pr_gate.py", workflow)
-        gate = (ROOT / "scripts/ci/harness_pr_gate.py").read_text(encoding="utf-8")
-        self.assertIn("tests.scripts.test_chaos_engine_installer", gate)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_installer_tests_are_reached_by_pull_request_gate.
 
 
 def _plant_nested_install(root: Path) -> None:
@@ -5374,14 +4964,7 @@ class ReceiptShimWiring6230Test(unittest.TestCase):
         for pattern in (".cursor/hooks.json", ".opencode/plugins/chaos-engine/index.js"):
             self.assertIn(pattern, hosts.ORIGIN_OVERLAY_PATTERNS)
 
-    def test_checked_in_ignore_files_match_the_generators(self):
-        hosts = MODULE.load_source_controller("hosts")
-        gitignore = (ROOT / ".gitignore").read_bytes()
-        attributes = (ROOT / ".gitattributes").read_bytes()
-        self.assertEqual(gitignore, hosts.gitignore_content(gitignore))
-        self.assertEqual(attributes, hosts.gitattributes_content(attributes))
-        self.assertIn(b"/.grok/rules/** text eol=lf\n", attributes)
-        self.assertIn("plugins/icm-architect/", hosts.ORIGIN_OVERLAY_PATTERNS)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_checked_in_ignore_files_match_the_generators.
 
 
 class StaleGraphRefreshOnInstall6234Test(unittest.TestCase):

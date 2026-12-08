@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -671,3 +672,128 @@ class DoctorNoteTests(unittest.TestCase):
         unknown = self._project(version="1.0-SNAPSHOT", tag=OLD)
         self.assertIsNone(self.sync.doctor_note(unknown))
         self.assertIsNone(self.sync.detect.doctor_note(unknown))
+
+    def test_provision_agentic_tools_idempotent_and_non_shaft_zero_touch(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            home = base / "home"
+            home.mkdir()
+            plain = base / "plain"
+            plain.mkdir()
+            calls: list[list[str]] = []
+
+            def fake_runner(argv, **kwargs):
+                calls.append([str(x) for x in argv])
+                return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+            env = {"CHAOS_ENGINE_USER_HOME": str(home), "CHAOS_ENGINE_SHAFT_AUTO_TOOLS": "1"}
+            # Non-SHAFT project stays strictly zero-touch.
+            self.assertEqual(
+                "absent",
+                self.sync.provision_agentic_tools(
+                    plain, lambda *a, **k: None, runner=fake_runner, environ=env
+                )["status"],
+            )
+            self.assertIsNone(self.sync.detect.doctor_readiness(plain, environ=env))
+            self.assertEqual([], calls)
+
+            # SHAFT project triggers provisioning once, then skips idempotently once receipt + jars exist.
+            shaft_proj = base / "shaft-app"
+            shaft_proj.mkdir()
+            (shaft_proj / "pom.xml").write_text(_pom(NEW), encoding="utf-8")
+            (shaft_proj / ".claude").mkdir()
+            receipt_dir = shaft_proj / ".chaos-engine" / "addons" / "shaft-engine-users"
+            receipt_dir.mkdir(parents=True)
+            (receipt_dir / "receipt.json").write_text(
+                json.dumps({"tag": NEW, "commit": "a" * 40}) + "\n", encoding="utf-8"
+            )
+            seen_urls: list[str] = []
+
+            def fake_opener(req, timeout=60):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                seen_urls.append(url)
+                return io.BytesIO(b"print('ok')\n")
+
+            res1 = self.sync.provision_agentic_tools(
+                shaft_proj, fake_opener, runner=fake_runner, environ=env
+            )
+            self.assertEqual("installed", res1["status"])
+            self.assertEqual(1, len(calls))
+            self.assertIn("--install-shaft-cli", calls[0])
+            self.assertIn("--skip-shaft-skills", calls[0])
+            self.assertIn("--client", calls[0])
+            self.assertIn("claude", calls[0])
+            self.assertIn(NEW, calls[0])
+            self.assertTrue(any("install_shaft_agentic_tools.py" in u for u in seen_urls))
+
+            # Opt-outs & offline honor skips.
+            for flag_env in (
+                {**env, "CHAOS_ENGINE_NO_AUTO_ADDONS": "1"},
+                {**env, "CHAOS_ENGINE_SKIP_TOOLS": "1"},
+                {**env, "CHAOS_ENGINE_OFFLINE": "1"},
+            ):
+                with self.subTest(env=flag_env):
+                    out = self.sync.provision_agentic_tools(
+                        shaft_proj, fake_opener, runner=fake_runner, environ=flag_env
+                    )
+                    self.assertIn(out["status"], {"opt-out", "skipped"})
+            self.assertEqual(1, len(calls))
+
+            # Populate agentic receipt + jars -> second run is unchanged and doctor_readiness is healthy.
+            data_root = self.sync.detect.shaft_agentic_data_root(env)
+            data_root.mkdir(parents=True, exist_ok=True)
+            mcp_jar = data_root / "shaft-mcp.jar"
+            cli_jar = data_root / "shaft-cli.jar"
+            mcp_jar.write_bytes(b"jar")
+            cli_jar.write_bytes(b"jar")
+            (data_root / "install-receipt.json").write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "version": NEW,
+                        "client": "claude",
+                        "components": {
+                            "shaft-mcp": {"path": str(mcp_jar), "client": "claude"},
+                            "shaft-cli": {"path": str(cli_jar)},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res2 = self.sync.provision_agentic_tools(
+                shaft_proj, fake_opener, runner=fake_runner, environ=env
+            )
+            self.assertEqual("unchanged", res2["status"])
+            self.assertEqual(1, len(calls))
+            ready = self.sync.detect.doctor_readiness(shaft_proj, environ=env)
+            assert ready is not None
+            self.assertEqual("healthy", ready["shaft-skills"]["status"])
+            self.assertEqual("healthy", ready["shaft-cli"]["status"])
+            self.assertEqual("healthy", ready["shaft-mcp"]["status"])
+
+    def test_validate_synced_skills_catches_bad_frontmatter_size_links_and_contradictions(self):
+        with tempfile.TemporaryDirectory() as td:
+            addons = Path(td) / "addons"
+            skill_dir = addons / "shaft-engine-users" / "shaft-developer"
+            refs = skill_dir / "references"
+            refs.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text(
+                "---\nname: shaft-developer\ndescription: SHAFT dev\n---\nSee [ok](references/ok.md)\n",
+                encoding="utf-8",
+            )
+            (refs / "ok.md").write_text("# OK\n", encoding="utf-8")
+            clean = self.sync.validate_synced_skills(addons)
+            self.assertTrue(clean["ok"], clean)
+
+            bad = addons / "shaft-engine-users" / "shaft-bad"
+            bad.mkdir(parents=True)
+            (bad / "SKILL.md").write_text(
+                "# Missing frontmatter\nSee [broken](references/missing.md)\n", encoding="utf-8"
+            )
+            (refs / "big.md").write_text("x" * 17000 + "\nmust not publish `shaft-mcp` into CE\n", encoding="utf-8")
+            findings = self.sync.validate_synced_skills(addons)
+            self.assertFalse(findings["ok"])
+            self.assertTrue(findings["bad_frontmatter"])
+            self.assertTrue(findings["oversized"])
+            self.assertTrue(findings["broken_links"])
+            self.assertTrue(findings["rule_contradictions"])

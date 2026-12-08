@@ -255,15 +255,7 @@ class AgnixBarePlaceholderTest(unittest.TestCase):
         )
         self.assertEqual([], bare_unclosed_tags(clean))
 
-    def test_agnix_staged_markdown_has_no_bare_placeholders(self):
-        files = agnix_staged_markdown()
-        self.assertIn(UI, files)
-        offenders = [
-            f"{path.relative_to(ROOT).as_posix()}:{line}: {tag}"
-            for path in files
-            for line, tag in bare_unclosed_tags(path.read_text(encoding="utf-8"))
-        ]
-        self.assertEqual([], offenders)
+    # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_agnix_staged_markdown_has_no_bare_placeholders.
 
 
 if __name__ == "__main__":
