@@ -12,15 +12,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from runtime.repo_layout import runtime_root  # noqa: E402
-CATALOG = ROOT / "references/zero-llm-catalog.md"
-LEVEL1 = ROOT / "references/level-1-catalog.md"
-META_DOC = ROOT / "references/meta-optimize.md"
-DRAFT_DOC = ROOT / "references/draft-skill-pr.md"
-COMPRESS_DOC = ROOT / "references/skill-compress-audit.md"
+from runtime.repo_layout import references_root, runtime_root, skills_root  # noqa: E402
+CATALOG = references_root(ROOT) / "zero-llm-catalog.md"
+LEVEL1 = references_root(ROOT) / "level-1-catalog.md"
+META_DOC = references_root(ROOT) / "meta-optimize.md"
+DRAFT_DOC = references_root(ROOT) / "draft-skill-pr.md"
+COMPRESS_DOC = references_root(ROOT) / "skill-compress-audit.md"
 AGENTS = ROOT / "AGENTS.md"
-CE_SKILL = ROOT / "skills/chaos-engine/SKILL.md"
-SI_SKILL = ROOT / "skills/self-improve/SKILL.md"
+CE_SKILL = skills_root(ROOT) / "chaos-engine/SKILL.md"
+SI_SKILL = skills_root(ROOT) / "self-improve/SKILL.md"
 
 
 def load(path: Path, name: str):

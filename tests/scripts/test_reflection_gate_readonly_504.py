@@ -579,6 +579,95 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         armed.write_text(json.dumps({"pullRequest": 539, "armed": True}), encoding="utf-8")
         self.assertNotIn("Hint:", self.guard._stop_block_reason(event, self.sid))
 
+    # ── Issue #677: plan-epoch reset, catch-22 receipt, compact recovery ───
+
+    def test_677_plan_epoch_clears_prior_failures_and_resets_elapsed(self) -> None:
+        self.reflection.record_session_start(self.sid, "2020-01-01T00:00:00+00:00")
+        self._trigger_third_fix()
+        self.assertGreater(self.reflection.session_elapsed_seconds(self.sid) or 0, 3600)
+        self.assertGreater(self.reflection.plan_elapsed_seconds(self.sid) or 0, 3600)
+        self.assertTrue(self.reflection.record_plan_epoch(self.sid, "new-plan"))
+        self.assertIsNone(self.reflection.pending_checkpoint(self.sid))
+        self.assertLess(self.reflection.plan_elapsed_seconds(self.sid) or 9999, 60)
+        self.assertGreater(self.reflection.session_elapsed_seconds(self.sid) or 0, 3600)
+        project = Path(self.td.name) / "proj-677"
+        project.mkdir()
+        event = {"hook_event_name": "PreToolUse", "cwd": str(project), "session_id": self.sid}
+        _rcpt, _mut, pre_reason = self.guard._command_guard_state(
+            event, "PreToolUse", ("pytest -q",), "Bash", {"command": "pytest -q"}, "", "", self.sid
+        )
+        self.assertEqual("", pre_reason)
+        stop_event = {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
+        self.assertEqual("", self.guard._terminal_reflection_reason(stop_event, self.sid))
+        # Genuine 3x failures within the new plan still trigger third-fix.
+        self._trigger_third_fix()
+        self.assertEqual("third-fix", self.reflection.pending_checkpoint(self.sid)["trigger"])
+
+    def test_677_active_in_progress_plan_defers_terminal_reflection(self) -> None:
+        self.reflection.record_session_start(self.sid, "2020-01-01T00:00:00+00:00")
+        project = Path(self.td.name) / "active-plan-677"
+        project.mkdir()
+        tasks_dir = Path(self.td.name) / "tasks-677"
+        saved_tasks = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+        os.environ["CHAOS_ENGINE_TASKS_DIR"] = str(tasks_dir)
+        try:
+            plan_model = _load("plan_model_677", runtime_root(ROOT) / "plan_model.py")
+            plan = plan_model.fresh_plan("p677", [plan_model.blank_step("s1", "Work", "in_progress")])
+            plan_model.save(plan)
+            plan_model.bind_active_task("p677", session_id=self.sid, root=project)
+            stop_event = {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
+            self.assertEqual("", self.guard._terminal_reflection_reason(stop_event, self.sid))
+        finally:
+            if saved_tasks is None:
+                os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+            else:
+                os.environ["CHAOS_ENGINE_TASKS_DIR"] = saved_tasks
+
+    def test_677_wrapped_receipt_invocation_matrix(self) -> None:
+        self._trigger_third_fix()
+        rel = os.path.relpath(str(REFLECTION_PATH), str(ROOT)).replace("\\", "/")
+        win_rel = rel.replace("/", "\\")
+        intake = _load("architect_intake_677", runtime_root(ROOT) / "architect_intake.py")
+        cases = [
+            (f"cd {ROOT} && python3 {rel} receipt --session-id {self.sid} --assumption a --alternative b --change c --proof d --outcome e", True),
+            (f"Set-Location {ROOT}; python3 {rel} receipt --session-id={self.sid} --assumption a", True),
+            (f'py -3 "{win_rel}" receipt --session-id {self.sid} --assumption a', True),
+            (f"python3 {rel} receipt --session-id {self.sid} --assumption a && rm -rf /", False),
+            (f"rm -rf / && python3 {rel} receipt --session-id {self.sid} --assumption a", False),
+            (f"cd $(pwd) && python3 {rel} receipt --session-id {self.sid} --assumption a", False),
+        ]
+        saved_cwd = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            event = {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": self.sid}
+            for cmd, expected in cases:
+                with self.subTest(cmd=cmd):
+                    rcpt, _mut, reason = self.guard._command_guard_state(
+                        event, "PreToolUse", (cmd,), "Bash", {"command": cmd}, "", "", self.sid
+                    )
+                    self.assertEqual(expected, rcpt)
+                    if expected:
+                        self.assertEqual("", reason)
+                    elif "rm -rf" in cmd:
+                        self.assertNotEqual("", reason)
+                    if "Set-Location" in cmd or "cd " in cmd:
+                        self.assertEqual(expected, intake._architect_diagnostic_command(cmd))
+        finally:
+            os.chdir(saved_cwd)
+
+    def test_677_recovery_message_fits_before_host_truncation(self) -> None:
+        self._trigger_third_fix()
+        ckpt = self.reflection.pending_checkpoint(self.sid)
+        saved_cwd = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            msg = self.reflection.recovery_message(REFLECTION_PATH, "67d9c86d-8dc6-4a35-abcc-306290c6e6fc", ckpt)
+        finally:
+            os.chdir(saved_cwd)
+        head = msg[:240]
+        for flag in ("--session-id", "--assumption", "--alternative", "--change", "--proof", "--outcome"):
+            self.assertIn(flag, head)
+
 
 if __name__ == "__main__":
     unittest.main()

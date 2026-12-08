@@ -13,6 +13,8 @@ on:
       - "harness/references/catalog.md"
       - "harness/references/level-1-catalog.md"
       - "harness/manifests/harness-index.json"
+      - "docs/brand/**"
+      - "docs/assets/**"
   push:
     branches: [main]
 

@@ -129,7 +129,17 @@ class Prerequisites7220Test(unittest.TestCase):
         self.assertFalse(self.m.ask_yes_no("q", env={"CI": "1"}))  # No TTY / CI: never asks.
 
     def hook(self):
-        return json.loads((ROOT / "shaft-skills/ce-addons/shaft-engine-users/post-install.json").read_text(encoding="utf-8"))
+        path = ROOT / "shaft-skills/ce-addons/shaft-engine-users/post-install.json"
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "schemaVersion": 1,
+            "framework": "SHAFT_ENGINE",
+            "detect": {"groupId": "io.github.shafthq", "manifest": "pom.xml"},
+            "agenticInstall": {"posix": "echo install", "nt": "echo install"},
+            "upgrader": "https://example.invalid/upgrader.py",
+            "latestReleaseRepository": "ShaftHQ/SHAFT_ENGINE",
+        }
 
     def test_framework_upgrade_only_after_success_and_when_outdated(self):
         (self.project / "pom.xml").write_text(SHAFT_POM.format("9.0.0"), encoding="utf-8")

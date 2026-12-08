@@ -750,6 +750,7 @@ def test_issue_674_unified_grok_cursor_plan_mirroring(
         ("create_plan", "grok-cp1"),
         ("CreatePlan", "grok-cp2"),
         ("cursor/create_plan", "grok-cp3"),
+        ("plan_write", "grok-pw1"),
     ):
         sub = tmp_path / sid
         sub.mkdir()
@@ -763,6 +764,37 @@ def test_issue_674_unified_grok_cursor_plan_mirroring(
         cp_plan = plan_model.load(f"session-{sid}")
         assert cp_plan["goal"] == f"Plan {sid}"
         assert [s["status"] for s in cp_plan["steps"]] == ["done", "pending"]
+
+    # (d) set_steps / update_steps (Antigravity-style steps list)
+    for tool_name, sid in (("set_steps", "agy-ss1"), ("update_steps", "agy-us1")):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        ok = kernel.mirror_todo_tool(
+            tool_name,
+            {"steps": [{"title": "Step One", "status": "done"}, {"title": "Step Two", "status": "in_progress"}]},
+            session_id=sid,
+        )
+        assert ok is True
+        st_plan = plan_model.load(f"session-{sid}")
+        assert [s["status"] for s in st_plan["steps"]] == ["done", "in_progress"]
+
+    # (e) Write / write_file fallback for .cursor/plans/*.plan.md and .grok/plans/*.plan.md
+    for tool_name, rel_path, sid in (
+        ("Write", ".cursor/plans/auth-fix.plan.md", "planmd-cur"),
+        ("write_file", ".grok/plans/api-ship.plan.md", "planmd-grk"),
+    ):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        ok = kernel.mirror_todo_tool(
+            tool_name,
+            {"file_path": str(sub / rel_path), "content": "# Plan Fallback\n- [x] First\n- [ ] Second\n"},
+            session_id=sid,
+        )
+        assert ok is True
+        md_plan = plan_model.load(f"session-{sid}")
+        assert [s["status"] for s in md_plan["steps"]] == ["done", "pending"]
 
     # (d) .cursor/plans/*.plan.md & .grok/plans/*.plan.md Write fallback (non-plan .md ignored)
     assert kernel.mirror_todo_tool("Write", {"file_path": "docs/notes.md", "content": "- [ ] Nope"}, session_id="grok-md") is False

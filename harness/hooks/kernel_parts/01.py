@@ -83,6 +83,9 @@ _TODO_TOOLS = frozenset({
     "TaskUpdate",
     "update_plan",
     "set_plan",
+    "set_steps",
+    "update_steps",
+    "plan_write",
     "plan_steps",
     "task_boundary",
     "todowrite",
@@ -204,17 +207,18 @@ def mirror_todo_tool(
                 return False
             chosen = _session_task_name(session_id)
             if plan_model.load(chosen) is not None:
-                ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+                ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=session_id or ""))
             else:
                 goal = plan_model.extract_payload_goal(tool_input) or "Active session checklist"
                 plan = plan_model.fresh_plan(chosen, folded, goal=goal)
                 plan_model.save(plan)
                 plan_model.seed_ledger(plan)
+                plan_model.emit_reflection_plan_epoch(chosen, session_id=session_id or "")
                 ok = True
             if ok:
                 plan_model.bind_active_task(chosen, session_id=session_id or "")
             return ok
-        ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input))
+        ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=session_id or ""))
         if ok:
             active = plan_model.read_active_session()
             if active is not None and not str(active.get("task") or "").strip():

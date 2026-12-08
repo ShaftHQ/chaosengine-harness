@@ -1874,6 +1874,16 @@ class BrainNodeTest(unittest.TestCase):
         self.assertEqual([], self.stores.graph_edges(beta))
         self.assertFalse((self.stores.resolve_graph_out(beta) / "graph.json").exists())
 
+    def test_mempalace_yaml_not_gitignored(self):
+        import subprocess
+        res = subprocess.run(
+            ["git", "-C", str(ROOT), "check-ignore", "mempalace.yaml"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(0, res.returncode, res.stdout)
+
 
 def load_split():
     return load_split_module("corpus_split")

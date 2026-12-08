@@ -571,7 +571,51 @@ def save(plan: dict) -> Path:
     return path
 
 
-def reset_plan(task: str, *, root: Path | None = None, now: float | None = None) -> None:
+def _resolve_session_id(*, session_id: str = "", root: Path | None = None) -> str:
+    if str(session_id or "").strip():
+        return str(session_id).strip()
+    for key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    active = read_active_session(root=root)
+    if isinstance(active, dict):
+        sid = str(active.get("sessionId") or "").strip()
+        if sid:
+            return sid
+    base = Path.cwd() if root is None else Path(root)
+    latest = base / ".chaos-engine-state" / "sessions" / "latest"
+    try:
+        if latest.is_file():
+            return latest.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    return ""
+
+
+def emit_reflection_plan_epoch(task: str, *, session_id: str = "", root: Path | None = None) -> None:
+    """Best-effort plan-epoch marker in the reflection ledger when a new plan starts/resets."""
+    sid = _resolve_session_id(session_id=session_id, root=root)
+    if not sid:
+        return
+    hooks_reflection = Path(__file__).resolve().parents[1] / "hooks" / "reflection.py"
+    if not hooks_reflection.is_file():
+        return
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ce_reflection_epoch", hooks_reflection)
+        if spec is None or spec.loader is None:
+            return
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if hasattr(mod, "record_plan_epoch"):
+            mod.record_plan_epoch(sid, task=task)
+    except Exception:
+        pass
+
+
+def reset_plan(task: str, *, root: Path | None = None, now: float | None = None, session_id: str = "") -> None:
     """Remove persisted plan snapshot, record a ledger reset epoch, and clear sticky checklists."""
     if not task_ledger.NAME_RE.match(task):
         raise PlanError([f"invalid task name: {task!r}"])
@@ -579,6 +623,7 @@ def reset_plan(task: str, *, root: Path | None = None, now: float | None = None)
     path.unlink(missing_ok=True)
     path.with_suffix(".json.tmp").unlink(missing_ok=True)
     _append_row(task, {"t": round(time.time() if now is None else now), "kind": "plan-reset"})
+    emit_reflection_plan_epoch(task, session_id=session_id, root=root)
     base = Path.cwd() if root is None else Path(root)
     state = base / ".chaos-engine-state"
     _atomic_text(state / "active-checklist.md", "")
@@ -966,6 +1011,9 @@ _FULL_LIST_TODO_TOOLS_FOLDED = frozenset({
     "cursor/create_plan",
     "cursor/update_todos",
     "set_plan",
+    "set_steps",
+    "update_steps",
+    "plan_write",
     "plan_steps",
     "task_boundary",
     "plan",
@@ -1188,7 +1236,7 @@ def merge_folded_steps(
     return merged
 
 
-def apply_fold(task: str, tool: str, payload: dict) -> bool:
+def apply_fold(task: str, tool: str, payload: dict, *, session_id: str = "") -> bool:
     """Observe-only fold. An unknown payload prints one line and changes nothing."""
     plan = load(task)
     if plan is None:
@@ -1206,7 +1254,7 @@ def apply_fold(task: str, tool: str, payload: dict) -> bool:
     )
     if tool.strip().casefold() in _FULL_LIST_TODO_TOOLS_FOLDED and folded:
         if all_existing_terminal or (not is_merge and _title_overlap(existing, folded) < 0.40):
-            reset_plan(task)
+            reset_plan(task, session_id=session_id)
             goal = goal_override or plan.get("goal") or "Active session checklist"
             new_plan = fresh_plan(task, folded, goal=goal)
             save(new_plan)

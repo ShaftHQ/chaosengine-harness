@@ -61,8 +61,11 @@ def grok_home(home: Path | None = None) -> Path:
     env = os.environ.get("GROK_HOME")
     if env:
         return Path(env).expanduser()
-    root = Path.home() if home is None else home
-    return root / ".grok"
+    if home is not None:
+        return home / ".grok"
+    from runtime.user_paths import home_dir
+
+    return home_dir() / ".grok"
 
 
 def grok_user_config_path(home: Path | None = None) -> Path:

@@ -29,20 +29,23 @@ def _load(name: str, path: Path):
 
 
 def test_installer_hosts_and_dependencies_reexport_common():
+    import importlib
+
+    common = importlib.import_module("runtime.common")
     install = _load("ce_install_common", installer_entry(ROOT, "install.py"))
     hosts = _load("ce_hosts_common", runtime_root(ROOT) / "hosts.py")
     dependencies = _load("ce_dependencies_common", runtime_root(ROOT) / "dependencies.py")
     bootstrap = _load("ce_bootstrap_common", installer_entry(ROOT, "bootstrap.py"))
-    assert install.runtime_module is runtime_module
-    assert install.file_sha256 is file_sha256
-    assert install.is_link_or_reparse is is_link_or_reparse
-    assert install.valid_branch is valid_branch
-    assert install.python_floor_message is python_floor_message
-    assert hosts.is_link_or_reparse is is_link_or_reparse
-    assert dependencies.is_link_or_reparse is is_link_or_reparse
-    assert bootstrap.runtime_module is runtime_module
-    assert bootstrap.valid_branch is valid_branch
-    assert bootstrap.python_floor_message is python_floor_message
+    assert install.runtime_module is common.runtime_module
+    assert install.file_sha256 is common.file_sha256
+    assert install.is_link_or_reparse is common.is_link_or_reparse
+    assert install.valid_branch is common.valid_branch
+    assert install.python_floor_message is common.python_floor_message
+    assert hosts.is_link_or_reparse is common.is_link_or_reparse
+    assert dependencies.is_link_or_reparse is common.is_link_or_reparse
+    assert bootstrap.runtime_module is common.runtime_module
+    assert bootstrap.valid_branch is common.valid_branch
+    assert bootstrap.python_floor_message is common.python_floor_message
 
 
 def test_valid_branch_and_floor_message_keep_their_rules():

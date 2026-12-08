@@ -19,3 +19,5 @@ The host receipt covers `.agents/hooks.json` with a digest and a backup blob. Do
 Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles).
 
 Example, not yet validated by the offline conformance job: install into a repository, then follow [the developer start](../start-developer.md).
+
+Antigravity defaults to **single mode** (`--orchestrated` is opt-in), respects user-level installs (`--scope user`; project wins automatically), and supports the Domain Vault (`wiki/` + `raw/`) alongside MemPalace (`--mcp light`) and Graphify via `tool.py retrieve`.

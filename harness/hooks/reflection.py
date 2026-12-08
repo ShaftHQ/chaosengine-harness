@@ -555,12 +555,27 @@ def record_activity(session_id: str, activity: str) -> bool:
     )
 
 
+def record_plan_epoch(session_id: str, task: str = "", observed_at: str | None = None) -> bool:
+    """Record a plan-boundary epoch so a new plan starts with clean failure/elapsed state."""
+    return append_entry(
+        session_id,
+        {
+            "schemaVersion": SCHEMA_VERSION,
+            "kind": "plan-epoch",
+            "task": _bounded_token(task or "plan", "plan"),
+            "observedAt": observed_at or datetime.now(UTC).isoformat(),
+        },
+    )
+
+
 def active_entries(session_id: str) -> list[dict]:
-    """Return attempted outcomes/triggers after the last valid bound receipt."""
+    """Return attempted outcomes/triggers after the last valid bound receipt or plan epoch."""
     active: list[dict] = []
     for item in entries(session_id):
         kind = item.get("kind")
-        if kind == "reflection-receipt":
+        if kind == "plan-epoch":
+            active = []
+        elif kind == "reflection-receipt":
             if _receipt_clears_active(session_id, item, active):
                 active = []
         elif _counts_as_fix_attempt(item):
@@ -583,7 +598,10 @@ def _receipt_commit_state(session_id: str) -> tuple[int, bool]:
     saw = False
     for item in entries(session_id):
         kind = item.get("kind")
-        if kind == "reflection-receipt":
+        if kind == "plan-epoch":
+            active = []
+            credit = 0
+        elif kind == "reflection-receipt":
             if _receipt_clears_active(session_id, item, active):
                 active = []
                 credit = 1
@@ -855,8 +873,15 @@ def pending_checkpoint(session_id: str, now: datetime | None = None) -> dict | N
     }
 
 
-def session_elapsed_seconds(session_id: str, now: datetime | None = None) -> float | None:
-    start = next((item for item in entries(session_id) if item.get("kind") == "session-start"), None)
+def session_elapsed_seconds(
+    session_id: str, now: datetime | None = None, *, plan_scoped: bool = False
+) -> float | None:
+    rows = entries(session_id)
+    start = None
+    if plan_scoped:
+        start = next((item for item in reversed(rows) if item.get("kind") == "plan-epoch"), None)
+    if start is None:
+        start = next((item for item in rows if item.get("kind") == "session-start"), None)
     if not start:
         return None
     try:
@@ -867,6 +892,11 @@ def session_elapsed_seconds(session_id: str, now: datetime | None = None) -> flo
         return max(0.0, (current.astimezone(UTC) - begun.astimezone(UTC)).total_seconds())
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def plan_elapsed_seconds(session_id: str, now: datetime | None = None) -> float | None:
+    """Elapsed seconds since the latest plan-epoch (or session-start if none)."""
+    return session_elapsed_seconds(session_id, now, plan_scoped=True)
 
 
 def has_valid_terminal_receipt(session_id: str) -> bool:
@@ -880,7 +910,9 @@ def has_valid_terminal_receipt(session_id: str) -> bool:
     terminal = False
     for item in entries(session_id):
         kind = item.get("kind")
-        if kind == "reflection-receipt" and _receipt_clears_active(session_id, item, active):
+        if kind == "plan-epoch":
+            active = []
+        elif kind == "reflection-receipt" and _receipt_clears_active(session_id, item, active):
             active = []
             if item.get("trigger") == "long-session-completion":
                 terminal = True
@@ -934,42 +966,47 @@ def accept_terminal_reflection(session_id: str) -> bool:
     return append_entry(session_id, entry)
 
 
-def recovery_command(controller: object, session_id: str, checkpoint: dict) -> str:
-    """Copy-pasteable receipt command for the pending checkpoint (#6978).
+def _compact_controller_path(controller: object) -> str:
+    raw = str(controller)
+    try:
+        rel = os.path.relpath(raw, str(Path.cwd())).replace("\\", "/")
+    except ValueError:
+        return raw
+    if not rel.startswith("..") and len(rel) < len(raw):
+        return rel
+    return raw
 
-    The session id is embedded, the token is read from the session ledger,
-    and trigger/fingerprints come from the checkpoint, so the agent only
-    supplies its reflection text.
-    """
+
+def recovery_command(controller: object, session_id: str, checkpoint: dict) -> str:
+    """Copy-pasteable receipt command for the pending checkpoint (#6978, #677)."""
     import shlex
 
     return " ".join(
         [
             "python3",
-            shlex.quote(str(controller)),
+            shlex.quote(_compact_controller_path(controller)),
             "receipt",
             "--session-id",
             shlex.quote(session_id),
-            "--assumption '<what was wrong>'",
-            "--alternative '<approach not taken>'",
-            "--change '<what you will do differently>'",
-            "--proof '<check you ran>'",
-            "--outcome '<its result>'",
+            "--assumption '<why>'",
+            "--alternative '<alt>'",
+            "--change '<fix>'",
+            "--proof '<cmd>'",
+            "--outcome '<res>'",
         ]
     )
 
 
 def recovery_message(controller: object, session_id: str, checkpoint: dict) -> str:
-    """Block text that leads with the command, so host truncation keeps it."""
+    """Block text that leads with the compact command before host truncation (~240 chars)."""
+    cmd = recovery_command(controller, session_id, checkpoint)
+    count = checkpoint.get("attemptCount", len(checkpoint["failureFingerprints"]))
+    trigger = checkpoint.get("trigger", "unknown")
     return (
-        f"Reflection required ({checkpoint['depth']}, trigger {checkpoint.get('trigger', 'unknown')}, "
-        f"{checkpoint.get('attemptCount', len(checkpoint['failureFingerprints']))} failures)."
+        f"Reflection required ({checkpoint['depth']}, {trigger}, {count}): {cmd} ."
         f"{_counted_command_text(checkpoint)} "
-        f"Fill in and run: {recovery_command(controller, session_id, checkpoint)} . "
-        "Then retry. Pause mutation and unchanged retries until it records. "
         f"Sanitized fingerprints: {','.join(checkpoint['failureFingerprints'])}. "
-        f"The gate executed `{controller}`. "
-        "Do not read reflection.py to discover that command."
+        f"The gate executed `{controller}`."
     )
 
 

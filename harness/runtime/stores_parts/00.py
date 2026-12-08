@@ -1226,9 +1226,15 @@ def _readable_tip_lag(message: str, graph_out: Path) -> bool:
     return isinstance(parsed, (dict, list))
 
 
+def _user_home() -> Path:
+    from runtime.user_paths import home_dir
+
+    return home_dir()
+
+
 def home_palace_note() -> str:
     """Name a Chroma home palace without opening or migrating it."""
-    chroma = Path.home() / ".mempalace" / "palace" / "chroma.sqlite3"
+    chroma = _user_home() / ".mempalace" / "palace" / "chroma.sqlite3"
     if chroma.is_file():
         return "ignored-chroma"
     return ""

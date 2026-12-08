@@ -65,31 +65,28 @@ SKILLS = (
      "Use at task start on every host: canonical ChaosEngine router for main threads and delegates.",
      "core"),
     ("work-item", "portable", "skills/work-item/SKILL.md",
-     "Use when opening or rewriting a work item on any git-based SCM. Source-control agnostic; "
-     "GitHub, GitLab, and Azure Boards are adapters only.", "delivery"),
+     "Use for work items on any git SCM: GitHub, GitLab, Azure Boards are adapters.", "delivery"),
     ("self-improve", "portable", "skills/self-improve/SKILL.md",
-     "Use after final delivery for a Learning Session. Harness lessons are GitHub issues; product lessons may queue.",
+     "Use after delivery for a Learning Session; harness lessons file issues, product lessons queue.",
      "learning"),
     ("learn-from-external-harnesses", "portable", "skills/learn-from-external-harnesses/SKILL.md",
-     "Use when asked to scan, analyze, or learn from an external repository, "
-     "skill set, or agent harness.",
+     "Use to scan, analyze, or learn from external repos, skill sets, or agent harnesses.",
      "on-demand"),
     ("opencode-delegate", "portable", "skills/opencode-delegate/SKILL.md",
-     "Use when the orchestrator should delegate one free local OpenCode writer pass instead of editing the tree.",
+     "Use when delegating one free local OpenCode writer pass instead of editing.",
      "on-demand"),
     ("explore", "portable", "skills/explore/SKILL.md",
      "Use when refreshing a project knowledge base. Run tool.py explore.",
      "on-demand"),
     ("kanban", "portable", "skills/kanban/SKILL.md",
-     "Use when work has several deliverables, tickets, or delegates: board, WIP 1 writer + 2 "
-     "review, pull rule, Definition of Done, findings fixed or filed.", "delivery"),
+     "Use for multi-deliverable work: board, WIP 1 writer + 2 review, pull rule, DoD.", "delivery"),
     ("architect", "portable", "skills/architect/SKILL.md",
-     "Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt.", "delivery"),
+     "Use for design judgement: requirements, trade-offs, ADR, contracts, resilience, security, observability, debug, review.", "delivery"),
     ("codebase-onboarding", "portable", "skills/codebase-onboarding/SKILL.md",
-     "Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits.",
+     "Use when mapping unfamiliar repos: topology, domain, invariants, checks, and risk.",
      "on-demand"),
     ("product-discovery", "portable", "skills/product-discovery/SKILL.md",
-     "Use when turning ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes.",
+     "Use to turn ambiguous asks into decision-ready specs, slices, and outcomes.",
      "on-demand"),
     ("engineering-craft", "portable", "skills/engineering-craft/SKILL.md",
      "Use for language-agnostic construction standards: clarity, explicit invariants, minimal surface.",
@@ -125,33 +122,31 @@ SKILLS = (
      "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
-     "Use when editing source-of-truth docs or status tables: three sources, "
-     "Done / In progress / Not started, and live hour formulas. On demand only.",
+     "Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas.",
      "on-demand"),
     ("git-cleanup", "portable", "skills/git-cleanup/SKILL.md",
-     "Use when a git worktree is dirty or another local branch or worktree exists. "
-     "Ask before cleanup unless the session is unattended.", "delivery"),
+     "Use for dirty worktree or stray branch cleanup. Ask first unless unattended.", "delivery"),
     ("ci-cd", "portable", "skills/ci-cd/SKILL.md",
      "Use when PR merge waits are long or CI/CD is being designed, audited, or sped up.",
      "delivery"),
     ("security-audit", "portable", "skills/security-audit/SKILL.md",
-     "Use when auditing a repository we own or designing executable security tests in that repository. An independent second pass confirms each finding.",
+     "Use when auditing a repository we own or designing executable security tests; an independent second pass confirms findings.",
      "on-demand"),
     # On demand: testing skills stay in the level-1 catalog, not the always-loaded router.
     ("test-engineering", "portable", "skills/test-engineering/SKILL.md",
      "Use when you route test analysis, coverage evidence, flake triage, and an ISO 29119 report.",
      "on-demand"),
     ("web-e2e-automation", "portable", "skills/web-e2e-automation/SKILL.md",
-     "Use when writing web end-to-end tests: locators, network faults, Playwright, and Selenium BiDi. Load one reference per turn.",
+     "Use when writing web E2E tests: locators, network faults, Playwright, and Selenium BiDi; one ref per turn.",
      "on-demand"),
     ("api-integration-testing", "portable", "skills/api-integration-testing/SKILL.md",
-     "Use when testing an HTTP, event, or contract API. Delegate installed pack client syntax via route() and keep coverage, schema, and review gates here.",
+     "Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates.",
      "on-demand"),
     ("test-env-setup", "portable", "skills/test-env-setup/SKILL.md",
-     "Use when a web, grid, mobile, or API test host needs tools: run the read-only doctor and ask before any install, pull, SDK download, or boot.",
+     "Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install.",
      "on-demand"),
     ("mobile-testing", "portable", "skills/mobile-testing/SKILL.md",
-     "Use when authoring or running Android or iOS UI tests: probe the host, then apply locator, deep-link, permission, and reset patterns.",
+     "Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset.",
      "on-demand"),
     ("database-testing", "portable", "skills/database-testing/SKILL.md",
      "Use for schema, migrations, ACID, concurrency, and query-plan checks.",
@@ -166,7 +161,7 @@ SKILLS = (
      "Use for a read-only product decision before any scope is cut.",
      "on-demand"),
     ("local-agency", "portable", "skills/local-agency/SKILL.md",
-     "Free-first writer path. Use before a host session writer whenever a free or local model can do the item.", "delegation"),
+     "Free-first writer path: use a free/local model before a paid host writer.", "delegation"),
     ("local-runtimes", "portable", "skills/local-runtimes/SKILL.md",
      "Use when the delegation ladder has already selected a local runtime.", "local-runtime"),
     ("brain-retrieval", "portable", "skills/brain-retrieval/SKILL.md",
@@ -501,12 +496,13 @@ def _source_tree(root: Path) -> Path:
     are the root copies. An installed copy still resolves chaos-engine/ then
     .chaos-engine/ when this file is not the root script.
     """
-    root_script = root / "runtime" / "harness_index.py"
-    try:
-        if root_script.is_file() and root_script.resolve() == Path(__file__).resolve():
-            return root
-    except OSError:
-        pass
+    for candidate_root in (root, root / "harness"):
+        root_script = candidate_root / "runtime" / "harness_index.py"
+        try:
+            if root_script.is_file() and root_script.resolve() == Path(__file__).resolve():
+                return candidate_root
+        except OSError:
+            pass
     for candidate in (root / "chaos-engine", root / ".chaos-engine", root):
         if _index_script(candidate) is not None:
             return candidate

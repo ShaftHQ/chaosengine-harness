@@ -73,6 +73,7 @@ def _root(temporary: str) -> Path:
     root = Path(temporary)
     (root / "skills" / "chaos-engine").mkdir(parents=True)
     (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+    GATE.set_execution_mode(root, "orchestrated")
     return root
 
 

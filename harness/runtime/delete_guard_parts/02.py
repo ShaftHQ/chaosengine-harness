@@ -588,14 +588,17 @@ def _git_subprocess_env() -> dict[str, str]:
 
 
 def _git(cwd: Path, *argv: str) -> subprocess.CompletedProcess:
-    return subprocess.run(  # nosec B603 B607 - fixed git argv.
-        ["git", "-C", str(cwd), *argv],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-        env=_git_subprocess_env(),
-    )
+    try:
+        return subprocess.run(  # nosec B603 B607 - fixed git argv.
+            ["git", "-C", str(cwd), *argv],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+            env=_git_subprocess_env(),
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(["git", "-C", str(cwd), *argv], 127, "", str(exc))
 
 
 def _existing(path: Path) -> Path:
@@ -604,9 +607,15 @@ def _existing(path: Path) -> Path:
     return path if path.is_dir() else path.parent
 
 
+def _user_home() -> Path:
+    from runtime.user_paths import home_dir
+
+    return home_dir()
+
+
 def _patterns(project: Path | None) -> list[str]:
     patterns = list(DEFAULT_ALLOW)
-    for root in {project, Path.home()} - {None}:
+    for root in {project, _user_home()} - {None}:
         allow = Path(root) / STATE_DIR / ALLOW_FILE
         if allow.is_file():
             patterns += [line.strip() for line in allow.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
@@ -638,13 +647,16 @@ def allow_listed(path: Path, project: Path | None = None) -> bool:
 
 
 def _blob_bytes(top: Path, rev: str, relative: str) -> bytes | None:
-    proc = subprocess.run(  # nosec B603 B607 - fixed git show of one rev
-        ["git", "-C", str(top), "show", f"{rev}:{relative}"],
-        capture_output=True,
-        check=False,
-        timeout=30,
-        env=_git_subprocess_env(),
-    )
+    try:
+        proc = subprocess.run(  # nosec B603 B607 - fixed git show of one rev
+            ["git", "-C", str(top), "show", f"{rev}:{relative}"],
+            capture_output=True,
+            check=False,
+            timeout=30,
+            env=_git_subprocess_env(),
+        )
+    except OSError:
+        return None
     if proc.returncode != 0:
         return None
     return proc.stdout
@@ -1277,7 +1289,7 @@ def _is_acceptable_containment_root(root: Path) -> bool:
     if len(resolved.parts) < 3:
         return False
     try:
-        home = _realpath_root(Path.home())
+        home = _realpath_root(_user_home())
         if home is not None and resolved == home:
             return False
     except OSError:

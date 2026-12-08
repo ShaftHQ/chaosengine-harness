@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt.
+description: "Use for design judgement: requirements, trade-offs, ADR, contracts, resilience, security, observability, debug, review."
 license: MIT
 permissions:
   - read
@@ -33,6 +33,8 @@ Principal Architect contract: [bigger-picture-first](../../references/work-githu
 | 8 | Security by design | [08](references/08-security-by-design.md) |
 | 9 | Legacy evolution | [09](references/09-legacy-evolution.md) |
 | 10 | ADR and design review | [10](references/10-adr-and-design-review.md) |
+| 11 | Multi-epic execution planning | [11](references/multi-epic-delivery.md) |
+| 12 | ADR & trade-off matrix template | [12](references/adr-and-tradeoffs.md) |
 
 Load ONE card per turn.
 

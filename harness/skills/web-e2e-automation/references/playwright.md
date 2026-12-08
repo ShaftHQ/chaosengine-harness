@@ -9,13 +9,13 @@
 - Assertions are web-first and auto-retrying (`expect(locator)...`). A bare `assert` on a one-shot `textContent()` is a race.
 - `APIRequestContext` drives HTTP setup and teardown. Do not click through the UI to seed data.
 - `trace: "on-first-retry"` in the config. A green run does not need a trace archive.
-- Shard with the runner's `--shard`. Projects are browsers, brands, or the setup project, not copies of the same test.
+- Shard with the runner's `--shard` and merge CI shards (`blob` reporter + `npx playwright merge-reports`). Projects are browsers, brands, or the setup project, not copies of the same test.
 - `toHaveScreenshot`: pin OS and browser, disable animations, and mask dynamic nodes (clocks, ads, user names). A screenshot is support. Geometry and the viewport x theme matrix stay in `references/ui-delivery.md`.
 - `page.clock` installs a fake clock. Do not `waitForTimeout` for a minute the product would tick. A sleep needs a reason a clock, a locator, or a response cannot express.
 
 ## Agents and CLI
 
-ChaosEngine prefers CLI over MCP. Use `playwright-cli` and the upstream Playwright skill: snapshots are files, `snapshot "#main"` accepts `--depth`, and `find` searches the file. That is zero MCP schema on every turn.
+ChaosEngine prefers CLI over MCP. Use `playwright-cli` and the upstream Playwright skill (`playwright-cli install --skills` or `--skills=agents` for cross-host agent discovery): snapshots are files, `snapshot "#main"` accepts `--depth`, and `find` searches the file. Zero MCP schema on every turn.
 
 `@playwright/mcp` is only for a host with no shell.
 

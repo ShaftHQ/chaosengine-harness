@@ -386,7 +386,7 @@ def _git_main_root(start: Path) -> Path | None:
 def _tool_py_in_root(root: Path | None) -> Path | None:
     if root is None:
         return None
-    for relative in (".chaos-engine/tool.py", "chaos-engine/tool.py"):
+    for relative in (".chaos-engine/tool.py", "chaos-engine/tool.py", "harness/tool.py", "tool.py"):
         path = root / relative
         if path.is_file():
             return path

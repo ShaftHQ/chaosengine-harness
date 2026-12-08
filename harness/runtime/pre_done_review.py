@@ -901,8 +901,40 @@ def affected_shards_for_changes(root: Path, changed_paths: list[str], total: int
     return runner.affected_shards(Path(root), changed_paths, total=total)
 
 
+def hook_latency_summary(root: Path, *, samples: int = 3, measure_fn=None) -> list[str]:
+    """Run an advisory cold-start hook micro-benchmark via scripts/ci/hook_latency.py (#684)."""
+    if measure_fn is None:
+        latency_script = Path(root) / "scripts" / "ci" / "hook_latency.py"
+        mod = _load_script_module(latency_script, "ce_pre_done_hook_latency")
+        if mod is None or not hasattr(mod, "measure"):
+            return []
+        measure_fn = mod.measure
+    try:
+        report = measure_fn(max(1, int(samples)))
+    except Exception:
+        return []
+    if not isinstance(report, dict) or not report:
+        return []
+    parts = []
+    for name in ("pre_read", "pre_edit", "pre_bash", "stop"):
+        row = report.get(name)
+        if isinstance(row, dict) and "p50" in row and "p95" in row:
+            parts.append(f"{name}={round(float(row['p50']), 1)}/{round(float(row['p95']), 1)}ms")
+    if not parts:
+        for name, row in sorted(report.items()):
+            if isinstance(row, dict) and "p50" in row and "p95" in row:
+                parts.append(f"{name}={round(float(row['p50']), 1)}/{round(float(row['p95']), 1)}ms")
+    return [f"pre-done: hook-latency p50/p95: {', '.join(parts)}"] if parts else []
+
+
 def render_efficiency_summary(
-    root: Path, *, run_shards: bool = False, total: int = 8, base: str | None = None
+    root: Path,
+    *,
+    run_shards: bool = False,
+    total: int = 8,
+    base: str | None = None,
+    include_latency: bool = False,
+    latency_samples: int = 3,
 ) -> tuple[list[str], int]:
     """Format diff-efficiency telemetry, sibling checklist, and optional affected-shard run."""
     proj = Path(root)
@@ -921,6 +953,8 @@ def render_efficiency_summary(
     shards_map = affected_shards_for_changes(proj, summary["changed_files"], total=total)
     if shards_map:
         lines.append(f"pre-done: affected-shards ({total}): {', '.join(str(k) for k in sorted(shards_map))}")
+    if include_latency:
+        lines.extend(hook_latency_summary(proj, samples=latency_samples))
     rc = 0
     if run_shards and shards_map:
         shard_script = proj / "scripts" / "ci" / "run_test_shard.py"
@@ -1109,13 +1143,15 @@ def main(argv: list[str]) -> int:
             return 2
         return _gate_main(Path(argv[1]))
     if argv[:1] == ["--efficiency"]:
-        run_shards = "--run-affected-shards" in argv[1:]
-        pos = [a for a in argv[1:] if a != "--run-affected-shards"]
+        flags = set(argv[1:])
+        run_shards = "--run-affected-shards" in flags
+        include_latency = "--latency" in flags
+        pos = [a for a in argv[1:] if a not in {"--run-affected-shards", "--latency"}]
         if len(pos) > 1 or any(a.startswith("--") for a in pos):
-            print("usage: pre_done_review.py --efficiency [PROJECT_ROOT] [--run-affected-shards]", file=sys.stderr)
+            print("usage: pre_done_review.py --efficiency [PROJECT_ROOT] [--run-affected-shards] [--latency]", file=sys.stderr)
             return 2
         root = Path(pos[0]) if pos else Path.cwd()
-        lines, shard_rc = render_efficiency_summary(root, run_shards=run_shards)
+        lines, shard_rc = render_efficiency_summary(root, run_shards=run_shards, include_latency=include_latency)
         for line in lines:
             print(line)
         return 1 if shard_rc != 0 else 0

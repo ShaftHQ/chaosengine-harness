@@ -179,44 +179,53 @@ class PrecedenceTests(unittest.TestCase):
             self.assertEqual(both.sources["hosts.enabled"], "cli")
 
     def test_copied_bootstrap_flag_beats_env(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            target = root / "bootstrap.py"
-            target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
-            copied = load(target, "copied_bootstrap_flag_beats_env")
-            project = root / "project"
-            project.mkdir()
-            args = copied.parser().parse_args(
-                [
-                    "--repository",
-                    "ShaftHQ/chaosengine-harness",
-                    "--project",
-                    str(project),
-                    "--hosts",
-                    "cursor",
-                ]
-            )
-            previous = sys.modules.get("ce_install_config")
-            for name in (
-                "ce_user_paths",
-                "ce_install_options",
-                "ce_install_config",
-                "runtime.user_paths",
-                "runtime.install_options",
-            ):
-                sys.modules.pop(name, None)
-            _options, config = copied._load_install_catalog()
-            self.assertIsNot(config, previous)
-            resolved = config.resolve_config(
-                project,
-                args=args,
-                environ={
-                    "CHAOS_ENGINE_HOST": "gemini",
-                    "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"),
-                },
-            )
-        self.assertEqual(resolved.values["hosts.enabled"], ("cursor",))
-        self.assertEqual(resolved.sources["hosts.enabled"], "cli")
+        module_keys = (
+            "ce_user_paths",
+            "ce_install_options",
+            "ce_install_config",
+            "runtime.user_paths",
+            "runtime.install_options",
+        )
+        saved_modules = {k: sys.modules[k] for k in module_keys if k in sys.modules}
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                target = root / "bootstrap.py"
+                target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
+                copied = load(target, "copied_bootstrap_flag_beats_env")
+                project = root / "project"
+                project.mkdir()
+                args = copied.parser().parse_args(
+                    [
+                        "--repository",
+                        "ShaftHQ/chaosengine-harness",
+                        "--project",
+                        str(project),
+                        "--hosts",
+                        "cursor",
+                    ]
+                )
+                previous = sys.modules.get("ce_install_config")
+                for name in module_keys:
+                    sys.modules.pop(name, None)
+                _options, config = copied._load_install_catalog()
+                self.assertIsNot(config, previous)
+                resolved = config.resolve_config(
+                    project,
+                    args=args,
+                    environ={
+                        "CHAOS_ENGINE_HOST": "gemini",
+                        "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"),
+                    },
+                )
+            self.assertEqual(resolved.values["hosts.enabled"], ("cursor",))
+            self.assertEqual(resolved.sources["hosts.enabled"], "cli")
+        finally:
+            for name in module_keys:
+                if name in saved_modules:
+                    sys.modules[name] = saved_modules[name]
+                else:
+                    sys.modules.pop(name, None)
 
     def test_replace_from_a_file_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -448,47 +457,7 @@ class PrecedenceTests(unittest.TestCase):
 
 class PathAllowlistTests(unittest.TestCase):
     def test_no_new_path_home_outside_user_paths(self):
-        allow = {
-            "harness/runtime/backups_watch.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\"",
-            "harness/runtime/delete_guard.py:for root in {project, Path.home()} - {None}:",
-            "harness/runtime/delete_guard.py:Path(os.environ.get(\"XDG_CONFIG_HOME\") or Path.home() / \".config\")",
-            "harness/runtime/delete_guard.py:home = _realpath_root(Path.home())",
-            "harness/runtime/delete_guard.py:return Path(os.environ.get(\"XDG_STATE_HOME\") or Path.home() / \".local/state\") / \"chaos-engine\" / \"delete-acks.json\"",
-            "harness/runtime/dependencies.py:return Path.home() / \".local/share/uv/tools\"",
-            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\")",
-            "harness/runtime/dependencies.py:base = Path.home() / \"Library/Application Support\"",
-            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"XDG_DATA_HOME\") or Path.home() / \".local/share\")",
-            "harness/runtime/dependencies.py:legacy = Path.home() / \".local\" / \"share\" / \"chaos-engine\" / kind",
-            "harness/runtime/dependencies.py:lexical_home = home or Path.home()",
-            "harness/runtime/dependencies.py:root = bin_dir if bin_dir is not None else Path.home() / \".local/bin\"",
-            "harness/runtime/dependencies.py:tools = tools_root if tools_root is not None else Path.home() / \".local/share/uv/tools\"",
-            "harness/runtime/dependencies.py:root = Path(tool_dir) if tool_dir else Path.home() / \".local\" / \"share\" / \"uv\" / \"tools\"",
-            "harness/runtime/dependencies.py:return Path.home() / \".local\" / \"bin\"",
-            "harness/runtime/dependencies.py:home = Path.home()",
-            "harness/runtime/dependencies.py:return Path.home() / \".mempalace\" / \"palace\"",
-            "harness/runtime/dependencies.py:prefix = Path.home() / \".local\"",
-            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"LOCALAPPDATA\") or Path.home() / \"AppData/Local\") / \"chaos-engine\"",
-            "harness/runtime/dependencies.py:base = Path.home() / \"Library/Caches/chaos-engine\"",
-            "harness/runtime/dependencies.py:base = Path(os.environ.get(\"XDG_CACHE_HOME\") or Path.home() / \".cache\") / \"chaos-engine\"",
-            "harness/runtime/grok_lean_config.py:root = Path.home() if home is None else home",
-            "harness/runtime/harness_mindset.py:candidates.append(Path.home() / \".cache\")",
-            "harness/runtime/learning_session.py:root = Path(xdg) if xdg else Path.home() / \".config\"",
-            "harness/runtime/learn_traces.py:collect_p.add_argument(\"--home\", type=Path, default=Path.home())",
-            "harness/runtime/learn_traces.py:learn_p.add_argument(\"--home\", type=Path, default=Path.home())",
-            "harness/runtime/learn_traces_mrv.py:collect_fn(home or Path.home(), run_dir)",
-            "harness/runtime/mcp_policy.py:root = home or Path.home()",
-            "harness/runtime/setup_optimizer.py:return home if home is not None else Path.home()",
-            "harness/runtime/stores.py:base = Path(xdg).expanduser() if xdg else Path.home() / \".local\" / \"share\"",
-            "harness/runtime/stores.py:chroma = Path.home() / \".mempalace\" / \"palace\" / \"chroma.sqlite3\"",
-            "harness/runtime/stores.py:parent = Path(os.path.expandvars(base)) if base else Path.home() / \"AppData\" / \"Local\"",
-            "harness/runtime/stores.py:parent = Path(os.path.expandvars(share)) if share else Path.home() / \".local\" / \"share\"",
-            "harness/runtime/stores.py:root = (home or Path.home()).resolve()",
-            "harness/runtime/stores.py:root = Path.home() if home is None else Path(home)",
-            "harness/runtime/task_ledger.py:base = os.environ.get(\"XDG_STATE_HOME\") or str(Path.home() / \".local\" / \"state\")",
-            "install.py:candidates.append((Path(home) if home else Path.home() / \".codex\") / \"config.toml\")",
-            "install.py:replacements = ((str(project.resolve()), \"<project>\"), (str(Path.home()), \"<home>\"))",
-            "install.py:home = Path.home()",
-        }
+        allow: set[str] = set()
         hits = set()
         paths = [item for item in (runtime_root(ROOT)).rglob("*.py") if item.name != "user_paths.py"]
         paths.append(installer_entry(ROOT, "install.py"))
@@ -511,6 +480,35 @@ class PathAllowlistTests(unittest.TestCase):
                 if "Path.home()" in line:
                     hits.add(f"{key}:{line.strip()}")
         self.assertLessEqual(hits, allow)
+
+    def test_minimal_env_windows_parity_path_home_and_missing_path(self):
+        from unittest import mock
+        import tempfile
+        import runtime.user_paths as user_paths
+        import runtime.clean_evidence as clean_evidence
+        import runtime.client_name_scrub as client_name_scrub
+        import runtime.instruction_mode as instruction_mode
+        import runtime.mcp_policy as mcp_policy
+
+        with tempfile.TemporaryDirectory() as tmp:
+            clean_env = {"PATH": "", "TEMP": tmp}
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                with mock.patch.object(Path, "home", side_effect=RuntimeError("Could not determine home directory.")):
+                    resolved_home = user_paths.home_dir()
+                    self.assertTrue(str(resolved_home))
+                    self.assertTrue(str(user_paths.data_dir()))
+                    self.assertTrue(str(user_paths.state_dir()))
+                    self.assertTrue(str(user_paths.cache_dir()))
+                    self.assertTrue(mcp_policy.user_mcp_paths())
+                    launch = load(ROOT / "harness/hooks/launch.py", "ce_launch_win_minenv")
+                    self.assertTrue(str(launch._user_data_dir()))
+                    err_path = BOOTSTRAP.write_last_install_failure(Path(tmp), RuntimeError("boom"))
+                    self.assertTrue(err_path.is_file())
+                # Missing binaries on empty PATH degrade cleanly instead of raising FileNotFoundError.
+                self.assertEqual("", client_name_scrub.current_branch(Path(tmp)))
+                self.assertFalse(instruction_mode._tracked(Path(tmp), "README.md"))
+                porcelain = clean_evidence.accept_pass(Path(tmp))
+                self.assertFalse(porcelain["ok"])
 
     def test_module_from_temp_handles_orphaned_namespace_path(self):
         import sys

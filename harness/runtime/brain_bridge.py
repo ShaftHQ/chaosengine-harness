@@ -205,6 +205,59 @@ def _vault_anchor_notes(project: Path, symbol: str) -> list[dict[str, str]]:
     return notes
 
 
+_VAULT_WIKILINK_RE = None
+_VAULT_ANCHOR_RE = None
+
+
+def sync_vault_links(project: Path) -> dict[str, Any]:
+    """Sync compiled ``wiki/`` wikilinks and ``path::symbol`` anchors into ``knowledge_graph.sqlite3``."""
+    import re
+
+    global _VAULT_WIKILINK_RE, _VAULT_ANCHOR_RE
+    if _VAULT_WIKILINK_RE is None:
+        _VAULT_WIKILINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+    if _VAULT_ANCHOR_RE is None:
+        _VAULT_ANCHOR_RE = re.compile(r"\b([A-Za-z0-9_./-]+\.[A-Za-z0-9]+::[A-Za-z0-9_.-]+)\b")
+    try:
+        from runtime import user_overlay
+
+        overlay = user_overlay.project_overlay(Path(project))
+    except (OSError, ImportError):
+        return {"ok": False, "reason": "overlay-unavailable", "triples": 0}
+    wiki = overlay / "wiki"
+    if not wiki.is_dir():
+        return {"ok": True, "pages": 0, "triples": 0}
+    notes = [
+        p
+        for p in sorted(wiki.rglob("*.md"))
+        if p.is_file() and not p.is_symlink() and p.name not in {"index.md", "log.md"}
+    ]
+    rows: list[tuple[str, str, str, str, str]] = []
+    for path in notes:
+        rel_wiki = path.relative_to(wiki).with_suffix("").as_posix()
+        room = path.parent.name
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for target in dict.fromkeys(m.strip() for m in _VAULT_WIKILINK_RE.findall(text) if m.strip()):
+            rows.append((rel_wiki, "links_to", target, "wiki-vault", room))
+        for raw_anchor in dict.fromkeys(_VAULT_ANCHOR_RE.findall(text)):
+            rows.append((rel_wiki, "anchors", canonical_anchor(raw_anchor), "wiki-vault", room))
+    try:
+        connection = _connect(Path(project))
+        try:
+            connection.execute("DELETE FROM triples WHERE wing = 'wiki-vault'")
+            if rows:
+                connection.executemany(
+                    "INSERT INTO triples (subject, predicate, object, wing, room, valid_to) VALUES (?, ?, ?, ?, ?, NULL)",
+                    rows,
+                )
+            connection.commit()
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        return {"ok": False, "reason": str(error), "pages": len(notes), "triples": 0}
+    return {"ok": True, "pages": len(notes), "triples": len(rows)}
+
+
 def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
     """One object joining a Graphify explain with MemPalace triples and wiki vault anchors."""
     anchor = canonical_anchor(symbol) if "::" in symbol else symbol

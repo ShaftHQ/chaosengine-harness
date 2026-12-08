@@ -223,7 +223,8 @@ _SHELL_COMPOSITION = _LazyPattern(
     re.IGNORECASE,
 )
 _REFLECTION_RECEIPT = _LazyPattern(
-    r"^(?:\S*python(?:3(?:\.\d+)?)?\s+)?\S*reflection\.py\s+receipt(?:\s|$)",
+    r"^(?:(?:cd(?:\s+/d)?|chdir|Set-Location(?:\s+-Path)?)\s+(?:\"[^\"\r\n;&|`$()]+\"|[^\s;&|<>`$()]+)\s*(?:&&|;)\s*)?"
+    r"(?:\S*(?:py(?:\s+(?:-3|-u|-B))*|python(?:3(?:\.\d+)?)?(?:\s+(?:-u|-B))*)\s+)?\S*reflection\.py\s+receipt(?:\s+[^;&|`$()\r\n<>]*)?$",
     re.IGNORECASE,
 )
 _READ_ONLY_DIAGNOSTIC_CMD = _LazyPattern(
@@ -477,12 +478,12 @@ def _architect_diagnostic_command(command: str) -> bool:
     if not text:
         return True
     visible = _single_quoted_stripped(text)
-    if _SHELL_COMPOSITION.search(visible):
-        return False
     if _SHELL_MUTATION_MARKER.search(visible):
         return False
     if _REFLECTION_RECEIPT.match(visible):
         return True
+    if _SHELL_COMPOSITION.search(visible):
+        return False
     if _ARCHITECT_ALLOWED_CMD.match(visible):
         return True
     if _READ_ONLY_DIAGNOSTIC_CMD.match(visible):

@@ -15,7 +15,7 @@ if str(ROOT / 'harness') not in sys.path:
 from runtime.repo_layout import vendor_root  # noqa: E402
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import hooks_root, installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, references_root, runtime_root, skills_root  # noqa: E402
 VENDOR = vendor_root(ROOT) / "icm-architect"
 
 
@@ -136,10 +136,10 @@ class IcmArchitectPhraseGates(unittest.TestCase):
         self.assertIn("--without-icm-architect", readme)
         notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         self.assertIn("RinDig/icm-architect", notices)
-        skill = (ROOT / "skills/chaos-engine/SKILL.md").read_text(encoding="utf-8")
+        skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         # The thin router points at the design loop, which still names ICM Architect.
         self.assertIn("design-loop.md", skill)
-        design = (ROOT / "references/design-loop.md").read_text(encoding="utf-8")
+        design = (references_root(ROOT) / "design-loop.md").read_text(encoding="utf-8")
         self.assertIn("ICM Architect", design)
 
 

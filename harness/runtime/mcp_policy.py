@@ -382,9 +382,15 @@ def project_mcp_files() -> tuple[str, ...]:
     return PROJECT_MCP_FILES
 
 
+def _default_home() -> Path:
+    from runtime.user_paths import home_dir
+
+    return home_dir()
+
+
 def user_skill_roots(home: Path | None = None) -> tuple[tuple[str, Path], ...]:
     """User-home skill trees that must not collide with the overlay catalog."""
-    root = home or Path.home()
+    root = home or _default_home()
     gemini = Path(os.environ.get("GEMINI_HOME") or root / ".gemini")
     grok = Path(os.environ.get("GROK_HOME") or root / ".grok")
     xdg = Path(os.environ.get("XDG_CONFIG_HOME") or root / ".config")
@@ -447,7 +453,7 @@ def gh_is_configured(
 
 def user_mcp_paths(home: Path | None = None) -> tuple[tuple[str, Path], ...]:
     """Host user/global MCP files. Same heal prompt on every adapter."""
-    root = home or Path.home()
+    root = home or _default_home()
     xdg = Path(os.environ.get("XDG_CONFIG_HOME") or root / ".config")
     gemini = Path(os.environ.get("GEMINI_HOME") or root / ".gemini")
     grok = Path(os.environ.get("GROK_HOME") or root / ".grok")
@@ -1078,7 +1084,7 @@ _CONTRACT_MARKERS = (
 
 
 def user_instruction_paths(home: Path | None = None) -> tuple[Path, ...]:
-    root = home or Path.home()
+    root = home or _default_home()
     return (
         Path(os.environ.get("CLAUDE_CONFIG") or root / ".claude") / "CLAUDE.md",
         Path(os.environ.get("CODEX_HOME") or root / ".codex") / "AGENTS.md",

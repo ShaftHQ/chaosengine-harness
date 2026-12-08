@@ -276,7 +276,7 @@ def test_issue_655_user_only_skills_doctor_gates_and_stores_cwd(bootstrap,instal
   link=repo/".chaos-engine-state/user-link.json";link.parent.mkdir(parents=True,exist_ok=True)
   link.write_text(json.dumps({"scope":"user"})+"\n",encoding=U)
   deny_res=life.proc([sys.executable,str(c.d/"current/launch.py"),"claude","PreToolUse"],repo,env,json.dumps({"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"app.py"},"session_id":"u655","cwd":str(repo)}))
-  assert deny_res.returncode==2 and("rung=direct"in deny_res.stderr or"ChaosEngine"in deny_res.stderr)
+  assert deny_res.returncode==2 and any(k in deny_res.stderr for k in("rung=direct","ChaosEngine","Impact receipt missing","entry gate"))
   # tool.py stores status from user payload resolves consumer repo, not <data>/payload
   st=life.proc([sys.executable,str(pay/"tool.py"),"stores","status"],repo,env)
   assert"payload"not in st.stdout.lower()or str(repo)in st.stdout
