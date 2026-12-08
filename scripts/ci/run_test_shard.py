@@ -9,6 +9,8 @@ the partition is exact (complete, disjoint) and exits 0.
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import re
 import subprocess  # nosec B404 - fixed pytest argv, no shell.
 import sys
 from pathlib import Path
@@ -96,13 +98,62 @@ def verify_partition(root: Path, total: int) -> list[str]:
     return problems
 
 
+def _pytest_cmd(files: list[Path], extra: list[str]) -> list[str]:
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    if importlib.util.find_spec("xdist") is not None:
+        argv.extend(["-n", "auto", "--dist", "worksteal"])
+    argv.extend([*extra, *[p.as_posix() for p in files]])
+    return argv
+
+
+def affected_shards(root: Path, changed_paths: list[str], total: int = 8) -> dict[int, list[Path]]:
+    """Map changed hook/runtime/installer/test paths onto affected 1-based shard indices."""
+    files = discover_files(root)
+    shards = partition(files, total)
+    normalized = [p.replace("\\", "/").strip().removeprefix("./") for p in changed_paths if p and p.strip()]
+    if not normalized:
+        return {}
+    tokens: set[str] = set()
+    direct_tests: set[Path] = set()
+    for rel in normalized:
+        p = Path(rel)
+        if rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py":
+            direct_tests.add((root / rel).resolve())
+        elif rel.startswith(("harness/hooks/", "harness/runtime/", "installer/", "scripts/ci/")):
+            stem = p.stem
+            if stem and stem not in {"__init__", "00", "01", "02", "03", "04", "05", "06", "07", "08"}:
+                tokens.add(stem)
+            if p.parent.name in {"guard_parts", "kernel_parts", "stores_parts", "install_parts", "bootstrap_parts"}:
+                tokens.add(p.parent.name.removesuffix("_parts"))
+    token_re = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in sorted(tokens)) + r")\b") if tokens else None
+    matched: dict[int, list[Path]] = {}
+    for idx, shard_paths in enumerate(shards, start=1):
+        hits: list[Path] = []
+        for test_path in shard_paths:
+            resolved = test_path.resolve()
+            if resolved in direct_tests:
+                hits.append(test_path)
+                continue
+            if token_re is not None:
+                try:
+                    text = test_path.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if token_re.search(test_path.name) or token_re.search(text):
+                    hits.append(test_path)
+        if hits:
+            matched[idx] = hits
+    return matched
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shard", type=int, help="1-based shard index to run")
+    parser.add_argument("--shard", type=int, help="1-based shard index to run (omit to run all shards 1..total)")
     parser.add_argument("--total", type=int, default=4)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--verify-partition", action="store_true")
     parser.add_argument("--list", action="store_true", help="print shard files, do not run")
+    parser.add_argument("--affected", nargs="*", default=None, help="list or run only shards affected by changed paths")
     parser.add_argument("--extra", nargs="*", default=[], help="extra pytest args")
     args = parser.parse_args(argv)
     if args.verify_partition:
@@ -110,8 +161,29 @@ def main(argv: list[str] | None = None) -> int:
         for problem in problems:
             print(problem)
         return 1 if problems else 0
+    if args.affected is not None:
+        shards_map = affected_shards(args.root, list(args.affected), total=args.total)
+        if args.list:
+            for s, paths in sorted(shards_map.items()):
+                print(f"shard {s}/{args.total}: {', '.join(p.relative_to(args.root).as_posix() for p in paths)}")
+            return 0
+        for s in sorted(shards_map):
+            files = shard_files(args.root, s, args.total)
+            print(f"running affected shard {s}/{args.total} ({len(files)} files)")
+            rc = subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
+            if rc != 0:
+                return rc
+        return 0
     if args.shard is None and not args.list:
-        parser.error("--shard is required unless --verify-partition is given")
+        for s in range(1, args.total + 1):
+            files = shard_files(args.root, s, args.total)
+            if not files:
+                continue
+            print(f"shard {s}/{args.total}: running {len(files)} file(s)")
+            rc = subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
+            if rc != 0:
+                return rc
+        return 0
     shard = args.shard or 1
     files = shard_files(args.root, shard, args.total)
     if args.list:
@@ -120,10 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         print(f"shard {shard}/{args.total}: no files")
         return 0
-    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-            "-n", "auto", "--dist", "worksteal", *args.extra,
-            *[p.as_posix() for p in files]]
-    return subprocess.run(argv, cwd=args.root, check=False).returncode  # nosec B603
+    return subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
 
 
 if __name__ == "__main__":
