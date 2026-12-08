@@ -990,7 +990,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "vault", "lessons", "issues", "local-runtime", "routing", "prompt"}))
+    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "vault", "kb", "intake", "lessons", "issues", "local-runtime", "routing", "prompt"}))
     render_fn = _load_help_renderer()
     return render_fn(names)
 
@@ -1486,6 +1486,8 @@ SCRIPT_TOOLS = {
     "test-report": "test_report.py",
     "surefire-watch": "packs/java/maven_tools.py",
     "vault": "domain_vault.py",
+    "kb": "domain_vault.py",
+    "intake": "intake.py",
 }
 
 
