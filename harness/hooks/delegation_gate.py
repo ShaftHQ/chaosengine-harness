@@ -733,7 +733,7 @@ def _direct_edit_denial(
         and bool(receipt.get("brief_ok"))
     )
     if receipt is None or (receipt.get("rung") != "direct" and not paid_brief):
-        return "delegation ladder: a direct host edit needs rung=direct."
+        return "delegation ladder: a direct host edit needs rung=direct. Run tool.py entry --direct."
     problem = validate(receipt)
     if problem:
         return f"delegation ladder: receipt is not valid ({problem})."
@@ -782,16 +782,19 @@ def _direct_edit_block(
     cwd: Path,
     session_root: Path,
     now: float | None,
+    *,
+    session_id: str = "",
 ) -> str | None:
-    """Allow a product edit only when that file's project root receipt is direct.
+    """Allow a product edit in single mode or when that file's project root receipt is direct.
 
-    The session cwd receipt is a different tree when ``record --root`` wrote
-    the worktree. A direct receipt does not authorize an edit in another root.
-    A repair receipt with rung=direct and files permits only paths in that list.
+    In ``orchestrated`` mode, a direct receipt does not authorize an edit in another root.
+    A repair receipt with rung=direct and files permits only paths in that list even in single mode.
     """
     session_receipts = live_receipts(session_root, now)
     targets = _edit_targets(tool_input)
     if not targets:
+        if not session_receipts and execution_mode(session_root) == "single":
+            return None
         return _edit_denial(session_receipts, None)
     for raw in targets:
         anchored = _anchored_edit_path(raw, cwd)
@@ -804,6 +807,9 @@ def _direct_edit_block(
         if _brief_path(raw, None) or any(
             _brief_path(raw, item) for item in (*file_receipts, *session_receipts)
         ):
+            continue
+        if not file_receipts and execution_mode(edit_root) == "single":
+            _log_direct(edit_root, [raw], session_id=session_id)
             continue
         denied = _edit_denial(file_receipts, raw)
         if denied:
@@ -1051,13 +1057,70 @@ _SCRIPT_MUTATION = re.compile(
 _QUOTED_PATH = re.compile(r"""(?P<q>['"])(?P<path>(?:\\.|(?!\1).){1,500})\1""")
 
 
-def _orchestrate_only(root: Path) -> bool:
-    path = root / ".chaos-engine-state" / "session-mode.json"
+SESSION_MODE_NAME = ".chaos-engine-state/session-mode.json"
+EXECUTION_MODES = ("single", "orchestrated")
+
+
+def _raw_session_mode(root: Path) -> str:
+    path = root / SESSION_MODE_NAME
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return False
-    return isinstance(payload, dict) and payload.get("mode") == "orchestrate-only"
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("mode") or "").strip().casefold()
+
+
+def _config_execution_mode(root: Path) -> str:
+    for candidate in (root / ".chaos-engine.toml", root / ".chaos-engine" / "config.toml"):
+        if not candidate.is_file():
+            continue
+        try:
+            import tomllib
+
+            with candidate.open("rb") as handle:
+                doc = tomllib.load(handle)
+        except Exception:
+            continue
+        sec = doc.get("execution") if isinstance(doc, dict) else None
+        if isinstance(sec, dict):
+            raw = str(sec.get("mode") or "").strip().casefold()
+            if raw in {"single", "orchestrated"}:
+                return raw
+    return ""
+
+
+def execution_mode(root: Path) -> str:
+    """Return ``single`` (default) or ``orchestrated`` for *root*."""
+    env_mode = os.environ.get("CHAOS_ENGINE_EXECUTION_MODE", "").strip().casefold()
+    if env_mode in {"single", "orchestrated"}:
+        return env_mode
+    session_mode = _raw_session_mode(root)
+    if session_mode in {"orchestrated", "orchestrate-only"}:
+        return "orchestrated"
+    if session_mode == "single":
+        return "single"
+    cfg_mode = _config_execution_mode(root)
+    if cfg_mode:
+        return cfg_mode
+    return "single"
+
+
+def set_execution_mode(root: Path, mode: str) -> Path:
+    """Persist ``single``, ``orchestrated``, or ``orchestrate-only`` mode atomically."""
+    normalized = str(mode or "").strip().casefold()
+    if normalized not in {"single", "orchestrated", "orchestrate-only"}:
+        raise ValueError(f"unsupported execution mode: {mode!r}")
+    target = project_root(root) / SESSION_MODE_NAME
+    _atomic_write_text(target, json.dumps({"mode": normalized}) + "\n")
+    return target
+
+
+def _orchestrate_only(root: Path) -> bool:
+    return _raw_session_mode(root) in {"orchestrate-only", "orchestrated"} or (
+        execution_mode(root) == "orchestrated"
+    )
 
 
 def _python_sources(command: str, cwd: Path) -> list[str]:
@@ -1444,8 +1507,12 @@ def diff_budget_p95_ms(cwd: Path, samples: int = 20) -> float:
 
 
 def session_mode_line(cwd: Path) -> str:
-    if _orchestrate_only(project_root(cwd)):
+    root = project_root(cwd)
+    raw = _raw_session_mode(root)
+    if raw == "orchestrate-only":
         return "mode: orchestrate-only"
+    if execution_mode(root) == "orchestrated":
+        return "mode: orchestrated"
     return ""
 
 
@@ -1483,8 +1550,9 @@ def stop_summary(cwd: Path, *, session_id: str = "") -> str:
     if not rows and not _orchestrate_only(root):
         return ""
     lines: list[str] = []
-    if _orchestrate_only(root):
-        lines.append("mode: orchestrate-only")
+    mode_line = session_mode_line(root)
+    if mode_line:
+        lines.append(mode_line)
     lines.append(f"direct edits: {len(rows)}")
     for row in rows:
         line = str(row.get("line") or "")
@@ -2069,7 +2137,7 @@ def writer_block(
     if kind == "direct-edit" and _briefs_only(tool_input, receipts):
         return None
     if kind == "direct-edit":
-        return _direct_edit_block(tool_input, cwd, root, now)
+        return _direct_edit_block(tool_input, cwd, root, now, session_id=session_id)
     if len(receipts) > 1:
         denied = _matched_writer_block(kind, tool_input, commands, cwd, receipts)
         if denied:
@@ -2478,6 +2546,39 @@ def record(args: argparse.Namespace) -> int:
     return 0
 
 
+def write_direct_receipt(root: Path, *, why: str = "single-mode direct edit") -> Path:
+    """Atomically write a canonical ``rung=direct`` receipt via ``validate()``."""
+    resolved_root = project_root(Path(root).resolve())
+    payload = {
+        "rung": "direct",
+        "effort": "high",
+        "free": "not-applicable",
+        "why": str(why or "single-mode direct edit").strip()[:_FREE_TEXT_LIMIT],
+        "mechanical": False,
+        "escalated": False,
+        "prior": "",
+        "tier": "cheapest",
+        "brief_ok": False,
+        "brief": "",
+        "root": resolved_root.as_posix(),
+        "recorded_at": time.time(),
+    }
+    problem = validate(payload)
+    if problem:
+        raise ValueError(problem)
+    text = json.dumps(payload, indent=2) + "\n"
+    path = receipt_path(resolved_root)
+    _atomic_write_text(path, text)
+    _atomic_write_text(delegate_receipt_path(resolved_root, "direct"), text)
+    return path
+
+
+def _mode_command(args: argparse.Namespace) -> int:
+    target = set_execution_mode(Path(args.root).resolve(), args.value)
+    print(target.as_posix())
+    return 0
+
+
 _LINT_HEADING = "no heading containing don't, traps, or known failure"
 _LINT_EXPECT = "fenced command with no expect, should see, or exit 0 within the next 3 lines"
 _LINT_BACKGROUND = (
@@ -2601,6 +2702,12 @@ def _qualify_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--root", default=".")
 
 
+def _mode_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("mode")
+    parser.add_argument("value", choices=("single", "orchestrated", "orchestrate-only"))
+    parser.add_argument("--root", default=".")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Record a delegation-ladder receipt")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2608,6 +2715,7 @@ def _parser() -> argparse.ArgumentParser:
     _outcome_parser(sub)
     _qualify_parser(sub)
     _lint_parser(sub)
+    _mode_parser(sub)
     return parser
 
 
@@ -2619,6 +2727,8 @@ def main(argv: list[str] | None = None) -> int:
         return qualify(args)
     if args.command == "lint-brief":
         return lint_brief(args)
+    if args.command == "mode":
+        return _mode_command(args)
     return record(args)
 
 

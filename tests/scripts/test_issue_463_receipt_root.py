@@ -125,6 +125,7 @@ class ReceiptRootIssue463Tests(unittest.TestCase):
             mark_project(session)
             mark_project(worktree)
             mark_project(other)
+            GATE.set_execution_mode(other, "orchestrated")
             record(session, "free", write_brief(session))
             record(worktree, "direct")
             session_target = session / "hooks" / "guard.py"

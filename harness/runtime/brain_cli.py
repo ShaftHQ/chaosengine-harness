@@ -21,6 +21,43 @@ def main(argv: list[str] | None = None, *, home: Path | None = None) -> int:
     return bridge_main(args)
 
 
+def _split_entry_flags(arguments: list[str]) -> tuple[list[str], str, bool, bool]:
+    cleaned: list[str] = []
+    session_id = ""
+    direct = False
+    orchestrated = False
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--session-id" and index + 1 < len(arguments):
+            index += 1
+            session_id = arguments[index].strip()
+        elif arg.startswith("--session-id="):
+            session_id = arg.split("=", 1)[1].strip()
+        elif arg == "--direct":
+            direct = True
+        elif arg == "--orchestrated":
+            orchestrated = True
+        else:
+            cleaned.append(arg)
+        index += 1
+    return cleaned, session_id, direct, orchestrated
+
+
+def _load_hook_mod(installed_root: Path, filename: str, mod_name: str):
+    path = Path(installed_root) / "hooks" / filename
+    if not path.is_file():
+        path = Path(__file__).resolve().parents[1] / "hooks" / filename
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def entry_command(installed_root, arguments, runpy, runtime_module, load_stores, entry_cli, entry_output) -> int:
     # shortcut: harness/tool.py line ceiling is 1700, move this branch back when the file has room
     if arguments[:1] == ["--bot-paste"]:
@@ -36,7 +73,8 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
             spawn(project)
     except (OSError, RuntimeError, ValueError, TypeError):
         pass
-    full, project, request, tier, phrase, role = entry_cli(arguments)
+    cleaned_args, flag_sid, direct, orchestrated = _split_entry_flags(list(arguments))
+    full, project, request, tier, phrase, role = entry_cli(cleaned_args)
     project_path = Path(project) if project else None
     text = entry_output(
         installed_root,
@@ -51,23 +89,41 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
     overlay_project = project_path or (
         installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine"} else Path.cwd()
     )
-    for env_key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
-        session_id = os.environ.get(env_key, "").strip()
-        if not session_id:
-            continue
+    gate_mod = None
+    try:
+        gate_mod = _load_hook_mod(Path(installed_root), "entry_gate.py", "ce_entry_gate_cli")
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+        gate_mod = None
+    session_id = flag_sid
+    if not session_id:
+        for env_key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
+            val = os.environ.get(env_key, "").strip()
+            if val:
+                session_id = val
+                break
+    if not session_id and gate_mod is not None and hasattr(gate_mod, "read_latest_session"):
         try:
-            gate_path = Path(installed_root) / "hooks" / "entry_gate.py"
-            if not gate_path.is_file():
-                gate_path = Path(__file__).resolve().parents[1] / "hooks" / "entry_gate.py"
-            if gate_path.is_file():
-                spec = importlib.util.spec_from_file_location("ce_entry_gate_cli", gate_path)
-                if spec is not None and spec.loader is not None:
-                    gate_mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(gate_mod)
-                    gate_mod.mark_entrypoint_acked(session_id, root=overlay_project)
+            session_id = gate_mod.read_latest_session(overlay_project)
+        except OSError:
+            session_id = ""
+    if session_id and gate_mod is not None:
+        try:
+            gate_mod.mark_entrypoint_acked(session_id, root=overlay_project)
+        except (OSError, RuntimeError, ValueError, TypeError):
+            pass
+    if direct or orchestrated:
+        try:
+            deleg = _load_hook_mod(Path(installed_root), "delegation_gate.py", "ce_delegation_gate_cli")
+            if deleg is not None:
+                if direct:
+                    if hasattr(deleg, "set_execution_mode"):
+                        deleg.set_execution_mode(overlay_project, "single")
+                    if hasattr(deleg, "write_direct_receipt"):
+                        deleg.write_direct_receipt(overlay_project, why="tool.py entry --direct")
+                elif orchestrated and hasattr(deleg, "set_execution_mode"):
+                    deleg.set_execution_mode(overlay_project, "orchestrated")
         except (OSError, RuntimeError, ValueError, TypeError, ImportError):
             pass
-        break
     try:
         if not ((overlay_project / ".chaos-engine-user").is_dir() or (overlay_project / ".chaos-engine-state" / "user-overlay.json").is_file()):
             raise ImportError("no user overlay present")

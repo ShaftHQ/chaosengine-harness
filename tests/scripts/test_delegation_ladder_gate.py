@@ -429,6 +429,7 @@ class DelegationReceiptTest(unittest.TestCase):
             root = Path(temporary)
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            GATE.set_execution_mode(root, "orchestrated")
             reason = GATE.writer_block("Write", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
             self.assertIn("rung=direct", reason or "")
             for tool in (
@@ -451,6 +452,7 @@ class DelegationReceiptTest(unittest.TestCase):
             root = Path(temporary)
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            GATE.set_execution_mode(root, "orchestrated")
             scratch = Path("/tmp/ce-scratch-496")
             scratch.mkdir(exist_ok=True)
             reason = GATE.writer_block("Write", {"file_path": str(scratch / "note.md"), "content": "hi"}, (), root, now=1_000.0)
@@ -474,6 +476,7 @@ class DelegationReceiptTest(unittest.TestCase):
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             state = root / ".chaos-engine-state"
             state.mkdir()
+            GATE.set_execution_mode(root, "orchestrated")
             master = state / "mega-brief.md"
             master.write_text(BRIEF, encoding="utf-8")
             allowed = (
@@ -1020,6 +1023,7 @@ class RepairReceiptPathScopeTest(unittest.TestCase):
             root = Path(temporary)
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            GATE.set_execution_mode(root, "orchestrated")
             denied = GATE.writer_block("Edit", {"path": "rules/operation_boundary.py"}, (), root, now=1_000.0)
             self.assertIsNotNone(denied)
             self.assertIn("rung=direct", denied or "")
@@ -1366,6 +1370,7 @@ class ProjectRootReceiptTest(unittest.TestCase):
     def test_missing_receipt_denies_user_level_and_new_files(self):
      with tempfile.TemporaryDirectory()as d:
       o,c=self._ur(d)
+      GATE.set_execution_mode(o,'orchestrated')
       e=o/'pkg/new.py'
       for j in(str(c),str(e)):
        with self.subTest(target=j):
@@ -1379,6 +1384,7 @@ class ProjectRootReceiptTest(unittest.TestCase):
       k=l/'vendor/sub'
       k.mkdir(parents=True)
       (k/'.git').mkdir()
+      GATE.set_execution_mode(k,'orchestrated')
       (k/'lib.py').write_text('x\n',encoding='utf-8')
       assert k.resolve()==GATE.project_root(k/'lib.py');assert l.resolve()==GATE.project_root(l/'app.py')
       f={'rung':'direct','effort':'low','free':'not-applicable','why':'repair','mechanical':False,'escalated':False,'prior':'','tier':'cheapest','brief_ok':True,'brief':'','root':l.resolve().as_posix(),'recorded_at':1000.0}
@@ -1387,6 +1393,65 @@ class ProjectRootReceiptTest(unittest.TestCase):
       g.write_text(json.dumps(f),encoding='utf-8')
       h=GATE.writer_block('Edit',{'path':str(k/'lib.py')},(),l,now=1000.0)
       assert'rung=direct'in(h or'');assert GATE.writer_block('Edit',{'path':'app.py'},(),l,now=1000.0)is None
+
+
+class SingleModeDelivery679Test(unittest.TestCase):
+    def test_default_single_mode_allows_direct_edits_logs_and_keeps_review_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
+            for tool in ("Write", "Edit", "StrReplace"):
+                with self.subTest(tool=tool):
+                    self.assertIsNone(
+                        GATE.writer_block(tool, {"path": f"src/{tool.lower()}.py"}, (), root, now=1_000.0, session_id="s679")
+                    )
+            log = (root / ".chaos-engine-state" / "direct-edits.jsonl").read_text(encoding="utf-8")
+            self.assertIn("rung=direct", log)
+            self.assertIn("src/write.py", log)
+            review_input = {"subagent_type": "reviewer", "prompt": "adversarial review\nreview-subject: branch-679\n" + GATE.ESSENTIAL_SUBAGENT_PILLARS}
+            self.assertIsNone(GATE.writer_block("invoke_subagent", review_input, (), root, now=1_000.0, commit_review=False))
+            GATE.record_review_round(review_input, root, tool_call_id="c1")
+            self.assertIsNone(GATE.writer_block("invoke_subagent", review_input, (), root, now=1_000.0, commit_review=False))
+            GATE.record_review_round(review_input, root, tool_call_id="c2")
+            capped = GATE.writer_block("invoke_subagent", review_input, (), root, now=1_000.0, commit_review=False)
+            self.assertIn("two adversarial reviews", capped or "")
+
+    def test_orchestrated_config_and_prompts_toggle_mode_and_unpushed_guard(self) -> None:
+        guard = load("ce_guard_679", hooks_root(ROOT) / "guard.py")
+        gate = load("ce_entry_gate_679", hooks_root(ROOT) / "entry_gate.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".chaos-engine").mkdir()
+            (root / ".chaos-engine.toml").write_text('[execution]\nmode = "orchestrated"\n', encoding="utf-8")
+            self.assertEqual("orchestrated", GATE.execution_mode(root))
+            denied = GATE.writer_block("Write", {"path": "app.py"}, (), root, now=1_000.0)
+            self.assertIn("rung=direct", denied or "")
+            (root / ".chaos-engine.toml").unlink()
+            guard._prompt_entry(
+                {"hook_event_name": "UserPromptSubmit", "cwd": str(root), "session_id": "s679", "prompt": "act as orchestrator"},
+                "UserPromptSubmit",
+                "s679",
+                "claude",
+            )
+            self.assertEqual("orchestrated", GATE.execution_mode(root))
+            guard._prompt_entry(
+                {"hook_event_name": "UserPromptSubmit", "cwd": str(root), "session_id": "s679", "prompt": "work alone without delegation and keep unpushed"},
+                "UserPromptSubmit",
+                "s679",
+                "claude",
+            )
+            self.assertEqual("single", GATE.execution_mode(root))
+            self.assertTrue(gate.is_unpushed("s679", root=root))
+            for cmd, blocked in (
+                ("git push origin HEAD", True),
+                ("gh pr create --draft --title x --body y", True),
+                ("git commit -m local", False),
+            ):
+                with self.subTest(cmd=cmd):
+                    ev = {"hook_event_name": "PreToolUse", "cwd": str(root), "session_id": "s679", "tool_name": "Bash", "tool_input": {"command": cmd}}
+                    reason = guard._safety_pretool_reason(ev, "PreToolUse", (cmd,))
+                    self.assertEqual(blocked, "unpushed mode" in reason)
 
 if __name__ == "__main__":
     unittest.main()

@@ -138,7 +138,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | textwrap | stdlib | 36,94,109,292,293 | required | all | python | runtime | fails closed |
 | threading | stdlib | 61,77,103,173,180,181,219,244,267,285,292,293 | required | all | python | runtime | fails closed |
 | time | stdlib | 13,39,44,50,51,54,57,58,59,61,63,64,66,70,72,74,76,77,90,101,102,103,104,125,127,133,135,136,141,146,148,159,170,173,174,180,181,183,187,188,189,193,196,204,209,210,211,212,213,214,215,216,217,219,232,235,236,237,242,247,251,261,264,265,267,269,282,285,286,292,293,299 | required | all | python | runtime | fails closed |
-| tomllib | stdlib | 115,141,160,176,182,205,213,236 | required | all | python | runtime | fails closed |
+| tomllib | stdlib | 50,115,141,160,176,182,205,213,236 | required | all | python | runtime | fails closed |
 | traceback | stdlib | 163,292,293 | required | all | python | runtime | fails closed |
 | types | stdlib | 61,99,208,269,292,293,299 | required | all | python | runtime | fails closed |
 | typing | stdlib | 1,2,3,4,5,6,7,16,17,18,20,21,25,26,30,33,34,41,42,44,47,49,61,82,84,85,87,90,91,93,94,95,96,97,98,106,112,115,118,119,125,133,135,136,138,139,146,148,159,170,174,176,177,181,183,187,188,189,190,191,195,197,199,200,201,202,203,204,209,222,227,232,233,237,238,239,240,242,252,259,264,267,279,280,282,283,285 | required | all | python | runtime | fails closed |

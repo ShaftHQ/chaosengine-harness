@@ -1447,10 +1447,27 @@ def _red_head_ci_analyst_block(
         return ""
 
 
+def _unpushed_mode_reason(event: dict, commands: tuple[str, ...], cwd: Path) -> str:
+    if not commands:
+        return ""
+    gate = _entry_gate_module()
+    if gate is None or not hasattr(gate, "is_unpushed"):
+        return ""
+    session_id = str(event.get("session_id") or event.get("sessionId") or "")
+    if not gate.is_unpushed(session_id, root=cwd):
+        return ""
+    for command in commands:
+        if git_push_command(command) or re.search(r"\bgit\b[^;\n|&]*\bpush\b", command, re.IGNORECASE):
+            return "unpushed mode: git push is blocked for this local-only session."
+        if re.search(r"\bgh\s+pr\s+create\b", command, re.IGNORECASE):
+            return "unpushed mode: gh pr create is blocked for this local-only session."
+    return ""
+
+
 def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ...]) -> str:
     """Specialized denies before entry_gate.check_pretool.
 
-    Order: secret_guard, delete_guard, bootstrap_parts, red_head_ci_analyst,
+    Order: secret_guard, delete_guard, unpushed, bootstrap_parts, red_head_ci_analyst,
     quality_gate, plan_gate, ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
     """
     if not _preventive_event(event_name):
@@ -1464,6 +1481,9 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     deleted = delete_guard_reason(commands, cwd)
     if deleted:
         return deleted
+    unpushed = _unpushed_mode_reason(event, commands, cwd)
+    if unpushed:
+        return unpushed
     bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
     if bundle:
         return bundle
