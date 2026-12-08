@@ -1661,7 +1661,15 @@ def _retrieve_routed(
     if recorded is not None:
         receipt.update(recorded)
         return receipt
-    outcome = _execute_step(root, cleaned, primary)
+    outcome: dict[str, Any] | None = None
+    if (
+        subprocess.run is _REAL_RUN
+        and str(primary["store"]) in {"mempalace", "graphify", "memory"}
+        and not _store_pointer_configured(root, str(primary["store"]))
+    ):
+        outcome = local_lexical_retrieve(root, cleaned)
+    if outcome is None:
+        outcome = _execute_step(root, cleaned, primary)
     groups: list[list[dict[str, Any]]] = []
     excerpts: list[str] = []
     if outcome.get("status") == STATUS_DEGRADED:
