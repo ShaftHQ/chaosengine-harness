@@ -55,8 +55,9 @@ ADDON_JSON = {
 }
 
 
-def _origin(url: str) -> str:
-    origin = os.environ.get("CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN", "").strip().rstrip("/")
+def _origin(url: str, *, environ: Mapping[str, str] | None = None) -> str:
+    env = os.environ if environ is None else environ
+    origin = str(env.get("CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN") or "").strip().rstrip("/")
     if not origin:
         return url
     for prefix in (
@@ -70,20 +71,21 @@ def _origin(url: str) -> str:
     return url
 
 
-def _read(opener, url: str) -> bytes:
+def _read(opener, url: str, *, environ: Mapping[str, str] | None = None) -> bytes:
     """Fetch one SHAFT URL.
 
     ``CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN`` redirects this pack's downloads.
     The harness fixture origin must not capture them when that variable is
     unset, so a local-clone harness install can still pin skills from GitHub.
     """
-    if os.environ.get("CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN", "").strip():
-        return bootstrap._read_url_bytes(opener, _origin(url))
+    env = os.environ if environ is None else environ
+    if str(env.get("CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN") or "").strip():
+        return bootstrap._read_url_bytes(opener, _origin(url, environ=env), rewrite=False)
     return bootstrap._read_url_bytes(opener, url, rewrite=False)
 
 
-def _json(opener, url: str) -> dict:
-    document = json.loads(_read(opener, url).decode("utf-8"))
+def _json(opener, url: str, *, environ: Mapping[str, str] | None = None) -> dict:
+    document = json.loads(_read(opener, url, environ=environ).decode("utf-8"))
     if not isinstance(document, dict):
         raise ValueError("CE-INSTALL-FAILED: SHAFT response is invalid")
     return document
@@ -181,13 +183,13 @@ def resolve_pin(project: Path, info: dict[str, object], opener, override: str) -
     return tag, commit
 
 
-def _commit_for(opener, tag: str) -> str | None:
+def _commit_for(opener, tag: str, *, environ: Mapping[str, str] | None = None) -> str | None:
     if tag == "main":
         url = f"https://api.github.com/repos/{REPOSITORY}/git/ref/heads/main"
     else:
         url = f"https://api.github.com/repos/{REPOSITORY}/git/ref/tags/{urllib.parse.quote(tag, safe='')}"
     try:
-        document = _json(opener, url)
+        document = _json(opener, url, environ=environ)
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
@@ -198,7 +200,7 @@ def _commit_for(opener, tag: str) -> str | None:
     sha = str(obj.get("sha") or "")
     kind = str(obj.get("type") or "")
     if kind == "tag":
-        peeled = _json(opener, f"https://api.github.com/repos/{REPOSITORY}/git/tags/{sha}")
+        peeled = _json(opener, f"https://api.github.com/repos/{REPOSITORY}/git/tags/{sha}", environ=environ)
         inner = peeled.get("object")
         sha = str(inner.get("sha") or "") if isinstance(inner, dict) else ""
     if bootstrap.COMMIT.fullmatch(sha) is None:
@@ -206,11 +208,11 @@ def _commit_for(opener, tag: str) -> str | None:
     return sha
 
 
-def _tree(opener, sha: str) -> list[dict]:
+def _tree(opener, sha: str, *, environ: Mapping[str, str] | None = None) -> list[dict]:
     if "recursive=1" in sha:
         raise ValueError("CE-INSTALL-FAILED: recursive root listing is not used")
     url = f"https://api.github.com/repos/{REPOSITORY}/git/trees/{sha}"
-    document = _json(opener, url)
+    document = _json(opener, url, environ=environ)
     tree = document.get("tree")
     if document.get("truncated") is True or not isinstance(tree, list):
         raise ValueError("CE-INSTALL-FAILED: SHAFT tree listing is incomplete")
@@ -406,8 +408,9 @@ def _write_addon(source: Path, name: str, files: dict[str, bytes], receipt: dict
         (root / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _quiet() -> bool:
-    return os.environ.get("CHAOS_ENGINE_QUIET") == "1"
+def _quiet(*, environ: Mapping[str, str] | None = None) -> bool:
+    env = os.environ if environ is None else environ
+    return str(env.get("CHAOS_ENGINE_QUIET") or "") == "1"
 
 
 def prepare(project: Path, source: Path, opener, *, requested: set[str] | None = None, removed: set[str] | None = None) -> dict[str, object]:
@@ -645,14 +648,37 @@ def validate_synced_skills(addons_root: Path, *, max_ref_bytes: int = 16384) -> 
     }
 
 
-def _detect_host_client(project: Path, env: Mapping[str, str]) -> str | None:
+_SUPPORTED_AGENTIC_CLIENTS = {item[0] for item in _HOST_CLIENT_MARKERS} | {"antigravity"}
+
+
+def _detect_host_clients(
+    project: Path, env: Mapping[str, str], *, clients: tuple[str, ...] | list[str] | None = None
+) -> list[str]:
     explicit = str(env.get("CHAOS_ENGINE_HOST") or "").strip().lower()
-    if explicit and explicit in {item[0] for item in _HOST_CLIENT_MARKERS} | {"antigravity"}:
-        return explicit
+    if explicit:
+        selected_env: list[str] = []
+        for raw in explicit.split(","):
+            name = raw.strip().lower()
+            if name in _SUPPORTED_AGENTIC_CLIENTS and name not in selected_env:
+                selected_env.append(name)
+        if selected_env:
+            return selected_env
+    if clients is not None:
+        selected: list[str] = []
+        for raw in clients:
+            name = str(raw).strip().lower()
+            if name in _SUPPORTED_AGENTIC_CLIENTS and name not in selected:
+                selected.append(name)
+        return selected
     for client, markers in _HOST_CLIENT_MARKERS:
         if any((project / marker).exists() for marker in markers):
-            return client
-    return None
+            return [client]
+    return []
+
+
+def _detect_host_client(project: Path, env: Mapping[str, str]) -> str | None:
+    found = _detect_host_clients(project, env)
+    return found[0] if found else None
 
 
 def _in_ci_or_no_input(env: Mapping[str, str]) -> bool:
@@ -660,7 +686,54 @@ def _in_ci_or_no_input(env: Mapping[str, str]) -> bool:
         return False
     if str(env.get("CHAOS_ENGINE_NO_INPUT", "")).strip() == "1":
         return True
-    return any(bool(env.get(name)) for name in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILDKITE", "JENKINS_URL"))
+    if any(bool(env.get(name)) for name in ("CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILDKITE", "JENKINS_URL")):
+        return True
+    try:
+        return not sys.stdin.isatty()
+    except Exception:
+        return True
+
+
+def _manual_tools_command(client: str | None, tag: str) -> str:
+    launcher = (
+        "scripts/mcp/install-shaft-agentic-tools.ps1"
+        if os.name == "nt"
+        else "scripts/mcp/install-shaft-agentic-tools.sh"
+    )
+    parts = [launcher, "--install-shaft-cli"]
+    if client:
+        parts.extend(["--client", client])
+    if detect.TAG.fullmatch(tag):
+        parts.extend(["--version", tag])
+    return " ".join(parts)
+
+
+def _tree_blob_sha(
+    opener,
+    commit: str,
+    parts: tuple[str, ...],
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> str | None:
+    sha = commit
+    for index, part in enumerate(parts):
+        is_last = index == len(parts) - 1
+        matched_sha: str | None = None
+        for entry in _tree(opener, sha, environ=environ):
+            if str(entry.get("path") or "") != part:
+                continue
+            kind = entry.get("type")
+            child = str(entry.get("sha") or "")
+            if is_last and kind == "blob" and bootstrap.COMMIT.fullmatch(child):
+                matched_sha = child
+                break
+            if not is_last and kind == "tree" and bootstrap.COMMIT.fullmatch(child):
+                matched_sha = child
+                break
+        if matched_sha is None:
+            return None
+        sha = matched_sha
+    return sha
 
 
 def provision_agentic_tools(
@@ -673,12 +746,17 @@ def provision_agentic_tools(
     dry_run: bool = False,
     runner=subprocess.run,
     environ: Mapping[str, str] | None = None,
+    clients: tuple[str, ...] | list[str] | None = None,
 ) -> dict[str, object]:
     """Idempotently install/update ``shaft-cli`` and ``shaft-mcp`` in SHAFT projects only."""
     project = Path(project)
     env = os.environ if environ is None else environ
     env_dict = {str(k): str(v) for k, v in env.items()}
-    if detect.no_auto(env_dict) or USER in detect.denied(project):
+    if (
+        str(env_dict.get("CHAOS_ENGINE_SHAFT_AUTO_TOOLS", "")).strip() == "0"
+        or detect.no_auto(env_dict)
+        or USER in detect.denied(project)
+    ):
         return {"status": "opt-out"}
     info = detect.detect(project)
     kind = str(info.get("kind") or "none")
@@ -686,66 +764,113 @@ def provision_agentic_tools(
         return {"status": "absent"}
     if skip_tools or str(env_dict.get("CHAOS_ENGINE_SKIP_TOOLS", "")).strip() == "1" or skip_pack_post_install:
         return {"status": "skipped", "reason": "skip-tools"}
+    receipt = _stored(project)
+    tag = str(receipt.get("tag") or info.get("version") or "")
+    commit = str(receipt.get("commit") or "")
+    target_clients = _detect_host_clients(project, env_dict, clients=clients)
+    first_client = target_clients[0] if target_clients else None
+    manual_cmd = _manual_tools_command(first_client, tag)
     if offline or str(env_dict.get("CHAOS_ENGINE_OFFLINE", "")).strip() == "1":
+        if not _quiet(environ=env_dict):
+            print(f"SHAFT agentic tools skipped (offline). Run: {manual_cmd}", flush=True)
         return {"status": "skipped", "reason": "offline"}
     if dry_run or str(env_dict.get("CHAOS_ENGINE_DRY_RUN", "")).strip() == "1":
         return {"status": "dry-run"}
     if _in_ci_or_no_input(env_dict):
+        if not _quiet(environ=env_dict):
+            print(f"SHAFT agentic tools skipped (non-interactive/CI). Run: {manual_cmd}", flush=True)
         return {"status": "skipped", "reason": "ci"}
 
-    receipt = _stored(project)
-    tag = str(receipt.get("tag") or info.get("version") or "")
-    commit = str(receipt.get("commit") or "")
     readiness = detect.doctor_readiness(project, environ=env_dict) or {}
     cli_ok = (readiness.get("shaft-cli") or {}).get("status") == "healthy"
-    mcp_ok = (readiness.get("shaft-mcp") or {}).get("status") == "healthy"
+    mcp_row = readiness.get("shaft-mcp") or {}
+    mcp_healthy = mcp_row.get("status") == "healthy"
+    mcp_client = str(mcp_row.get("client") or "").strip().lower()
+    if target_clients:
+        pending_clients = [c for c in target_clients if not (mcp_healthy and mcp_client == c)]
+        mcp_ok = not pending_clients
+    else:
+        pending_clients = []
+        mcp_ok = mcp_healthy
     if cli_ok and mcp_ok:
         return {"status": "unchanged", "version": tag or "current"}
 
-    client = _detect_host_client(project, env_dict)
-    argv_tail = ["--install-shaft-cli", "--skip-shaft-skills", "--json"]
-    if client:
-        argv_tail.extend(["--client", client])
+    base_argv = ["--install-shaft-cli", "--skip-shaft-skills", "--json"]
     if detect.TAG.fullmatch(tag):
-        argv_tail.extend(["--version", tag])
+        base_argv.extend(["--version", tag])
+    invocations = [[*base_argv, "--client", c] for c in (pending_clients or target_clients)] or [base_argv]
 
     local_script = project / "scripts" / "mcp" / "install_shaft_agentic_tools.py"
     if local_script.is_file() and not local_script.is_symlink():
-        completed = runner(
-            [sys.executable, str(local_script), *argv_tail],
-            cwd=str(project),
-            env=env_dict,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    else:
-        ref = commit if bootstrap.COMMIT.fullmatch(commit) else (tag if detect.TAG.fullmatch(tag) else "main")
-        url = f"https://raw.githubusercontent.com/{REPOSITORY}/{ref}/scripts/mcp/install_shaft_agentic_tools.py"
-        try:
-            content = _read(opener, url)
-        except (OSError, urllib.error.URLError, ValueError) as error:
-            print(f"warning: SHAFT agentic tools script fetch failed ({error}).", flush=True)
-            return {"status": "failed", "error": str(error)}
-        with tempfile.TemporaryDirectory(prefix="ce-shaft-tools-") as tmpdir:
-            script = Path(tmpdir) / "install_shaft_agentic_tools.py"
-            script.write_bytes(content)
+        for argv_tail in invocations:
             completed = runner(
-                [sys.executable, str(script), *argv_tail],
+                [sys.executable, str(local_script), *argv_tail],
                 cwd=str(project),
                 env=env_dict,
                 capture_output=True,
                 text=True,
                 check=False,
             )
+            if getattr(completed, "returncode", 1) != 0:
+                break
+    else:
+        resolved_commit = commit if bootstrap.COMMIT.fullmatch(commit) else ""
+        if not resolved_commit and detect.TAG.fullmatch(tag):
+            try:
+                resolved_commit = _commit_for(opener, tag, environ=env_dict) or ""
+            except (OSError, urllib.error.URLError, ValueError):
+                resolved_commit = ""
+        if not resolved_commit or bootstrap.COMMIT.fullmatch(resolved_commit) is None:
+            print(f"warning: SHAFT agentic tools skipped (no pinned commit). Run: {manual_cmd}", flush=True)
+            return {"status": "skipped", "reason": "unpinned"}
+        try:
+            blob_sha = _tree_blob_sha(
+                opener,
+                resolved_commit,
+                ("scripts", "mcp", "install_shaft_agentic_tools.py"),
+                environ=env_dict,
+            )
+        except (OSError, urllib.error.URLError, ValueError) as error:
+            print(f"warning: SHAFT agentic tools tree lookup failed ({error}). Run: {manual_cmd}", flush=True)
+            return {"status": "failed", "error": str(error)}
+        if blob_sha is None:
+            print(f"warning: SHAFT agentic tools script missing at {resolved_commit[:12]}. Run: {manual_cmd}", flush=True)
+            return {"status": "failed", "error": "missing-blob-sha"}
+        url = (
+            f"https://raw.githubusercontent.com/{REPOSITORY}/{resolved_commit}/"
+            "scripts/mcp/install_shaft_agentic_tools.py"
+        )
+        try:
+            content = _read(opener, url, environ=env_dict)
+        except (OSError, urllib.error.URLError, ValueError) as error:
+            print(f"warning: SHAFT agentic tools script fetch failed ({error}). Run: {manual_cmd}", flush=True)
+            return {"status": "failed", "error": str(error)}
+        if not _matches_blob(content, blob_sha):
+            print(f"warning: SHAFT agentic tools script hash mismatch. Run: {manual_cmd}", flush=True)
+            return {"status": "failed", "error": "blob-hash-mismatch"}
+        with tempfile.TemporaryDirectory(prefix="ce-shaft-tools-") as tmpdir:
+            script = Path(tmpdir) / "install_shaft_agentic_tools.py"
+            script.write_bytes(content)
+            for argv_tail in invocations:
+                completed = runner(
+                    [sys.executable, str(script), *argv_tail],
+                    cwd=str(project),
+                    env=env_dict,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if getattr(completed, "returncode", 1) != 0:
+                    break
     if getattr(completed, "returncode", 1) != 0:
         detail = (getattr(completed, "stderr", "") or getattr(completed, "stdout", "")).strip()
         print(
-            f"warning: SHAFT agentic tools install exited {completed.returncode}"
-            + (f" ({detail[:200]})" if detail else ""),
+            f"warning: SHAFT agentic tools exited {completed.returncode}"
+            + (f" ({detail[:200]})" if detail else "")
+            + f". Run: {manual_cmd}",
             flush=True,
         )
         return {"status": "failed", "returncode": int(completed.returncode)}
-    if not _quiet():
+    if not _quiet(environ=env_dict):
         print(f"SHAFT agentic tools ({tag or 'latest'}): shaft-cli + shaft-mcp provisioned", flush=True)
-    return {"status": "installed", "version": tag or "latest", "client": client or "cli-only"}
+    return {"status": "installed", "version": tag or "latest", "client": first_client or "cli-only"}

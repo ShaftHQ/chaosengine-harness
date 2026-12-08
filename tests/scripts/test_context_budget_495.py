@@ -444,11 +444,25 @@ class ProductReadBudget545Test(unittest.TestCase):
             )
             self.assertEqual(0, retrieve.returncode, retrieve.stdout + retrieve.stderr)
             self.assertNotIn("product read budget", retrieve.stdout.casefold())
-            # Switch back to single mode (default): >50 reads and shells succeed without budget block.
+            # Switch back to single mode (default): >50 reads and rg shells succeed without budget block.
+            for tool_name, tool_input in (
+                ("Read", {"file_path": "README.md"}),
+                ("Shell", {"command": "rg README.md"}),
+            ):
+                blocked = self._run_hook(
+                    {
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": tool_name,
+                        "tool_input": tool_input,
+                        "session_id": self.session,
+                        "cwd": str(project),
+                    }
+                )
+                self.assertEqual(2, blocked.returncode, blocked.stdout + blocked.stderr)
             (state / "session-mode.json").write_text('{"mode": "single"}\n', encoding="utf-8")
             for tool_name, tool_input in (
                 ("Read", {"file_path": "README.md"}),
-                ("Shell", {"command": "cat README.md"}),
+                ("Shell", {"command": "rg README.md"}),
             ):
                 with self.subTest(tool=tool_name):
                     allowed = self._run_hook(

@@ -141,7 +141,7 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         reporter = SimpleNamespace(start=lambda *_a, **_k: None, detail=lambda *_a, **_k: None)
         confirmer = lambda *_a, **_k: None
 
-        with mock.patch.object(
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(
             module.shutil,
             "which",
             side_effect=lambda name: str(git) if name == "git" else None,

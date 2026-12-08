@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -708,11 +709,37 @@ class DoctorNoteTests(unittest.TestCase):
                 json.dumps({"tag": NEW, "commit": "a" * 40}) + "\n", encoding="utf-8"
             )
             seen_urls: list[str] = []
+            script_bytes = b"print('ok')\n"
+            script_blob = self.sync.bootstrap.git_blob_sha1(script_bytes)
+            scripts_sha = "b" * 40
+            mcp_sha = "c" * 40
 
             def fake_opener(req, timeout=60):
                 url = req.full_url if hasattr(req, "full_url") else str(req)
                 seen_urls.append(url)
-                return io.BytesIO(b"print('ok')\n")
+                if url.endswith(f"/git/trees/{'a' * 40}"):
+                    return io.BytesIO(
+                        json.dumps({"tree": [{"path": "scripts", "type": "tree", "sha": scripts_sha}]}).encode()
+                    )
+                if url.endswith(f"/git/trees/{scripts_sha}"):
+                    return io.BytesIO(
+                        json.dumps({"tree": [{"path": "mcp", "type": "tree", "sha": mcp_sha}]}).encode()
+                    )
+                if url.endswith(f"/git/trees/{mcp_sha}"):
+                    return io.BytesIO(
+                        json.dumps(
+                            {
+                                "tree": [
+                                    {
+                                        "path": "install_shaft_agentic_tools.py",
+                                        "type": "blob",
+                                        "sha": script_blob,
+                                    }
+                                ]
+                            }
+                        ).encode()
+                    )
+                return io.BytesIO(script_bytes)
 
             res1 = self.sync.provision_agentic_tools(
                 shaft_proj, fake_opener, runner=fake_runner, environ=env
@@ -726,8 +753,92 @@ class DoctorNoteTests(unittest.TestCase):
             self.assertIn(NEW, calls[0])
             self.assertTrue(any("install_shaft_agentic_tools.py" in u for u in seen_urls))
 
-            # Opt-outs & offline honor skips.
+            # Explicit clients override .claude presence; mismatching blob fails closed; unpinned ref never floats main.
+            res_codex = self.sync.provision_agentic_tools(
+                shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",)
+            )
+            self.assertEqual("installed", res_codex["status"])
+            self.assertEqual("codex", res_codex["client"])
+            self.assertIn("codex", calls[1])
+
+            def bad_blob_opener(req, timeout=60):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                if "raw.githubusercontent.com" in url:
+                    return io.BytesIO(b"print('tampered')\n")
+                return fake_opener(req, timeout=timeout)
+
+            res_bad = self.sync.provision_agentic_tools(
+                shaft_proj, bad_blob_opener, runner=fake_runner, environ=env
+            )
+            self.assertEqual("failed", res_bad["status"])
+            self.assertEqual("blob-hash-mismatch", res_bad["error"])
+            self.assertEqual(2, len(calls))
+
+            unpinned_proj = base / "unpinned-shaft"
+            unpinned_proj.mkdir()
+            (unpinned_proj / "pom.xml").write_text(_pom("1.0-SNAPSHOT"), encoding="utf-8")
+            unpinned_urls: list[str] = []
+            res_unpinned = self.sync.provision_agentic_tools(
+                unpinned_proj,
+                lambda req, timeout=60: unpinned_urls.append(
+                    req.full_url if hasattr(req, "full_url") else str(req)
+                )
+                or io.BytesIO(b""),
+                runner=fake_runner,
+                environ=env,
+            )
+            self.assertEqual("skipped", res_unpinned["status"])
+            self.assertEqual("unpinned", res_unpinned["reason"])
+            self.assertEqual([], unpinned_urls)
+            self.assertEqual(2, len(calls))
+
+            # Tag-only receipt resolves commit via _commit_for; missing tree entry fails closed.
+            tag_only_proj = base / "tag-only-shaft"
+            tag_only_proj.mkdir()
+            (tag_only_proj / "pom.xml").write_text(_pom(NEW), encoding="utf-8")
+            (tag_only_proj / ".claude").mkdir()
+            tag_receipt = tag_only_proj / ".chaos-engine" / "addons" / "shaft-engine-users"
+            tag_receipt.mkdir(parents=True)
+            (tag_receipt / "receipt.json").write_text(json.dumps({"tag": NEW}) + "\n", encoding="utf-8")
+
+            def tag_opener(req, timeout=60):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                if url.endswith(f"/git/ref/tags/{NEW}"):
+                    return io.BytesIO(json.dumps({"object": {"type": "commit", "sha": "a" * 40}}).encode())
+                return fake_opener(req, timeout=timeout)
+
+            res_tag = self.sync.provision_agentic_tools(
+                tag_only_proj, tag_opener, runner=fake_runner, environ=env
+            )
+            self.assertEqual("installed", res_tag["status"])
+            self.assertEqual(3, len(calls))
+
+            def missing_blob_opener(req, timeout=60):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                if url.endswith(f"/git/trees/{mcp_sha}"):
+                    return io.BytesIO(json.dumps({"tree": []}).encode())
+                return fake_opener(req, timeout=timeout)
+
+            res_missing_blob = self.sync.provision_agentic_tools(
+                shaft_proj, missing_blob_opener, runner=fake_runner, environ=env
+            )
+            self.assertEqual("failed", res_missing_blob["status"])
+            self.assertEqual("missing-blob-sha", res_missing_blob["error"])
+            self.assertEqual(3, len(calls))
+
+            # Non-TTY stdin without CHAOS_ENGINE_SHAFT_AUTO_TOOLS=1 skips safely without runner.
+            non_tty_env = {"CHAOS_ENGINE_USER_HOME": str(home)}
+            with mock.patch.object(self.sync.sys, "stdin", io.StringIO("")):
+                res_non_tty = self.sync.provision_agentic_tools(
+                    shaft_proj, fake_opener, runner=fake_runner, environ=non_tty_env
+                )
+            self.assertEqual("skipped", res_non_tty["status"])
+            self.assertEqual("ci", res_non_tty["reason"])
+            self.assertEqual(3, len(calls))
+
+            # Opt-outs & offline honor skips (including CHAOS_ENGINE_SHAFT_AUTO_TOOLS=0).
             for flag_env in (
+                {**env, "CHAOS_ENGINE_SHAFT_AUTO_TOOLS": "0"},
                 {**env, "CHAOS_ENGINE_NO_AUTO_ADDONS": "1"},
                 {**env, "CHAOS_ENGINE_SKIP_TOOLS": "1"},
                 {**env, "CHAOS_ENGINE_OFFLINE": "1"},
@@ -737,9 +848,9 @@ class DoctorNoteTests(unittest.TestCase):
                         shaft_proj, fake_opener, runner=fake_runner, environ=flag_env
                     )
                     self.assertIn(out["status"], {"opt-out", "skipped"})
-            self.assertEqual(1, len(calls))
+            self.assertEqual(3, len(calls))
 
-            # Populate agentic receipt + jars -> second run is unchanged and doctor_readiness is healthy.
+            # Populate agentic receipt + jars -> second run is unchanged for claude, but codex still triggers install.
             data_root = self.sync.detect.shaft_agentic_data_root(env)
             data_root.mkdir(parents=True, exist_ok=True)
             mcp_jar = data_root / "shaft-mcp.jar"
@@ -764,12 +875,37 @@ class DoctorNoteTests(unittest.TestCase):
                 shaft_proj, fake_opener, runner=fake_runner, environ=env
             )
             self.assertEqual("unchanged", res2["status"])
-            self.assertEqual(1, len(calls))
+            self.assertEqual(3, len(calls))
+            res_codex2 = self.sync.provision_agentic_tools(
+                shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",)
+            )
+            self.assertEqual("installed", res_codex2["status"])
+            self.assertEqual(4, len(calls))
             ready = self.sync.detect.doctor_readiness(shaft_proj, environ=env)
             assert ready is not None
             self.assertEqual("healthy", ready["shaft-skills"]["status"])
             self.assertEqual("healthy", ready["shaft-cli"]["status"])
             self.assertEqual("healthy", ready["shaft-mcp"]["status"])
+
+            # Denied project reports opt-out across absent components; _engine_doctor_lines avoids duplicate status.
+            denied_proj = base / "denied-shaft"
+            denied_proj.mkdir()
+            (denied_proj / "pom.xml").write_text(_pom(NEW), encoding="utf-8")
+            (denied_proj / ".chaos-engine-state").mkdir()
+            (denied_proj / ".chaos-engine-state" / "addon-denials.json").write_text(
+                json.dumps({"denied": ["shaft-engine-users"]}) + "\n", encoding="utf-8"
+            )
+            denied_ready = self.sync.detect.doctor_readiness(
+                denied_proj, environ={"CHAOS_ENGINE_USER_HOME": str(base / "empty-home"), "PATH": ""}
+            )
+            assert denied_ready is not None
+            self.assertEqual("opt-out", denied_ready["shaft-skills"]["status"])
+            self.assertEqual("opt-out", denied_ready["shaft-cli"]["status"])
+            self.assertEqual("opt-out", denied_ready["shaft-mcp"]["status"])
+            install_mod = _modules()[3]
+            lines = install_mod._engine_doctor_lines({"shaftReadiness": denied_ready})
+            self.assertIn("shaft-cli: opt-out", lines)
+            self.assertNotIn("shaft-cli: opt-out (opt-out)", lines)
 
     def test_validate_synced_skills_catches_bad_frontmatter_size_links_and_contradictions(self):
         with tempfile.TemporaryDirectory() as td:
