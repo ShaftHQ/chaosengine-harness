@@ -112,3 +112,42 @@ def test_changed_and_missing_evidence(tmp_path):
     assert "changed (sha mismatch)" in plan_render.render_walkthrough_md(plan, tmp_path)
     log.unlink()
     assert "missing" in plan_render.render_walkthrough_md(plan, tmp_path)
+
+
+def test_plan_tui_v2_multiline_wrap_folding_and_hhmmss_timer():
+    plan = {
+        "task": "tui-v2",
+        "steps": [
+            {"id": "s1", "title": "First completed step", "status": "done"},
+            {"id": "s2", "title": "Second completed step", "status": "done"},
+            {
+                "id": "s3",
+                "title": "[1] Assess #688/#690/#691 worktree vs issue ACs; materialize full checklist without ellipsis clipping",
+                "status": "in_progress",
+                "activeText": "Running cross-OS terminal wrapper verification across VTE and wt.exe",
+            },
+            {
+                "id": "s4",
+                "title": "Pending validation step with multi-clause description to verify full wrapping",
+                "status": "pending",
+            },
+        ],
+    }
+    rendered = plan_render.render_tui(
+        plan, plan_render.fixed_caps(unicode=True, width=80, tty=True, color="ansi"), elapsed_seconds=3665
+    )
+    plain = "\n".join(plan_render._strip_ansi(ln) for ln in rendered.splitlines())
+    collapsed = " ".join(ln.strip(" │") for ln in plain.splitlines())
+    assert "01:01:05" in plain
+    assert "materialize full checklist without ellipsis clipping" in collapsed
+    assert "Reopen: ce-plan" in plain
+    assert "…" not in plain
+    # Tight vertical budget folds earlier done steps into rollup while keeping active/pending steps intact.
+    folded = plan_render.render_tui(
+        plan, plan_render.fixed_caps(unicode=True, width=80, tty=True, color=""), elapsed_seconds=65, max_rows=11
+    )
+    assert len(folded.splitlines()) <= 11
+    assert "earlier steps completed" in folded
+    cols, rows = plan_render.estimate_geometry(plan)
+    assert cols == 96
+    assert 20 <= rows <= 42

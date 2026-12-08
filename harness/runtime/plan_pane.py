@@ -25,6 +25,7 @@ import proc_utils  # noqa: E402
 
 PANE_MODES = ("auto", "split-only", "window", "off")
 LOCK_SECONDS = 10.0
+HEARTBEAT_STALE_SECONDS = 12.0
 IDE_TERM_PROGRAMS = frozenset({"vscode", "cursor", "antigravity", "jetbrains-jediterm"})
 
 
@@ -175,24 +176,43 @@ def _already(path: _Path, key: str, *, now: float | None = None) -> bool:
     payload = _read(path)
     if payload.get("key") != key:
         return False
+    current_now = time.time() if now is None else now
+    heartbeat = payload.get("heartbeatAt") if payload.get("heartbeatAt") is not None else payload.get("heartbeat_at")
     if _pid_alive(payload.get("pid")):
+        if heartbeat is not None:
+            try:
+                if current_now - float(heartbeat) > HEARTBEAT_STALE_SECONDS * 3:
+                    return False
+            except (TypeError, ValueError):
+                pass
         return True
     launching = payload.get("launching_at")
     if launching is None:
         return False
     try:
-        return (time.time() if now is None else now) - float(launching) < LOCK_SECONDS
+        return current_now - float(launching) < LOCK_SECONDS
     except (TypeError, ValueError):
         return False
 
 
 def _write_sentinel(path: _Path, key: str, *, project: _Path | None = None) -> None:
+    now = time.time()
     payload = {
         "key": key,
         "pid": os.getpid(),
-        "started_at": time.time(),
+        "started_at": now,
+        "heartbeatAt": now,
         "project": str(project or path.parent.parent),
     }
+    _atomic(path, payload)
+
+
+def touch_watch_heartbeat(project: _Path) -> None:
+    path = sentinel_path(project)
+    payload = _read(path)
+    if payload.get("pid") != os.getpid():
+        return
+    payload["heartbeatAt"] = time.time()
     _atomic(path, payload)
 
 
@@ -283,11 +303,36 @@ def _spawn_native(cmd: list[str], env: Mapping[str, str]) -> str:
     return ""
 
 
-def _spawn_desktop(cmd: list[str], env: Mapping[str, str]) -> str:
-    if _is_ide(env):
+def _estimate_geometry(project: _Path) -> tuple[int, int]:
+    try:
+        import plan_cli
+        import plan_model
+        import plan_render
+
+        task = plan_cli.latest_active_task(root=Path(project))
+        plan = plan_model.load(task) if task else None
+        return plan_render.estimate_geometry(plan, default_cols=96)
+    except Exception:
+        return 96, 26
+
+
+def _spawn_desktop(
+    cmd: list[str],
+    env: Mapping[str, str],
+    *,
+    explicit_user: bool = False,
+    geometry: tuple[int, int] | None = None,
+) -> str:
+    if not explicit_user and _is_ide(env):
         return ""
+    cols, rows = geometry or (96, 26)
     quoted = _quoted(cmd)
     if _windows():
+        if shutil.which("wt"):
+            return _popen(
+                ["wt", "--size", f"{cols},{rows}", "--title", "ChaosEngine Plan", *cmd],
+                creationflags=0x00000010,  # CREATE_NEW_CONSOLE
+            )
         return _popen(
             ["cmd", "/c", "start", "ChaosEngine Plan", *cmd],
             creationflags=0x00000010,  # CREATE_NEW_CONSOLE
@@ -304,12 +349,14 @@ def _spawn_desktop(cmd: list[str], env: Mapping[str, str]) -> str:
     if not _desktop_surface(env):
         return ""
     candidates = (
-        ("gnome-terminal", ["gnome-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "--", *cmd]),
-        ("xfce4-terminal", ["xfce4-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "-e", quoted]),
+        ("gnome-terminal", ["gnome-terminal", "--hide-menubar", "--title=ChaosEngine Plan", f"--geometry={cols}x{rows}", "--", *cmd]),
+        ("xfce4-terminal", ["xfce4-terminal", "--hide-scrollbar", "--hide-menubar", "--title=ChaosEngine Plan", f"--geometry={cols}x{rows}", "-e", quoted]),
         ("konsole", ["konsole", "--new-tab", "-p", "tabtitle=ChaosEngine Plan", "-e", *cmd]),
-        ("mate-terminal", ["mate-terminal", "--title=ChaosEngine Plan", "--geometry=68x24", "-e", quoted]),
+        ("mate-terminal", ["mate-terminal", "--hide-menubar", "--title=ChaosEngine Plan", f"--geometry={cols}x{rows}", "-e", quoted]),
         ("tilix", ["tilix", "-t", "ChaosEngine Plan", "-e", quoted]),
-        ("alacritty", ["alacritty", "--title", "ChaosEngine Plan", "-e", *cmd]),
+        ("alacritty", ["alacritty", "--title", "ChaosEngine Plan", "-o", "scrolling.history=0", "-o", f"window.dimensions.columns={cols}", "-o", f"window.dimensions.lines={rows}", "-e", *cmd]),
+        ("kitty", ["kitty", "--title", "ChaosEngine Plan", "-o", "scrollback_lines=0", "-e", *cmd]),
+        ("xterm", ["xterm", "+sb", "-T", "ChaosEngine Plan", "-geometry", f"{cols}x{rows}", "-e", *cmd]),
         ("x-terminal-emulator", ["x-terminal-emulator", "-e", quoted]),
     )
     for name, argv in candidates:
@@ -318,14 +365,22 @@ def _spawn_desktop(cmd: list[str], env: Mapping[str, str]) -> str:
     return ""
 
 
-def _spawn(cmd: list[str], env: Mapping[str, str], *, key: str = "", mode: str = "auto") -> str:
+def _spawn(
+    cmd: list[str],
+    env: Mapping[str, str],
+    *,
+    key: str = "",
+    mode: str = "auto",
+    explicit_user: bool = False,
+    geometry: tuple[int, int] | None = None,
+) -> str:
     try:
         if mode != "window":
             result = _spawn_native(cmd, env)
             if result:
                 return result
         if mode in {"auto", "window"}:
-            result = _spawn_desktop(cmd, env)
+            result = _spawn_desktop(cmd, env, explicit_user=explicit_user, geometry=geometry)
             if result:
                 return result
     except Exception:
@@ -333,19 +388,32 @@ def _spawn(cmd: list[str], env: Mapping[str, str], *, key: str = "", mode: str =
     return "no-multiplexer"
 
 
+def _tool_entry_for_project(root: _Path) -> _Path:
+    installed = root / ".chaos-engine" / "tool.py"
+    if installed.is_file():
+        return installed
+    repo_tool = root / "harness" / "tool.py"
+    if repo_tool.is_file():
+        return repo_tool
+    return installed
+
+
 def maybe_launch_watch_pane(
     project: _Path,
     *,
     env: Mapping[str, str] | None = None,
     force: bool = False,
+    explicit_user: bool = False,
 ) -> str:
     """Spawn at most one ``plan watch --latest`` pane. Never raises."""
     try:
         root = _Path(project)
         current = os.environ if env is None else env
-        if _disabled(root, current):
+        if not explicit_user and _disabled(root, current):
             return "disabled"
         mode = _pane_mode(root, current)
+        if mode == "off" and explicit_user:
+            mode = "auto"
         key = _window_key(current, root)
         sentinel = sentinel_path(root)
         if not force and _already(sentinel, key):
@@ -353,16 +421,96 @@ def maybe_launch_watch_pane(
         _write_lock(sentinel, key)
         cmd = [
             sys.executable,
-            str(root / ".chaos-engine" / "tool.py"),
+            str(_tool_entry_for_project(root)),
             "plan",
             "watch",
             "--latest",
             "--sentinel-key",
             key or "local",
         ]
-        result = _spawn(cmd, current, key=key, mode=mode)
+        geometry = _estimate_geometry(root)
+        result = _spawn(cmd, current, key=key, mode=mode, explicit_user=explicit_user, geometry=geometry)
         if result != "launched":
             _clear_lock(sentinel, key)
         return result
     except Exception:
         return "skipped"
+
+
+def reopen_watch_pane(
+    project: _Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    restart: bool = False,
+) -> str:
+    """Reopen or focus the Plan window from an explicit user command (``ce-plan``)."""
+    root = _Path(project)
+    current = os.environ if env is None else env
+    key = _window_key(current, root)
+    sentinel = sentinel_path(root)
+    payload = _read(sentinel)
+    if restart and payload:
+        close_watch(root)
+    elif payload and not _already(sentinel, key):
+        try:
+            sentinel.unlink()
+        except OSError:
+            pass
+    elif payload and _already(sentinel, key):
+        return "already-running"
+    return maybe_launch_watch_pane(root, env=current, force=True, explicit_user=True)
+
+
+def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None = None) -> list[Path]:
+    """Install cross-OS ``ce-plan`` user shortcut into ``~/.local/bin`` (or *bin_dir*)."""
+    win = (os.name == "nt") if is_windows is None else is_windows
+    target_dir = Path(bin_dir) if bin_dir is not None else (Path.home() / ".local" / "bin")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    if win:
+        cmd_path = target_dir / "ce-plan.cmd"
+        ps1_path = target_dir / "ce-plan.ps1"
+        cmd_body = (
+            "@echo off\r\n"
+            "setlocal\r\n"
+            "set \"_d=%CD%\"\r\n"
+            ":loop\r\n"
+            "if exist \"%_d%\\.chaos-engine\\tool.py\" (python \"%_d%\\.chaos-engine\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "if exist \"%_d%\\harness\\tool.py\" (python \"%_d%\\harness\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "for %%I in (\"%_d%\\..\") do set \"_p=%%~fI\"\r\n"
+            "if /i \"%_p%\"==\"%_d%\" (echo ChaosEngine tool.py not found from %CD% 1>&2 & exit /b 1)\r\n"
+            "set \"_d=%_p%\"\r\n"
+            "goto loop\r\n"
+        )
+        ps1_body = (
+            "$d = (Get-Location).Path\n"
+            "while ($true) {\n"
+            "  foreach ($rel in @('.chaos-engine\\tool.py', 'harness\\tool.py')) {\n"
+            "    $cand = Join-Path $d $rel\n"
+            "    if (Test-Path -LiteralPath $cand -PathType Leaf) { & python $cand plan open @args; exit $LASTEXITCODE }\n"
+            "  }\n"
+            "  $p = Split-Path -Parent $d\n"
+            "  if (-not $p -or $p -eq $d) { [Console]::Error.WriteLine('ChaosEngine tool.py not found'); exit 1 }\n"
+            "  $d = $p\n"
+            "}\n"
+        )
+        cmd_path.write_text(cmd_body, encoding="utf-8", newline="\n")
+        ps1_path.write_text(ps1_body, encoding="utf-8", newline="\n")
+        written.extend([cmd_path, ps1_path])
+    else:
+        sh_path = target_dir / "ce-plan"
+        sh_body = (
+            "#!/usr/bin/env sh\n"
+            "d=\"$PWD\"\n"
+            "while :; do\n"
+            "  if [ -f \"$d/.chaos-engine/tool.py\" ]; then exec python3 \"$d/.chaos-engine/tool.py\" plan open \"$@\"; fi\n"
+            "  if [ -f \"$d/harness/tool.py\" ]; then exec python3 \"$d/harness/tool.py\" plan open \"$@\"; fi\n"
+            "  p=$(dirname \"$d\")\n"
+            "  [ \"$p\" = \"$d\" ] && { echo 'ChaosEngine tool.py not found' >&2; exit 1; }\n"
+            "  d=\"$p\"\n"
+            "done\n"
+        )
+        sh_path.write_text(sh_body, encoding="utf-8", newline="\n")
+        sh_path.chmod(0o755)
+        written.append(sh_path)
+    return written

@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import re
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -126,8 +127,24 @@ def _fit(line: str, caps: ce_ui.Capabilities) -> str:
     return _clip_visible(line, width, unicode=bool(caps.unicode))
 
 
+def _wrap_visible(text: str, width: int) -> list[str]:
+    clean = " ".join(_strip_ansi(text).split())
+    if not clean:
+        return [""]
+    wrapped = textwrap.wrap(
+        clean,
+        width=max(4, width),
+        break_long_words=True,
+        break_on_hyphens=False,
+    )
+    return wrapped or [clean[: max(4, width)]]
+
+
 def _clock(seconds: float) -> str:
     total = max(0, int(seconds))
+    if total >= 3600:
+        hours, rem = divmod(total, 3600)
+        return f"{hours:02d}:{rem // 60:02d}:{rem % 60:02d}"
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
@@ -138,8 +155,85 @@ def _step_elapsed(step: dict, elapsed_seconds: float, now: float) -> str:
     return _clock(elapsed_seconds)
 
 
-def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_seconds: float = 0.0) -> str:
-    """Boxed checklist with ANSI color support, progress bar, step numbers, and width clamp."""
+def _render_step_rows(
+    steps: list[dict],
+    *,
+    inner: int,
+    width: int,
+    use_color: bool,
+    uni: bool,
+    marks: dict[str, str],
+    arrow: str,
+    elapsed_seconds: float,
+    now_ts: float,
+    frame_row,
+    clip,
+    folded_done: int = 0,
+) -> list[str]:
+    rows: list[str] = []
+    if folded_done > 0:
+        mark = marks["done"]
+        rollup_txt = f"{mark} {folded_done} earlier step{'s' if folded_done != 1 else ''} completed"
+        rows.append(frame_row(_paint(clip(rollup_txt, inner), "2", enabled=use_color)))
+    show_idx = width >= 44
+    for idx, step in enumerate(steps, start=1):
+        if folded_done > 0 and idx <= folded_done and step.get("status") == "done":
+            continue
+        status = step.get("status") or "pending"
+        mark = marks.get(status, marks["pending"])
+        title = str(step.get("title") or "")
+        num = f"[{idx}] " if show_idx else ""
+        prefix_plain = f"{mark} {num}"
+        cont_indent = " " * len(prefix_plain)
+        wrapped = _wrap_visible(title, max(8, inner - len(prefix_plain)))
+        for line_i, segment in enumerate(wrapped):
+            if use_color:
+                if line_i == 0:
+                    if status == "done":
+                        row = _paint(mark, "32", enabled=True) + " " + _paint(f"{num}{segment}", "2", enabled=True)
+                    elif status == "in_progress":
+                        row = _paint(mark, "1", "96", enabled=True) + " " + _paint(f"{num}{segment}", "1", "97", enabled=True)
+                    elif status == "failed":
+                        row = _paint(mark, "1", "31", enabled=True) + " " + _paint(f"{num}{segment}", "31", enabled=True)
+                    elif status == "blocked":
+                        row = _paint(mark, "33", enabled=True) + f" {num}{segment}"
+                    else:
+                        row = _paint(mark, "2", enabled=True) + " " + _paint(f"{num}{segment}", "2", enabled=status == "skipped")
+                else:
+                    style = {"done": "2", "in_progress": "97", "failed": "31", "skipped": "2"}.get(status, "")
+                    row = cont_indent + (_paint(segment, style, enabled=True) if style else segment)
+            else:
+                row = f"{prefix_plain}{segment}" if line_i == 0 else f"{cont_indent}{segment}"
+            rows.append(frame_row(row))
+
+        active_text = str(step.get("activeText") or "").strip()
+        note_text = str(step.get("note") or "").strip()
+        if status == "in_progress" and active_text:
+            indent = "  " + arrow + " "
+            step_clock = f" ({_step_elapsed(step, elapsed_seconds, now_ts)})"
+            sub_wrapped = _wrap_visible(active_text, max(8, inner - len(indent) - len(step_clock)))
+            for sub_i, sub_seg in enumerate(sub_wrapped):
+                tail = step_clock if sub_i == len(sub_wrapped) - 1 else ""
+                lead = indent if sub_i == 0 else " " * len(indent)
+                rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}{tail}", inner), "36", enabled=use_color)))
+        elif status in {"failed", "blocked"} and note_text:
+            indent = "  " + arrow + " "
+            sub_wrapped = _wrap_visible(note_text, max(8, inner - len(indent)))
+            tone = "31" if status == "failed" else "33"
+            for sub_i, sub_seg in enumerate(sub_wrapped):
+                lead = indent if sub_i == 0 else " " * len(indent)
+                rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}", inner), tone, enabled=use_color)))
+    return rows
+
+
+def render_tui(
+    plan: dict,
+    caps: ce_ui.Capabilities | None = None,
+    *,
+    elapsed_seconds: float = 0.0,
+    max_rows: int | None = None,
+) -> str:
+    """Boxed checklist with ANSI color support, multi-line wrapping, progress bar, and height budget."""
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
     width = max(16, min(int(chosen.width or 80), 120))
     use_color = bool(chosen.color and chosen.color != "none")
@@ -195,9 +289,9 @@ def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_se
         )
         summary = f"{done}/{total} done{sep}{pct}%{sep}Active: {n_active}{sep}Failed: {n_fail}{sep}{clock_str}"
         summary_row = _paint(clip(summary, inner), "1", enabled=True)
-        lines = [top_line, frame_row(bar_row), frame_row(summary_row)]
+        head_lines = [top_line, frame_row(bar_row), frame_row(summary_row)]
         if display_title(plan) != "Plan" and task_name and display_title(plan) != task_name:
-            lines.append(frame_row(_paint(clip(display_title(plan), inner), "2", enabled=True)))
+            head_lines.append(frame_row(_paint(clip(display_title(plan), inner), "2", enabled=True)))
     else:
         tl, tr, bl, br = ("┌", "┐", "└", "┘") if uni else ("+", "+", "+", "+")
         top_line = tl + (h * inner) + tr
@@ -208,56 +302,82 @@ def render_tui(plan: dict, caps: ce_ui.Capabilities | None = None, *, elapsed_se
         header = clip(f"{header_title}{stats}", inner)
         filled_w = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
         bar = (fill_ch * filled_w + empty_ch * (inner - filled_w))[:inner]
-        lines = [top_line, frame_row(header), frame_row(bar)]
+        head_lines = [top_line, frame_row(header), frame_row(bar)]
 
     now_ts = time.time()
-    show_idx = width >= 44
-    for idx, step in enumerate(steps, start=1):
-        status = step.get("status") or "pending"
-        mark = marks.get(status, marks["pending"])
-        title = str(step.get("title") or "")
-        num = f"[{idx}] " if show_idx else ""
-        prefix_plain = f"{mark} {num}"
-        clipped_title = clip(title, max(1, inner - len(prefix_plain)))
-
-        if use_color:
-            if status == "done":
-                row = _paint(mark, "32", enabled=True) + " " + _paint(f"{num}{clipped_title}", "2", enabled=True)
-            elif status == "in_progress":
-                row = _paint(mark, "1", "96", enabled=True) + " " + _paint(f"{num}{clipped_title}", "1", "97", enabled=True)
-            elif status == "failed":
-                row = _paint(mark, "1", "31", enabled=True) + " " + _paint(f"{num}{clipped_title}", "31", enabled=True)
-            elif status == "blocked":
-                row = _paint(mark, "33", enabled=True) + f" {num}{clipped_title}"
-            else:
-                row = _paint(mark, "2", enabled=True) + " " + _paint(f"{num}{clipped_title}", "2", enabled=status == "skipped")
-        else:
-            row = f"{prefix_plain}{clipped_title}"
-        lines.append(frame_row(row))
-
-        active_text = str(step.get("activeText") or "").strip()
-        note_text = str(step.get("note") or "").strip()
-        if status == "in_progress" and active_text:
-            indent = "  " + arrow + " "
-            step_clock = f" ({_step_elapsed(step, elapsed_seconds, now_ts)})"
-            text_budget = max(4, inner - len(indent) - len(step_clock))
-            sub_plain = f"{indent}{clip(active_text, text_budget)}{step_clock}"
-            lines.append(frame_row(_paint(clip(sub_plain, inner), "36", enabled=use_color)))
-        elif status == "failed" and note_text:
-            indent = "  " + arrow + " "
-            sub_plain = f"{indent}{clip(note_text, max(4, inner - len(indent)))}"
-            lines.append(frame_row(_paint(clip(sub_plain, inner), "31", enabled=use_color)))
-
+    footer_lines: list[str] = []
     if width >= 48:
         stamp = time.strftime("%H:%M:%S", time.localtime(now_ts))
         watch_label = task_name or "latest"
-        footer = clip(f"Updated {stamp}{sep}watching {watch_label}{sep}Ctrl+C to close", inner)
-        lines.append(frame_row(_paint(footer, "2", enabled=use_color)))
+        if width >= 78:
+            footer_raw = f"Updated {stamp}{sep}watching {watch_label}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
+        else:
+            footer_raw = f"Updated {stamp}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
+        footer = clip(footer_raw, inner)
+        footer_lines.append(frame_row(_paint(footer, "2", enabled=use_color)))
 
-    lines.append(bot_line)
+    leading_done = 0
+    for s in steps:
+        if s.get("status") == "done":
+            leading_done += 1
+        else:
+            break
+
+    step_rows = _render_step_rows(
+        steps,
+        inner=inner,
+        width=width,
+        use_color=use_color,
+        uni=uni,
+        marks=marks,
+        arrow=arrow,
+        elapsed_seconds=elapsed_seconds,
+        now_ts=now_ts,
+        frame_row=frame_row,
+        clip=clip,
+        folded_done=0,
+    )
+    if max_rows is not None and max_rows > 0:
+        overhead = len(head_lines) + len(footer_lines) + 1
+        budget = max(1, max_rows - overhead)
+        if len(step_rows) > budget and leading_done > 0:
+            for fold_n in range(1, leading_done + 1):
+                candidate = _render_step_rows(
+                    steps,
+                    inner=inner,
+                    width=width,
+                    use_color=use_color,
+                    uni=uni,
+                    marks=marks,
+                    arrow=arrow,
+                    elapsed_seconds=elapsed_seconds,
+                    now_ts=now_ts,
+                    frame_row=frame_row,
+                    clip=clip,
+                    folded_done=fold_n,
+                )
+                step_rows = candidate
+                if len(step_rows) <= budget:
+                    break
+        if len(step_rows) > budget:
+            step_rows = step_rows[: max(1, budget - 1)]
+            more = clip(f"{marks['pending']} ... more steps below (widen window or ce-plan)", inner)
+            step_rows.append(frame_row(_paint(more, "2", enabled=use_color)))
+
+    lines = [*head_lines, *step_rows, *footer_lines, bot_line]
     if not use_color:
         lines = [line[:width] for line in lines]
     return "\n".join(lines) + "\n"
+
+
+def estimate_geometry(plan: dict | None, *, default_cols: int = 96) -> tuple[int, int]:
+    """Return dynamic ``(cols, rows)`` sized to fit *plan* cleanly without truncation."""
+    cols = max(80, min(int(default_cols or 96), 120))
+    if not plan:
+        return cols, 20
+    rendered = render_tui(plan, fixed_caps(unicode=True, width=cols, tty=True, color=""))
+    row_count = len(rendered.splitlines())
+    return cols, max(20, min(row_count + 4, 42))
 
 
 def render_empty_tui(
