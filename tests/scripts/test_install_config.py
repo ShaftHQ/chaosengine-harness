@@ -512,6 +512,20 @@ class PathAllowlistTests(unittest.TestCase):
                     hits.add(f"{key}:{line.strip()}")
         self.assertLessEqual(hits, allow)
 
+    def test_module_from_temp_handles_orphaned_namespace_path(self):
+        import sys
+        import scripts.ci.run_test_shard as _mod  # noqa: F401
+        import tests.conftest as conftest_mod
+
+        scripts_ci = sys.modules["scripts.ci"]
+        saved_scripts = sys.modules.get("scripts")
+        try:
+            sys.modules.pop("scripts", None)
+            self.assertFalse(conftest_mod._module_from_temp(scripts_ci, ("/tmp/",)))
+        finally:
+            if saved_scripts is not None:
+                sys.modules["scripts"] = saved_scripts
+
 
 if __name__ == "__main__":
     unittest.main()

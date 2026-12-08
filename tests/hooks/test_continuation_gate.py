@@ -94,6 +94,21 @@ class ContinuationGateTest(unittest.TestCase):
             self.assertTrue(decisions.is_file())
             self.assertIn("Decision 0", decisions.read_text(encoding="utf-8"))
 
+    def test_run_check_command_handles_missing_binary_and_timeout(self) -> None:
+        import subprocess
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            res = cg.run_check_command(root, "definitely-missing-ce-binary-xyz --version", [])
+            self.assertEqual(127, res["returncode"])
+            self.assertTrue(res["fail_hash"])
+            self.assertTrue(any("failed to launch" in line for line in res["tail"]))
+            with mock.patch.object(cg, "_run_configured_shell_check", side_effect=subprocess.TimeoutExpired("x", 1)):
+                timed = cg.run_check_command(root, "sleep 10", [], timeout=1)
+            self.assertEqual(124, timed["returncode"])
+            self.assertTrue(any("timed out" in line for line in timed["tail"]))
+
 
 if __name__ == "__main__":
     unittest.main()
