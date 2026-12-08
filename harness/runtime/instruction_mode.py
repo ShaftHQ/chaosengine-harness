@@ -164,13 +164,16 @@ def _context_budget_fix(relative: str) -> str:
 def _tracked(project: Path, relative: str) -> bool:
     if not (project / ".git").exists():
         return False
-    completed = subprocess.run(
-        ["git", "ls-files", "--error-unmatch", "--", relative],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "--", relative],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False
     return completed.returncode == 0
 
 
@@ -264,12 +267,15 @@ def doctor_row(project: Path) -> dict[str, object]:
 
 
 def _git(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(project), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(project), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(["git", "-C", str(project), *args], 127, "", str(exc))
 
 
 def source_tree_kind(project: Path) -> str | None:

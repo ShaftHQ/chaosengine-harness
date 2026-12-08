@@ -142,7 +142,9 @@ def disjoint_download_parent(project: Path) -> Path:
     local = os.environ.get("LOCALAPPDATA")
     if local:
         candidates.append(Path(local))
-    candidates.append(Path.home() / ".cache")
+    from runtime.user_paths import home_dir
+
+    candidates.append(home_dir() / ".cache")
     for candidate in candidates:
         try:
             candidate.mkdir(parents=True, exist_ok=True)

@@ -121,7 +121,7 @@ def _redact_probe_text(text: object) -> str:
     rendered = _probe_text(text)
     homes: set[str] = set()
     try:
-        home = Path.home()
+        home = _user_home()
         homes.update({str(home), str(home.resolve())})
     except (OSError, RuntimeError):
         pass
@@ -391,6 +391,9 @@ def uv_tool_executable(tools: Path, package: str, name: str, system: str | None 
 
 def _user_home() -> Path:
     """Home from user_paths so the override stays in one module."""
+    cached = sys.modules.get("runtime.user_paths")
+    if cached is not None and hasattr(cached, "home_dir"):
+        return cached.home_dir()
     import importlib.util
 
     path = Path(__file__).resolve().parent / "user_paths.py"
@@ -814,7 +817,7 @@ def account_runtime_root(kind: str) -> Path:
 def account_runtime_roots(kind: str) -> list[Path]:
     """New user-data root, then the older Linux ``~/.local/share`` tree."""
     roots = [account_runtime_root(kind)]
-    legacy = Path.home() / ".local" / "share" / "chaos-engine" / kind
+    legacy = _user_home() / ".local" / "share" / "chaos-engine" / kind
     if legacy != roots[0]:
         roots.append(legacy)
     return roots
@@ -1133,7 +1136,7 @@ def discover_executables(names: list[str], *, which=shutil.which) -> dict[str, d
 
 def sanitize_receipt(value: object, *, home: Path | None = None) -> object:
     """Remove credential-shaped fields and replace the account home prefix."""
-    lexical_home = home or Path.home()
+    lexical_home = home or _user_home()
     account_homes = tuple(dict.fromkeys((
         str(lexical_home),
         str(lexical_home.resolve()),
@@ -1178,8 +1181,8 @@ def dangling_ce_uv_tool_shims(
     Only ChaosEngine `uv tool install` launchers are considered. Foreign binaries
     in the same bin dir are ignored. Never deletes paths (delete_guard).
     """
-    root = bin_dir if bin_dir is not None else Path.home() / ".local/bin"
-    tools = tools_root if tools_root is not None else Path.home() / ".local/share/uv/tools"
+    root = bin_dir if bin_dir is not None else _user_home() / ".local/bin"
+    tools = tools_root if tools_root is not None else _user_home() / ".local/share/uv/tools"
     found: list[str] = []
     for name, package in _CE_UV_TOOL_SHIMS:
         shim = root / name

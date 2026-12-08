@@ -139,7 +139,25 @@ def status(project: Path) -> dict[str, object]:
     }
 
 
-def rebuild_index(project: Path) -> dict[str, object]:
+def sync_bridges(project: Path) -> dict[str, object]:
+    """Fail-open sync of compiled vault pages into MemPalace overlay index and Graphify KG."""
+    project = Path(project)
+    overlay_sync: dict[str, object] = {}
+    kg_sync: dict[str, object] = {}
+    try:
+        overlay_sync = explore.reindex(project)
+    except Exception:
+        overlay_sync = {"ok": False}
+    try:
+        from runtime import brain_bridge
+
+        kg_sync = brain_bridge.sync_vault_links(project)
+    except Exception:
+        kg_sync = {"ok": False}
+    return {"overlay": overlay_sync, "kg": kg_sync}
+
+
+def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
     """Regenerate ``<overlay>/wiki/index.md`` from wiki page frontmatter and first summary lines."""
     project = Path(project)
     overlay = user_overlay.project_overlay(project)
@@ -168,7 +186,10 @@ def rebuild_index(project: Path) -> dict[str, object]:
         rows.append(f"| [[{rel}]] | {kind} | {tags} | {summary or '-'} |")
     index_path = overlay / "wiki" / "index.md"
     _atomic_write(index_path, "\n".join(rows) + "\n")
-    return {"index": str(index_path), "pages": len(notes)}
+    result: dict[str, object] = {"index": str(index_path), "pages": len(notes)}
+    if sync:
+        result["bridges"] = sync_bridges(project)
+    return result
 
 
 def _append_log(overlay: Path, entry: str) -> None:
@@ -294,7 +315,7 @@ def lint(project: Path) -> list[dict[str, str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Obsidian-compatible raw/ + wiki/ domain vault CLI (#635).")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("status", "scan-raw", "rebuild-index", "lint"):
+    for name in ("status", "scan-raw", "rebuild-index", "lint", "sync"):
         p = sub.add_parser(name)
         p.add_argument("--project", type=Path, default=Path("."))
     fb = sub.add_parser("file-back")
@@ -319,6 +340,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "rebuild-index":
         print(json.dumps(rebuild_index(args.project), sort_keys=True))
+        return 0
+    if args.cmd == "sync":
+        print(json.dumps(sync_bridges(args.project), sort_keys=True))
         return 0
     if args.cmd == "lint":
         found = lint(args.project)

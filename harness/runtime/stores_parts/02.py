@@ -137,7 +137,7 @@ def _brain_word(document: object) -> str:
 
 def brain_status(home: Path | None = None) -> str:
     """Print ``off``, ``local``, ``remote``, or ``error``. No socket when unconfigured."""
-    root = Path.home() if home is None else Path(home)
+    root = _user_home() if home is None else Path(home)
     path = brain_config_path(root)
     if not path.is_file():
         print("off")

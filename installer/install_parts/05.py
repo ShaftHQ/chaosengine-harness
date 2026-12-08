@@ -423,7 +423,7 @@ def _codex_hook_config_texts(project: Path) -> tuple[str, ...]:
     texts: list[str] = []
     candidates = [project / ".codex" / "config.toml"]
     home = os.environ.get("CODEX_HOME")
-    candidates.append((Path(home) if home else Path.home() / ".codex") / "config.toml")
+    candidates.append((Path(home) if home else user_scope_paths()[0] / ".codex") / "config.toml")
     for path in candidates:
         if not path.is_file():
             continue
@@ -705,7 +705,7 @@ def _diagnostic_value(value: object, project: Path) -> object:
         return [_diagnostic_value(item, project) for item in value]
     if isinstance(value, str):
         rendered = _URL_CREDENTIAL.sub(r"\g<scheme><redacted>@", value)
-        replacements = ((str(project.resolve()), "<project>"), (str(Path.home()), "<home>"))
+        replacements = ((str(project.resolve()), "<project>"), (str(user_scope_paths()[0]), "<home>"))
         for source, replacement in replacements:
             if source:
                 rendered = rendered.replace(source, replacement)

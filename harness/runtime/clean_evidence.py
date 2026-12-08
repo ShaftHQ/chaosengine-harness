@@ -7,12 +7,15 @@ from pathlib import Path
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # nosec B603 B607 - fixed git argv.
-        ["git", "-C", str(cwd), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(  # nosec B603 B607 - fixed git argv.
+            ["git", "-C", str(cwd), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(["git", "-C", str(cwd), *args], 127, "", str(exc))
 
 
 def _porcelain(checkout: Path) -> tuple[list[str], list[str], list[str], str]:
@@ -90,20 +93,26 @@ def _archive(repo: Path, sha: str, dest: Path) -> Path:
     if dest.exists():
         raise FileExistsError(dest)
     dest.mkdir(parents=True)
-    packed = subprocess.run(  # nosec B603 B607 - fixed git archive argv.
-        ["git", "-C", str(repo), "archive", "--format=tar", sha],
-        capture_output=True,
-        check=False,
-    )
+    try:
+        packed = subprocess.run(  # nosec B603 B607 - fixed git archive argv.
+            ["git", "-C", str(repo), "archive", "--format=tar", sha],
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"git archive unavailable: {exc}") from exc
     if packed.returncode != 0:
         detail = packed.stderr.decode("utf-8", "replace").strip() or "git archive failed"
         raise RuntimeError(detail)
-    extracted = subprocess.run(  # nosec B603 - fixed tar argv; archive bytes on stdin.
-        ["tar", "-x", "-C", str(dest)],
-        input=packed.stdout,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        extracted = subprocess.run(  # nosec B603 - fixed tar argv; archive bytes on stdin.
+            ["tar", "-x", "-C", str(dest)],
+            input=packed.stdout,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"tar extract unavailable: {exc}") from exc
     if extracted.returncode != 0:
         detail = extracted.stderr.decode("utf-8", "replace").strip() or "tar extract failed"
         raise RuntimeError(detail)
