@@ -122,13 +122,14 @@ def _module_from_temp(module: object, prefixes: tuple[str, ...]) -> bool:
     if _path_in_temp(mod_dict.get("__file__"), prefixes):
         return True
     mod_path = mod_dict.get("__path__")
+    if isinstance(mod_path, (list, tuple)):
+        return any(_path_in_temp(item, prefixes) for item in mod_path)
     if mod_path is not None:
         try:
-            for item in mod_path:
-                if _path_in_temp(item, prefixes):
-                    return True
-        except TypeError:
-            pass
+            items = list(mod_path)
+        except (TypeError, KeyError, AttributeError, RuntimeError, OSError):
+            return False
+        return any(_path_in_temp(item, prefixes) for item in items)
     return False
 
 
