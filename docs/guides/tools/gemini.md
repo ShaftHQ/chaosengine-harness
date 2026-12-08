@@ -8,7 +8,7 @@ Install following [INSTALL.md](../../install.md). Auto-detection never silently 
 
 - **Instructions:** `GEMINI.md` at repository root and shared `.agents/skills/chaos-engine/SKILL.md` (ChaosEngine intentionally avoids duplicating `.gemini/skills/chaos-engine/SKILL.md`).
 - **MCP config (`.gemini/settings.json`):** Emits portable `command` and `args` keys cleanly without overwriting non-ChaosEngine user servers.
-- **Hook events:** Registers `SessionStart`, `SessionEnd`, `BeforeAgent` (`UserPromptSubmit`), `AfterAgent` (`Stop`), `BeforeModel`/`BeforeTool` (`PreToolUse`, exit `2` enforces block), `AfterTool` (`PostToolUse`), `BeforeToolSelection`, `PreCompress` (`PreCompact`), and `Notification`.
+- **Hook events:** Registers `SessionStart`, `SessionEnd`, `BeforeAgent` (`UserPromptSubmit`), `AfterAgent` (`Stop`), `BeforeModel` (`PreToolUse`, exit `2` enforces block), `AfterModel` (observe-only), `BeforeTool` (`PreToolUse`), `AfterTool` (`PostToolUse`), `BeforeToolSelection`, `PreCompress` (`PreCompact`), and `Notification`.
 
 Published context and instruction caps are `unknown`. See [capability profiles](../../../harness/references/installer-program.md#capability-profiles) and the [tester start](../start-tester.md) guide (no Java required).
 

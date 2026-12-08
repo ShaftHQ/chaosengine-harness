@@ -41,7 +41,10 @@ def _windows_pid_alive(pid: int) -> bool:  # pragma: no cover - Windows only
     import ctypes
     import ctypes.wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    dll_factory = getattr(ctypes, "WinDLL", None)
+    if dll_factory is None:
+        return True
+    kernel32 = dll_factory("kernel32", use_last_error=True)
     handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return False
