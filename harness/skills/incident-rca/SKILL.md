@@ -18,6 +18,7 @@ Scientific debugging loop. Load ONE card.
 | Minimal repro and bisect | [minimal-repro-and-bisect.md](references/minimal-repro-and-bisect.md) |
 | Profiling and diagnostics | [profiling-and-diagnostics.md](references/profiling-and-diagnostics.md) |
 | Postmortem and prevention | [postmortem-and-prevention.md](references/postmortem-and-prevention.md) |
+| 5-layer forensic pipeline audit | [pipeline-forensic-audit.md](references/pipeline-forensic-audit.md) |
 
 ## Rules
 

@@ -8,7 +8,7 @@ license: MIT
 
 # CI/CD tiers and PR merge time
 
-Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.md](references/ci-cd-playbook.md).
+Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.md](references/ci-cd-playbook.md); multi-job triage & shard isolation: [references/pr-ci-triage.md](references/pr-ci-triage.md).
 
 ## Decide
 
@@ -37,8 +37,8 @@ Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.m
 - New gate done only after one real pass and one real fail.
 - Do not move/loosen a gate until that step's log names it; missing log != evidence.
 - Cheap local checks before every push.
-- Skill or reference edit: pre-push and Offline step `Skill-doc contract` (`overlay_pre_push.py --skill-doc`). One owner for a full command; other skills keep a pointer.
-- After a reference topic-split (#600): Harness green before first push, or the documented workflow-pin suite. Command: `python -m pytest -q -p no:cacheprovider -n auto tests`. Record that command and its exit code. Installer-contract green does not waive Harness. Do not restart `watch_pr_checks.py` while a known mass-fail on that tip is open. Offline hosts: `blocking: unverifiable` plus the missing command.
+- Skill/ref edit: pre-push + `overlay_pre_push.py --skill-doc`. One command owner; other skills link.
+- Topic split (#600): `python -m pytest -q -p no:cacheprovider -n auto tests` or workflow-pin suite before push (record command + exit code). Installer-contract green never waives Harness; skip `watch_pr_checks.py` during open mass-fail; offline hosts note `blocking: unverifiable` + command.
 - One PR at a time. Babysit to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
 - PR wait: event-wake (`watch_pr_checks.py --wake-file`), else `--adaptive`, else `--interval` ≥15s. A model turn must not poll CI.
 - Required checks: concurrency group `github.run_id`, `cancel-in-progress: false`.
@@ -48,4 +48,4 @@ Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.m
 
 ## Report
 
-Before/after p50/p90 gate time, open-to-merge median, PRs merged, admin changes left for the owner.
+Before/after p50/p90 wait, open-to-merge median, PRs merged, admin items.
