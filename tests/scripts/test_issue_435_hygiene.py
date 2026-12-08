@@ -337,3 +337,73 @@ def test_installer_output_goldens_stay_within_cap() -> None:
     assert len(list(output.iterdir())) <= 33
     if frames.is_dir():
         assert len([path for path in frames.iterdir() if path.is_file()]) <= 4
+
+
+def test_issue_653_ci_hygiene_workflows_and_red_head_analyst_gate(tmp_path: Path) -> None:
+    import time
+
+    # Wave 1: tracked-only overlay_pre_push skips .opencode/node_modules (2000+ JSONs) & untracked entities.json
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}}
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, env=env, capture_output=True)
+    (repo / "ok.json").write_text('{"ok": true}\n', encoding="utf-8")
+    (repo / "README.md").write_text("[ok](ok.json)\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "ok.json", "README.md"], check=True, env=env, capture_output=True)
+    nm = repo / ".opencode" / "node_modules" / "pkg"
+    nm.mkdir(parents=True)
+    for i in range(2050):
+        (nm / f"package_{i}.json").write_text("{broken", encoding="utf-8")
+    (repo / "entities.json").write_text("{broken", encoding="utf-8")
+    spec_pp = importlib.util.spec_from_file_location("ce_653_pp", ROOT / "scripts" / "ci" / "overlay_pre_push.py")
+    pp = importlib.util.module_from_spec(spec_pp)
+    spec_pp.loader.exec_module(pp)
+    t0 = time.monotonic()
+    assert pp._json_syntax_failures(repo) == []
+    assert pp._markdown_link_failures(repo) == []
+    assert (time.monotonic() - t0) < 1.0
+
+    # Wave 2 & 4: _census_paths excludes __pycache__/*.pyc; size_cap_comment_failures; quarantine_audit
+    nongit = tmp_path / "nongit"
+    (nongit / "__pycache__").mkdir(parents=True)
+    (nongit / "__pycache__" / "a.pyc").write_bytes(b"\x00")
+    (nongit / "a.py").write_text("x = 1\n", encoding="utf-8")
+    assert hygiene._census_paths(nongit) == ["a.py"]
+    (nongit / "scripts" / "ci").mkdir(parents=True)
+    (nongit / "scripts" / "ci" / "check_repo_hygiene.py").write_text("# 999 slack\nSIZE_CAP = 1000\n", encoding="utf-8")
+    assert hygiene.size_cap_comment_failures(nongit, 100, byte_cap=1000)
+    assert not hygiene.size_cap_comment_failures(nongit, 1, byte_cap=1000)
+    (nongit / "tests" / "scripts").mkdir(parents=True)
+    (nongit / "tests" / "scripts" / "quarantine.txt").write_text("tests/scripts/test_a.py\n", encoding="utf-8")
+    q_count, q_fail = hygiene.quarantine_audit(nongit)
+    assert q_count == 1 and q_fail
+    (nongit / "tests" / "scripts" / "quarantine.txt").write_text("tests/scripts/test_a.py  # issue-123\n", encoding="utf-8")
+    q_count2, q_fail2 = hygiene.quarantine_audit(nongit)
+    assert q_count2 == 1 and q_fail2 == []
+
+    # Wave 3: Windows & macOS workflow deduplication and path parity
+    win_yml = (ROOT / ".github" / "workflows" / "install-windows.yml").read_text(encoding="utf-8")
+    assert "ChaosEngine/installer-revamp" not in win_yml
+    assert win_yml.count("test_hook_parity.py") == 1
+    assert win_yml.count("pip install pytest pyyaml") == 1
+    mac_yml = (ROOT / ".github" / "workflows" / "installer-macos.yml").read_text(encoding="utf-8")
+    assert "tests/installer/test_hook_parity.py" not in mac_yml
+    for p in ("harness/hooks/**", "harness/runtime/hosts*", "harness/runtime/user_layer.py", "harness/runtime/plan_*"):
+        assert p in mac_yml
+
+    # Wave 4: Red-head CI analyst mechanical edit gate (#665)
+    sys.path.insert(0, str(ROOT / "harness"))
+    from runtime import orchestrator_state, pr_watch  # noqa: E402
+    assert pr_watch.classify_rollup({"state": "OPEN", "statusCheckRollup": [{"name": "ci", "state": "PENDING"}]}) == ("pending", [])
+    assert pr_watch.classify_rollup({"state": "OPEN", "statusCheckRollup": [{"name": "req", "conclusion": "SUCCESS", "isRequired": True}, {"name": "opt", "state": "PENDING"}]}) == ("pending", [])
+    assert pr_watch.classify_rollup({"state": "OPEN", "statusCheckRollup": [{"name": "ci", "conclusion": "FAILURE"}]}) == ("red", ["ci"])
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    orchestrator_state.record_head_ci_status(proj, sha="abc123456789", status="pending")
+    assert pr_watch.red_head_edit_block(proj, tool_name="Edit", tool_input={"file_path": "harness/a.py"}) == ""
+    info = orchestrator_state.record_head_ci_status(proj, sha="abc123456789", status="red", red_checks=["ci"])
+    block = pr_watch.red_head_edit_block(proj, tool_name="Edit", tool_input={"file_path": "harness/a.py"})
+    assert "red-head CI analyst gate" in block
+    assert pr_watch.red_head_edit_block(proj, tool_name="Write", tool_input={"file_path": info["analyst_report"]}) == ""
+    (proj / str(info["analyst_report"])).write_text("# RCA\n", encoding="utf-8")
+    assert pr_watch.red_head_edit_block(proj, tool_name="Edit", tool_input={"file_path": "harness/a.py"}) == ""

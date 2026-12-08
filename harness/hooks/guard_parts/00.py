@@ -1414,11 +1414,44 @@ def _quality_gate_reason(event: dict, event_name: str, tool_name: str, tool_inpu
     return "Test quality gate blocked this edit"
 
 
+def _red_head_ci_analyst_block(
+    cwd: Path, tool_name: str, tool_input: object, commands: tuple[str, ...]
+) -> str:
+    if not (cwd / ".chaos-engine-state" / "ci-head-status.json").is_file():
+        return ""
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "pr_watch.py",
+        here.parents[2] / "harness" / "runtime" / "pr_watch.py",
+        here.parents[2] / "runtime" / "pr_watch.py",
+    )
+    target = next((path for path in candidates if path.is_file()), None)
+    if target is None:
+        return ""
+    rt_dir = str(target.parent.parent)
+    if rt_dir not in sys.path:
+        sys.path.insert(0, rt_dir)
+    spec = importlib.util.spec_from_file_location("chaos_engine_pr_watch_guard", target)
+    if spec is None or spec.loader is None:
+        return ""
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        return str(
+            module.red_head_edit_block(
+                cwd, tool_name=tool_name, tool_input=tool_input, commands=commands
+            )
+            or ""
+        )
+    except (OSError, ImportError, SyntaxError, TypeError, ValueError, RuntimeError):
+        return ""
+
+
 def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ...]) -> str:
     """Specialized denies before entry_gate.check_pretool.
 
-    Order: secret_guard, delete_guard, bootstrap_parts, quality_gate, plan_gate,
-    ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
+    Order: secret_guard, delete_guard, bootstrap_parts, red_head_ci_analyst,
+    quality_gate, plan_gate, ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
     """
     if not _preventive_event(event_name):
         return ""
@@ -1434,6 +1467,9 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
     if bundle:
         return bundle
+    red_head = _red_head_ci_analyst_block(cwd, tool_name, tool_input, commands)
+    if red_head:
+        return red_head
     quality = _quality_gate_reason(event, event_name, tool_name, tool_input)
     if quality:
         return quality

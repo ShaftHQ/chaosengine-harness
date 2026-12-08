@@ -5,7 +5,7 @@ import pytest
 ROOT=Path(__file__).resolve().parents[2]
 from runtime.repo_layout import installer_entry,runtime_root
 from runtime.user_layer import CURSOR_EVENTS,LIFECYCLE,_is_ce_user_command,install_user_layer
-from tests.scripts.test_chaos_engine_bootstrap import load as load_bootstrap
+from tests.scripts.test_chaos_engine_bootstrap import copy_tracked_source, load as load_bootstrap
 A,B,C,PROJECT="a"*40,"b"*40,"c"*40,"1"*40
 FOREIGN,STALE="./my-custom-hook.sh","/opt/chaos-engine/launch.py claude PreToolUse"
 _PROBE={"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"README.md"}}
@@ -33,15 +33,7 @@ def hosts():
 @pytest.fixture(scope="module")
 def src(tmp_path_factory):
  dest=tmp_path_factory.mktemp("clean-source")
- listed=subprocess.check_output(["git","-C",str(ROOT),"ls-files","-z"])
- for raw in listed.split(b"\0"):
-  if not raw or raw==b"entities.json"or raw.endswith(b"/entities.json"):
-   continue
-  rel,src=raw.decode(),ROOT/raw.decode()
-  if src.is_file():
-   target=dest/rel
-   target.parent.mkdir(parents=True,exist_ok=True)
-   shutil.copy2(src,target)
+ copy_tracked_source(ROOT,dest)
  assert not(dest/"entities.json").exists()
  assert(dest/"harness/skills/chaos-engine/SKILL.md").is_file()
  return dest
