@@ -28,4 +28,5 @@ Keep ChaosEngine's coverage matrix, schema conformance, security checks, and rev
 | Status, schema, negotiation, paging, idempotency, ETag, 429, 401, BOLA/BFLA, timeouts | [coverage matrix](references/coverage-matrix.md) |
 | Testcontainers, WireMock, rollback, nightly k6 | [environments](references/environments.md) |
 | Expand-contract, flags, backward compatibility | [compatibility](references/compatibility-and-migrations.md) |
+| Pact consumer/provider, OpenAPI diffs, Kafka/SQS/webhooks | [consumer-contracts-and-async](references/consumer-contracts-and-async.md) |
 | pytest/httpx, REST Assured, Playwright, httptest, Specmatic/Microcks | [tooling](references/tooling.md) |

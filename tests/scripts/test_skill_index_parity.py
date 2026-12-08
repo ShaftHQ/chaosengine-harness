@@ -454,6 +454,13 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
             ("allure reporting", "skills/test-engineering/references/allure-reporting.md"),
             ("browserstack", "skills/test-env-setup/references/browserstack.md"),
             ("playwright cli", "skills/web-e2e-automation/references/playwright.md"),
+            ("k6 soak spike load", "skills/non-functional-testing/references/performance-and-load.md"),
+            ("wcag axe-core contrast", "skills/non-functional-testing/references/accessibility-wcag.md"),
+            ("toxiproxy circuit breaker", "skills/non-functional-testing/references/chaos-and-fault-injection.md"),
+            ("schemathesis zap fuzzing", "skills/security-audit/references/dast-and-fuzzing.md"),
+            ("pact can-i-deploy dlq", "skills/api-integration-testing/references/consumer-contracts-and-async.md"),
+            ("object mother savepoint rollback", "skills/test-engineering/references/test-data-builders-and-seeding.md"),
+            ("feature flags migrations", "skills/ci-cd/references/feature-flags-and-migrations.md"),
         ):
             hits = tool.search_local_tools(query, limit=5, root=SOURCE)
             self.assertIn(expected_path, [h.get("path") for h in hits], query)
