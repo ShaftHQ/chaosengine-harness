@@ -324,6 +324,21 @@ def restore_retired_receipt_files(project: Path, removed: list[tuple[str, bytes]
         atomic_write(project, path, content, None)
 
 
+_TEXT_SUFFIXES = frozenset({".md", ".json", ".toml", ".yaml", ".yml", ".txt", ".sh", ".ps1", ".py", ".js", ".gitignore"})
+
+
+def _images_match(relative: str, current: bytes | None, expected: bytes | None) -> bool:
+    if current == expected:
+        return True
+    if current is None or expected is None:
+        return False
+    name = relative.rsplit("/", 1)[-1].casefold()
+    is_text = any(name.endswith(sfx) for sfx in _TEXT_SUFFIXES) or (b"\0" not in current and b"\0" not in expected)
+    if not is_text:
+        return False
+    return current.replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n")
+
+
 def reconcile(  # noqa: MC0001 - one ordered pass retains rollback images for every host.
     project: Path,
     desired: dict[str, bytes | None],
@@ -334,7 +349,7 @@ def reconcile(  # noqa: MC0001 - one ordered pass retains rollback images for ev
     for relative, current in snapshots.items():
         if relative in LIVE_PERSISTENT_PATHS:
             continue
-        if not any(current == candidate[relative] for candidate in allowed):
+        if not any(_images_match(relative, current, candidate[relative]) for candidate in allowed):
             raise ValueError(f"ChaosEngine host adapter drift detected: {relative}")
     changed: list[tuple[str, bytes | None, bytes | None]] = []
     try:
@@ -644,7 +659,7 @@ def install(
             project=project,
         )
     )
-    if existing_anchors and existing_anchors[0].name.startswith(REMOVING_ANCHOR_PREFIX):
+    if existing_anchors and existing_anchors[0].name.startswith((REMOVING_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX)):
         raise ValueError("ChaosEngine host removal recovery is required")
     anchor_path = host_anchor_path(project, create=True)
     receipt: dict[str, object] = {
@@ -707,7 +722,7 @@ def verify(
     current = current_images(project)
     validate_live_persistent_images(current)
     for relative in receipt_owned_paths():
-        if current[relative] != after[relative]:
+        if not _images_match(relative, current[relative], after[relative]):
             raise ValueError(f"ChaosEngine host adapter drift detected: {relative}")
     return {
         "status": "healthy",
@@ -1326,7 +1341,7 @@ def cancel_uninstall(
     receipt["phase"] = "installed"
     write_receipt(project, receipt, raw)
     anchor = host_anchor_path(project)
-    if anchor.name.startswith(REMOVING_ANCHOR_PREFIX):
+    if anchor.name.startswith((REMOVING_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX)):
         move_anchor(project, anchor, ACTIVE_ANCHOR_PREFIX)
 
 
@@ -1408,7 +1423,7 @@ def finalize_uninstall(project: Path, *, images_confirmed: bool = False) -> None
     validate_path(project, receipt_path)
     if read_file(project, receipt_path) is None:
         anchors = host_anchor_paths(project)
-        if len(anchors) == 1 and anchors[0].name.startswith(REMOVING_ANCHOR_PREFIX):
+        if len(anchors) == 1 and anchors[0].name.startswith((REMOVING_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX)):
             anchors[0].unlink()
             return
         raise ValueError("ChaosEngine host receipt is missing or invalid")
@@ -1419,7 +1434,7 @@ def finalize_uninstall(project: Path, *, images_confirmed: bool = False) -> None
         assert_host_removal_images(project)
     remove_created_directories(project, receipt)
     anchor = host_anchor_path(project)
-    if anchor.name.startswith(ACTIVE_ANCHOR_PREFIX):
+    if anchor.name.startswith((ACTIVE_ANCHOR_PREFIX, STATE_ACTIVE_ANCHOR_PREFIX)):
         anchor = move_anchor(project, anchor, REMOVING_ANCHOR_PREFIX)
     activation = receipt.get("clientActivation")
     activation_root = activation_bundle_root(activation) if isinstance(activation, dict) else None

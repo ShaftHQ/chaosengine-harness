@@ -355,7 +355,7 @@ def _prune_orphaned_quarantine(state: Path) -> dict[str, object]:
             name.startswith(LEGACY_STATE_CLEANUP_PREFIXES[0]) and name.endswith(".json")
         ):
             receipts.append(path)
-        elif name.startswith("orphaned-.chaos-engine-hosts.active-") or (
+        elif name.startswith(("orphaned-.chaos-engine-hosts.active-", "orphaned-hosts.active-")) or (
             name.startswith(LEGACY_STATE_CLEANUP_PREFIXES[1]) and ".active-" in name
         ):
             anchors.append(path)

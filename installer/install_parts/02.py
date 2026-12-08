@@ -343,7 +343,7 @@ def read_cross_rollback_journal(project: Path) -> dict[str, str | bytes] | None:
 def _antivirus_file_lock(error: BaseException) -> bool:
     if not isinstance(error, OSError):
         return False
-    if getattr(error, "winerror", None) in {32, 33}:
+    if getattr(error, "winerror", None) in {5, 32, 33, 145}:
         return True
     message = str(error).casefold()
     return any(
