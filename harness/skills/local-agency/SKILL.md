@@ -1,6 +1,6 @@
 ---
 name: local-agency
-description: Free-first writer path. Use before a host session writer whenever a free or local model can do the item.
+description: "Free-first writer path: use a free/local model before a paid host writer."
 license: MIT
 permissions:
   - bash

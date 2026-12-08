@@ -33,7 +33,7 @@ Architect lens sets the design boundary. Ponytail minimizes inside it. Caveman f
 
 ### Delegation ladder
 
-Default `single` mode (solo edit+review; `tool.py entry --full [--direct|--orchestrated]`). When `orchestrated`: 1. Free writer, highest available reasoning effort. 2. Brief: goal, scope, checks. 3. OpenCode needs hardware-fit+owner yes (`free=unreachable-declined` if no). 4. `free=too-complex`: cheapest paid, low; lowest viable tier first, escalate on fail. 5. `rung=direct` if brief>edit. Epic/high skips free (`skip_reason=epic-skips-free`; stall->`free=too-complex`, `epic-no-second-free`). Adv/CI fixers: `high` (`follows-adv-or-ci-report`). Reviewers: `high`, never `xhigh`; quota miss stays at `high`.
+Default `single` (edit+review; `tool.py entry --full [--direct|--orchestrated]`). `orchestrated`: 1. Free writer, highest available reasoning effort. 2. Brief: goal, scope, checks. 3. OpenCode needs hardware-fit+owner yes (`free=unreachable-declined` if no). 4. `free=too-complex`: cheapest paid, low; lowest viable tier first, escalate fail. 5. `rung=direct` if brief>edit. Stall: no product-file change or delegate-log progress. Epic/high skips free (`skip_reason=epic-skips-free`; stall->`free=too-complex`, `epic-no-second-free`). Adv/CI fixer: `high` (`follows-adv-or-ci-report`). Reviewer: `high`, not `xhigh`; quota miss stays at `high`.
 
 ## Check and deliver
 

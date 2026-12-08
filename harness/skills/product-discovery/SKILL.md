@@ -1,6 +1,6 @@
 ---
 name: product-discovery
-description: Use when turning ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes.
+description: "Use to turn ambiguous asks into decision-ready specs, slices, and outcomes."
 license: MIT
 permissions:
   - read

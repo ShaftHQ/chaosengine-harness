@@ -1,6 +1,6 @@
 ---
 name: self-improve
-description: "Use after final delivery for a Learning Session. Harness lessons are GitHub issues; product lessons may queue."
+description: "Use after delivery for a Learning Session; harness lessons file issues, product lessons queue."
 ---
 
 # self-improve — ChaosEngine learning & adapting

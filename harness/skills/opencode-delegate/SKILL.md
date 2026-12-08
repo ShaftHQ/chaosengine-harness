@@ -1,6 +1,6 @@
 ---
 name: opencode-delegate
-description: Use when the orchestrator should delegate one free local OpenCode writer pass instead of editing the tree.
+description: "Use when delegating one free local OpenCode writer pass instead of editing."
 ---
 
 # OpenCode delegate

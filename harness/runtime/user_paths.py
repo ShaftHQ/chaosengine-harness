@@ -25,7 +25,7 @@ def _expand(value: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(value)))
 
 
-def home_dir() -> Path:
+def home_dir(*, strict: bool = False) -> Path:
     """Host home. ``CHAOS_ENGINE_USER_HOME`` isolates a test or a contract cell."""
     override = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
     if override:
@@ -33,6 +33,8 @@ def home_dir() -> Path:
     try:
         return Path.home()
     except RuntimeError:
+        if strict:
+            raise
         for key in ("HOME", "USERPROFILE"):
             val = os.environ.get(key, "").strip()
             if val:

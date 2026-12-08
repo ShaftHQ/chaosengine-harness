@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'harness'))
 from runtime.repo_layout import packs_root  # noqa: E402
-from runtime.repo_layout import install_doc, installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import install_doc, installer_entry, references_root, runtime_root  # noqa: E402
 from tests.scripts.test_chaos_engine_installer import (
     MODULE,
     REAL_REPAIR_COMPONENT,
@@ -278,8 +278,9 @@ class MavenToolsRepair6337Test(unittest.TestCase):
 
     def test_docs_list_every_repairable_component(self):
         expected = set(MODULE.REPAIRABLE_COMPONENTS)
-        for relative in ("chaos-engine/INSTALL.md", "chaos-engine/references/heal-route.md"):
-            text = (ROOT / relative).read_text(encoding="utf-8")
+        for doc_path in (install_doc(ROOT), references_root(ROOT) / "heal-route.md"):
+            relative = doc_path.relative_to(ROOT).as_posix()
+            text = doc_path.read_text(encoding="utf-8")
             match = re.search(r"(?:Supported components|Components):((?:\s*`[a-z0-9-]+`,?)+)", text)
             self.assertIsNotNone(match, relative)
             listed = set(re.findall(r"`([a-z0-9-]+)`", match.group(1)))

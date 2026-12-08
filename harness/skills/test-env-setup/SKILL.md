@@ -1,6 +1,6 @@
 ---
 name: test-env-setup
-description: "Use when a web, grid, mobile, or API test host needs tools: run the read-only doctor and ask before any install, pull, SDK download, or boot."
+description: "Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install."
 license: MIT
 ---
 

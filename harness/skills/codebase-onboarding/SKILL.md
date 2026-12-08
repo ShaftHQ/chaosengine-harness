@@ -1,6 +1,6 @@
 ---
 name: codebase-onboarding
-description: Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits.
+description: "Use when mapping unfamiliar repos: topology, domain, invariants, checks, and risk."
 license: MIT
 permissions:
   - read

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt.
+description: "Use for design judgement: requirements, trade-offs, ADR, contracts, resilience, security, observability, debug, review."
 license: MIT
 permissions:
   - read
