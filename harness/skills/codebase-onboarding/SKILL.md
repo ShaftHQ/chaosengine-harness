@@ -20,6 +20,7 @@ permissions:
 | Runtime, config, lifecycle | [runtime-and-lifecycle.md](references/runtime-and-lifecycle.md) |
 | Tests, CI, quality gates | [test-and-ci-discovery.md](references/test-and-ci-discovery.md) |
 | Synthesize onboarding map | [product-map-synthesis.md](references/product-map-synthesis.md) |
+| Standalone SE craft, perf & portability | [engineering-craft](../engineering-craft/SKILL.md), [architect](../architect/SKILL.md) |
 
 ## Rules
 

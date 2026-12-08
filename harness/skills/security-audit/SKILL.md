@@ -32,4 +32,4 @@ Do not include exploit procedures, payloads, or covert access steps.
 
 Classifier: `classify(repo_owned, verifier_is_writer, second_pass_verified)` in [verify.py](verify.py).
 
-Standards and the control stack: [security pyramid](references/security-pyramid.md).
+Standards and the control stack: [security pyramid](references/security-pyramid.md); supply-chain/CVE/release hygiene: [ci-cd/release-and-dependency-hygiene.md](../ci-cd/references/release-and-dependency-hygiene.md).
