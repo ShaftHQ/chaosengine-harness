@@ -16,7 +16,6 @@ import os
 import secrets
 import socket
 import sys
-import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -114,6 +113,17 @@ class _GuardDispatcher:
                 exec(self._fast_code, fast_ns)  # noqa: S102
                 fn = fast_ns.get("handled")
                 if callable(fn) and fn(raw_payload, project):
+                    budget_note = ""
+                    with contextlib.suppress(Exception):
+                        ctx_mod = self.hooks_dir.parent / "runtime" / "context_budget.py"
+                        if ctx_mod.is_file():
+                            spec_c = importlib.util.spec_from_file_location("_ce_daemon_ctx", ctx_mod)
+                            if spec_c and spec_c.loader:
+                                cmod = importlib.util.module_from_spec(spec_c)
+                                spec_c.loader.exec_module(cmod)
+                                budget_note = str(getattr(cmod, "fast_read_note", lambda *_a, **_k: "")(project) or "")
+                    if budget_note:
+                        return 0, json.dumps({"additionalContext": budget_note}) + "\n", ""
                     if host.strip().casefold() == "antigravity":
                         return 0, json.dumps({"decision": "allow"}) + "\n", ""
                     return 0, "{}\n", ""
@@ -217,6 +227,8 @@ def _safe_session(session: str) -> str:
 
 
 def socket_path(session: str, root: Path | None = None) -> Path:
+    import tempfile
+
     base = root or Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     safe = _safe_session(session)
     candidate = base / f"ce-hook-{safe}.sock"
@@ -227,6 +239,8 @@ def socket_path(session: str, root: Path | None = None) -> Path:
 
 
 def endpoint_path(session: str, project: Path | None = None) -> Path:
+    import tempfile
+
     safe = _safe_session(session)
     if project is not None:
         return Path(project) / ".chaos-engine-state" / f"hook-daemon-{safe}.json"
@@ -236,11 +250,13 @@ def endpoint_path(session: str, project: Path | None = None) -> Path:
 def _write_endpoint(path: Path, *, port: int, token: str, pid: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps({"host": "127.0.0.1", "port": port, "token": token, "pid": pid}).encode("utf-8")
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, body)
     finally:
         os.close(fd)
+    os.replace(tmp, path)
 
 
 def _read_endpoint(path: Path) -> dict | None:
@@ -424,7 +440,12 @@ def handled(raw: str) -> bool:
     if res is None:
         # Backward compat: if custom non-JSON test daemon answers raw echo
         session = os.environ.get("CE_HOOK_SESSION") or "session"
-        path = Path(os.environ["CE_HOOK_DAEMON_SOCK"]) if os.environ.get("CE_HOOK_DAEMON_SOCK") else socket_path(session)
+        if os.environ.get("CE_HOOK_DAEMON_SOCK"):
+            path = Path(os.environ["CE_HOOK_DAEMON_SOCK"])
+        elif not hasattr(socket, "AF_UNIX") or os.name == "nt":
+            path = endpoint_path(session)
+        else:
+            path = socket_path(session)
         answer = ask(path, raw)
         if answer is None:
             return False

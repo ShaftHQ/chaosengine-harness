@@ -181,14 +181,16 @@ def _needs_auth(provider: str, url: str) -> dict[str, Any]:
 def _default_transport(parsed: dict[str, str]) -> dict[str, Any]:
     provider = parsed["provider"]
     if provider == "github":
-        repo = f"{parsed['owner']}/{parsed['repo']}"
+        has_repo = bool(parsed.get("owner") and parsed.get("repo"))
+        repo = f"{parsed['owner']}/{parsed['repo']}" if has_repo else ""
         verb = "pr" if parsed["kind"] == "pull" else "issue"
         fields = "number,title,state,labels,body,comments,url"
-        rc, out, _ = _run_cli(["gh", verb, "view", parsed["id"], "--repo", repo, "--json", fields])
+        cli_cmd = ["gh", verb, "view", parsed["id"], *(["--repo", repo] if has_repo else []), "--json", fields]
+        rc, out, _ = _run_cli(cli_cmd)
         if rc == 0 and out.strip():
             return {"status": "ok", "source": "cli:gh", "payload": json.loads(out)}
         token = os.environ.get("GITHUB_TOKEN", "").strip()
-        if token:
+        if token and has_repo:
             data = _http_json(
                 f"https://api.github.com/repos/{repo}/issues/{parsed['id']}",
                 {"Authorization": f"Bearer {token}"},
@@ -197,11 +199,12 @@ def _default_transport(parsed: dict[str, str]) -> dict[str, Any]:
                 return {"status": "ok", "source": "rest:github", "payload": data}
         return _needs_auth("github", parsed["url"])
     if provider == "gitlab":
-        rc, out, _ = _run_cli(["glab", "issue" if parsed["kind"] == "issues" else "mr", "view", parsed["id"], "-F", "json"])
+        proj_arg = ["--repo", parsed["project_path"]] if parsed.get("project_path") else []
+        rc, out, _ = _run_cli(["glab", "issue" if parsed["kind"] == "issues" else "mr", "view", parsed["id"], *proj_arg, "-F", "json"])
         if rc == 0 and out.strip():
             return {"status": "ok", "source": "cli:glab", "payload": json.loads(out)}
         token = os.environ.get("GITLAB_TOKEN", "").strip()
-        if token:
+        if token and parsed.get("project_path"):
             encoded = parsed["project_path"].replace("/", "%2F")
             kind_api = "issues" if parsed["kind"] == "issues" else "merge_requests"
             data = _http_json(
@@ -212,11 +215,14 @@ def _default_transport(parsed: dict[str, str]) -> dict[str, Any]:
                 return {"status": "ok", "source": "rest:gitlab", "payload": data}
         return _needs_auth("gitlab", parsed["url"])
     if provider == "azure-boards":
-        rc, out, _ = _run_cli(["az", "boards", "work-item", "show", "--id", parsed["id"], "--expand", "relations", "-o", "json"])
+        az_cmd = ["az", "boards", "work-item", "show", "--id", parsed["id"], "--expand", "relations", "-o", "json"]
+        if parsed.get("org") and parsed.get("base_url"):
+            az_cmd.extend(["--org", f"{parsed['base_url']}/{parsed['org']}"])
+        rc, out, _ = _run_cli(az_cmd)
         if rc == 0 and out.strip():
             return {"status": "ok", "source": "cli:az", "payload": json.loads(out)}
         pat = os.environ.get("AZURE_DEVOPS_EXT_PAT", "").strip()
-        if pat:
+        if pat and parsed.get("org") and parsed.get("project"):
             auth = base64.b64encode(f":{pat}".encode("utf-8")).decode("ascii")
             data = _http_json(
                 f"{parsed['base_url']}/{parsed['org']}/{parsed['project']}/_apis/wit/workitems/{parsed['id']}?$expand=relations&api-version=7.1",
@@ -459,7 +465,7 @@ def hydrate_work_item(
         "## Ambiguities & Open Questions\n\n"
         f"{q_lines}\n\n"
         "## Links\n\n"
-        "[[index]] [[traceability-matrix]]\n"
+        "[[index]] [[decisions]]\n"
     )
     brief_path.write_text(brief_md, encoding="utf-8")
     domain_vault.rebuild_index(project, sync=False)
@@ -475,6 +481,9 @@ def hydrate_work_item(
         steps.append(plan_model.blank_step("verify", "Run test pyramid & pre-done verification gates", "pending"))
         plan = plan_model.fresh_plan(seeded_task, steps, goal=f"{norm['id']}: {norm['title']}")
         plan_model.save(plan)
+        if plan_model.read_active_session(root=project) is not None:
+            plan_model.bind_active_task(seeded_task, root=project)
+        plan_model.emit_reflection_plan_epoch(seeded_task, root=project)
 
     return {
         "status": "ok",

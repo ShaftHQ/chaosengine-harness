@@ -27,12 +27,36 @@ def _stop_hook_daemon(project: Path) -> None:
     """Release Windows file locks held by hook_daemon before the overlay is replaced."""
     if os.name != "nt":
         return
-    pid_path = Path(project) / ".chaos-engine-state" / "hook-daemon.pid"
-    try:
-        pid = int(pid_path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
+    state_dir = Path(project) / ".chaos-engine-state"
+    if not state_dir.is_dir():
         return
-    subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=False, capture_output=True)
+    pids: list[int] = []
+    legacy_pid = state_dir / "hook-daemon.pid"
+    if legacy_pid.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
+    for ep in sorted(state_dir.glob("hook-daemon*.json")):
+        with contextlib.suppress(OSError, ValueError):
+            doc = json.loads(ep.read_text(encoding="utf-8"))
+            if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
+                pids.append(doc["pid"])
+    proc_mod = Path(__file__).resolve().parents[1] / "runtime" / "proc_utils.py"
+    terminate_fn = None
+    if proc_mod.is_file():
+        with contextlib.suppress(Exception):
+            spec = importlib.util.spec_from_file_location("_ce_install_proc_utils", proc_mod)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                terminate_fn = mod.terminate_process
+    for pid in dict.fromkeys(p for p in pids if isinstance(p, int) and p > 0):
+        if terminate_fn is not None:
+            terminate_fn(pid, tree=True, timeout=1.5)
+        else:
+            taskkill = shutil.which("taskkill")
+            if taskkill:
+                with contextlib.suppress(OSError):
+                    subprocess.run([taskkill, "/PID", str(pid), "/T", "/F"], check=False, capture_output=True)  # nosec B603
 
 
 def link_overlay_runtime(target: Path, link_path: Path) -> str:

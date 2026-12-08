@@ -1075,14 +1075,6 @@ def _run_store(
     _reseeded: bool = False,
 ) -> dict[str, Any]:
     """One attempt. Graphify exit 3 reseeds once. Exit 4 is a miss, not an outage."""
-    if (
-        subprocess.run is _REAL_RUN
-        and store in {"mempalace", "graphify", "memory"}
-        and not _store_pointer_configured(project, store)
-    ):
-        local = local_lexical_retrieve(project, query)
-        if local is not None:
-            return local
     tool = _tool_py(project)
     if tool is None:
         return {
@@ -1210,9 +1202,15 @@ def _run_store(
             and not mismatch
             and "dependency pointer is missing" in ((completed.stderr or "") + "\n" + tip).casefold()
         ):
-            local = local_lexical_retrieve(project, query)
-            if local is not None:
-                return local
+            degraded = {
+                "store": store,
+                "status": STATUS_DEGRADED,
+                "reason": "dependency-pointer-missing",
+                "query": query,
+                "hits": [],
+                "detail": (completed.stderr or completed.stdout or tip).strip()[:200],
+            }
+            return degraded
         degraded = {
             "store": store,
             "status": STATUS_DEGRADED,
@@ -1667,9 +1665,17 @@ def _retrieve_routed(
     groups: list[list[dict[str, Any]]] = []
     excerpts: list[str] = []
     if outcome.get("status") == STATUS_DEGRADED:
-        receipt.update(outcome)
-        receipt["route"] = receipt["route"]
-        return receipt
+        if (
+            subprocess.run is _REAL_RUN
+            and not _store_pointer_configured(root, str(primary["store"]))
+        ):
+            local = local_lexical_retrieve(root, cleaned)
+            if local is not None:
+                outcome = local
+        if outcome.get("status") == STATUS_DEGRADED:
+            receipt.update(outcome)
+            receipt["route"] = receipt["route"]
+            return receipt
     if not _is_miss(outcome):
         hit_store = str(outcome.get("store") or primary["store"])
         groups.append(_tag_hits(outcome.get("hits") or [], hit_store, route["reason"]))

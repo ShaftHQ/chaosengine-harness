@@ -12,6 +12,7 @@ import os
 import shutil
 import signal
 import subprocess  # nosec B404 - fixed argv taskkill on Windows only.
+import sys
 import time
 from pathlib import Path
 
@@ -38,16 +39,34 @@ def _posix_zombie(pid: int) -> bool:
 
 
 def _windows_pid_alive(pid: int) -> bool:  # pragma: no cover - Windows only
-    import ctypes
-    import ctypes.wintypes
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        import ctypes.wintypes
+    except ImportError:
+        return False
 
     dll_factory = getattr(ctypes, "WinDLL", None)
     if dll_factory is None:
         return True
     kernel32 = dll_factory("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.BOOL,
+        ctypes.wintypes.DWORD,
+    ]
+    kernel32.OpenProcess.restype = ctypes.wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = [
+        ctypes.wintypes.HANDLE,
+        ctypes.POINTER(ctypes.wintypes.DWORD),
+    ]
+    kernel32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+    kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
     handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
-        return False
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED => process exists
     code = ctypes.wintypes.DWORD(0)
     try:
         ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
@@ -80,7 +99,8 @@ def _signal_posix(pid: int, sig: int, *, tree: bool, pgid: int | None) -> None:
             os.killpg(pgid, sig)
     elif tree:
         with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(pid, sig)
+            if os.getpgid(pid) == pid:
+                os.killpg(pid, sig)
     with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
         os.kill(pid, sig)
 
@@ -98,19 +118,18 @@ def terminate_process(
     if number is None:
         return False
     if os.name == "nt":
-        taskkill = shutil.which("taskkill") or "taskkill"
+        taskkill = shutil.which("taskkill")
+        if not taskkill:
+            return not pid_alive(number)
         argv = [taskkill, "/PID", str(number)]
         if tree:
             argv.append("/T")
         if force:
             argv.append("/F")
-        try:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(argv, capture_output=True, check=False, timeout=max(1.0, float(timeout) + 5.0))  # nosec B603
-        except (OSError, subprocess.TimeoutExpired):
-            with contextlib.suppress(OSError, ProcessLookupError):
-                os.kill(number, getattr(signal, "SIGTERM", 15))
         if not force and timeout > 0 and pid_alive(number):
-            deadline = time.monotonic() + min(float(timeout), 1.0)
+            deadline = time.monotonic() + float(timeout)
             while time.monotonic() < deadline and pid_alive(number):
                 time.sleep(0.05)
             if pid_alive(number):

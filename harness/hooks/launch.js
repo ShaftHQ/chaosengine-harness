@@ -141,13 +141,21 @@ function guardPath() {
   const found = guardFrom(currentRoot());
   if (found) return found;
   let payloadCwd = "";
+  const extraHints = [];
   try {
     const event = JSON.parse(decodeInput(input) || "{}");
-    payloadCwd = typeof event.cwd === "string" ? event.cwd : "";
+    if (event && typeof event === "object" && !Array.isArray(event)) {
+      payloadCwd = typeof event.cwd === "string" ? event.cwd : "";
+      if (Array.isArray(event.workspacePaths)) {
+        for (const ws of event.workspacePaths) {
+          if (typeof ws === "string" && ws.trim()) extraHints.push(ws);
+        }
+      }
+    }
   } catch (error) {
     payloadCwd = "";
   }
-  for (const hint of [process.env.GEMINI_PROJECT_DIR, process.env.CLAUDE_PROJECT_DIR, payloadCwd]) {
+  for (const hint of [process.env.GEMINI_PROJECT_DIR, process.env.CLAUDE_PROJECT_DIR, payloadCwd, ...extraHints]) {
     if (!hint) continue;
     try {
       const candidate = guardFrom(path.resolve(hint));
@@ -197,13 +205,10 @@ function applyEventHint(raw) {
   return raw;
 }
 
-input = applyEventHint(input);
-
-// Strip a leading BOM from stdin so the guard receives clean UTF-8 text.
+// Strip a leading BOM from stdin before parsing JSON in applyEventHint.
 const inputText = decodeInput(input);
-if (inputText !== input) {
-  input = Buffer.from(inputText, "utf8");
-}
+input = Buffer.from(inputText, "utf8");
+input = applyEventHint(input);
 
 // #524 step 4.3: prepend macOS homebrew and ~/.local/bin on darwin.
 (function _prependMacOsPath() {
@@ -340,6 +345,14 @@ function hostHookChain(root) {
   return chain;
 }
 
+function isFilePath(target) {
+  try {
+    return fs.statSync(target).isFile();
+  } catch (error) {
+    return false;
+  }
+}
+
 function ownsHostHook(cwd, host, roots) {
   const relative = HOST_HOOK_FILES[host];
   if (!relative) return false;
@@ -347,8 +360,8 @@ function ownsHostHook(cwd, host, roots) {
   for (const root of candidates) {
     const chain = hostHookChain(root);
     for (const candidate of chain) {
-      if (!fs.existsSync(path.join(candidate, ".chaos-engine", "hooks", "launch.py"))) continue;
-      if (fs.existsSync(path.join(candidate, relative))) return true;
+      if (!isFilePath(path.join(candidate, ".chaos-engine", "hooks", "launch.py"))) continue;
+      if (isFilePath(path.join(candidate, relative))) return true;
     }
   }
   return false;
