@@ -67,21 +67,22 @@ Version 1.20261206.15.
 | `ui.ascii` | `false` | --ascii | [owner](../../harness/runtime/install_options.py#L828) |
 | `overlay.path` | `.chaos-engine-user` |  | [owner](../../harness/runtime/install_options.py#L843) |
 | `overlay.commit` | `false` |  | [owner](../../harness/runtime/install_options.py#L852) |
-| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L861) |
-| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L870) |
-| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L880) |
-| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L892) |
-| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L904) |
-| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L916) |
-| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L917) |
-| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L918) |
-| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L919) |
-| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L920) |
-| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L921) |
-| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L922) |
-| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L923) |
-| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L924) |
-| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L925) |
+| `overlay.vault_mode` | `true` |  | [owner](../../harness/runtime/install_options.py#L861) |
+| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L870) |
+| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L879) |
+| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L889) |
+| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L901) |
+| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L913) |
+| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L925) |
+| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L926) |
+| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L927) |
+| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L928) |
+| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L929) |
+| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L930) |
+| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L931) |
+| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L932) |
+| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L933) |
+| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L934) |
 
 ## Environment
 

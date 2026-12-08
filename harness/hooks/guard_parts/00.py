@@ -1467,6 +1467,9 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
     if bundle:
         return bundle
+    raw_vault = raw_vault_immutable_reason(tool_name, tool_input, commands, root=cwd)
+    if raw_vault:
+        return raw_vault
     red_head = _red_head_ci_analyst_block(cwd, tool_name, tool_input, commands)
     if red_head:
         return red_head
@@ -1615,6 +1618,78 @@ def generated_bundle_edit_reason(
     for command in commands:
         if isinstance(command, str) and _command_writes_generated_bootstrap(command, root):
             return _BUNDLE_EDIT_DENIAL
+    return ""
+
+
+_RAW_IMMUTABLE_DENIAL = (
+    "Overlay raw/ sources are immutable. Write compiled notes or corrections into <overlay>/wiki/ instead."
+)
+
+
+def _existing_raw_vault_target(candidate: str, raw_root: Path, root: Path) -> bool:
+    text = str(candidate or "").strip().strip("\"'")
+    if not text or not raw_root.is_dir():
+        return False
+    raw_resolved = raw_root.resolve()
+    p = Path(text).expanduser()
+    resolved = (p if p.is_absolute() else (root / p)).resolve()
+    try:
+        resolved.relative_to(raw_resolved)
+    except ValueError:
+        return False
+    return resolved != raw_resolved and resolved.exists()
+
+
+def raw_vault_immutable_reason(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+    root: Path | None = None,
+) -> str:
+    """Block edits, writes, patches, or destructive shell commands on existing <overlay>/raw/** files (#635)."""
+    proj = Path(root) if root is not None else Path.cwd()
+    uo_path = Path(__file__).resolve().parents[1] / "runtime" / "user_overlay.py"
+    if not uo_path.is_file():
+        return ""
+    rt_dir = str(uo_path.parent.parent)
+    if rt_dir not in sys.path:
+        sys.path.insert(0, rt_dir)
+    try:
+        from runtime import user_overlay
+
+        raw_root = user_overlay.project_overlay(proj) / "raw"
+    except (OSError, ImportError):
+        return ""
+    if not raw_root.is_dir():
+        return ""
+    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
+    if isinstance(tool_input, dict) and kind in _EDIT_TOOL_KINDS:
+        for key in _PATH_KEYS:
+            value = tool_input.get(key)
+            if isinstance(value, str) and _existing_raw_vault_target(value, raw_root, proj):
+                return _RAW_IMMUTABLE_DENIAL
+        for key in ("patch", "diff", "input"):
+            value = tool_input.get(key)
+            if isinstance(value, str):
+                for line in value.splitlines():
+                    if line.startswith(("+++ ", "--- ", "*** ")):
+                        chunk = line.split(None, 1)[-1].split("\t", 1)[0].removeprefix("b/").removeprefix("a/")
+                        if _existing_raw_vault_target(chunk, raw_root, proj):
+                            return _RAW_IMMUTABLE_DENIAL
+    for command in commands:
+        if not isinstance(command, str):
+            continue
+        tokens = shell_tokens(command)
+        destructive = False
+        for i, tok in enumerate(tokens):
+            if tok in {"rm", "unlink", "mv", "tee", "truncate", "cp"} or (tok == "sed" and "-i" in tokens[i + 1 : i + 4]):
+                destructive = True
+            if tok.startswith((">", ">>")):
+                target_tok = tok.lstrip(">") or (tokens[i + 1] if i + 1 < len(tokens) else "")
+                if _existing_raw_vault_target(target_tok, raw_root, proj):
+                    return _RAW_IMMUTABLE_DENIAL
+            elif destructive and i > 0 and not tok.startswith("-") and _existing_raw_vault_target(tok, raw_root, proj):
+                return _RAW_IMMUTABLE_DENIAL
     return ""
 
 
