@@ -1036,6 +1036,19 @@
       "since": "1.20261201.0"
     },
     {
+      "name": "CHAOS_ENGINE_PROTECTED_CHECKOUTS",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "see read site",
+      "read_at": [
+        "hooks/guard_parts/03.py:1519"
+      ],
+      "since": "1.20261206.15"
+    },
+    {
       "name": "CHAOS_ENGINE_PROTECTED_GROK_HOME",
       "class": "internal",
       "type": "str",
