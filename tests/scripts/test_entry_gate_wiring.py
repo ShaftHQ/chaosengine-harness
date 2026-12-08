@@ -206,3 +206,22 @@ def test_entry_gate_antigravity_windows_and_fast_path_parity(monkeypatch, tmp_pa
         lambda *a, **kw: "ok\n",
     )
     assert gate.load_entry_state(tmp_path, "sess-cli")["acked"] is True
+
+    # #675: SessionStart persists sessions/latest, so entry --full --direct acks without env vars.
+    monkeypatch.delenv("CHAOS_ENGINE_SESSION_ID", raising=False)
+    monkeypatch.setenv("CHAOS_ENGINE_HOOK_EVENT", "SessionStart")
+    lifecycle.session_start_context("tok", "act", session_id="sess-latest-675", project=tmp_path)
+    assert gate.read_latest_session(tmp_path) == "sess-latest-675"
+    deleg = _load("ce_q_deleg_675", "harness/hooks/delegation_gate.py")
+    brain_cli.entry_command(
+        tmp_path / "harness",
+        ["--full", "--direct"],
+        lambda *a: {},
+        lambda *a: tmp_path,
+        lambda *a: {},
+        lambda args: (True, str(tmp_path), "", "", "", ""),
+        lambda *a, **kw: "ok\n",
+    )
+    assert gate.load_entry_state(tmp_path, "sess-latest-675")["acked"] is True
+    assert deleg.receipt_path(tmp_path).is_file()
+    assert deleg.execution_mode(tmp_path) == "single"

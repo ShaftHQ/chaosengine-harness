@@ -817,6 +817,65 @@ def _opencode_entry_order_reminder(project: Path) -> str:
     return ""
 
 
+_NO_DELEGATION_PROMPT_RE = _LazyPattern(
+    r"\b(?:do not delegate|don't delegate|without delegation|no delegation|work alone|single mode|solo mode)\b",
+    re.IGNORECASE,
+)
+_NEGATED_SINGLE_MODE_RE = _LazyPattern(
+    r"\b(?:do not|don't|don\u2019t|not|never|avoid|skip)\s+(?:use\s+|run\s+in\s+|work\s+in\s+)?(?:single mode|solo mode|work alone)\b",
+    re.IGNORECASE,
+)
+_ORCHESTRATED_PROMPT_RE = _LazyPattern(
+    r"\b(?:act as orchestrator|orchestrate-only|orchestrated mode|use subagents|delegate this)\b",
+    re.IGNORECASE,
+)
+_NEGATED_ORCHESTRATED_RE = _LazyPattern(
+    r"\b(?:do not|don't|don\u2019t|not|never|avoid)\s+(?:act as orchestrator|use subagents|orchestrated mode)\b",
+    re.IGNORECASE,
+)
+_UNPUSHED_PROMPT_RE = _LazyPattern(
+    r"\b(?:keep unpushed|do not push|don't push|local only|local-only|never push this|never push commits)\b",
+    re.IGNORECASE,
+)
+_ALLOW_PUSH_PROMPT_RE = _LazyPattern(
+    r"\b(?:ok to push|allow push|push now|create draft pr|open pr)\b",
+    re.IGNORECASE,
+)
+
+
+def _apply_prompt_execution_directives(prompt: str, session_id: str, project: Path) -> None:
+    gate = _entry_gate_module()
+    if gate is not None and session_id and hasattr(gate, "persist_latest_session"):
+        with contextlib.suppress(Exception):
+            gate.persist_latest_session(session_id, root=project)
+    if _UNPUSHED_PROMPT_RE.search(prompt) and gate is not None and hasattr(gate, "arm_unpushed"):
+        with contextlib.suppress(Exception):
+            gate.arm_unpushed(session_id or "default", root=project)
+    elif _ALLOW_PUSH_PROMPT_RE.search(prompt) and gate is not None and hasattr(gate, "clear_unpushed"):
+        with contextlib.suppress(Exception):
+            gate.clear_unpushed(session_id or "default", root=project)
+    deleg = _delegation_module()
+    if deleg is None:
+        return
+    orchestrated_hit = bool(_ORCHESTRATED_PROMPT_RE.search(prompt) and not _NEGATED_ORCHESTRATED_RE.search(prompt))
+    single_hit = bool(_NO_DELEGATION_PROMPT_RE.search(prompt) and not _NEGATED_SINGLE_MODE_RE.search(prompt))
+    if orchestrated_hit and not single_hit:
+        with contextlib.suppress(Exception):
+            if hasattr(deleg, "set_execution_mode"):
+                deleg.set_execution_mode(project, "orchestrated")
+    elif single_hit:
+        with contextlib.suppress(Exception):
+            if hasattr(deleg, "set_execution_mode"):
+                deleg.set_execution_mode(project, "single")
+            receipt_path = deleg.receipt_path(project)
+            existing = None
+            if receipt_path.is_file():
+                existing = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if not (isinstance(existing, dict) and existing.get("rung") == "direct" and existing.get("files")):
+                if hasattr(deleg, "write_direct_receipt"):
+                    deleg.write_direct_receipt(project, why="owner prompt requested no-delegation single mode")
+
+
 def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
     if event_name != "UserPromptSubmit":
         return None
@@ -826,7 +885,9 @@ def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> i
             module.reset_session(session_id)
     prompt = event.get("prompt") or event.get("user_prompt") or ""
     intake = ""
+    proj = _architect_project(event)
     if isinstance(prompt, str):
+        _apply_prompt_execution_directives(prompt, session_id, proj)
         _lifecycle.record_companion_opt_out(session_id, prompt)
         architect = _architect_intake()
         if architect is not None:

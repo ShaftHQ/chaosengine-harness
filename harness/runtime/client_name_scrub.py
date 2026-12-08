@@ -67,12 +67,15 @@ def findings_in_text(text: str, denylist: Iterable[str], *, surface: str) -> lis
 
 
 def _git(root: Path, *args: str) -> str:
-    proc = subprocess.run(  # nosec B603 B607
-        ["git", "-C", str(root), *args],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(root), *args],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return ""
     if proc.returncode != 0:
         return ""
     return proc.stdout or ""
@@ -113,13 +116,16 @@ def open_pr_body(root: Path) -> str:
     branch = current_branch(root)
     if not branch:
         return ""
-    proc = subprocess.run(  # nosec B603 B607
-        ["gh", "pr", "view", "--head", branch, "--json", "body", "-q", ".body"],
-        cwd=str(root),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(  # nosec B603 B607
+            ["gh", "pr", "view", "--head", branch, "--json", "body", "-q", ".body"],
+            cwd=str(root),
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return ""
     if proc.returncode != 0:
         return ""
     return proc.stdout or ""

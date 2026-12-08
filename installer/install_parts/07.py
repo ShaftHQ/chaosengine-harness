@@ -1307,7 +1307,7 @@ def managed_python_roots() -> list[Path]:
     if local:
         roots.append(Path(local) / "chaos-engine" / "python")
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    home = Path.home()
+    home = user_scope_paths()[0]
     share = Path(xdg) if xdg else home / ".local" / "share"
     roots.append(share / "chaos-engine" / "python")
     return roots

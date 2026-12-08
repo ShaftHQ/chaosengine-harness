@@ -657,6 +657,70 @@ def _activity_recorded(session_id: str, activity: str) -> bool:
     )
 
 
+def _active_plan_in_progress(event: dict, session_id: str) -> bool:
+    """True when the session has a non-terminal active plan with in_progress steps."""
+    if _activity_recorded(session_id, "delivery-complete"):
+        return False
+    cwd = Path(str(event.get("cwd") or Path.cwd()))
+    plan_mod = _load_sibling("plan_model") if "_load_sibling" in globals() else None
+    if plan_mod is None:
+        overlay = Path(__file__).resolve().parents[1] / "runtime" / "plan_model.py"
+        if not overlay.is_file():
+            return False
+        try:
+            spec = importlib.util.spec_from_file_location("chaos_engine_plan_model_stop", overlay)
+            if spec is None or spec.loader is None:
+                return False
+            plan_mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(plan_mod)
+        except Exception:
+            return False
+    try:
+        active = plan_mod.read_active_session(root=cwd)
+        if not isinstance(active, dict):
+            return False
+        bound_sid = str(active.get("sessionId") or "").strip()
+        if bound_sid and session_id and bound_sid != session_id:
+            return False
+        task = str(active.get("task") or "").strip()
+        if not task:
+            return False
+        plan = plan_mod.load(task)
+        if not isinstance(plan, dict):
+            return False
+        steps = [s for s in (plan.get("steps") or []) if isinstance(s, dict)]
+        return any(s.get("status") == "in_progress" for s in steps)
+    except Exception:
+        return False
+
+
+def _terminal_unpaid(event: dict, session_id: str) -> bool:
+    if str(event.get("hook_event_name") or "") == "SubagentStop":
+        return False
+    reason = str(event.get("reason") or "").strip().casefold()
+    if reason in _IGNORED_STOP_REASONS:
+        return False
+    if reflection.has_valid_terminal_receipt(session_id):
+        return False
+    if _retrospective_note_pays(event):
+        _remember_retrospective_paid(session_id)
+        return False
+    if _retrospective_closed(session_id, event):
+        return False
+    elapsed = (
+        reflection.plan_elapsed_seconds(session_id)
+        if hasattr(reflection, "plan_elapsed_seconds")
+        else reflection.session_elapsed_seconds(session_id)
+    )
+    if elapsed is None or elapsed <= 3600:
+        return False
+    if _active_plan_in_progress(event, session_id):
+        return False
+    if _in_flight_background(event) or _delegates_still_open(event, session_id):
+        return False
+    return not _terminal_note_accepted(_terminal_note(event))
+
+
 def _terminal_reflection_reason(event: dict, session_id: str) -> str:
     """Demand the learning retrospective once, on a live Stop after one hour.
 
@@ -668,25 +732,20 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
     for the session. A later Stop does not ask again. A valid note is still
     accepted after that demand.
     """
-    if str(event.get("hook_event_name") or "") == "SubagentStop":
-        return ""
-    reason = str(event.get("reason") or "").strip().casefold()
-    if reason in _IGNORED_STOP_REASONS:
-        return ""
-    if reflection.has_valid_terminal_receipt(session_id):
-        return ""
-    if _retrospective_note_pays(event):
-        _remember_retrospective_paid(session_id)
-        return ""
-    if _retrospective_closed(session_id, event):
-        return ""
-    elapsed = reflection.session_elapsed_seconds(session_id)
-    if elapsed is None or elapsed <= 3600:
-        return ""
-    if _in_flight_background(event) or _delegates_still_open(event, session_id):
-        return ""
-    if _terminal_note_accepted(_terminal_note(event)):
-        reflection.accept_terminal_reflection(session_id)
+    if not _terminal_unpaid(event, session_id):
+        if (
+            str(event.get("hook_event_name") or "") != "SubagentStop"
+            and str(event.get("reason") or "").strip().casefold() not in _IGNORED_STOP_REASONS
+            and not reflection.has_valid_terminal_receipt(session_id)
+            and _terminal_note_accepted(_terminal_note(event))
+        ):
+            elapsed = (
+                reflection.plan_elapsed_seconds(session_id)
+                if hasattr(reflection, "plan_elapsed_seconds")
+                else reflection.session_elapsed_seconds(session_id)
+            )
+            if elapsed is not None and elapsed > 3600:
+                reflection.accept_terminal_reflection(session_id)
         return ""
     if _activity_recorded(session_id, "terminal-reflection-demanded"):
         return ""
@@ -1133,25 +1192,7 @@ def _review_packet():
     return module
 
 
-def _terminal_unpaid(event: dict, session_id: str) -> bool:
-    if str(event.get("hook_event_name") or "") == "SubagentStop":
-        return False
-    reason = str(event.get("reason") or "").strip().casefold()
-    if reason in _IGNORED_STOP_REASONS:
-        return False
-    if reflection.has_valid_terminal_receipt(session_id):
-        return False
-    if _retrospective_note_pays(event):
-        _remember_retrospective_paid(session_id)
-        return False
-    if _retrospective_closed(session_id, event):
-        return False
-    elapsed = reflection.session_elapsed_seconds(session_id)
-    if elapsed is None or elapsed <= 3600:
-        return False
-    if _in_flight_background(event) or _delegates_still_open(event, session_id):
-        return False
-    return not _terminal_note_accepted(_terminal_note(event))
+
 
 
 def _one_close_reason(event: dict, session_id: str) -> str:
@@ -1419,8 +1460,9 @@ def _record_failed_result(
     read_only = tool_name in {"Read", "Grep", "Glob", "WebSearch", "WebFetch", "Skill"} or bool(
         commands and all(read_only_diagnostic_command(command) for command in commands)
     )
+    event_cwd = Path(str(event.get("cwd") or Path.cwd()))
     # A denied receipt adapter must not enlarge the fingerprint set the next receipt has to list.
-    if commands and any(denied_reflection_retry(command) for command in commands):
+    if commands and any(denied_reflection_retry(command, cwd=event_cwd) for command in commands):
         return False
     remember_github_permission_denied(session_id, event, commands)
     if session_scratch is not None and not read_only:
@@ -1531,7 +1573,7 @@ def _command_guard_state(
     project = Path(str(event.get("cwd") or Path.cwd()))
     original = commands
     commands, uninspected_found = _inspect_command_text(commands, project)
-    receipt_command = any(reflection_recovery(candidate) for candidate in commands)
+    receipt_command = any(reflection_recovery(candidate, cwd=project) for candidate in commands)
     if event_name == "PostToolUse" and not receipt_command:
         _record_observed_pull_request_merge(event, commands, session_id)
     mutation = (
@@ -1548,7 +1590,7 @@ def _command_guard_state(
             return receipt_command, mutation, post_block
     checkpoint = reflection.pending_checkpoint(session_id)
     unchanged_test = _unchanged_test_requested(event, commands, tool_name, session_id)
-    reflection_only = reflection_only_commands(commands)
+    reflection_only = reflection_only_commands(commands, cwd=project)
     if _preventive_event(event_name) and not reflection_only:
         project = Path(str(event.get("cwd") or Path.cwd()))
         boundary_block = _operation_boundary_block(commands, project)

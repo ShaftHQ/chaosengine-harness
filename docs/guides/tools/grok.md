@@ -16,6 +16,8 @@ Grok CLI can load the OpenCode delegate rule without writing `~/.grok/config.tom
 
 Example, checked by the offline conformance job: install into a repository of stories, then follow [the scrum-master start](../start-scrum-master.md). No Java is required.
 
+Default execution mode is **single mode** (solo implementation with Draft PR + fresh-context adversarial review; `--orchestrated` is opt-in). Grok Build v2.0+ also supports user-level installs (`--scope user`, zero repo noise; project wins when both exist) and Domain Vault bridging with MemPalace and Graphify (`tool.py retrieve`).
+
 <!-- host-doc-example: grok
 entry: AGENTS.md
 paths: AGENTS.md, .grok/hooks/lifecycle.json

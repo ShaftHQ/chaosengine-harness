@@ -1,6 +1,6 @@
 ---
 name: test-env-setup
-description: "Use when a web, grid, mobile, or API test host needs tools: run the read-only doctor and ask before any install, pull, SDK download, or boot."
+description: "Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install."
 license: MIT
 ---
 
@@ -18,4 +18,4 @@ Iron Law 7: get an explicit yes from the owner before installing a tool, pulling
 
 ## 3. OS commands
 
-Load [env-matrix](references/env-matrix.md) for the pinned Linux, macOS, and Windows commands. Run only the rows the owner approved. Run the doctor again and report the new states.
+Load [env-matrix](references/env-matrix.md) for pinned Linux, macOS, and Windows setup. Cloud grids: [BrowserStack](references/browserstack.md) and [LambdaTest](references/lambdatest.md). Run only the rows the owner approved, then re-run doctor and report new states.

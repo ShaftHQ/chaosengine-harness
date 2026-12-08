@@ -191,15 +191,18 @@ def grade(task: Path, handed_back: Path, *, env: dict[str, str] | None = None) -
         if leaked.exists():
             shutil.rmtree(leaked)
         shutil.copytree(task / "tests", clone / "tests")
-        completed = subprocess.run(  # nosec B603 - fixed bash argv.
-            [_resolve_bash(), str(clone / "tests" / "test.sh")],
-            cwd=clone,
-            capture_output=True,
-            text=True,
-            timeout=_verifier_timeout(task),
-            env=env,
-            check=False,
-        )
+        try:
+            completed = subprocess.run(  # nosec B603 - fixed bash argv.
+                [_resolve_bash(), str(clone / "tests" / "test.sh")],
+                cwd=clone,
+                capture_output=True,
+                text=True,
+                timeout=_verifier_timeout(task),
+                env=env,
+                check=False,
+            )
+        except OSError as exc:
+            return {"status": "error", "reward": 0.0, "copied_after_clone": True, "returncode": 127, "error": str(exc)}
         status, reward = _read_reward(clone / "reward.txt")
         return {
             "status": status,
@@ -269,12 +272,15 @@ def scan_secrets(root: Path) -> list[str]:
 
 def measure_numstat(repo: Path, base: str = "HEAD") -> dict[str, int]:
     """files and added+deleted lines from git diff --numstat."""
-    completed = subprocess.run(  # nosec B603 - fixed git argv.
-        ["git", "-C", str(repo), "diff", "--numstat", base],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(  # nosec B603 - fixed git argv.
+            ["git", "-C", str(repo), "diff", "--numstat", base],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return {"files": 0, "lines": 0}
     files = 0
     lines = 0
     for line in completed.stdout.splitlines():

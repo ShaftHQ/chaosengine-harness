@@ -31,6 +31,9 @@ a helmet, mask, grille, costume, character, or franchise insignia.
 | [`favicon-16-dark.svg`](favicon-16-dark.svg) | Dedicated 16 px dark micro-mark |
 | [`specimen.svg`](specimen.svg) | Light, dark, one-ink, and micro-size proof sheet |
 | [`palette.json`](palette.json) | Machine-readable color tokens |
+| [`../assets/social-preview-1280x640.svg`](../assets/social-preview-1280x640.svg) | GitHub Social Preview vector source (`1280x640`, embeds `quantum-mandate-v4` verbatim) |
+| [`../assets/chaosengine-hero-demo.svg`](../assets/chaosengine-hero-demo.svg) | Animated Live Plan TUI & safety gate showcase (`quantum-mandate-v4` header mark) |
+| [`../assets/chaosengine-hook-pipeline.svg`](../assets/chaosengine-hook-pipeline.svg) | Animated 5-layer portable hook pipeline diagram (`quantum-mandate-v4` header mark) |
 
 ## Palette
 
@@ -60,3 +63,14 @@ a helmet, mask, grille, costume, character, or franchise insignia.
 
 The visual voice is ancient authority rebuilt as advanced cybernetic
 machinery: restrained, recognizable, culturally informed, and original.
+
+## Social preview export
+
+Export [`../assets/social-preview-1280x640.svg`](../assets/social-preview-1280x640.svg) to a temporary PNG outside git so repository size stays lean:
+
+```bash
+rsvg-convert -w 1280 -h 640 docs/assets/social-preview-1280x640.svg -o /tmp/social-preview-1280x640.png
+```
+
+Cross-OS alternatives: `resvg -w 1280 -h 640 docs/assets/social-preview-1280x640.svg /tmp/social-preview-1280x640.png` or `inkscape docs/assets/social-preview-1280x640.svg --export-type=png --export-width=1280 --export-height=640 --export-filename=/tmp/social-preview-1280x640.png`. Upload via **GitHub Settings -> General -> Social preview**.
+

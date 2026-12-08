@@ -38,3 +38,5 @@ Do not add a Chrome DevTools Protocol call. If a BiDi command does not exist yet
 | Safari | Experimental gap | Classic WebDriver for the journey, or Playwright WebKit when the scenario needs a WebKit engine |
 
 Do not mark Safari green on a BiDi-only intercept. Either the intercept has a classic equivalent, or the suite records the Safari gap and runs that scenario on a first-class browser.
+
+Grid 4 topologies, Selenium Manager offline cache (`SE_OFFLINE=true`), and `LocalFileDetector`: [selenium-grid.md](selenium-grid.md).

@@ -1,8 +1,6 @@
 ---
 name: api-integration-testing
-description: >-
-  Use when testing an HTTP, event, or contract API. Delegate installed pack
-  client syntax via route() and keep coverage, schema, and review gates here.
+description: "Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates."
 license: MIT
 ---
 
@@ -29,4 +27,5 @@ Keep ChaosEngine's coverage matrix, schema conformance, security checks, and rev
 | REST, OpenAPI 3.1, GraphQL SDL, gRPC/Protobuf, WebSocket, AsyncAPI, Schemathesis 4.x, Pact | [protocols](references/protocols.md) |
 | Status, schema, negotiation, paging, idempotency, ETag, 429, 401, BOLA/BFLA, timeouts | [coverage matrix](references/coverage-matrix.md) |
 | Testcontainers, WireMock, rollback, nightly k6 | [environments](references/environments.md) |
+| Expand-contract, flags, backward compatibility | [compatibility](references/compatibility-and-migrations.md) |
 | pytest/httpx, REST Assured, Playwright, httptest, Specmatic/Microcks | [tooling](references/tooling.md) |

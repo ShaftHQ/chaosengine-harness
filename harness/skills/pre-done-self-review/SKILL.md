@@ -69,3 +69,9 @@ are listed and left in place.
 ```bash
 python3 .chaos-engine/runtime/intent_converge.py converge work-item.md tree-dir
 ```
+
+## Cards
+
+| Need | Load |
+| --- | --- |
+| Release diff audit & gap analysis | [iteration-diff-gap-analysis.md](references/iteration-diff-gap-analysis.md) |

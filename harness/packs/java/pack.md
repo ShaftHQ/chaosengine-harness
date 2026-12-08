@@ -29,3 +29,4 @@ core installer and doctor stay language-neutral.
 - [pack_binding.py](../../runtime/pack_binding.py) binds each module's `__all__` into
   the `hosts.py` / `install.py` namespace, so core installer tests run without
   Java and patches on the controller still reach pack code.
+- Companion L2 references: [Java coding](../../skills/engineering-craft/references/java-coding.md), [Maven Surefire](../../skills/test-engineering/references/maven-surefire.md), [TestNG](../../skills/test-engineering/references/testng.md), [JUnit 5/6](../../skills/test-engineering/references/junit.md), and [Allure 3](../../skills/test-engineering/references/allure-reporting.md).

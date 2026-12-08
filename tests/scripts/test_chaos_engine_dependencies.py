@@ -1295,6 +1295,18 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         )
         if os.name == "nt":
             self.assertIn(str(Path(temporary) / "npm-prefix"), search)
+        with tempfile.TemporaryDirectory() as split_root, mock.patch.dict(
+            module.os.environ,
+            {
+                "HOME": str(Path(split_root) / "real-home"),
+                "CHAOS_ENGINE_USER_HOME": str(Path(split_root) / "ce-home"),
+                "PATH": "/system/bin",
+            },
+            clear=True,
+        ):
+            split_search = module._account_search_path().split(os.pathsep)
+            self.assertIn(str(Path(split_root) / "real-home" / ".local/bin"), split_search)
+            self.assertIn(str(Path(split_root) / "ce-home" / ".local/bin"), split_search)
 
     def test_npm_uses_standard_account_prefix_when_system_prefix_is_not_writable(self):
         module = load_controller()
@@ -2894,22 +2906,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         self.assertIn("tests.scripts.test_chaos_engine_dependencies", gate)
 
 
-class McpOptInSuite6199(unittest.TestCase):
-    """Run the focused tests/scripts/test_mcp_opt_in_6199.py suite inside this CI-gated module."""
-
-    def test_wave3_mcp_opt_in_suite_passes(self) -> None:
-        import sys as _sys
-        from pathlib import Path as _Path
-
-        root = str(_Path(__file__).resolve().parents[2])
-        if root not in _sys.path:
-            _sys.path.insert(0, root)
-        suite = unittest.defaultTestLoader.loadTestsFromName("tests.scripts.test_mcp_opt_in_6199")
-        result = unittest.TestResult()
-        suite.run(result)
-        problems = [f"{test}: {trace}" for test, trace in result.failures + result.errors]
-        self.assertTrue(result.testsRun > 0, "focused suite discovered no tests")
-        self.assertEqual([], problems)
+# assert-justified: #684 remove dead #8065 runner importing deleted test_mcp_opt_in_6199.
 
 
 class DefaultBranchResolution6216Test(unittest.TestCase):

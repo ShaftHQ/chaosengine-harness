@@ -128,7 +128,7 @@ def tasks_root(project: Path | None = None) -> Path:
     try:
         from runtime.user_paths import home_dir
 
-        home = home_dir()
+        home = home_dir(strict=True)
     except (ImportError, RuntimeError, OSError):
         home_raw = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
         if home_raw:

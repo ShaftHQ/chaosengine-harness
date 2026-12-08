@@ -752,11 +752,71 @@ def _loads_same_reflection_controller(path: Path) -> bool:
     return "chaos-engine/hooks/reflection.py" in text or ".chaos-engine/hooks/reflection.py" in text
 
 
-def _reflection_invocation(command: str) -> tuple[Path, str] | None:
-    arguments = shell_tokens(command)
-    if not arguments or any(item in {";", "&&", "||", "|", "&"} for item in arguments):
+def _safe_cd_target(segment: list[str]) -> str | None:
+    """Return the directory argument if *segment* is a single safe cd/Set-Location, else None."""
+    if not segment:
         return None
-    head, remaining = command_head(arguments)
+    cmd = segment[0].strip("\"'").casefold()
+    target = ""
+    if cmd in {"cd", "chdir"}:
+        if len(segment) == 2:
+            target = segment[1]
+        elif len(segment) == 3 and segment[1].casefold() == "/d":
+            target = segment[2]
+        else:
+            return None
+    elif cmd == "set-location":
+        if len(segment) == 2:
+            target = segment[1]
+        elif len(segment) == 3 and segment[1].casefold() == "-path":
+            target = segment[2]
+        else:
+            return None
+    else:
+        return None
+    if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+        return None
+    return target
+
+
+def _split_reflection_segments(arguments: list[str]) -> tuple[list[list[str]], list[str]] | None:
+    """Split shell tokens on `&&` / `;` only; reject pipes, `||`, `&`, or trailing separators."""
+    if not arguments:
+        return None
+    segments: list[list[str]] = []
+    current: list[str] = []
+    for token in arguments:
+        if token in {"||", "|", "&"}:
+            return None
+        if token in {"&&", ";"}:
+            if not current:
+                return None
+            segments.append(current)
+            current = []
+        else:
+            current.append(token)
+    if not current:
+        return None
+    return segments, current
+
+
+def _reflection_invocation(command: str, *, cwd: Path | None = None) -> tuple[Path, str] | None:
+    arguments = shell_tokens(command)
+    split = _split_reflection_segments(arguments)
+    if split is None:
+        return None
+    prefix_segments, final_segment = split
+    base_dir = cwd if cwd is not None else Path.cwd()
+    for seg in prefix_segments:
+        target = _safe_cd_target(seg)
+        if target is None:
+            return None
+        normalized_target = target.replace("\\", "/") if os.name != "nt" else target
+        candidate = Path(normalized_target)
+        base_dir = candidate if candidate.is_absolute() else (base_dir / candidate)
+    if any(tok in {">", ">>", "<", "<<", "1>", "2>", "&>"} for tok in final_segment):
+        return None
+    head, remaining = command_head(final_segment)
     if head not in {"py", "python", "python3"}:
         return None
     script_index = 0
@@ -764,17 +824,22 @@ def _reflection_invocation(command: str) -> tuple[Path, str] | None:
         script_index += 1
     if script_index + 1 >= len(remaining):
         return None
-    supplied = Path(remaining[script_index])
-    if not supplied.is_absolute():
-        supplied = Path.cwd() / supplied
+    raw_script = remaining[script_index]
+    if os.name != "nt":
+        raw_script = raw_script.replace("\\", "/")
+    supplied = Path(raw_script)
+    if not supplied.is_absolute() and not re.match(r"^[A-Za-z]:/", raw_script):
+        supplied = base_dir / supplied
     operation = remaining[script_index + 1]
-    if operation not in {"receipt", "trigger", "non-attempt"} or "--session-id" not in remaining:
+    tail = remaining[script_index + 2 :]
+    has_session_id = any(arg == "--session-id" or arg.startswith("--session-id=") for arg in tail)
+    if operation not in {"receipt", "trigger", "non-attempt"} or not has_session_id:
         return None
     return supplied, operation
 
 
-def reflection_recovery(command: str) -> str | None:
-    invocation = _reflection_invocation(command)
+def reflection_recovery(command: str, *, cwd: Path | None = None) -> str | None:
+    invocation = _reflection_invocation(command, cwd=cwd)
     if invocation is None:
         return None
     supplied, operation = invocation
@@ -783,13 +848,13 @@ def reflection_recovery(command: str) -> str | None:
     return operation
 
 
-def denied_reflection_retry(command: str) -> bool:
+def denied_reflection_retry(command: str, *, cwd: Path | None = None) -> bool:
     """A reflection CLI attempt whose script is not the installed controller."""
-    invocation = _reflection_invocation(command)
-    return invocation is not None and reflection_recovery(command) is None
+    invocation = _reflection_invocation(command, cwd=cwd)
+    return invocation is not None and reflection_recovery(command, cwd=cwd) is None
 
 
-def reflection_only_commands(commands: tuple[str, ...]) -> bool:
+def reflection_only_commands(commands: tuple[str, ...], *, cwd: Path | None = None) -> bool:
     """True when every inspected command is the installed reflection controller.
 
     Proof text may name an HTTP route or a push. That text is not a second
@@ -797,7 +862,7 @@ def reflection_only_commands(commands: tuple[str, ...]) -> bool:
     """
     if not commands or _UNINSPECTED_PROCESS in commands:
         return False
-    return all(reflection_recovery(command) for command in commands)
+    return all(reflection_recovery(command, cwd=cwd) for command in commands)
 
 
 def tokens(command: str) -> list[str]:

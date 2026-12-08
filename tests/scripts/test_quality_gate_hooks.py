@@ -850,6 +850,8 @@ class GuardParityTests(unittest.TestCase):
         (state / "research-receipt.md").write_text("retrieve: used\n", encoding="utf-8")
         if receipt:
             self._direct_receipt(root)
+        else:
+            (state / "session-mode.json").write_text('{"mode": "orchestrated"}\n', encoding="utf-8")
 
     def _direct_receipt(self, root: Path) -> None:
         state = root / ".chaos-engine-state"

@@ -677,6 +677,8 @@ def session_start_context(
                     active_pillars=active_pillars(session_id),
                     reset_ack=reack,
                 )
+                if hasattr(gate, "persist_latest_session"):
+                    gate.persist_latest_session(session_id, root=root)
     if effective_event == "SessionStart":
         with contextlib.suppress(Exception):
             _launch_plan_pane(project if project is not None else Path.cwd())

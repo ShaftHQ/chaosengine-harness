@@ -106,14 +106,18 @@ def test_vault_engine_lint_file_back_retrieval_and_sessionstart_indicator(tmp_pa
     assert "[[domain/checkout-pricing-rules]]" in index_text
     assert "file-back" in (overlay / "wiki" / "log.md").read_text(encoding="utf-8")
 
-    # MemPalace kb_domain room mapping, retrieve_overlay, brain explain code anchors, SessionStart 1-liner
+    # MemPalace kb_domain room mapping, auto-synced KG triples, retrieve_overlay, brain explain, SessionStart 1-liner
     assert explore.ROOMS["wiki/domain"] == "kb_domain" and explore.ROOMS["wiki/decisions"] == "kb_app"
+    assert (proj / ".chaos-engine-state" / "overlay-index.json").is_file()
+    kg_page = brain_bridge.kg_query(proj, "checkout-pricing-rules")
+    assert kg_page["degraded"] is False and any(t["predicate"] == "anchors" for t in kg_page["triples"])
     synced = explore.reindex(proj)
     assert "kb_domain" in synced["rooms"] and synced["count"] >= 1
     hit = explore.retrieve_overlay(proj, "Checkout Pricing Rules")
     assert any("wiki/domain/checkout-pricing-rules.md" in h["path"] for h in hit["hits"])
     explained = brain_bridge.explain_with_context(proj, "harness/runtime/user_overlay.py::project_overlay")
     assert any("checkout-pricing-rules.md" in row["path"] for row in explained["vault_notes"])
+    assert any(t["predicate"] == "anchors" for t in explained["decisions"]["triples"])
     entry = user_overlay.entry_lines(proj)
     assert "Domain vault: 1 wiki pages (0 unprocessed in raw/)" in entry
 

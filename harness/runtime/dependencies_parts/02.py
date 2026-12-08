@@ -161,7 +161,7 @@ def require_user_writable_npm_prefix(
         resolved = prefix.resolve()
         os.environ["NPM_CONFIG_PREFIX"] = str(resolved)
         return resolved
-    prefix = Path.home() / ".local"
+    prefix = _user_home() / ".local"
     prefix.mkdir(parents=True, exist_ok=True)
     _run_account_command(
         [npm, "config", "set", "prefix", str(prefix)], project, runner=runner
@@ -953,7 +953,7 @@ def account_tool_bin() -> Path:
     override = os.environ.get("UV_TOOL_BIN_DIR", "").strip()
     if override:
         return Path(override)
-    return Path.home() / ".local" / "bin"
+    return _user_home() / ".local" / "bin"
 
 
 def gh_account_plan(

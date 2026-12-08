@@ -747,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="learn_traces.py")
     sub = parser.add_subparsers(dest="cmd", required=True)
     collect_p = sub.add_parser("collect", help="collect redacted host sessions")
-    collect_p.add_argument("--home", type=Path, default=Path.home())
+    collect_p.add_argument("--home", type=Path, default=None)
     collect_p.add_argument("--out", type=Path, required=True)
     prepare_p = sub.add_parser(
         "prepare", help="write map/reduce/verify file layout + prompts"
@@ -767,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
         help="portable /learn: collect + map-reduce-verify + report (default offline)",
     )
     learn_p.add_argument("--out", type=Path, required=True)
-    learn_p.add_argument("--home", type=Path, default=Path.home())
+    learn_p.add_argument("--home", type=Path, default=None)
     learn_p.add_argument(
         "--no-collect",
         action="store_true",
@@ -779,6 +779,13 @@ def main(argv: list[str] | None = None) -> int:
         help="prepare only; do not run offline map-reduce (await subagents)",
     )
     args = parser.parse_args(argv)
+    if args.cmd in {"collect", "learn"} and args.home is None:
+        try:
+            from runtime.user_paths import home_dir
+        except ImportError:
+            from user_paths import home_dir
+
+        args.home = home_dir()
     if args.cmd == "collect":
         manifest = collect(args.home.expanduser(), args.out)
         print(json.dumps({"run_dir": str(args.out), **manifest}))

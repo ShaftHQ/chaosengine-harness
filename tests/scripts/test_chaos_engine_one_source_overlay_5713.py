@@ -242,8 +242,9 @@ class OneSourceOverlayTests(unittest.TestCase):
             skill = overlay_root / ".chaos-engine/skills/chaos-engine/SKILL.md"
             self.assertTrue(skill.is_file(), skill)
             mcp = (overlay_root / ".mcp.json").read_text(encoding="utf-8")
-            self.assertIn("maven-tools-mcp", mcp)
+            self.assertIn("mcpServers", mcp)
             if (ROOT / "pom.xml").is_file():
+                self.assertIn("maven-tools-mcp", mcp)
                 self.assertTrue((overlay_root / "pom.xml").is_file())
         finally:
             self.overlay.cleanup_overlay(overlay_root)

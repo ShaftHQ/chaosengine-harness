@@ -94,6 +94,7 @@ def _create(task: str, source: str, markdown: str, goal: str, triage: str, *, re
         plan = plan_model.normalize(payload)
     plan_model.save(plan)
     plan_model.seed_ledger(plan)
+    plan_model.emit_reflection_plan_epoch(task, root=Path.cwd())
     try:
         plan_model.bind_active_task(task, root=Path.cwd())
     except (OSError, plan_model.PlanError):

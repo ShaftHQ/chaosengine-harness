@@ -186,19 +186,25 @@ def copy_source(destination: Path) -> Path:
     def ignored(directory, names):
         skipped = set(patterns(directory, names))
         if Path(directory).resolve() == SOURCE.resolve():
-            skipped |= {".git", "tests", ".chaos-engine-state"} & set(names)
+            skipped |= {".git", "tests", ".chaos-engine-state", ".chaos-engine"} & set(names)
             skipped.update(name for name in names if name.startswith("tmp"))
         return skipped
 
     copied = Path(shutil.copytree(SOURCE, destination, ignore=ignored))
-    # CE-10: the project pack ships beside the core tree.
-    shutil.copytree(
-        SOURCE.parent / "shaft-skills/ce-pack",
-        copied.parent / "shaft-skills/ce-pack",
-        ignore=ignored,
-        dirs_exist_ok=True,
-    )
+    # CE-10: the project pack ships beside the core tree when running inside a sibling SHAFT workspace.
+    ce_pack = SOURCE.parent / "shaft-skills/ce-pack"
+    if ce_pack.is_dir():
+        shutil.copytree(
+            ce_pack,
+            copied.parent / "shaft-skills/ce-pack",
+            ignore=ignored,
+            dirs_exist_ok=True,
+        )
     return copied
+
+
+def _harness_tree(root: Path) -> Path:
+    return root / "harness" if (root / "harness").is_dir() else root
 
 
 def tree_digest(root: Path) -> dict[str, str]:
@@ -389,7 +395,7 @@ class ChaosEngineInstallerTest(unittest.TestCase):
             project = Path(temporary) / "consumer"
             project.mkdir()
             base_source = copy_source(Path(temporary) / "base-source")
-            base_hosts_py = base_source / "runtime" / "hosts.py"
+            base_hosts_py = _harness_tree(base_source) / "runtime" / "hosts.py"
             needle = '        "antigravity": "AGENTS.md",\n'
             targets = [base_hosts_py]
             part_dir = base_hosts_py.parent / "hosts_parts"
@@ -469,7 +475,7 @@ class ChaosEngineInstallerTest(unittest.TestCase):
                 MODULE.install_with_dependencies(project, SOURCE, "1" * 40)
             base_receipt = project.joinpath(".chaos-engine-dependencies.json").read_bytes()
             changed_source = copy_source(Path(temporary) / "changed")
-            changed_hosts = changed_source / "runtime" / "hosts.py"
+            changed_hosts = _harness_tree(changed_source) / "runtime" / "hosts.py"
             changed_hosts.write_text(
                 changed_hosts.read_text(encoding="utf-8") + "\n# changed fixture\n",
                 encoding="utf-8",
@@ -3217,7 +3223,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project = root / "consumer"
             project.mkdir()
             legacy_source = copy_source(root / "legacy-source")
-            legacy_dependencies = legacy_source / "runtime" / "dependencies.py"
+            legacy_dependencies = _harness_tree(legacy_source) / "runtime" / "dependencies.py"
             part_dir = legacy_dependencies.parent / "dependencies_parts"
             targets = [legacy_dependencies]
             if part_dir.is_dir():
@@ -3811,7 +3817,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 ".agents/skills/chaos-engine/SKILL.md"
             ).read_bytes()
             changed_source = copy_source(root / "changed")
-            hosts = changed_source / "runtime" / "hosts.py"
+            hosts = _harness_tree(changed_source) / "runtime" / "hosts.py"
             rewrite_split(
                 hosts,
                 "Load the canonical installed ChaosEngine before every task.",
@@ -3847,7 +3853,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 provisioner=lambda *_args, **_kwargs: None,
             )
             changed_source = copy_source(root / "changed")
-            hosts = changed_source / "runtime" / "hosts.py"
+            hosts = _harness_tree(changed_source) / "runtime" / "hosts.py"
             rewrite_split(
                 hosts,
                 "Load the canonical installed ChaosEngine before every task.",
@@ -3878,7 +3884,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             )
             old_adapter = project.joinpath(".agents/skills/chaos-engine/SKILL.md").read_bytes()
             changed_source = copy_source(root / "changed")
-            hosts = changed_source / "runtime" / "hosts.py"
+            hosts = _harness_tree(changed_source) / "runtime" / "hosts.py"
             rewrite_split(
                 hosts,
                 "Load the canonical installed ChaosEngine before every task.",
@@ -3906,7 +3912,7 @@ module.install_with_dependencies(project, source, "3" * 40)
                 project, SOURCE, TEST_COMMIT, provisioner=lambda *_args, **_kwargs: None
             )
             changed_source = copy_source(root / "changed")
-            hosts = changed_source / "runtime" / "hosts.py"
+            hosts = _harness_tree(changed_source) / "runtime" / "hosts.py"
             rewrite_split(
                 hosts,
                 "Load the canonical installed ChaosEngine before every task.",
@@ -4038,7 +4044,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project = root / "consumer"
             project.mkdir()
             changed_source = copy_source(root / "changed")
-            changed_source.joinpath("references/roles.md").write_text("changed\n", encoding="utf-8")
+            _harness_tree(changed_source).joinpath("references/roles.md").write_text("changed\n", encoding="utf-8")
 
             def interleave(runtime, specification):
                 del runtime, specification
@@ -4095,7 +4101,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             noop = lambda *_args, **_kwargs: None  # noqa: E731
 
             MODULE.install_with_dependencies(project, source, TEST_COMMIT, provisioner=noop)
-            source.joinpath("profiles/README.md").write_text("upgraded\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("upgraded\n", encoding="utf-8")
             MODULE.install_with_dependencies(project, source, "2" * 40, provisioner=noop)
             self.assertEqual("2" * 40, MODULE.status(project)["commit"])
             MODULE.uninstall_with_dependencies(project)
@@ -4353,7 +4359,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             source = copy_source(root / "source")
             old = MODULE.install(project, source, TEST_COMMIT)
             old_digest = tree_digest(old)
-            source.joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
 
             MODULE.install(project, source, "2" * 40)
             new_digest = tree_digest(project / ".chaos-engine")
@@ -4512,15 +4518,15 @@ module.install_with_dependencies(project, source, "3" * 40)
             source = copy_source(root / "source")
             installed = MODULE.install(project, source, TEST_COMMIT)
             installed.joinpath("profiles/README.md").write_text("user edit\n", encoding="utf-8")
-            source.joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
-            real_replace = Path.replace
+            _harness_tree(source).joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
+            real_replace = os.replace
 
             def fail_stage_publish(path, destination):
-                if path.name.startswith(".chaos-engine-stage-") and destination == installed:
+                if Path(path).name.startswith(".chaos-engine-stage-") and Path(destination) == installed:
                     raise OSError("injected")
                 return real_replace(path, destination)
 
-            with mock.patch.object(Path, "replace", autospec=True, side_effect=fail_stage_publish):
+            with mock.patch.object(os, "replace", side_effect=fail_stage_publish):
                 with self.assertRaisesRegex(OSError, "injected"):
                     MODULE.install(project, source, "2" * 40)
 
@@ -4583,16 +4589,16 @@ module.install_with_dependencies(project, source, "3" * 40)
             source = copy_source(root / "source")
             installed = MODULE.install(project, source, TEST_COMMIT)
             before = tree_digest(installed)
-            source.joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
 
-            real_replace = Path.replace
+            real_replace = os.replace
 
             def fail_stage_publish(path, destination):
-                if path.name.startswith(".chaos-engine-stage-") and destination == installed:
+                if Path(path).name.startswith(".chaos-engine-stage-") and Path(destination) == installed:
                     raise OSError("injected")
                 return real_replace(path, destination)
 
-            with mock.patch.object(Path, "replace", autospec=True, side_effect=fail_stage_publish):
+            with mock.patch.object(os, "replace", side_effect=fail_stage_publish):
                 with self.assertRaisesRegex(OSError, "injected"):
                     MODULE.install(project, source, "2" * 40)
 
@@ -4821,7 +4827,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(root / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
             real_replace = Path.replace
             def fail_second_swap(path, destination):
@@ -4858,10 +4864,10 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(root / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
             rollback_before = tree_digest(project / ".chaos-engine.backup")
-            source.joinpath("profiles/README.md").write_text("v3\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v3\n", encoding="utf-8")
 
             with mock.patch.object(MODULE, "publish_staged_tree", side_effect=OSError("injected")):
                 with self.assertRaisesRegex(OSError, "injected"):
@@ -4877,9 +4883,9 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(root / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
-            source.joinpath("profiles/README.md").write_text("v3\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v3\n", encoding="utf-8")
             real_rmtree = MODULE.shutil.rmtree
 
             def fail_obsolete(path, *args, **kwargs):
@@ -4903,7 +4909,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(root / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
             collision = project / ".chaos-engine.backup.old"
             collision.mkdir()
@@ -4922,7 +4928,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(Path(temporary) / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("updated\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
             collision = project / ".chaos-engine-rollback"
             collision.mkdir()
@@ -5018,7 +5024,7 @@ module.install_with_dependencies(project, source, "3" * 40)
             project.mkdir()
             source = copy_source(root / "source")
             MODULE.install(project, source, TEST_COMMIT)
-            source.joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
+            _harness_tree(source).joinpath("profiles/README.md").write_text("v2\n", encoding="utf-8")
             MODULE.install(project, source, "2" * 40)
             real_rmtree = MODULE.shutil.rmtree
 

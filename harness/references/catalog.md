@@ -12,15 +12,15 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | name | description | path | open |
 | --- | --- | --- | --- |
 | chaos-engine | Use at task start on every host: canonical ChaosEngine router for main threads and delegates. | `skills/chaos-engine/SKILL.md` | [portable](../skills/chaos-engine/SKILL.md) |
-| work-item | Use when opening or rewriting a work item on any git-based SCM. Source-control agnostic; GitHub, GitLab, and Azure Boards are adapters only. | `skills/work-item/SKILL.md` | [portable](../skills/work-item/SKILL.md) |
-| self-improve | Use after final delivery for a Learning Session. Harness lessons are GitHub issues; product lessons may queue. | `skills/self-improve/SKILL.md` | [portable](../skills/self-improve/SKILL.md) |
-| learn-from-external-harnesses | Use when asked to scan, analyze, or learn from an external repository, skill set, or agent harness. | `skills/learn-from-external-harnesses/SKILL.md` | [portable](../skills/learn-from-external-harnesses/SKILL.md) |
-| opencode-delegate | Use when the orchestrator should delegate one free local OpenCode writer pass instead of editing the tree. | `skills/opencode-delegate/SKILL.md` | [portable](../skills/opencode-delegate/SKILL.md) |
+| work-item | Use for work items on any git SCM: GitHub, GitLab, Azure Boards are adapters. | `skills/work-item/SKILL.md` | [portable](../skills/work-item/SKILL.md) |
+| self-improve | Use after delivery for a Learning Session; harness lessons file issues, product lessons queue. | `skills/self-improve/SKILL.md` | [portable](../skills/self-improve/SKILL.md) |
+| learn-from-external-harnesses | Use to scan, analyze, or learn from external repos, skill sets, or agent harnesses. | `skills/learn-from-external-harnesses/SKILL.md` | [portable](../skills/learn-from-external-harnesses/SKILL.md) |
+| opencode-delegate | Use when delegating one free local OpenCode writer pass instead of editing. | `skills/opencode-delegate/SKILL.md` | [portable](../skills/opencode-delegate/SKILL.md) |
 | explore | Use when refreshing a project knowledge base. Run tool.py explore. | `skills/explore/SKILL.md` | [portable](../skills/explore/SKILL.md) |
-| kanban | Use when work has several deliverables, tickets, or delegates: board, WIP 1 writer + 2 review, pull rule, Definition of Done, findings fixed or filed. | `skills/kanban/SKILL.md` | [portable](../skills/kanban/SKILL.md) |
-| architect | Use for design-level judgement: requirements, quality attributes, trade-offs, ADR, contracts, resilience, security, observability, refactor, debug, review, debt. | `skills/architect/SKILL.md` | [portable](../skills/architect/SKILL.md) |
-| codebase-onboarding | Use when entering an unfamiliar repository to map topology, domain, invariants, verification, and risk before edits. | `skills/codebase-onboarding/SKILL.md` | [portable](../skills/codebase-onboarding/SKILL.md) |
-| product-discovery | Use when turning ambiguous asks into decision-ready specs, vertical slices, and measurable outcomes. | `skills/product-discovery/SKILL.md` | [portable](../skills/product-discovery/SKILL.md) |
+| kanban | Use for multi-deliverable work: board, WIP 1 writer + 2 review, pull rule, DoD. | `skills/kanban/SKILL.md` | [portable](../skills/kanban/SKILL.md) |
+| architect | Use for design judgement: requirements, trade-offs, ADR, contracts, resilience, security, observability, debug, review. | `skills/architect/SKILL.md` | [portable](../skills/architect/SKILL.md) |
+| codebase-onboarding | Use when mapping unfamiliar repos: topology, domain, invariants, checks, and risk. | `skills/codebase-onboarding/SKILL.md` | [portable](../skills/codebase-onboarding/SKILL.md) |
+| product-discovery | Use to turn ambiguous asks into decision-ready specs, slices, and outcomes. | `skills/product-discovery/SKILL.md` | [portable](../skills/product-discovery/SKILL.md) |
 | engineering-craft | Use for language-agnostic construction standards: clarity, explicit invariants, minimal surface. | `skills/engineering-craft/SKILL.md` | [portable](../skills/engineering-craft/SKILL.md) |
 | incident-rca | Use for scientific debugging: reproduce, isolate, hypothesize, prove root cause, regression-proof. | `skills/incident-rca/SKILL.md` | [portable](../skills/incident-rca/SKILL.md) |
 | sre-operations | Use for production readiness, safe rollouts, observability, and resilience. | `skills/sre-operations/SKILL.md` | [portable](../skills/sre-operations/SKILL.md) |
@@ -30,20 +30,20 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | job-search | Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application. | `addons/job-search/SKILL.md` | [portable](addons.md) |
 | owned-channel-comms | Use when writing or triaging posts, replies, or inbox threads on owned channels. | `addons/owned-channel-comms/SKILL.md` | [portable](addons.md) |
 | design-skills | Use when a web/image/motion/video task needs one verified design card plus objective QC. | `addons/design-skills/SKILL.md` | [portable](addons.md) |
-| docs-hygiene | Use when editing source-of-truth docs or status tables: three sources, Done / In progress / Not started, and live hour formulas. On demand only. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
-| git-cleanup | Use when a git worktree is dirty or another local branch or worktree exists. Ask before cleanup unless the session is unattended. | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
+| docs-hygiene | Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
+| git-cleanup | Use for dirty worktree or stray branch cleanup. Ask first unless unattended. | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
 | ci-cd | Use when PR merge waits are long or CI/CD is being designed, audited, or sped up. | `skills/ci-cd/SKILL.md` | [portable](../skills/ci-cd/SKILL.md) |
-| security-audit | Use when auditing a repository we own or designing executable security tests in that repository. An independent second pass confirms each finding. | `skills/security-audit/SKILL.md` | [portable](../skills/security-audit/SKILL.md) |
+| security-audit | Use when auditing a repository we own or designing executable security tests; an independent second pass confirms findings. | `skills/security-audit/SKILL.md` | [portable](../skills/security-audit/SKILL.md) |
 | test-engineering | Use when you route test analysis, coverage evidence, flake triage, and an ISO 29119 report. | `skills/test-engineering/SKILL.md` | [portable](../skills/test-engineering/SKILL.md) |
-| web-e2e-automation | Use when writing web end-to-end tests: locators, network faults, Playwright, and Selenium BiDi. Load one reference per turn. | `skills/web-e2e-automation/SKILL.md` | [portable](../skills/web-e2e-automation/SKILL.md) |
-| api-integration-testing | Use when testing an HTTP, event, or contract API. Delegate installed pack client syntax via route() and keep coverage, schema, and review gates here. | `skills/api-integration-testing/SKILL.md` | [portable](../skills/api-integration-testing/SKILL.md) |
-| test-env-setup | Use when a web, grid, mobile, or API test host needs tools: run the read-only doctor and ask before any install, pull, SDK download, or boot. | `skills/test-env-setup/SKILL.md` | [portable](../skills/test-env-setup/SKILL.md) |
-| mobile-testing | Use when authoring or running Android or iOS UI tests: probe the host, then apply locator, deep-link, permission, and reset patterns. | `skills/mobile-testing/SKILL.md` | [portable](../skills/mobile-testing/SKILL.md) |
+| web-e2e-automation | Use when writing web E2E tests: locators, network faults, Playwright, and Selenium BiDi; one ref per turn. | `skills/web-e2e-automation/SKILL.md` | [portable](../skills/web-e2e-automation/SKILL.md) |
+| api-integration-testing | Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates. | `skills/api-integration-testing/SKILL.md` | [portable](../skills/api-integration-testing/SKILL.md) |
+| test-env-setup | Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install. | `skills/test-env-setup/SKILL.md` | [portable](../skills/test-env-setup/SKILL.md) |
+| mobile-testing | Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset. | `skills/mobile-testing/SKILL.md` | [portable](../skills/mobile-testing/SKILL.md) |
 | database-testing | Use for schema, migrations, ACID, concurrency, and query-plan checks. | `skills/database-testing/SKILL.md` | [portable](../skills/database-testing/SKILL.md) |
 | e2e-scenario-orchestration | Use for one journey across web, mobile, API, and database with deterministic data. | `skills/e2e-scenario-orchestration/SKILL.md` | [portable](../skills/e2e-scenario-orchestration/SKILL.md) |
 | unit-and-component-testing | Use for isolated unit tests, mounted component tests, and in-process service checks. | `skills/unit-and-component-testing/SKILL.md` | [portable](../skills/unit-and-component-testing/SKILL.md) |
 | owner-consult | Use for a read-only product decision before any scope is cut. | `skills/owner-consult/SKILL.md` | [portable](../skills/owner-consult/SKILL.md) |
-| local-agency | Free-first writer path. Use before a host session writer whenever a free or local model can do the item. | `skills/local-agency/SKILL.md` | [portable](../skills/local-agency/SKILL.md) |
+| local-agency | Free-first writer path: use a free/local model before a paid host writer. | `skills/local-agency/SKILL.md` | [portable](../skills/local-agency/SKILL.md) |
 | local-runtimes | Use when the delegation ladder has already selected a local runtime. | `skills/local-runtimes/SKILL.md` | [portable](../skills/local-runtimes/SKILL.md) |
 | brain-retrieval | Use when tracing callers, impact, and why a decision was made. | `skills/brain-retrieval/SKILL.md` | [portable](../skills/brain-retrieval/SKILL.md) |
 | mcp-cli | Use tool.py mcp to call one MCP server. A lease is opt-in only. | `skills/mcp-cli/SKILL.md` | [portable](../skills/mcp-cli/SKILL.md) |

@@ -672,11 +672,15 @@ _HEAVY_SKIP_EXACT = frozenset(
 )
 
 
+_HEAVY_SKIP_PREFIXES = ("harness/skills/", "docs/brand/", "docs/assets/")
+
+
 def schedule_heavy_jobs(paths: list[str]) -> bool:
     """True when a diff should run the Core matrix.
 
-    False only when every path is under ``harness/skills/`` or is one of the
-    catalog and harness-index files. An empty diff does not schedule Core.
+    False only when every path is under ``harness/skills/``, ``docs/brand/``,
+    ``docs/assets/``, or is one of the catalog and harness-index files.
+    An empty diff does not schedule Core.
     Installer workflows use the same path list as ``paths-ignore``.
     """
     if not paths:
@@ -685,7 +689,7 @@ def schedule_heavy_jobs(paths: list[str]) -> bool:
         normalized = path.replace("\\", "/").strip().removeprefix("./")
         if not normalized:
             continue
-        if normalized.startswith("harness/skills/") or normalized in _HEAVY_SKIP_EXACT:
+        if normalized.startswith(_HEAVY_SKIP_PREFIXES) or normalized in _HEAVY_SKIP_EXACT:
             continue
         return True
     return False

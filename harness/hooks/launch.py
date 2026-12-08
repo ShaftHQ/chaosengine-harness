@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import sys
+import tempfile
 import time
 
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
@@ -781,18 +782,35 @@ def _foreign_user_host(adapter: str) -> bool:
     return _foreign_host_guard(adapter)
 
 
+def _home_dir() -> pathlib.Path:
+    override = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+    if override:
+        return pathlib.Path(override)
+    try:
+        return pathlib.Path.home()
+    except RuntimeError:
+        for key in ("HOME", "USERPROFILE"):
+            val = os.environ.get(key, "").strip()
+            if val:
+                return pathlib.Path(val)
+        drive = os.environ.get("HOMEDRIVE", "").strip()
+        path = os.environ.get("HOMEPATH", "").strip()
+        if drive or path:
+            return pathlib.Path(f"{drive}{path}")
+        return pathlib.Path(tempfile.gettempdir()) / "chaos-engine-home"
+
+
 def _user_data_dir() -> pathlib.Path:
     override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
     if override:
         return pathlib.Path(override)
-    home = pathlib.Path(os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip() or pathlib.Path.home())
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA", "").strip()
-        return (pathlib.Path(local) if local else home / "AppData" / "Local") / "chaos-engine"
+        return (pathlib.Path(local) if local else _home_dir() / "AppData" / "Local") / "chaos-engine"
     if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "chaos-engine"
+        return _home_dir() / "Library" / "Application Support" / "chaos-engine"
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    return (pathlib.Path(xdg) if xdg else home / ".local" / "share") / "chaos-engine"
+    return (pathlib.Path(xdg) if xdg else _home_dir() / ".local" / "share") / "chaos-engine"
 
 
 def _user_payload_guard():

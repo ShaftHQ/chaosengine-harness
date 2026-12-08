@@ -76,12 +76,15 @@ def origin_url(project: Path | None = None) -> str:
     git = shutil.which("git")
     if not git:
         return ""
-    result = subprocess.run(  # nosec B603
-        [git, "-C", str(root), "remote", "get-url", "origin"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(  # nosec B603
+            [git, "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
     if result.returncode != 0:
         return ""
     return (result.stdout or "").strip()
@@ -114,12 +117,15 @@ def local_git_identity(project: Path | None = None) -> tuple[str, str]:
     name = ""
     email = ""
     for key, target in (("user.name", "name"), ("user.email", "email")):
-        result = subprocess.run(  # nosec B603
-            [git, "-C", str(root), "config", "--get", key],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            result = subprocess.run(  # nosec B603
+                [git, "-C", str(root), "config", "--get", key],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:
+            continue
         value = (result.stdout or "").strip() if result.returncode == 0 else ""
         if target == "name":
             name = value
