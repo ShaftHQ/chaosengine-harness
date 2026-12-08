@@ -254,6 +254,16 @@ class TestAC3MojibakeDetection(unittest.TestCase):
         self.assertTrue(len(findings) > 0, f"Expected re-encodable detection, got: {findings}")
 
 
+def _addon_text_files():
+    """Return tracked source/doc files in ADDON_ROOT, skipping compiled bytecode."""
+    for path in sorted(ADDON_ROOT.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        if path.name == "addon.json":
+            continue
+        yield path
+
+
 class TestAC4InboxTriageAndNoSendCode(unittest.TestCase):
     """AC-4: inbox-triage.md lists all 4 classes and owner to-do; zero send invocations in addon."""
 
@@ -271,11 +281,7 @@ class TestAC4InboxTriageAndNoSendCode(unittest.TestCase):
     def test_no_send_code_in_addon(self):
         """AST/text test confirms zero urlopen, requests, gh pr, or send invocations."""
         forbidden_patterns = [r"urlopen", r"\brequests\b", r"gh\s+pr", r"\.send\("]
-        for path in sorted(ADDON_ROOT.rglob("*")):
-            if not path.is_file():
-                continue
-            if path.name == "addon.json":
-                continue
+        for path in _addon_text_files():
             text = path.read_text(encoding="utf-8")
             for pattern in forbidden_patterns:
                 with self.subTest(file=path, pattern=pattern):
@@ -432,11 +438,7 @@ class TestNoSecretsOrBusinessNames(unittest.TestCase):
 
     def test_no_secrets_in_addon_files(self):
         secret_patterns = [r"api[_\-]?key", r"secret", r"password", r"token"]
-        for path in sorted(ADDON_ROOT.rglob("*")):
-            if not path.is_file():
-                continue
-            if path.name == "addon.json":
-                continue
+        for path in _addon_text_files():
             text = path.read_text(encoding="utf-8")
             for pattern in secret_patterns:
                 with self.subTest(file=path, pattern=pattern):
