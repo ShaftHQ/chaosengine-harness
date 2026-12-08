@@ -201,6 +201,7 @@ def _run_optimize_existing(
 
 _AUTO_REPAIR = frozenset({
     "hosts",
+    "plugins",
     "policy-overlay",
     "mempalace-config",
     "companion-caveman",
@@ -277,7 +278,8 @@ def _mapped_repair_name(installer, name: str) -> str | None:
 
 
 def _one_shot_repair(project: Path, installer, names: list[str]) -> None:
-    """One pass: rebind drift, repair mapped components, heal debris, align mempalace."""
+    """One pass: heal debris first, rebind drift, repair mapped components, align mempalace."""
+    _run_optimize_existing(project, phase="heal")
     rebind = getattr(installer, "_rebind_contract_drift", None)
     if not callable(rebind):
         rebind = globals().get("_rebind_contract_drift")
@@ -298,7 +300,6 @@ def _one_shot_repair(project: Path, installer, names: list[str]) -> None:
                 repair(project, target)
             except Exception:
                 continue
-    _run_optimize_existing(project, phase="heal")
     try:
         from runtime.stores import ensure_mempalace_project_config
     except Exception:
@@ -820,12 +821,12 @@ def _verify_and_activate(
 ) -> dict[str, object]:
     host_controller = installer.load_installed_controller(target, "hosts")
     try:
+        _run_optimize_existing(project, phase="heal", scope=scope)
         confirm("Activate clients")
         reporter.start("Activate clients", remaining=remaining("Activate clients"))
         clients = _activate_resolved_clients(
             installer, host_controller, project, completion_targets, confirm, interactive=interactive
         )
-        _run_optimize_existing(project, phase="heal", scope=scope)
         reporter.complete("Activate clients", remaining=remaining("Activate clients"))
         reporter.start("Verify installation", remaining=remaining("Verify installation"))
         migrate = getattr(host_controller, "migrate_legacy_memory_store", None)
@@ -1825,13 +1826,14 @@ def format_install_failure_panel(
         + _report_style(headline, "31", enabled=color, intensity=intensity),
         "",
     ]
-    if cause and not cause_on_checklist:
+    if cause and not cause_on_checklist and step_name != cause:
         prefix = "└─ " if unicode else "+- "
         lines.append(prefix + strip_controls(cause.splitlines()[0]))
         lines.append("")
-    for extra in cause.splitlines()[1:] if cause else []:
-        if extra.startswith("!") or extra.startswith("Fix:"):
-            lines.append("  " + strip_controls(extra))
+    if step_name != cause:
+        for extra in cause.splitlines()[1:] if cause else []:
+            if extra.startswith("!") or extra.startswith("Fix:"):
+                lines.append("  " + strip_controls(extra))
     short = (
         f"https://github.com/{repository}/issues/new?template=chaos-engine-installer.yml"
     )
