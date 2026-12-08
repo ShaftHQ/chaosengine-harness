@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path, PosixPath, WindowsPath
@@ -22,6 +23,7 @@ for _entry in (_DIR, _ROOT):
         sys.path.insert(0, _entry)
 
 import proc_utils  # noqa: E402
+import user_paths  # noqa: E402
 
 PANE_MODES = ("auto", "split-only", "window", "off")
 LOCK_SECONDS = 10.0
@@ -165,9 +167,16 @@ def read_sentinel(project: _Path) -> dict:
 def _atomic(path: _Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(payload, sort_keys=True) + "\n"
-    temporary = path.with_suffix(".json.tmp")
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     temporary.write_text(body, encoding="utf-8", newline="\n")
-    temporary.replace(path)
+    for attempt in range(4):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            if attempt >= 3:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _already(path: _Path, key: str, *, now: float | None = None) -> bool:
@@ -464,7 +473,7 @@ def reopen_watch_pane(
 def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None = None) -> list[Path]:
     """Install cross-OS ``ce-plan`` user shortcut into ``~/.local/bin`` (or *bin_dir*)."""
     win = (os.name == "nt") if is_windows is None else is_windows
-    target_dir = Path(bin_dir) if bin_dir is not None else (Path.home() / ".local" / "bin")
+    target_dir = Path(bin_dir) if bin_dir is not None else (user_paths.home_dir() / ".local" / "bin")
     target_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     if win:
@@ -473,21 +482,28 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
         cmd_body = (
             "@echo off\r\n"
             "setlocal\r\n"
+            "set \"_py=py -3\"\r\n"
+            "where py >nul 2>&1 || (for /f \"delims=\" %%P in ('where python 2^>nul') do if /i \"%%~P\"==\"%%~P:WindowsApps=%\" set \"_py=%%~P\")\r\n"
+            "if \"%_py%\"==\"py -3\" where py >nul 2>&1 || set \"_py=python\"\r\n"
             "set \"_d=%CD%\"\r\n"
             ":loop\r\n"
-            "if exist \"%_d%\\.chaos-engine\\tool.py\" (python \"%_d%\\.chaos-engine\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
-            "if exist \"%_d%\\harness\\tool.py\" (python \"%_d%\\harness\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "if exist \"%_d%\\.chaos-engine\\tool.py\" (%_py% \"%_d%\\.chaos-engine\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "if exist \"%_d%\\harness\\tool.py\" (%_py% \"%_d%\\harness\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
             "for %%I in (\"%_d%\\..\") do set \"_p=%%~fI\"\r\n"
             "if /i \"%_p%\"==\"%_d%\" (echo ChaosEngine tool.py not found from %CD% 1>&2 & exit /b 1)\r\n"
             "set \"_d=%_p%\"\r\n"
             "goto loop\r\n"
         )
         ps1_body = (
+            "$py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -First 1).Source\n"
+            "$pyArgs = if ($py) { @('-3') } else { @() }\n"
+            "if (-not $py) { $py = (Get-Command python,python3 -ErrorAction SilentlyContinue | Where-Object { $_.Source -and $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1).Source }\n"
+            "if (-not $py) { [Console]::Error.WriteLine('Python 3.11+ not found'); exit 1 }\n"
             "$d = (Get-Location).Path\n"
             "while ($true) {\n"
             "  foreach ($rel in @('.chaos-engine\\tool.py', 'harness\\tool.py')) {\n"
             "    $cand = Join-Path $d $rel\n"
-            "    if (Test-Path -LiteralPath $cand -PathType Leaf) { & python $cand plan open @args; exit $LASTEXITCODE }\n"
+            "    if (Test-Path -LiteralPath $cand -PathType Leaf) { & $py @pyArgs $cand plan open @args; exit $LASTEXITCODE }\n"
             "  }\n"
             "  $p = Split-Path -Parent $d\n"
             "  if (-not $p -or $p -eq $d) { [Console]::Error.WriteLine('ChaosEngine tool.py not found'); exit 1 }\n"

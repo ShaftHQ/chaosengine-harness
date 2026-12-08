@@ -288,7 +288,6 @@ def upgrade_host_receipt_drift_needed(project: Path) -> bool:
                 (
                     "host anchor is missing",
                     "host anchor is invalid",
-                    "receipt integrity drift",
                     "host installation recovery is required",
                 )
             )
@@ -337,8 +336,6 @@ def _is_healable_host_drift(error: BaseException) -> bool:
             "host anchor is missing",
             "host anchor collision",
             "host anchor is invalid",
-            "host receipt integrity drift",
-            "receipt integrity drift",
             "host installation recovery is required",
             "MCP server collision",
             "Codex configuration collision",

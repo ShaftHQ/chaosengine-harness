@@ -17,7 +17,6 @@ import os
 import pathlib
 import re
 import sys
-import tempfile
 import time
 
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
@@ -840,6 +839,7 @@ def _home_dir() -> pathlib.Path:
         path = os.environ.get("HOMEPATH", "").strip()
         if drive or path:
             return pathlib.Path(f"{drive}{path}")
+        import tempfile
         return pathlib.Path(tempfile.gettempdir()) / "chaos-engine-home"
 
 

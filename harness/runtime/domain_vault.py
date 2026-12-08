@@ -193,12 +193,26 @@ def sync_bridges(project: Path) -> dict[str, object]:
     return {"overlay": overlay_sync, "kg": kg_sync}
 
 
-def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
-    """Regenerate ``<overlay>/wiki/index.md`` from wiki page frontmatter and first summary lines."""
+def _match_test(rule: dict[str, str], tests: list[dict[str, str]]) -> dict[str, str] | None:
+    stem = Path(rule["path"]).stem.casefold().removeprefix("test_")
+    for test in tests:
+        t_path = test["path"].casefold()
+        t_name = test["name"].casefold()
+        if stem and (stem in t_path or stem in t_name):
+            return test
+    return tests[0] if tests else None
+
+
+def rebuild_index(project: Path, *, sync: bool = True, wiki_dir: Path | None = None) -> dict[str, object]:
+    """Regenerate ``<wiki>/index.md`` from wiki page frontmatter and first summary lines."""
     project = Path(project)
     overlay = user_overlay.project_overlay(project)
     user_overlay.ensure_skeleton(overlay)
-    notes = _wiki_note_paths(overlay)
+    wiki = wiki_dir or _kb_wiki_dir(project)
+    notes = sorted(
+        p for p in wiki.rglob("*.md")
+        if p.is_file() and p.name not in {"index.md", "log.md"} and (wiki != overlay / "wiki" or p.parent != wiki)
+    ) if wiki != overlay / "wiki" else _wiki_note_paths(overlay)
     rows: list[str] = [
         "# Wiki Index",
         "",
@@ -210,7 +224,7 @@ def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
     for path in notes:
         text = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(text)
-        rel = path.relative_to(overlay / "wiki").with_suffix("").as_posix()
+        rel = path.relative_to(wiki).with_suffix("").as_posix()
         kind = meta.get("type") or path.parent.name
         tags = meta.get("tags") or "[]"
         summary = ""
@@ -220,7 +234,7 @@ def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
                 summary = s[:100].replace("|", "/")
                 break
         rows.append(f"| [[{rel}]] | {kind} | {tags} | {summary or '-'} |")
-    index_path = overlay / "wiki" / "index.md"
+    index_path = wiki / "index.md"
     _atomic_write(index_path, "\n".join(rows) + "\n")
     result: dict[str, object] = {"index": str(index_path), "pages": len(notes)}
     if sync:
@@ -427,7 +441,7 @@ def build_kb(project: Path, *, write: bool = True) -> dict[str, object]:
     rule_links: list[str] = []
     for idx, rule in enumerate(surfaces["rules"][:25], start=1):
         rid = f"rule-{idx:03d}"
-        test_match = surfaces["tests"][0] if surfaces["tests"] else None
+        test_match = _match_test(rule, surfaces["tests"])
         test_ref = f"`{test_match['path']}:{test_match['line']}` (`{test_match['name']}`)" if test_match else "pending test coverage"
         body = (
             f"- **Invariant (`verified-in-code`):** `{rule['expr']}`\n"
@@ -449,7 +463,8 @@ def build_kb(project: Path, *, write: bool = True) -> dict[str, object]:
     ]
     for idx, rule in enumerate(surfaces["rules"][:25], start=1):
         rid = f"rules/rule-{idx:03d}"
-        t_cell = f"`{surfaces['tests'][0]['path']}::{surfaces['tests'][0]['name']}`" if surfaces["tests"] else "-"
+        t_match = _match_test(rule, surfaces["tests"])
+        t_cell = f"`{t_match['path']}::{t_match['name']}`" if t_match else "-"
         matrix_rows.append(f"| {req_ref} | [[{rid}]] | `{rule['path']}:{rule['line']}` | {t_cell} |")
     if len(matrix_rows) == 2:
         t_cell = f"`{surfaces['tests'][0]['path']}::{surfaces['tests'][0]['name']}`" if surfaces["tests"] else "-"
@@ -457,8 +472,8 @@ def build_kb(project: Path, *, write: bool = True) -> dict[str, object]:
         matrix_rows.append(f"| {req_ref} | [[domain/glossary]] | {c_cell} | {t_cell} |")
     _emit("traceability-matrix.md", "Traceability Matrix", "domain", "\n".join(matrix_rows), ["domain/glossary"])
 
-    if write and wiki == overlay / "wiki":
-        rebuild_index(project)
+    if write:
+        rebuild_index(project, wiki_dir=wiki)
     return {
         "kb_root": wiki.as_posix(),
         "written": written,
@@ -518,12 +533,17 @@ def lint(project: Path) -> list[dict[str, str]]:
     """Run Obsidian vault lint checks: broken wikilinks, orphans, frontmatter, staleness, duplicates, secrets."""
     project = Path(project)
     overlay = user_overlay.project_overlay(project)
-    notes = _wiki_note_paths(overlay)
+    wiki = _kb_wiki_dir(project)
+    notes = (
+        sorted(p for p in wiki.rglob("*.md") if p.is_file() and p.name not in {"index.md", "log.md"})
+        if wiki != overlay / "wiki"
+        else _wiki_note_paths(overlay)
+    )
     findings: list[dict[str, str]] = []
     known_targets: set[str] = {"index", "log"}
     for path in notes:
         known_targets.add(path.stem.casefold())
-        known_targets.add(path.relative_to(overlay / "wiki").with_suffix("").as_posix().casefold())
+        known_targets.add(path.relative_to(wiki).with_suffix("").as_posix().casefold())
     for raw_file in _raw_source_paths(overlay):
         known_targets.add(raw_file.name.casefold())
         known_targets.add(raw_file.relative_to(overlay).as_posix().casefold())
@@ -531,7 +551,7 @@ def lint(project: Path) -> list[dict[str, str]]:
     today = date.today()
     bodies: dict[str, str] = {}
     for path in notes:
-        rel = path.relative_to(overlay).as_posix()
+        rel = path.relative_to(wiki).as_posix() if wiki != overlay / "wiki" else path.relative_to(overlay).as_posix()
         text = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(text)
         missing = [k for k in _REQUIRED_FM if k not in meta]
@@ -575,6 +595,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("status", "scan-raw", "rebuild-index", "lint", "sync", "build-kb"):
         p = sub.add_parser(name)
         p.add_argument("--project", type=Path, default=Path("."))
+        if name == "build-kb":
+            p.add_argument("--dry-run", action="store_true")
     imp = sub.add_parser("impact")
     imp.add_argument("query")
     imp.add_argument("--project", type=Path, default=Path("."))
@@ -605,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(sync_bridges(args.project), sort_keys=True))
         return 0
     if args.cmd == "build-kb":
-        print(json.dumps(build_kb(args.project), sort_keys=True))
+        print(json.dumps(build_kb(args.project, write=not getattr(args, "dry_run", False)), sort_keys=True))
         return 0
     if args.cmd == "impact":
         print(json.dumps(kb_impact(args.project, args.query), sort_keys=True))

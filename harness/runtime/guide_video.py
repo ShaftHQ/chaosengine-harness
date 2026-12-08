@@ -149,9 +149,15 @@ def _parse_yaml_lines(lines: list[tuple[int, str]], start: int, base_indent: int
 
 def parse_flow_spec(source: Path | str) -> dict[str, Any]:
     """Parse a ``ce-web-flow/v1`` JSON or stdlib YAML flow file or string."""
-    raw = Path(source).read_text(encoding="utf-8") if isinstance(source, Path) or (
-        isinstance(source, str) and "\n" not in source and Path(source).is_file()
-    ) else str(source)
+    is_file = False
+    if isinstance(source, Path):
+        is_file = source.is_file()
+    elif isinstance(source, str) and "\n" not in source and len(source) <= 1024 and not source.lstrip().startswith("{"):
+        try:
+            is_file = Path(source).is_file()
+        except OSError:
+            is_file = False
+    raw = Path(source).read_text(encoding="utf-8") if is_file else str(source)
     stripped = raw.lstrip()
     if stripped.startswith("{"):
         data = json.loads(stripped)
@@ -346,6 +352,8 @@ def _http_fallback_driver(base_url: str) -> Callable[[dict[str, Any], Path], Non
     """Offline urllib/local-check driver when Playwright is not installed on host."""
     import urllib.request
 
+    state = {"last_body": ""}
+
     def _run_step(step: dict[str, Any], shot_path: Path) -> None:
         action = str(step.get("action") or "goto").casefold()
         if action == "goto":
@@ -354,11 +362,10 @@ def _http_fallback_driver(base_url: str) -> Callable[[dict[str, Any], Path], Non
             with urllib.request.urlopen(full, timeout=10) as resp:  # nosec B310
                 if getattr(resp, "status", 200) >= 400:
                     raise RuntimeError(f"HTTP {resp.status} for {full}")
-                _http_fallback_driver.last_body = resp.read().decode("utf-8", errors="replace")  # type: ignore[attr-defined]
+                state["last_body"] = resp.read().decode("utf-8", errors="replace")
         elif action == "assert_text":
             expected = str(step.get("text") or step.get("value") or "")
-            body = getattr(_http_fallback_driver, "last_body", "")
-            if expected and expected not in body:
+            if expected and expected not in state["last_body"]:
                 raise AssertionError(f"expected {expected!r} on page")
         elif action not in {"click", "fill", "screenshot", "assert_visible"}:
             raise ValueError(f"unsupported flow action: {action!r}")
@@ -366,6 +373,32 @@ def _http_fallback_driver(base_url: str) -> Callable[[dict[str, Any], Path], Non
         shot_path.write_bytes(_FALLBACK_PNG)
 
     return _run_step
+
+
+def _concat_wavs(wav_paths: list[Path], out_wav: Path, fallback_ms: int) -> None:
+    """Concatenate compatible PCM step WAVs, falling back to silence if empty or mismatched."""
+    if not wav_paths or not all(p.is_file() for p in wav_paths):
+        synthesize_wav(out_wav, fallback_ms)
+        return
+    params = None
+    chunks: list[bytes] = []
+    for p in wav_paths:
+        with wave.open(str(p), "rb") as wf:
+            if params is None:
+                params = (wf.getnchannels(), wf.getsampwidth(), wf.getframerate())
+            elif (wf.getnchannels(), wf.getsampwidth(), wf.getframerate()) != params:
+                synthesize_wav(out_wav, fallback_ms)
+                return
+            chunks.append(wf.readframes(wf.getnframes()))
+    if params is None:
+        synthesize_wav(out_wav, fallback_ms)
+        return
+    with wave.open(str(out_wav), "wb") as out:
+        out.setnchannels(params[0])
+        out.setsampwidth(params[1])
+        out.setframerate(params[2])
+        for chunk in chunks:
+            out.writeframes(chunk)
 
 
 def run_flow(
@@ -423,13 +456,15 @@ def run_flow(
         return {"status": "script-only", "script_path": str(script_out), "intro_slate": str(slate_path), "cues": draft_cues}
 
     active_driver = driver
+    driver_mode = "custom" if driver is not None else "playwright"
     close_fn: Callable[[], Any] | None = None
     if active_driver is None:
         try:
             active_driver = _playwright_driver(base_url, redact_css)
             close_fn = getattr(active_driver, "close", None)
-        except Exception:
+        except ImportError:
             active_driver = _http_fallback_driver(base_url)
+            driver_mode = "http-fallback"
 
     cues: list[dict[str, Any]] = []
     cursor_ms = 0
@@ -486,24 +521,36 @@ def run_flow(
     srt_path = out_dir / f"{slug}.srt"
     write_captions(cues, vtt_path, srt_path)
 
-    # Mux master WAV + optional ffmpeg MP4 with -16 LUFS loudnorm
+    # Concat step WAVs + per-step frames concat manifest for multi-frame -16 LUFS muxing
     master_wav = out_dir / f"{slug}.wav"
-    synthesize_wav(master_wav, max(1000, cursor_ms))
+    step_wavs = [out_dir / cue["wav_path"] for cue in cues if cue.get("wav_path")]
+    _concat_wavs(step_wavs, master_wav, max(1000, cursor_ms))
+    concat_txt = out_dir / "frames-concat.txt"
+    concat_lines: list[str] = []
+    for cue in cues:
+        frame_file = (out_dir / cue["screenshot_path"]).resolve().as_posix().replace("'", "'\\''")
+        concat_lines.append(f"file '{frame_file}'")
+        concat_lines.append(f"duration {max(0.2, float(cue['hold_ms']) / 1000.0):.3f}")
+    if cues:
+        last_file = (out_dir / cues[-1]["screenshot_path"]).resolve().as_posix().replace("'", "'\\''")
+        concat_lines.append(f"file '{last_file}'")
+    concat_txt.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
     mp4_path = out_dir / f"{slug}.mp4"
     ffmpeg = shutil.which("ffmpeg")
     mux_cmd = [
         ffmpeg or "ffmpeg",
         "-y",
-        "-loop", "1", "-i", str(frames_dir / Path(cues[0]["screenshot_path"]).name),
+        "-f", "concat", "-safe", "0", "-i", str(concat_txt),
         "-i", str(master_wav),
         "-af", f"loudnorm=I={TARGET_LUFS}:TP=-1.5:LRA=11",
+        "-vsync", "vfr",
         "-shortest",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         str(mp4_path),
     ]
-    mux_status = "skipped-no-ffmpeg"
-    if ffmpeg:
+    mux_status = "skipped-no-ffmpeg" if not cues or not ffmpeg else "pending"
+    if ffmpeg and cues:
         res = subprocess.run(mux_cmd, capture_output=True, text=True, check=False, timeout=60)  # nosec B603
         mux_status = "ok" if res.returncode == 0 and mp4_path.is_file() else f"ffmpeg-rc-{res.returncode}"
 
@@ -531,6 +578,7 @@ def run_flow(
 
     return {
         "status": "ok",
+        "driver": driver_mode,
         "slug": slug,
         "out_dir": str(out_dir),
         "cue_sheet": str(cue_sheet_path),
