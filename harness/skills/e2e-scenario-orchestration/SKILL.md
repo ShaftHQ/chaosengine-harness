@@ -19,6 +19,8 @@ Delegate pack syntax through `route(pack_kind, addon_present, denied)` in [route
 | Mobile lifecycle | [mobile-testing](../mobile-testing/SKILL.md) |
 | API or contract | [api-integration-testing](../api-integration-testing/SKILL.md) |
 | Database oracle | [database-testing](../database-testing/SKILL.md) |
+| JSON data, `.properties` config, Allure 3 | [json](../test-engineering/references/json-test-data.md), [props](../test-engineering/references/properties-config.md), [allure](../test-engineering/references/allure-reporting.md) |
+| Grid 4, BrowserStack, LambdaTest | [grid](../web-e2e-automation/references/selenium-grid.md), [browserstack](../test-env-setup/references/browserstack.md), [lambdatest](../test-env-setup/references/lambdatest.md) |
 
 ## Rules
 

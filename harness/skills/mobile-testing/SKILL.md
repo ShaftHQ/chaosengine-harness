@@ -22,6 +22,6 @@ Obey these cards. Leave their rules where they are:
 
 ## 3. Patterns
 
-Load [mobile automation patterns](references/mobile-automation-patterns.md) for locator order, page-source limits, deep links, permissions, state reset, and the lifecycle (background, relaunch, offline, interrupts, biometrics). Pick devices by product risk. OWASP MASVS: secure storage, TLS, no secrets in logs. Attack steps stay in `security-audit`.
+Load [mobile automation patterns](references/mobile-automation-patterns.md) for locator order, page-source limits, deep links, permissions, state reset, W3C gestures, WebView, and the lifecycle. Load [Appium server & drivers](references/appium-server-drivers.md) for W3C caps & port isolation; [Android AVD & iOS simctl](references/mobile-devices-emulators.md) for emulator/simulator flows. Pick devices by product risk. OWASP MASVS: secure storage, TLS, no secrets in logs. Attack steps stay in `security-audit`.
 
 When the project uses an installed automation pack, defer driver and locator syntax to that pack's router.

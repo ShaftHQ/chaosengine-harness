@@ -16,10 +16,14 @@ Construction standards, language-agnostic. Load ONE card.
 | Need | Load |
 | --- | --- |
 | Boundaries and types | [boundaries-and-types.md](references/boundaries-and-types.md) |
+| OOP & test composition principles | [oop-principles.md](references/oop-principles.md) |
+| Java 17/21+ LTS & ThreadLocal hygiene | [java-coding.md](references/java-coding.md) |
+| Strict TypeScript & Playwright fixtures | [typescript-coding.md](references/typescript-coding.md) |
 | Modularity and refactoring | [modularity-and-refactoring.md](references/modularity-and-refactoring.md) |
 | Concurrency and performance | [concurrency-and-perf.md](references/concurrency-and-perf.md) |
 | Performance profiling & budgets | [performance-and-budgets.md](references/performance-and-budgets.md) |
 | Cross-OS & minimal-env portability | [cross-os-portability.md](references/cross-os-portability.md) |
+| VS Code & IntelliJ IDEA MCP Server | [vscode.md](references/vscode.md), [intellij-idea-mcp.md](references/intellij-idea-mcp.md) |
 | Code review standards | [code-review-standards.md](references/code-review-standards.md) |
 
 ## Rules

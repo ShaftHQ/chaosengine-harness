@@ -15,6 +15,8 @@ Delegate framework syntax through `route(pack_kind, addon_present, denied)` in [
 | Question | Load |
 | --- | --- |
 | Isolation, invalid partitions, BVA, branch coverage | [isolation.md](references/isolation.md) |
+| JUnit 5/6, TestNG, or Maven Surefire config | [junit](../test-engineering/references/junit.md), [testng](../test-engineering/references/testng.md), [surefire](../test-engineering/references/maven-surefire.md) |
+| OOP, Java 17/21+, strict TypeScript | [oop](../engineering-craft/references/oop-principles.md), [java](../engineering-craft/references/java-coding.md), [ts](../engineering-craft/references/typescript-coding.md) |
 | Hub, risk depth, oracles | [test-engineering](../test-engineering/SKILL.md) |
 
 ## Rules
