@@ -855,6 +855,9 @@ def render_tool_help_text(names: str) -> str:
         "intake / kb (requirements intake and code-backed domain KB):\n"
         "  tool.py intake REF [--seed-plan] [--plan-task NAME]\n"
         "  tool.py kb build-kb [--dry-run] | impact QUERY | lint\n"
+        "\n"
+        "guide-video (ce-web-flow/v1 flow recording, captions, and guide markdown; #694):\n"
+        "  tool.py guide-video FLOW.yaml [--out-dir DIR] [--script-only] [--script FILE] [--tts MODE] [--paid-tts]\n"
     )
 
 
