@@ -277,11 +277,15 @@ def entry_identity_line(installed_root: Path) -> str:
 
 
 def _tasks_root() -> Path:
-    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
-    if override:
+    if override := os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
         return Path(override)
-    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "chaos-engine" / "tasks"
+    home_raw = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+    try:
+        home = Path(home_raw) if home_raw else Path.home()
+    except (RuntimeError, OSError):
+        sd = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+        return Path(sd) / "tasks" if sd else Path.cwd() / ".chaos-engine-state" / "tasks"
+    return Path(os.environ.get("XDG_STATE_HOME") or str(home / ".local" / "state")) / "chaos-engine" / "tasks"
 
 
 def _entry_unfinished_fast(project: Path) -> str:
@@ -306,12 +310,7 @@ def _entry_unfinished_fast(project: Path) -> str:
         except OSError:
             continue
         lines = text.splitlines()
-        last_nonempty = None
-        for _line in reversed(lines):
-            stripped = _line.strip()
-            if stripped:
-                last_nonempty = stripped
-                break
+        last_nonempty = next((s for raw in reversed(lines) if (s := raw.strip())), None)
         if last_nonempty:
             try:
                 last_row = json.loads(last_nonempty)
