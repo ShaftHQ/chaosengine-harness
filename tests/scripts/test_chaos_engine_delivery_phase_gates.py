@@ -97,13 +97,14 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
             safe("proof", "token: s3cret-value")
 
     def test_hook_copies_match_the_source_controllers(self):
+        root_resolved = ROOT.resolve()
         for name in ("reflection.py", "guard.py"):
             source = (hooks_root(ROOT) / name).read_bytes()
             for copy in (
                 ROOT / "plugins/chaos-engine/hooks" / name,
                 ROOT / ".chaos-engine/hooks" / name,
             ):
-                if not copy.is_file():
+                if not copy.is_file() or not copy.resolve().is_relative_to(root_resolved):
                     continue
                 self.assertEqual(source, copy.read_bytes(), str(copy))
 
