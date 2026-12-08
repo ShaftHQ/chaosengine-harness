@@ -622,24 +622,30 @@ def run_learning_session(project: Path, session_id: str, text: str, run=None) ->
 
 def stream_worktree_count(repo: Path) -> int:
     """Linked worktrees plus the main worktree. Zero when repo is not a checkout."""
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
     if completed.returncode != 0:
         return 0
     return sum(1 for line in completed.stdout.splitlines() if line.startswith("worktree "))
 
 
 def _worktree_paths(repo: Path) -> list[Path]:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
     if completed.returncode != 0:
         return []
     found: list[Path] = []
@@ -677,12 +683,15 @@ def delivery_merge_cleanup(repo: Path, paths: list[Path]) -> int:
             continue
         if resolved == main or resolved not in known or _protected_worktree(resolved):
             continue
-        subprocess.run(
-            ["git", "-C", str(repo), "worktree", "remove", "--force", str(resolved)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            subprocess.run(
+                ["git", "-C", str(repo), "worktree", "remove", "--force", str(resolved)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
     return stream_worktree_count(repo)
 
 

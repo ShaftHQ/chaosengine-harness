@@ -1152,12 +1152,15 @@ def exploratory_project_path(project: Path, raw: str) -> bool:
 
 def _git_common_dir(path: Path) -> str | None:
     start = path if path.is_dir() else path.parent
-    proc = subprocess.run(  # nosec B603 B607 - fixed git argv
-        ["git", "-C", str(start), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(  # nosec B603 B607 - fixed git argv
+            ["git", "-C", str(start), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     if proc.returncode != 0:
         return None
     return proc.stdout.strip() or None
@@ -1173,12 +1176,15 @@ def _worktree_relative(project: Path, candidate: Path) -> str | None:
     other_common = _git_common_dir(candidate)
     if not project_common or project_common != other_common:
         return None
-    top = subprocess.run(  # nosec B603 B607 - fixed git argv
-        ["git", "-C", str(candidate if candidate.is_dir() else candidate.parent), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        top = subprocess.run(  # nosec B603 B607 - fixed git argv
+            ["git", "-C", str(candidate if candidate.is_dir() else candidate.parent), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     if top.returncode != 0 or not top.stdout.strip():
         return None
     try:
