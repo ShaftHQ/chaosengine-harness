@@ -900,7 +900,7 @@ def refresh_runs_superseded_code(installed_root: Path, project: Path) -> bool:
 def maintain(installed_root: Path, *, runner=None) -> int:
     """`tool.py maintain`: sync, reinstall, doctor, refresh, reload (#6377)."""
     runner = _bind_runner(runner)
-    project = shared_project_root(_resolve_invocation_project(installed_root))
+    project = shared_project_root(_resolve_invocation_project(installed_root)[0])
     ok, summary = maintain_sync(project, runner=runner)
     print(summary)
     if not ok:
@@ -1303,48 +1303,18 @@ def tools_command(installed_root: Path, arguments: list[str]) -> int:
     return 0
 
 
-def _resolve_invocation_project(installed_root: Path, explicit: str | Path | None = None) -> Path:
-    """Resolve consumer project root across project (.chaos-engine/) and user-only (payload/<commit>/) installs."""
-    if explicit is not None and str(explicit).strip():
-        return Path(explicit).expanduser().resolve()
-    resolved = installed_root.resolve()
-    if resolved.name in {".chaos-engine", "harness"}:
-        return resolved.parent
-    cwd = Path.cwd().resolve()
-    for candidate in (cwd, *cwd.parents):
-        if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
-            return candidate
-    return cwd
+def _resolve_invocation_project(installed_root: Path, arguments: list[str] | None = None) -> tuple[Path, list[str]]:
+    rl = _runpy(Path(__file__).resolve().parent / "runtime" / "repo_layout.py", "_ce_repo_layout")
+    return rl["resolve_invocation_project"](installed_root, arguments)
 
 
 def stores_command(installed_root: Path, arguments: list[str]) -> int:
     """Refresh, describe, or schedule the shared MemPalace, Graphify, and Memory stores."""
     stores = _load_stores(installed_root)
-    explicit_project: str | None = None
-    remaining: list[str] = []
-    idx = 0
-    while idx < len(arguments):
-        arg = arguments[idx]
-        if arg == "--project" and idx + 1 < len(arguments):
-            explicit_project = arguments[idx + 1]
-            idx += 2
-            continue
-        if arg.startswith("--project="):
-            explicit_project = arg.split("=", 1)[1]
-            idx += 1
-            continue
-        remaining.append(arg)
-        idx += 1
-    project = _resolve_invocation_project(installed_root, explicit=explicit_project)
+    project, remaining = _resolve_invocation_project(installed_root, arguments)
     action = remaining[0] if remaining else ""
     if action in HELP_FLAGS or action == "":
-        print(
-            "usage: tool.py stores refresh [--if-stale] [--project DIR]\n"
-            "       Pulls origin/<default> when behind, then refreshes graphify, mempalace, and memory.\n"
-            "       tool.py stores status [--project DIR]\n"
-            "       tool.py stores install-schedule [--project DIR]\n",
-            end="",
-        )
+        print("usage: tool.py stores refresh [--if-stale] [--project DIR] | status | install-schedule")
         return 0 if action in HELP_FLAGS else 2
     if action == "status":
         fresh, message = stores["graph_freshness"](project)
@@ -1367,7 +1337,7 @@ def stores_command(installed_root: Path, arguments: list[str]) -> int:
 
 def mempalace_mcp_arguments(installed_root: Path, arguments: list[str]) -> list[str]:
     """Resolve the one owned palace and return its native MCP arguments."""
-    project = _resolve_invocation_project(installed_root)
+    project, _ = _resolve_invocation_project(installed_root)
     if arguments:
         raise ValueError(
             "MemPalace MCP does not accept host-supplied storage arguments"
@@ -1397,7 +1367,7 @@ def guard_mempalace_mcp(installed_root: Path, arguments: list[str]) -> None:
 def resolve_command(installed_root: Path, tool: str, arguments: list[str] | None = None) -> list[str]:
     if tool not in TOOLS:
         raise ValueError(f"unsupported ChaosEngine tool: {tool}")
-    installed_project = _resolve_invocation_project(installed_root)
+    installed_project = _resolve_invocation_project(installed_root)[0]
     project = shared_project_root(installed_project)
     enforce_tool_origin_main_policy(installed_project, tool)
     path = runtime_module(installed_root, "dependencies.py")
@@ -1494,6 +1464,7 @@ SCRIPT_TOOLS = {
     "routing": "model_routing.py",
     "prompt": "model_routing.py",
     "test-report": "test_report.py",
+    "surefire-watch": "packs/java/maven_tools.py",
 }
 
 
@@ -1627,7 +1598,7 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             print("org_lessons.py missing from installed core", file=sys.stderr)
             return 1
         module = _runpy(path, "_chaos_engine_org_lessons")
-        return int(module["main"](arguments, project=shared_project_root(_resolve_invocation_project(installed_root))))
+        return int(module["main"](arguments, project=shared_project_root(_resolve_invocation_project(installed_root)[0])))
     if tool == "retrieve":
         path = runtime_module(installed_root, "retrieve.py")
         if not path.is_file():
@@ -1655,7 +1626,7 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
         command = resolve_maven_tools_command(installed_root)
         environment = quiet_environment(os.environ.copy())
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        return subprocess.call([*command, *arguments], env=environment, cwd=shared_project_root(_resolve_invocation_project(installed_root)))  # nosec B603
+        return subprocess.call([*command, *arguments], env=environment, cwd=shared_project_root(_resolve_invocation_project(installed_root)[0]))  # nosec B603
     command = resolve_command(installed_root, tool, arguments)
     environment = quiet_environment(os.environ.copy())
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -1664,7 +1635,7 @@ def _dispatch_process(installed_root: Path, tool: str, arguments: list[str]) -> 
         if isinstance(command, list)
         else [str(command), *arguments]  # Compatibility for injected legacy tests.
     )
-    project = shared_project_root(_resolve_invocation_project(installed_root))
+    project = shared_project_root(_resolve_invocation_project(installed_root)[0])
     invocation = bind_store_invocation(tool, invocation, project, installed_root)
     if tool in _CAPTURE_STORES:
         completed = subprocess.run(  # nosec B603

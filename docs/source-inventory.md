@@ -74,7 +74,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 <!-- inventory:python-libraries:start -->
 | Item | Purpose | Source of truth | Status | Platforms | Provisioner | Owner | Failure behavior |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| argparse | stdlib | 8,11,13,15,24,26,28,29,30,36,44,45,46,50,66,67,80,87,101,104,108,113,117,119,121,123,127,132,134,135,138,143,144,147,158,160,169,170,172,174,176,177,182,185,186,188,192,208,210,216,219,221,226,227,232,234,236,237,238,239,246,259,263,264,265,266,267,268,269,270,272,273,274,275,277,278,279,280,281,284,285,291,292,298 | required | all | python | runtime | fails closed |
+| argparse | stdlib | 8,11,13,15,24,26,28,29,30,36,44,45,46,50,66,67,77,80,87,101,104,108,113,117,119,121,123,127,132,134,135,138,143,144,147,158,160,169,170,172,174,176,177,182,185,186,188,192,208,210,216,219,221,226,227,232,234,236,237,238,239,246,259,263,264,265,266,267,268,269,270,272,273,274,275,277,278,279,280,281,284,285,291,292,298 | required | all | python | runtime | fails closed |
 | array | stdlib | 13 | required | all | python | runtime | fails closed |
 | ast | stdlib | 94,125,144,272 | required | all | python | runtime | fails closed |
 | atexit | stdlib | 63,210,291,292,298 | required | all | python | runtime | fails closed |
@@ -124,7 +124,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | secrets | stdlib | 67,77,125,127,152,179,195,204,211,241,268,298 | required | all | python | runtime | fails closed |
 | shlex | stdlib | 13,49,50,54,67,70,90,125,127,152,176,213,242,250,254,266,268,284,291,292 | required | all | python | runtime | fails closed |
 | shutil | stdlib | 13,19,20,26,32,36,44,54,76,77,79,80,104,109,113,127,131,132,139,140,145,152,159,165,169,175,176,187,190,195,198,203,213,217,218,231,235,241,246,254,258,260,264,266,268,272,274,275,278,280,284,285,291,292,296,298,302 | required | all | python | runtime | fails closed |
-| signal | stdlib | 169,210,242,266,268,284,291,292,298 | required | all | python | runtime | fails closed |
+| signal | stdlib | 77,169,210,242,266,268,284,291,292,298 | required | all | python | runtime | fails closed |
 | socket | stdlib | 58,109,169,243,265,270,271,291,292 | required | all | python | runtime | fails closed |
 | sqlite3 | stdlib | 106,120,127,152,184,185,204,226,241,243,249,250 | required | all | python | runtime | fails closed |
 | ssl | stdlib | 127,291,292 | required | all | python | runtime | fails closed |

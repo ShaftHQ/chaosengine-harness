@@ -170,6 +170,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CE_OWNER_EMAIL` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/commit_identity.py#L188) |
 | `CE_OWNER_IDENTITY` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/commit_identity.py#L184) |
 | `CE_OWNER_NAME` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/commit_identity.py#L187) |
+| `CE_SAME_ROOT_LIMIT` | user | int | `2` | >= 1 | value | Repeat threshold before surefire-watch terminates Surefire JVM with exit 5 (#664) | [owner](../../harness/packs/java/maven_tools.py#L1) |
 | `CHAOS_ALLOW_MAIN_PUSH` | user | str | `unset` | 1, true, yes, on | opt-in | Allows a direct push to main or master while secret scanning still runs. | [owner](../../harness/runtime/secret_guard.py#L876) |
 | `CHAOS_ENGINE_ADDON_PATHS` | user | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/addon_catalog.py#L34) |
 | `CHAOS_ENGINE_ALLOW_LINKED_WORKTREE` | user | str | `unset` |  | value | unknown — see read site | [owner](../../install.py#L8905) |

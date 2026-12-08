@@ -108,6 +108,16 @@ __all__ = (
     "_ambient_maven",
     "_staged_maven_tools_version",
     "_reuse_or_collide",
+    "SUREFIRE_ROOT_CAUSE_EXIT",
+    "DEFAULT_ROOT_CAUSE_PATTERN",
+    "extract_root_cause_token",
+    "same_root_cause_limit",
+    "terminate_process_tree",
+    "watch_surefire_log",
+    "run_maven_with_root_cause_stop",
+    "_format_stop_message",
+    "surefire_watch_main",
+    "main",
 )
 
 
@@ -1460,3 +1470,200 @@ def remove_exact_legacy_native_maven_codex_block(existing: str) -> str:
     if not exact_legacy_native_maven_server(server):
         return existing
     return existing[:match.start()] + existing[match.end():]
+
+
+SUREFIRE_ROOT_CAUSE_EXIT = 5
+DEFAULT_ROOT_CAUSE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:DEF-\d+|G\d+|SHAFT#\d+|FUNC-\d+|J\d+-BUG-\d+)(?![A-Za-z0-9_])"
+)
+
+
+def same_root_cause_limit(explicit: int | None = None) -> int:
+    """Resolve Surefire same-root-cause stop threshold (default 2, env CE_SAME_ROOT_LIMIT)."""
+    if explicit is not None:
+        return explicit if explicit >= 1 else 2
+    raw = os.environ.get("CE_SAME_ROOT_LIMIT", "").strip()
+    if raw:
+        try:
+            val = int(raw)
+            if val >= 1:
+                return val
+        except ValueError:
+            pass
+    return 2
+
+
+def extract_root_cause_token(
+    line: str, pattern: str | re.Pattern[str] = DEFAULT_ROOT_CAUSE_PATTERN
+) -> str | None:
+    """Return whole-token classifier ID on a Surefire/TestNG ``Root cause:`` line."""
+    if not re.search(r"root\s+cause\s*:", line, re.IGNORECASE):
+        return None
+    compiled = re.compile(pattern) if isinstance(pattern, str) else pattern
+    match = compiled.search(line)
+    return match.group(0) if match is not None else None
+
+
+def terminate_process_tree(target: int | subprocess.Popen[object]) -> None:
+    """Cross-OS termination for Maven/Surefire JVM trees (taskkill /T /F on Windows, killpg on POSIX)."""
+    pid = target.pid if isinstance(target, subprocess.Popen) else int(target)
+    if pid <= 0:
+        return
+    if os.name == "nt":
+        subprocess.run(  # nosec B603 - fixed taskkill argv, no shell.
+            ["taskkill", "/T", "/F", "/PID", str(pid)],
+            check=False,
+            capture_output=True,
+        )
+        return
+    import signal
+
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            if isinstance(target, subprocess.Popen):
+                target.kill()
+            else:
+                os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _format_stop_message(token: str, limit: int) -> str:
+    return (
+        f"STOP (exit {SUREFIRE_ROOT_CAUSE_EXIT}): Surefire root cause {token} repeated {limit} "
+        "time(s). Rewrite Resume at: and restart with --keep-results."
+    )
+
+
+def watch_surefire_log(
+    log_path: Path,
+    *,
+    pid: int | None = None,
+    proc: subprocess.Popen[object] | None = None,
+    limit: int | None = None,
+    pattern: str | re.Pattern[str] = DEFAULT_ROOT_CAUSE_PATTERN,
+    within_suite: bool = False,
+    follow: bool = False,
+    poll_interval: float = 0.2,
+    process_done: object | None = None,
+    stopper: object | None = None,
+) -> tuple[int, str | None]:
+    """Tail or scan Surefire log lines; stop child tree and return exit 5 on N identical tokens."""
+    threshold = same_root_cause_limit(limit)
+    stop_fn = stopper if callable(stopper) else terminate_process_tree
+    target: int | subprocess.Popen[object] | None = proc if proc is not None else pid
+    path = Path(log_path)
+    counts: dict[str, int] = {}
+    prev_token = ""
+    consecutive = 0
+    offset = 0
+    while True:
+        if path.is_file():
+            try:
+                with path.open("r", encoding="utf-8", errors="replace") as handle:
+                    handle.seek(offset)
+                    chunk = handle.read()
+                    offset = handle.tell()
+            except OSError:
+                chunk = ""
+            for line in chunk.splitlines():
+                token = extract_root_cause_token(line, pattern=pattern)
+                if token is None:
+                    continue
+                if within_suite:
+                    counts[token] = counts.get(token, 0) + 1
+                    hit_count = counts[token]
+                else:
+                    if token == prev_token:
+                        consecutive += 1
+                    else:
+                        prev_token = token
+                        consecutive = 1
+                    hit_count = consecutive
+                if hit_count >= threshold:
+                    if target is not None:
+                        stop_fn(target)
+                    return SUREFIRE_ROOT_CAUSE_EXIT, token
+        done = proc.poll() is not None if proc is not None else (bool(process_done()) if callable(process_done) else True)
+        if not follow and done:
+            return 0, None
+        if follow and callable(process_done) and process_done():
+            return 0, None
+        time.sleep(poll_interval)
+
+
+def run_maven_with_root_cause_stop(
+    cmd: list[str],
+    log_path: Path,
+    *,
+    cwd: Path | None = None,
+    limit: int | None = None,
+    pattern: str | re.Pattern[str] = DEFAULT_ROOT_CAUSE_PATTERN,
+    within_suite: bool = False,
+    poll_interval: float = 0.2,
+) -> int:
+    """Execute Maven command while writing ``log_path`` and aborting on repeated root causes."""
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", errors="replace") as out:
+        spawn_kw: dict[str, object] = {"cwd": str(cwd) if cwd else None, "stdout": out, "stderr": subprocess.STDOUT}
+        if os.name != "nt":
+            spawn_kw["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **spawn_kw)  # nosec B603 - explicit caller command
+        code, token = watch_surefire_log(
+            path,
+            proc=proc,
+            limit=limit,
+            pattern=pattern,
+            within_suite=within_suite,
+            follow=False,
+            poll_interval=poll_interval,
+        )
+        if code == SUREFIRE_ROOT_CAUSE_EXIT and token is not None:
+            print(_format_stop_message(token, same_root_cause_limit(limit)), file=sys.stderr)
+            return SUREFIRE_ROOT_CAUSE_EXIT
+        return int(proc.wait())
+
+
+def surefire_watch_main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for Surefire same-root-cause stop gate (#664)."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Stop Surefire after N identical Root cause classifier tokens.")
+    parser.add_argument("--log", required=True, type=Path, help="Path to active Surefire/Maven log")
+    parser.add_argument("--pid", type=int, default=None, help="Existing Maven/Surefire PID to terminate")
+    parser.add_argument("--same-root-limit", type=int, default=None, help="Repeat threshold (default: CE_SAME_ROOT_LIMIT or 2)")
+    parser.add_argument("--pattern", default=None, help="Override classifier token regex")
+    parser.add_argument("--within-suite", action="store_true", help="Count repeats across entire suite instead of consecutive")
+    parser.add_argument("--follow", action="store_true", help="Keep tailing log when --pid is absent")
+    parser.add_argument("cmd", nargs=argparse.REMAINDER, help="Optional Maven command after `--`")
+    args = parser.parse_args(argv)
+    cmd = list(args.cmd)
+    if cmd[:1] == ["--"]:
+        cmd = cmd[1:]
+    pat = re.compile(args.pattern) if args.pattern else DEFAULT_ROOT_CAUSE_PATTERN
+    if cmd:
+        return run_maven_with_root_cause_stop(
+            cmd, args.log, limit=args.same_root_limit, pattern=pat, within_suite=args.within_suite
+        )
+    code, token = watch_surefire_log(
+        args.log,
+        pid=args.pid,
+        limit=args.same_root_limit,
+        pattern=pat,
+        within_suite=args.within_suite,
+        follow=args.follow,
+    )
+    if code == SUREFIRE_ROOT_CAUSE_EXIT and token is not None:
+        print(_format_stop_message(token, same_root_cause_limit(args.same_root_limit)), file=sys.stderr)
+    return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    return surefire_watch_main(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
