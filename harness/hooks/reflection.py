@@ -633,21 +633,27 @@ def reflection_controller_drift(start: Path) -> str:
 
 
 def _git_text(project: Path, args: list[str]) -> tuple[int, str]:
-    completed = subprocess.run(
-        ["git", "-C", str(project), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(project), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
     return completed.returncode, completed.stdout
 
 
 def _git_bytes(project: Path, args: list[str]) -> tuple[int, bytes]:
-    completed = subprocess.run(
-        ["git", "-C", str(project), *args],
-        capture_output=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(project), *args],
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, b""
     return completed.returncode, completed.stdout
 
 

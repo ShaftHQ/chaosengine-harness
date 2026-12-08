@@ -67,21 +67,22 @@ Version 1.20261206.15.
 | `ui.ascii` | `false` | --ascii | [owner](../../harness/runtime/install_options.py#L828) |
 | `overlay.path` | `.chaos-engine-user` |  | [owner](../../harness/runtime/install_options.py#L843) |
 | `overlay.commit` | `false` |  | [owner](../../harness/runtime/install_options.py#L852) |
-| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L861) |
-| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L870) |
-| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L880) |
-| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L892) |
-| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L904) |
-| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L916) |
-| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L917) |
-| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L918) |
-| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L919) |
-| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L920) |
-| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L921) |
-| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L922) |
-| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L923) |
-| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L924) |
-| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L925) |
+| `overlay.vault_mode` | `true` |  | [owner](../../harness/runtime/install_options.py#L861) |
+| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L870) |
+| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L879) |
+| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L889) |
+| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L901) |
+| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L913) |
+| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L925) |
+| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L926) |
+| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L927) |
+| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L928) |
+| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L929) |
+| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L930) |
+| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L931) |
+| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L932) |
+| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L933) |
+| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L934) |
 
 ## Environment
 
@@ -99,6 +100,7 @@ Version 1.20261206.15.
 | `CE_OWNER_IDENTITY` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/commit_identity.py#L184) |
 | `CE_OWNER_NAME` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/commit_identity.py#L187) |
 | `CE_ROG_CHECKOUT` | maint | value | `unset` | unknown — see read site | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L23) |
+| `CE_SAME_ROOT_LIMIT` | user | value | `2` | Repeat threshold before s… | [owner](../../harness/packs/java/maven_tools.py#L1) |
 | `CHAOS_ALLOW_MAIN_PUSH` | user | opt-in | `unset` | Allows a direct push to m… | [owner](../../harness/runtime/secret_guard.py#L876) |
 | `CHAOS_BACKUPS_WATCH_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/backups_watch.py#L242) |
 | `CHAOS_BACKUP_WORKSPACES` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/delete_guard.py#L5556) |
@@ -110,6 +112,7 @@ Version 1.20261206.15.
 | `CHAOS_ENGINE_APPLY_UPDATE` | user | value | `unset` | unknown — see read site | [owner](../../harness/hooks/lifecycle.py#L471) |
 | `CHAOS_ENGINE_CLIENT_NAME_DENYLIST` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L1058) |
 | `CHAOS_ENGINE_CLIENT_PROBE_TIMEOUT` | user | value | `30` | Timeout in seconds for ho… | [owner](../../harness/runtime/hosts_parts/01.py#L469) |
+| `CHAOS_ENGINE_COMPACT_REACK` | user | opt-in | `0` | Set to 1 to reset entrypo… | [owner](../../harness/hooks/lifecycle.py#L673) |
 | `CHAOS_ENGINE_CONSENT_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/learning_session.py#L237) |
 | `CHAOS_ENGINE_CONTEXT_WINDOW` | user | value | `unset` | Explicit context-window s… | [owner](../../harness/runtime/context_budget.py#L42) |
 | `CHAOS_ENGINE_DEBUG` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L7669) |

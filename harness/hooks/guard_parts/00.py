@@ -1296,30 +1296,40 @@ def _event_session_id(event: dict) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _entrypoint_ack_due(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> bool:
+def _entrypoint_ack_due(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...],
+    *,
+    event_name: str = "PostToolUse",
+) -> bool:
+    gate = _entry_gate_module()
+    if gate is not None and hasattr(gate, "is_entrypoint_ack"):
+        return bool(gate.is_entrypoint_ack(tool_name, tool_input, commands, event_name=event_name))
     blob = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False)
-    text = f"{tool_name}\n{blob}\n" + "\n".join(commands)
-    folded = text.casefold()
+    folded = f"{tool_name}\n{blob}\n" + "\n".join(commands)
+    folded = folded.casefold()
     if "skill.md" in folded:
         return True
-    return bool(re.search(r"tool\.py\s+entry\b", folded))
+    return bool(re.search(r"""(?:^|[\s"'/\\])tool\.py["']?\s+["']?entry(?:\b|$)""", folded))
 
 
 def note_entrypoint_ack(event: dict, event_name: str, commands: tuple[str, ...] = ()) -> None:
-    """PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
-    if event_name != "PostToolUse":
+    """PreToolUse/PostToolUse: ack after SKILL.md is read or ``tool.py entry`` runs."""
+    if event_name not in {"PreToolUse", "PostToolUse"}:
         return
     session_id = _event_session_id(event)
     if not session_id:
         return
     tool_name = str(event.get("tool_name") or "")
     tool_input = event.get("tool_input")
-    if not _entrypoint_ack_due(tool_name, tool_input, commands):
+    if not _entrypoint_ack_due(tool_name, tool_input, commands, event_name=event_name):
         return
     gate = _entry_gate_module()
     if gate is None:
         return
-    root = Path(str(event.get("cwd") or Path.cwd()))
+    raw_root = Path(str(event.get("cwd") or Path.cwd()))
+    root = gate.resolve_entry_root(raw_root) if hasattr(gate, "resolve_entry_root") else raw_root
     gate.mark_entrypoint_acked(session_id, root=root)
 
 
@@ -1333,7 +1343,8 @@ def entry_gate_pretool_reason(event: dict, event_name: str) -> str:
     gate = _entry_gate_module()
     if gate is None:
         return ""
-    root = Path(str(event.get("cwd") or Path.cwd()))
+    raw_root = Path(str(event.get("cwd") or Path.cwd()))
+    root = gate.resolve_entry_root(raw_root) if hasattr(gate, "resolve_entry_root") else raw_root
     reason = gate.check_pretool(
         str(event.get("tool_name") or ""),
         event.get("tool_input"),
@@ -1403,11 +1414,44 @@ def _quality_gate_reason(event: dict, event_name: str, tool_name: str, tool_inpu
     return "Test quality gate blocked this edit"
 
 
+def _red_head_ci_analyst_block(
+    cwd: Path, tool_name: str, tool_input: object, commands: tuple[str, ...]
+) -> str:
+    if not (cwd / ".chaos-engine-state" / "ci-head-status.json").is_file():
+        return ""
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[1] / "runtime" / "pr_watch.py",
+        here.parents[2] / "harness" / "runtime" / "pr_watch.py",
+        here.parents[2] / "runtime" / "pr_watch.py",
+    )
+    target = next((path for path in candidates if path.is_file()), None)
+    if target is None:
+        return ""
+    rt_dir = str(target.parent.parent)
+    if rt_dir not in sys.path:
+        sys.path.insert(0, rt_dir)
+    spec = importlib.util.spec_from_file_location("chaos_engine_pr_watch_guard", target)
+    if spec is None or spec.loader is None:
+        return ""
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        return str(
+            module.red_head_edit_block(
+                cwd, tool_name=tool_name, tool_input=tool_input, commands=commands
+            )
+            or ""
+        )
+    except (OSError, ImportError, SyntaxError, TypeError, ValueError, RuntimeError):
+        return ""
+
+
 def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ...]) -> str:
     """Specialized denies before entry_gate.check_pretool.
 
-    Order: secret_guard, delete_guard, bootstrap_parts, quality_gate, plan_gate,
-    ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
+    Order: secret_guard, delete_guard, bootstrap_parts, red_head_ci_analyst,
+    quality_gate, plan_gate, ledger_pdca, open_pr. A direct call then sees that gate's own sentence.
     """
     if not _preventive_event(event_name):
         return ""
@@ -1423,6 +1467,12 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
     if bundle:
         return bundle
+    raw_vault = raw_vault_immutable_reason(tool_name, tool_input, commands, root=cwd)
+    if raw_vault:
+        return raw_vault
+    red_head = _red_head_ci_analyst_block(cwd, tool_name, tool_input, commands)
+    if red_head:
+        return red_head
     quality = _quality_gate_reason(event, event_name, tool_name, tool_input)
     if quality:
         return quality
@@ -1452,13 +1502,13 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
 
 def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
-    note_entrypoint_ack(event, event_name, commands)
     safety = _safety_pretool_reason(event, event_name, commands)
     if safety:
         return safety, None
     gated = entry_gate_pretool_reason(event, event_name)
     if gated:
         return gated, None
+    note_entrypoint_ack(event, event_name, commands)
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))
@@ -1568,6 +1618,90 @@ def generated_bundle_edit_reason(
     for command in commands:
         if isinstance(command, str) and _command_writes_generated_bootstrap(command, root):
             return _BUNDLE_EDIT_DENIAL
+    return ""
+
+
+_RAW_IMMUTABLE_DENIAL = (
+    "Overlay raw/ sources are immutable. Write compiled notes or corrections into <overlay>/wiki/ instead."
+)
+
+
+def _existing_raw_vault_target(candidate: str, raw_root: Path, root: Path) -> bool:
+    text = str(candidate or "").strip().strip("\"'")
+    if not text or not raw_root.is_dir():
+        return False
+    raw_resolved = raw_root.resolve()
+    p = Path(text).expanduser()
+    resolved = (p if p.is_absolute() else (root / p)).resolve()
+    try:
+        resolved.relative_to(raw_resolved)
+    except ValueError:
+        return False
+    return resolved != raw_resolved and resolved.exists()
+
+
+def raw_vault_immutable_reason(
+    tool_name: str,
+    tool_input: object,
+    commands: tuple[str, ...] = (),
+    root: Path | None = None,
+) -> str:
+    """Block edits, writes, patches, or destructive shell commands on existing <overlay>/raw/** files (#635)."""
+    kind = re.sub(r"[^a-z]", "", tool_name.casefold())
+    edit_like = kind in _EDIT_TOOL_KINDS
+    if not edit_like and not commands:
+        return ""
+    if not edit_like and not any("raw" in str(cmd).casefold() for cmd in commands):
+        return ""
+    if edit_like and isinstance(tool_input, dict):
+        has_raw_hint = any(
+            isinstance(tool_input.get(k), str) and "raw" in str(tool_input.get(k)).casefold()
+            for k in (*_PATH_KEYS, "patch", "diff", "input")
+        )
+        if not has_raw_hint:
+            return ""
+    proj = Path(root) if root is not None else Path.cwd()
+    uo_path = Path(__file__).resolve().parents[1] / "runtime" / "user_overlay.py"
+    if not uo_path.is_file():
+        return ""
+    rt_dir = str(uo_path.parent.parent)
+    if rt_dir not in sys.path:
+        sys.path.insert(0, rt_dir)
+    try:
+        from runtime import user_overlay
+
+        raw_root = user_overlay.project_overlay(proj) / "raw"
+    except (OSError, ImportError):
+        return ""
+    if not raw_root.is_dir():
+        return ""
+    if isinstance(tool_input, dict) and edit_like:
+        for key in _PATH_KEYS:
+            value = tool_input.get(key)
+            if isinstance(value, str) and _existing_raw_vault_target(value, raw_root, proj):
+                return _RAW_IMMUTABLE_DENIAL
+        for key in ("patch", "diff", "input"):
+            value = tool_input.get(key)
+            if isinstance(value, str):
+                for line in value.splitlines():
+                    if line.startswith(("+++ ", "--- ", "*** ")):
+                        chunk = line.split(None, 1)[-1].split("\t", 1)[0].removeprefix("b/").removeprefix("a/")
+                        if _existing_raw_vault_target(chunk, raw_root, proj):
+                            return _RAW_IMMUTABLE_DENIAL
+    for command in commands:
+        if not isinstance(command, str):
+            continue
+        tokens = shell_tokens(command)
+        destructive = False
+        for i, tok in enumerate(tokens):
+            if tok in {"rm", "unlink", "mv", "tee", "truncate", "cp"} or (tok == "sed" and "-i" in tokens[i + 1 : i + 4]):
+                destructive = True
+            if tok.startswith((">", ">>")):
+                target_tok = tok.lstrip(">") or (tokens[i + 1] if i + 1 < len(tokens) else "")
+                if _existing_raw_vault_target(target_tok, raw_root, proj):
+                    return _RAW_IMMUTABLE_DENIAL
+            elif destructive and i > 0 and not tok.startswith("-") and _existing_raw_vault_target(tok, raw_root, proj):
+                return _RAW_IMMUTABLE_DENIAL
     return ""
 
 

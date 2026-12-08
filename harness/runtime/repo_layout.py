@@ -223,3 +223,35 @@ def ensure_import_path(repo: Path) -> None:
         text = str(candidate)
         if candidate.is_dir() and text not in sys.path:
             sys.path.insert(0, text)
+
+
+def resolve_invocation_project(
+    installed_root: Path, arguments: list[str] | None = None
+) -> tuple[Path, list[str]]:
+    """Resolve consumer project root across project and user-only installs, stripping --project."""
+    explicit: str | None = None
+    remaining: list[str] = []
+    args = list(arguments or ())
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--project" and idx + 1 < len(args):
+            explicit = args[idx + 1]
+            idx += 2
+            continue
+        if arg.startswith("--project="):
+            explicit = arg.split("=", 1)[1]
+            idx += 1
+            continue
+        remaining.append(arg)
+        idx += 1
+    if explicit is not None and explicit.strip():
+        return Path(explicit).expanduser().resolve(), remaining
+    resolved = Path(installed_root).resolve()
+    if resolved.name in {".chaos-engine", "harness"}:
+        return resolved.parent, remaining
+    cwd = Path.cwd().resolve()
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
+            return candidate, remaining
+    return cwd, remaining

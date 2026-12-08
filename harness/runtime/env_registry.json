@@ -163,6 +163,19 @@
       "since": "unknown"
     },
     {
+      "name": "CE_SAME_ROOT_LIMIT",
+      "class": "user",
+      "type": "int",
+      "default": "2",
+      "values": ">= 1",
+      "optin": "value",
+      "effect": "Repeat threshold before surefire-watch terminates Surefire JVM with exit 5 (#664)",
+      "read_at": [
+        "packs/java/maven_tools.py"
+      ],
+      "since": "1.20261208.0"
+    },
+    {
       "name": "CHAOS_AGENT_ID",
       "class": "internal",
       "type": "str",
@@ -360,6 +373,19 @@
         "runtime/hosts_parts/01.py:469"
       ],
       "since": "1.20261201.0"
+    },
+    {
+      "name": "CHAOS_ENGINE_COMPACT_REACK",
+      "class": "user",
+      "type": "bool",
+      "default": "0",
+      "values": "0|1",
+      "optin": "opt-in",
+      "effect": "Set to 1 to reset entrypoint ack on duplicate SessionStart (compaction).",
+      "read_at": [
+        "hooks/lifecycle.py:673"
+      ],
+      "since": "1.20261206.15"
     },
     {
       "name": "CHAOS_ENGINE_CONFIG_HOME",

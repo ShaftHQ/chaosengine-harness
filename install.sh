@@ -1137,14 +1137,14 @@ if [ -z "$python" ]; then
     exit "$status"
   }
   case "$system:$machine" in
-    Linux:x86_64) uv_target=x86_64-unknown-linux-gnu; uv_sha=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c ;;
-    Linux:aarch64|Linux:arm64) uv_target=aarch64-unknown-linux-gnu; uv_sha=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2 ;;
-    Darwin:x86_64) uv_target=x86_64-apple-darwin; uv_sha=153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4 ;;
-    Darwin:arm64) uv_target=aarch64-apple-darwin; uv_sha=e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d ;;
+    Linux:x86_64) uv_target=x86_64-unknown-linux-gnu; uv_sha=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 ;;
+    Linux:aarch64|Linux:arm64) uv_target=aarch64-unknown-linux-gnu; uv_sha=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e ;;
+    Darwin:x86_64) uv_target=x86_64-apple-darwin; uv_sha=3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5 ;;
+    Darwin:arm64) uv_target=aarch64-apple-darwin; uv_sha=9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5 ;;
     *) fail "Unsupported ChaosEngine platform: $system/$machine" ;;
   esac
   uv_archive="$work/uv.tar.gz"
-  fetch "$uv_archive" "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-${uv_target}.tar.gz"
+  fetch "$uv_archive" "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-${uv_target}.tar.gz"
   clear_quarantine "$uv_archive"
   actual=$(sha256_file "$uv_archive") || {
     status=$?

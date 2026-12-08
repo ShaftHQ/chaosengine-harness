@@ -1031,8 +1031,20 @@ def _has_candidate_plan(cwd_path: Path) -> bool:
     if override:
         dirs.append(Path(override))
     else:
-        base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-        dirs.append(Path(base) / "chaos-engine" / "tasks")
+        base = os.environ.get("XDG_STATE_HOME")
+        if not base:
+            home_raw = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+            if home_raw:
+                base = str(Path(home_raw) / ".local" / "state")
+            else:
+                try:
+                    base = str(Path.home() / ".local" / "state")
+                except (RuntimeError, OSError):
+                    base = ""
+        if base:
+            dirs.append(Path(base) / "chaos-engine" / "tasks")
+        elif os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip():
+            dirs.append(Path(os.environ["CHAOS_ENGINE_STATE_DIR"].strip()) / "tasks")
         dirs.append(root / ".chaos-engine-state" / "tasks")
     for directory in dirs:
         try:

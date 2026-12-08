@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import socket
 import sys
@@ -10,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-import runtime.pr_watch as pr_watch
 import tool
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +37,8 @@ def test_brain_and_status_print_off_without_a_socket(tmp_path: Path, monkeypatch
 
 
 def test_pr_watch_passes_parser_argv_and_help_skips_network(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pr_watch = importlib.import_module("runtime.pr_watch")
+    monkeypatch.setitem(sys.modules, "runtime.pr_watch", pr_watch)
     seen: list[int] = []
 
     def fetch(number: int) -> str:

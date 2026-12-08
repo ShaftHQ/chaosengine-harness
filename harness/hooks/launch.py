@@ -781,14 +781,63 @@ def _foreign_user_host(adapter: str) -> bool:
     return _foreign_host_guard(adapter)
 
 
+def _user_data_dir() -> pathlib.Path:
+    override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
+    if override:
+        return pathlib.Path(override)
+    home = pathlib.Path(os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip() or pathlib.Path.home())
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        return (pathlib.Path(local) if local else home / "AppData" / "Local") / "chaos-engine"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "chaos-engine"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    return (pathlib.Path(xdg) if xdg else home / ".local" / "share") / "chaos-engine"
+
+
 def _user_payload_guard():
     raw = os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip()
-    if not raw:
-        return None
-    root = pathlib.Path(raw)
-    guard = root / "hooks" / "guard.py"
-    if guard.is_file():
-        return root, guard
+    if raw:
+        root = pathlib.Path(raw)
+        guard = root / "hooks" / "guard.py"
+        if guard.is_file():
+            return root, guard
+    receipt_path = _user_data_dir() / "user-receipt.json"
+    if receipt_path.is_file() and not receipt_path.is_symlink():
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            receipt = {}
+        commit = str((receipt if isinstance(receipt, dict) else {}).get("commit") or "").strip()
+        if commit:
+            root = _user_data_dir() / "payload" / commit
+            guard = root / "hooks" / "guard.py"
+            if guard.is_file():
+                return root, guard
+    return None
+
+
+def _user_link_guard(start: pathlib.Path, data: str | None):
+    """Resolve optional non-symlink `.chaos-engine-state/user-link.json` pointer (#655)."""
+    for origin in _payload_cwd_roots(start, data):
+        for candidate in (origin, *origin.parents):
+            link = candidate / ".chaos-engine-state" / "user-link.json"
+            try:
+                if link.is_symlink():
+                    deny(GUARD_SYMLINK)
+                if not link.is_file():
+                    continue
+                doc = json.loads(link.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(doc, dict) and doc.get("scope") == "user":
+                custom = str(doc.get("payload") or "").strip()
+                if custom:
+                    root = pathlib.Path(custom)
+                    guard = root / "hooks" / "guard.py"
+                    if guard.is_file() and not guard.is_symlink():
+                        return root, guard
+                return _user_payload_guard()
     return None
 
 
@@ -846,6 +895,8 @@ def main(argv: list[str]) -> None:
         found, data = wait_for_guard(data)
     if found is None and layer == "user":
         found = _user_payload_guard()
+    if found is None:
+        found = _user_link_guard(start, data)
     if found is None and layer == "user":
         # Loaded in every workspace. No project guard and no user payload
         # means this directory is outside ChaosEngine, so do not deny.

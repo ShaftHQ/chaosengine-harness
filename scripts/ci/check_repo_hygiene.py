@@ -43,7 +43,20 @@ BUNDLE_CAP = 9500
 # two-strike gate and tests/scripts/test_subagent_pillars_and_two_strike_architect.py.
 # 2026-12-07 mega PR (#657, #667, #668, #658). Census measured 15982141 (81469 over
 # the #652 cap). 15 MiB + 264 KiB covers the combined fixes and regression suites.
-SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
+# 2026-12-08 mega PR (#669, #674, #653, #673, #655, #664, #635, #671).
+# Measured census 16011229 B after #673 Wave 1 test pruning (consolidated test_delete_guard.py,
+# test_worktree_overlay.py, test_hook_runtime_stability_epic.py; 0 dead_modules).
+# Policy: generated installer/bootstrap.py counts in the tracked census; step SIZE_CAP
+# only in clean 256 KiB increments with justification after dead code/test pruning.
+SIZE_CAP = 15 * 1024 * 1024 + 520 * 1024
+_BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
+_CONSOLIDATED_TEST_FILES = frozenset(
+    {
+        "test_delete_guard.py",
+        "test_worktree_overlay.py",
+        "test_hook_runtime_stability_epic.py",
+    }
+)
 GENERATED_MARKER = "GENERATED-BUNDLE-OK"
 _IMPORT_SKIP = frozenset(
     {
@@ -716,10 +729,134 @@ def tracked_file_delta(root: Path, base: str | None = None) -> str:
 def _census_paths(root: Path, include_untracked: bool = False) -> list[str]:
     tracked = _git_ls_files(root)
     if tracked is None:
-        return _walk_files(root)
+        return [
+            relative
+            for relative in _walk_files(root)
+            if "__pycache__" not in Path(relative).parts and not relative.endswith(".pyc")
+        ]
     if include_untracked:
         return tracked + _git_untracked(root)
     return tracked
+
+
+def size_cap_comment_failures(
+    root: Path, total_bytes: int, byte_cap: int = SIZE_CAP
+) -> list[str]:
+    """Fail when a numeric slack integer in the SIZE_CAP comment disagrees with live census."""
+    script = Path(root) / "scripts" / "ci" / "check_repo_hygiene.py"
+    if not script.is_file():
+        return []
+    lines = _read(script).splitlines()
+    idx = next((i for i, line in enumerate(lines) if line.startswith("SIZE_CAP =")), None)
+    if idx is None:
+        return []
+    block: list[str] = []
+    pos = idx - 1
+    while pos >= 0 and lines[pos].lstrip().startswith("#"):
+        block.append(lines[pos])
+        pos -= 1
+    live_slack = byte_cap - total_bytes
+    failures: list[str] = []
+    for comment in block:
+        for match in re.finditer(r"(?i)(?:slack\s*[:=]\s*(\d+)|\b(\d+)\s+(?:B\s+)?slack\b)", comment):
+            raw = match.group(1) or match.group(2)
+            if raw is not None and int(raw) != live_slack:
+                failures.append(
+                    f"size_cap_comment: stated slack {int(raw)} != live size_slack {live_slack}"
+                )
+    return failures
+
+
+def duplicate_test_stem_findings(
+    root: Path, *, max_bytes_per_test: int = 1800
+) -> dict[str, object]:
+    """Detect consolidated redundant test files, duplicate subsystem stems, and heavy boilerplate."""
+    tests_dir = Path(root) / "tests" / "scripts"
+    if not tests_dir.is_dir():
+        return {"consolidated_reintroduced": [], "duplicate_stems": {}, "high_boilerplate": []}
+    stems: dict[str, list[str]] = {}
+    reintroduced: list[str] = []
+    high_boilerplate: list[dict[str, object]] = []
+    for path in sorted(tests_dir.glob("test_*.py")):
+        if path.name in _CONSOLIDATED_TEST_FILES:
+            reintroduced.append(path.name)
+        parts = [
+            p
+            for p in path.stem.removeprefix("test_").removeprefix("chaos_engine_").removeprefix("issue_").split("_")
+            if not re.fullmatch(r"\d+|v\d+|epic", p)
+        ]
+        key = "_".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else path.stem)
+        stems.setdefault(key, []).append(path.name)
+        try:
+            text = _read(path)
+            size = path.stat().st_size
+        except OSError:
+            continue
+        test_count = len(re.findall(r"^\s*def test_", text, re.MULTILINE))
+        bpt = size // max(test_count, 1)
+        if size > 3072 and bpt > max_bytes_per_test:
+            high_boilerplate.append({"file": path.name, "bytes": size, "tests": test_count, "bytes_per_test": bpt})
+    return {
+        "consolidated_reintroduced": reintroduced,
+        "duplicate_stems": {k: v for k, v in sorted(stems.items()) if len(v) > 1},
+        "high_boilerplate": high_boilerplate,
+    }
+
+
+def size_cap_bump_failures(
+    root: Path, byte_cap: int = SIZE_CAP, base_cap: int = _BASELINE_SIZE_CAP
+) -> list[str]:
+    """Fail when SIZE_CAP was bumped without dead-code/test pruning and measured census justification."""
+    if byte_cap <= base_cap:
+        return []
+    failures: list[str] = []
+    script = Path(root) / "scripts" / "ci" / "check_repo_hygiene.py"
+    block_text = ""
+    if script.is_file():
+        lines = _read(script).splitlines()
+        idx = next((i for i, line in enumerate(lines) if line.startswith("SIZE_CAP =")), None)
+        if idx is not None:
+            pos = idx - 1
+            comments: list[str] = []
+            while pos >= 0 and lines[pos].lstrip().startswith("#"):
+                comments.append(lines[pos])
+                pos -= 1
+            block_text = "\n".join(reversed(comments))
+    if not re.search(r"measured\s+census\s+\d+", block_text, re.IGNORECASE) or "pruning" not in block_text.casefold():
+        failures.append("size_cap_bump: comment must cite 'Measured census <bytes>' and pruning justification")
+    if dead_modules(root):
+        failures.append("size_cap_bump: dead_modules remain unpruned")
+    stem_info = duplicate_test_stem_findings(root)
+    if stem_info["consolidated_reintroduced"]:
+        failures.append(f"size_cap_bump: consolidated redundant tests exist: {stem_info['consolidated_reintroduced']}")
+    return failures
+
+
+def quarantine_audit(root: Path) -> tuple[int, list[str]]:
+    """Count active entries in tests/scripts/quarantine.txt and flag untagged additions."""
+    qfile = Path(root) / "tests" / "scripts" / "quarantine.txt"
+    if not qfile.is_file():
+        return 0, []
+    count = 0
+    failures: list[str] = []
+    section_has_issue = False
+    for lineno, raw in enumerate(qfile.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            if re.search(r"(?:issue[-_\s]*|#)\d+", stripped, re.IGNORECASE):
+                section_has_issue = True
+            continue
+        code_part, sep, comment_part = stripped.partition("#")
+        entry = code_part.strip()
+        if not entry:
+            continue
+        count += 1
+        has_tag = bool(sep and re.search(r"(?:issue[-_\s]*|#)\d+", comment_part, re.IGNORECASE))
+        if not (has_tag or section_has_issue):
+            failures.append(f"quarantine.txt:{lineno}: missing # issue-NNN tag on {entry}")
+    return count, failures
 
 
 def _git_untracked(root: Path) -> list[str]:
@@ -800,6 +937,24 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             continue
     print(f"size_slack: {SIZE_CAP - total_bytes}")
+    if not arguments.include_untracked:
+        for failure in size_cap_comment_failures(root, total_bytes):
+            exit_code = 1
+            print(f"size_cap_comment: {failure}")
+    stem_info = duplicate_test_stem_findings(root)
+    for item in stem_info["consolidated_reintroduced"]:
+        exit_code = 1
+        print(f"test_stem_consolidation: {item} should remain consolidated (#673)")
+    print(f"duplicate_test_stems: {len(stem_info['duplicate_stems'])}")
+    print(f"high_boilerplate_tests: {len(stem_info['high_boilerplate'])}")
+    for failure in size_cap_bump_failures(root):
+        exit_code = 1
+        print(f"size_cap_bump: {failure}")
+    q_count, q_failures = quarantine_audit(root)
+    print(f"quarantine_count: {q_count}")
+    for failure in q_failures:
+        exit_code = 1
+        print(f"quarantine_audit: {failure}")
     print(tracked_file_delta(root))
     bootstrap_check = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parent / "build_bootstrap.py"), "--check"],

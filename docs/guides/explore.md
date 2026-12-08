@@ -48,6 +48,15 @@ Industry is inferred as telecom, banking, or insurance with a confidence score. 
 
 ## Search
 
-`tool.py retrieve --scope overlay` and the default mix read the overlay. MemPalace rooms are `kb_domain`, `kb_app`, `kb_technical`, and `kb_skills`. Graphify indexes `knowledge/` and cited code paths. Sync refreshes the local overlay index. A miss is `miss`, `stale-index`, or `empty-scope`. Doctor prints `overlay-index: fresh` or `overlay-index: stale`.
+`tool.py retrieve --scope overlay` and the default mix read the overlay. MemPalace rooms are `kb_domain`, `kb_app`, `kb_technical`, and `kb_skills`. Graphify indexes `knowledge/`, `wiki/`, and cited `path::Symbol` code anchors (`tool.py brain explain <symbol>`). Sync refreshes the local overlay index. A miss is `miss`, `stale-index`, or `empty-scope`. Doctor prints `overlay-index: fresh` or `overlay-index: stale`.
+
+## Optional Obsidian Setup (`raw/` + `wiki/`)
+
+The overlay ships an Obsidian-compatible Knowledge Vault (`overlay.vault_mode`, default `true`) requiring zero plugins or external services:
+
+- `raw/` + `raw/assets/`: immutable drop zone for PRDs, PDFs, transcripts, and images (`guard.py` blocks agent edits/deletes on existing `raw/**` files).
+- `wiki/` (`index.md`, `log.md`, `domain/`, `entities/`, `concepts/`, `decisions/`): compiled Markdown notes with YAML frontmatter and `[[wikilinks]]`, mapped to MemPalace `kb_domain` and `kb_app`.
+- Workflow loop: drop sources (`raw/` or `tool.py vault ingest`), run `tool.py vault scan-raw`, compile notes, file analyses back with `tool.py vault file-back`, regenerate `wiki/index.md` via `tool.py vault rebuild-index`, and validate links/frontmatter/staleness/duplicates/secrets via `tool.py vault lint`.
+- Optional viewer: open `.chaos-engine-user/` (or set `overlay.path` to an external vault such as `~/Documents/Vault`) in Obsidian Desktop, VS Code, or GitHub, and set Obsidian's attachment folder to `raw/assets`.
 
 Host discovery is in [explore-hosts.md](explore-hosts.md). Provenance rules are in [memory-provenance.md](../../harness/references/harness-learn.md#memory-provenance-trust-and-quarantine).

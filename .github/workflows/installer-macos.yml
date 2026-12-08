@@ -7,9 +7,15 @@ on:
       - "install.sh"
       - "install.ps1"
       - "installer/**"
+      - "harness/hooks/**"
       - "harness/runtime/dependencies*"
       - "harness/runtime/dependencies_parts/**"
+      - "harness/runtime/hosts*"
+      - "harness/runtime/hosts_parts/**"
+      - "harness/runtime/user_layer.py"
+      - "harness/runtime/plan_*"
       - "tests/installer/**"
+      - "tests/scripts/test_hook_parity.py"
       - ".github/workflows/installer-macos.yml"
   push:
     branches: [main]
@@ -17,9 +23,15 @@ on:
       - "install.sh"
       - "install.ps1"
       - "installer/**"
+      - "harness/hooks/**"
       - "harness/runtime/dependencies*"
       - "harness/runtime/dependencies_parts/**"
+      - "harness/runtime/hosts*"
+      - "harness/runtime/hosts_parts/**"
+      - "harness/runtime/user_layer.py"
+      - "harness/runtime/plan_*"
       - "tests/installer/**"
+      - "tests/scripts/test_hook_parity.py"
       - ".github/workflows/installer-macos.yml"
 
 concurrency:
@@ -38,10 +50,6 @@ jobs:
         run: python -m pip install pytest pyyaml
       - name: Offline installer tests
         run: python -m pytest -q -p no:cacheprovider tests/installer
-        env:
-          CHAOS_ENGINE_SKIP_TOOLS: "1"
-      - name: Hook parity offline pin and installer surfaces
-        run: python -m pytest -v -p no:cacheprovider tests/installer/test_hook_parity.py
         env:
           CHAOS_ENGINE_SKIP_TOOLS: "1"
       - uses: actions/setup-node@v7

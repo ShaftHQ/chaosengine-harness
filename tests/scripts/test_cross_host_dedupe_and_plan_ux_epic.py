@@ -30,7 +30,7 @@ from runtime import (  # noqa: E402
     setup_optimizer,
     user_layer,
 )
-from runtime.repo_layout import hooks_root  # noqa: E402
+from runtime.repo_layout import hooks_root, installer_entry, tool_entry  # noqa: E402
 
 
 def _load(path: Path, name: str):
@@ -697,3 +697,198 @@ def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without
         "tok",
     )
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
+
+
+# 8. Issue #674: Unified Grok Build / Cursor plan & todo_write mirroring parity
+def test_issue_674_unified_grok_cursor_plan_mirroring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iso_tasks(tmp_path, monkeypatch)
+    (tmp_path / ".chaos-engine").mkdir()
+    kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic674_kernel")
+    matchers = json.loads((hooks_root(ROOT) / "matchers.json").read_text(encoding="utf-8"))
+    obs_re = re.compile("(?:" + "|".join(matchers["observational"]) + ")", re.I)
+
+    # (a) Every tool in kernel._TODO_TOOLS must match matchers.json["observational"]
+    for tool_name in sorted(kernel._TODO_TOOLS):
+        assert obs_re.fullmatch(tool_name), f"{tool_name!r} missing from matchers.json['observational']"
+        assert tool_name.casefold() in plan_model._FULL_LIST_TODO_TOOLS_FOLDED or tool_name.casefold() in {"taskcreate", "taskupdate"}
+
+    # (b) todo_write: merge=false create, merge=true single-step update, cancelled/canceled -> skipped
+    guard_clear_payload = {
+        "merge": False,
+        "title": "Unified Grok Fix",
+        "todos": [
+            {"id": "1", "content": "Inspect matcher", "status": "completed"},
+            {"id": "2", "content": "Patch plan_model", "status": "in_progress"},
+            {"id": "3", "content": "Verify tests", "status": "pending"},
+        ],
+    }
+    assert kernel.mirror_todo_tool("todo_write", guard_clear_payload, session_id="grok-u1") is True
+    loaded = plan_model.load("session-grok-u1")
+    assert loaded["goal"] == "Unified Grok Fix"
+    assert [s["status"] for s in loaded["steps"]] == ["done", "in_progress", "pending"]
+
+    assert kernel.mirror_todo_tool(
+        "todo_write",
+        {"merge": True, "todos": [{"id": "2", "status": "cancelled"}]},
+        session_id="grok-u1",
+    ) is True
+    loaded = plan_model.load("session-grok-u1")
+    assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "pending"]
+
+    assert kernel.mirror_todo_tool(
+        "cursor/update_todos",
+        {"merge": True, "todos": [{"id": "3", "content": "Verify tests", "status": "canceled"}]},
+        session_id="grok-u1",
+    ) is True
+    loaded = plan_model.load("session-grok-u1")
+    assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "skipped"]
+
+    # (c) create_plan / CreatePlan / cursor/create_plan with Markdown-only plan string
+    for tool_name, sid in (
+        ("create_plan", "grok-cp1"),
+        ("CreatePlan", "grok-cp2"),
+        ("cursor/create_plan", "grok-cp3"),
+    ):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        ok = kernel.mirror_todo_tool(
+            tool_name,
+            {"name": f"Plan {sid}", "plan": "---\nname: Ignored\n---\n- [x] Step A\n- [ ] Step B\n"},
+            session_id=sid,
+        )
+        assert ok is True
+        cp_plan = plan_model.load(f"session-{sid}")
+        assert cp_plan["goal"] == f"Plan {sid}"
+        assert [s["status"] for s in cp_plan["steps"]] == ["done", "pending"]
+
+    # (d) .cursor/plans/*.plan.md & .grok/plans/*.plan.md Write fallback (non-plan .md ignored)
+    assert kernel.mirror_todo_tool("Write", {"file_path": "docs/notes.md", "content": "- [ ] Nope"}, session_id="grok-md") is False
+    for tool_name, path, sid in (
+        ("Write", ".cursor/plans/fix-auth.plan.md", "grok-md1"),
+        ("write_file", ".grok/plans/ship-it.plan.md", "grok-md2"),
+    ):
+        sub = tmp_path / sid
+        sub.mkdir()
+        _iso_tasks(sub, monkeypatch)
+        assert kernel.mirror_todo_tool(
+            tool_name,
+            {"file_path": path, "content": "---\nname: Disk Plan\n---\n- [ ] Read\n- [x] Ship\n"},
+            session_id=sid,
+        ) is True
+        md_plan = plan_model.load(f"session-{sid}")
+        assert [s["status"] for s in md_plan["steps"]] == ["pending", "done"]
+
+
+# 9. Consolidated #668 hook stability tests (#673 Wave 1)
+def _hook_env_668(tmp: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CHAOS_ENGINE_")}
+    env.update(
+        {
+            "TMPDIR": str(tmp),
+            "TEMP": str(tmp),
+            "TMP": str(tmp),
+            "HOME": str(tmp / "home"),
+            "XDG_STATE_HOME": str(tmp / "xdg-state"),
+            "CHAOS_ENGINE_TASKS_DIR": str(tmp / "tasks"),
+            "CHAOS_ENGINE_STORE_REFRESH": "0",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+    )
+    return env
+
+
+def _run_hook_668(cwd: Path, event: dict, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(hooks_root(ROOT) / "guard.py")],
+        input=json.dumps(event),
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(cwd),
+        env=env,
+    )
+
+
+def test_hook_runtime_stability_668_stop_dedupe_and_nested_cwd(tmp_path: Path) -> None:
+    import time
+
+    project = tmp_path / "repo"
+    ce_dir = project / ".chaos-engine"
+    ce_dir.mkdir(parents=True)
+    jobs = project / ".chaos-engine-state" / "jobs"
+    for name, cmd in (("bg-1", "server"),):
+        (jobs / name).mkdir(parents=True)
+        (jobs / name / "lease.json").write_text(
+            json.dumps({"state": "running", "pid": os.getpid(), "command": cmd, "heartbeat_at": time.time(), "stale_s": 3600}),
+            encoding="utf-8",
+        )
+    env = _hook_env_668(tmp_path)
+    event = {"hook_event_name": "Stop", "session_id": "stop-dedupe-1", "cwd": str(project)}
+    first = _run_hook_668(project, event, env)
+    assert first.returncode == 0 and "Background tasks still running" in first.stdout
+    second = _run_hook_668(project, event, env)
+    assert second.returncode == 0 and second.stdout.strip() == "{}"
+
+    (jobs / "bg-2").mkdir(parents=True)
+    (jobs / "bg-2" / "lease.json").write_text(
+        json.dumps({"state": "running", "pid": os.getpid(), "command": "worker", "heartbeat_at": time.time(), "stale_s": 3600}),
+        encoding="utf-8",
+    )
+    retry = _run_hook_668(project, {**event, "stop_hook_active": True}, env)
+    assert retry.returncode == 0 and retry.stdout.strip() == "{}"
+
+    # Nested .chaos-engine cwd writes state to project root + verify_install names drift path
+    entry_gate = _load(hooks_root(ROOT) / "entry_gate.py", "ce_entry_gate_668")
+    entry_gate.mark_entrypoint_acked("nested-cwd-sess", root=project)
+    res = _run_hook_668(
+        ce_dir,
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "rm -rf /tmp/nonexistent-deny-test"},
+            "session_id": "nested-cwd-sess",
+            "tool_use_id": "call-nested-1",
+            "cwd": str(ce_dir),
+        },
+        env,
+    )
+    assert res.returncode == 0 and not (ce_dir / ".chaos-engine-state").exists() and (project / ".chaos-engine-state").is_dir()
+
+    install_mod = _load(installer_entry(ROOT, "install.py"), "ce_install_668_drift")
+    (ce_dir / "manifest.json").write_text(
+        json.dumps({"schemaVersion": install_mod.SCHEMA_VERSION, "source": {"kind": "local", "commit": "a" * 40}, "distribution": {"id": "portable", "policySha256": "0" * 64}, "hostToken": "0" * 64, "files": {}}) + "\n",
+        encoding="utf-8",
+    )
+    (ce_dir / ".chaos-engine-state").mkdir(parents=True)
+    (ce_dir / ".chaos-engine-state" / "rogue.txt").write_text("x\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\.chaos-engine-state/rogue\.txt"):
+        install_mod.verify_install(ce_dir)
+
+
+def test_hook_runtime_stability_668_delegation_paths_and_cp1252(tmp_path: Path) -> None:
+    import time
+
+    gate = _load(hooks_root(ROOT) / "delegation_gate.py", "ce_delegation_gate_668")
+    project = tmp_path / "repo"
+    (project / ".chaos-engine").mkdir(parents=True)
+    (project / ".chaos-engine" / "tool.py").write_text('"""Tool"""\nwith open("foo/bar.py", "w") as f:\n    f.write("x")\n', encoding="utf-8")
+    (project / ".chaos-engine-state").mkdir(parents=True)
+    gate.writer_block("Bash", {"command": "python3 .chaos-engine/tool.py entry --full"}, ("python3 .chaos-engine/tool.py entry --full",), project, session_id="sess-a")
+    assert not (project / ".chaos-engine-state" / "direct-edits.jsonl").exists()
+    assert gate._script_product_paths('open(".chaos-engine/tool.py", "w"); open(".chaos-engine-state/x.txt", "w"); open("src/app.py", "w")', project) == [(project / "src" / "app.py").resolve().as_posix()]
+    gate._log_direct(project, ["src/a.py"], session_id="sess-a")
+    gate._log_direct(project, ["src/b.py"], session_id="sess-b")
+    with (project / ".chaos-engine-state" / "direct-edits.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"rung": "direct", "line": "rung=direct src/old.py", "recorded_at": time.time() - (gate.TTL_SECONDS + 100), "session_id": "sess-a"}) + "\n")
+    summary_a = gate.stop_summary(project, session_id="sess-a")
+    assert "direct edits: 1" in summary_a and "src/a.py" in summary_a and "src/b.py" not in summary_a and "src/old.py" not in summary_a
+
+    # CP1252 stdout check
+    env = {**_hook_env_668(tmp_path), "PYTHONIOENCODING": "cp1252"}
+    tool_py = str(tool_entry(ROOT))
+    assert subprocess.run([sys.executable, tool_py, "entry", "--full"], cwd=str(ROOT), env=env, capture_output=True, check=False).returncode == 0
+    assert subprocess.run([sys.executable, tool_py, "plan", "new", "cp1252-test", "--from-md", "/dev/stdin"], input="- [ ] Verify → Unicode ✓ box ╭─\n", cwd=str(ROOT), env=env, capture_output=True, text=True, check=False).returncode == 0
+    assert subprocess.run([sys.executable, tool_py, "plan", "show", "cp1252-test", "--format", "term"], cwd=str(ROOT), env=env, capture_output=True, check=False).returncode == 0
