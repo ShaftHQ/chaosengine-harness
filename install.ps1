@@ -302,15 +302,15 @@ function Install-ChaosEngineUv([string]$Work) {
     $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
     if ($architecture -eq "X64") {
         $target = "x86_64-pc-windows-msvc"
-        $digest = "297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683"
+        $digest = "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
     }
     elseif ($architecture -eq "Arm64") {
         $target = "aarch64-pc-windows-msvc"
-        $digest = "f223bcd3fa010174ffeeb885cc1d5334bb81388640c65baa5b8b42b47017337e"
+        $digest = "c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9"
     }
     else { throw "Unsupported ChaosEngine platform: Windows/$architecture" }
     $archive = Join-Path $Work "uv.zip"
-    $uvUrl = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-$target.zip"
+    $uvUrl = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$target.zip"
     if (-not (Invoke-ChaosEngineCurlDownload $uvUrl $archive)) {
         $proxy = Get-ChaosEngineProxy
         if (-not [string]::IsNullOrWhiteSpace($proxy)) {
