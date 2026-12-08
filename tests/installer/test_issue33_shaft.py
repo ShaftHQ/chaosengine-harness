@@ -41,6 +41,7 @@ def _modules():
     def load(name, path):
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
         spec.loader.exec_module(module)
         return module
 
@@ -572,7 +573,9 @@ def test_harness_fixture_origin_does_not_capture_shaft_downloads(monkeypatch):
 
     monkeypatch.setenv("CHAOS_ENGINE_FIXTURE_ORIGIN", "http://127.0.0.1:1")
     monkeypatch.delenv("CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN", raising=False)
-    monkeypatch.setattr(sync.bootstrap, "github_request_token", lambda: ("shaft-test-token", "test"))
+    token_fn = lambda: ("shaft-test-token", "test")
+    monkeypatch.setattr(sync.bootstrap, "github_request_token", token_fn)
+    monkeypatch.setitem(sync.bootstrap._read_url_bytes.__globals__, "github_request_token", token_fn)
     url = (
         "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/"
         "10.4.20261108/shaft-skills/ce-addons/shaft-engine-users/addon.json"
