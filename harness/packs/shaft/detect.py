@@ -426,12 +426,20 @@ def doctor_readiness(
     components = agentic.get("components") if isinstance(agentic.get("components"), dict) else {}
     installed_ver = str(agentic.get("version") or "")
 
+    env = os.environ if environ is None else environ
+    search_path = env.get("PATH")
     cli_comp = components.get("shaft-cli") if isinstance(components.get("shaft-cli"), dict) else {}
     cli_path = str(cli_comp.get("path") or "")
-    cli_on_path = shutil.which("shaft") or shutil.which("shaft-cli")
+    cli_on_path = (
+        (shutil.which("shaft", path=search_path) or shutil.which("shaft-cli", path=search_path))
+        if search_path != ""
+        else None
+    )
     cli_present = bool((cli_path and Path(cli_path).is_file()) or cli_on_path)
-    if cli_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
-        cli_row: dict[str, object] = {"status": "healthy", "version": installed_ver or "path"}
+    if USER in denied(project) and not cli_present:
+        cli_row: dict[str, object] = {"status": "opt-out"}
+    elif cli_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
+        cli_row = {"status": "healthy", "version": installed_ver or "path"}
     elif cli_present:
         cli_row = {
             "status": "outdated",
@@ -448,8 +456,10 @@ def doctor_readiness(
     mcp_comp = components.get("shaft-mcp") if isinstance(components.get("shaft-mcp"), dict) else {}
     mcp_path = str(mcp_comp.get("path") or "")
     mcp_present = bool(mcp_path and Path(mcp_path).is_file())
-    if mcp_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
-        mcp_row: dict[str, object] = {
+    if USER in denied(project) and not mcp_present:
+        mcp_row: dict[str, object] = {"status": "opt-out"}
+    elif mcp_present and (not _known(expected_version) or not installed_ver or installed_ver == expected_version):
+        mcp_row = {
             "status": "healthy",
             "version": installed_ver,
             "client": str(agentic.get("client") or mcp_comp.get("client") or ""),

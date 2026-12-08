@@ -1077,8 +1077,13 @@ def _engine_doctor_lines(document: dict[str, object]) -> list[str]:
         for comp in (_ENGINE_PACK + "-skills", _ENGINE_PACK + "-cli", _ENGINE_PACK + "-mcp"):
             row = readiness.get(comp)
             if isinstance(row, dict):
-                detail = str(row.get("tag") or row.get("version") or row.get("status") or "")
-                lines.append(f"{comp}: {row.get('status')} ({detail})")
+                status = str(row.get("status") or "")
+                detail = str(row.get("tag") or row.get("version") or "")
+                line = f"{comp}: {status}" + (f" ({detail})" if detail and detail != status else "")
+                fix = row.get("fixNext")
+                if isinstance(fix, str) and fix.strip():
+                    line += f" - {fix.strip()}"
+                lines.append(line)
     return lines
 
 
@@ -1089,7 +1094,7 @@ def _routing_doctor_lines(document: dict[str, object]) -> list[str]:
     return [f"routing: {r.get('summary') or r.get('status')}"]
 
 
-def attach_engine_doctor(result: dict, project: Path) -> dict:
+def attach_engine_doctor(result: dict, project: Path, *, environ: dict[str, str] | None = None) -> dict:
     """Warn on a skills-tag mismatch, or when a detected user project has no skills."""
     if not isinstance(result, dict):
         return result
@@ -1103,7 +1108,7 @@ def attach_engine_doctor(result: dict, project: Path) -> dict:
     if note:
         updated[_ENGINE_PACK + "Skills"] = note
     readiness_fn = getattr(engine, "doctor_readiness", None)
-    readiness = readiness_fn(Path(project)) if callable(readiness_fn) else None
+    readiness = readiness_fn(Path(project), environ=environ) if callable(readiness_fn) else None
     if isinstance(readiness, dict):
         updated[_ENGINE_PACK + "Readiness"] = readiness
     return updated

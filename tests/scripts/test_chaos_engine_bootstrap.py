@@ -236,8 +236,31 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         """#5253: adjacent literals in the documented POSIX one-liner go red."""
         source = Path(__file__).read_text(encoding="utf-8")
         snippet = source_segment_for_function(
-            source, "test_documented_command_contains_the_bounded_initial_fetch_contract"
+            source, "test_documented_posix_one_liner_uses_explicit_concatenation"
         )
+        posix_command = (
+            'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"'
+            + " | bash"
+        )
+        windows_command = (
+            'irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex'
+        )
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        install = install_doc(ROOT).read_text(encoding="utf-8")
+        self.assertIn(posix_command, readme)
+        self.assertIn(posix_command, install)
+        self.assertIn(windows_command, readme)
+        self.assertIn(windows_command, install)
+        powershell = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        shell = (ROOT / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("CHAOS_ENGINE_REPOSITORY", powershell)
+        self.assertIn("CHAOS_ENGINE_REPOSITORY", shell)
+        self.assertIn("bootstrap.py", powershell)
+        self.assertIn("bootstrap.py", shell)
+        self.assertIn("--project", powershell)
+        self.assertIn("--project", shell)
+        self.assertIn("for ($attempt = 0; $attempt -lt 4; $attempt++)", powershell)
+        self.assertIn("curl -fsSL --retry 3", shell)
         self.assertTrue(
             has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"),
             "detector must catch adjacent literals",

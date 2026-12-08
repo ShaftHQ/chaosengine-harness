@@ -385,6 +385,7 @@ def _provision_shaft_agentic_tools(
     *,
     skip_tools: bool,
     skip_pack_post_install: bool,
+    clients: tuple[str, ...] | list[str] | None = None,
 ) -> None:
     """Idempotently install/update ``shaft-cli`` & ``shaft-mcp`` in SHAFT-detected projects."""
     try:
@@ -396,6 +397,7 @@ def _provision_shaft_agentic_tools(
                 opener,
                 skip_tools=skip_tools,
                 skip_pack_post_install=skip_pack_post_install,
+                clients=clients,
             )
     except Exception as error:  # noqa: BLE001 - optional agentic tool provisioning must not fail core install.
         print(f"warning: SHAFT agentic tools provisioning skipped ({error}).", file=sys.stderr)
@@ -584,6 +586,12 @@ def _run_core_install(
         }
     legacy_layout = getattr(installer, "legacy_profile_layout", None)
     legacy_packs = legacy_layout(project / ".chaos-engine") if callable(legacy_layout) else []
+    pre_shaft_clients: tuple[str, ...] | None = completion_targets
+    if pre_shaft_clients is None:
+        sync_mod = _load_shaft_sync_module(project, source)
+        detect_fn = getattr(sync_mod, "_detect_host_clients", None) if sync_mod is not None else None
+        if callable(detect_fn):
+            pre_shaft_clients = tuple(detect_fn(project, os.environ))
     confirm("Install core")
     reporter.start("Install core", remaining=remaining("Install core"))
     reporter.trace(f"install core commit={commit} distribution={distribution}")
@@ -636,6 +644,7 @@ def _run_core_install(
         opener,
         skip_tools=skip_tools,
         skip_pack_post_install=bool(getattr(install_args, "skip_pack_post_install", False)),
+        clients=pre_shaft_clients,
     )
     _finish_host_completion(installer, project, completion_targets, already_wired=not skip_tools)
     suggest = getattr(installer, "suggest_addons", None)

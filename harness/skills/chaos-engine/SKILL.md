@@ -37,7 +37,7 @@ Lean parity: refactor/delete superseded code first, consolidate tests, keep 8-ho
 
 ### Delegation ladder
 
-Default `single` (`--direct`|`--orchestrated`). Opt-in `orchestrated` ([cycle](../../references/delivery-cycle.md)): free-first (`free=unreachable-declined`|`free=too-complex`->cheapest paid, lowest viable tier); epic skips free (`epic-skips-free`, `epic-no-second-free`); fixer `high` (`follows-adv-or-ci-report`); reviewer `high`, highest available reasoning effort (quota miss stays at `high`).
+Default `single` (`--direct`|`--orchestrated`). Opt-in `orchestrated` ([cycle](../../references/delivery-cycle.md)): free-first at highest available reasoning effort (`free=unreachable-declined`|`free=too-complex`->cheapest paid, lowest viable tier); epic skips free (`epic-skips-free`, `epic-no-second-free`); fixer `high` (`follows-adv-or-ci-report`); reviewer `high`, not xhigh (quota miss stays at `high`).
 
 ## Check and deliver
 
