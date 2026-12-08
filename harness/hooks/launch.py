@@ -422,8 +422,15 @@ def read_hook_time(root: pathlib.Path) -> dict[str, object]:
     return {"invocations": count, "milliseconds": total_ms, "by_event": by_event}
 
 
-def _overlay_root(path: pathlib.Path) -> str:
-    return str(path.resolve().parents[1])
+def _overlay_roots(path: pathlib.Path) -> list[str]:
+    resolved = path.resolve()
+    overlay = resolved.parents[1]
+    roots = [str(overlay)]
+    if not (overlay / "runtime").is_dir() and len(resolved.parents) > 2:
+        harness_dir = resolved.parents[2] / "harness"
+        if (harness_dir / "runtime").is_dir():
+            roots.append(str(harness_dir))
+    return roots
 
 
 def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
@@ -467,7 +474,7 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
                 raise
             except Exception:
                 pass
-    overlay_root = _overlay_root(path)
+    overlay_roots = _overlay_roots(path)
     ptr = base / HOOK_PYTHON_POINTER
     py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
     # Already the pointer target: a second execv is another interpreter start (#550).
@@ -476,8 +483,10 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
 
         existing_pp = os.environ.get("PYTHONPATH", "")
         parts = [item for item in existing_pp.split(os.pathsep) if item]
-        if overlay_root not in parts:
-            os.environ["PYTHONPATH"] = os.pathsep.join([overlay_root, *parts])
+        for r in reversed(overlay_roots):
+            if r not in parts:
+                parts.insert(0, r)
+        os.environ["PYTHONPATH"] = os.pathsep.join(parts)
         note_hook_time()
         if os.name == "nt":
             raise SystemExit(
@@ -493,8 +502,9 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
             tmp.seek(0)
             os.dup2(tmp.fileno(), 0)
         os.execv(py, [py, str(path)])  # nosec B606 - argv is fixed managed python + guard path
-    if overlay_root not in sys.path:
-        sys.path.insert(0, overlay_root)
+    for r in reversed(overlay_roots):
+        if r not in sys.path:
+            sys.path.insert(0, r)
     if data is not None:
         sys.stdin = io.StringIO(data)
     try:

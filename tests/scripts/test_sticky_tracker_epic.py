@@ -226,16 +226,17 @@ def test_render_tui_rich_ansi_and_no_color(monkeypatch):
     assert "[1]" in rich and "[2]" in rich and "[3]" in rich
     assert "↳ Running unit suite now (01:15)" in "\n".join(stripped)
     assert "↳ boom assertion failed" in "\n".join(stripped)
-    assert "watching demo-task" in "\n".join(stripped)
+    assert "Reopen: ce-plan" in "\n".join(stripped)
     assert "Ctrl+C to close" in "\n".join(stripped)
     assert all(len(line) <= 68 for line in stripped)
-    assert "…" in "\n".join(stripped)
+    # #695 v2 wraps verbose step titles cleanly across multiple lines without ellipsis truncation
+    assert "cleanly" in "\n".join(stripped)
 
     plain = plan_render.render_tui(plan, caps_plain, elapsed_seconds=75)
     plain_lines = plain.splitlines()
     assert "\x1b[" not in plain
     assert plain_lines[0].startswith("┌")
-    assert "…" in plain
+    assert "cleanly" in plain
     assert all(len(line) <= 68 for line in plain_lines)
 
 
@@ -247,7 +248,8 @@ def test_pane_geometry_68x24_and_native_widths(tmp_path, monkeypatch):
 
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "gnome-terminal" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path / "win", env=_env(DISPLAY=":1")) == "launched"
-    assert "--geometry=68x24" in popped[0]
+    assert any(arg.startswith("--geometry=96x") for arg in popped[0])
+    assert "--hide-menubar" in popped[0]
 
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "tmux" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path / "tmux", env=_env(TMUX="1", TMUX_PANE="%1")) == "launched"

@@ -878,8 +878,8 @@ install_offline_bundle() {
     break
   done
   [ -n "$ce_restore_python" ] || fail "Python 3.11+ is required for --from-bundle."
-  work=$(mktemp -d "${ce_tmp_root}/chaos-engine-bundle-XXXXXX")
-  ce_project_snap=$(mktemp -d "${ce_tmp_root}/ce-snap-XXXXXX")
+  work=$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bundle-XXXXXX")
+  ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
   ce_rollback_snap="$work/ce-rollback"
   ce_snapshot_ready=
   ce_rollback_ready=
@@ -1123,8 +1123,8 @@ case "${1:-}" in
     ;;
 esac
 
-work="$(mktemp -d "${ce_tmp_root}/chaos-engine-bootstrap-XXXXXX")"
-ce_project_snap=$(mktemp -d "${ce_tmp_root}/ce-snap-XXXXXX")
+work="$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bootstrap-XXXXXX")"
+ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
 ce_rollback_snap="$work/ce-rollback"
 ce_snapshot_ready=
 ce_rollback_ready=

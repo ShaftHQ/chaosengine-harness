@@ -10,7 +10,10 @@ from pathlib import Path
 from unittest import mock
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
+_REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO))
+from runtime.repo_layout import runtime_root  # noqa: E402
+sys.path.insert(0, str(runtime_root(_REPO)))
 import hosts  # noqa: E402
 
 
