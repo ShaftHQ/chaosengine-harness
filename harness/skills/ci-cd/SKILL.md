@@ -8,7 +8,7 @@ license: MIT
 
 # CI/CD tiers and PR merge time
 
-Fix the loop first, then the slowest leg. Commands: [references/ci-cd-playbook.md](references/ci-cd-playbook.md); multi-job triage & shard isolation: [references/pr-ci-triage.md](references/pr-ci-triage.md).
+Fix the loop first, then the slowest leg. [Playbook](references/ci-cd-playbook.md); [PR triage](references/pr-ci-triage.md); [deps & releases](references/release-and-dependency-hygiene.md).
 
 ## Decide
 
