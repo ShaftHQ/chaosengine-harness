@@ -9,44 +9,44 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 
 | Name | Opt | Default | Flag | Env | Effect | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| `network.offline` | opt-in | `false` | --offline | `CHAOS_ENGINE_OFFLINE` | Use only the cache or --from-bundle. Also CHAOS_ENGINE_OFFLINE. | [owner](../../harness/runtime/install_options.py#L170) |
-| `network.use_gh_token` | opt-out | `true` |  | `CHAOS_ENGINE_GH_AUTH` | Read gh auth token for downloads. CHAOS_ENGINE_GH_AUTH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L213) |
-| `install.optimize` | opt-out | `true` | --no-optimize |  | Run Optimize existing setup after activate. --no-optimize turns it off. | [owner](../../harness/runtime/install_options.py#L241) |
-| `install.migrate_to_user` | opt-in | `false` | --migrate-to-user |  | Move an existing project install to user scope. | [owner](../../harness/runtime/install_options.py#L254) |
-| `hosts.infer` | opt-out | `true` | --no-infer-hosts | `CHAOS_ENGINE_INFER_HOSTS` | Infer the host from the environment. --no-infer-hosts turns it off. | [owner](../../harness/runtime/install_options.py#L346) |
-| `hosts.grok.lean_skills` | opt-in | `false` | --lean-grok-skills | `CHAOS_ENGINE_LEAN_GROK_SKILLS` | Disable Grok bundled game-* and imagine skills. Also CHAOS_ENGINE_LEAN_GROK_SKILLS=1. | [owner](../../harness/runtime/install_options.py#L375) |
-| `hosts.register_plugins` | opt-out | `true` | --no-register-plugins | `CHAOS_ENGINE_REGISTER_PLUGINS` | Register Codex and Claude plugins. --no-register-plugins turns it off. | [owner](../../harness/runtime/install_options.py#L390) |
+| `network.offline` | opt-in | `false` | --offline | `CHAOS_ENGINE_OFFLINE` | Use only the cache or --from-bundle. Also CHAOS_ENGINE_OFFLINE. | [owner](../../harness/runtime/install_options.py#L171) |
+| `network.use_gh_token` | opt-out | `true` |  | `CHAOS_ENGINE_GH_AUTH` | Read gh auth token for downloads. CHAOS_ENGINE_GH_AUTH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L214) |
+| `install.optimize` | opt-out | `true` | --no-optimize |  | Run Optimize existing setup after activate. --no-optimize turns it off. | [owner](../../harness/runtime/install_options.py#L242) |
+| `install.migrate_to_user` | opt-in | `false` | --migrate-to-user |  | Move an existing project install to user scope. | [owner](../../harness/runtime/install_options.py#L255) |
+| `hosts.infer` | opt-out | `true` | --no-infer-hosts | `CHAOS_ENGINE_INFER_HOSTS` | Infer the host from the environment. --no-infer-hosts turns it off. | [owner](../../harness/runtime/install_options.py#L347) |
+| `hosts.grok.lean_skills` | opt-in | `false` | --lean-grok-skills | `CHAOS_ENGINE_LEAN_GROK_SKILLS` | Disable Grok bundled game-* and imagine skills. Also CHAOS_ENGINE_LEAN_GROK_SKILLS=1. | [owner](../../harness/runtime/install_options.py#L376) |
+| `hosts.register_plugins` | opt-out | `true` | --no-register-plugins | `CHAOS_ENGINE_REGISTER_PLUGINS` | Register Codex and Claude plugins. --no-register-plugins turns it off. | [owner](../../harness/runtime/install_options.py#L391) |
 | `components.memory` | opt-out | `true` | --without-memory, --with-memory |  | Set false to disable default-on memory. --without-memory / --with-memory. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.mempalace` | opt-out | `true` | --without-mempalace, --with-mempalace |  | Set false to disable default-on mempalace. --without-mempalace / --with-mempalace. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.graphify` | opt-out | `true` | --without-graphify, --with-graphify |  | Set false to disable default-on graphify. --without-graphify / --with-graphify. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.ponytail` | opt-out | `true` | --without-ponytail, --with-ponytail |  | Set false to disable default-on ponytail. --without-ponytail / --with-ponytail. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.caveman` | opt-out | `true` | --without-caveman, --with-caveman |  | Set false to disable default-on caveman. --without-caveman / --with-caveman. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.icm-architect` | opt-out | `true` | --without-icm-architect, --with-icm-architect |  | Set false to disable default-on icm-architect. --without-icm-architect / --with-icm-architect. | [owner](../../harness/runtime/install_options.py#L1) |
-| `addons.auto_detect` | opt-out | `true` | --no-auto-addons | `CHAOS_ENGINE_NO_AUTO_ADDONS` | Detect a project pack. --no-auto-addons turns it off. | [owner](../../harness/runtime/install_options.py#L419) |
-| `packs.post_install` | opt-out | `true` | --skip-pack-post-install | `CHAOS_ENGINE_PACK_POST_INSTALL` | Run the project pack postInstall. --skip-pack-post-install turns it off. | [owner](../../harness/runtime/install_options.py#L447) |
-| `mcp.publish` | opt-in | `false` | --with-mcp, --without-mcp | `CHAOS_ENGINE_WITH_MCP` | Publish CLI-equivalent MCP servers. Also CHAOS_ENGINE_WITH_MCP. | [owner](../../harness/runtime/install_options.py#L462) |
-| `mcp.maven_tools.enabled` | opt-in | `false` | --with-maven-tools | `CHAOS_ENGINE_WITH_MAVEN_TOOLS` | Install Maven Tools MCP. Also CHAOS_ENGINE_WITH_MAVEN_TOOLS. | [owner](../../harness/runtime/install_options.py#L494) |
-| `provision.tools` | opt-out | `true` | --skip-tools | `CHAOS_ENGINE_SKIP_TOOLS` | Provision uv, Python, Node, and the stores. --skip-tools turns it off. | [owner](../../harness/runtime/install_options.py#L523) |
-| `paths.modify_user_path` | opt-out | `true` | --no-modify-path | `CHAOS_ENGINE_MODIFY_PATH` | Change the user PATH on Windows. --no-modify-path turns it off. | [owner](../../harness/runtime/install_options.py#L554) |
-| `git_hooks.secret_guard` | opt-out | `true` | --no-secret-guard | `CHAOS_ENGINE_SECRET_GUARD` | Wire the secret guard into git hooks. --no-secret-guard turns it off. | [owner](../../harness/runtime/install_options.py#L646) |
-| `stores.schedule` | opt-out | `true` | --no-store-schedule | `CHAOS_ENGINE_STORE_SCHEDULE` | Install the daily store-refresh timer. --no-store-schedule turns it off. | [owner](../../harness/runtime/install_options.py#L683) |
-| `stores.refresh_on_session` | opt-out | `true` |  | `CHAOS_ENGINE_STORE_REFRESH` | Refresh a stale store when a session starts. CHAOS_ENGINE_STORE_REFRESH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L709) |
-| `ui.interactive` | opt-in | `false` | --interactive |  | Ask before each install operation. | [owner](../../harness/runtime/install_options.py#L785) |
-| `ui.ascii` | opt-in | `false` | --ascii | `CHAOS_ENGINE_ASCII` | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../harness/runtime/install_options.py#L828) |
-| `overlay.commit` | opt-in | `false` |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L852) |
-| `overlay.vault_mode` | opt-out | `true` |  |  | Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635). | [owner](../../harness/runtime/install_options.py#L861) |
-| `plan.sticky_comment` | opt-in | `false` |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L879) |
-| `plan.sticky_checklist` | opt-out | `true` |  | `CHAOS_ENGINE_STICKY_CHECKLIST` | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L889) |
-| `plan.auto_pane` | opt-out | `true` |  | `CHAOS_ENGINE_PLAN_AUTO_PANE` | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L901) |
-| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L925) |
-| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L926) |
-| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L927) |
-| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L928) |
-| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L929) |
-| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L930) |
-| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L931) |
-| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L932) |
-| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L933) |
+| `addons.auto_detect` | opt-out | `true` | --no-auto-addons | `CHAOS_ENGINE_NO_AUTO_ADDONS` | Detect a project pack. --no-auto-addons turns it off. | [owner](../../harness/runtime/install_options.py#L420) |
+| `packs.post_install` | opt-out | `true` | --skip-pack-post-install | `CHAOS_ENGINE_PACK_POST_INSTALL` | Run the project pack postInstall. --skip-pack-post-install turns it off. | [owner](../../harness/runtime/install_options.py#L448) |
+| `mcp.publish` | opt-in | `false` | --with-mcp, --without-mcp | `CHAOS_ENGINE_WITH_MCP` | Publish CLI-equivalent MCP servers. Also CHAOS_ENGINE_WITH_MCP. | [owner](../../harness/runtime/install_options.py#L463) |
+| `mcp.maven_tools.enabled` | opt-in | `false` | --with-maven-tools | `CHAOS_ENGINE_WITH_MAVEN_TOOLS` | Install Maven Tools MCP. Also CHAOS_ENGINE_WITH_MAVEN_TOOLS. | [owner](../../harness/runtime/install_options.py#L495) |
+| `provision.tools` | opt-out | `true` | --skip-tools | `CHAOS_ENGINE_SKIP_TOOLS` | Provision uv, Python, Node, and the stores. --skip-tools turns it off. | [owner](../../harness/runtime/install_options.py#L524) |
+| `paths.modify_user_path` | opt-out | `true` | --no-modify-path | `CHAOS_ENGINE_MODIFY_PATH` | Change the user PATH on Windows. --no-modify-path turns it off. | [owner](../../harness/runtime/install_options.py#L555) |
+| `git_hooks.secret_guard` | opt-out | `true` | --no-secret-guard | `CHAOS_ENGINE_SECRET_GUARD` | Wire the secret guard into git hooks. --no-secret-guard turns it off. | [owner](../../harness/runtime/install_options.py#L647) |
+| `stores.schedule` | opt-out | `true` | --no-store-schedule | `CHAOS_ENGINE_STORE_SCHEDULE` | Install the daily store-refresh timer. --no-store-schedule turns it off. | [owner](../../harness/runtime/install_options.py#L684) |
+| `stores.refresh_on_session` | opt-out | `true` |  | `CHAOS_ENGINE_STORE_REFRESH` | Refresh a stale store when a session starts. CHAOS_ENGINE_STORE_REFRESH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L710) |
+| `ui.interactive` | opt-in | `false` | --interactive |  | Ask before each install operation. | [owner](../../harness/runtime/install_options.py#L786) |
+| `ui.ascii` | opt-in | `false` | --ascii | `CHAOS_ENGINE_ASCII` | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../harness/runtime/install_options.py#L829) |
+| `overlay.commit` | opt-in | `false` |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L853) |
+| `overlay.vault_mode` | opt-out | `true` |  |  | Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635). | [owner](../../harness/runtime/install_options.py#L862) |
+| `plan.sticky_comment` | opt-in | `false` |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L880) |
+| `plan.sticky_checklist` | opt-out | `true` |  | `CHAOS_ENGINE_STICKY_CHECKLIST` | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L890) |
+| `plan.auto_pane` | opt-out | `true` |  | `CHAOS_ENGINE_PLAN_AUTO_PANE` | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L902) |
+| `dry_run` | opt-in | `false` | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L926) |
+| `yes` | opt-in | `false` | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L927) |
+| `json` | opt-in | `false` | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L928) |
+| `if_changed` | opt-in | `false` | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L929) |
+| `force` | opt-in | `false` | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L930) |
+| `include_local` | opt-in | `false` | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L931) |
+| `allow_dirty` | opt-in | `false` | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L932) |
+| `force_replace_source_tree` | opt-in | `false` | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L933) |
+| `no_user_hooks` | opt-in | `false` | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L934) |
 | `CE_ALLOW_BOX_LOCAL_AGENCY` | opt-in | `unset` |  | `CE_ALLOW_BOX_LOCAL_AGENCY` | Set to 1 to allow the local-agency box path. | [owner](../../harness/skills/local-agency/scripts/require_rog_freetoken.py#L24) |
 | `CE_HOOK_DAEMON` | opt-in | `unset` |  | `CE_HOOK_DAEMON` | Set to 1 to answer hook payloads from the session worker. | [owner](../../harness/hooks/hook_daemon.py#L116) |
 | `CHAOS_ALLOW_MAIN_PUSH` | opt-in | `unset` |  | `CHAOS_ALLOW_MAIN_PUSH` | Allows a direct push to main or master while secret scanning still runs. | [owner](../../harness/runtime/secret_guard.py#L876) |
@@ -72,89 +72,90 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 
 | Key | Type | Default | Allowed values | Levels | Flag | Env | Effect | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `source.repository` | str | `ShaftHQ/chaosengine-harness` |  | UP |  | CHAOS_ENGINE_REPOSITORY | GitHub repository owner/name. Also CHAOS_ENGINE_REPOSITORY. | [owner](../../harness/runtime/install_options.py#L119) |
-| `source.ref` | str | `main` |  | UP | --branch | CHAOS_ENGINE_BRANCH | Git ref to install. Also CHAOS_ENGINE_BRANCH. | [owner](../../harness/runtime/install_options.py#L130) |
-| `source.version` | str | `latest` |  | UP | --version | CHAOS_ENGINE_VERSION | Release 0.4.YYYYMMDD.N or a 40-hex commit. Also CHAOS_ENGINE_VERSION. | [owner](../../harness/runtime/install_options.py#L143) |
-| `source.channel` | choice | `main` | main, release | UP | --channel | CHAOS_ENGINE_CHANNEL | Update channel: main or release. | [owner](../../harness/runtime/install_options.py#L156) |
-| `network.offline` | bool | `false` |  | UL | --offline | CHAOS_ENGINE_OFFLINE | Use only the cache or --from-bundle. Also CHAOS_ENGINE_OFFLINE. | [owner](../../harness/runtime/install_options.py#L170) |
-| `network.bundle` | path | `` |  | UL | --from-bundle | CHAOS_ENGINE_FROM_BUNDLE | Offline bundle zip. Also CHAOS_ENGINE_FROM_BUNDLE. | [owner](../../harness/runtime/install_options.py#L185) |
-| `network.ca_bundle` | path | `` |  | UL | --ca-bundle | CHAOS_ENGINE_CA_BUNDLE | PEM bundle for TLS interception. Also CHAOS_ENGINE_CA_BUNDLE. Exported as SSL_CERT_FILE. | [owner](../../harness/runtime/install_options.py#L199) |
-| `network.use_gh_token` | bool | `true` |  | U |  | CHAOS_ENGINE_GH_AUTH | Read gh auth token for downloads. CHAOS_ENGINE_GH_AUTH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L213) |
-| `install.scope` | choice | `user` | project, user, both | U | --scope | CHAOS_ENGINE_SCOPE | Where to install. user: every folder on this machine (default). project: this folder, shared through git. both: project and user. | [owner](../../harness/runtime/install_options.py#L224) |
-| `install.optimize` | bool | `true` |  | U | --no-optimize |  | Run Optimize existing setup after activate. --no-optimize turns it off. | [owner](../../harness/runtime/install_options.py#L241) |
-| `install.migrate_to_user` | bool | `false` |  |  | --migrate-to-user |  | Move an existing project install to user scope. | [owner](../../harness/runtime/install_options.py#L254) |
-| `install.distribution` | str | `portable` |  | P | --distribution | CHAOS_ENGINE_DISTRIBUTION | Distribution id. Also CHAOS_ENGINE_DISTRIBUTION. | [owner](../../harness/runtime/install_options.py#L268) |
-| `install.git_visibility` | choice | `tracked` | tracked, excluded | UL | --consumer, --tracked | CHAOS_ENGINE_CONSUMER | tracked, or excluded (consumer mode, CHAOS_ENGINE_CONSUMER=1). | [owner](../../harness/runtime/install_options.py#L281) |
-| `instructions.mode` | choice | `merge` | merge, replace | UPL | --mode | CHAOS_ENGINE_MODE | How to treat existing agent instructions. merge (default): keep them and make ChaosEngine the primary driver. replace: back up, then delete them and install ChaosEngine's set (needs --yes when not interactive). | [owner](../../harness/runtime/install_options.py#L299) |
-| `instructions.placement` | choice | `top` | top, bottom | P | --instructions-placement | CHAOS_ENGINE_INSTRUCTIONS_PLACEMENT | Where the instruction block sits. Also CHAOS_ENGINE_INSTRUCTIONS_PLACEMENT. | [owner](../../harness/runtime/install_options.py#L317) |
-| `hosts.enabled` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | UPL | --hosts | CHAOS_ENGINE_HOST | Client ids to complete (comma-separated). Empty infers. Also CHAOS_ENGINE_HOST. | [owner](../../harness/runtime/install_options.py#L331) |
-| `hosts.infer` | bool | `true` |  | UP | --no-infer-hosts | CHAOS_ENGINE_INFER_HOSTS | Infer the host from the environment. --no-infer-hosts turns it off. | [owner](../../harness/runtime/install_options.py#L346) |
-| `hosts.portable_files` | choice | `all` | all, enabled | P | --portable-hosts | CHAOS_ENGINE_PORTABLE_HOSTS | Write portable files for all hosts, or only enabled ones. | [owner](../../harness/runtime/install_options.py#L361) |
-| `hosts.grok.lean_skills` | bool | `false` |  | U | --lean-grok-skills | CHAOS_ENGINE_LEAN_GROK_SKILLS | Disable Grok bundled game-* and imagine skills. Also CHAOS_ENGINE_LEAN_GROK_SKILLS=1. | [owner](../../harness/runtime/install_options.py#L375) |
-| `hosts.register_plugins` | bool | `true` |  | UL | --no-register-plugins | CHAOS_ENGINE_REGISTER_PLUGINS | Register Codex and Claude plugins. --no-register-plugins turns it off. | [owner](../../harness/runtime/install_options.py#L390) |
+| `source.repository` | str | `ShaftHQ/chaosengine-harness` |  | UP |  | CHAOS_ENGINE_REPOSITORY | GitHub repository owner/name. Also CHAOS_ENGINE_REPOSITORY. | [owner](../../harness/runtime/install_options.py#L120) |
+| `source.ref` | str | `main` |  | UP | --branch | CHAOS_ENGINE_BRANCH | Git ref to install. Also CHAOS_ENGINE_BRANCH. | [owner](../../harness/runtime/install_options.py#L131) |
+| `source.version` | str | `latest` |  | UP | --version | CHAOS_ENGINE_VERSION | Release 0.4.YYYYMMDD.N or a 40-hex commit. Also CHAOS_ENGINE_VERSION. | [owner](../../harness/runtime/install_options.py#L144) |
+| `source.channel` | choice | `main` | main, release | UP | --channel | CHAOS_ENGINE_CHANNEL | Update channel: main or release. | [owner](../../harness/runtime/install_options.py#L157) |
+| `network.offline` | bool | `false` |  | UL | --offline | CHAOS_ENGINE_OFFLINE | Use only the cache or --from-bundle. Also CHAOS_ENGINE_OFFLINE. | [owner](../../harness/runtime/install_options.py#L171) |
+| `network.bundle` | path | `` |  | UL | --from-bundle | CHAOS_ENGINE_FROM_BUNDLE | Offline bundle zip. Also CHAOS_ENGINE_FROM_BUNDLE. | [owner](../../harness/runtime/install_options.py#L186) |
+| `network.ca_bundle` | path | `` |  | UL | --ca-bundle | CHAOS_ENGINE_CA_BUNDLE | PEM bundle for TLS interception. Also CHAOS_ENGINE_CA_BUNDLE. Exported as SSL_CERT_FILE. | [owner](../../harness/runtime/install_options.py#L200) |
+| `network.use_gh_token` | bool | `true` |  | U |  | CHAOS_ENGINE_GH_AUTH | Read gh auth token for downloads. CHAOS_ENGINE_GH_AUTH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L214) |
+| `install.scope` | choice | `user` | project, user, both | U | --scope | CHAOS_ENGINE_SCOPE | Where to install. user: every folder on this machine (default). project: this folder, shared through git. both: project and user. | [owner](../../harness/runtime/install_options.py#L225) |
+| `install.optimize` | bool | `true` |  | U | --no-optimize |  | Run Optimize existing setup after activate. --no-optimize turns it off. | [owner](../../harness/runtime/install_options.py#L242) |
+| `install.migrate_to_user` | bool | `false` |  |  | --migrate-to-user |  | Move an existing project install to user scope. | [owner](../../harness/runtime/install_options.py#L255) |
+| `install.distribution` | str | `portable` |  | P | --distribution | CHAOS_ENGINE_DISTRIBUTION | Distribution id. Also CHAOS_ENGINE_DISTRIBUTION. | [owner](../../harness/runtime/install_options.py#L269) |
+| `install.git_visibility` | choice | `tracked` | tracked, excluded | UL | --consumer, --tracked | CHAOS_ENGINE_CONSUMER | tracked, or excluded (consumer mode, CHAOS_ENGINE_CONSUMER=1). | [owner](../../harness/runtime/install_options.py#L282) |
+| `instructions.mode` | choice | `merge` | merge, replace | UPL | --mode | CHAOS_ENGINE_MODE | How to treat existing agent instructions. merge (default): keep them and make ChaosEngine the primary driver. replace: back up, then delete them and install ChaosEngine's set (needs --yes when not interactive). | [owner](../../harness/runtime/install_options.py#L300) |
+| `instructions.placement` | choice | `top` | top, bottom | P | --instructions-placement | CHAOS_ENGINE_INSTRUCTIONS_PLACEMENT | Where the instruction block sits. Also CHAOS_ENGINE_INSTRUCTIONS_PLACEMENT. | [owner](../../harness/runtime/install_options.py#L318) |
+| `hosts.enabled` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | UPL | --hosts | CHAOS_ENGINE_HOST | Client ids to complete (comma-separated). Empty infers. Also CHAOS_ENGINE_HOST. | [owner](../../harness/runtime/install_options.py#L332) |
+| `hosts.infer` | bool | `true` |  | UP | --no-infer-hosts | CHAOS_ENGINE_INFER_HOSTS | Infer the host from the environment. --no-infer-hosts turns it off. | [owner](../../harness/runtime/install_options.py#L347) |
+| `hosts.portable_files` | choice | `all` | all, enabled | P | --portable-hosts | CHAOS_ENGINE_PORTABLE_HOSTS | Write portable files for all hosts, or only enabled ones. | [owner](../../harness/runtime/install_options.py#L362) |
+| `hosts.grok.lean_skills` | bool | `false` |  | U | --lean-grok-skills | CHAOS_ENGINE_LEAN_GROK_SKILLS | Disable Grok bundled game-* and imagine skills. Also CHAOS_ENGINE_LEAN_GROK_SKILLS=1. | [owner](../../harness/runtime/install_options.py#L376) |
+| `hosts.register_plugins` | bool | `true` |  | UL | --no-register-plugins | CHAOS_ENGINE_REGISTER_PLUGINS | Register Codex and Claude plugins. --no-register-plugins turns it off. | [owner](../../harness/runtime/install_options.py#L391) |
 | `components.memory` | bool | `true` |  | UPL | --without-memory, --with-memory |  | Set false to disable default-on memory. --without-memory / --with-memory. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.mempalace` | bool | `true` |  | UPL | --without-mempalace, --with-mempalace |  | Set false to disable default-on mempalace. --without-mempalace / --with-mempalace. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.graphify` | bool | `true` |  | UPL | --without-graphify, --with-graphify |  | Set false to disable default-on graphify. --without-graphify / --with-graphify. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.ponytail` | bool | `true` |  | UPL | --without-ponytail, --with-ponytail |  | Set false to disable default-on ponytail. --without-ponytail / --with-ponytail. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.caveman` | bool | `true` |  | UPL | --without-caveman, --with-caveman |  | Set false to disable default-on caveman. --without-caveman / --with-caveman. | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.icm-architect` | bool | `true` |  | UPL | --without-icm-architect, --with-icm-architect |  | Set false to disable default-on icm-architect. --without-icm-architect / --with-icm-architect. | [owner](../../harness/runtime/install_options.py#L1) |
-| `addons.enabled` | list | `[]` | design-skills, shaft-engine-users, shaft-core-developers | UPL |  | CHAOS_ENGINE_ADDONS | Optional add-on ids. Lists merge across levels. Also CHAOS_ENGINE_ADDONS. | [owner](../../harness/runtime/install_options.py#L406) |
-| `addons.auto_detect` | bool | `true` |  | P | --no-auto-addons | CHAOS_ENGINE_NO_AUTO_ADDONS | Detect a project pack. --no-auto-addons turns it off. | [owner](../../harness/runtime/install_options.py#L419) |
-| `packs.shaft_skills_version` | str | `auto` |  | P | --shaft-skills-version | CHAOS_ENGINE_SHAFT_SKILLS_VERSION | SHAFT skills tag. Also CHAOS_ENGINE_SHAFT_SKILLS_VERSION. | [owner](../../harness/runtime/install_options.py#L434) |
-| `packs.post_install` | bool | `true` |  | PL | --skip-pack-post-install | CHAOS_ENGINE_PACK_POST_INSTALL | Run the project pack postInstall. --skip-pack-post-install turns it off. | [owner](../../harness/runtime/install_options.py#L447) |
-| `mcp.publish` | bool | `false` |  | UPL | --with-mcp, --without-mcp | CHAOS_ENGINE_WITH_MCP | Publish CLI-equivalent MCP servers. Also CHAOS_ENGINE_WITH_MCP. | [owner](../../harness/runtime/install_options.py#L462) |
-| `mcp.servers` | list | `[]` | chaosengine-memory, chaosengine-mempalace, context7, chrome-devtools-mcp | UPL | --mcp-servers | CHAOS_ENGINE_MCP_SERVERS | MCP server ids when publish is on. Also CHAOS_ENGINE_MCP_SERVERS. | [owner](../../harness/runtime/install_options.py#L479) |
-| `mcp.maven_tools.enabled` | bool | `false` |  | PL | --with-maven-tools | CHAOS_ENGINE_WITH_MAVEN_TOOLS | Install Maven Tools MCP. Also CHAOS_ENGINE_WITH_MAVEN_TOOLS. | [owner](../../harness/runtime/install_options.py#L494) |
-| `mcp.maven_tools.mode` | choice | `native` | native, docker | UL | --maven-tools-mode | CHAOS_ENGINE_MAVEN_TOOLS_MODE | Maven Tools runtime. Also CHAOS_ENGINE_MAVEN_TOOLS_MODE. | [owner](../../harness/runtime/install_options.py#L509) |
-| `provision.tools` | bool | `true` |  | UL | --skip-tools | CHAOS_ENGINE_SKIP_TOOLS | Provision uv, Python, Node, and the stores. --skip-tools turns it off. | [owner](../../harness/runtime/install_options.py#L523) |
-| `provision.prerequisites` | choice | `auto` | auto, report, skip, provision | UL | --skip-prerequisites | CHAOS_ENGINE_PREREQUISITES | Prerequisites: auto, report, skip, or provision. --skip-prerequisites selects skip. | [owner](../../harness/runtime/install_options.py#L538) |
-| `paths.modify_user_path` | bool | `true` |  | U | --no-modify-path | CHAOS_ENGINE_MODIFY_PATH | Change the user PATH on Windows. --no-modify-path turns it off. | [owner](../../harness/runtime/install_options.py#L554) |
-| `paths.bin_dir` | path | `` |  | U | --bin-dir | CHAOS_ENGINE_SHIM_DIR | Shim directory. Also CHAOS_ENGINE_SHIM_DIR. Empty uses the platform default. | [owner](../../harness/runtime/install_options.py#L569) |
-| `paths.cache_dir` | path | `` |  | U |  | CHAOS_ENGINE_CACHE_DIR | Download cache directory. Also CHAOS_ENGINE_CACHE_DIR. | [owner](../../harness/runtime/install_options.py#L583) |
-| `paths.data_dir` | path | `` |  | U |  | CHAOS_ENGINE_USER_DIR | User data directory. Also CHAOS_ENGINE_USER_DIR. | [owner](../../harness/runtime/install_options.py#L594) |
-| `cache.max_mb` | int | `0` |  | U |  | CHAOS_ENGINE_CACHE_MAX_MB | Download cache cap in MiB. 0 is unlimited. Eviction is not active. | [owner](../../harness/runtime/install_options.py#L605) |
-| `edits.policy` | choice | `copy-aside` | copy-aside, refuse | UPL | --keep-edits | CHAOS_ENGINE_KEEP_EDITS | copy-aside keeps edited owned files. refuse exits before replacing them (--keep-edits). | [owner](../../harness/runtime/install_options.py#L616) |
-| `backups.keep` | int | `20` |  | UP | --backup-keep | CHAOS_ENGINE_BACKUP_KEEP | How many backup stamps to keep. 0 is unlimited. | [owner](../../harness/runtime/install_options.py#L632) |
-| `git_hooks.secret_guard` | bool | `true` |  | UPL | --no-secret-guard | CHAOS_ENGINE_SECRET_GUARD | Wire the secret guard into git hooks. --no-secret-guard turns it off. | [owner](../../harness/runtime/install_options.py#L646) |
-| `locks.project_wait_seconds` | int | `30` |  | U |  | CHAOS_ENGINE_LOCK_WAIT_SECONDS | Seconds to wait for the project lock (1-600). Also CHAOS_ENGINE_LOCK_WAIT_SECONDS. | [owner](../../harness/runtime/install_options.py#L661) |
-| `hooks.guard_wait_ms` | int | `60000` |  | UP |  | CHAOS_ENGINE_GUARD_WAIT_MS | Guard wait in milliseconds (0-600000). Also CHAOS_ENGINE_GUARD_WAIT_MS. | [owner](../../harness/runtime/install_options.py#L672) |
-| `stores.schedule` | bool | `true` |  | U | --no-store-schedule | CHAOS_ENGINE_STORE_SCHEDULE | Install the daily store-refresh timer. --no-store-schedule turns it off. | [owner](../../harness/runtime/install_options.py#L683) |
-| `stores.schedule_at` | str | `03:15` |  | U |  | CHAOS_ENGINE_STORE_SCHEDULE_AT | Daily refresh clock time HH:MM. Also CHAOS_ENGINE_STORE_SCHEDULE_AT. | [owner](../../harness/runtime/install_options.py#L698) |
-| `stores.refresh_on_session` | bool | `true` |  | UL |  | CHAOS_ENGINE_STORE_REFRESH | Refresh a stale store when a session starts. CHAOS_ENGINE_STORE_REFRESH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L709) |
-| `stores.stall_seconds` | int | `120` |  | U |  | CHAOS_ENGINE_STALL_SECONDS | Store-stall timeout in seconds. Also CHAOS_ENGINE_STALL_SECONDS. | [owner](../../harness/runtime/install_options.py#L720) |
-| `stores.graphify.extra_ignore` | list | `[]` |  | P |  |  | Extra Graphify ignore patterns. Merged with the harness ignores; it cannot remove them. | [owner](../../harness/runtime/install_options.py#L731) |
-| `stores.mempalace.mine` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_MINE | MemPalace mine mode. Also CHAOS_ENGINE_MEMPALACE_MINE. | [owner](../../harness/runtime/install_options.py#L741) |
-| `stores.mempalace.full` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_FULL | MemPalace full mine. Also CHAOS_ENGINE_MEMPALACE_FULL. | [owner](../../harness/runtime/install_options.py#L752) |
-| `stores.mempalace.collection` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_COLLECTION | MemPalace collection. Also CHAOS_ENGINE_MEMPALACE_COLLECTION. | [owner](../../harness/runtime/install_options.py#L763) |
-| `session.resume_stale_days` | int | `7` |  | U |  | CHAOS_ENGINE_RESUME_STALE_DAYS | Days before a session resume is stale. Also CHAOS_ENGINE_RESUME_STALE_DAYS. | [owner](../../harness/runtime/install_options.py#L774) |
-| `ui.interactive` | bool | `false` |  | U | --interactive |  | Ask before each install operation. | [owner](../../harness/runtime/install_options.py#L785) |
-| `ui.verbosity` | choice | `normal` | quiet, normal, verbose | U | -q, --quiet, --verbose |  | quiet, normal, or verbose. | [owner](../../harness/runtime/install_options.py#L798) |
-| `ui.color` | choice | `auto` | auto, always, never | U | --color | CHAOS_ENGINE_COLOR | Colour mode. NO_COLOR and --no-color win over always. Also CHAOS_ENGINE_COLOR. | [owner](../../harness/runtime/install_options.py#L814) |
-| `ui.ascii` | bool | `false` |  | U | --ascii | CHAOS_ENGINE_ASCII | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../harness/runtime/install_options.py#L828) |
-| `overlay.path` | str | `.chaos-engine-user` |  | UP |  |  | User-owned overlay directory. Created only when missing. | [owner](../../harness/runtime/install_options.py#L843) |
-| `overlay.commit` | bool | `false` |  | UP |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L852) |
-| `overlay.vault_mode` | bool | `true` |  | UP |  |  | Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635). | [owner](../../harness/runtime/install_options.py#L861) |
-| `freshness.maxAgeDays` | int | `30` |  | UP |  |  | Days before an explore fact is stale. Default 30. | [owner](../../harness/runtime/install_options.py#L870) |
-| `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L879) |
-| `plan.sticky_checklist` | bool | `true` |  | P |  | CHAOS_ENGINE_STICKY_CHECKLIST | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L889) |
-| `plan.auto_pane` | bool | `true` |  | P |  | CHAOS_ENGINE_PLAN_AUTO_PANE | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L901) |
-| `plan.pane_mode` | choice | `auto` | auto, split-only, window, off | P |  | CHAOS_ENGINE_PLAN_PANE_MODE | Plan pane mode: auto, split-only, window, or off. CHAOS_ENGINE_PLAN_PANE_MODE overrides. | [owner](../../harness/runtime/install_options.py#L913) |
-| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L925) |
-| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L926) |
-| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L927) |
-| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L928) |
-| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L929) |
-| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L930) |
-| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L931) |
-| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L932) |
-| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L933) |
-| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../harness/runtime/install_options.py#L934) |
+| `addons.enabled` | list | `[]` | design-skills, course-studio, shaft-engine-users, shaft-core-developers | UPL |  | CHAOS_ENGINE_ADDONS | Optional add-on ids. Lists merge across levels. Also CHAOS_ENGINE_ADDONS. | [owner](../../harness/runtime/install_options.py#L407) |
+| `addons.auto_detect` | bool | `true` |  | P | --no-auto-addons | CHAOS_ENGINE_NO_AUTO_ADDONS | Detect a project pack. --no-auto-addons turns it off. | [owner](../../harness/runtime/install_options.py#L420) |
+| `packs.shaft_skills_version` | str | `auto` |  | P | --shaft-skills-version | CHAOS_ENGINE_SHAFT_SKILLS_VERSION | SHAFT skills tag. Also CHAOS_ENGINE_SHAFT_SKILLS_VERSION. | [owner](../../harness/runtime/install_options.py#L435) |
+| `packs.post_install` | bool | `true` |  | PL | --skip-pack-post-install | CHAOS_ENGINE_PACK_POST_INSTALL | Run the project pack postInstall. --skip-pack-post-install turns it off. | [owner](../../harness/runtime/install_options.py#L448) |
+| `mcp.publish` | bool | `false` |  | UPL | --with-mcp, --without-mcp | CHAOS_ENGINE_WITH_MCP | Publish CLI-equivalent MCP servers. Also CHAOS_ENGINE_WITH_MCP. | [owner](../../harness/runtime/install_options.py#L463) |
+| `mcp.servers` | list | `[]` | chaosengine-memory, chaosengine-mempalace, context7, chrome-devtools-mcp | UPL | --mcp-servers | CHAOS_ENGINE_MCP_SERVERS | MCP server ids when publish is on. Also CHAOS_ENGINE_MCP_SERVERS. | [owner](../../harness/runtime/install_options.py#L480) |
+| `mcp.maven_tools.enabled` | bool | `false` |  | PL | --with-maven-tools | CHAOS_ENGINE_WITH_MAVEN_TOOLS | Install Maven Tools MCP. Also CHAOS_ENGINE_WITH_MAVEN_TOOLS. | [owner](../../harness/runtime/install_options.py#L495) |
+| `mcp.maven_tools.mode` | choice | `native` | native, docker | UL | --maven-tools-mode | CHAOS_ENGINE_MAVEN_TOOLS_MODE | Maven Tools runtime. Also CHAOS_ENGINE_MAVEN_TOOLS_MODE. | [owner](../../harness/runtime/install_options.py#L510) |
+| `provision.tools` | bool | `true` |  | UL | --skip-tools | CHAOS_ENGINE_SKIP_TOOLS | Provision uv, Python, Node, and the stores. --skip-tools turns it off. | [owner](../../harness/runtime/install_options.py#L524) |
+| `provision.prerequisites` | choice | `auto` | auto, report, skip, provision | UL | --skip-prerequisites | CHAOS_ENGINE_PREREQUISITES | Prerequisites: auto, report, skip, or provision. --skip-prerequisites selects skip. | [owner](../../harness/runtime/install_options.py#L539) |
+| `paths.modify_user_path` | bool | `true` |  | U | --no-modify-path | CHAOS_ENGINE_MODIFY_PATH | Change the user PATH on Windows. --no-modify-path turns it off. | [owner](../../harness/runtime/install_options.py#L555) |
+| `paths.bin_dir` | path | `` |  | U | --bin-dir | CHAOS_ENGINE_SHIM_DIR | Shim directory. Also CHAOS_ENGINE_SHIM_DIR. Empty uses the platform default. | [owner](../../harness/runtime/install_options.py#L570) |
+| `paths.cache_dir` | path | `` |  | U |  | CHAOS_ENGINE_CACHE_DIR | Download cache directory. Also CHAOS_ENGINE_CACHE_DIR. | [owner](../../harness/runtime/install_options.py#L584) |
+| `paths.data_dir` | path | `` |  | U |  | CHAOS_ENGINE_USER_DIR | User data directory. Also CHAOS_ENGINE_USER_DIR. | [owner](../../harness/runtime/install_options.py#L595) |
+| `cache.max_mb` | int | `0` |  | U |  | CHAOS_ENGINE_CACHE_MAX_MB | Download cache cap in MiB. 0 is unlimited. Eviction is not active. | [owner](../../harness/runtime/install_options.py#L606) |
+| `edits.policy` | choice | `copy-aside` | copy-aside, refuse | UPL | --keep-edits | CHAOS_ENGINE_KEEP_EDITS | copy-aside keeps edited owned files. refuse exits before replacing them (--keep-edits). | [owner](../../harness/runtime/install_options.py#L617) |
+| `backups.keep` | int | `20` |  | UP | --backup-keep | CHAOS_ENGINE_BACKUP_KEEP | How many backup stamps to keep. 0 is unlimited. | [owner](../../harness/runtime/install_options.py#L633) |
+| `git_hooks.secret_guard` | bool | `true` |  | UPL | --no-secret-guard | CHAOS_ENGINE_SECRET_GUARD | Wire the secret guard into git hooks. --no-secret-guard turns it off. | [owner](../../harness/runtime/install_options.py#L647) |
+| `locks.project_wait_seconds` | int | `30` |  | U |  | CHAOS_ENGINE_LOCK_WAIT_SECONDS | Seconds to wait for the project lock (1-600). Also CHAOS_ENGINE_LOCK_WAIT_SECONDS. | [owner](../../harness/runtime/install_options.py#L662) |
+| `hooks.guard_wait_ms` | int | `60000` |  | UP |  | CHAOS_ENGINE_GUARD_WAIT_MS | Guard wait in milliseconds (0-600000). Also CHAOS_ENGINE_GUARD_WAIT_MS. | [owner](../../harness/runtime/install_options.py#L673) |
+| `stores.schedule` | bool | `true` |  | U | --no-store-schedule | CHAOS_ENGINE_STORE_SCHEDULE | Install the daily store-refresh timer. --no-store-schedule turns it off. | [owner](../../harness/runtime/install_options.py#L684) |
+| `stores.schedule_at` | str | `03:15` |  | U |  | CHAOS_ENGINE_STORE_SCHEDULE_AT | Daily refresh clock time HH:MM. Also CHAOS_ENGINE_STORE_SCHEDULE_AT. | [owner](../../harness/runtime/install_options.py#L699) |
+| `stores.refresh_on_session` | bool | `true` |  | UL |  | CHAOS_ENGINE_STORE_REFRESH | Refresh a stale store when a session starts. CHAOS_ENGINE_STORE_REFRESH=0 turns it off. | [owner](../../harness/runtime/install_options.py#L710) |
+| `stores.stall_seconds` | int | `120` |  | U |  | CHAOS_ENGINE_STALL_SECONDS | Store-stall timeout in seconds. Also CHAOS_ENGINE_STALL_SECONDS. | [owner](../../harness/runtime/install_options.py#L721) |
+| `stores.graphify.extra_ignore` | list | `[]` |  | P |  |  | Extra Graphify ignore patterns. Merged with the harness ignores; it cannot remove them. | [owner](../../harness/runtime/install_options.py#L732) |
+| `stores.mempalace.mine` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_MINE | MemPalace mine mode. Also CHAOS_ENGINE_MEMPALACE_MINE. | [owner](../../harness/runtime/install_options.py#L742) |
+| `stores.mempalace.full` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_FULL | MemPalace full mine. Also CHAOS_ENGINE_MEMPALACE_FULL. | [owner](../../harness/runtime/install_options.py#L753) |
+| `stores.mempalace.collection` | str | `` |  | UP |  | CHAOS_ENGINE_MEMPALACE_COLLECTION | MemPalace collection. Also CHAOS_ENGINE_MEMPALACE_COLLECTION. | [owner](../../harness/runtime/install_options.py#L764) |
+| `session.resume_stale_days` | int | `7` |  | U |  | CHAOS_ENGINE_RESUME_STALE_DAYS | Days before a session resume is stale. Also CHAOS_ENGINE_RESUME_STALE_DAYS. | [owner](../../harness/runtime/install_options.py#L775) |
+| `ui.interactive` | bool | `false` |  | U | --interactive |  | Ask before each install operation. | [owner](../../harness/runtime/install_options.py#L786) |
+| `ui.verbosity` | choice | `normal` | quiet, normal, verbose | U | -q, --quiet, --verbose |  | quiet, normal, or verbose. | [owner](../../harness/runtime/install_options.py#L799) |
+| `ui.color` | choice | `auto` | auto, always, never | U | --color | CHAOS_ENGINE_COLOR | Colour mode. NO_COLOR and --no-color win over always. Also CHAOS_ENGINE_COLOR. | [owner](../../harness/runtime/install_options.py#L815) |
+| `ui.ascii` | bool | `false` |  | U | --ascii | CHAOS_ENGINE_ASCII | Force ASCII glyphs. Also CHAOS_ENGINE_ASCII=1. | [owner](../../harness/runtime/install_options.py#L829) |
+| `overlay.path` | str | `.chaos-engine-user` |  | UP |  |  | User-owned overlay directory. Created only when missing. | [owner](../../harness/runtime/install_options.py#L844) |
+| `overlay.commit` | bool | `false` |  | UP |  |  | Commit the user overlay. Default false gitignores it. | [owner](../../harness/runtime/install_options.py#L853) |
+| `overlay.vault_mode` | bool | `true` |  | UP |  |  | Enable Obsidian-compatible raw/ + wiki/ knowledge vault and immutability guardrails (#635). | [owner](../../harness/runtime/install_options.py#L862) |
+| `freshness.maxAgeDays` | int | `30` |  | UP |  |  | Days before an explore fact is stale. Default 30. | [owner](../../harness/runtime/install_options.py#L871) |
+| `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L880) |
+| `plan.sticky_checklist` | bool | `true` |  | P |  | CHAOS_ENGINE_STICKY_CHECKLIST | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L890) |
+| `plan.auto_pane` | bool | `true` |  | P |  | CHAOS_ENGINE_PLAN_AUTO_PANE | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L902) |
+| `plan.pane_mode` | choice | `auto` | auto, split-only, window, off | P |  | CHAOS_ENGINE_PLAN_PANE_MODE | Plan pane mode: auto, split-only, window, or off. CHAOS_ENGINE_PLAN_PANE_MODE overrides. | [owner](../../harness/runtime/install_options.py#L914) |
+| `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L926) |
+| `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L927) |
+| `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L928) |
+| `if_changed` | bool | `false` |  |  | --if-changed |  | No-op when the installed overlay already matches the source. | [owner](../../harness/runtime/install_options.py#L929) |
+| `force` | bool | `false` |  |  | --force |  | Replace edited CE-owned files without copying them. This is not --mode replace. | [owner](../../harness/runtime/install_options.py#L930) |
+| `include_local` | bool | `false` |  |  | --include-local |  | With --mode replace, also remove personal *.local files. | [owner](../../harness/runtime/install_options.py#L931) |
+| `allow_dirty` | bool | `false` |  |  | --allow-dirty |  | With --mode replace, allow uncommitted changes to instruction files. | [owner](../../harness/runtime/install_options.py#L932) |
+| `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L933) |
+| `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L934) |
+| `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../harness/runtime/install_options.py#L935) |
 
 ## Dynamic add-on flags
 
 These `--with-<addon>` and `--without-<addon>` flags are parsed from unknown arguments. They are not all on `install.py install --help`.
 
 - `--with-design-skills` / `--without-design-skills`
+- `--with-course-studio` / `--without-course-studio`
 - `--with-shaft-engine-users` / `--without-shaft-engine-users`
 - `--with-shaft-core-developers` / `--without-shaft-core-developers`
 
@@ -285,6 +286,7 @@ The harness sets these itself. They are not owner switches.
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L459) |
 | `CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/grok_lean_config.py#L472) |
 | `CHAOS_ENGINE_PYTHON_PROBE_ONLY` | see read site | Set by the harness, not an owner switch. | [owner](../../install.sh#L387) |
+| `CHAOS_ENGINE_REEXEC_PY` | Internal sentinel preventing duplicate Python 3.14 re-exec loops in launch.py (#720). | Set by the harness, not an owner switch. | [owner](../../harness/hooks/launch.py#L570) |
 | `CHAOS_ENGINE_RESOLVE_ONLY` | see read site | Set by the harness, not an owner switch. | [owner](../../install.ps1#L540) |
 | `CHAOS_ENGINE_RETRIEVE` | see read site | Set by the harness, not an owner switch. | [owner](../../tool.py#L868) |
 | `CHAOS_ENGINE_RUN_RECEIPT` | see read site | Set by the harness, not an owner switch. | [owner](../../harness/runtime/session_token_usage.py#L260) |

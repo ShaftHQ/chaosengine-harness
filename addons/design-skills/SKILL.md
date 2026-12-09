@@ -58,7 +58,7 @@ only with `--with-design-skills`. Without it, use core
 | Clean | [D19 restoration and upscaling](references/video-restoration-upscaling.md) | denoise, upscale |
 | Ship | [D20 delivery QC](references/delivery-qc.md) | final encode, manifest, gate |
 
-Expert: [craft cards](references/craft/index.md).
+Expert: [craft cards](references/craft/index.md), [portrait talking rig](references/video-craft/portrait-talking-rig.md).
 
 End-to-end order for a product video:
 [technical-video pipeline](references/pipelines/technical-video.md); run it

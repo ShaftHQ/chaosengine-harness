@@ -121,6 +121,9 @@ SKILLS = (
     ("design-skills", "portable", "addons/design-skills/SKILL.md",
      "Use when a web/image/motion/video task needs one verified design card plus objective QC.",
      "on-demand"),
+    ("course-studio", "portable", "addons/course-studio/SKILL.md",
+     "Use when building a branch-tested technical course repo, student extracts, or multi-chapter training decks.",
+     "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
      "Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas.",
