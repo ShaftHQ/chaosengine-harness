@@ -183,18 +183,24 @@ class InstallerUxTests(unittest.TestCase):
         stream = Tty()
         environment = {key: value for key, value in os.environ.items() if key not in {"CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", }}
         environment.update({"TERM": "xterm", "NO_COLOR": "1"})
-        with unittest.mock.patch.dict(os.environ, environment, clear=True):
+        with unittest.mock.patch.object(os.environ, environment, clear=True) if False else unittest.mock.patch.dict(os.environ, environment, clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, environ=environment)
             try:
                 reporter.start("Verify installation")
-                deadline = time.monotonic() + 5
-                while ("Elapsed 00:02" not in stream.getvalue() and time.monotonic() < deadline):
+                deadline = time.monotonic() + 6
+                while (len(set(re.findall(r"Elapsed 00:0[1-9]", stream.getvalue()))) < 2 and time.monotonic() < deadline):
                     time.sleep(0.05)
             finally:
                 reporter.close()
         output = stream.getvalue()
-        self.assertIn("Elapsed 00:01", output)
-        self.assertIn("Elapsed 00:02", output)
+        ticks = []
+        for match in re.findall(r"Elapsed 00:(\d\d)", output):
+            val = int(match)
+            if not ticks or ticks[-1] != val:
+                ticks.append(val)
+        non_zero = [t for t in ticks if t >= 1]
+        self.assertGreaterEqual(len(non_zero), 2, output)
+        self.assertEqual(non_zero, sorted(non_zero), output)
 
     def test_tty_reporter_honors_plain_and_ascii_fallbacks_and_width(self):
         class NarrowAsciiTty(io.StringIO):

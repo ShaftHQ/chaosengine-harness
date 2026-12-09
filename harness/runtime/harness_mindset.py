@@ -71,6 +71,8 @@ ASSUMPTION_HEADING = re.compile(r"^##[ \t]+Riskiest assumption[ \t]*$", re.MULTI
 AGENTIC_MARKER = "<!-- chaos-engine:agentic -->"
 AGENTIC_LABEL = "agentic"
 PLAN_HEADING = re.compile(r"^##[ \t]+Plan[ \t]*$", re.MULTILINE)
+SCOPE_HEADING = re.compile(r"^##[ \t]+Scope[ \t]*$", re.MULTILINE)
+SCOPE_COMMENT = re.compile(r"<!--\s*chaos-engine:scope\b(.*?)-->", re.DOTALL)
 RETRIEVE_LINE = re.compile(
     r"^[ \t>*-]*`?retrieve:[ \t]*(?:([\w.-]+)[ \t]+)?(used|skipped|exempt)\b[ \t]*(.*)$", re.MULTILINE | re.IGNORECASE
 )
@@ -577,13 +579,41 @@ def plan_receipt_errors(
         errors.append("PR body is missing the `## Plan` section (spec path and plan steps)")
     receipts = RETRIEVE_LINE.findall(body or "")
     if not receipts:
-        errors.append("PR body has no `retrieve: [store] used|skipped(<reason>)` receipt line")
+        errors.append("PR body has no `retrieve: memory|mempalace|graphify used|skipped(<reason>)` receipt line")
     errors += [
         f"retrieve receipt{' for ' + store if store else ''} is {verdict} without a reason"
         for store, verdict, reason in receipts
         if verdict.casefold() != "used" and not re.search(r"\w", reason)
     ]
     return errors
+
+
+def scope_section_errors(body: str, *, require_present: bool = True) -> list[str]:
+    """Pre-validate `## Scope` / `<!-- chaos-engine:scope ... -->` bullets before gh pr create (#717)."""
+    text = body or ""
+    section = _section(text, SCOPE_HEADING)
+    comment_match = SCOPE_COMMENT.search(text)
+    if section is None and comment_match is None:
+        return [
+            "PR body is missing `## Scope` (explicit brace-free path prefixes) or `<!-- chaos-engine:scope ... -->`"
+        ] if require_present else []
+    checked_parts: list[str] = []
+    if comment_match is not None:
+        checked_parts.append(comment_match.group(1).strip())
+    if section is not None:
+        bullets = [ln.strip() for ln in section.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        if not bullets and comment_match is None:
+            return ["`## Scope` section has no scope path bullets"]
+        for ln in bullets:
+            if re.search(r"\{[^}\n]*\}", ln):
+                return [f"`## Scope` bullet `{ln}` must be brace-free (expand {{a,b}} globs cleanly)"]
+            if re.match(r"^[-*]\s+\S+,\s*\S+", ln):
+                return [f"`## Scope` bullet `{ln}` must list one path prefix per bullet, not comma-joined items"]
+        checked_parts.extend(bullets)
+    for part in checked_parts:
+        if re.search(r"\{[^}\n]*\}", part):
+            return ["PR scope declaration must be brace-free (expand {...} globs explicitly)"]
+    return []
 
 
 def lesson_outcome_errors(

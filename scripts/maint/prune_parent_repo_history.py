@@ -12,14 +12,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LEGACY_TAG_PREFIX = "0.4.20261115."
-RETAIN_PATHS = ("AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "CONTRIBUTORS.md", "GEMINI.md", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "VERSION", "chaosengine_harness.py", "install.ps1", "install.sh", "package.json", "pyproject.toml", ".github", ".gitignore", "addons", "docs", "harness", "installer", "scripts", "tests")
+RETAIN_PATHS = ("AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "CONTRIBUTORS.md", "GEMINI.md", "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "VERSION", "chaosengine_harness.py", "install.ps1", "install.sh", "package.json", "pyproject.toml", ".chaos-engine", ".github", ".gitignore", "addons", "agent-plugins/chaos-engine", "chaos-engine", "docs", "harness", "installer", "scripts", "skills", "tests")
 
 
 def _author_counts(repo: Path, extra: tuple[str, ...] = ()) -> Counter[str]:
     counts: Counter[str] = Counter()
-    for line in subprocess.check_output(["git", "log", "--format=%H\t%ae\t%an", "HEAD", *extra], cwd=repo, text=True, errors="replace").splitlines():
+    seen: set[str] = set()
+    for line in subprocess.check_output(["git", "log", "-m", "--format=%H\t%ae\t%an", "HEAD", *extra], cwd=repo, text=True, errors="replace").splitlines():
         p = line.split("\t", 2)
-        if len(p) == 3:
+        if len(p) == 3 and p[0] not in seen:
+            seen.add(p[0])
             counts[f"{p[2]} <{p[1]}>"] += 1
     return counts
 
