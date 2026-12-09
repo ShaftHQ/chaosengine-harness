@@ -1216,7 +1216,13 @@ if [ -z "$python" ]; then
   run_or_stage0 cp "$managed_uv" "$shim_dir/uv"
   run_or_stage0 chmod +x "$shim_dir/uv"
   managed_uv="$shim_dir/uv"
-  run_or_stage0 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${CHAOS_ENGINE_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine}/python}"
+  if [ -n "${CHAOS_ENGINE_USER_DIR:-}" ]; then
+    run_or_stage0 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${CHAOS_ENGINE_USER_DIR}/python}"
+  elif [ -z "${UV_PYTHON_INSTALL_DIR:-}" ]; then
+    run_or_stage0 export UV_PYTHON_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/python"
+  else
+    run_or_stage0 export UV_PYTHON_INSTALL_DIR="$UV_PYTHON_INSTALL_DIR"
+  fi
   # set -e exits before fail() when uv itself returns non-zero.
   "$managed_uv" python install 3.14 --no-progress || {
     status=$?
