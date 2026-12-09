@@ -26,16 +26,42 @@ const commands = new Set([
   "restore-edits",
 ]);
 
+const os = require("os");
+
 function pythonOk(command, prefix) {
   const probe = spawnSync(
     command,
-    [...prefix, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"],
+    [...prefix, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)"],
     { encoding: "utf8" },
   );
   return probe.status === 0;
 }
 
+function managedPythons() {
+  const found = [];
+  const home = os.homedir(), env = process.env;
+  const xdgS = (env.XDG_STATE_HOME || "").trim(), xdgD = (env.XDG_DATA_HOME || "").trim(), local = (env.LOCALAPPDATA || "").trim();
+  const ptrs = [
+    env.CHAOS_ENGINE_STATE_DIR ? path.join(env.CHAOS_ENGINE_STATE_DIR, "hook-python") : "",
+    path.join(process.cwd(), ".chaos-engine-state", "hook-python"),
+    path.join(xdgS || path.join(home, ".local", "state"), "chaos-engine", "hook-python"),
+    path.join(home, ".local", "state", "chaos-engine", "hook-python"),
+    local ? path.join(local, "chaos-engine", "state", "hook-python") : "",
+    process.platform === "darwin" ? path.join(home, "Library", "Application Support", "chaos-engine", "state", "hook-python") : "",
+  ].filter(Boolean);
+  for (const p of ptrs) {
+    try { const r = fs.readFileSync(p, "utf8").trim(); if (r && fs.existsSync(r)) found.push([r]); } catch (_) {}
+  }
+  const dirs = [path.join(xdgD || path.join(home, ".local", "share"), "chaos-engine", "bin"), ...(local ? [path.join(local, "chaos-engine", "bin")] : [])];
+  for (const d of dirs) for (const exe of ["python3", "python", "python.exe"]) { const c = path.join(d, exe); if (fs.existsSync(c)) found.push([c]); }
+  if (local) { const s = path.join(local, "chaos-engine", "python", "signed-3.14", "tools", "python.exe"); if (fs.existsSync(s)) found.push([s]); }
+  return found;
+}
+
 function findPython() {
+  for (const cand of managedPythons()) {
+    if (pythonOk(cand[0], [])) return cand;
+  }
   if (pythonOk("python3", [])) return ["python3"];
   if (pythonOk("python", [])) return ["python"];
   if (pythonOk("py", ["-3"])) return ["py", "-3"];
@@ -57,7 +83,7 @@ if (!useInstaller) {
 const python = findPython();
 if (python === null) {
   console.error(
-    "ChaosEngine requires Python 3.11 or newer. fix-next: install Python 3.11+ or the Windows py launcher.",
+    "ChaosEngine requires Python 3.14 or newer. fix-next: install Python 3.14+ or rerun the ChaosEngine installer.",
   );
   process.exit(1);
 }

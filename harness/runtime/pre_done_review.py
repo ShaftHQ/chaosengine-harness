@@ -754,6 +754,7 @@ def mechanical_problems(obs: dict) -> list[str]:
     found.extend(_docs_drift_findings(obs))
     found.extend(_review_model_findings(obs))
     found.extend(_ceremony_findings(obs))
+    found.extend(_runtime_sibling("credits").pre_done_credits_problems(obs, Path(str(root)) if root else None))
     if obs.get("pr_merged") and (obs.get("session_worktrees") or obs.get("session_branches")):
         guard = _runtime_sibling("delete_guard")
         proj = Path(str(root or "."))

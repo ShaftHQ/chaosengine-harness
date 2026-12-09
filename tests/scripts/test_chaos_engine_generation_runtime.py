@@ -1745,7 +1745,7 @@ class GenerationRuntimeTests(unittest.TestCase):
             self.assertEqual([], list(transaction_root.iterdir()))
             self.assertTrue(any("--no-cache" in command for command in commands))
             self.assertTrue(
-                any("--python" in command and "3.11" in command for command in commands)
+                any("--python" in command and specification["runtimes"]["python"]["version"] in command for command in commands)
             )
             self.assertTrue(
                 all(

@@ -6,6 +6,7 @@ Loads scripts/ci/check_repo_hygiene.py. Does not reimplement the checks.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -381,15 +382,19 @@ def test_issue_653_ci_hygiene_workflows_and_red_head_analyst_gate(tmp_path: Path
     q_count2, q_fail2 = hygiene.quarantine_audit(nongit)
     assert q_count2 == 1 and q_fail2 == []
 
-    # Wave 3: Windows & macOS workflow deduplication and path parity
+    # Wave 3 / #708: Windows & macOS workflow deduplication and 6->2 macOS VM budget
     win_yml = (ROOT / ".github" / "workflows" / "install-windows.yml").read_text(encoding="utf-8")
     assert "ChaosEngine/installer-revamp" not in win_yml
-    assert win_yml.count("test_hook_parity.py") == 1
-    assert win_yml.count("pip install pytest pyyaml") == 1
+    assert "./.github/actions/setup-py" in win_yml
+    assert "-n 4 --dist worksteal" in win_yml
+    assert "test_hook_parity.py" not in win_yml  # already covered in Core windows-latest
     mac_yml = (ROOT / ".github" / "workflows" / "installer-macos.yml").read_text(encoding="utf-8")
     assert "tests/installer/test_hook_parity.py" not in mac_yml
-    for p in ("harness/hooks/**", "harness/runtime/hosts*", "harness/runtime/user_layer.py", "harness/runtime/plan_*"):
-        assert p in mac_yml
+    assert "workflow_dispatch:" in mac_yml and "pull_request:" not in mac_yml
+    ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--verify-no-stranded-tests" in ci_yml
+    assert "shard: [1, 2, 3, 4, 5, 6]" in ci_yml
+    assert "macOS offline installer tests" in ci_yml
 
     # Wave 4: Red-head CI analyst mechanical edit gate (#665)
     sys.path.insert(0, str(ROOT / "harness"))
@@ -442,3 +447,69 @@ def test_issue_673_efficiency_gates_duplicate_stems_and_size_cap_discipline(tmp_
     )
     assert lat == ["pre-done: hook-latency p50/p95: pre_read=42.1/55.2ms, stop=120.4/150.0ms"]
     assert pre_done_review.hook_latency_summary(Path("/nonexistent/root")) == []
+
+
+def test_issue_705_bundle_bytes_invariant_to_task_checkpoints(tmp_path: Path, monkeypatch) -> None:
+    """#705: active task checkpoints in ambient state dirs must not inflate bundle_bytes()."""
+    baseline = hygiene.bundle_bytes(ROOT)
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
+    (tasks_dir / "active-demo.jsonl").write_text(
+        json.dumps({"t": 1893456000.0, "step": "working", "workdir": str(ROOT), "next": "finish wave"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks_dir))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
+    monkeypatch.setenv("CHAOS_ENGINE_STATE_DIR", str(tmp_path / "ce-state"))
+    assert hygiene.bundle_bytes(ROOT) == baseline
+    assert baseline <= 9500
+
+
+def test_issue_709_credits_release_and_history_prune_contracts(tmp_path: Path) -> None:
+    """#709: issue/commenter credits, conditional daily release, and non-destructive prune audit."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    from runtime import credits, pre_done_review  # noqa: E402
+
+    doc = credits.collect_issue_credits("ShaftHQ/chaosengine-harness", [697], root=ROOT, offline_only=True)
+    trailers = credits.render_coauthor_trailers(doc)
+    assert any("115443056+OmarElsheikh1@users.noreply.github.com" in t for t in trailers)
+    assert credits.pre_done_credits_problems(
+        {"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": []},
+        root=ROOT,
+    )
+    assert any(
+        "credits:" in item
+        for item in pre_done_review.mechanical_problems(
+            {"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": [], "project_root": str(ROOT)}
+        )
+    )
+    assert (
+        credits.pre_done_credits_problems(
+            {
+                "linked_issues": [697],
+                "pr_body": "Closes #697\n- @OmarElsheikh1",
+                "commit_trailers": trailers,
+            },
+            root=ROOT,
+        )
+        == []
+    )
+    rel_yml = (ROOT / ".github" / "workflows" / "release-daily.yml").read_text(encoding="utf-8")
+    assert 'cron: "25 0 * * *"' in rel_yml
+    assert 'derive_commit_version(Path("."), ref="HEAD")' in rel_yml
+    assert "should_release" in rel_yml
+    assert "CONTRIBUTORS.md" in (ROOT / "scripts" / "maint" / "sync_issue_contributors.py").read_text(encoding="utf-8")
+
+    # Parent-repo prune tool defaults safely to dry-run and refuses dirty tree on --execute
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "maint" / "prune_parent_repo_history.py"), "--repo", str(ROOT), "--json"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    audit = json.loads(proc.stdout)
+    assert audit["totalCommits"] >= audit["retainedCommits"] >= 1
+    assert isinstance(audit["legacyTags"], list)

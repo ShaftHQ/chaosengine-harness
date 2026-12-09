@@ -10,7 +10,7 @@ One local brain node serves many repository clients from a single user machine f
 
 ## Why zero external daemons are required
 
-Issue 536 and [brain-vendors.md](../decisions/brain-vendors.md) confirm that Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are strictly optional rather than runtime prerequisites. Portable ChaosEngine workflows run offline using Python 3.11+ stdlib (`tool.py retrieve`, `tool.py kb`, `hook_daemon.py`).
+Issue 536 and [brain-vendors.md](../decisions/brain-vendors.md) confirm that Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are strictly optional rather than runtime prerequisites. Portable ChaosEngine workflows run offline using Python 3.14+ stdlib (`tool.py retrieve`, `tool.py kb`, `hook_daemon.py`).
 
 ## Next steps
 

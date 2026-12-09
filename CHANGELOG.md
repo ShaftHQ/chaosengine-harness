@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261209.1 - 2026-12-09
+
+- Post-#702 mega delivery (#705, #707, #701, #697, #706, #703, #708, #704, #709): isolate hygiene task checkpoints, require Python 3.14+ with rootless `uv`/signed NuGet bootstrap and latest-stable action/dependency pins, resolve `tool.py` dual-scope retrieve with project-scoped mutable stores, replace fixed store timeouts with 4-signal progress stall detection, unify the `9x15` pure half-block brand mark compiler, cut per-PR macOS VMs from 6 to 2 across 6 balanced shards with zero-stranded-test checks, support owner runner-reclaim waivers in `merge_readiness_reason`, and add conditional daily `1.x` releases with issue/commenter attribution.
+
 ## 1.20261206.15 - 2026-12-06
 
 - Tip repair: pin project-scope in install scenario runners after the #595 user default, align doctor attention banner pins, fix the install.ps1 iex snippet cutoff, and cover plugin CHANGELOG/COMPATIBILITY for `1.20261206.15`.

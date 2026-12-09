@@ -655,14 +655,22 @@ class WorkflowContractTest(unittest.TestCase):
             r"\s+framework: (?P<framework>\S+)\n\s+timeout: (?P<timeout>\d+)",
             text,
         )
-        self.assertEqual(18, len(rows))
-        self.assertLess(len(rows), 30)
-        pairs = {(context, mode) for _os, mode, context, _framework, _timeout in rows}
+        batched = [
+            (item["os"], item["mode"], item["context"], item.get("framework", "none"), str(item.get("timeout", 30)), item)
+            for match in re.finditer(r'\{"os":"macos-latest",[^\n]+\}', text)
+            for item in [json.loads(match.group(0))]
+        ]
+        all_rows = rows + [entry[:5] for entry in batched]
+        self.assertEqual(14, len(rows))
+        self.assertEqual(4, len(batched))
+        self.assertEqual(18, len(all_rows))
+        self.assertLess(len(all_rows), 30)
+        pairs = {(context, mode) for _os, mode, context, _framework, _timeout in all_rows}
         for pair in ISSUE_97:
             self.assertIn(pair, pairs)
         triples = {
             (os_name, mode, context)
-            for os_name, mode, context, _framework, _timeout in rows
+            for os_name, mode, context, _framework, _timeout in all_rows
         }
         for triple in MUST_RUN:
             self.assertIn(triple, triples)
@@ -674,13 +682,14 @@ class WorkflowContractTest(unittest.TestCase):
             text,
         )
         self.assertNotIn("actions/checkout@v4", text)
-        self.assertIn('python-version: "3.11"', text)
+        self.assertIn('python-version: "3.14"', text)
         self.assertNotIn("CHAOS_ENGINE_SKIP_TOOLS", text)
         self.assertIn("installer-contract-${{ github.workflow }}-${{ github.ref }}", text)
         self.assertIn("cancel-in-progress: true", text)
         self.assertNotIn("installer-contract-${{ github.run_id }}", text)
         self.assertIn("if: always()", text)
         self.assertIn("installer_contract_cell.py", text)
+        self.assertIn("--batch", text)
         self.assertIn("< /dev/null", text)
         self.assertIn("--config-source", text)
         self.assertIn("--instructions-mode", text)
@@ -690,10 +699,15 @@ class WorkflowContractTest(unittest.TestCase):
             r"\s+instructions_mode: (?P<instructions>\S+)\n\s+pre_existing: (?P<pre>\S+)",
             text,
         )
-        self.assertEqual(18, len(factors))
+        self.assertEqual(14, len(factors))
         assigned = {}
         for row in factors:
             assigned.setdefault((row[0], row[1], row[2]), row[3:])
+        for _os, mode, context, _fw, _to, item in batched:
+            assigned.setdefault(
+                ("macos-latest", mode, context),
+                (item["config_source"], item["scope"], item["instructions_mode"], item["pre_existing"]),
+            )
         self.assertEqual(
             ("none", "user", "merge", "rich"),
             assigned[("windows-latest", "fresh", "empty")],
@@ -706,6 +720,10 @@ class WorkflowContractTest(unittest.TestCase):
             ("none", "project", "merge", "none"),
             assigned[("ubuntu-latest", "fresh", "non-maven")],
         )
+        self.assertEqual(
+            ("project+local", "both", "merge", "none"),
+            assigned[("macos-latest", "fresh", "shaft-dev")],
+        )
 
     def test_upstream_watch_stays_one_compare_job(self):
         text = UPSTREAM.read_text(encoding="utf-8")
@@ -715,8 +733,22 @@ class WorkflowContractTest(unittest.TestCase):
     def test_install_windows_fast_job_stays(self):
         text = WINDOWS.read_text(encoding="utf-8")
         self.assertIn("CHAOS_ENGINE_SKIP_TOOLS", text)
-        self.assertIn('python-version: "3.11"', text)
+        self.assertIn('python-version: "3.14"', text)
+        self.assertIn("./.github/actions/setup-py", text)
         self.assertIn("actions/checkout@v7", text)
+
+    def test_batch_mode_runs_cells_and_writes_logs(self):
+        cell = self._cell()
+        specs = [{"os": "macos-latest", "mode": "fresh", "context": "empty", "framework": "none", "output": "log"}, {"os": "macos-latest", "mode": "upgrade", "context": "harness-dev", "framework": "none", "output": "json"}]
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            ld = Path(tmp) / "logs"
+            with mock.patch.object(cell, "_run_cell", side_effect=lambda a, *, warm_cache=None: seen.append((a.mode, a.context, warm_cache is not None)) or 0):
+                self.assertEqual(0, cell._run_batch(json.dumps(specs), workspace=ROOT, log_dir=ld))
+            self.assertEqual(2, len(seen))
+            self.assertTrue(all(w for _m, _c, w in seen))
+            self.assertTrue((ld / "installer-contract-macos-latest-fresh-empty-none.log").is_file())
+            self.assertTrue((ld / "installer-contract-macos-latest-upgrade-harness-dev-none.log").is_file())
 
     def test_cell_script_covers_doctor_smoke_sentinel_and_timeouts(self):
         text = CELL.read_text(encoding="utf-8")
@@ -978,6 +1010,34 @@ class SkillContractTest(unittest.TestCase):
         unreleased = text.split("## [0.4", 1)[0]
         self.assertIn("needs-repair", unreleased)
         self.assertIn("installer-contract.yml", unreleased)
+
+    def test_issue_709_pinned_tag_resolution_and_non_ancestor_core_commit_drift(self):
+        cell_spec = importlib.util.spec_from_file_location("ce_contract_cell_709", CELL)
+        cell = importlib.util.module_from_spec(cell_spec)
+        assert cell_spec and cell_spec.loader
+        cell_spec.loader.exec_module(cell)
+        cell._RESOLVED_TAG = None
+        fake_ls = subprocess.CompletedProcess(["git"], 0, "abc\trefs/tags/1.20261209.1\n", "")
+        with mock.patch.object(cell.subprocess, "run", return_value=fake_ls):
+            self.assertEqual("1.20261209.1", cell._resolve_pinned_tag())
+        cell._RESOLVED_TAG = None
+        fake_fail = subprocess.CompletedProcess(["git"], 1, "", "offline")
+        with mock.patch.object(cell.subprocess, "run", return_value=fake_fail):
+            self.assertEqual("0.4.20261115.5", cell._resolve_pinned_tag())
+
+        sys.path.insert(0, str(ROOT / "harness" / "hooks"))
+        import reflection  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / ".chaos-engine-hosts.json").write_text('{"coreCommit":"' + "a" * 40 + '"}', encoding="utf-8")
+            with mock.patch.object(
+                reflection,
+                "_git_text",
+                side_effect=[(0, "b" * 40), (1, "")],
+            ):
+                msg = reflection.overlay_origin_drift(proj)
+            self.assertIn("not an ancestor", msg)
 
 
 if __name__ == "__main__":

@@ -897,7 +897,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     if sys.version_info < MINIMUM_PYTHON:
-        # #7766: locate a provisioned 3.11+ before any lifecycle prompt.
+        # #7766: locate a provisioned 3.14+ before any lifecycle prompt.
         located = locate_supported_python()
         if located is not None and os.path.realpath(located) != os.path.realpath(sys.executable):
             os.execv(str(located), [str(located), *sys.argv])  # nosec B606 - managed interpreter + this argv

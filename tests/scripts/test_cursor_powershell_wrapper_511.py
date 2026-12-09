@@ -37,7 +37,7 @@ class CursorPowerShellWrapperTest(unittest.TestCase):
         err = hosts.powershell_hook_parse_error(cmd, cursor_pipeline=True)
         self.assertIsNotNone(err)
         self.assertIn("ParserError", err)
-        self.assertNotIn("no Python 3.11+", err)
+        self.assertNotIn("no Python 3.14+", err)
 
     def test_installed_hook_drift_flags_legacy_cursor_assignment_command(self):
         hosts = _load()
@@ -101,7 +101,7 @@ class CursorPowerShellWrapperTest(unittest.TestCase):
                 env={**os.environ, "PATH": str(empty_dir)},
             )
             self.assertEqual(2, result.returncode)
-            self.assertIn("no Python 3.11+; reinstall", result.stdout + result.stderr)
+            self.assertIn("no Python 3.14+; reinstall", result.stdout + result.stderr)
         finally:
             import shutil as _shutil
             _shutil.rmtree(empty_dir, ignore_errors=True)

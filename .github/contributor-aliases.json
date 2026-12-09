@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "issueAliases": {
+    "697": [
+      {
+        "login": "OmarElsheikh1",
+        "id": 115443056,
+        "name": "Omar Elsheikh",
+        "role": "bug-reporter"
+      }
+    ]
+  },
+  "userOverrides": {}
+}

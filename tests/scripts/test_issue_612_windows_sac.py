@@ -132,23 +132,26 @@ class SignedSeriesAndLauncherTest(unittest.TestCase):
         self.module = load_controller()
 
     def test_broader_signed_series_when_pin_missing(self):
+        # assert-justified: #707 removes 3.11-3.13 fallback and requires signed Python 3.14+
         module = self.module
 
         def candidates(series):
             return [rf"C:\Python{series.replace('.', '')}\python.exe"]
 
-        def probe(argv):
-            path = argv[0]
-            if "312" in path:
-                return path, "3.12.8"
-            return None, None
+        def probe_312(argv):
+            return (argv[0], "3.12.8") if "312" in argv[0] else (None, None)
+
+        def probe_314(argv):
+            return (argv[0], "3.14.2") if "314" in argv[0] else (None, None)
 
         with mock.patch.object(module.os, "name", "nt"), \
                 mock.patch.object(module, "_signed_python_candidates", side_effect=candidates), \
-                mock.patch.object(module, "_probe_python_candidate", side_effect=probe), \
                 mock.patch.object(module, "_probe_authenticode_signature", return_value=("Valid", None)):
-            found = module.find_signed_system_python("3.14")
-        self.assertEqual(r"C:\Python312\python.exe", found)
+            with mock.patch.object(module, "_probe_python_candidate", side_effect=probe_312):
+                self.assertIsNone(module.find_signed_system_python("3.14"))
+            with mock.patch.object(module, "_probe_python_candidate", side_effect=probe_314):
+                found = module.find_signed_system_python("3.14")
+        self.assertEqual(r"C:\Python314\python.exe", found)
 
     def test_unsigned_launcher_falls_back_to_python_module(self):
         module = self.module

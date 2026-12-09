@@ -291,11 +291,11 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("ChaosEngine", output)
 
     def test_wide_brands_follow_the_svg_mark_and_keep_a_red_core(self):
-        # #135 replaced the hand-drawn C/E banner with a scan of symbol-primary.svg.
-        wide = BOOTSTRAP.brand_lines(width=120, color=False, unicode=True)
-        stacked = BOOTSTRAP.brand_lines(width=80, color=False, unicode=True)
+        # #135 / #706: unified 9x15 half-block mark rendered horizontally >= 64, stacked 32..63.
+        wide = BOOTSTRAP.brand_lines(width=80, color=False, unicode=True)
+        stacked = BOOTSTRAP.brand_lines(width=50, color=False, unicode=True)
         narrow = BOOTSTRAP.brand_lines(
-            width=50,
+            width=30,
             color=False,
             unicode=True,
             repository="ShaftHQ/chaosengine-harness",
@@ -308,9 +308,8 @@ class InstallerUxTests(unittest.TestCase):
             self.assertEqual(glyphs, stacked[index])
         self.assertEqual(1, len(narrow))
         self.assertTrue(narrow[0].startswith("[ChaosEngine "))
-        self.assertLessEqual(len(narrow[0]), 50)
+        self.assertLessEqual(len(narrow[0]), 30)
         self.assertTrue(narrow[0].endswith("…"))
-        self.assertIn("ShaftHQ/", narrow[0])
         full = BOOTSTRAP.brand_lines(
             width=120,
             color=False,
@@ -326,10 +325,14 @@ class InstallerUxTests(unittest.TestCase):
         colored = "\n".join(
             BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, truecolor=True)
         )
+        ansi256 = "\n".join(
+            BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, color_level="256")
+        )
         ansi = "\n".join(BOOTSTRAP.brand_lines(width=120, color=True, unicode=True))
         plain = "\n".join(wide)
         self.assertIn("ChaosEngine", plain)
         self.assertIn(BOOTSTRAP.CYBERNETIC_RED, colored)
+        self.assertIn(BOOTSTRAP.ANSI_256_RED, ansi256)
         self.assertNotIn("38;2;", ansi)
         self.assertIn(BOOTSTRAP.ANSI_RED, ansi)
         self.assertNotIn("\x1b[34m", colored)
@@ -350,14 +353,14 @@ class InstallerUxTests(unittest.TestCase):
         version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         scans = [glyphs.rstrip() for glyphs, _mask in BOOTSTRAP.BRAND_WORDMARK_WIDE]
         self.assertTrue(scans and all(scans))
-        self.assertTrue(BOOTSTRAP.BRAND_WORDMARK_WIDE[0][0].startswith("▛"))
-        for width in (60, 80, 84, 120, 200):
+        self.assertIn(BOOTSTRAP.BRAND_WORDMARK_WIDE[0][0][:1], {"█", "▛"})
+        for width in (32, 60, 64, 80, 120, 200):
             lines = BOOTSTRAP.brand_lines(width=width, color=False, unicode=True)
             blob = "\n".join(lines)
             self.assertNotIn("CHAOS ENGINE", blob)
             self.assertIn(version, blob)
         wide = BOOTSTRAP.brand_lines(
-            width=120,
+            width=80,
             color=False,
             unicode=True,
             header=["Project demo", "Source origin"],
@@ -366,13 +369,13 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("Project demo", wide[1])
         self.assertNotEqual("", wide[0].strip())
         self.assertNotEqual("", wide[1].strip())
-        for width in (60, 83):
+        for width in (32, 63):
             stacked = BOOTSTRAP.brand_lines(width=width, color=False, unicode=True)
             self.assertNotIn("CHAOS ENGINE", "\n".join(stacked))
             self.assertTrue(any(version in line for line in stacked), stacked)
             for glyphs, _mask in BOOTSTRAP.BRAND_MARK_STACK:
                 self.assertIn(glyphs, stacked)
-        narrow = BOOTSTRAP.brand_lines(width=59, color=False, unicode=True)
+        narrow = BOOTSTRAP.brand_lines(width=31, color=False, unicode=True)
         self.assertEqual(1, len(narrow))
         self.assertIn("[ChaosEngine", narrow[0])
         self.assertNotIn("CHAOS ENGINE", narrow[0])

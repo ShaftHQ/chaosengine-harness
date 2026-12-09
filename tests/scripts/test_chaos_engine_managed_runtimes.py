@@ -92,8 +92,8 @@ class ManagedRuntimeManifestTest(TestCase):
                 runtimes["uv"]["version"], dependencies["uv"]["minimumVersion"]
             )
         )
-        # Bootstrap uv-managed Python floor is the declared runtime family (3.11+).
-        self.assertTrue(DEPENDENCIES.version_at_least(runtimes["python"]["version"], "3.11"))
+        # Bootstrap uv-managed Python floor is the declared runtime family (3.14+).
+        self.assertTrue(DEPENDENCIES.version_at_least(runtimes["python"]["version"], "3.14"))
         self.assertTrue(
             DEPENDENCIES.version_at_least(
                 runtimes["node"]["version"], dependencies["node"]["minimumVersion"]

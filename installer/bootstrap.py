@@ -735,33 +735,39 @@ def color_level(environ=None, *, enabled: bool) -> str:
 # >>> generated: brand_mark
 # Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
 BRAND_MARK_WIDE = (
-    ('   ▗▄▄▄▄▟    ', '             '),
-    (' ▗▟██████▐█▙▖', '             '),
-    ('▟██▀    █▞▀▀▀', '             '),
-    ('██▌   ▟▙ ██▌ ', '      cc     '),
-    ('██▌   ▝▀ █▄▄ ', '      cc     '),
-    ('▜██▄    █  ▄▄', '             '),
-    (' ▝▜██████▐██▀', '             '),
-    ('   ▝▀▀▀▀▛    ', '             '),
+    ('    ▄▄▄▄ █     ', '               '),
+    ('  ▄█████ █ ▄▄▄ ', '               '),
+    ('▄███▀▀   █ ▀███', '               '),
+    ('███▀     ▀█ ▄▄ ', '               '),
+    ('███    ██ █ ▀▀ ', '       cc      '),
+    ('███▄     ▄█ ▀▀ ', '               '),
+    ('▀███▄▄   █  ███', '               '),
+    ('  ▀█████ █ ██▀ ', '               '),
+    ('    ▀▀▀▀ █     ', '               '),
 )
 BRAND_MARK_STACK = (
-    (' ▗▄▄▄▌▖ ', '        '),
-    ('▟█▀  ▙▀▀', '        '),
-    ('█▌ ▝▀▐█▘', '   cc   '),
-    ('▜█▄  ▛█▙', '        '),
-    (' ▝▀▀▀▌▀ ', '        '),
+    ('    ▄▄▄▄ █     ', '               '),
+    ('  ▄█████ █ ▄▄▄ ', '               '),
+    ('▄███▀▀   █ ▀███', '               '),
+    ('███▀     ▀█ ▄▄ ', '               '),
+    ('███    ██ █ ▀▀ ', '       cc      '),
+    ('███▄     ▄█ ▀▀ ', '               '),
+    ('▀███▄▄   █  ███', '               '),
+    ('  ▀█████ █ ██▀ ', '               '),
+    ('    ▀▀▀▀ █     ', '               '),
 )
 # Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.
 BRAND_WORDMARK_WIDE = (
-    ('▛▀▀▐▙▟▌ ▟▜▖▐▛▀▜▐██▛  ██▛▝█▄█▝▛▀▀▐▌▐█▟▌▐██', '                                         '),
-    ('▙▄▄▐▛▜▌▐▛▀█▐▙▄▟▗███  ██▙ ▌▜█▗▙██▐▌▐▛█▌▐██', '                                         '),
+    ('█▀▀▀ ▐▌ ▐▌  ▐▛█▖ ▐▛▀▀█▌▐▛▀▀▀   ▐▛▀▀▘ █▙ ▐▌ █▀▀▀▘ █ ▐█▖▐█ ▐▛▀▀', '                                                             '),
+    ('█    ▐███▌ ▗█▙█▙ ▐▌  ▐▌▝███▙   ▐███  █▜▙▟▌ █ ▄▄▖ █ ▐▛█▟█ ▐███', '                                                             '),
+    ('█▄▄▄ ▐▌ ▐▌ ▟▌  █▖▐▙▄▄█▌▗▄▄▟█   ▐▙▄▄▖ █ ▀█▌ █▄▄▟▌ █ ▐▌▝██ ▐▙▄▄', '                                                             '),
 )
 BRAND_WORDMARK_ROW = 3
 # <<< generated: brand_mark
 
-# Cybernetic Red #FF3B4D. Truecolor paints only the mark core with this RGB.
-# 16-color and 256-color use ANSI red. Armour stays the terminal foreground.
+# Cybernetic Red #FF3B4D. Truecolor uses RGB; 256-color uses 197; 16-color uses ANSI red.
 CYBERNETIC_RED = "\x1b[38;2;255;59;77m"
+ANSI_256_RED = "\x1b[38;5;197m"
 ANSI_RED = "\x1b[31m"
 _COLOR_ROLES = {"ok": "32", "warn": "33", "fail": "31", "accent": "36"}
 
@@ -806,10 +812,7 @@ def mark_clear_space(rows: tuple) -> int:
 
 
 def paint_mark_lines(rows: tuple, *, level: str) -> list[str]:
-    """Paint core runs. ``level`` is ``truecolor``, ``16``, or ``none``.
-
-    256-color uses ANSI red, the same as 16-color. Armour is not painted.
-    """
+    """Paint core runs. ``level`` is ``truecolor``, ``256``, ``16``, or ``none``."""
     painted: list[str] = []
     for glyphs, mask in rows:
         if level == "none" or "c" not in mask:
@@ -826,7 +829,7 @@ def paint_mark_lines(rows: tuple, *, level: str) -> list[str]:
             while end < len(mask) and mask[end] == "c":
                 end += 1
             span = glyphs[index:end]
-            color = CYBERNETIC_RED if level == "truecolor" else ANSI_RED
+            color = CYBERNETIC_RED if level == "truecolor" else ANSI_256_RED if level == "256" else ANSI_RED
             parts.append(f"{color}{span}\x1b[0m")
             index = end
         painted.append("".join(parts))
@@ -1757,7 +1760,7 @@ def source_tree_url(repository: str, commit: str, *, root_layout: bool) -> str:
 
 # install.sh copies this file alone and draws the header before the repository
 # download, so the sibling VERSION file is not there yet. Keep this equal to VERSION.
-_EMBEDDED_VERSION = "1.20261206.15"
+_EMBEDDED_VERSION = "1.20261209.1"
 
 _MAJOR_VERSION = 1
 _DERIVED_VERSION_ENV = "CHAOS_ENGINE_DERIVED_VERSION"
@@ -2157,21 +2160,14 @@ def brand_lines(
     unicode: bool = False,
     lockup: bool = True,
     truecolor: bool = False,
+    color_level: str | None = None,
     repository: str = "",
     ref: str = "",
     sha: str = "",
     header: list[str] | None = None,
     show_mark: bool = True,
 ) -> list[str]:
-    """Symbol from the generated scan beside the version and header.
-
-    ``BRAND_WORDMARK_WIDE`` stays the generated scan for parity checks. The
-    frame does not paint that scan and does not print a ``CHAOS ENGINE``
-    wordmark or a blank slot above or below it. At 84 columns or more the
-    8-row mark sits beside the version and header from row 0. From 60 to 83
-    the 5-row mark is stacked above the version line. The gap is the core
-    width. ``lockup`` is accepted and unused.
-    """
+    """Unified 9x15 half-block mark beside header at width >= 64, stacked at 32..63."""
     del lockup
     version = product_version()
     if not show_mark:
@@ -2179,11 +2175,16 @@ def brand_lines(
         if not rows:
             rows = [f"ChaosEngine {version}".rstrip()]
         return [_fit_visible(row, width, unicode=unicode) for row in rows]
-    if not unicode or width < 60:
+    if not unicode or width < 32:
         line = identity_line(version=version, repository=repository, ref=ref, sha=sha)
         return [_fit_visible(line, width, unicode=unicode)]
-    level = "truecolor" if color and truecolor else "16" if color else "none"
-    table = BRAND_MARK_WIDE if width >= 84 else BRAND_MARK_STACK
+    if not color:
+        level = "none"
+    elif color_level in {"truecolor", "256", "16"}:
+        level = color_level
+    else:
+        level = "truecolor" if truecolor else "16"
+    table = BRAND_MARK_WIDE if width >= 64 else BRAND_MARK_STACK
     mark = paint_mark_lines(table, level=level)
     mark_width = len(table[0][0])
     word = f"ChaosEngine {version}".rstrip()
@@ -2191,7 +2192,7 @@ def brand_lines(
     if header:
         rights.extend(header)
     clear = mark_clear_space(table)
-    if width >= 84 and mark_width + clear < width:
+    if width >= 64 and mark_width + clear < width:
         gap = " " * clear
         budget = width - mark_width - clear
         lines = []
@@ -2909,13 +2910,14 @@ class InstallReporter:
             repository, ref = label.rsplit("@", 1)
         elif label:
             repository = label
-        wide = self._unicode and self._env.get("TERM") != "dumb" and self._width() >= 60
+        wide = self._unicode and self._env.get("TERM") != "dumb" and self._width() >= 32
         return brand_lines(
             width=self._width(),
             color=self._color,
             unicode=self._unicode and self._env.get("TERM") != "dumb",
             lockup=self._tty,
             truecolor=self._caps.color == "truecolor",
+            color_level=self._caps.color,
             repository=repository,
             ref=ref,
             sha=self.commit_full or "",
@@ -5096,6 +5098,7 @@ def _hash_source_tree(node: dict) -> str:
 ORIGIN_ONLY_ROOT_FILES = frozenset(
     {
         "CONTRIBUTING.md",
+        "CONTRIBUTORS.md",
         "CODE_OF_CONDUCT.md",
         "SECURITY.md",
         "CHANGELOG.md",
@@ -8346,7 +8349,7 @@ def run_preflight(project: Path) -> dict[str, object]:
     return {
         "writable": writable,
         "git": shutil.which("git") is not None,
-        "python": sys.version_info >= (3, 11),
+        "python": sys.version_info >= (3, 14),
         "version": version,
         "source": "offline-fallback" if fallback else "derived",
         "long_paths": os.name != "nt",
@@ -9359,7 +9362,7 @@ def post_install_packs(args, result: dict) -> int:
     return worst
 
 
-MINIMUM_PYTHON = (3, 11)
+MINIMUM_PYTHON = (3, 14)
 
 
 def python_floor_message(version: tuple[int, ...] | None = None) -> str:

@@ -216,7 +216,7 @@ def _signature_status_text(value: object) -> str | None:
 
 
 _SIGNED_PYTHON_PROBE_ERROR: str | None = None
-_SIGNED_PYTHON_FALLBACK_SERIES = ("3.14", "3.13", "3.12", "3.11")
+_SIGNED_PYTHON_FALLBACK_SERIES = ("3.14",)
 
 
 def _powershell_probe_order() -> list[tuple[str, bool]]:
@@ -296,6 +296,7 @@ def _signed_python_candidates(pin_series: str) -> list[object]:
     local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
     roots = []
     if local_appdata:
+        candidates.append(Path(local_appdata) / "chaos-engine" / "python" / f"signed-{pin_series}" / "tools" / "python.exe")
         roots.append(Path(local_appdata) / "Programs" / "Python")
     roots.extend((Path("C:/Program Files"), Path("C:/Program Files (x86)")))
     for root in roots:

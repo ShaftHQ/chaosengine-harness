@@ -1206,7 +1206,7 @@ def run_preflight(project: Path) -> dict[str, object]:
     return {
         "writable": writable,
         "git": shutil.which("git") is not None,
-        "python": sys.version_info >= (3, 11),
+        "python": sys.version_info >= (3, 14),
         "version": version,
         "source": "offline-fallback" if fallback else "derived",
         "long_paths": os.name != "nt",

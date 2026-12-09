@@ -1505,29 +1505,18 @@ def extract_root_cause_token(
 
 
 def terminate_process_tree(target: int | subprocess.Popen[object]) -> None:
-    """Cross-OS termination for Maven/Surefire JVM trees (taskkill /T /F on Windows, killpg on POSIX)."""
+    """Cross-OS termination for Maven/Surefire JVM trees via ``proc_utils.terminate_process``."""
     pid = target.pid if isinstance(target, subprocess.Popen) else int(target)
     if pid <= 0:
         return
-    if os.name == "nt":
-        subprocess.run(  # nosec B603 - fixed taskkill argv, no shell.
-            ["taskkill", "/T", "/F", "/PID", str(pid)],
-            check=False,
-            capture_output=True,
-        )
-        return
-    import signal
-
     try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError, OSError):
-        try:
-            if isinstance(target, subprocess.Popen):
-                target.kill()
-            else:
-                os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
+        from runtime import proc_utils
+    except ImportError:
+        runtime_dir = Path(__file__).resolve().parents[2] / "runtime"
+        if str(runtime_dir.parent) not in sys.path:
+            sys.path.insert(0, str(runtime_dir.parent))
+        from runtime import proc_utils
+    proc_utils.terminate_process(pid, tree=True, pgid=pid, timeout=0.0, force=True)
 
 
 def _format_stop_message(token: str, limit: int) -> str:

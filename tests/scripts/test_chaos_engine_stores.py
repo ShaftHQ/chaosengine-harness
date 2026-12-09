@@ -1884,6 +1884,54 @@ class BrainNodeTest(unittest.TestCase):
         )
         self.assertNotEqual(0, res.returncode, res.stdout)
 
+    def test_issue_697_composite_wal_progress_survives_900s_and_fails_when_stalled(self):
+        from unittest import mock
+
+        wal = self.sandbox / "sqlite_exact.sqlite3-wal"
+        wal.write_bytes(b"seed")
+
+        class FakeProc:
+            def __init__(self, polls: list[int | None]):
+                self._polls = list(polls)
+                self.pid = 424242
+                self.returncode = 0
+
+            def poll(self):
+                return self._polls.pop(0) if self._polls else 0
+
+            def wait(self):
+                self.returncode = -9
+                return -9
+
+        # Virtual clock advances past 120s and 900s while WAL grows; succeeds when finished.
+        ticks, wal_sizes = iter([0.0, 0.0, 500.0, 500.0, 1000.0, 1000.0, 1001.0]), [100, 200, 300]
+        fake_sig = lambda _p: ((str(wal), wal_sizes.pop(0) if wal_sizes else 300, 1),)
+        with mock.patch("subprocess.Popen", return_value=FakeProc([None, None, None, 0])), \
+             mock.patch.object(self.stores, "process_tree_cpu", return_value=None), \
+             mock.patch.object(self.stores, "_storage_progress_signal", side_effect=fake_sig), \
+             mock.patch("time.sleep"), mock.patch("time.monotonic", side_effect=lambda: next(ticks, 1001.0)):
+            completed = self.stores.run_until_stalled(["mempalace", "mine"], stall_seconds=120.0, wall_clock_seconds=900.0, extend_wall_on_progress=True, progress_paths=[wal], capture_output=True, text=True)
+            self.assertEqual(0, completed.returncode)
+
+        stall_ticks = iter([0.0, 0.0, 10.0, 10.0, 135.0, 135.0])
+        with mock.patch("subprocess.Popen", return_value=FakeProc([None] * 10)), \
+             mock.patch.object(self.stores, "process_tree_cpu", return_value=None), \
+             mock.patch.object(self.stores, "_storage_progress_signal", return_value=((str(wal), 300, 300),)), \
+             mock.patch.object(self.stores, "stop_process_tree") as stopped, \
+             mock.patch("time.sleep"), mock.patch("time.monotonic", side_effect=lambda: next(stall_ticks, 135.0)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.stores.run_until_stalled(["mempalace", "mine"], stall_seconds=120.0, wall_clock_seconds=900.0, extend_wall_on_progress=True, progress_paths=[wal], capture_output=True)
+            stopped.assert_called_once()
+
+    def test_issue_697_wall_budget_env_and_only_flag(self):
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_WALL_SECONDS": "0", "CHAOS_ENGINE_STORE_MAX_WALL_SECONDS": "0"}):
+            self.assertIsNone(self.stores.store_wall_seconds())
+            self.assertIsNone(self.stores.store_max_wall_seconds())
+        with mock.patch.dict(os.environ, {"CHAOS_ENGINE_STORE_WALL_SECONDS": "1800"}):
+            self.assertEqual(1800.0, self.stores.store_wall_seconds())
+
 
 def load_split():
     return load_split_module("corpus_split")
