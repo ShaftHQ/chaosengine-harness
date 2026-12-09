@@ -263,11 +263,15 @@ class SetupOptimizerTests(unittest.TestCase):
             user_skill = home / ".claude" / "skills" / "chaos-engine-user"
             user_skill.mkdir(parents=True)
             (user_skill / "SKILL.md").write_text("user\n", encoding="utf-8")
+            unified = home / ".claude" / "skills" / "chaos-engine"
+            unified.mkdir(parents=True)
+            (unified / "SKILL.md").write_text("---\nname: chaos-engine\n---\n<!-- chaos-engine-layer: user -->\n", encoding="utf-8")
             heal_upgrade_debris(project, home=home)
             stamped = json.loads(hook.read_text(encoding="utf-8"))
             command = stamped["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             self.assertIn("--layer user", command)
             self.assertFalse(user_skill.exists())
+            self.assertTrue((unified / "SKILL.md").is_file())
 
     def test_active_and_live_multirepo_hashed_marketplaces_survive_heal(self) -> None:
         from runtime.hosts import activation_contract

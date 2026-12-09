@@ -30,9 +30,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 from runtime.repo_layout import harness_root, hooks_root, manifest_path, plugin_adapters_root, runtime_root, tool_entry, vendor_root, skills_root  # noqa: E402
-from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
+from tests.scripts.overlay_in_temp import lazy_session_overlay  # noqa: E402
 
-OVERLAY = session_overlay(ROOT)
+OVERLAY = lazy_session_overlay(ROOT)
 HOSTS = runtime_root(ROOT) / "hosts.py"
 TOOL = tool_entry(ROOT)
 _COPILOT_HOOK_EVENTS = {

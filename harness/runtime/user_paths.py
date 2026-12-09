@@ -7,9 +7,10 @@ tree at the previous Linux-style path is kept in place; nothing is moved here.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -43,6 +44,8 @@ def home_dir(*, strict: bool = False) -> Path:
         path = os.environ.get("HOMEPATH", "").strip()
         if drive or path:
             return Path(f"{drive}{path}")
+        import tempfile
+
         return Path(tempfile.gettempdir()) / "chaos-engine-home"
 
 
@@ -146,3 +149,141 @@ def prefer_existing(preferred: Path, legacy: Path) -> Path:
     except OSError:
         return preferred
     return preferred
+
+
+def _safe_resolve(path: Path) -> Path:
+    try:
+        return Path(path).resolve() if not isinstance(path, Path) else path.resolve()
+    except (NotImplementedError, OSError):
+        return path
+
+
+def is_user_scoped_workspace(project: Path) -> bool:
+    """True when mutable state for *project* should live outside the repo under user state."""
+    resolved = _safe_resolve(project)
+    if (resolved / ".chaos-engine").is_dir() or (resolved / "harness" / "tool.py").is_file():
+        return False
+    if (resolved / ".chaos-engine-state").is_dir():
+        return False
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
+        return True
+    if os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip():
+        return True
+    if os.environ.get("CHAOS_ENGINE_SCOPE", "").strip().casefold() in {"user", "both"}:
+        return True
+    try:
+        if os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip() and (data_dir() / "user-receipt.json").is_file():
+            return True
+        payload_root = _safe_resolve(data_dir() / "payload")
+        here = _safe_resolve(Path(__file__))
+        if here.is_relative_to(payload_root):
+            return True
+    except (NotImplementedError, OSError):
+        pass
+    return False
+
+
+def workspace_state_dir(project: Path, *, user_state_root: Path | None = None) -> Path:
+    """Use in-repo `.chaos-engine-state` when project-scoped; else isolate under user state."""
+    resolved = _safe_resolve(project)
+    if (resolved / ".chaos-engine").is_dir():
+        return resolved / ".chaos-engine-state"
+    if user_state_root is None and not is_user_scoped_workspace(resolved):
+        return resolved / ".chaos-engine-state"
+    base_state = _safe_resolve(Path(user_state_root)) if user_state_root is not None else state_dir()
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", resolved.name or "workspace").strip("-")[:32] or "workspace"
+    digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:12]
+    return base_state / "workspaces" / f"{slug}-{digest}"
+
+
+def is_user_payload_root(installed_root: Path) -> bool:
+    """True when *installed_root* lives under the global user-scope data tree."""
+    try:
+        resolved = Path(installed_root).resolve()
+    except OSError:
+        resolved = Path(installed_root)
+    if resolved.name in {".chaos-engine", "harness"}:
+        return False
+    try:
+        data = data_dir().resolve()
+        if resolved == (data / "current") or resolved.is_relative_to(data / "payload"):
+            return True
+    except OSError:
+        pass
+    return resolved.parent.name == "payload" and (resolved / "tool.py").is_file() and (resolved / "install.py").is_file()
+
+
+def active_user_payload_dir() -> Path | None:
+    """Return active global user-scope payload directory when installed."""
+    import json
+
+    data = data_dir()
+    receipt = data / "user-receipt.json"
+    commit = ""
+    if receipt.is_file():
+        try:
+            loaded = json.loads(receipt.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                commit = str(loaded.get("commit") or "").strip()
+        except (OSError, ValueError):
+            commit = ""
+    if commit:
+        candidate = data / "payload" / commit
+        if (candidate / "tool.py").is_file():
+            return candidate
+    payload_dir = data / "payload"
+    if payload_dir.is_dir():
+        candidates = sorted(
+            (p for p in payload_dir.iterdir() if p.is_dir() and (p / "tool.py").is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if candidates:
+            return candidates[0]
+    current = data / "current"
+    return current if (current / "tool.py").is_file() else None
+
+
+def invocation_project_root(installed_root: Path) -> Path:
+    """Resolve consumer workspace root even when *installed_root* is a user payload dir."""
+    resolved = Path(installed_root).resolve()
+    if resolved.name == ".chaos-engine" or (resolved.name == "harness" and (resolved / "tool.py").is_file()):
+        return resolved.parent
+    env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+    if env_project:
+        cand = Path(env_project).expanduser().resolve()
+        if cand.is_dir():
+            return cand
+    cwd = Path.cwd().resolve()
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
+            return candidate
+    return cwd
+
+
+def entry_stamp_path(installed_root: Path, project: Path | None = None) -> Path:
+    """Return path to `entry-stamp`, keeping uninitialized user-scope workspaces clean."""
+    if installed_root.name == ".chaos-engine":
+        return installed_root / "runtime" / "entry-stamp"
+    proj = Path(project).resolve() if project is not None else invocation_project_root(installed_root)
+    forced_state = state_dir() if is_user_payload_root(installed_root) else None
+    return workspace_state_dir(proj, user_state_root=forced_state) / "entry-stamp"
+
+
+def tool_cli_for_root(installed_root: Path | None = None, project: Path | None = None) -> str:
+    """Render `.chaos-engine/tool.py` for project installs or `<user_data>/current/tool.py` for user scope."""
+    proj = Path(project).resolve() if project is not None else (
+        invocation_project_root(installed_root) if installed_root is not None else Path.cwd().resolve()
+    )
+    if (proj / ".chaos-engine" / "tool.py").is_file() or (
+        installed_root is not None and installed_root.name == ".chaos-engine"
+    ):
+        return ".chaos-engine/tool.py"
+    if (installed_root is not None and is_user_payload_root(installed_root)) or (
+        os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user"
+    ):
+        current = data_dir() / "current" / "tool.py"
+        if current.is_file() or installed_root is None:
+            return current.as_posix()
+        return (installed_root / "tool.py").as_posix()
+    return ".chaos-engine/tool.py"

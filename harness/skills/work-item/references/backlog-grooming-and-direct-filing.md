@@ -12,3 +12,12 @@ Keep the issue backlog verified against code and duplicate-free without extra ro
 - Check repository labels (`gh label list`) and native GitHub Issue Types (`Bug`, `Feature` / `Enhancement`, `Task`) before filing so every created issue passes triage with valid metadata on the first write.
 - Include observed file paths/line ranges, reproduction command, concrete acceptance criteria, and definition of done.
 - Do not mention active closing keywords (`Closes #N`, `Fixes #N`) inside intermediate status issues or comments unless closing is intended.
+
+## Mandatory In-Place Issue Body Editing (Never Comments for Specs/Code)
+
+- When enriching, grooming, or refining any non-in-flight issue or Epic, edit the main issue body in place (`gh issue edit <N> --body-file ...`) rather than posting follow-up comments.
+- `gh issue view <N>` (without `--comments`) must return the single, complete, unified specification, preserving any existing `## Evidence pack`. Never mutate issues actively linked (`Closes #N`) to an open in-flight PR.
+
+## Self-Contained Zero-Prompt Epic Standard (`< 60,000` chars)
+
+- Embed verified drop-in code/assets (`<details>` blocks), `## Autonomous Implementation Steps`, and `## Deterministic Validation & Acceptance Gates` directly inside the main issue body (splitting large waves into dependency-ordered modular Epics under GitHub's `65,536`-char ceiling rather than truncating code) and apply both right-sidebar `Labels` and `Type` (`Feature` / `Bug` / `Task`).

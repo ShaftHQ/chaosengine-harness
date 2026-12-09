@@ -29,6 +29,13 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 
 def _state_path(root: Path) -> Path:
+    helper = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
+    if helper.is_file():
+        spec = importlib.util.spec_from_file_location("ce_user_paths_read_dedupe", helper)
+        if spec is not None and spec.loader is not None:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.workspace_state_dir(Path(root)) / "read-dedupe.json"
     return Path(root) / ".chaos-engine-state" / "read-dedupe.json"
 
 

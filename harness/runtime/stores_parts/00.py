@@ -177,12 +177,16 @@ def resolve_primary_root(cwd: Path) -> Path:
 
 
 def _explicit_user_scope(cwd: Path) -> bool:
-    """True when user scope was chosen. The catalog default is not a choice."""
+    """True when user scope is active (explicit env/config or active user-scope invocation)."""
     chosen = os.environ.get("CHAOS_ENGINE_SCOPE", "").strip().casefold()
     if chosen in {"user", "both"}:
         return True
     if chosen:
         return False
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user" or os.environ.get(
+        "CHAOS_ENGINE_USER_PAYLOAD", ""
+    ).strip():
+        return True
     try:
         from runtime.install_config import resolve_config
 
@@ -191,7 +195,14 @@ def _explicit_user_scope(cwd: Path) -> bool:
         return False
     scope = str(resolved.values.get("install.scope") or "").strip().casefold()
     source = str(resolved.sources.get("install.scope") or "default")
-    return scope in {"user", "both"} and source != "default"
+    if scope in {"user", "both"} and source != "default":
+        return True
+    if scope in {"user", "both"} and os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip():
+        from runtime.user_paths import data_dir
+
+        if (data_dir() / "user-receipt.json").is_file():
+            return True
+    return False
 
 
 def _keeps_in_tree_stores(cwd: Path, primary: Path) -> bool:
@@ -1020,6 +1031,9 @@ _FINGERPRINT_SKIP = frozenset({
     ".git", ".chaos-engine-runtime", "graphify-out", "graphify-out.replacing",
     ".memory", "target", "node_modules", "__pycache__", ".chaos-engine-state",
 })
+_FINGERPRINT_HOST_FILES = frozenset({
+    "AGENTS.md", "CLAUDE.md", "GEMINI.md", "mempalace.yaml", "entities.json",
+})
 
 
 def project_content_revision(cwd: Path) -> str:
@@ -1036,8 +1050,11 @@ def project_content_revision(cwd: Path) -> str:
         if any(part in _FINGERPRINT_SKIP for part in relative_dir.parts):
             dirnames[:] = []
             continue
+        is_root = not relative_dir.parts
         for name in sorted(filenames):
             if name.startswith(".") or name.endswith(".pyc"):
+                continue
+            if is_root and name in _FINGERPRINT_HOST_FILES:
                 continue
             path = Path(dirpath) / name
             try:

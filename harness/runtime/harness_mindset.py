@@ -274,7 +274,17 @@ def memory_no_hit_receipt() -> dict[str, Any]:
 
 
 def _usage_path(project: Path) -> Path:
-    return project / ".chaos-engine-state" / USAGE_NAME
+    try:
+        from runtime.user_paths import workspace_state_dir
+
+        return workspace_state_dir(Path(project)) / USAGE_NAME
+    except ImportError:
+        try:
+            from harness.runtime.user_paths import workspace_state_dir
+
+            return workspace_state_dir(Path(project)) / USAGE_NAME
+        except ImportError:
+            return Path(project) / ".chaos-engine-state" / USAGE_NAME
 
 
 def _path_token(path: str) -> str:

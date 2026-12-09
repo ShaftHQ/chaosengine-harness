@@ -769,8 +769,30 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
 _PULL_REQUEST_URL = _LazyPattern(r"/pull/(\d+)\b")
 
 
+def _workspace_state_g02(cwd: Path) -> Path:
+    import importlib.util
+    import sys
+
+    for mod_name in ("_ce_user_paths_g02", "_ce_user_paths_g03", "_ce_user_paths_g00", "harness.runtime.user_paths", "runtime.user_paths"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "workspace_state_dir"):
+            return mod.workspace_state_dir(Path(cwd))
+    parents = Path(__file__).resolve().parents
+    for parent_idx in (1, 2):
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_g02", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules["_ce_user_paths_g02"] = mod
+                    spec.loader.exec_module(mod)
+                    return mod.workspace_state_dir(Path(cwd))
+    return Path(cwd) / ".chaos-engine-state"
+
+
 def _open_pull_request_state_path(cwd: Path) -> Path:
-    return cwd / ".chaos-engine-state" / "open-pull-request.json"
+    return _workspace_state_g02(cwd) / "open-pull-request.json"
 
 
 def _pull_request_number(event: dict, commands: tuple[str, ...]) -> int | None:
@@ -1221,7 +1243,7 @@ def _merge_watcher_running(event: dict, number: str) -> bool:
 
 
 def _auto_merge_armed(event: dict, number: str) -> bool:
-    path = Path(str(event.get("cwd") or Path.cwd())) / ".chaos-engine-state" / "auto-merge.json"
+    path = _workspace_state_g02(Path(str(event.get("cwd") or Path.cwd()))) / "auto-merge.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):

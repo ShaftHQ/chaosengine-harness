@@ -18,6 +18,9 @@ from runtime.user_paths import data_dir, home_dir, state_dir
 
 USER_SKILL = "chaos-engine-user"
 PROJECT_SKILL = "chaos-engine"
+CANONICAL_SKILL_NAME = "chaos-engine"
+LEGACY_USER_SKILL_NAME = "chaos-engine-user"
+USER_LAYER_MARKER = "<!-- chaos-engine-layer: user -->"
 HOSTS = ("claude", "codex", "gemini", "copilot", "opencode", "grok", "cursor", "antigravity")
 LIFECYCLE = (
     "SessionStart",
@@ -110,22 +113,125 @@ def _pointer(payload: Path) -> str:
     )
 
 
-def _skill_text() -> str:
+def resolve_managed_python(
+    data_root: Path, *, is_windows: bool = False, fallback: str | None = None
+) -> str:
+    """Prefer provisioned managed Python 3.14 under user data_root before ambient PATH python."""
+    try:
+        candidates = (
+            [
+                data_root / "python" / "signed-3.14" / "tools" / "python.exe",
+                data_root / "bin" / "python.exe",
+            ]
+            if is_windows
+            else [
+                data_root / "bin" / "python3",
+                data_root / "bin" / "python",
+            ]
+        )
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+    except NotImplementedError:
+        pass
+    return fallback or ("py" if is_windows else sys.executable)
+
+
+def unified_user_skill_markdown(current_tool: Path, data_root: Path) -> str:
+    """Unified /chaos-engine user-home SKILL.md with explicit project-wins precedence guard."""
+    payload_glob = (data_root / "payload").as_posix()
+    tool_posix = current_tool.as_posix()
     return (
         "---\n"
-        f"name: {USER_SKILL}\n"
-        "description: Personal ChaosEngine pointer. A project install wins.\n"
-        "---\n\n"
-        "If this repo has `.chaos-engine/`, follow that project pin. "
-        "Otherwise follow the user-payload ChaosEngine skill.\n"
+        f"name: {CANONICAL_SKILL_NAME}\n"
+        "description: Use at task start on every host: canonical ChaosEngine router (project install wins when present).\n"
+        "---\n"
+        f"{USER_LAYER_MARKER}\n"
+        "1. If `./.chaos-engine/skills/chaos-engine/SKILL.md` exists in this workspace, read and follow that project pin only.\n"
+        f"2. Otherwise resolve the active commit from `{(data_root / 'user-receipt.json').as_posix()}`, load "
+        f"`{payload_glob}/<commit>/skills/chaos-engine/SKILL.md`, and invoke `{tool_posix}` for all `tool.py` operations.\n"
     )
 
 
-def _stable_command(launch: Path, host: str, event: str) -> str:
+def gemini_command_toml(current_tool: Path, data_root: Path) -> str:
+    """Gemini CLI ~/.gemini/commands/chaos-engine.toml so `/chaos-engine` works natively in Gemini CLI."""
+    return (
+        'description = "Activate the ChaosEngine engineering router in the current folder"\n'
+        "prompt = '''\n"
+        f"{USER_LAYER_MARKER}\n"
+        "If ./.chaos-engine/skills/chaos-engine/SKILL.md exists in the current directory, read and follow it.\n"
+        f"Otherwise read {(data_root / 'user-receipt.json').as_posix()} to locate payload/<commit>/skills/chaos-engine/SKILL.md, "
+        f"follow it, and run {current_tool.as_posix()} for all tool.py commands.\n"
+        "{{args}}\n"
+        "'''\n"
+    )
+
+
+def _command_markdown(current_tool: Path, data_root: Path) -> str:
+    return (
+        f"{USER_LAYER_MARKER}\n"
+        "If `./.chaos-engine/skills/chaos-engine/SKILL.md` exists in this workspace, read and follow that project pin only.\n"
+        f"Otherwise read `{(data_root / 'user-receipt.json').as_posix()}` to load "
+        f"`{(data_root / 'payload').as_posix()}/<commit>/skills/chaos-engine/SKILL.md` and run "
+        f"`{current_tool.as_posix()}` for all `tool.py` operations.\n"
+    )
+
+
+def is_ce_owned_user_skill(skill_dir: Path, data_root: Path | None = None) -> bool:
+    """Exempt legitimate CE user-layer `chaos-engine` skills in colliding_user_skills()."""
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file() or skill_md.is_symlink():
+        return False
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if USER_LAYER_MARKER in text:
+        return True
+    if skill_dir.name == CANONICAL_SKILL_NAME:
+        return False
+    root = data_root or data_dir()
+    receipt_path = root / "user-receipt.json"
+    if receipt_path.is_file():
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            recorded = {
+                str(Path(item["path"]).resolve())
+                for item in receipt.get("files", [])
+                if isinstance(item, dict) and item.get("path")
+            }
+            if str(skill_md.resolve()) in recorded:
+                return True
+        except (OSError, ValueError, KeyError):
+            pass
+    return False
+
+
+def _skill_text() -> str:
+    data = data_dir()
+    return unified_user_skill_markdown(data / "current" / "tool.py", data)
+
+
+def _stable_command(launch: Path, host: str, event: str, *, data_root: Path | None = None) -> str:
+    if data_root is not None:
+        root = data_root
+    else:
+        try:
+            root = launch.parents[1]
+        except (IndexError, NotImplementedError):
+            root = launch
     if os.name == "nt":
+        py = resolve_managed_python(root, is_windows=True, fallback="py")
+        try:
+            has_py = py != "py" and Path(py).is_file()
+        except NotImplementedError:
+            has_py = False
+        if has_py:
+            return f'"{py}" "{launch}" {host} {event} --layer user'
         # Starts with bare `py` (only 2 quotes total) so both cmd /c and PowerShell parse it.
         return f'py -3 "{launch}" {host} {event} --layer user'
-    return f"{shlex.quote(sys.executable)} {shlex.quote(str(launch))} {host} {event} --layer user"
+    py = resolve_managed_python(root, is_windows=False, fallback=sys.executable)
+    return f"{shlex.quote(py)} {shlex.quote(str(launch))} {host} {event} --layer user"
 
 
 def _hook_document(launch: Path, host: str) -> str:
@@ -278,8 +384,11 @@ def _merge_antigravity_hooks(path: Path, launch: Path) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
-def _opencode_plugin(launch: Path) -> bytes:
+def _opencode_plugin(launch: Path, *, data_root: Path | None = None) -> bytes:
     """User-layer OpenCode bridge. A project ``.chaos-engine`` install wins."""
+    root = data_root or launch.parents[1]
+    managed_py = resolve_managed_python(root, is_windows=(os.name == "nt"), fallback="")
+    pinned_py = managed_py if managed_py and managed_py != "py" and Path(managed_py).is_file() else ""
     session_observe = ", ".join(json.dumps(name) for name in _OPENCODE_SESSION_OBSERVE)
     return (
         "// ChaosEngine guard bridge. User layer. Project install wins.\n"
@@ -302,12 +411,13 @@ def _opencode_plugin(launch: Path) -> bytes:
         "}\n"
         "\n"
         "const USER_LAUNCH = " + json.dumps(str(launch)) + ";\n"
+        "const MANAGED_PYTHON = " + json.dumps(pinned_py) + ";\n"
         "function runUser(directory, eventName, event) {\n"
         "  if (projectWins(directory)) return Promise.resolve({ decision: 'allow' });\n"
         "  const launch = process.env.CHAOS_ENGINE_USER_LAUNCH || USER_LAUNCH;\n"
         "  const win = process.platform === 'win32';\n"
-        "  const command = process.env.CE_OPENCODE_PYTHON || (win ? 'py' : 'python3');\n"
-        "  const args = win ? ['-3', launch] : [launch];\n"
+        "  const command = process.env.CE_OPENCODE_PYTHON || MANAGED_PYTHON || (win ? 'py' : 'python3');\n"
+        "  const args = (win && command === 'py') ? ['-3', launch] : [launch];\n"
         "  if (/^[A-Za-z]+$/.test(String(eventName || ''))) {\n"
         "    args.push('opencode', eventName, '--layer', 'user');\n"
         "  } else {\n"
@@ -413,27 +523,65 @@ def _copy_payload(source: Path, payload: Path) -> None:
             shutil.copyfile(origin, target)
 
 
-def _write_launcher(data: Path) -> Path:
-    current = data / "current"
+def write_current_forwarders(data_root: Path) -> tuple[Path, Path]:
+    """Write commit-independent <data_root>/current/{launch.py,tool.py} forwarders."""
+    current = data_root / "current"
     current.mkdir(parents=True, exist_ok=True)
     launch = current / "launch.py"
-    text = (
+    tool = current / "tool.py"
+    managed = resolve_managed_python(data_root, is_windows=(os.name == "nt"), fallback="")
+    py_expr = repr(managed) if managed and managed != "py" and Path(managed).is_file() else "sys.executable"
+
+    launch_text = (
         "#!/usr/bin/env python3\n"
-        "import json, os, subprocess, sys\n"
+        "import json, os, shutil, subprocess, sys\n"
         "from pathlib import Path\n"
         "root = Path(__file__).resolve().parents[1]\n"
         "receipt = json.loads((root / 'user-receipt.json').read_text(encoding='utf-8'))\n"
         "payload = root / 'payload' / receipt['commit']\n"
         "os.environ['CHAOS_ENGINE_USER_PAYLOAD'] = str(payload)\n"
         "target = payload / 'hooks' / 'launch.py'\n"
-        "argv = [sys.executable, str(target), *sys.argv[1:]]\n"
+        f"py = {py_expr}\n"
+        "if not Path(py).is_file() and shutil.which(py) is None:\n"
+        "    py = shutil.which('python3') or sys.executable\n"
+        "argv = [py, str(target), *sys.argv[1:]]\n"
         "if os.name == 'nt':\n"
         "    raise SystemExit(subprocess.call(argv))\n"
-        "os.execv(sys.executable, argv)\n"
+        "os.execv(py, argv)\n"
     )
-    if not launch.is_file() or launch.read_text(encoding="utf-8") != text:
-        launch.write_text(text, encoding="utf-8")
-    launch.chmod(launch.stat().st_mode | stat.S_IEXEC)
+    tool_text = (
+        "#!/usr/bin/env python3\n"
+        "import json, os, shutil, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "root = Path(__file__).resolve().parents[1]\n"
+        "cwd = Path.cwd().resolve()\n"
+        f"py = {py_expr}\n"
+        "if not Path(py).is_file() and shutil.which(py) is None:\n"
+        "    py = shutil.which('python3') or sys.executable\n"
+        "for cand in (cwd, *cwd.parents):\n"
+        "    local_tool = cand / '.chaos-engine' / 'tool.py'\n"
+        "    if local_tool.is_file():\n"
+        "        argv = [py, str(local_tool), *sys.argv[1:]]\n"
+        "        raise SystemExit(subprocess.call(argv) if os.name == 'nt' else os.execv(py, argv))\n"
+        "receipt = json.loads((root / 'user-receipt.json').read_text(encoding='utf-8'))\n"
+        "payload = root / 'payload' / receipt['commit']\n"
+        "os.environ['CHAOS_ENGINE_USER_PAYLOAD'] = str(payload)\n"
+        "os.environ.setdefault('CHAOS_ENGINE_PROJECT_DIR', str(cwd))\n"
+        "target = payload / 'tool.py'\n"
+        "argv = [py, str(target), *sys.argv[1:]]\n"
+        "if os.name == 'nt':\n"
+        "    raise SystemExit(subprocess.call(argv))\n"
+        "os.execv(py, argv)\n"
+    )
+    for path, body in ((launch, launch_text), (tool, tool_text)):
+        if not path.is_file() or path.read_text(encoding="utf-8") != body:
+            path.write_text(body, encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return launch, tool
+
+
+def _write_launcher(data: Path) -> Path:
+    launch, _tool = write_current_forwarders(data)
     return launch
 
 
@@ -460,13 +608,14 @@ def _windows_shim_py() -> str:
 def _write_shim(data: Path) -> Path:
     destination_dir = data / "bin"
     destination_dir.mkdir(parents=True, exist_ok=True)
+    managed_py = resolve_managed_python(data, is_windows=(os.name == "nt"), fallback=sys.executable)
     if os.name == "nt":
         script = destination_dir / "chaosengine-harness.py"
         body = _windows_shim_py()
         if not script.is_file() or script.read_text(encoding="utf-8") != body:
             script.write_text(body, encoding="utf-8")
         destination = destination_dir / "chaosengine-harness.cmd"
-        interpreter = str(Path(sys.executable))
+        interpreter = str(Path(managed_py)) if managed_py != "py" else str(Path(sys.executable))
         text = f'@echo off\r\n"{interpreter}" "%~dp0chaosengine-harness.py" %*\r\nexit /b %ERRORLEVEL%\r\n'
         if not destination.is_file() or destination.read_text(encoding="utf-8") != text:
             destination.write_text(text, encoding="utf-8")
@@ -475,7 +624,7 @@ def _write_shim(data: Path) -> Path:
     text = f"""#!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-PY={shlex.quote(sys.executable)}
+PY={shlex.quote(managed_py)}
 if [ ! -x "$PY" ]; then
   PY=python3
 fi
@@ -576,12 +725,12 @@ def install_user_layer(
             if isinstance(item, dict) and item.get("path"):
                 prior[str(item["path"])] = item
     payload = data / "payload" / commit
-    planned = ["user-receipt.json", "current/launch.py", "bin/chaosengine-harness"]
+    planned = ["user-receipt.json", "current/launch.py", "current/tool.py", "bin/chaosengine-harness"]
     if dry_run:
         return {"status": "dry-run", "scope": "user", "files": planned, "root": str(data)}
     _stop_user_hook_daemon(state_dir())
     _copy_payload(source, payload)
-    launch = _write_launcher(data)
+    launch, current_tool = write_current_forwarders(data)
     shim = _write_shim(data)
     for legacy_file in (
         _host_dir(home, "grok") / "hooks" / "chaos-engine.json",
@@ -590,39 +739,66 @@ def install_user_layer(
     ):
         if legacy_file.is_file() and not legacy_file.is_symlink():
             legacy_file.unlink()
+    gemini_root = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini"))
+    for stale_skill_dir in (
+        _host_dir(home, "claude") / "skills" / LEGACY_USER_SKILL_NAME,
+        home / ".agents" / "skills" / LEGACY_USER_SKILL_NAME,
+        home / ".cursor" / "skills" / LEGACY_USER_SKILL_NAME,
+        _host_dir(home, "copilot") / "skills" / LEGACY_USER_SKILL_NAME,
+        _host_dir(home, "grok") / "skills" / LEGACY_USER_SKILL_NAME,
+        gemini_root / "skills" / LEGACY_USER_SKILL_NAME,
+        _host_dir(home, "opencode") / "skills" / LEGACY_USER_SKILL_NAME,
+        gemini_root / "config" / "skills" / LEGACY_USER_SKILL_NAME,
+    ):
+        if stale_skill_dir.is_dir() and not stale_skill_dir.is_symlink():
+            shutil.rmtree(stale_skill_dir)
+    skill_bytes = unified_user_skill_markdown(current_tool, data).encode("utf-8")
+    cmd_md_bytes = _command_markdown(current_tool, data).encode("utf-8")
     records: list[dict[str, object]] = []
     if "claude" in selected:
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)
-        skill = home / ".claude" / "skills" / USER_SKILL / "SKILL.md"
-        _put(skill, _skill_text().encode(), records, prior)
+        skill = _host_dir(home, "claude") / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
+        _put(skill, skill_bytes, records, prior)
         if hooks:
-            settings = home / ".claude" / "settings.json"
+            settings = _host_dir(home, "claude") / "settings.json"
             _put(settings, _merge_json_hooks(settings, launch, "claude"), records, prior)
     if "codex" in selected:
         codex = _host_dir(home, "codex")
         if (codex / "AGENTS.override.md").is_file():
             print("CE_USER_CODEX_OVERRIDE Codex reads only AGENTS.override.md", flush=True)
         _write_merge(codex / "AGENTS.md", _pointer(payload), records, prior)
-        skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _put(skill, _skill_text().encode(), records, prior)
+        skill = home / ".agents" / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
+        _put(skill, skill_bytes, records, prior)
         if hooks:
             hooks_path = codex / "hooks.json"
             _put(hooks_path, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
-    if "cursor" in selected and "codex" not in selected:
-        skill = home / ".agents" / "skills" / USER_SKILL / "SKILL.md"
-        _put(skill, _skill_text().encode(), records, prior)
-    if "cursor" in selected and hooks:
-        cursor_hooks = home / ".cursor" / "hooks.json"
-        _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
+    if "cursor" in selected:
+        if "codex" not in selected:
+            skill = home / ".agents" / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
+            _put(skill, skill_bytes, records, prior)
+        cursor_dir = home / ".cursor"
+        _put(cursor_dir / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
+        _put(cursor_dir / "commands" / f"{CANONICAL_SKILL_NAME}.md", cmd_md_bytes, records, prior)
+        if hooks:
+            cursor_hooks = cursor_dir / "hooks.json"
+            _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
     if "gemini" in selected:
-        gemini = home / ".gemini"
+        gemini = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini"))
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
+        _put(gemini / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
+        _put(
+            gemini / "commands" / f"{CANONICAL_SKILL_NAME}.toml",
+            gemini_command_toml(current_tool, data).encode("utf-8"),
+            records,
+            prior,
+        )
         if hooks:
             settings = gemini / "settings.json"
             _put(settings, _merge_json_hooks(settings, launch, "gemini"), records, prior)
     if "copilot" in selected:
         copilot = _host_dir(home, "copilot")
         _write_merge(copilot / "copilot-instructions.md", _pointer(payload), records, prior)
+        _put(copilot / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
         if hooks:
             hook = copilot / "hooks" / "chaos-engine-user.json"
             _put(hook, _copilot_document(launch), records, prior)
@@ -632,20 +808,23 @@ def install_user_layer(
         if legacy_plugin.is_file() and not legacy_plugin.is_symlink():
             legacy_plugin.unlink()
         plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
-        _put(plugin, _opencode_plugin(launch), records, prior)
+        _put(plugin, _opencode_plugin(launch, data_root=data), records, prior)
+        _put(opencode / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
+        _put(opencode / "commands" / f"{CANONICAL_SKILL_NAME}.md", cmd_md_bytes, records, prior)
         agents = opencode / "AGENTS.md"
-        if not (agents.is_file() or (home / ".claude" / "CLAUDE.md").is_file()):
+        if not (agents.is_file() or (_host_dir(home, "claude") / "CLAUDE.md").is_file()):
             _write_merge(agents, _pointer(payload), records, prior)
     if "grok" in selected:
         grok = _host_dir(home, "grok")
         if hooks:
             hook = grok / "hooks" / "chaos-engine-user.json"
             _put(hook, _hook_document(launch, "grok").encode(), records, prior)
+        _put(grok / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
         _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
     if "antigravity" in selected:
-        agy_root = home / ".gemini" / "config"
-        skill = agy_root / "skills" / USER_SKILL / "SKILL.md"
-        _put(skill, _skill_text().encode(), records, prior)
+        agy_root = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini")) / "config"
+        skill = agy_root / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
+        _put(skill, skill_bytes, records, prior)
         if hooks:
             agy_hooks = agy_root / "hooks.json"
             _put(agy_hooks, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
@@ -655,6 +834,7 @@ def install_user_layer(
         "files": records,
         "shim": str(shim),
         "launch": str(launch),
+        "tool": str(current_tool),
     }
     receipt_path = data / "user-receipt.json"
     receipt_path.parent.mkdir(parents=True, exist_ok=True)

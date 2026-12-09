@@ -95,9 +95,29 @@ DENY_REASON = (
 )
 
 
+def _workspace_state_dir(project: Path) -> Path:
+    import importlib.util
+
+    for parent_idx in (1, 2):
+        parents = Path(__file__).resolve().parents
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_eg", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod.workspace_state_dir(project)
+    return Path(project) / ".chaos-engine-state"
+
+
 def resolve_entry_root(root: Path | None = None) -> Path:
     """Resolve canonical repo root for entry-gate state (strips .agents/, walks to .chaos-engine/.git)."""
-    base = Path(root) if root is not None else Path.cwd()
+    if root is not None:
+        base = Path(root)
+    else:
+        env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+        base = Path(env_project).expanduser() if env_project else Path.cwd()
     try:
         resolved = Path(os.path.abspath(str(base)))
     except OSError:
@@ -120,12 +140,12 @@ def session_hash(session_id: str) -> str:
 
 def entry_state_path(root: Path | None, session_id: str) -> Path:
     base = resolve_entry_root(root)
-    return base / ".chaos-engine-state" / STATE_DIR_NAME / f"{session_hash(session_id)}{ENTRY_SUFFIX}"
+    return _workspace_state_dir(base) / STATE_DIR_NAME / f"{session_hash(session_id)}{ENTRY_SUFFIX}"
 
 
 def latest_session_path(root: Path | None = None) -> Path:
     base = resolve_entry_root(root)
-    return base / ".chaos-engine-state" / STATE_DIR_NAME / LATEST_SESSION_FILE
+    return _workspace_state_dir(base) / STATE_DIR_NAME / LATEST_SESSION_FILE
 
 
 def persist_latest_session(session_id: str, *, root: Path | None = None) -> Path | None:
@@ -152,7 +172,7 @@ def read_latest_session(root: Path | None = None) -> str:
 def unpushed_state_path(root: Path | None, session_id: str) -> Path:
     base = resolve_entry_root(root)
     key = session_hash(session_id or "default")
-    return base / ".chaos-engine-state" / STATE_DIR_NAME / f"{key}{UNPUSHED_SUFFIX}"
+    return _workspace_state_dir(base) / STATE_DIR_NAME / f"{key}{UNPUSHED_SUFFIX}"
 
 
 def arm_unpushed(session_id: str, *, root: Path | None = None, now: float | None = None) -> Path:

@@ -1277,6 +1277,87 @@ def remove_nested_install_artifacts(target: Path) -> list[str]:
     return removed
 
 
+_PRUNED_TOP_DIRS = frozenset({
+    "guides",
+    "docs",
+    "tests",
+    "experiments",
+    "graphify-out",
+    "node_modules",
+    "__pycache__",
+})
+_SHA256_STAT_CACHE: dict[tuple[str, int, int, int, int], str] = {}
+_FORBIDDEN_STAT_CACHE: dict[tuple[str, int, int, int, int, tuple[str, ...]], bool] = {}
+
+
+def fast_scandir_candidates(
+    root: Path,
+    *,
+    skip_harness_subdir: bool = False,
+    prune_origin: bool = True,
+) -> list[Path]:
+    """Pruned os.scandir walker matching is_origin_only() + is_nested_install_artifact() exclusions."""
+    results: list[Path] = []
+    stack: list[tuple[Path, bool]] = [(root, True)]
+    while stack:
+        current, is_top = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        for entry in entries:
+            name = entry.name
+            if name == "__pycache__" or name.endswith(".pyc"):
+                continue
+            if prune_origin and is_top and (name.startswith(".") or name in _PRUNED_TOP_DIRS):
+                continue
+            if is_top and skip_harness_subdir and name == "harness":
+                continue
+            try:
+                is_symlink = entry.is_symlink()
+                is_dir = entry.is_dir(follow_symlinks=False)
+                is_file = entry.is_file(follow_symlinks=False)
+            except OSError:
+                continue
+            p = Path(entry.path)
+            if is_symlink:
+                # Preserve exact rglob("*").is_file() parity: symlinks to files raise in source_files;
+                # broken symlinks or symlinks to dirs are only raised if path.is_file() / link check applies.
+                if p.is_file() or not is_dir:
+                    results.append(p)
+            elif is_file:
+                results.append(p)
+            elif is_dir:
+                stack.append((p, False))
+    results.sort()
+    return results
+
+
+def cached_file_sha256(path: Path) -> str:
+    """Stat-keyed SHA-256 cache to avoid re-hashing unchanged payload files across test installs."""
+    st = path.stat()
+    key = (str(path), st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+    hit = _SHA256_STAT_CACHE.get(key)
+    if hit is None:
+        hit = file_sha256(path)
+        _SHA256_STAT_CACHE[key] = hit
+    return hit
+
+
+def _cached_has_forbidden_content(path: Path, forbidden_tokens: tuple[str, ...]) -> bool:
+    if not forbidden_tokens:
+        return False
+    st = path.stat()
+    key = (str(path), st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size, forbidden_tokens)
+    hit = _FORBIDDEN_STAT_CACHE.get(key)
+    if hit is None:
+        content = path.read_text(encoding="utf-8", errors="ignore").casefold()
+        hit = any(token in content for token in forbidden_tokens)
+        _FORBIDDEN_STAT_CACHE[key] = hit
+    return hit
+
+
 def source_files(
     source: Path, distribution: str = DEFAULT_DISTRIBUTION, addons: tuple[str, ...] = ()
 ) -> tuple[Path, ...]:
@@ -1293,14 +1374,24 @@ def source_files(
     runtime_files = frozenset(str(relative) for relative in policy["runtimeFiles"])
     files: list[Path] = []
     seen_payload: set[str] = set()
-    roots = [source]
-    if (source / "harness").is_dir():
-        roots = [source / "harness", source]
+    has_harness = (source / "harness").is_dir()
+    roots = [source / "harness", source] if has_harness else [source]
+    extra_profile_root: Path | None = None
     if not (source / "profiles" / selected_profile).is_dir() and not (
         source / "harness" / "profiles" / selected_profile
     ).is_dir():
-        roots.append(profile_root(source, selected_profile))
-    candidates = [path for root in roots for path in sorted(root.rglob("*")) if path.is_file()]
+        extra_profile_root = profile_root(source, selected_profile)
+        roots.append(extra_profile_root)
+    candidates: list[Path] = []
+    for root in roots:
+        if root == source:
+            candidates.extend(
+                fast_scandir_candidates(root, skip_harness_subdir=has_harness, prune_origin=True)
+            )
+        elif extra_profile_root is not None and root == extra_profile_root:
+            candidates.extend(fast_scandir_candidates(root, prune_origin=False))
+        else:
+            candidates.extend(fast_scandir_candidates(root, prune_origin=True))
     for path in candidates:
         relative = payload_relative(source, path)
         payload_key = relative.as_posix()
@@ -1324,7 +1415,6 @@ def source_files(
             raise ValueError(f"source contains a link or reparse point: {relative}")
         if path.is_file():
             relative_text = relative.as_posix().casefold()
-            content = path.read_text(encoding="utf-8", errors="ignore").casefold()
             # Portable keeps personal-identity tokens out of every file. A
             # non-portable distribution is the project install: a selected
             # add-on is the explicit opt-in and may name the project owner.
@@ -1332,8 +1422,9 @@ def source_files(
             project_addon = distribution != DEFAULT_DISTRIBUTION and selected_addon_payload(
                 relative, addons
             )
-            if not project_addon and any(
-                token in relative_text or token in content for token in forbidden_tokens
+            if not project_addon and (
+                any(token in relative_text for token in forbidden_tokens)
+                or _cached_has_forbidden_content(path, forbidden_tokens)
             ):
                 raise ValueError(
                     f"distribution policy rejected forbidden content: {relative.as_posix()}"
@@ -1349,7 +1440,7 @@ def source_files(
 
 def verify_staged_payload(stage: Path, ownership: dict[str, str]) -> None:
     staged = {
-        path.relative_to(stage).as_posix(): file_sha256(path)
+        path.relative_to(stage).as_posix(): cached_file_sha256(path)
         for path in sorted(stage.rglob("*"))
         if path.is_file()
     }
@@ -1452,7 +1543,7 @@ def payload_ownership(
         else:
             payload_files.append(path)
     ownership = {
-        payload_relative(source, path).as_posix(): file_sha256(path) for path in payload_files
+        payload_relative(source, path).as_posix(): cached_file_sha256(path) for path in payload_files
     }
     return ownership, payload_files, receipt_files
 
@@ -1516,5 +1607,5 @@ def installed_payload(target: Path) -> dict[str, str]:
         ):
             continue
         if path.is_file() and relative.as_posix() != MANIFEST_NAME:
-            payload[relative.as_posix()] = file_sha256(path)
+            payload[relative.as_posix()] = cached_file_sha256(path)
     return payload

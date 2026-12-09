@@ -176,12 +176,10 @@ jobs:
           node-version: "26"
 
       - name: Harness tests
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           git config --global user.name "CI Test Runner"
           git config --global user.email "ci-test-runner@ce.test"
-          python3 scripts/ci/run_test_shard.py --shard ${{ matrix.shard }} --total 6
+          python3 scripts/ci/run_test_shard.py --shard ${{ matrix.shard }} --total 6 --junitxml "${{ runner.temp }}/junit-shard-${{ matrix.shard }}.xml"
 
       - name: Hook path latency
         if: matrix.shard == 1

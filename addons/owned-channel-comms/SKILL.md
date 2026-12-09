@@ -14,6 +14,7 @@ description: Use when writing or triaging posts, replies, or inbox threads on ow
 - Channel/voice mismatch blocks: if the channel is an org channel but the profile
   kind is `personal`, or the channel is not listed in the profile's channels,
   refuse to proceed until corrected.
+- Load [voice-card-onboarding](references/voice-card-onboarding.md) for empirical 15–30 sample Voice Card extraction and diff-learning.
 
 ## Post preflight
 
@@ -58,7 +59,7 @@ When scheduling a post, run `scripts/preflight.py --schedule` to validate time-z
 
 ## Inbox triage
 
-- Load `[inbox-triage](references/inbox-triage.md)` for inbox classification and response drafting.
+- Load [inbox-triage](references/inbox-triage.md) for inbox classification and response drafting.
 - Never auto-send without explicit owner authority — see [`outbound-send.md`](../../harness/references/work-github-playbook.md#outbound-send).
 
 ## Privacy

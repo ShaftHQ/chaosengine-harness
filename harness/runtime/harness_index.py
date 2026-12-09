@@ -737,7 +737,81 @@ def check(root: Path) -> list[str]:
     findings.extend(listing_overflows(root))
     if source == root or source == HERE:
         findings.extend(route_surface_findings(source))
+    if (root / "harness" / "skills").is_dir():
+        findings.extend(verify_skill_entrypoints_and_links(root))
     return findings
+
+
+_SKILL_MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]+)?(?:\s+\"[^\"]*\")?\)")
+
+
+def verify_skill_entrypoints_and_links(repo_root: Path) -> list[str]:
+    """Enforce across harness/skills/* and addons/*:
+    1. Every skill directory has a SKILL.md entry point (zero orphan directories).
+    2. Every relative Markdown link in SKILL.md and references/**/*.md resolves inside repo_root.
+    3. Every references/**/*.md file is reachable within <= 2 hops from its parent SKILL.md.
+    """
+    problems: list[str] = []
+    root_resolved = repo_root.resolve()
+    surfaces = [
+        p
+        for p in (repo_root / "harness" / "skills", repo_root / "skills", repo_root / "addons")
+        if p.is_dir()
+    ]
+    seen_surfaces: set[Path] = set()
+    for surface in surfaces:
+        resolved_surface = surface.resolve()
+        if resolved_surface in seen_surfaces:
+            continue
+        seen_surfaces.add(resolved_surface)
+        if surface == repo_root / "skills" and (repo_root / "harness" / "skills").is_dir():
+            continue
+        for skill_dir in sorted(p for p in surface.iterdir() if p.is_dir() and not p.name.startswith(".")):
+            skill_md = skill_dir / "SKILL.md"
+            rel_dir = skill_dir.relative_to(repo_root).as_posix()
+            if not skill_md.is_file():
+                problems.append(f"orphan-skill-dir (missing SKILL.md): {rel_dir}")
+                continue
+            refs_root = skill_dir / "references"
+            all_refs = sorted(refs_root.rglob("*.md")) if refs_root.is_dir() else []
+            md_files = [skill_md, *all_refs]
+
+            reachable: set[Path] = {skill_md.resolve()}
+            frontier: list[Path] = [skill_md.resolve()]
+            edges: dict[Path, list[Path]] = {}
+
+            for md in md_files:
+                text = md.read_text(encoding="utf-8", errors="replace")
+                scrubbed = re.sub(r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`", "", text)
+                targets: list[Path] = []
+                for raw_target in _SKILL_MD_LINK_RE.findall(scrubbed):
+                    if raw_target.startswith(("mailto:", "#")) or "://" in raw_target:
+                        continue
+                    resolved = (md.parent / raw_target).resolve()
+                    if not resolved.exists() or not resolved.is_relative_to(root_resolved):
+                        problems.append(
+                            f"broken-skill-link: {md.relative_to(repo_root).as_posix()} -> {raw_target}"
+                        )
+                    else:
+                        targets.append(resolved)
+                edges[md.resolve()] = targets
+
+            for _hop in range(2):
+                next_frontier: list[Path] = []
+                for node in frontier:
+                    for nxt in edges.get(node, ()):
+                        if nxt not in reachable:
+                            reachable.add(nxt)
+                            next_frontier.append(nxt)
+                frontier = next_frontier
+
+            for ref in all_refs:
+                if ref.resolve() not in reachable:
+                    problems.append(
+                        f"unlinked-skill-reference: {ref.relative_to(repo_root).as_posix()} "
+                        f"(not reachable within <=2 hops from {rel_dir}/SKILL.md)"
+                    )
+    return problems
 
 
 def write(root: Path) -> list[str]:

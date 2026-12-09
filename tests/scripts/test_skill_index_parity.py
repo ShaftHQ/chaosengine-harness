@@ -427,10 +427,10 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         refs = {r["path"] for r in (index().get("references") or [])}
         for rel in (
             "skills/product-discovery/references/advisory-panel.md",
-            "skills/architecture/references/forensic-epic-audit.md",
-            "skills/subagent-orchestration/references/mega-pr-wave-synthesis.md",
+            "skills/architect/references/forensic-epic-audit.md",
+            "skills/kanban/references/mega-pr-wave-synthesis.md",
             "skills/work-item/references/backlog-grooming-and-direct-filing.md",
-            "skills/verification-loop/references/ci-triage-and-runner-quotas.md",
+            "skills/ci-cd/references/ci-triage-and-runner-quotas.md",
             "skills/self-improve/references/cross-agent-skill-sync.md",
         ):
             self.assertIn(rel, refs, rel)
@@ -484,6 +484,45 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
             self.assertIn("architect", rep_ok["already_covered"])
             self.assertIn("new-helper", rep_ok["imported"])
             self.assertIn("chaos-engine", rep_ok["exported"])
+
+    def test_skill_entrypoint_link_reachability_and_additive_sync(self) -> None:
+        sys.path.insert(0, str(harness_root(SOURCE)))
+        from runtime import harness_index, skill_sync  # noqa: E402
+
+        # Live repo has zero orphan skill dirs, zero broken links, and 100% <=2-hop L2 reachability
+        self.assertEqual([], harness_index.verify_skill_entrypoints_and_links(SOURCE))
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            skill_ok = fake_root / "harness" / "skills" / "sample"
+            (skill_ok / "references").mkdir(parents=True)
+            (skill_ok / "SKILL.md").write_text("---\nname: sample\n---\n[card](references/card.md)\n", encoding="utf-8")
+            (skill_ok / "references" / "card.md").write_text("# Card\n", encoding="utf-8")
+            self.assertEqual([], harness_index.verify_skill_entrypoints_and_links(fake_root))
+
+            # Orphan skill dir lacking SKILL.md is caught
+            orphan = fake_root / "harness" / "skills" / "orphan-dir"
+            (orphan / "references").mkdir(parents=True)
+            (orphan / "references" / "stray.md").write_text("# Stray\n", encoding="utf-8")
+            findings = harness_index.verify_skill_entrypoints_and_links(fake_root)
+            self.assertTrue(any("orphan-skill-dir" in f and "orphan-dir" in f for f in findings), findings)
+
+            # Unlinked reference and broken relative link are caught
+            (skill_ok / "references" / "unlinked.md").write_text("# Unlinked\n[bad](references/missing.md)\n", encoding="utf-8")
+            findings = harness_index.verify_skill_entrypoints_and_links(fake_root)
+            self.assertTrue(any("unlinked-skill-reference" in f for f in findings), findings)
+            self.assertTrue(any("broken-skill-link" in f for f in findings), findings)
+
+            # Additive reference import maps alias slugs into canonical owner & rejects orphan without SKILL.md
+            imp_dir = fake_root / "imp"
+            (imp_dir / "architecture" / "references").mkdir(parents=True)
+            (imp_dir / "architecture" / "references" / "brand-new-ref-726.md").write_text("# New ref\n", encoding="utf-8")
+            (imp_dir / "brand-new-orphan" / "references").mkdir(parents=True)
+            (imp_dir / "brand-new-orphan" / "references" / "orphan-ref.md").write_text("# Orphan\n", encoding="utf-8")
+            rc_add, rep_add = skill_sync.run_skill_sync(root=SOURCE, import_from=imp_dir, dry_run=True)
+            self.assertEqual(0, rc_add, rep_add)
+            self.assertIn("architect/references/brand-new-ref-726.md", rep_add["imported"])
+            self.assertIn("rejected-orphan:brand-new-orphan", rep_add["already_covered"])
 
 
 if __name__ == "__main__":

@@ -922,7 +922,7 @@ def _reflection_invocation(command: str, *, cwd: Path | None = None) -> tuple[Pa
     if any(tok in {">", ">>", "<", "<<", "1>", "2>", "&>"} for tok in final_segment):
         return None
     head, remaining = command_head(final_segment)
-    if head not in {"py", "python", "python3"}:
+    if not re.fullmatch(r"py|python(?:3(?:\.\d+)?)?", head):
         return None
     script_index = 0
     while script_index < len(remaining) and remaining[script_index] in {"-3", "-u", "-B"}:
@@ -1659,6 +1659,22 @@ def _is_harness_source_tool(resolved: Path) -> bool:
     return (parent / "hooks" / "guard.py").is_file() and (parent / "runtime" / "hosts.py").is_file()
 
 
+def _user_paths_module_g01():
+    import importlib.util
+
+    for parent_idx in (1, 2):
+        parents = Path(__file__).resolve().parents
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_g01", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod
+    return None
+
+
 def _is_project_tool_py(script: str, cwd: Path) -> bool:
     """True for this checkout's tool.py, including a child overlay under a parent git root."""
     resolved = _script_path(script, cwd)
@@ -1672,6 +1688,16 @@ def _is_project_tool_py(script: str, cwd: Path) -> bool:
                 return True
         except OSError:
             continue
+    up = _user_paths_module_g01()
+    if up is not None:
+        try:
+            if resolved == (up.data_dir() / "current" / "tool.py").resolve():
+                return True
+            active_payload = up.active_user_payload_dir()
+            if active_payload is not None and resolved == (active_payload / "tool.py").resolve():
+                return True
+        except OSError:
+            pass
     return False
 
 

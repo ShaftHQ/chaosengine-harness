@@ -120,13 +120,17 @@ class InstallReporter:
         suffix = "…" if self._unicode else "..."
         return value[: max(0, width - len(suffix))] + suffix
 
-    def _aligned_live_row(self, label: str, value: str) -> str:
-        plain = self._truncate(_align_report(label, value))
-        prefix = f"  {label:<10} "
+    def _aligned_live_row(self, label: str, value: str, *, indent: str = "  ") -> str:
+        plain = self._truncate(_align_report(label, value, indent=indent))
+        prefix = f"{indent}{label:<10} "
         if not plain.startswith(prefix):
             return plain
         return _align_report(
-            label, plain[len(prefix) :], color=self._color, intensity=self._intensity
+            label,
+            plain[len(prefix) :],
+            color=self._color,
+            intensity=self._intensity,
+            indent=indent,
         )
 
     def _wrap(self, value: str) -> list[str]:
@@ -395,9 +399,9 @@ class InstallReporter:
     def _header_lines(self) -> list[str]:
         lines: list[str] = []
         if self.project_root:
-            lines.append(self._aligned_live_row("Project", strip_controls(self.project_root)))
+            lines.append(self._aligned_live_row("Project", strip_controls(self.project_root), indent=""))
         if self.source_label:
-            lines.append(self._aligned_live_row("Source", strip_controls(self.source_label)))
+            lines.append(self._aligned_live_row("Source", strip_controls(self.source_label), indent=""))
         if self.commit_label:
             shown = strip_controls(self.commit_label)
             if not self._verbose and len(shown) > 12:
@@ -405,7 +409,7 @@ class InstallReporter:
             root = (self.project_root or "").rstrip("/\\")
             if root.endswith("chaosengine-harness"):
                 shown = f"{shown} (self-host)"
-            lines.append(self._aligned_live_row("Commit", shown))
+            lines.append(self._aligned_live_row("Commit", shown, indent=""))
         return lines
 
     def _brand_header(self) -> list[str]:
@@ -600,6 +604,9 @@ class InstallReporter:
         *,
         repository: str,
         include_heal_handoff: bool = False,
+        scope: str = "project",
+        state_root: Path | None = None,
+        coexistence: str = "",
     ) -> None:
         commit = doctor.get("commit") if isinstance(doctor, dict) else None
         if not isinstance(commit, str) or len(commit) != 40:
@@ -607,7 +614,7 @@ class InstallReporter:
         doctor_status = doctor.get("status") if isinstance(doctor, dict) else None
         if not isinstance(doctor_status, str) or not doctor_status:
             doctor_status = "unknown"
-        if doctor_status == "healthy" and not include_heal_handoff:
+        if doctor_status == "healthy" and not include_heal_handoff and scope != "user":
             clear_stale_install_failure_artifacts(project)
         components = doctor.get("components") if isinstance(doctor, dict) else None
         healthy, total, attention = doctor_component_counts(components)
@@ -617,8 +624,12 @@ class InstallReporter:
         elapsed = self._duration(max(0.0, self.clock() - self.started))
         extra: list[str] = []
         published_url: str | None = None
-        handoff = project / ".chaos-engine-state" / "merge-handoff.md"
-        if handoff.is_file() and not handoff.is_symlink():
+        handoff = (
+            (Path(state_root) / "merge-handoff.md")
+            if state_root is not None
+            else (Path(project) / ".chaos-engine-state" / "merge-handoff.md")
+        )
+        if scope != "user" and handoff.is_file() and not handoff.is_symlink():
             doctor_cli = "py -3" if os.name == "nt" else "python3"
             doctor_command = f"{doctor_cli} .chaos-engine/install.py doctor --project ."
             prompt = (
@@ -690,19 +701,34 @@ class InstallReporter:
         if commit is not None and not self.commit_label:
             self._remember_commit(commit)
         client_map = clients if isinstance(clients, dict) else {}
+        trace_path = (
+            (Path(state_root) / "install-trace.json").as_posix()
+            if state_root is not None
+            else install_trace_path(Path(project)).as_posix()
+        )
+        version_root = (
+            (Path(project) / ".chaos-engine")
+            if (Path(project) / ".chaos-engine").is_dir()
+            else Path(state_root or project)
+        )
         self.install_receipt = install_receipt_document(
             commit=commit,
             doctor_status=doctor_status,
             healthy=healthy,
             total=total,
             clients=client_map,
-            trace=install_trace_path(Path(project)).as_posix(),
-            version=product_version(Path(project) / ".chaos-engine"),
+            trace=trace_path,
+            version=product_version(version_root if (version_root / "VERSION").is_file() else None),
         )
         self.close()
-        write_install_receipt(Path(project), self.install_receipt)
+        write_install_receipt(Path(project), self.install_receipt, state_root=state_root)
         if doctor_status in UNHEALTHY_DOCTOR_STATUSES:
-            # #134: a non-healthy doctor after the steps is the failure panel.
+            # #134/#722: a non-healthy doctor after the steps is the failure panel;
+            # never leave Verify installation marked green above the failure headline.
+            if "Verify installation" in self.completed_operations:
+                self.completed_operations.remove("Verify installation")
+            if not self.failed_operation:
+                self.failed_operation = "Verify installation"
             self.summary_printed = True
             if not self.failure_cause:
                 ratio = f" ({healthy}/{total})" if total else ""
@@ -728,7 +754,11 @@ class InstallReporter:
                 published_url=published_url,
             )
             return
-        if self._env.get("CHAOS_ENGINE_QUIET") == "1" or self.mode == "quiet":
+        if (
+            self._env.get("CHAOS_ENGINE_QUIET") == "1"
+            or self._env.get("CHAOS_ENGINE_JSON") == "1"
+            or self.mode in {"quiet", "json"}
+        ):
             return
         report = format_install_report(
             project=project,
@@ -746,11 +776,14 @@ class InstallReporter:
             intensity=self._intensity,
             unicode=self._unicode,
             width=self._width(),
-            probes=installed_host_probes(project),
+            probes={} if scope == "user" else installed_host_probes(project),
             hyperlinks=self._hyperlinks,
             verbose=self._verbose,
             show_receipt_lines=self.mode != "tty",
             blockers=blockers if doctor_status == "recovery-required" else None,
+            scope=scope,
+            state_root=state_root,
+            coexistence=coexistence,
         )
         self.summary_printed = True
         if self.cursor:
@@ -837,9 +870,16 @@ def _report_style(value: str, role: str, *, enabled: bool, intensity: bool = Fal
     return paint(value, mapped, color=enabled, intensity=intensity)
 
 
-def _align_report(label: str, value: str, *, color: bool = False, intensity: bool = False) -> str:
+def _align_report(
+    label: str,
+    value: str,
+    *,
+    color: bool = False,
+    intensity: bool = False,
+    indent: str = "  ",
+) -> str:
     painted = _report_style(f"{label:<10}", "dim", enabled=color, intensity=intensity)
-    return f"  {painted} {value}"
+    return f"{indent}{painted} {value}"
 
 
 def format_first_session_brief(*, clients: dict[str, object] | None = None) -> str:
@@ -1010,8 +1050,15 @@ def attach_install_receipt(result: dict[str, object], reporter: object) -> dict[
     return merged
 
 
-def write_install_receipt(project: Path, document: dict[str, object]) -> Path | None:
-    """Write ``.chaos-engine-state/install-receipt.json``. Skip a missing project directory."""
+def write_install_receipt(
+    project: Path, document: dict[str, object], *, state_root: Path | None = None
+) -> Path | None:
+    """Write ``install-receipt.json`` under *state_root* or ``.chaos-engine-state``."""
+    if state_root is not None:
+        path = Path(state_root) / "install-receipt.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return path
     root = Path(project)
     try:
         if not root.is_dir():
@@ -1141,6 +1188,13 @@ def _active_next_hosts(
     return sorted(names)
 
 
+PLAIN_NEXT_HOST_LINE = (
+    "Open your AI coding host in this folder "
+    "(Claude Code, Codex, GitHub Copilot, Grok, Gemini CLI, Cursor, OpenCode, or Antigravity) "
+    "and invoke `/chaos-engine`."
+)
+
+
 def _summary_next_lines(
     project: Path,
     clients: dict[str, object],
@@ -1149,7 +1203,15 @@ def _summary_next_lines(
     intensity: bool,
     detected: list[tuple[str, str, bool]] | None = None,
     probes: dict[str, dict] | None = None,
+    scope: str = "project",
+    coexistence: str = "",
 ) -> list[str]:
+    heading = "  " + _report_style("Next", "dim", enabled=color, intensity=intensity)
+    if scope == "user":
+        out = [heading, f"    1. {PLAIN_NEXT_HOST_LINE}"]
+        if coexistence == "project-wins":
+            out.append("    2. This folder has .chaos-engine/. The project install wins over the user layer.")
+        return out
     names = _active_next_hosts(clients, probes)
     detected_list = detect_install_hosts() if detected is None else detected
     any_detected = any(found for _host, _label, found in detected_list)
@@ -1168,7 +1230,6 @@ def _summary_next_lines(
             "(Claude Code, Codex, Cursor, Grok, Gemini CLI, OpenCode, or Antigravity) in this project"
         )
         second = f"Run {doctor} doctor --project . to verify and register hosts once installed"
-    heading = "  " + _report_style("Next", "dim", enabled=color, intensity=intensity)
     return [heading, f"    1. {opened}", f"    2. {second}"]
 
 
@@ -1204,6 +1265,9 @@ def format_install_report(
     verbose: bool = False,
     show_receipt_lines: bool = True,
     blockers: list | None = None,
+    scope: str = "project",
+    state_root: Path | None = None,
+    coexistence: str = "",
 ) -> str:
     """Render the finish summary. Project, Source, and Commit stay in the header.
 
@@ -1280,7 +1344,18 @@ def format_install_report(
                 _align_report(label, f"{mark} {phrase}", color=color, intensity=intensity)
             )
             first = False
-    if not phrases and not any(found for _h, _l, found in detected):
+    if scope == "user":
+        lines.append(
+            _align_report(
+                "Scope",
+                "Global (user — active in every folder)"
+                if unicode
+                else "Global (user - active in every folder)",
+                color=color,
+                intensity=intensity,
+            )
+        )
+    if scope == "user" or (not phrases and not any(found for _h, _l, found in detected)):
         lines.extend(
             _summary_next_lines(
                 project,
@@ -1289,6 +1364,8 @@ def format_install_report(
                 intensity=intensity,
                 detected=detected,
                 probes=probes,
+                scope=scope,
+                coexistence=coexistence,
             )
         )
     guide = installer_user_guide_url(repository)
@@ -1306,14 +1383,17 @@ def format_install_report(
                 lines.append("  " + _report_style(block, role, enabled=color, intensity=intensity))
             else:
                 lines.append(block)
-    trace = install_trace_path(Path(project)).as_posix()
-    trace_shown = ".chaos-engine-state/install-trace.json"
+    trace_path = (
+        (Path(state_root) / "install-trace.json")
+        if state_root is not None
+        else install_trace_path(Path(project))
+    )
+    trace = trace_path.as_posix()
+    trace_shown = trace if state_root is not None else ".chaos-engine-state/install-trace.json"
     if not show_receipt_lines:
         plain_trace = _align_report("Trace", trace_shown, color=False)
         if len(plain_trace) <= width:
-            shown = _linked_or_plain(
-                install_trace_path(Path(project)), trace_shown, hyperlinks=hyperlinks
-            )
+            shown = _linked_or_plain(trace_path, trace_shown, hyperlinks=hyperlinks)
             lines.append(_align_report("Trace", shown, color=color, intensity=intensity))
         else:
             label = _align_report("Trace", "", color=color, intensity=intensity).rstrip()
@@ -1321,11 +1401,7 @@ def format_install_report(
                 label = re.sub(r" +\x1b\[0m$", "\x1b[0m", label)
             lines.append(label)
             # A path stays whole. Wrapping it splits install-trace.json.
-            lines.append(
-                _linked_or_plain(
-                    install_trace_path(Path(project)), trace_shown, hyperlinks=hyperlinks
-                )
-            )
+            lines.append(_linked_or_plain(trace_path, trace_shown, hyperlinks=hyperlinks))
     if hyperlinks:
         lines.append(
             _align_report("Guide", osc8(guide, link_label(guide)), color=color, intensity=intensity)
@@ -1367,13 +1443,18 @@ def format_install_report(
             for item in receipt[1:]
         )
     else:
-        receipt_path = Path(project) / ".chaos-engine-state" / "install-receipt.json"
+        receipt_path = (
+            (Path(state_root) / "install-receipt.json")
+            if state_root is not None
+            else (Path(project) / ".chaos-engine-state" / "install-receipt.json")
+        )
+        receipt_label = receipt_path.as_posix() if state_root is not None else ".chaos-engine-state/install-receipt.json"
         lines.append(
             _align_report(
                 "Receipt",
                 _linked_or_plain(
                     receipt_path,
-                    ".chaos-engine-state/install-receipt.json",
+                    receipt_label,
                     hyperlinks=hyperlinks,
                 ),
                 color=color,

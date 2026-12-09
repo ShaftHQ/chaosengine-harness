@@ -409,12 +409,26 @@ def user_skill_roots(home: Path | None = None) -> tuple[tuple[str, Path], ...]:
 
 
 def colliding_user_skills(home: Path | None = None) -> list[str]:
+    try:
+        from runtime.user_layer import is_ce_owned_user_skill
+    except ImportError:
+        try:
+            from user_layer import is_ce_owned_user_skill  # type: ignore[no-redef]
+        except ImportError:
+            is_ce_owned_user_skill = None  # type: ignore[assignment]
+
     found: list[str] = []
     for _host, root in user_skill_roots(home):
         if not root.is_dir():
             continue
         for child in sorted(root.iterdir()):
             if child.is_dir() and child.name.casefold() in COLLIDING_USER_SKILL_NAMES:
+                if (
+                    child.name.casefold() == "chaos-engine"
+                    and is_ce_owned_user_skill is not None
+                    and is_ce_owned_user_skill(child)
+                ):
+                    continue
                 found.append(str(child))
     return found
 

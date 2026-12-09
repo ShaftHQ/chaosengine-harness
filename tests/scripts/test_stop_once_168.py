@@ -40,7 +40,7 @@ def _env(temporary: str) -> dict[str, str]:
         "CHAOS_ENGINE_TASKS_DIR": str(Path(temporary) / "tasks"),
         "HOME": temporary,
         "XDG_STATE_HOME": str(Path(temporary) / "xdg-state"),
-        **{k: v for k, v in os.environ.items() if k not in ("CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE", "HOME", "XDG_STATE_HOME", "CHAOS_ENGINE_TASKS_DIR")},
+        **{k: v for k, v in os.environ.items() if k not in ("CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE", "HOME", "XDG_STATE_HOME", "CHAOS_ENGINE_TASKS_DIR", "TMPDIR", "TEMP", "TMP")},
         "CHAOS_ENGINE_STORE_REFRESH": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
     }

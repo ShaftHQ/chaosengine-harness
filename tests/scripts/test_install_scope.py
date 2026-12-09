@@ -68,8 +68,11 @@ class UserLayerTests(unittest.TestCase):
             self.assertNotIn("/payload/b", command)
             self.assertFalse((home / ".config" / "opencode" / "AGENTS.md").exists())
             self.assertTrue((home / ".grok" / "rules" / "chaos-engine-user.md").is_file())
-            self.assertIn("name: chaos-engine-user", (home / ".claude" / "skills" / "chaos-engine-user" / "SKILL.md").read_text(encoding="utf-8"))
-            self.assertNotIn("name: chaos-engine\n", (home / ".claude" / "skills" / "chaos-engine-user" / "SKILL.md").read_text(encoding="utf-8"))
+            claude_skill = (home / ".claude" / "skills" / "chaos-engine" / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("name: chaos-engine", claude_skill)
+            self.assertIn("<!-- chaos-engine-layer: user -->", claude_skill)
+            self.assertNotIn("name: chaos-engine-user", claude_skill)
+            self.assertFalse((home / ".claude" / "skills" / "chaos-engine-user").exists())
             names = {path.name for path in project.iterdir()}
             self.assertEqual({"README.md", ".git"}, names)
             porcelain = subprocess.run(["git", "-C", str(project), "status", "--porcelain"], check=True, capture_output=True, text=True, )
@@ -222,6 +225,83 @@ class UserLayerTests(unittest.TestCase):
             self.assertNotIn(str(first), text_b)
             self.assertNotIn(str(second), text_b)
             self.assertNotIn("WorkingDirectory=", text_b)
+
+    def test_unified_chaos_engine_all_eight_hosts_and_externalized_workspace_state(self):
+        from runtime import mcp_policy, plan_pane
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            project.mkdir()
+            subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
+            home = root / "home"
+            stale = home / ".claude" / "skills" / "chaos-engine-user"
+            stale.mkdir(parents=True)
+            (stale / "SKILL.md").write_text("stale\n", encoding="utf-8")
+            env = self._env(root)
+            with mock.patch.dict(os.environ, env, clear=True):
+                result = LAYER.install_user_layer(
+                    home=home,
+                    project=project,
+                    source=ROOT,
+                    commit="a" * 40,
+                    hosts=LAYER.HOSTS,
+                    hooks=True,
+                )
+                self.assertEqual("installed", result["status"])
+                expected_paths = (
+                    home / ".claude" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".agents" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".cursor" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".cursor" / "commands" / "chaos-engine.md",
+                    home / ".copilot" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".grok" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".gemini" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".gemini" / "commands" / "chaos-engine.toml",
+                    home / ".config" / "opencode" / "skills" / "chaos-engine" / "SKILL.md",
+                    home / ".config" / "opencode" / "commands" / "chaos-engine.md",
+                    home / ".gemini" / "config" / "skills" / "chaos-engine" / "SKILL.md",
+                )
+                for item in expected_paths:
+                    self.assertTrue(item.is_file(), f"missing {item}")
+                    self.assertIn(LAYER.USER_LAYER_MARKER, item.read_text(encoding="utf-8"))
+                self.assertFalse(stale.exists())
+                self.assertTrue((root / "data" / "current" / "tool.py").is_file())
+                self.assertEqual([], mcp_policy.colliding_user_skills(home))
+                # Foreign unmanaged skill is still caught.
+                foreign = home / ".claude" / "skills" / "foreign-skill"
+                foreign.mkdir(parents=True)
+                (foreign / "SKILL.md").write_text("---\nname: foreign\n---\n", encoding="utf-8")
+                # Unknown non-chaos-engine skills aren't colliding, only unmanaged chaos-engine is:
+                foreign_ce = home / ".cursor" / "skills" / "chaos-engine" / "SKILL.md"
+                foreign_ce.write_text("---\nname: chaos-engine\n---\nforeign\n", encoding="utf-8")
+                self.assertIn(str(foreign_ce.parent), mcp_policy.colliding_user_skills(home))
+                # Plan pane resolves current/tool.py and keeps workspace state externalized.
+                self.assertEqual(root / "data" / "current" / "tool.py", plan_pane._tool_entry_for_project(project))
+                sp = plan_pane.sentinel_path(project)
+                self.assertTrue(str(sp).startswith(str(root / "state" / "workspaces")), sp)
+                plan_pane._atomic(sp, {"mode": "test"})
+                self.assertEqual("test", plan_pane.read_sentinel(project).get("mode"))
+                self.assertFalse((project / ".chaos-engine-state").exists())
+                porcelain = subprocess.run(["git", "-C", str(project), "status", "--porcelain"], check=True, capture_output=True, text=True)
+                self.assertEqual("", porcelain.stdout.strip())
+                entry_run = subprocess.run(
+                    [sys.executable, str(root / "data" / "current" / "tool.py"), "entry", "--full"],
+                    cwd=project,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(0, entry_run.returncode, entry_run.stderr)
+                self.assertFalse((project / ".chaos-engine-state").exists())
+                guard_path = ROOT / "harness" / "hooks" / "guard.py"
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("_ce_guard_u", guard_path)
+                guard_mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(guard_mod)
+                self.assertTrue(guard_mod._is_project_tool_py(str(root / "data" / "current" / "tool.py"), project))
+                self.assertTrue(guard_mod._is_project_tool_py(str(root / "data" / "payload" / ("a" * 40) / "tool.py"), project))
 
 
 if __name__ == "__main__":

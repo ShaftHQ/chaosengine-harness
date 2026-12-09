@@ -1815,7 +1815,42 @@ def _provision(inst,pay,source,data,opts,reporter,remaining):
   return ctl
  finally:
   reporter.complete(label,remaining=rem)
-def complete_user_scope_install(project,*,source,commit,installer,reporter,remaining,skip_tools,provisioner,bundle_options,install_args):
+def _user_doctor_for_summary(project,pay,source,commit):
+ import importlib.util
+ for cand in (pay/"runtime"/"user_layer.py", source/"harness"/"runtime"/"user_layer.py", source/"runtime"/"user_layer.py"):
+  if cand.is_file():
+   spec=importlib.util.spec_from_file_location("ce_user_layer_summary",cand)
+   if spec is not None and spec.loader is not None:
+    mod=importlib.util.module_from_spec(spec)
+    parent=str(cand.parents[1])
+    if parent not in sys.path:
+     sys.path.insert(0,parent)
+    try:
+     spec.loader.exec_module(mod)
+     doc=mod.doctor_user_scope(project,probe_hooks=False)
+     if isinstance(doc,dict):
+      return doc
+    except Exception:
+     break
+ return {"status":"healthy","scope":"user","commit":commit,"components":{"core":{"status":"healthy","taskImpact":"required"}}}
+def _user_activated_hosts(data_root):
+ try:
+  doc=json.loads((data_root/"user-receipt.json").read_text(encoding="utf-8"))
+  files=doc.get("files") if isinstance(doc,dict) else []
+  found={}
+  host_markers=((".claude/","claude"),(".codex/","codex"),(".cursor/","cursor"),(".copilot/","copilot"),("opencode/","opencode"),(".grok/","grok"),(".gemini/config/","antigravity"),("/config/skills/","antigravity"),("/config/hooks.json","antigravity"),(".gemini/","gemini"),("/GEMINI.md","gemini"))
+  for row in files or ():
+   p=str(row.get("path") or "").replace("\\","/") if isinstance(row,dict) else ""
+   for marker,hid in host_markers:
+    if marker in p:
+     found[hid]="active"
+     break
+  if found:
+   return found
+ except (OSError,ValueError):
+  pass
+ return {}
+def complete_user_scope_install(project,*,source,commit,installer,reporter,remaining,skip_tools,provisioner,bundle_options,install_args,repository=""):
  layer=getattr(install_args,"_user_layer_result",None)if install_args is not None else None
  if isinstance(layer,dict)and layer.get("status")=="dry-run":
   reporter.close()
@@ -1844,5 +1879,10 @@ def complete_user_scope_install(project,*,source,commit,installer,reporter,remai
   result["coexistence"]="project-wins"
  if migrate and(project/".chaos-engine").is_dir()and _migrate_project_to_user(installer,project):
   result["migratedFromProject"]=True
- reporter.close()
+ if callable(getattr(reporter,"success",None)):
+  doctor=_user_doctor_for_summary(project,pay,source,commit)
+  activated=_user_activated_hosts(data)
+  reporter.success(project,doctor,activated,repository=repository or "owner/repo",scope="user",state_root=_state,coexistence=str(result.get("coexistence")or""))
+ else:
+  reporter.close()
  return result

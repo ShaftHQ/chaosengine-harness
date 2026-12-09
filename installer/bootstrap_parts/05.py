@@ -929,6 +929,19 @@ def _verify_and_activate(
             project, reporter=reporter, remaining=remaining, scope=scope, phase="mcp"
         )
         doctor = final_install_doctor(target, project, doctor)
+        if _required_install_unhealthy(doctor):
+            final_blockers = doctor_blocker_rows(doctor if isinstance(doctor, dict) else {})
+            final_names = [row["name"] for row in final_blockers] or _blocker_names(
+                doctor if isinstance(doctor, dict) else {}
+            )
+            if "graphify" in final_names:
+                _one_shot_repair(project, installer, ["graphify"])
+                doctor = final_install_doctor(target, project, doctor)
+        if _required_install_unhealthy(doctor):
+            if "Verify installation" in reporter.completed_operations:
+                reporter.completed_operations.remove("Verify installation")
+            reporter.failed_operation = "Verify installation"
+            raise InstallHealthError("Verify installation", doctor)
         doctor["clients"] = clients.get("clients", {})
     except BaseException as error:
         if isinstance(error, KeyboardInterrupt):
@@ -1109,7 +1122,7 @@ def install_latest(
             if not callable(finish):
                 reporter.close()
                 return {"status": "installed", "scope": "user", "root": str(project), "commit": commit}
-            return finish(project, source=target, commit=commit, installer=installer, reporter=reporter, remaining=remaining, skip_tools=skip_tools, provisioner=provisioner, bundle_options=bundle_options, install_args=install_args)
+            return finish(project, source=target, commit=commit, installer=installer, reporter=reporter, remaining=remaining, skip_tools=skip_tools, provisioner=provisioner, bundle_options=bundle_options, install_args=install_args, repository=repository)
         finally:
             if terminal_context is not None:
                 terminal_context.__exit__(None, None, None)
@@ -1873,7 +1886,7 @@ def format_install_failure_panel(
         "",
     ]
     if cause and not cause_on_checklist and step_name != cause:
-        prefix = "└─ " if unicode else "+- "
+        prefix = "  └─ " if unicode else "  +- "
         lines.append(prefix + strip_controls(cause.splitlines()[0]))
         lines.append("")
     if step_name != cause:
@@ -1906,7 +1919,16 @@ def format_install_failure_panel(
         option += " · copied to clipboard" if unicode else " | copied to clipboard"
     option += " · paste " + AGENT_PROMPT_RELATIVE if unicode else " | paste " + AGENT_PROMPT_RELATIVE
     option += " (pass --copy-prompt to print inline)"
-    lines.append(option)
+    term_width = max(40, shutil.get_terminal_size(fallback=(80, 24)).columns)
+    wrapped_option = textwrap.wrap(
+        option[2:],
+        width=term_width,
+        initial_indent="  ",
+        subsequent_indent="     ",
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
+    lines.extend(wrapped_option or [option])
     inline = os.environ.get("CHAOS_ENGINE_VERBOSE") == "1" or os.environ.get(
         "CHAOS_ENGINE_COPY_PROMPT", ""
     ) in {"1", "inline", "osc52"}
@@ -1916,6 +1938,8 @@ def format_install_failure_panel(
         lines.append(rule)
         lines.append(body.rstrip("\n"))
         lines.append(rule)
+    if color and lines:
+        lines[-1] = lines[-1] + "\x1b[0m"
     lines.append("")
     return "\n".join(lines)
 

@@ -22,6 +22,7 @@ if _DIR not in sys.path:
 
 import atomic_io  # noqa: E402
 import task_ledger  # noqa: E402
+import user_paths  # noqa: E402
 
 SCHEMA = "ce-plan/v1"
 MAX_STEPS = 100
@@ -457,12 +458,16 @@ def _repo_tasks_dir_from_cwd() -> Path | None:
     except OSError:
         return None
     for cand in (cur, *cur.parents):
-        tasks_dir = cand / ".chaos-engine-state" / "tasks"
+        tasks_dir = _state_dir_for(cand) / "tasks"
         if (tasks_dir / ACTIVE_SESSION_FILE).is_file():
             return tasks_dir
         if (cand / ".chaos-engine").is_dir() or (cand / ".chaos-engine-state").is_dir() or (cand / ".git").exists():
             return tasks_dir
     return None
+
+
+def _state_dir_for(base: Path) -> Path:
+    return user_paths.workspace_state_dir(base)
 
 
 def active_session_path(*, root: Path | None = None) -> Path:
@@ -471,7 +476,7 @@ def active_session_path(*, root: Path | None = None) -> Path:
     if override:
         return Path(override) / ACTIVE_SESSION_FILE
     if root is not None:
-        return Path(root) / ".chaos-engine-state" / "tasks" / ACTIVE_SESSION_FILE
+        return _state_dir_for(Path(root)) / "tasks" / ACTIVE_SESSION_FILE
     repo_tasks = _repo_tasks_dir_from_cwd()
     if repo_tasks is not None:
         return repo_tasks / ACTIVE_SESSION_FILE
@@ -538,7 +543,7 @@ def write_empty_checklist_projection(*, root: Path | None = None) -> None:
     base = Path.cwd() if root is None else Path(root)
     if not _sticky_checklist_enabled(base):
         return
-    state = base / ".chaos-engine-state"
+    state = _state_dir_for(base)
     _atomic_text(state / "active-checklist.md", "# Plan: Waiting for task (0/0)\n")
     _atomic_text(state / "active-checklist.txt", "[Plan: Ready | 0/0]\n")
 
@@ -570,7 +575,7 @@ def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -
     compact = f"[{label} | {done}/{total} done{cursor}]"
     if len(compact) > 160:
         compact = compact[:159] + "]"
-    state = base / ".chaos-engine-state"
+    state = _state_dir_for(base)
     _atomic_text(state / "active-checklist.md", "\n".join(lines) + "\n")
     _atomic_text(state / "active-checklist.txt", compact + "\n")
 
@@ -597,7 +602,7 @@ def _resolve_session_id(*, session_id: str = "", root: Path | None = None) -> st
         if sid:
             return sid
     base = Path.cwd() if root is None else Path(root)
-    latest = base / ".chaos-engine-state" / "sessions" / "latest"
+    latest = _state_dir_for(base) / "sessions" / "latest"
     try:
         if latest.is_file():
             return latest.read_text(encoding="utf-8").strip()
@@ -638,7 +643,7 @@ def reset_plan(task: str, *, root: Path | None = None, now: float | None = None,
     _append_row(task, {"t": round(time.time() if now is None else now), "kind": "plan-reset"})
     emit_reflection_plan_epoch(task, session_id=session_id, root=root)
     base = Path.cwd() if root is None else Path(root)
-    state = base / ".chaos-engine-state"
+    state = _state_dir_for(base)
     _atomic_text(state / "active-checklist.md", "")
     _atomic_text(state / "active-checklist.txt", "")
 

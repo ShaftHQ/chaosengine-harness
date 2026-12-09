@@ -1093,10 +1093,14 @@ def _schedule_tool(project: Path) -> Path:
 def _registry_refresh_command() -> str:
     """One timer walks the store registry. It is not pinned to one project (#115 F4)."""
     registry = _registry_dir()
+    from runtime.user_paths import data_dir
+
+    user_tool = str(data_dir() / "current" / "tool.py")
     script = (
         "import json,subprocess,sys\n"
         "from pathlib import Path\n"
         "root=Path(sys.argv[1])\n"
+        "user_tool=Path(sys.argv[2])\n"
         "seen=[]\n"
         "paths=sorted(root.glob('*.json')) if root.is_dir() else []\n"
         "for path in paths:\n"
@@ -1113,8 +1117,10 @@ def _registry_refresh_command() -> str:
         "    tool=Path(item)/'.chaos-engine'/'tool.py'\n"
         "    if tool.is_file():\n"
         "        subprocess.call([sys.executable, str(tool), 'stores', 'refresh', '--if-stale'])\n"
+        "    elif user_tool.is_file():\n"
+        "        subprocess.call([sys.executable, str(user_tool), 'stores', 'refresh', '--if-stale', '--project', item])\n"
     )
-    return f"{sys.executable} -c {json.dumps(script)} {registry}"
+    return f"{sys.executable} -c {json.dumps(script)} {registry} {json.dumps(user_tool)}"
 
 
 def _xml_text(value: str) -> str:

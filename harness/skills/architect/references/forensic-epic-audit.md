@@ -20,3 +20,8 @@ Track all three repo budgets on every change:
 
 Whenever terminal banners, progress bars, decks, or HTML/Remotion UI frames change:
 - Render actual PNGs via headless Chromium/Playwright or PTY frame capture and open the rendered PNGs visually to verify alignment, wrapping, contrast (`>= 7.0:1`), and zero clipping or ANSI leak.
+
+## 4. Global User-Scope & Dual-Brand Visual Audit Invariants
+
+- Global user-scope installs must keep the final `reporter.success()` TUI summary visible, register unified `/chaos-engine` across all 8 hosts without `-user` suffix divergence, fall back to `active_user_payload()/tool.py` in `plan_pane.py`, and keep per-workspace mutable state outside consumer repos lacking `.chaos-engine/`.
+- Brand/SVG/animation changes must preserve contour fidelity (`IoU >= 0.985`), `@media (prefers-reduced-motion: no-preference)` gating with full-contrast `t=0` steady-state frames, and `>= 4.5:1` AA (`>= 7.0:1` AAA body) sRGB contrast across Light and Dark themes.

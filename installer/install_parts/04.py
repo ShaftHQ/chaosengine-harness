@@ -349,7 +349,8 @@ def _install_store_schedule(project: Path) -> None:
         print(f"ChaosEngine secret guard: {guard.get('status')} ({reason})", file=sys.stderr)
         raise RuntimeError(f"ChaosEngine secret guard {guard.get('status')}: {reason}")
     if guard is not None and guard.get("status") == "skipped":
-        print(f"ChaosEngine secret guard: skipped ({guard.get('reason')})", file=sys.stderr)
+        if os.environ.get("CHAOS_ENGINE_QUIET") != "1" and os.environ.get("CHAOS_ENGINE_JSON") != "1":
+            print(f"ChaosEngine secret guard: skipped ({guard.get('reason')})", file=sys.stderr)
     if os.environ.get("CHAOS_ENGINE_STORE_SCHEDULE", "1").strip().casefold() in {
         "0", "false", "no", "off",
     }:

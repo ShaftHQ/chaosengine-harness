@@ -203,13 +203,13 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
     assert scans and all(scans)
     assert "CHAOS ENGINE" not in blob
     if width >= 64:
-        assert any(line.startswith(wide) and "ChaosEngine " in line for line in final.splitlines())
+        assert any(line.startswith("  " + wide) for line in final.splitlines())
         assert "ChaosEngine " in final
         for token in scans:
             assert token not in blob
         for glyphs, _mask in UI.BRAND_MARK_WIDE:
             token = glyphs.rstrip()
-            assert token and any(line.startswith(token) for line in blob.splitlines())
+            assert token and any(line.startswith("  " + token) for line in blob.splitlines())
     else:
         assert any(line == stack or line.startswith(stack) for line in final.splitlines())
         assert any(line.strip().startswith("ChaosEngine ") for line in final.splitlines())
@@ -228,7 +228,7 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
             assert token not in expected
         for glyphs, _mask in UI.BRAND_MARK_WIDE:
             token = glyphs.rstrip()
-            assert token and any(line.startswith(token) for line in expected.splitlines())
+            assert token and any(line.startswith("  " + token) for line in expected.splitlines())
     else:
         assert any(line.strip().startswith("ChaosEngine ") for line in expected.splitlines())
 

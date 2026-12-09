@@ -472,3 +472,91 @@ def test_issue_709_credits_release_and_history_prune_contracts(tmp_path: Path) -
         user_layer._stop_user_hook_daemon(user_state)
     if os.name != "nt":
         assert killed and killed[0][0] == 424242
+
+
+def test_issue_721_contributor_identity_merging_mailmap_and_dag_attribution(tmp_path: Path) -> None:
+    """#721: accountMerges, .mailmap, bot exclusion, 4-tier DAG attribution, and non-ancestor coreCommit."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    from runtime import credits  # noqa: E402
+    import scripts.maint.prune_parent_repo_history as prune_mod  # noqa: E402
+
+    aliases = credits.load_contributor_aliases(ROOT)
+    assert credits.resolve_account_merge("OmarElsheikh-QA", aliases) == "OmarElsheikh1"
+    assert ".mailmap" in prune_mod.RETAIN_PATHS
+    assert (ROOT / ".mailmap").is_file()
+    contributors_md = (ROOT / "CONTRIBUTORS.md").read_text(encoding="utf-8")
+    assert "@OmarElsheikh1" in contributors_md and "@OmarElsheikh-QA" not in contributors_md
+    for bot in ("cursoragent", "claude", "anthropic", "github-actions[bot]"):
+        assert credits.is_bot_account(bot)
+    suspects = credits.detect_duplicate_accounts([
+        {"login": "JaneDoe", "name": "Jane Doe"},
+        {"login": "janedoe-qa", "name": "Jane Doe"},
+    ])
+    assert suspects and suspects[0][2] == "handle-stem-match"
+
+    merged_doc = credits.collect_issue_credits(
+        "ShaftHQ/chaosengine-harness",
+        [697],
+        root=ROOT,
+        runner=lambda argv, **_kw: subprocess.CompletedProcess(
+            argv,
+            0,
+            json.dumps([{"number": 697, "user": {"login": "OmarElsheikh-QA", "id": 247170555, "type": "User"}}])
+            if "issues?" in argv[-1]
+            else "[]",
+            "",
+        ),
+    )
+    assert [c["login"] for c in merged_doc["contributors"]] == ["OmarElsheikh1"]
+    assert merged_doc["contributors"][0]["id"] == 115443056
+
+    # Synthetic git repo for 4-tier DAG attribution + non-ancestor rewrite verification
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Mohab Mohie"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "19201898+MohabMohie@users.noreply.github.com"], check=True)
+    (repo / ".github").mkdir()
+    (repo / ".github" / "contributor-aliases.json").write_text((ROOT / ".github" / "contributor-aliases.json").read_text(encoding="utf-8"), encoding="utf-8")
+    (repo / "a.txt").write_text("base\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "chore: root commit"], check=True)
+    (repo / "b.txt").write_text("fix\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run([
+        "git", "-C", str(repo), "commit", "-q", "-m",
+        "fix: handle edge case (#697)\n\nCo-authored-by: OmarElsheikh-QA <247170555+OmarElsheikh-QA@users.noreply.github.com>\nCo-authored-by: cursoragent <cursoragent@example.com>",
+    ], check=True)
+    old_head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    old_tree = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD^{tree}"], text=True).strip()
+
+    plan = prune_mod.plan_retroactive_attribution(
+        repo,
+        issues_data=[
+            {"number": 697, "state": "closed", "state_reason": "completed", "closed_at": "2026-12-01T00:00:00Z", "user": {"login": "OmarElsheikh-QA", "id": 247170555, "type": "User"}},
+            {"number": 999, "state": "closed", "state_reason": "completed", "closed_at": "2099-01-01T00:00:00Z", "user": {"login": "AfnanElnomrosy", "id": 11061082, "type": "User"}},
+        ],
+        comments_data=[],
+    )
+    assert plan["uncreditedClosedIssueContributors"] == []
+    assert plan["tierHits"]["tier1"] >= 1 and plan["tierHits"]["tier4"] >= 1
+    new_head = prune_mod.rewrite_attribution_dag(repo, plan, target_ref="refs/heads/main")
+    assert new_head != old_head
+    assert subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD^{tree}"], text=True).strip() == old_tree
+    log_body = subprocess.check_output(["git", "-C", str(repo), "log", "--format=%B"], text=True)
+    assert "OmarElsheikh-QA" not in log_body and "cursoragent" not in log_body
+    assert "115443056+OmarElsheikh1@users.noreply.github.com" in log_body
+    assert "11061082+AfnanElnomrosy@users.noreply.github.com" in log_body
+
+    # _stale_checkout_version_drift allows rewritten non-ancestor coreCommit when upgrading
+    sys.path.insert(0, str(ROOT / "installer"))
+    import importlib
+    install_mod = importlib.import_module("install")
+    overlay = repo / ".chaos-engine"
+    overlay.mkdir()
+    (overlay / "VERSION").write_text("1.20261209.9\n", encoding="utf-8")
+    (overlay / "manifest.json").write_text(json.dumps({"source": {"commit": old_head}}), encoding="utf-8")
+    (repo / "VERSION").write_text("1.20261209.8\n", encoding="utf-8")
+    intended = repo / "VERSION"
+    drift = install_mod._stale_checkout_version_drift(overlay, intended, "1.20261209.9", "1.20261209.8")
+    assert isinstance(drift, dict) and drift.get("checkoutDrift") is True

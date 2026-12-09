@@ -64,6 +64,17 @@ def unwrap_context(payload: dict) -> str:
     raise AssertionError(f"no additionalContext in {payload!r}")
 
 
+import functools
+
+
+@functools.lru_cache(maxsize=4)
+def _cached_git_common_dir(root: Path) -> str:
+    return subprocess.run(  # nosec B603 B607 - fixed git argv.
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=root, capture_output=True, text=True, check=False,
+    ).stdout.strip()
+
+
 def isolated_session_environment() -> dict[str, str]:
     """#6239: a SessionStart subprocess never mutates this checkout.
 
@@ -73,10 +84,7 @@ def isolated_session_environment() -> dict[str, str]:
     """
     protected = [item for item in os.environ.get("CHAOS_ENGINE_PROTECTED_CHECKOUTS", "").split(os.pathsep) if item]
     protected.append(str(ROOT))
-    common = subprocess.run(  # nosec B603 B607 - fixed git argv.
-        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        cwd=ROOT, capture_output=True, text=True, check=False,
-    ).stdout.strip()
+    common = _cached_git_common_dir(ROOT)
     if common:
         protected.append(str(Path(common).parent))
     return {**os.environ, "CHAOS_ENGINE_PROTECTED_CHECKOUTS": os.pathsep.join(protected), "CHAOS_ENGINE_STORE_REFRESH": "0", }

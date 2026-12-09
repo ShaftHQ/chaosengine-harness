@@ -19,6 +19,69 @@ _SECRET_RE = re.compile(r"(?:ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{16,}|AKIA[0-9A-
 _NON_COMMERCIAL_RE = re.compile(r"\b(?:non[-_\s]?commercial|cc-by-nc|proprietary|all rights reserved)\b", re.IGNORECASE)
 _FM_NAME_RE = re.compile(r"(?m)^name:\s*(.+?)\s*$")
 _FM_LICENSE_RE = re.compile(r"(?m)^license:\s*(.+?)\s*$")
+_SLUG_ALIASES: dict[str, str] = {
+    "architecture": "architect",
+    "subagent-orchestration": "kanban",
+    "verification-loop": "ci-cd",
+    "github-backlog-groomer": "work-item",
+    "github-issue-creator": "work-item",
+    "github-pr-ci-triage": "ci-cd",
+    "chaosengine-arch-epic": "architect",
+    "chaosengine-mega-pr-prompt": "kanban",
+}
+
+
+def import_skills_and_additive_references(
+    import_from: Path,
+    dest_root: Path,
+    names: set[str],
+    ref_stems: set[str],
+    *,
+    dry_run: bool = False,
+    blocked: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Import brand-new skills with SKILL.md AND additive references/*.md into existing canonical skills,
+    never creating orphan directories without SKILL.md."""
+    imported: list[str] = []
+    skipped_duplicates: list[str] = []
+
+    for candidate_dir in sorted(p for p in import_from.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")):
+        raw_slug = candidate_dir.name.casefold()
+        target_slug = _SLUG_ALIASES.get(raw_slug, raw_slug)
+        skill_md = candidate_dir / "SKILL.md"
+
+        if target_slug not in names:
+            if not skill_md.is_file() or skill_md.is_symlink():
+                skipped_duplicates.append(f"rejected-orphan:{candidate_dir.name}")
+                continue
+            imported.append(target_slug)
+            if not dry_run and not blocked:
+                shutil.copytree(candidate_dir, dest_root / target_slug, dirs_exist_ok=True, symlinks=False)
+            continue
+
+        if skill_md.is_file():
+            skipped_duplicates.append(candidate_dir.name)
+
+        refs_dir = candidate_dir / "references"
+        addons_skill_dir = dest_root.parents[1] / "addons" / target_slug if dest_root.parent.name == "harness" else dest_root.parent / "addons" / target_slug
+        dest_skill_dir = dest_root / target_slug
+        if not (dest_skill_dir / "SKILL.md").is_file() and (addons_skill_dir / "SKILL.md").is_file():
+            dest_skill_dir = addons_skill_dir
+        if refs_dir.is_dir() and (dest_skill_dir / "SKILL.md").is_file():
+            for ref_md in sorted(refs_dir.rglob("*.md")):
+                if ref_md.is_symlink():
+                    continue
+                rel_ref = ref_md.relative_to(candidate_dir)
+                target_ref = dest_skill_dir / rel_ref
+                if target_ref.is_file() or (ref_md.name.casefold() != "index.md" and f"{target_slug}/{ref_md.name.casefold()}" in ref_stems):
+                    skipped_duplicates.append(f"{target_slug}/{rel_ref.as_posix()}")
+                else:
+                    imported.append(f"{target_slug}/{rel_ref.as_posix()}")
+                    if not dry_run and not blocked:
+                        target_ref.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(ref_md, target_ref)
+
+    return imported, skipped_duplicates
 
 
 def _repo_root(start: Path | None = None) -> Path:
@@ -30,7 +93,7 @@ def _repo_root(start: Path | None = None) -> Path:
 
 
 def _existing_inventory(root: Path) -> tuple[set[str], set[str]]:
-    """Return existing skill slugs and reference stems from harness-index.json + addons/."""
+    """Return existing skill slugs and scoped `(skill/file)` reference keys."""
     names: set[str] = set()
     ref_stems: set[str] = set()
     for idx_cand in (root / "harness" / "manifests" / "harness-index.json", root / "manifests" / "harness-index.json"):
@@ -41,14 +104,19 @@ def _existing_inventory(root: Path) -> tuple[set[str], set[str]]:
                     names.add(str(row["name"]).strip().casefold())
             for row in doc.get("references", []):
                 if row.get("path"):
-                    ref_stems.add(Path(str(row["path"])).name.casefold())
+                    rp = Path(str(row["path"]))
+                    slug = str(row.get("parent_skill") or rp.parts[1] if len(rp.parts) > 1 else "").strip().casefold()
+                    if slug:
+                        ref_stems.add(f"{slug}/{rp.name.casefold()}")
             break
     addons_dir = root / "addons"
     if addons_dir.is_dir():
         for skill_md in addons_dir.glob("*/SKILL.md"):
             names.add(skill_md.parent.name.casefold())
         for md in addons_dir.glob("*/references/**/*.md"):
-            ref_stems.add(md.name.casefold())
+            rel = md.relative_to(addons_dir)
+            if rel.parts:
+                ref_stems.add(f"{rel.parts[0].casefold()}/{md.name.casefold()}")
     return names, ref_stems
 
 
@@ -109,17 +177,14 @@ def run_skill_sync(
     skipped_duplicates: list[str] = []
     if import_from is not None and import_from.is_dir():
         dest_root = repo / "harness" / "skills" if (repo / "harness" / "skills").is_dir() else repo / "skills"
-        for skill_md in sorted(import_from.glob("*/SKILL.md")):
-            sdir = skill_md.parent
-            if sdir.name.casefold() in names:
-                skipped_duplicates.append(sdir.name)
-                continue
-            imported.append(sdir.name)
-            if not dry_run and not violations:
-                shutil.copytree(sdir, dest_root / sdir.name, dirs_exist_ok=True)
-        for md in sorted(import_from.glob("*/references/*.md")):
-            if md.name.casefold() in ref_stems and md.parents[1].name.casefold() in names:
-                skipped_duplicates.append(f"{md.parents[1].name}/{md.name}")
+        imported, skipped_duplicates = import_skills_and_additive_references(
+            import_from,
+            dest_root,
+            names,
+            ref_stems,
+            dry_run=dry_run,
+            blocked=bool(violations),
+        )
 
     exported: list[str] = []
     if export_to is not None:

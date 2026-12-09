@@ -10,8 +10,8 @@
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
 
   [⠋] Resolve source          running
       └─ 0/6 · Elapsed 00:00
@@ -33,9 +33,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [⠋] Resolve source          running
       └─ 0/6 · Elapsed 00:00
@@ -57,9 +57,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [·] Download source
@@ -80,9 +80,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [⠏] Download source         running
@@ -105,9 +105,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [⠏] Download source         running
@@ -130,9 +130,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -153,9 +153,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -176,9 +176,9 @@ ChaosEngine 1.20261209.9
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -202,9 +202,9 @@ injected-provision-note
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -228,9 +228,9 @@ injected-provision-note
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -252,9 +252,9 @@ injected-provision-note
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
@@ -277,9 +277,9 @@ injected-provision-note
   ▀█████ █ ██▀
     ▀▀▀▀ █
 ChaosEngine 1.20261209.9
-  Project    /tmp/ce-frame-project
-  Source     ShaftHQ/chaosengine-harness@main
-  Commit     abababababab
+Project    /tmp/ce-frame-project
+Source     ShaftHQ/chaosengine-harness@main
+Commit     abababababab
 
   [✓] Resolve source          00:00
   [✓] Download source         00:00
