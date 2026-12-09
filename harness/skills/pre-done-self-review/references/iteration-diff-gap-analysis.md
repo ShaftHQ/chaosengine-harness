@@ -1,38 +1,28 @@
 # Iteration Diff & Implementation Gap Analysis
 
-Load when comparing the current branch, RC, or release against its base ref/tag to audit scope, bloat, partial implementations, and optimization headroom before calling Done.
+Load when auditing a branch, RC, or release against base ref to catch scope drift, bloat, partial implementations, and optimization headroom.
 
 ## 1. Measure the Diff Envelope First
 
-Run objective diff metrics against the base ref before judging quality:
-
-```bash
-git diff --stat <base>..HEAD
-git diff --numstat <base>..HEAD
-```
-
-Track five signals:
+Run `git diff --stat <base>..HEAD` and `git diff --numstat <base>..HEAD` and inspect five signals:
 
 | Metric | Healthy Signal | Red Flag |
 | --- | --- | --- |
-| Files changed vs scope | Tight to stated epics | Drive-by edits in unrelated modules |
-| `+lines / -lines` (add:delete ratio) | Refactoring & deletion alongside features | > 3:1 additive growth on existing subsystems |
-| Test-byte share | Concise table-driven cases in existing files | Many small single-case boilerplate test files |
-| Artifact / bundle budgets | Net-negative or within headroom | Growing serialized outputs or startup size |
-| New dependencies / scripts | Reuses stdlib and existing helpers | Duplicated utilities across sibling modules |
+| Changed files | Tight to stated epics | Drive-by edits elsewhere |
+| Add/delete ratio | Refactoring & deletion alongside features | > 3:1 additive bloat |
+| Test-byte share | Table-driven cases in existing suites | Sparse boilerplate test files |
+| Bundle budgets | Zero growth (`<= 9,500 B` always-loaded) | Growing startup/listing size |
+| Reuse | Stdlib and shared helpers (`proc_utils`) | Duplicated sibling logic |
 
 ## 2. Verify Claimed Waves Against Live Code
 
-For every ticket, wave, or checklist item:
-1. **Symbol & caller proof:** confirm every added function/flag is reachable from real entrypoints, not dead code.
-2. **Sibling entrypoint scan:** if one hook, CLI subcommand, or OS wrapper changed, check every sibling adapter (Unix/Windows/macOS, interactive/headless, CI/local).
-3. **Boundary & error paths:** check empty/missing env, unset `HOME`/`PATH`, symlinked roots, invalid partitions, and permission errors.
-4. **Partial-fix detection:** flag `TODO` stubs, un-wired flags, silently swallowed exceptions, or fallback branches that mask broken primary logic.
-5. **Refactor before append:** merge duplicated validation/normalization helpers and remove obsolete flags or dead modules rather than layering compatibility shims forever.
+1. **Symbol & caller proof:** confirm every new function/flag is wired to real entrypoints (`dead_modules == []`).
+2. **Sibling scan:** inspect all OS/host adapters (`sh`, `ps1`, `js`, `py`) on any wrapper/hook edit.
+3. **Boundaries:** verify missing env, unset `HOME`/`PATH`, symlinks, invalid partitions, and permission errors.
+4. **Partial-fix scan:** eliminate `TODO` stubs, dead flags, swallowed exceptions, or unencoded `.read_text()` calls.
+5. **Refactor before append:** unify duplicated logic and drop superseded shims before adding code.
+6. **Carbon AST & sync checks:** verify `encoding="utf-8"` AST check passes, `proc_utils` replaces raw NT `os.kill`, `tempfile.gettempdir()` replaces `TEMP="."`/`"/tmp"`, `harness-index.json` + `harness-map.md` + `docs/source-inventory.md` + Business KB match disk.
 
 ## 3. Output Format
 
-Produce a concise gap report before sign-off:
-- **Verified delivered:** requirement -> `file:line` + observed check output.
-- **Gaps / partial implementations:** exact file, reproduction, severity.
-- **Optimization / pruning wins:** bytes/lines reclaimed, consolidated helpers, latency reductions.
+Report: (1) Verified delivered (`file:line` + command), (2) Remaining gaps/severity, (3) Pruning/latency wins.

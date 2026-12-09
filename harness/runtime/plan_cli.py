@@ -11,6 +11,7 @@ import argparse
 import atexit
 import json
 import os
+import shutil
 import signal
 import sys
 import time
@@ -36,8 +37,9 @@ usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal
        tool.py plan stop TASK
        tool.py plan clear [TASK]
        tool.py plan gate TASK
-       tool.py plan watch TASK
-       tool.py plan watch --latest [--sentinel-key KEY]
+       tool.py plan watch TASK [--no-alt-screen]
+       tool.py plan watch --latest [--sentinel-key KEY] [--no-alt-screen]
+       tool.py plan open [--restart] [--no-alt-screen]
        tool.py plan pane [open|status|close]
        tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 
@@ -242,6 +244,29 @@ def _sleep_watch(
             return
 
 
+def _plan_elapsed_seconds(plan: dict | None, fallback_started: float, now_mono: float) -> float:
+    if isinstance(plan, dict):
+        started = plan.get("startedAt") or plan.get("createdAt")
+        if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+            completed = plan.get("completedAt")
+            steps = plan.get("steps") or []
+            all_done = bool(steps) and all(s.get("status") in plan_model.TERMINAL_STATUSES for s in steps)
+            if all_done and isinstance(completed, (int, float)) and not isinstance(completed, bool) and completed >= started:
+                return max(0.0, float(completed) - float(started))
+            return max(0.0, time.time() - float(started))
+    return max(0.0, now_mono - fallback_started)
+
+
+def _restore_terminal(sink, *, alt_entered: bool) -> None:
+    if not alt_entered:
+        return
+    try:
+        sink.write("\033[?25h\033[?1049l")
+        sink.flush()
+    except OSError:
+        pass
+
+
 def watch_task(
     task: str,
     *,
@@ -255,14 +280,11 @@ def watch_task(
     latest: bool = False,
     sentinel_key: str | None = None,
     project: Path | None = None,
+    alt_screen: bool = True,
 ) -> int:
     sink = out if out is not None else sys.stdout
-    if caps is not None:
-        chosen = caps
-    elif is_tty:
-        chosen = plan_render.caps_for(sink)
-    else:
-        chosen = plan_render.fixed_caps(unicode=False, width=80, tty=False)
+    fixed_explicit_caps = caps is not None
+    chosen = caps if fixed_explicit_caps else (plan_render.caps_for(sink) if is_tty else plan_render.fixed_caps(unicode=False, width=80, tty=False))
     previous = None
     loops = 0
     announced = False
@@ -270,8 +292,31 @@ def watch_task(
     root = Path(project) if project is not None else Path.cwd()
     owned = False
     started_at = time.monotonic()
+    plan_started_mono = started_at
     last_draw = 0.0
-    old_term = None
+    last_heartbeat = 0.0
+    alt_entered = False
+    resized = [False]
+    old_handlers: list[tuple[int, object]] = []
+
+    def _on_exit_signal(_signum=None, _frame=None) -> None:
+        _restore_terminal(sink, alt_entered=alt_entered)
+        if owned:
+            _cleanup_sentinel(root)
+        raise SystemExit(0)
+
+    def _on_winch(_signum=None, _frame=None) -> None:
+        resized[0] = True
+
+    if is_tty and alt_screen:
+        try:
+            sink.write("\033[?1049h\033[?25l")
+            sink.flush()
+            alt_entered = True
+            atexit.register(_restore_terminal, sink, alt_entered=True)
+        except OSError:
+            alt_entered = False
+
     if latest:
         key = sentinel_key
         if key is None:
@@ -283,11 +328,24 @@ def watch_task(
             owned = False
         if owned:
             atexit.register(plan_pane.clear_watch_sentinel, root)
-            try:
-                old_term = signal.getsignal(signal.SIGTERM)
-                signal.signal(signal.SIGTERM, lambda *_: (_cleanup_sentinel(root), sys.exit(0)))
-            except (OSError, ValueError):
-                old_term = None
+
+    for sig_name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        try:
+            old_handlers.append((sig, signal.getsignal(sig)))
+            signal.signal(sig, _on_exit_signal)
+        except (OSError, ValueError):
+            pass
+    winch = getattr(signal, "SIGWINCH", None)
+    if winch is not None and is_tty:
+        try:
+            old_handlers.append((winch, signal.getsignal(winch)))
+            signal.signal(winch, _on_winch)
+        except (OSError, ValueError):
+            pass
+
     try:
         while True:
             if latest:
@@ -295,6 +353,7 @@ def watch_task(
                 if found != current:
                     previous = None
                     announced = False
+                    plan_started_mono = time.monotonic()
                 current = found or ""
             plan = None
             if current:
@@ -317,23 +376,36 @@ def watch_task(
                             else:
                                 os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev_tasks
             now = time.monotonic()
+            if owned and now - last_heartbeat >= 5.0:
+                try:
+                    plan_pane.touch_watch_heartbeat(root)
+                except OSError:
+                    pass
+                last_heartbeat = now
+
+            if is_tty and not fixed_explicit_caps:
+                chosen = plan_render.caps_for(sink)
+            term_lines = shutil.get_terminal_size((int(getattr(chosen, "width", 80) or 80), 24)).lines
+            max_rows = max(8, term_lines - 1) if is_tty else None
+            force_resize = resized[0]
+            resized[0] = False
+
             if plan is None:
                 if not latest:
                     print("plan: no plan", file=sys.stderr)
                     return 6
-                tick = bool(is_tty and now - last_draw >= 5)
+                tick = bool(is_tty and (force_resize or now - last_draw >= 5))
                 if is_tty:
                     if not announced or tick:
                         active_sess = plan_model.read_active_session(root=root) or {}
-                        sink.write("\033[?2026h\033[2J\033[H")
-                        sink.write(
-                            plan_render.render_empty_tui(
-                                chosen,
-                                session_id=str(active_sess.get("sessionId") or ""),
-                                elapsed_seconds=max(0.0, now - started_at),
-                            )
+                        frame = plan_render.render_empty_tui(
+                            chosen,
+                            session_id=str(active_sess.get("sessionId") or ""),
+                            elapsed_seconds=max(0.0, now - started_at),
                         )
-                        sink.write("\033[?2026l")
+                        if max_rows is not None:
+                            frame = "\n".join(frame.splitlines()[:max_rows])
+                        sink.write("\033[?2026h\033[H" + frame.rstrip("\n") + "\033[J\033[?2026l")
                         sink.flush()
                         announced = True
                         last_draw = now
@@ -347,19 +419,18 @@ def watch_task(
                     for step in plan["steps"]
                 )
                 active = any(step["status"] == "in_progress" for step in plan["steps"])
-                tick = bool(is_tty and active and now - last_draw >= 5)
+                tick = bool(is_tty and (force_resize or (active and now - last_draw >= 5)))
                 if signature != previous or tick:
                     done, total = plan_model.progress(plan)
                     if is_tty:
-                        sink.write("\033[?2026h\033[2J\033[H")
-                        sink.write(
-                            plan_render.render_tui(
-                                plan,
-                                chosen,
-                                elapsed_seconds=max(0.0, now - started_at),
-                            )
+                        elapsed = _plan_elapsed_seconds(plan, plan_started_mono, now)
+                        frame = plan_render.render_tui(
+                            plan,
+                            chosen,
+                            elapsed_seconds=elapsed,
+                            max_rows=max_rows,
                         )
-                        sink.write("\033[?2026l")
+                        sink.write("\033[?2026h\033[H" + frame.rstrip("\n") + "\033[J\033[?2026l")
                     elif previous is None:
                         sink.write(f"{done}/{total} done\n")
                     else:
@@ -382,13 +453,14 @@ def watch_task(
             except KeyboardInterrupt:
                 return 0
     finally:
+        _restore_terminal(sink, alt_entered=alt_entered)
         if owned:
             _cleanup_sentinel(root)
-            if old_term is not None:
-                try:
-                    signal.signal(signal.SIGTERM, old_term)
-                except (OSError, ValueError):
-                    pass
+        for sig, old in old_handlers:
+            try:
+                signal.signal(sig, old)
+            except (OSError, ValueError):
+                pass
 
 
 def _cleanup_sentinel(root: Path) -> None:
@@ -521,14 +593,38 @@ def _cmd_watch(ns: argparse.Namespace) -> int:
         is_tty=tty,
         caps=plan_render.caps_for(sys.stdout),
         poll_s=1.0,
+        alt_screen=not bool(getattr(ns, "no_alt_screen", False)),
     )
+
+
+def _cmd_open(ns: argparse.Namespace) -> int:
+    root = Path.cwd()
+    try:
+        plan_pane.install_ce_plan_shim()
+    except OSError:
+        pass
+    result = plan_pane.reopen_watch_pane(root, restart=bool(getattr(ns, "restart", False)))
+    if result in {"no-multiplexer", "skipped"}:
+        tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
+        if tty:
+            return watch_task(
+                "",
+                latest=True,
+                is_tty=True,
+                caps=plan_render.caps_for(sys.stdout),
+                poll_s=1.0,
+                project=root,
+                alt_screen=not bool(getattr(ns, "no_alt_screen", False)),
+            )
+    print(result)
+    return 0
 
 
 def _cmd_pane(ns: argparse.Namespace) -> int:
     root = Path.cwd()
     action = ns.action or "status"
     if action == "open":
-        print(plan_pane.maybe_launch_watch_pane(root))
+        print(plan_pane.reopen_watch_pane(root))
         return 0
     if action == "close":
         print(plan_pane.close_watch(root))
@@ -608,7 +704,13 @@ def _parser() -> argparse.ArgumentParser:
     watch.add_argument("task", nargs="?")
     watch.add_argument("--latest", action="store_true")
     watch.add_argument("--sentinel-key", default=None)
+    watch.add_argument("--no-alt-screen", action="store_true")
     watch.set_defaults(func=_cmd_watch)
+    for open_name in ("open", "reopen"):
+        opener = sub.add_parser(open_name)
+        opener.add_argument("--restart", action="store_true")
+        opener.add_argument("--no-alt-screen", action="store_true")
+        opener.set_defaults(func=_cmd_open)
     pane = sub.add_parser("pane")
     pane.add_argument("action", nargs="?", default="status", choices=("open", "status", "close"))
     pane.set_defaults(func=_cmd_pane)

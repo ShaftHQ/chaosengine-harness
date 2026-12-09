@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -170,6 +171,12 @@ SKILLS = (
     ("mcp-cli", "portable", "skills/mcp-cli/SKILL.md",
      "Use tool.py mcp to call one MCP server. A lease is opt-in only.",
      "on-demand"),
+    ("requirements-intake", "portable", "skills/requirements-intake/SKILL.md",
+     "Use when pulling Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and acceptance criteria.",
+     "on-demand"),
+    ("non-functional-testing", "portable", "skills/non-functional-testing/SKILL.md",
+     "Use when designing performance, load, WCAG accessibility, visual regression, or chaos engineering test suites.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",
@@ -256,7 +263,68 @@ def _hosts(native: dict[str, str], default: str = "catalog") -> dict[str, str]:
     return {host: native.get(host, default) for host in HOSTS}
 
 
-def build_index() -> dict:
+_REF_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "use", "when", "from", "this", "that", "into",
+    "only", "not", "are", "file", "files", "code", "path", "step", "steps",
+    "test", "tests", "md", "run", "one", "per", "via", "all", "any", "non",
+    "new", "old", "pre", "post", "guide", "reference", "references", "card",
+})
+_HEADING_RE = re.compile(r"(?m)^#{1,3}\s+(.+)$")
+_TICK_RE = re.compile(r"`([A-Za-z0-9][A-Za-z0-9._:/-]{1,48})`")
+_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9._-]{1,32}")
+
+
+def _extract_reference_meta(path: Path) -> tuple[str, list[str]]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    title = ""
+    headings: list[str] = []
+    for match in _HEADING_RE.finditer(text):
+        heading = match.group(1).strip()
+        if not title and match.group(0).startswith("# "):
+            title = heading
+        headings.append(heading)
+    if not title:
+        title = path.stem.replace("-", " ").title()
+    raw_parts = [path.stem.replace("-", " ").replace("_", " "), *headings, *_TICK_RE.findall(text)[:24]]
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for part in raw_parts:
+        for tok in _TOKEN_RE.findall(part.casefold()):
+            tok = tok.strip("._-")
+            if len(tok) < 2 or tok.isdigit() or tok in _REF_STOPWORDS or tok in seen:
+                continue
+            seen.add(tok)
+            keywords.append(tok)
+            if len(keywords) >= 7:
+                return title, keywords
+    return title, keywords
+
+
+def build_reference_entries(source: Path | None = None) -> list[dict]:
+    """Index all L2 ``skills/*/references/**/*.md`` cards without growing always-loaded budgets."""
+    base = source or HERE
+    skills_dir = base / "skills"
+    if not skills_dir.is_dir():
+        return []
+    refs: list[dict] = []
+    for path in sorted(skills_dir.glob("*/references/**/*.md")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(base).as_posix()
+        parts = rel.split("/")
+        parent_skill = parts[1] if len(parts) > 1 else ""
+        title, keywords = _extract_reference_meta(path)
+        refs.append({
+            "kind": "skill-reference",
+            "parent_skill": parent_skill,
+            "path": rel,
+            "title": title,
+            "keywords": keywords,
+        })
+    return refs
+
+
+def build_index(source: Path | None = None) -> dict:
     entries: list[dict] = []
     for name, kind, path, description, family in SKILLS:
         native = {**_NATIVE, **(_ADAPTER if name == "chaos-engine" else {})}
@@ -290,6 +358,7 @@ def build_index() -> dict:
         "harnessRoots": list(HARNESS_ROOTS),
         "harnessFiles": list(HARNESS_FILES),
         "entries": entries,
+        "references": build_reference_entries(source),
     }
 
 
@@ -512,8 +581,8 @@ def _source_tree(root: Path) -> Path:
 def generated(root: Path) -> dict[Path, str]:
     from runtime.repo_layout import manifest_path
 
-    index = build_index()
     source = _source_tree(root)
+    index = build_index(source)
     targets = {manifest_path(source, INDEX_NAME): render_index(index), source / CATALOG: render_catalog(index)}
     # The locator table is on demand. The always-loaded skill only links it.
     targets[source / "skills/chaos-engine/route-table.md"] = (
@@ -648,9 +717,20 @@ def check(root: Path) -> list[str]:
         current = path.read_text(encoding="utf-8") if path.is_file() else None
         if current != expected:
             findings.append(f"stale generated artifact: {relative}")
-    for entry in build_index()["entries"]:
+    built = build_index(source)
+    for entry in built["entries"]:
         if not _index_entry_present(source, entry["path"]):
             findings.append(f"index entry without a file: {entry['path']}")
+    indexed_refs = {ref["path"] for ref in built.get("references", [])}
+    for ref in built.get("references", []):
+        if not _index_entry_present(source, ref["path"]):
+            findings.append(f"reference entry without a file: {ref['path']}")
+    skills_dir = source / "skills"
+    if skills_dir.is_dir():
+        for path in sorted(skills_dir.glob("*/references/**/*.md")):
+            rel = path.relative_to(source).as_posix()
+            if rel not in indexed_refs:
+                findings.append(f"unindexed L2 skill reference: {rel}")
     findings.extend(listing_overflows(root))
     if source == root or source == HERE:
         findings.extend(route_surface_findings(source))
@@ -743,7 +823,8 @@ def render_tool_help_text(names: str) -> str:
         "  tool.py plan approve TASK [--comment STEP:TEXT]... [--code CODE] [--ref TEXT] | --request-code\n"
         "  tool.py plan stop TASK\n"
         "  tool.py plan gate TASK  (exit 0 approved, 4 awaiting, 5 stopped, 6 no plan)\n"
-        "  tool.py plan watch TASK\n"
+        "  tool.py plan watch TASK [--no-alt-screen]\n"
+        "  tool.py plan open [--restart] [--no-alt-screen]\n"
         "  tool.py plan walkthrough TASK [--out PATH]\n"
         "\n"
         "architect (two-strike Architect escalation replan receipt):\n"
@@ -770,6 +851,13 @@ def render_tool_help_text(names: str) -> str:
         "local-runtime (verify smoke test and budget analysis for local OpenAI-compat runtimes):\n"
         "  tool.py local-runtime verify [--base-url URL] [--model NAME] [--receipt PATH]\n"
         "  tool.py local-runtime budget [--context N] [--headroom PCT] [--hardware-json PATH]\n"
+        "\n"
+        "intake / kb (requirements intake and code-backed domain KB):\n"
+        "  tool.py intake REF [--seed-plan] [--plan-task NAME]\n"
+        "  tool.py kb build-kb [--dry-run] | impact QUERY | lint\n"
+        "\n"
+        "guide-video (ce-web-flow/v1 flow recording, captions, and guide markdown; #694):\n"
+        "  tool.py guide-video FLOW.yaml [--out-dir DIR] [--script-only] [--script FILE] [--tts MODE] [--paid-tts]\n"
     )
 
 

@@ -203,7 +203,7 @@ def _canonical_step(raw: dict, index: int, errors: list[str]) -> dict:
             built = _canonical_evidence(item, step_id, errors)
             if built is not None:
                 evidence.append(built)
-    return {
+    out = {
         "id": step_id,
         "title": title,
         "activeText": collapse(raw.get("activeText")),
@@ -216,6 +216,11 @@ def _canonical_step(raw: dict, index: int, errors: list[str]) -> dict:
         "evidence": evidence,
         "note": collapse(raw.get("note")),
     }
+    for ts_key in ("startedAt", "createdAt", "completedAt"):
+        ts_val = raw.get(ts_key)
+        if isinstance(ts_val, (int, float)) and not isinstance(ts_val, bool):
+            out[ts_key] = float(ts_val)
+    return out
 
 
 def _graph_errors(steps: list[dict]) -> list[str]:
@@ -307,7 +312,7 @@ def normalize(data: dict) -> dict:
     if errors:
         raise PlanError(errors)
     walkthrough = data.get("walkthrough")
-    return {
+    plan_out = {
         "schema": SCHEMA,
         "task": task,
         "goal": collapse(data.get("goal")),
@@ -325,6 +330,11 @@ def normalize(data: dict) -> dict:
         "steps": steps,
         "walkthrough": None if walkthrough is None else str(walkthrough),
     }
+    for ts_key in ("startedAt", "createdAt", "completedAt"):
+        ts_val = data.get(ts_key)
+        if isinstance(ts_val, (int, float)) and not isinstance(ts_val, bool):
+            plan_out[ts_key] = float(ts_val)
+    return plan_out
 
 
 def validate(data: dict) -> list[str]:
@@ -390,6 +400,7 @@ def fresh_plan(
     now: float | None = None,
 ) -> dict:
     required = triage.strip().casefold() == "public-contract" or len(steps) >= 3
+    stamp = time.time() if now is None else float(now)
     return normalize(
         {
             "schema": SCHEMA,
@@ -397,6 +408,8 @@ def fresh_plan(
             "goal": goal,
             "explanation": explanation,
             "revision": 1,
+            "createdAt": round(stamp, 3),
+            "startedAt": round(stamp, 3),
             "approval": _approval_for(required, now),
             "steps": steps,
             "walkthrough": None,
@@ -820,6 +833,17 @@ def set_status(
         ):
             built = prior
         step["evidence"] = built
+    ts_now = round(time.time() if now is None else float(now), 3)
+    if status == "in_progress" and not step.get("startedAt"):
+        step["startedAt"] = ts_now
+    if not plan.get("startedAt") and status in {"in_progress", *TERMINAL_STATUSES}:
+        plan["startedAt"] = ts_now
+    if status in TERMINAL_STATUSES:
+        step["completedAt"] = ts_now
+    if all(s.get("status") in TERMINAL_STATUSES for s in plan.get("steps") or []):
+        plan["completedAt"] = ts_now
+    elif "completedAt" in plan:
+        plan.pop("completedAt", None)
     if note is not None:
         step["note"] = note_text
     _status_row(plan["task"], step, now=now)

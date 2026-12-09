@@ -771,6 +771,19 @@ def mechanical_problems(obs: dict) -> list[str]:
         if shard_rc != 0:
             found.append("affected-shards: one or more affected test shards failed (#673)")
     found.extend(_stale_test_evidence(obs))
+    if root and obs.get("product_domain_changed"):
+        rp = Path(str(root))
+        uo = _runtime_sibling("user_overlay")
+        overlay_wiki = uo.project_overlay(rp) / "wiki" / "index.md"
+        has_kb = (
+            (rp / ".chaos-engine-user" / "wiki" / "index.md").is_file()
+            or (rp / "docs" / "business-kb" / "index.md").is_file()
+            or overlay_wiki.is_file()
+        )
+        if has_kb and obs.get("kb_synced") is False:
+            found.append("business-kb: route/entity/domain changes require vault file-back + vault lint (#698)")
+        if has_kb and obs.get("kb_lint_clean") is False:
+            found.append("business-kb: vault lint has unresolved findings (#698)")
     return found
 
 

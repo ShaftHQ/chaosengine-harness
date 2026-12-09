@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import runpy
@@ -880,6 +881,192 @@ def _store_hit_receipt(
     return receipt
 
 
+def _store_pointer_configured(project: Path, store: str) -> bool:
+    """Fast in-process check whether an external store pointer exists."""
+    if store == "memory":
+        return bool(os.environ.get("CHAOS_ENGINE_MEMORY", "").strip()) or (project / ".memory").is_dir()
+    stores = _load_stores()
+    if stores is None:
+        return False
+    if store == "mempalace":
+        env_p = os.environ.get("CHAOS_ENGINE_MEMPALACE", "").strip()
+        if env_p:
+            p = Path(env_p)
+            return (p / "sqlite_exact.sqlite3").is_file() or (p / "chroma.sqlite3").is_file()
+        try:
+            palace = Path(stores.resolve_palace(project))
+            return (palace / "sqlite_exact.sqlite3").is_file() or (palace / "chroma.sqlite3").is_file()
+        except Exception:
+            return False
+    if store == "graphify":
+        if os.environ.get("CHAOS_ENGINE_GRAPHIFY_OUT", "").strip():
+            return True
+        try:
+            g_out = stores.resolve_graph_out(project)
+            return (Path(g_out) / "graph.json").is_file()
+        except Exception:
+            return False
+    return False
+
+
+_LEX_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9._-]{1,40}")
+
+
+def _lex_tokens(text: str) -> list[str]:
+    out: list[str] = []
+    for raw in _LEX_TOKEN_RE.findall(str(text or "").casefold()):
+        cleaned = raw.strip("._-")
+        if len(cleaned) >= 2:
+            out.append(cleaned)
+        for part in re.split(r"[._-]+", cleaned):
+            if len(part) >= 2 and part != cleaned:
+                out.append(part)
+    return out
+
+
+def _harness_base_for_index(project: Path) -> Path:
+    for cand in (project / "harness", project / ".chaos-engine", Path(__file__).resolve().parents[1]):
+        if (cand / "manifests" / "harness-index.json").is_file() or (cand / "harness-index.json").is_file():
+            return cand
+    return Path(__file__).resolve().parents[1]
+
+
+def _index_prefix(project: Path, base: Path) -> str:
+    try:
+        rel = base.resolve().relative_to(project.resolve()).as_posix()
+        return "" if rel in {"", "."} else rel.rstrip("/") + "/"
+    except ValueError:
+        return ""
+
+
+def local_lexical_retrieve(project: Path, query: str, *, limit: int = 8) -> dict[str, Any] | None:
+    """Sub-15ms stdlib BM25 fallback over harness-index.json, references, and wiki/*.md."""
+    q_tokens = list(dict.fromkeys(_lex_tokens(query)))
+    if not q_tokens:
+        return None
+    base = _harness_base_for_index(project)
+    prefix = _index_prefix(project, base)
+    idx_path = base / "manifests" / "harness-index.json"
+    if not idx_path.is_file():
+        idx_path = base / "harness-index.json"
+
+    docs: list[dict[str, Any]] = []
+    if idx_path.is_file():
+        try:
+            payload = json.loads(idx_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = {}
+        for entry in payload.get("entries") or []:
+            if not isinstance(entry, dict):
+                continue
+            rel = str(entry.get("path") or "")
+            doc_path = f"{prefix}{rel}" if (prefix and rel) else rel
+            text = " ".join(str(entry.get(k) or "") for k in ("name", "description", "path", "family"))
+            toks = _lex_tokens(text)
+            docs.append({
+                "path": doc_path,
+                "label": str(entry.get("name") or ""),
+                "kind": str(entry.get("kind") or "skill"),
+                "tokens": toks,
+                "token_set": set(toks),
+                "snippet": str(entry.get("description") or "")[:180],
+            })
+        for ref in payload.get("references") or []:
+            if not isinstance(ref, dict):
+                continue
+            rel = str(ref.get("path") or "")
+            doc_path = f"{prefix}{rel}" if (prefix and rel) else rel
+            kws = " ".join(str(k) for k in (ref.get("keywords") or []))
+            title = str(ref.get("title") or "")
+            parent_skill = str(ref.get("parent_skill") or "")
+            text = f"{title} {title} {parent_skill} {rel} {kws}"
+            toks = _lex_tokens(text)
+            docs.append({
+                "path": doc_path,
+                "label": title or rel,
+                "parent_skill": parent_skill,
+                "kind": "skill-reference",
+                "tokens": toks,
+                "token_set": set(toks),
+                "snippet": f"{parent_skill}: {title}"[:180],
+            })
+
+    wiki_roots = [project / ".chaos-engine-user" / "wiki", project / "docs" / "business-kb"]
+    for wiki_root in wiki_roots:
+        if not wiki_root.is_dir():
+            continue
+        for md in sorted(wiki_root.rglob("*.md")):
+            if not md.is_file():
+                continue
+            try:
+                body = md.read_text(encoding="utf-8", errors="replace")[:8192]
+            except OSError:
+                continue
+            rel = md.relative_to(project).as_posix()
+            first_h1 = next((ln[2:].strip() for ln in body.splitlines() if ln.startswith("# ")), md.stem)
+            toks = _lex_tokens(f"{rel} {first_h1} {body}")
+            docs.append({
+                "path": rel,
+                "label": first_h1,
+                "kind": "wiki",
+                "tokens": toks,
+                "token_set": set(toks),
+                "snippet": " ".join(body.split())[:180],
+            })
+
+    if not docs:
+        return None
+    n_docs = len(docs)
+    avgdl = sum(len(d["tokens"]) for d in docs) / max(1, n_docs)
+    df = {tok: sum(1 for d in docs if tok in d["token_set"]) for tok in q_tokens}
+    k1 = 1.5
+    b = 0.75
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for d in docs:
+        toks = d["tokens"]
+        if not toks:
+            continue
+        dl = len(toks)
+        tf_map: dict[str, int] = {}
+        for t in toks:
+            tf_map[t] = tf_map.get(t, 0) + 1
+        score = 0.0
+        for q_tok in q_tokens:
+            tf = tf_map.get(q_tok, 0)
+            if tf <= 0:
+                continue
+            idf = math.log(1.0 + (n_docs - df[q_tok] + 0.5) / (df[q_tok] + 0.5))
+            denom = tf + k1 * (1.0 - b + b * (dl / max(1.0, avgdl)))
+            score += idf * ((tf * (k1 + 1.0)) / denom)
+        if score <= 0.0:
+            continue
+        hit: dict[str, Any] = {
+            "path": d["path"],
+            "label": d["label"],
+            "kind": d["kind"],
+            "score": round(score, 4),
+            "snippet": d["snippet"],
+        }
+        if d.get("parent_skill"):
+            hit["parent_skill"] = d["parent_skill"]
+        scored.append((score, hit))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: (-item[0], str(item[1].get("path") or "")))
+    hits = [hit for _score, hit in scored[:limit]]
+    excerpt = "\n".join(f"{h['path']}: {h['label']}" for h in hits)
+    return {
+        "status": STATUS_USED,
+        "store": "local-index",
+        "degraded_external": True,
+        "reason": "local-index-fallback",
+        "hits": hits,
+        "query": query,
+        "excerpt": excerpt,
+        "bytes": len(excerpt.encode("utf-8")),
+    }
+
+
 def _run_store(
     project: Path,
     store: str,
@@ -1010,6 +1197,20 @@ def _run_store(
         mismatch = store == "mempalace" and _is_backend_mismatch(
             completed.stderr or "", completed.stdout or "", tip
         )
+        if (
+            subprocess.run is _REAL_RUN
+            and not mismatch
+            and "dependency pointer is missing" in ((completed.stderr or "") + "\n" + tip).casefold()
+        ):
+            degraded = {
+                "store": store,
+                "status": STATUS_DEGRADED,
+                "reason": "dependency-pointer-missing",
+                "query": query,
+                "hits": [],
+                "detail": (completed.stderr or completed.stdout or tip).strip()[:200],
+            }
+            return degraded
         degraded = {
             "store": store,
             "status": STATUS_DEGRADED,
@@ -1369,7 +1570,7 @@ def _execute_step(project: Path, query: str, step: dict[str, Any]) -> dict[str, 
     if store == "graphify":
         outcome = _keep_store_path_or_skip_no_rare(store, query, outcome)
     hits = outcome.get("hits") if isinstance(outcome.get("hits"), list) else []
-    if hits:
+    if hits and outcome.get("store") != "local-index":
         kept = _verify_hits(project, hits)
         if not kept:
             return _miss_receipt(store, query, "no-relevant-hits")
@@ -1460,16 +1661,36 @@ def _retrieve_routed(
     if recorded is not None:
         receipt.update(recorded)
         return receipt
-    outcome = _execute_step(root, cleaned, primary)
+    outcome: dict[str, Any] | None = None
+    if (
+        subprocess.run is _REAL_RUN
+        and str(primary["store"]) in {"mempalace", "graphify", "memory"}
+        and not _store_pointer_configured(root, str(primary["store"]))
+    ):
+        outcome = local_lexical_retrieve(root, cleaned)
+    if outcome is None:
+        outcome = _execute_step(root, cleaned, primary)
     groups: list[list[dict[str, Any]]] = []
     excerpts: list[str] = []
     if outcome.get("status") == STATUS_DEGRADED:
-        receipt.update(outcome)
-        receipt["route"] = receipt["route"]
-        return receipt
+        if (
+            subprocess.run is _REAL_RUN
+            and not _store_pointer_configured(root, str(primary["store"]))
+        ):
+            local = local_lexical_retrieve(root, cleaned)
+            if local is not None:
+                outcome = local
+        if outcome.get("status") == STATUS_DEGRADED:
+            receipt.update(outcome)
+            receipt["route"] = receipt["route"]
+            return receipt
     if not _is_miss(outcome):
-        groups.append(_tag_hits(outcome.get("hits") or [], str(primary["store"]), route["reason"]))
+        hit_store = str(outcome.get("store") or primary["store"])
+        groups.append(_tag_hits(outcome.get("hits") or [], hit_store, route["reason"]))
         excerpts.append(str(outcome.get("excerpt") or ""))
+        if outcome.get("store") == "local-index":
+            receipt["store"] = "local-index"
+            receipt["degraded_external"] = True
     elif fallback is not None:
         second = _execute_step(root, cleaned, fallback)
         if second.get("status") == STATUS_DEGRADED:

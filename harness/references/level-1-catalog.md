@@ -68,6 +68,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Mobile testing | Android or iOS UI tests: probe the host, then locators, deep links, permissions, and reset | [`../skills/mobile-testing/SKILL.md`](../skills/mobile-testing/SKILL.md) |
 | Model routing | Configure user-owned tier routing profiles, cache-stable prefixes, and quota-aware fallback | [`model-routing.md`](model-routing.md) |
 | No proxy | A task would install or wrap a traffic proxy; never install one | [`no-proxy.md`](no-proxy.md) |
+| Non-functional testing | Load (k6/JMeter), WCAG 2.2 AA, visual regression, and chaos fault injection | [`../skills/non-functional-testing/SKILL.md`](../skills/non-functional-testing/SKILL.md) |
 | OmniRoute | Optional local transport; never required for canonical workflows | [`../skills/local-runtimes/references/omniroute.md`](../skills/local-runtimes/references/omniroute.md) |
 | OpenCode delegate | One free local OpenCode writer pass from a preflighted brief | [`../skills/opencode-delegate/SKILL.md`](../skills/opencode-delegate/SKILL.md) |
 | Org lessons hub | Propose redacted lessons to an org-owned Git hub and sync reviewed packs into the overlay | [`../docs/guides/org-lessons-hub.md`](../../docs/guides/org-lessons-hub.md) |
@@ -80,6 +81,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Profile slow installs | Install/upgrade times creep across dirs; profile_installs.py | [`profile-slow-installs.md`](installer-program.md#profile-slow-installs) |
 | Prompt evolution | Prompt or skill text accepted only after a passing harness eval report | [`prompt-evolution.md`](harness-learn.md#prompt-and-skill-evolution-eval-scored) |
 | Public landing | Calling card or product landing page for humans, search, and agents; not a second policy | [`public-landing.md`](public-landing.md) |
+| Requirements intake | Pull Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and testable ACs | [`../skills/requirements-intake/SKILL.md`](../skills/requirements-intake/SKILL.md) |
 | Research receipt | Before implementation mutation; triage scales depth | [`research-receipt.md`](research-receipt.md) |
 | Retrieve-first | A store can shorten discovery; one bounded attempt | [`retrieve-first.md`](retrieve-first.md) |
 | Script-first | Multi-hop mechanical transforms belong in a script, not a tool chain | [`script-first.md`](harness-learn.md#script-first) |

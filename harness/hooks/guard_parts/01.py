@@ -1573,6 +1573,8 @@ def _is_project_tool_py(script: str, cwd: Path) -> bool:
 _INSTALL_SH_DELETE_LINES = frozenset({
     'rm -rf "$work"',
     'rm -rf "${work:-}" "${ce_project_snap:-}"',
+    'rm -f "$_probe"',
+    'rm -f "$_probe" 2>/dev/null || true',
     "path.unlink()",
 })
 

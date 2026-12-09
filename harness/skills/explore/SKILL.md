@@ -20,6 +20,8 @@ Commands:
 - `tool.py explore inventory <repo>`
 - `tool.py explore eval`
 - `tool.py vault status|scan-raw|rebuild-index|lint|file-back|ingest` (Ingest -> Compile -> Query -> File-Back -> Lint loop; `<overlay>/raw/` is immutable, compiled notes live in `<overlay>/wiki/` with `[[wikilinks]]` and YAML frontmatter)
+- `tool.py kb build-kb|impact <query>|lint` (synthesize `capabilities/`, `journeys/`, `rules/`, and `requirements/` notes with `code_citations:` + AST surface extraction)
+- `tool.py intake <ref-or-url> [--seed-plan]` (hydrate Jira, Azure DevOps, GitHub, or GitLab issues into `<overlay>/raw/intake/`)
 
 `overlay.commit` defaults to false. `overlay.vault_mode` defaults to true. `freshness.maxAgeDays` defaults to 30. There is no live model call.
 

@@ -348,7 +348,9 @@ def test_suite5_plan_tui_visual_width_and_geometry(tmp_path: Path, monkeypatch: 
     assert all(len(ln) <= 68 for ln in stripped)
     assert "50%" in "\n".join(stripped)
     assert "↳ Running parity matrix (01:05)" in "\n".join(stripped)
-    assert "…" in "\n".join(stripped)
+    assert "Second active step with a deliberately long title" in "\n".join(stripped)
+    assert "truncation verification" in "\n".join(stripped)
+    assert "…" not in "\n".join(stripped)
 
     monkeypatch.setenv("NO_COLOR", "1")
     out_plain = plan_render.render_tui(plan, plan_render.caps_for(_Tty()), elapsed_seconds=65)
@@ -359,7 +361,8 @@ def test_suite5_plan_tui_visual_width_and_geometry(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(plan_pane.subprocess, "Popen", lambda argv, **_k: popped.append(list(argv)))
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: "/usr/bin/gnome-terminal" if name == "gnome-terminal" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path, env={"DISPLAY": ":1", "CHAOS_ENGINE_PLAN_PANE_MODE": "window"}) == "launched"
-    assert "--geometry=68x24" in popped[0]
+    assert any(arg.startswith("--geometry=96x") for arg in popped[0])
+    assert "--hide-menubar" in popped[0]
 
 
 # 6. End-to-end 0/9 -> 9/9 auto-advancement

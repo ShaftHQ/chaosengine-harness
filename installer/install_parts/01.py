@@ -110,6 +110,27 @@ def missing_core_with_installed_hosts(project: Path) -> bool:
     return _installed_hosts_receipt_payload(project) is not None
 
 
+def _iter_host_anchors(project: Path) -> list[tuple[Path, str, bool]]:
+    """Return ``(path, token, is_active)`` across root legacy and state-dir anchors."""
+    anchors: list[tuple[Path, str, bool]] = []
+    if not project.is_dir():
+        return anchors
+    locations: list[tuple[Path, str, str]] = [
+        (project, ".chaos-engine-hosts.active-", ".chaos-engine-hosts.removing-"),
+    ]
+    state = project / ".chaos-engine-state"
+    if state.is_dir() and not is_link_or_reparse(state):
+        locations.append((state, "hosts.active-", "hosts.removing-"))
+    for base, active_prefix, removing_prefix in locations:
+        for path in sorted(base.iterdir()):
+            name = path.name
+            if name.startswith(active_prefix):
+                anchors.append((path, name[len(active_prefix) :], True))
+            elif name.startswith(removing_prefix):
+                anchors.append((path, name[len(removing_prefix) :], False))
+    return anchors
+
+
 def stale_host_state_after_wiped_runtime(project: Path) -> bool:
     """True for rematerialized core with unbound host anchors (#5587).
 
@@ -132,11 +153,9 @@ def stale_host_state_after_wiped_runtime(project: Path) -> bool:
     core_token = peek_host_token(target)
     if core_token is None or not project.is_dir():
         return False
-    for path in project.iterdir():
-        name = path.name
-        if not name.startswith(".chaos-engine-hosts.active-"):
+    for _path, token, is_active in _iter_host_anchors(project):
+        if not is_active:
             continue
-        token = name[len(".chaos-engine-hosts.active-") :]
         if re.fullmatch(r"[0-9a-f]{64}", token) is None:
             return True
         if token != core_token:
@@ -154,15 +173,7 @@ def orphan_host_anchors_without_core(project: Path) -> bool:
     target = project / INSTALL_DIRECTORY
     if target.exists() or is_link_or_reparse(target):
         return False
-    if not project.is_dir():
-        return False
-    for path in project.iterdir():
-        name = path.name
-        if name.startswith(".chaos-engine-hosts.active-") or name.startswith(
-            ".chaos-engine-hosts.removing-"
-        ):
-            return True
-    return False
+    return bool(_iter_host_anchors(project))
 
 
 def orphan_core_without_hosts_receipt(project: Path) -> bool:
@@ -239,17 +250,18 @@ def upgrade_host_receipt_drift_needed(project: Path) -> bool:
         return False
     core_commit = str(manifest["source"]["commit"])  # type: ignore[index]
     core_token = peek_host_token(target)
+    anchors = _iter_host_anchors(project)
+    active_anchors = [(p, tok) for p, tok, is_active in anchors if is_active]
     if project.is_dir() and core_token is not None:
-        for path in project.iterdir():
-            name = path.name
-            if not name.startswith(".chaos-engine-hosts.active-"):
-                continue
-            token = name[len(".chaos-engine-hosts.active-") :]
+        for _path, token in active_anchors:
             if re.fullmatch(r"[0-9a-f]{64}", token) is None or token != core_token:
                 return True
     receipt = _installed_hosts_receipt_payload(project)
     if receipt is None:
         return False
+    has_after_images = isinstance(receipt.get("after"), dict)
+    if has_after_images and not active_anchors:
+        return True
     if receipt.get("coreCommit") != core_commit:
         return True
     try:
@@ -262,18 +274,24 @@ def upgrade_host_receipt_drift_needed(project: Path) -> bool:
         message = str(error)
         if error.__cause__ is not None:
             message = f"{message} {error.__cause__}"
-        return any(
-            token in message
-            for token in (
-                "host adapter drift",
-                "host preflight snapshot is invalid",
-                "host receipt does not match the installed core",
-                "host receipt is missing or invalid",
-                "host anchor collision",
-                "MCP server collision",
-                "Codex configuration collision",
+        healable_tokens = [
+            "host adapter drift",
+            "host preflight snapshot is invalid",
+            "host receipt does not match the installed core",
+            "host receipt is missing or invalid",
+            "host anchor collision",
+            "MCP server collision",
+            "Codex configuration collision",
+        ]
+        if has_after_images:
+            healable_tokens.extend(
+                (
+                    "host anchor is missing",
+                    "host anchor is invalid",
+                    "host installation recovery is required",
+                )
             )
-        )
+        return any(token in message for token in healable_tokens)
     return False
 
 
@@ -301,7 +319,7 @@ def _quarantine_state_path(state: Path, preferred: str) -> Path:
 
 
 def _is_healable_host_drift(error: BaseException) -> bool:
-    """True when host preflight/verify drift should quarantine and rebind (#5685/#7463)."""
+    """True when host preflight/verify drift should quarantine and rebind (#5685/#7463/#692)."""
     texts = [str(error)]
     cause = error.__cause__
     if cause is not None:
@@ -313,7 +331,12 @@ def _is_healable_host_drift(error: BaseException) -> bool:
             "host adapter drift",
             "host preflight snapshot is invalid",
             "host receipt does not match the installed core",
+            "host receipt is missing or invalid",
             "host directory marker drift",
+            "host anchor is missing",
+            "host anchor collision",
+            "host anchor is invalid",
+            "host installation recovery is required",
             "MCP server collision",
             "Codex configuration collision",
         )
@@ -347,22 +370,16 @@ def quarantine_orphaned_host_receipt(
         destination.write_bytes(receipt.read_bytes())
         receipt.unlink()
     quarantined_anchors = 0
-    if project.is_dir():
-        for path in sorted(project.iterdir()):
-            name = path.name
-            if not (
-                name.startswith(".chaos-engine-hosts.active-")
-                or name.startswith(".chaos-engine-hosts.removing-")
-            ):
-                continue
-            reject_link_or_reparse(path)
-            moved = _quarantine_state_path(state, f"orphaned-{name}")
-            moved.write_bytes(path.read_bytes() if path.is_file() else b"")
-            if path.is_file():
-                path.unlink()
-            else:
-                remove_repairable_tree(path)
-            quarantined_anchors += 1
+    for path, token, is_active in _iter_host_anchors(project):
+        reject_link_or_reparse(path)
+        legacy_name = f".chaos-engine-hosts.{'active' if is_active else 'removing'}-{token}"
+        moved = _quarantine_state_path(state, f"orphaned-{legacy_name}")
+        moved.write_bytes(path.read_bytes() if path.is_file() else b"")
+        if path.is_file():
+            path.unlink()
+        else:
+            remove_repairable_tree(path)
+        quarantined_anchors += 1
     if reporter is not None:
         # Receipt already moved; deps+core presence distinguishes #5633 from wiped-runtime.
         if not account_dependency_receipt_missing(project) and (
@@ -536,18 +553,18 @@ _LIVE_SNAPSHOTS: set[Path] = set()
 
 
 def _pid_alive(pid: int) -> bool:
-    """Probe a pid without signalling it."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        return True  # never reap on a probe Windows cannot answer safely.
+    """Probe a pid safely across POSIX and Windows (no NT snapshot leak)."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+        from runtime.proc_utils import pid_alive
+    except ImportError:
+        runtime_dir = Path(__file__).resolve().parents[1] / "harness" / "runtime"
+        if not runtime_dir.is_dir():
+            runtime_dir = Path(__file__).resolve().parents[1] / "runtime"
+        if str(runtime_dir) not in sys.path:
+            sys.path.insert(0, str(runtime_dir))
+        from proc_utils import pid_alive
+
+    return pid_alive(pid)
 
 
 def _snapshot_owner(name: str) -> int | None:

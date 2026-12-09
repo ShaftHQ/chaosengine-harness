@@ -151,6 +151,12 @@ def start_lock(directory: Path, wait: float = 10.0) -> Iterator[None]:
 
 # ------------------------------------------------------------------ processes
 
+_RUNTIME_DIR = str(Path(__file__).resolve().parent)
+if _RUNTIME_DIR not in sys.path:
+    sys.path.insert(0, _RUNTIME_DIR)
+import proc_utils  # noqa: E402
+
+
 def _proc_marker(pid: int) -> str | None:
     """The job run id in a Linux process environment, or None when unreadable."""
     try:
@@ -164,11 +170,7 @@ def _proc_marker(pid: int) -> str | None:
 
 
 def _zombie(pid: int) -> bool:
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return stat.rsplit(")", 1)[-1].split()[:1] == ["Z"]
+    return proc_utils._posix_zombie(pid)
 
 
 def pid_alive(pid: object, run_id: str | None = None) -> bool:
@@ -177,13 +179,7 @@ def pid_alive(pid: object, run_id: str | None = None) -> bool:
         return False
     if os.name == "nt":
         return _windows_pid_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    if _zombie(pid):
+    if not proc_utils.pid_alive(pid):
         return False
     if run_id:
         marker = _proc_marker(pid)
@@ -193,18 +189,7 @@ def pid_alive(pid: object, run_id: str | None = None) -> bool:
 
 
 def _windows_pid_alive(pid: int) -> bool:  # pragma: no cover - Windows only
-    import ctypes
-
-    kernel = ctypes.windll.kernel32
-    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    code = ctypes.c_ulong()
-    try:
-        kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-    finally:
-        kernel.CloseHandle(handle)
-    return code.value == 259  # STILL_ACTIVE
+    return proc_utils._windows_pid_alive(pid)
 
 
 def run_members(run_id: str) -> list[int]:
@@ -231,20 +216,7 @@ def _signal(pid: int, sig: int) -> None:
 
 def _terminate_tree(pid: int, *, pgid: int | None = None, force: bool = False) -> None:
     """Stop a job process tree. Windows has no killpg or SIGKILL."""
-    if os.name == "nt":
-        taskkill = shutil.which("taskkill") or "taskkill"
-        argv = [taskkill, "/PID", str(pid), "/T", *(["/F"] if force else [])]
-        try:
-            subprocess.run(argv, capture_output=True, check=False, timeout=10)  # nosec B603
-        except (OSError, subprocess.TimeoutExpired):
-            with contextlib.suppress(OSError, ProcessLookupError):
-                os.kill(pid, getattr(signal, "SIGTERM", 15))
-        return
-    sig = signal.SIGKILL if force else signal.SIGTERM
-    if pgid and pgid > 1:
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(pgid, sig)
-    _signal(pid, sig)
+    proc_utils.terminate_process(pid, tree=True, pgid=pgid, timeout=0.0, force=force)
 
 
 def kill_run(lease: dict, grace: float = 5.0) -> list[int]:

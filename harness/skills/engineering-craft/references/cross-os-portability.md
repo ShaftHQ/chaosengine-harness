@@ -1,23 +1,24 @@
 # Cross-OS Portability & Minimal-Env Resilience
 
-Load when writing filesystem, subprocess, shell, path, hook, installer, or CLI code that must work identically on Linux/WSL2, macOS (Intel & Apple Silicon), and Windows 10/11 (PowerShell 5.1/7 & `cmd.exe`).
+Load when writing filesystem, subprocess, shell, hook, installer, or CLI code for Linux/WSL2, macOS (Intel/Apple Silicon), and Windows 10/11 (PowerShell 5.1/7 & `cmd.exe`).
 
-## 1. Minimal-Env Home, Path & Launcher Rules
+## 1. Minimal-Env Home, Process & Temp Safety
 
-- **Never assume `Path.home()` succeeds:** stripped CI containers or Windows service accounts missing `HOME`/`USERPROFILE` raise `RuntimeError`. Route through one central helper: override env -> `Path.home()` -> `HOME`/`USERPROFILE` -> `HOMEDRIVE+HOMEPATH` -> temp/cwd fallback (respecting strict callers that want explicit fallback).
-- **Never hardcode `/` or bare `python3`:** use `pathlib.Path`, `sys.executable` for re-spawning Python, and explicit macOS Apple Silicon `/opt/homebrew/bin` / `/usr/local/bin` fallback when `PATH` is minimal.
-- **Guard `subprocess.run` on missing executables:** catch `(FileNotFoundError, OSError)` (including `[WinError 2]` on Windows) and return clear diagnostic status rather than crashing callers.
+- **Never assume `Path.home()` works:** stripped CI containers or service accounts without `HOME`/`USERPROFILE` raise `RuntimeError`. Route via `home_dir`: override env -> `Path.home()` -> `HOME`/`USERPROFILE` -> `HOMEDRIVE+HOMEPATH` -> temp/cwd fallback.
+- **Shared process helpers:** never use raw `os.kill(pid, 0)` or `SIGTERM` on Windows; use `proc_utils.pid_alive()` (Win32 `ctypes` `OpenProcess` + `GetExitCodeProcess == 259` vs POSIX `/proc/<pid>/stat` zombie check) and `proc_utils.terminate_process()` (`taskkill /T /F` vs process-group signals).
+- **UTF-8 & temp roots:** pass `encoding="utf-8"` on every `.read_text()`/`.write_text()`, use `tempfile.gettempdir()` instead of `TEMP="."` or `"/tmp"`, filter `Microsoft\WindowsApps` stubs, and fall back to `${XDG_CACHE_HOME:-$HOME/.cache}` on `noexec /tmp`.
+- **Launcher & binary guards:** use `pathlib.Path`, `sys.executable`, `/opt/homebrew/bin` fallback on macOS, and catch `(FileNotFoundError, OSError)` on `subprocess.run`.
 
-## 2. Windows Shell, NTFS & Line-Ending Trap Avoidance
+## 2. Windows Shell, NTFS & Line-Ending Rules
 
 | Surface | Failure Mode | Portable Pattern |
 | --- | --- | --- |
-| Quoting & spaces | Unquoted paths with spaces (`C:\Program Files\...`) split in `cmd`/PS | Pass argv list (`shell=False`); never concatenate shell strings |
-| NTFS file locks | Atomic rename fails briefly while AV/indexer holds file (`WinError 5/32`) | Retry transient sharing locks with short backoff before failing |
-| Symlinks vs junctions | Windows non-admin `os.symlink` fails without Developer Mode | Use junctions or atomic directory swaps/copies cleanly on `nt` |
-| Line endings (`CRLF`) | `.gitattributes` / `core.autocrlf=true` injects `\r` into `.sh` / YAML | Enforce LF in `.gitattributes` for shell scripts; normalize `\r\n` on reads |
-| Case sensitivity | Linux is case-sensitive; Windows & default macOS APFS are case-insensitive | Normalize case comparisons intentionally; never rely on `Foo` vs `foo` |
+| Quoting/spaces | Spaces (`C:\Program Files\...`) split strings | Pass argv list (`shell=False`); never concat shell strings |
+| NTFS locks | Defender/OneDrive holds files (`WinError 5/32/145`) | Wrap replaces/rmtree in `win_fs` retry backoff |
+| Symlinks | Non-admin Windows `os.symlink` fails | Use junctions or atomic swaps cleanly on `nt` |
+| `CRLF` vs `LF` | `core.autocrlf=true` causes false adapter drift | Enforce LF in `.gitattributes`; normalize `\r\n` on hash compare |
+| Case sensitivity | Linux is case-sensitive; Windows/macOS are not | Normalize case explicitly; never rely on `Foo` vs `foo` |
 
-## 3. Mandatory Sibling Scan
+## 3. Sibling Scan
 
-Whenever touching a hook, wrapper, installer, or CLI entrypoint: inspect every sibling script (`.sh`, `.ps1`, `.js`, `.py`) and verify path separators, quoting, env overrides, and exit codes across all 3 OSes.
+When editing any hook, wrapper, installer, or CLI entrypoint, check every sibling (`.sh`, `.ps1`, `.js`, `.py`) across all 3 OSes.

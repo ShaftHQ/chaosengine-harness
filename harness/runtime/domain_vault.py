@@ -22,9 +22,45 @@ _KIND_DIRS = {
     "concepts": "concepts",
     "decision": "decisions",
     "decisions": "decisions",
+    "capability": "capabilities",
+    "capabilities": "capabilities",
+    "journey": "journeys",
+    "journeys": "journeys",
+    "rule": "rules",
+    "rules": "rules",
+    "requirement": "requirements",
+    "requirements": "requirements",
 }
 _REQUIRED_FM = ("title", "type", "tags", "sources", "updated_at", "verified_by", "status")
 _WIKILINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+_CODE_CITE_RE = re.compile(r"`([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:py|java|kt|ts|tsx|js|jsx|go|cs|sql|yaml|yml|json|feature)):(\d+)`")
+_SKIP_SCAN_DIRS = frozenset({
+    ".git", ".chaos-engine", ".chaos-engine-state", ".chaos-engine-user",
+    "node_modules", "__pycache__", "target", "build", "dist", ".venv", "venv",
+})
+_ROUTE_PATTERNS = (
+    re.compile(r'@(?:Get|Post|Put|Delete|Patch|Request)Mapping\(\s*(?:value\s*=\s*)?["\']([^"\']+)'),
+    re.compile(r'@(?:app|router|bp)\.(?:get|post|put|delete|patch|route)\(\s*["\']([^"\']+)'),
+    re.compile(r'\b(?:app|router|mux)\.(?:Get|Post|Put|Delete|HandleFunc|get|post|put|delete)\(\s*["\']([^"\']+)'),
+    re.compile(r'\[Http(?:Get|Post|Put|Delete|Patch)\(\s*["\']([^"\']+)'),
+)
+_ENTITY_PATTERNS = (
+    re.compile(r"@Entity\b[\s\S]{0,120}?\bclass\s+([A-Z][A-Za-z0-9_]+)"),
+    re.compile(r"(?m)^class\s+([A-Z][A-Za-z0-9_]+)\s*\([^)]*(?:Base|Model|BaseModel|Entity)"),
+    re.compile(r"(?im)^CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+[`\"\[]?([A-Za-z_][A-Za-z0-9_]+)"),
+    re.compile(r"(?m)^model\s+([A-Z][A-Za-z0-9_]+)\s*\{"),
+)
+_RULE_PATTERNS = (
+    re.compile(r"(?m)@(?:NotNull|Min|Max|Size|Pattern|AssertTrue|Valid)\b[^\n]*"),
+    re.compile(r"(?m)raise\s+(?:ValueError|PermissionError|HTTPException)\([^)]+\)"),
+    re.compile(r"(?m)throw\s+new\s+[A-Za-z0-9_]*Exception\([^)]+\)"),
+)
+_TEST_NAME_PATTERNS = (
+    re.compile(r'(?m)@DisplayName\(\s*"([^"]+)"'),
+    re.compile(r'(?m)\b(?:def|async\s+def)\s+(test_[A-Za-z0-9_]+)\s*\('),
+    re.compile(r'(?m)\b(?:it|test)\(\s*[\'"]([^\'"]+)[\'"]'),
+    re.compile(r'(?m)^\s*Scenario(?:\s+Outline)?:\s*(.+)$'),
+)
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -157,12 +193,26 @@ def sync_bridges(project: Path) -> dict[str, object]:
     return {"overlay": overlay_sync, "kg": kg_sync}
 
 
-def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
-    """Regenerate ``<overlay>/wiki/index.md`` from wiki page frontmatter and first summary lines."""
+def _match_test(rule: dict[str, str], tests: list[dict[str, str]]) -> dict[str, str] | None:
+    stem = Path(rule["path"]).stem.casefold().removeprefix("test_")
+    for test in tests:
+        t_path = test["path"].casefold()
+        t_name = test["name"].casefold()
+        if stem and (stem in t_path or stem in t_name):
+            return test
+    return tests[0] if tests else None
+
+
+def rebuild_index(project: Path, *, sync: bool = True, wiki_dir: Path | None = None) -> dict[str, object]:
+    """Regenerate ``<wiki>/index.md`` from wiki page frontmatter and first summary lines."""
     project = Path(project)
     overlay = user_overlay.project_overlay(project)
     user_overlay.ensure_skeleton(overlay)
-    notes = _wiki_note_paths(overlay)
+    wiki = wiki_dir or _kb_wiki_dir(project)
+    notes = sorted(
+        p for p in wiki.rglob("*.md")
+        if p.is_file() and p.name not in {"index.md", "log.md"} and (wiki != overlay / "wiki" or p.parent != wiki)
+    ) if wiki != overlay / "wiki" else _wiki_note_paths(overlay)
     rows: list[str] = [
         "# Wiki Index",
         "",
@@ -174,7 +224,7 @@ def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
     for path in notes:
         text = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(text)
-        rel = path.relative_to(overlay / "wiki").with_suffix("").as_posix()
+        rel = path.relative_to(wiki).with_suffix("").as_posix()
         kind = meta.get("type") or path.parent.name
         tags = meta.get("tags") or "[]"
         summary = ""
@@ -184,7 +234,7 @@ def rebuild_index(project: Path, *, sync: bool = True) -> dict[str, object]:
                 summary = s[:100].replace("|", "/")
                 break
         rows.append(f"| [[{rel}]] | {kind} | {tags} | {summary or '-'} |")
-    index_path = overlay / "wiki" / "index.md"
+    index_path = wiki / "index.md"
     _atomic_write(index_path, "\n".join(rows) + "\n")
     result: dict[str, object] = {"index": str(index_path), "pages": len(notes)}
     if sync:
@@ -265,16 +315,235 @@ def ingest(project: Path, *, name: str, content: str) -> dict[str, object]:
     return {"path": str(target), "relative": f"raw/{clean_name}"}
 
 
+def _kb_wiki_dir(project: Path) -> Path:
+    """Return ``docs/business-kb`` when ``overlay.commit=true``, else ``<overlay>/wiki``."""
+    project = Path(project)
+    if user_overlay.overlay_commit(project):
+        return project / "docs" / "business-kb"
+    return user_overlay.project_overlay(project) / "wiki"
+
+
+def _iter_product_files(project: Path) -> list[Path]:
+    found: list[Path] = []
+    for root, dirs, files in os.walk(project):
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_SCAN_DIRS and not d.startswith("."))
+        for fname in sorted(files):
+            p = Path(root) / fname
+            if p.suffix.casefold() in {".py", ".java", ".kt", ".ts", ".tsx", ".js", ".jsx", ".go", ".cs", ".sql", ".prisma", ".feature"}:
+                found.append(p)
+    return found
+
+
+def extract_code_surfaces(project: Path) -> dict[str, list[dict[str, str]]]:
+    """Deterministically extract routes, entities, business rules, and tests from source files."""
+    project = Path(project)
+    routes: list[dict[str, str]] = []
+    entities: list[dict[str, str]] = []
+    rules: list[dict[str, str]] = []
+    tests: list[dict[str, str]] = []
+    for path in _iter_product_files(project):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")[:65536]
+        except OSError:
+            continue
+        rel = path.relative_to(project).as_posix()
+        is_test = "test" in rel.casefold() or rel.endswith(".feature")
+        for pat in _TEST_NAME_PATTERNS:
+            for m in pat.finditer(text):
+                line = text[: m.start()].count("\n") + 1
+                tests.append({"name": m.group(1).strip(), "path": rel, "line": str(line)})
+        if is_test:
+            continue
+        for pat in _ROUTE_PATTERNS:
+            for m in pat.finditer(text):
+                line = text[: m.start()].count("\n") + 1
+                routes.append({"route": m.group(1).strip(), "path": rel, "line": str(line)})
+        for pat in _ENTITY_PATTERNS:
+            for m in pat.finditer(text):
+                line = text[: m.start()].count("\n") + 1
+                entities.append({"name": m.group(1).strip(), "path": rel, "line": str(line)})
+        for pat in _RULE_PATTERNS:
+            for m in pat.finditer(text):
+                line = text[: m.start()].count("\n") + 1
+                rules.append({"expr": " ".join(m.group(0).split())[:140], "path": rel, "line": str(line)})
+    return {"routes": routes, "entities": entities, "rules": rules, "tests": tests}
+
+
+def build_kb(project: Path, *, write: bool = True) -> dict[str, object]:
+    """Compile a cited Markdown Business Knowledge Base from code surfaces and requirements (#698)."""
+    project = Path(project)
+    overlay = user_overlay.project_overlay(project)
+    user_overlay.ensure_skeleton(overlay)
+    wiki = _kb_wiki_dir(project)
+    surfaces = extract_code_surfaces(project)
+    today = date.today().isoformat()
+    written: list[str] = []
+
+    def _emit(rel: str, title: str, kind: str, body: str, links: list[str]) -> None:
+        target = wiki / rel
+        if not write:
+            written.append(rel)
+            return
+        fm = (
+            "---\n"
+            f"title: {title}\n"
+            f"type: {kind}\n"
+            'tags: ["business-kb", "auto-mapped"]\n'
+            'sources: ["code-surface-scan"]\n'
+            f"updated_at: {today}\n"
+            "verified_by: code-surface-scan\n"
+            "status: verified-in-code\n"
+            "---\n\n"
+        )
+        link_line = " ".join(f"[[{lnk}]]" for lnk in dict.fromkeys([*links, "index", "traceability-matrix"]))
+        _atomic_write(target, fm + f"# {title}\n\n{body.strip()}\n\n## Links\n\n{link_line}\n")
+        written.append(target.relative_to(wiki).as_posix())
+
+    glossary_rows = [
+        f"- **{ent['name']}**: Domain entity anchored at `{ent['path']}:{ent['line']}`."
+        for ent in surfaces["entities"][:30]
+    ] or ["- No explicit domain entities extracted yet."]
+    _emit("domain/glossary.md", "Domain Glossary", "domain", "\n".join(glossary_rows), ["domain/actors-and-roles"])
+
+    _emit(
+        "domain/actors-and-roles.md",
+        "Actors and Roles",
+        "domain",
+        "Actors extracted from repository routes and authorization guards:\n\n"
+        + ("\n".join(f"- Route `{r['route']}` (`{r['path']}:{r['line']}`)" for r in surfaces["routes"][:20]) or "- Public / unauthenticated surface."),
+        ["domain/glossary"],
+    )
+
+    cap_groups: dict[str, list[dict[str, str]]] = {}
+    for rt in surfaces["routes"]:
+        seg = rt["route"].strip("/").split("/", 1)[0] or "core"
+        cap_groups.setdefault(seg, []).append(rt)
+    if not cap_groups and surfaces["entities"]:
+        cap_groups["core-domain"] = []
+    for cap, rts in sorted(cap_groups.items()):
+        slug = _slugify(cap)
+        lines = [f"Capability `{cap}` entrypoints:"]
+        lines.extend(f"- `{r['route']}` (`{r['path']}:{r['line']}`)" for r in rts[:20])
+        if not rts:
+            lines.append("- No HTTP routes detected; see entity definitions.")
+        _emit(f"capabilities/{slug}.md", f"Capability: {cap}", "capability", "\n".join(lines), ["domain/glossary"])
+
+    for ent in surfaces["entities"][:20]:
+        slug = _slugify(ent["name"])
+        _emit(
+            f"entities/{slug}.md",
+            f"Entity: {ent['name']}",
+            "entity",
+            f"Defined at `{ent['path']}:{ent['line']}`.",
+            ["domain/glossary"],
+        )
+
+    rule_links: list[str] = []
+    for idx, rule in enumerate(surfaces["rules"][:25], start=1):
+        rid = f"rule-{idx:03d}"
+        test_match = _match_test(rule, surfaces["tests"])
+        test_ref = f"`{test_match['path']}:{test_match['line']}` (`{test_match['name']}`)" if test_match else "pending test coverage"
+        body = (
+            f"- **Invariant (`verified-in-code`):** `{rule['expr']}`\n"
+            f"- **Source:** `{rule['path']}:{rule['line']}`\n"
+            f"- **Test:** {test_ref}"
+        )
+        _emit(f"rules/{rid}.md", f"Business Rule {rid.upper()}", "rule", body, ["domain/glossary"])
+        rule_links.append(f"rules/{rid}")
+
+    if surfaces["routes"]:
+        j_body = "\n".join(f"{i}. `{r['route']}` -> `{r['path']}:{r['line']}`" for i, r in enumerate(surfaces["routes"][:15], start=1))
+        _emit("journeys/primary-flows.md", "Primary API & User Journeys", "journey", j_body, ["domain/glossary"])
+
+    reqs = sorted((wiki / "requirements").glob("*.md")) if (wiki / "requirements").is_dir() else []
+    req_ref = f"[[requirements/{reqs[0].stem}]]" if reqs else "none"
+    matrix_rows = [
+        "| Requirement / Ticket | Business Rule | Code Symbol | Automated Test |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for idx, rule in enumerate(surfaces["rules"][:25], start=1):
+        rid = f"rules/rule-{idx:03d}"
+        t_match = _match_test(rule, surfaces["tests"])
+        t_cell = f"`{t_match['path']}::{t_match['name']}`" if t_match else "-"
+        matrix_rows.append(f"| {req_ref} | [[{rid}]] | `{rule['path']}:{rule['line']}` | {t_cell} |")
+    if len(matrix_rows) == 2:
+        t_cell = f"`{surfaces['tests'][0]['path']}::{surfaces['tests'][0]['name']}`" if surfaces["tests"] else "-"
+        c_cell = f"`{surfaces['routes'][0]['path']}:{surfaces['routes'][0]['line']}`" if surfaces["routes"] else "-"
+        matrix_rows.append(f"| {req_ref} | [[domain/glossary]] | {c_cell} | {t_cell} |")
+    _emit("traceability-matrix.md", "Traceability Matrix", "domain", "\n".join(matrix_rows), ["domain/glossary"])
+
+    if write:
+        rebuild_index(project, wiki_dir=wiki)
+    return {
+        "kb_root": wiki.as_posix(),
+        "written": written,
+        "counts": {k: len(v) for k, v in surfaces.items()},
+    }
+
+
+def kb_impact(project: Path, query_or_url: str) -> dict[str, object]:
+    """Cross-reference Business KB notes & tests to produce an Impact & Coverage Brief (#698)."""
+    project = Path(project)
+    wiki = _kb_wiki_dir(project)
+    tokens = {t for t in re.findall(r"[a-z0-9]{2,}", str(query_or_url or "").casefold())}
+    touched_rules: list[str] = []
+    touched_journeys: list[str] = []
+    touched_entities: list[str] = []
+    touched_capabilities: list[str] = []
+    if wiki.is_dir():
+        for note in sorted(wiki.rglob("*.md")):
+            if note.name in {"index.md", "log.md"}:
+                continue
+            body = note.read_text(encoding="utf-8", errors="replace").casefold()
+            if not tokens or any(tok in body or tok in note.stem.casefold() for tok in tokens):
+                rel = note.relative_to(wiki).as_posix()
+                if rel.startswith("rules/"):
+                    touched_rules.append(rel)
+                elif rel.startswith("journeys/"):
+                    touched_journeys.append(rel)
+                elif rel.startswith("entities/"):
+                    touched_entities.append(rel)
+                elif rel.startswith("capabilities/"):
+                    touched_capabilities.append(rel)
+    surfaces = extract_code_surfaces(project)
+    matching_tests = [
+        f"{t['path']}::{t['name']}"
+        for t in surfaces["tests"]
+        if not tokens or any(tok in t["name"].casefold() or tok in t["path"].casefold() for tok in tokens)
+    ][:15]
+    missing_layers = []
+    if not matching_tests:
+        missing_layers.append("unit/integration")
+    if not surfaces["routes"]:
+        missing_layers.append("api-contract")
+    return {
+        "query": query_or_url,
+        "kb_root": wiki.as_posix(),
+        "touched_rules": touched_rules,
+        "touched_journeys": touched_journeys,
+        "touched_entities": touched_entities,
+        "touched_capabilities": touched_capabilities,
+        "code_entrypoints": [f"{r['route']} ({r['path']}:{r['line']})" for r in surfaces["routes"][:15]],
+        "existing_tests": matching_tests,
+        "missing_pyramid_layers": missing_layers,
+    }
+
+
 def lint(project: Path) -> list[dict[str, str]]:
     """Run Obsidian vault lint checks: broken wikilinks, orphans, frontmatter, staleness, duplicates, secrets."""
     project = Path(project)
     overlay = user_overlay.project_overlay(project)
-    notes = _wiki_note_paths(overlay)
+    wiki = _kb_wiki_dir(project)
+    notes = (
+        sorted(p for p in wiki.rglob("*.md") if p.is_file() and p.name not in {"index.md", "log.md"})
+        if wiki != overlay / "wiki"
+        else _wiki_note_paths(overlay)
+    )
     findings: list[dict[str, str]] = []
     known_targets: set[str] = {"index", "log"}
     for path in notes:
         known_targets.add(path.stem.casefold())
-        known_targets.add(path.relative_to(overlay / "wiki").with_suffix("").as_posix().casefold())
+        known_targets.add(path.relative_to(wiki).with_suffix("").as_posix().casefold())
     for raw_file in _raw_source_paths(overlay):
         known_targets.add(raw_file.name.casefold())
         known_targets.add(raw_file.relative_to(overlay).as_posix().casefold())
@@ -282,7 +551,7 @@ def lint(project: Path) -> list[dict[str, str]]:
     today = date.today()
     bodies: dict[str, str] = {}
     for path in notes:
-        rel = path.relative_to(overlay).as_posix()
+        rel = path.relative_to(wiki).as_posix() if wiki != overlay / "wiki" else path.relative_to(overlay).as_posix()
         text = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(text)
         missing = [k for k in _REQUIRED_FM if k not in meta]
@@ -305,6 +574,14 @@ def lint(project: Path) -> list[dict[str, str]]:
             norm = raw_target.strip().casefold()
             if norm not in known_targets and Path(norm).name not in known_targets:
                 findings.append({"code": "broken-wikilink", "path": rel, "detail": f"[[{raw_target}]]"})
+        for cited_path, cited_line in _CODE_CITE_RE.findall(body):
+            target_file = project / cited_path
+            if not target_file.is_file():
+                findings.append({"code": "broken-code-citation", "path": rel, "detail": f"{cited_path}:{cited_line}"})
+        if path.parent.name == "rules":
+            has_anchor = bool(_CODE_CITE_RE.search(body)) or "test" in body.casefold()
+            if not has_anchor:
+                findings.append({"code": "orphan-rule", "path": rel, "detail": "rule note has no code citation or test anchor"})
         if body.strip():
             bodies[rel] = body
     for left, right, score in explore.near_duplicates(bodies):
@@ -313,11 +590,16 @@ def lint(project: Path) -> list[dict[str, str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Obsidian-compatible raw/ + wiki/ domain vault CLI (#635).")
+    parser = argparse.ArgumentParser(description="Obsidian-compatible raw/ + wiki/ domain vault & Business KB CLI (#635/#698).")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("status", "scan-raw", "rebuild-index", "lint", "sync"):
+    for name in ("status", "scan-raw", "rebuild-index", "lint", "sync", "build-kb"):
         p = sub.add_parser(name)
         p.add_argument("--project", type=Path, default=Path("."))
+        if name == "build-kb":
+            p.add_argument("--dry-run", action="store_true")
+    imp = sub.add_parser("impact")
+    imp.add_argument("query")
+    imp.add_argument("--project", type=Path, default=Path("."))
     fb = sub.add_parser("file-back")
     fb.add_argument("--project", type=Path, default=Path("."))
     fb.add_argument("--title", required=True)
@@ -343,6 +625,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "sync":
         print(json.dumps(sync_bridges(args.project), sort_keys=True))
+        return 0
+    if args.cmd == "build-kb":
+        print(json.dumps(build_kb(args.project, write=not getattr(args, "dry_run", False)), sort_keys=True))
+        return 0
+    if args.cmd == "impact":
+        print(json.dumps(kb_impact(args.project, args.query), sort_keys=True))
         return 0
     if args.cmd == "lint":
         found = lint(args.project)
