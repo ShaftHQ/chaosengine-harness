@@ -1062,7 +1062,7 @@ def _pr_create_branch(arguments: list[str]) -> str:
     return _checkout_branch()
 
 
-def _assumption_errors(body: str, *, branch: str | None = None) -> list[str]:
+def _assumption_errors(body: str, *, branch: str | None = None, require_scope: bool = False) -> list[str]:
     mindset = _overlay_module("harness_mindset.py")
     spec = importlib.util.spec_from_file_location("chaos_engine_pr_body_mindset", mindset)
     if not mindset.is_file() or spec is None or spec.loader is None:
@@ -1077,6 +1077,9 @@ def _assumption_errors(body: str, *, branch: str | None = None) -> list[str]:
         ]
         errors = list(module.assumption_section_errors(body)) + marker + list(
             module.plan_receipt_errors(body + "\n" + module.AGENTIC_MARKER))
+        scope_fn = getattr(module, "scope_section_errors", None)
+        if callable(scope_fn):
+            errors.extend(scope_fn(body, require_present=require_scope))
         if branch is not None:
             errors.extend(module.branch_prefix_errors(branch, agentic=module.is_agentic(body)))
         return errors
@@ -1104,12 +1107,13 @@ def _pr_body_block(commands: tuple[str, ...]) -> str:
                 if verb == "create" and body is not None
                 else None
             )
-            errors = _assumption_errors(body, branch=branch) if body is not None else []
+            errors = _assumption_errors(body, branch=branch, require_scope=(verb == "create")) if body is not None else []
             if errors:
                 return (
                     "PR body would fail the CI PR Body guard: " + errors[0] + ". It needs `## Riskiest assumption` "
-                    "(one targeted test in backticks, or N/A), `## Plan`, "
-                    "`retrieve: [store] used|skipped(<reason>)` lines, and `<!-- chaos-engine:agentic -->`; then rerun."
+                    "(one targeted test in backticks, or N/A), `## Plan`, `## Scope` (brace-free path prefixes), "
+                    "`retrieve: memory|mempalace|graphify used|skipped(<reason>)` (e.g. `retrieve: memory used(...)`), "
+                    "and `<!-- chaos-engine:agentic -->`; then rerun."
                 )
     return ""
 

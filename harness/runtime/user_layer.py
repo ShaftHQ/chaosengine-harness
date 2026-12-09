@@ -511,6 +511,43 @@ def _selected_hosts(hosts: list[str] | tuple[str, ...] | None) -> tuple[str, ...
     return tuple(chosen)
 
 
+def _stop_user_hook_daemon(state_root: Path) -> None:
+    """Stop running user-scope hook_daemon workers before user-layer upgrade or uninstall (#720)."""
+    if not state_root.is_dir():
+        return
+    pids: list[int] = []
+    legacy_pid = state_root / "hook-daemon.pid"
+    if legacy_pid.is_file():
+        try:
+            pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
+        except (OSError, ValueError):
+            pass
+    for ep in sorted(state_root.glob("hook-daemon*.json")):
+        try:
+            doc = json.loads(ep.read_text(encoding="utf-8"))
+            if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
+                pids.append(doc["pid"])
+        except (OSError, ValueError, json.JSONDecodeError):
+            pass
+    if not pids:
+        return
+    try:
+        from runtime import proc_utils
+        terminate = proc_utils.terminate_process
+    except Exception:
+        terminate = None
+    for pid in dict.fromkeys(p for p in pids if isinstance(p, int) and p > 0):
+        if terminate is not None:
+            terminate(pid, tree=True, timeout=1.5)
+        elif os.name != "nt":
+            import signal
+
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+
 def install_user_layer(
     *,
     home: Path,
@@ -542,6 +579,7 @@ def install_user_layer(
     planned = ["user-receipt.json", "current/launch.py", "bin/chaosengine-harness"]
     if dry_run:
         return {"status": "dry-run", "scope": "user", "files": planned, "root": str(data)}
+    _stop_user_hook_daemon(state_dir())
     _copy_payload(source, payload)
     launch = _write_launcher(data)
     shim = _write_shim(data)
@@ -633,6 +671,7 @@ def install_user_layer(
 def uninstall_user_layer(home: Path | None = None) -> dict[str, object]:
     """Restore every recorded home file. Project installs are not opened."""
     del home
+    _stop_user_hook_daemon(state_dir())
     receipt_path = data_dir() / "user-receipt.json"
     if not receipt_path.is_file():
         return {"status": "absent", "scope": "user"}

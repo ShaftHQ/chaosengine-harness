@@ -764,14 +764,16 @@ process.stderr.write(result.stderr || '');
 
     def test_repeated_stop_events_never_create_a_hook_loop(self):
         with tempfile.TemporaryDirectory() as temporary:
-            environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary}
-            with patch.dict(os.environ, environment):
-                reflection.record_session_start("portable-repeated-stop", "2020-01-01T00:00:00+00:00")
-            repeated = self.run_hook({"hook_event_name": "Stop", "session_id": "portable-repeated-stop", "stop_hook_active": True, }, environment, )
+            sid = f"portable-repeated-stop-{os.getpid()}-{Path(temporary).name}"
+            state_dir = Path(temporary) / "state"
+            environment = {**isolated_session_environment(), "TMPDIR": temporary, "TEMP": temporary, "TMP": temporary, "CHAOS_ENGINE_STATE_DIR": str(state_dir)}
+            with patch.dict(os.environ, environment, clear=True):
+                reflection.record_session_start(sid, "2020-01-01T00:00:00+00:00")
+            repeated = self.run_hook({"hook_event_name": "Stop", "session_id": sid, "stop_hook_active": True}, environment)
             paid = self.run_hook(
                 {
                     "hook_event_name": "Stop",
-                    "session_id": "portable-repeated-stop",
+                    "session_id": sid,
                     "stop_hook_active": True,
                     "last_assistant_message": (
                         "what happened: recorded\n"
@@ -792,6 +794,51 @@ process.stderr.write(result.stderr || '');
         self.assertIn("Terminal reflection required", repeated.stdout)
         self.assertNotEqual("block", json.loads(paid.stdout or "{}").get("decision"))
         self.assertNotIn("Terminal reflection required", paid.stdout)
+
+    def test_launch_py_user_scope_python314_reexec_parity_720(self):
+        # assert-justified: subprocess integration & re-exec boundary test (#720)
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ce_launch_720", hooks_root(ROOT) / "launch.py")
+        launch_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(launch_mod)
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td) / "home"
+            state_dir = home / ".local" / "state" / "chaos-engine"
+            state_dir.mkdir(parents=True)
+            win_stub = "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\python3.exe"
+            self.assertTrue(launch_mod._is_windows_store_python_stub(win_stub))
+            (state_dir / "hook-python").write_text(str(Path(sys.executable).resolve()) + "\n", encoding="utf-8")
+            with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": "", "CHAOS_ENGINE_STATE_DIR": ""}), patch.object(launch_mod, "sys") as fake_sys:
+                fake_sys.version_info = (3, 11, 0)
+                fake_sys.executable = "/usr/bin/python3.11"
+                fake_sys.platform = sys.platform
+                cands = launch_mod._candidate_pythons(Path(td) / "no-proj")
+                self.assertIn(str(Path(sys.executable).resolve()), cands)
+                self.assertEqual(str(Path(sys.executable).resolve()), launch_mod._find_python_314(Path(td) / "no-proj"))
+            # Simulated older interpreter invokes main() -> re-execs target Py 3.14 interpreter and reads guard
+            proj = Path(td) / "proj"
+            (proj / ".chaos-engine" / "hooks").mkdir(parents=True)
+            (proj / ".chaos-engine" / "hooks" / "guard.py").write_text("import sys; print('RAN:' + sys.stdin.read())\n", encoding="utf-8")
+            with patch.dict(os.environ, {"HOME": str(home), "XDG_STATE_HOME": "", "CHAOS_ENGINE_STATE_DIR": ""}):
+                calls = []
+                def fake_reexec(py, argv, data=None, extra_pythonpath=()):
+                    calls.append((py, argv, data))
+                    raise SystemExit(0)
+                import io
+                from types import SimpleNamespace
+
+                real_py314 = str(Path(sys.executable).resolve())
+                with patch.object(launch_mod, "_usable_python_314", side_effect=lambda p: str(Path(p).resolve()) == real_py314), \
+                        patch.object(launch_mod, "_reexec_with_python", side_effect=fake_reexec), \
+                        patch.object(launch_mod, "HOOK_PYTHON_FLOOR", (99, 0)), \
+                        patch.object(launch_mod.sys, "executable", "/usr/bin/python3.11"), \
+                        patch.object(launch_mod.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(('{"cwd":"' + str(proj) + '"}').encode("utf-8")))):
+                    with self.assertRaises(SystemExit) as cm:
+                        launch_mod.main(["launch.py", "--host", "claude"])
+                    self.assertEqual(0, cm.exception.code)
+                self.assertEqual(1, len(calls))
+                self.assertEqual(str(Path(sys.executable).resolve()), calls[0][0])
 
     def test_portable_retry_blocks_an_untracked_retrospective(self):
         labels = ("what happened: recorded\n" "why it happened: recorded\n" "continue doing: recorded\n" "stop doing: recorded\n" "start doing: recorded\n" "next action: recorded")

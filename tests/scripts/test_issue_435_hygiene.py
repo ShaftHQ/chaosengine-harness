@@ -433,3 +433,42 @@ def test_issue_709_credits_release_and_history_prune_contracts(tmp_path: Path) -
     audit = json.loads(proc.stdout)
     assert audit["totalCommits"] >= audit["retainedCommits"] >= 1
     assert isinstance(audit["legacyTags"], list)
+
+    # #718 + #719 + #720: pre-#528 RETAIN_PATHS, -m flag, empty LAST_TAG guard, bulk credits & user daemon stop
+    import inspect
+    from unittest import mock as _mock
+    import scripts.maint.prune_parent_repo_history as prune_mod
+    for p528 in (".chaos-engine", "chaos-engine", "skills", "agent-plugins/chaos-engine"):
+        assert p528 in prune_mod.RETAIN_PATHS
+    assert '"-m"' in inspect.getsource(prune_mod._author_counts)
+    assert '[ -n "$t" ] || t="$(git tag --sort=-v:refname | head -n 1 || true)"' in rel_yml
+    calls = []
+    def fake_gh(argv, **_kw):
+        calls.append(argv)
+        ep = argv[-1]
+        if ep.startswith("repos/") and "issues?" in ep:
+            return subprocess.CompletedProcess(argv, 0, json.dumps([
+                {"number": 720, "user": {"login": "alice", "id": 101, "type": "User"}},
+                {"number": 719, "pull_request": {}, "user": {"login": "prbot", "id": 999, "type": "User"}},
+            ]), "")
+        if ep.startswith("repos/") and "comments?" in ep:
+            return subprocess.CompletedProcess(argv, 0, json.dumps([
+                {"issue_url": "https://api.github.com/repos/x/y/issues/720", "user": {"login": "bob", "id": 202, "type": "User"}},
+                {"issue_url": "https://api.github.com/repos/x/y/issues/719", "user": {"login": "ignored", "id": 303, "type": "User"}},
+            ]), "")
+        if ep.startswith("users/"):
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"id": 101 if "alice" in ep else 202, "name": ep.split("/")[-1].title()}), "")
+        return subprocess.CompletedProcess(argv, 1, "", "err")
+    bulk = credits.collect_issue_credits("ShaftHQ/chaosengine-harness", [720, 719, 9999], root=ROOT, runner=fake_gh)
+    logins = {c["login"] for c in bulk["contributors"]}
+    assert {"alice", "bob"} <= logins and "prbot" not in logins and "ignored" not in logins
+    assert len([c for c in calls if "issues?" in c[-1] or "comments?" in c[-1]]) == 2
+    from runtime import user_layer
+    user_state = tmp_path / "user-state"
+    user_state.mkdir()
+    (user_state / "hook-daemon.json").write_text('{"pid": 424242}', encoding="utf-8")
+    killed = []
+    with _mock.patch("os.kill", side_effect=lambda pid, sig: killed.append((pid, sig))):
+        user_layer._stop_user_hook_daemon(user_state)
+    if os.name != "nt":
+        assert killed and killed[0][0] == 424242

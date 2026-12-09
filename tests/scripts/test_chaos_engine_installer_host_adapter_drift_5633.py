@@ -25,12 +25,18 @@ SOURCE = ROOT
 def _ignore_checkout(directory, names):
     skipped = set(shutil.ignore_patterns("__pycache__", "*.pyc")(directory, names))
     if Path(directory).resolve() == SOURCE.resolve():
-        skipped.update(name for name in names if name.startswith("tmp"))
-        skipped.update({".agents", ".grok", ".git"} & set(names))
+        skipped.update(name for name in names if name.startswith(("tmp", ".chaos-engine")))
+        skipped.update({".agents", ".grok", ".git", "graphify-out", "tests", "docs", "addons", "scripts"} & set(names))
     return skipped
 
 
+_CACHED_SOURCE: Path | None = None
+
+
 def _copy_checkout(destination: Path) -> None:
+    if _CACHED_SOURCE is not None and _CACHED_SOURCE.is_dir():
+        shutil.copytree(_CACHED_SOURCE, destination)
+        return
     try:
         shutil.copytree(SOURCE, destination, ignore=_ignore_checkout)
     except shutil.Error as error:
@@ -39,12 +45,49 @@ def _copy_checkout(destination: Path) -> None:
             raise
 
 
+_HERMETIC_HOST_CLIS = frozenset({"claude", "codex", "cursor", "opencode", "grok", "copilot", "gemini", "antigravity", "memory", "mempalace", "graphify", "code", "uv"})
+_ORIG_SHUTIL_WHICH = shutil.which
+_HERMETIC_HOME_DIR: tempfile.TemporaryDirectory[str] | None = None
+_HERMETIC_ENV_PATCH = None
+_HERMETIC_WHICH_PATCH = None
+
+
+def setUpModule() -> None:  # noqa: N802 - unittest hook for hermetic #714 isolation.
+    global _HERMETIC_HOME_DIR, _HERMETIC_ENV_PATCH, _HERMETIC_WHICH_PATCH, _CACHED_SOURCE
+    import os
+
+    _HERMETIC_HOME_DIR = tempfile.TemporaryDirectory()
+    home = Path(_HERMETIC_HOME_DIR.name)
+    cached = Path(_HERMETIC_HOME_DIR.name) / "_src_template"
+    shutil.copytree(SOURCE, cached, ignore=_ignore_checkout)
+    _CACHED_SOURCE = cached
+    _HERMETIC_ENV_PATCH = mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "XDG_DATA_HOME": str(home / ".local" / "share"), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local" / "state"), "LOCALAPPDATA": str(home / "AppData" / "Local")})
+    _HERMETIC_ENV_PATCH.start()
+    _HERMETIC_WHICH_PATCH = mock.patch("shutil.which", side_effect=lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_SHUTIL_WHICH(cmd, *a, **kw))
+    _HERMETIC_WHICH_PATCH.start()
+
+
+def tearDownModule() -> None:  # noqa: N802 - unittest hook cleanup.
+    global _CACHED_SOURCE
+    _CACHED_SOURCE = None
+    if _HERMETIC_WHICH_PATCH is not None:
+        _HERMETIC_WHICH_PATCH.stop()
+    if _HERMETIC_ENV_PATCH is not None:
+        _HERMETIC_ENV_PATCH.stop()
+    if _HERMETIC_HOME_DIR is not None:
+        _HERMETIC_HOME_DIR.cleanup()
+
+
 def load(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise AssertionError(f"failed to load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if path == INSTALL:
+        module.receipt_shim_hosts = lambda *_a, **_kw: ()
+        if hasattr(module, "shutil"):
+            module.shutil.which = lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_SHUTIL_WHICH(cmd, *a, **kw)
     return module
 
 
@@ -323,11 +366,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             project = root / "project"
             project.mkdir()
             source = root / "chaos-engine-source"
-
-            def _ignore_runtime(_directory, names):
-                return {name for name in names if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"} or name.startswith(".chaos-engine") or name.startswith("tmp") or name.endswith(".pyc")}
-
-            shutil.copytree(SOURCE, source, ignore=_ignore_runtime)
+            _copy_checkout(source)
             load_controller = install.load_dependency_controller
 
             def account_loader(installed_root: Path):
@@ -373,10 +412,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             project = root / "project"
             project.mkdir()
             source = root / "chaos-engine-source"
-            def _ignore_runtime(_directory, names):
-                return {name for name in names if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"} or name.startswith(".chaos-engine") or name.startswith("tmp") or name.endswith(".pyc")}
-
-            shutil.copytree(SOURCE, source, ignore=_ignore_runtime)
+            _copy_checkout(source)
             load_controller = install.load_dependency_controller
 
             def account_loader(installed_root: Path):
@@ -517,7 +553,9 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             project.mkdir()
             source = root / "chaos-engine-source"
             _copy_checkout(source)
-            install.install_with_dependencies(project, source, "1" * 40)
+            load_controller = install.load_dependency_controller
+            with mock.patch.object(install, "load_dependency_controller", side_effect=lambda root_p: AccountDependencyController(load_controller(root_p))):
+                install.install_with_dependencies(project, source, "1" * 40)
             # Newly created anchors live under .chaos-engine-state/hosts.active-*
             state_anchors = list((project / ".chaos-engine-state").glob("hosts.active-*"))
             self.assertEqual(1, len(state_anchors))
@@ -533,7 +571,8 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             state_anchors[0].unlink()
             self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
             self.assertTrue(install._is_healable_host_drift(ValueError("ChaosEngine host anchor is missing")))
-            result = install.repair_component(project, "hosts")
+            with mock.patch.object(install, "load_dependency_controller", side_effect=lambda root_p: AccountDependencyController(load_controller(root_p))):
+                result = install.repair_component(project, "hosts")
             self.assertEqual("repaired", result["status"])
             self.assertEqual(1, len(list((project / ".chaos-engine-state").glob("hosts.active-*"))))
             repaired_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))

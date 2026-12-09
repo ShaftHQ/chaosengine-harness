@@ -23,21 +23,39 @@ def _ce_safe_rmtree(path, ignore_errors: bool = False) -> None:
         shutil.rmtree(path, ignore_errors=ignore_errors)
 
 
-def _stop_hook_daemon(project: Path) -> None:
-    """Stop running hook_daemon workers (POSIX and Windows) before overlay replacement."""
-    state_dir = Path(project) / ".chaos-engine-state"
-    if not state_dir.is_dir():
+def _stop_hook_daemon(
+    project: Path | None = None,
+    *,
+    include_user: bool = True,
+    extra_state_dirs: tuple[Path, ...] = (),
+) -> None:
+    """Stop running hook_daemon workers (POSIX and Windows) before overlay or user-scope replacement."""
+    state_dirs: list[Path] = []
+    if project is not None:
+        state_dirs.append(Path(project) / ".chaos-engine-state")
+    if include_user and "user_scope_paths" in globals():
+        with contextlib.suppress(Exception):
+            up = user_scope_paths()
+            if len(up) >= 3:
+                state_dirs.append(Path(up[2]))
+    state_dirs.extend(Path(d) for d in extra_state_dirs)
+    seen_dirs: list[Path] = []
+    for sd in state_dirs:
+        if sd not in seen_dirs and sd.is_dir():
+            seen_dirs.append(sd)
+    if not seen_dirs:
         return
     pids: list[int] = []
-    legacy_pid = state_dir / "hook-daemon.pid"
-    if legacy_pid.is_file():
-        with contextlib.suppress(OSError, ValueError):
-            pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
-    for ep in sorted(state_dir.glob("hook-daemon*.json")):
-        with contextlib.suppress(OSError, ValueError):
-            doc = json.loads(ep.read_text(encoding="utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
-                pids.append(doc["pid"])
+    for state_dir in seen_dirs:
+        legacy_pid = state_dir / "hook-daemon.pid"
+        if legacy_pid.is_file():
+            with contextlib.suppress(OSError, ValueError):
+                pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
+        for ep in sorted(state_dir.glob("hook-daemon*.json")):
+            with contextlib.suppress(OSError, ValueError):
+                doc = json.loads(ep.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
+                    pids.append(doc["pid"])
     cands = [runtime_module(checkout_root(), "proc_utils.py")]
     if "__file__" in globals():
         base = Path(__file__).resolve()

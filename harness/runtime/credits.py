@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess  # nosec B404
+import time
 from pathlib import Path
 from typing import Any
 
@@ -36,17 +37,67 @@ def load_contributor_aliases(root: Path) -> dict[str, Any]:
         return {"issueAliases": {}, "userOverrides": {}}
 
 
-def gh_json(args: list[str], *, runner=None) -> Any:
-    res = (runner or subprocess.run)(["gh", *args], capture_output=True, text=True, check=False)  # nosec B603
+def _decode_json_stream(text: str) -> Any:
+    """Decode single JSON value or concatenated `--paginate` JSON arrays (`[...][...]`)."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        dec = json.JSONDecoder()
+        idx, items, n = 0, [], len(raw)
+        while idx < n:
+            while idx < n and raw[idx].isspace():
+                idx += 1
+            if idx >= n:
+                break
+            chunk, idx = dec.raw_decode(raw, idx)
+            if isinstance(chunk, list):
+                items.extend(chunk)
+            elif chunk is not None:
+                items.append(chunk)
+        return items
+
+
+def gh_json(args: list[str], *, runner=None, timeout: float = 10.0) -> Any:
+    run_fn = runner or subprocess.run
+    try:
+        res = run_fn(["gh", *args], capture_output=True, text=True, check=False, timeout=timeout)  # nosec B603
+    except TypeError:
+        res = run_fn(["gh", *args], capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"gh {' '.join(args)} failed: {(res.stderr or res.stdout).strip()}")
-    return json.loads(res.stdout or "null")
+    return _decode_json_stream(res.stdout or "null")
 
 
-def collect_issue_credits(repo: str, issue_numbers: list[int], *, root: Path | None = None, runner=None, offline_only: bool = False) -> dict[str, Any]:
+def _iter_rows(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict):
+        return [payload]
+    if not isinstance(payload, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in payload:
+        if isinstance(item, list):
+            out.extend(sub for sub in item if isinstance(sub, dict))
+        elif isinstance(item, dict):
+            out.append(item)
+    return out
+
+
+def collect_issue_credits(
+    repo: str,
+    issue_numbers: list[int],
+    *,
+    root: Path | None = None,
+    runner=None,
+    offline_only: bool = False,
+    timeout_seconds: float = 15.0,
+) -> dict[str, Any]:
     aliases = load_contributor_aliases(repo_root_from(root))
     ia, ov = aliases.get("issueAliases") or {}, aliases.get("userOverrides") or {}
     by_login: dict[str, dict[str, Any]] = {}
+    deadline = time.monotonic() + max(0.5, float(timeout_seconds))
 
     def rec(login: str, role: str, issue: int, uid: Any = None, name: str = "", ut: str = "") -> None:
         cl = login.strip()
@@ -58,33 +109,59 @@ def collect_issue_credits(repo: str, issue_numbers: list[int], *, root: Path | N
         e["roles"].add(role)
 
     nums = sorted({int(n) for n in issue_numbers if int(n) > 0})
+    target_set = set(nums)
     for n in nums:
         for a in ia.get(str(n), []):
             if isinstance(a, dict) and a.get("login"):
                 rec(str(a["login"]), str(a.get("role") or "reporter"), n, a.get("id"), str(a.get("name") or ""))
-        if not offline_only:
-            for ep, role in ((f"repos/{repo}/issues/{n}", "opener"), (f"repos/{repo}/issues/{n}/comments", "commenter")):
-                try:
-                    data = gh_json(["api", *(["--paginate"] if role == "commenter" else []), ep], runner=runner)
-                except (RuntimeError, ValueError, OSError):
-                    continue
-                for row in ([data] if isinstance(data, dict) else (data if isinstance(data, list) else [])):
-                    if isinstance(row, dict) and isinstance(row.get("user"), dict):
-                        u = row["user"]
-                        rec(str(u.get("login") or ""), role, n, u.get("id"), "", str(u.get("type") or ""))
 
+    if not offline_only and nums and time.monotonic() < deadline:
+        valid_issues: set[int] = set()
+        try:
+            issues_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
+            for row in _iter_rows(issues_raw):
+                num = row.get("number")
+                if not isinstance(num, int) or num not in target_set or "pull_request" in row:
+                    continue
+                valid_issues.add(num)
+                u = row.get("user")
+                if isinstance(u, dict):
+                    rec(str(u.get("login") or ""), "opener", num, u.get("id"), "", str(u.get("type") or ""))
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            valid_issues = set()
+        if valid_issues and time.monotonic() < deadline:
+            try:
+                comments_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues/comments?per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
+                for row in _iter_rows(comments_raw):
+                    issue_url = str(row.get("issue_url") or "")
+                    tail = issue_url.rsplit("/", 1)[-1]
+                    if not tail.isdigit():
+                        continue
+                    num = int(tail)
+                    if num not in valid_issues:
+                        continue
+                    u = row.get("user")
+                    if isinstance(u, dict):
+                        rec(str(u.get("login") or ""), "commenter", num, u.get("id"), "", str(u.get("type") or ""))
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                pass
+
+    user_cache: dict[str, dict[str, Any]] = {}
     contributors = []
     for k in sorted(by_login):
         raw = by_login[k]
         o = ov.get(raw["login"]) or {}
         uid, name = o.get("id") or raw["id"], str(o.get("name") or raw["name"] or "").strip()
-        if (not uid or not name) and not offline_only:
-            try:
-                p = gh_json(["api", f"users/{raw['login']}"], runner=runner)
-                if isinstance(p, dict):
-                    uid, name = uid or p.get("id"), name or str(p.get("name") or "").strip()
-            except (RuntimeError, ValueError, OSError):
-                pass
+        if (not uid or not name) and not offline_only and time.monotonic() < deadline:
+            ck = raw["login"].casefold()
+            if ck not in user_cache:
+                try:
+                    p = gh_json(["api", f"users/{raw['login']}"], runner=runner, timeout=min(5.0, max(0.5, deadline - time.monotonic())))
+                    user_cache[ck] = p if isinstance(p, dict) else {}
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                    user_cache[ck] = {}
+            cached = user_cache[ck]
+            uid, name = uid or cached.get("id"), name or str(cached.get("name") or "").strip()
         ui = int(uid) if isinstance(uid, int) or (isinstance(uid, str) and uid.isdigit()) else None
         nm = name or raw["login"]
         em = noreply_email(raw["login"], ui or "")
