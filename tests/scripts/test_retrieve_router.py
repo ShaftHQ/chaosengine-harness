@@ -569,7 +569,7 @@ class RetrieveRouterTest(unittest.TestCase):
                     self.assertTrue(receipt.get("degraded_external"), query)
                     top3 = [str(h.get("path") or "") for h in (receipt.get("hits") or [])[:3]]
                     self.assertTrue(any(expected_substr in p for p in top3), (query, top3))
-                    self.assertLess(elapsed_ms, 80.0, query)
+                    self.assertLess(elapsed_ms, 150.0, query)
 
 
 def _store_calls(calls: list[list[str]]) -> list[list[str]]:

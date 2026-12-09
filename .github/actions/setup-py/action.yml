@@ -20,4 +20,7 @@ runs:
     - name: Install requested packages
       if: inputs.packages != ''
       shell: bash
-      run: uv pip install --python "$(command -v python || command -v python3)" --quiet ${{ inputs.packages }}
+      run: |
+        PY_BIN="$(command -v python || command -v python3)"
+        PY_EXE="$("$PY_BIN" -c 'import sys; print(sys.executable)')"
+        uv pip install --system --python "$PY_EXE" --quiet ${{ inputs.packages }}

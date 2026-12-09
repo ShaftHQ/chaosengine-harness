@@ -218,10 +218,10 @@ class SurefireRootCauseStop664Tests(unittest.TestCase):
                 self.assertEqual((0, None), HOSTS.watch_surefire_log(log, within_suite=True))
 
             # Cross-OS Windows taskkill branch
-            with mock.patch("os.name", "nt"), mock.patch("subprocess.run") as mock_run:
+            with mock.patch("os.name", "nt"), mock.patch("shutil.which", return_value="taskkill"), mock.patch("subprocess.run") as mock_run:
                 HOSTS.terminate_process_tree(9876)
                 mock_run.assert_called_once()
-                self.assertEqual(["taskkill", "/T", "/F", "/PID", "9876"], mock_run.call_args.args[0])
+                self.assertEqual(["taskkill", "/PID", "9876", "/T", "/F"], mock_run.call_args.args[0])
 
 
 if __name__ == "__main__":
