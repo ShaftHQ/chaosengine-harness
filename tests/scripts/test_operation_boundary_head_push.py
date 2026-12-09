@@ -61,16 +61,10 @@ class HeadPushWorktreeTest(unittest.TestCase):
         allowed = f"git push origin HEAD:{BRANCH}"
         denied = "git push origin HEAD:main"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, allowed))
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, denied),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, denied), )
         os.chdir(self.hook)
         self.assertIsNone(self.boundary.head_destination_block(self.hook, denied))
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, allowed),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, allowed), )
 
     def test_leading_literal_directory_selects_the_worktree_without_chdir(self):
         self.assertEqual(self.hook.resolve(), Path.cwd().resolve())
@@ -79,48 +73,25 @@ class HeadPushWorktreeTest(unittest.TestCase):
         allowed = f"cd {work} && git push origin HEAD:{BRANCH}"
         denied = f"cd {work} && git push origin HEAD:main"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, allowed))
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, denied),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, denied), )
         repeated = f"cd {work} && cd {hook} && git push origin HEAD:{BRANCH}"
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, repeated),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, repeated), )
         twice = f"cd {work} && cd {work} && git push origin HEAD:{BRANCH}"
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, twice),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, twice), )
         powershell = f"Set-Location {work}; git push origin HEAD:{BRANCH}"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, powershell))
         pushed = f"Push-Location {work}; git push origin HEAD:{BRANCH}"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, pushed))
-        self.assertIsNone(
-            self.boundary.head_destination_block(self.hook, "cd $WT && git push origin HEAD:main")
-        )
+        self.assertIsNone(self.boundary.head_destination_block(self.hook, "cd $WT && git push origin HEAD:main"))
         dynamic = f"cd $WT && git push origin HEAD:{BRANCH}"
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, dynamic),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, dynamic), )
 
     def test_directory_change_after_the_push_keeps_the_worktree_cwd(self):
         previous = Path.cwd()
         os.chdir(self.work)
         try:
-            self.assertEqual(
-                "head-destination-mismatch",
-                self.boundary.head_destination_block(
-                    self.hook, "git push origin HEAD:main && cd /tmp"
-                ),
-            )
-            self.assertIsNone(
-                self.boundary.head_destination_block(
-                    self.hook, f"git push origin HEAD:{BRANCH} && cd /tmp"
-                ),
-            )
+            self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, "git push origin HEAD:main && cd /tmp"), )
+            self.assertIsNone(self.boundary.head_destination_block(self.hook, f"git push origin HEAD:{BRANCH} && cd /tmp"), )
         finally:
             os.chdir(previous)
 
@@ -128,10 +99,7 @@ class HeadPushWorktreeTest(unittest.TestCase):
         self.assertEqual(self.hook.resolve(), Path.cwd().resolve())
         work = shlex.quote(str(self.work))
         commented = f"cd {work} # git push origin HEAD:main\ngit push origin HEAD:main"
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(self.hook, commented),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, commented), )
         noted = f"cd {work} # staying on the worktree\ngit push origin HEAD:{BRANCH}"
         self.assertIsNone(self.boundary.head_destination_block(self.hook, noted))
 
@@ -146,30 +114,15 @@ class HeadPushWorktreeTest(unittest.TestCase):
         detached_q = shlex.quote(str(detached_wt))
 
         # Pushing HEAD to a new feature ref from detached HEAD is allowed (new branch)
-        self.assertIsNone(
-            self.boundary.head_destination_block(
-                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-detached"
-            )
-        )
+        self.assertIsNone(self.boundary.head_destination_block(self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-detached"))
 
         # Pushing to main/master from detached HEAD is always denied
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(
-                self.hook, f"git -C {detached_q} push origin HEAD:main"
-            ),
-        )
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(
-                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/main"
-            ),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, f"git -C {detached_q} push origin HEAD:main"), )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/main"), )
 
         # Get the detached worktree's commit SHA to create branches relative to it
         result = subprocess.run(  # nosec B603 B607 - fixed git argv on a temp fixture.
-            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester",
-             "rev-parse", "HEAD"],
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester", "rev-parse", "HEAD"],
             cwd=detached_wt, check=True, capture_output=True, text=True,
         )
         detached_sha = result.stdout.strip()
@@ -181,29 +134,19 @@ class HeadPushWorktreeTest(unittest.TestCase):
         git(self.hook, "add", "AHEAD")
         git(self.hook, "commit", "-q", "-m", "ahead commit")
         ahead_sha = subprocess.run(  # nosec B603 B607 - fixed git argv on a temp fixture.
-            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester",
-             "rev-parse", "HEAD"],
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester", "rev-parse", "HEAD"],
             cwd=self.hook, check=True, capture_output=True, text=True,
         ).stdout.strip()
         git(self.hook, "branch", "feat-ahead", ahead_sha)
 
-        self.assertEqual(
-            "head-destination-mismatch",
-            self.boundary.head_destination_block(
-                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-ahead"
-            ),
-        )
+        self.assertEqual("head-destination-mismatch", self.boundary.head_destination_block(self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-ahead"), )
 
         # Create feat-behind at an ancestor of detached_wt — pushing HEAD:feat-behind
         # IS a fast-forward (target is ancestor of HEAD), so it should be allowed
         git(self.hook, "branch", "feat-behind", f"{detached_sha}~1")
         os.chdir(self.hook)
 
-        self.assertIsNone(
-            self.boundary.head_destination_block(
-                self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-behind"
-            ),
-        )
+        self.assertIsNone(self.boundary.head_destination_block(self.hook, f"git -C {detached_q} push origin HEAD:refs/heads/feat-behind"), )
 
 
 class OutputSecretProjectRootTest(unittest.TestCase):
@@ -211,19 +154,11 @@ class OutputSecretProjectRootTest(unittest.TestCase):
         boundary = load_boundary()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / "browserstack.yml").write_text(
-                "user: projectonlysecret\n", encoding="utf-8"
-            )
-            blocked = boundary.output_secret_block(
-                {"stdout": "saw projectonlysecret in the log\n", "exit_code": 0},
-                project,
-            )
+            (project / "browserstack.yml").write_text("user: projectonlysecret\n", encoding="utf-8")
+            blocked = boundary.output_secret_block({"stdout": "saw projectonlysecret in the log\n", "exit_code": 0}, project, )
             empty = project / "empty"
             empty.mkdir()
-            clear = boundary.output_secret_block(
-                {"stdout": "saw projectonlysecret in the log\n", "exit_code": 0},
-                empty,
-            )
+            clear = boundary.output_secret_block({"stdout": "saw projectonlysecret in the log\n", "exit_code": 0}, empty, )
         self.assertIsNotNone(blocked)
         self.assertIn("secret-in-output", blocked)
         self.assertIsNone(clear)

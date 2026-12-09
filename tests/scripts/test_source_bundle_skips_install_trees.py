@@ -32,9 +32,7 @@ class SourceBundleSkipTest(unittest.TestCase):
             (project / ".agents").mkdir()
             (project / ".memory").mkdir()
             (project / ".git").mkdir()
-            (project / ".chaos-engine" / "install.md").write_text(
-                "chaos-engine-install-tree\n", encoding="utf-8"
-            )
+            (project / ".chaos-engine" / "install.md").write_text("chaos-engine-install-tree\n", encoding="utf-8")
             (project / ".agents" / "a.md").write_text("agents-install-tree\n", encoding="utf-8")
             (project / ".memory" / "b.md").write_text("memory-install-tree\n", encoding="utf-8")
             (project / ".git" / "note.md").write_text("git-should-stay-skipped\n", encoding="utf-8")

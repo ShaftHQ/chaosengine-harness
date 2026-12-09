@@ -18,13 +18,7 @@ glc = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = glc
 _spec.loader.exec_module(glc)
 
-USER_PREFIX = (
-    "# my settings\n"
-    'model = "fast"\n'
-    "\n"
-    "[profile.work]\n"
-    "temperature = 0.2  # keep\n"
-)
+USER_PREFIX = ("# my settings\n" 'model = "fast"\n' "\n" "[profile.work]\n" "temperature = 0.2  # keep\n")
 
 # The real-world shape from #8070: the Grok CLI appended its own tables inside
 # our UI span, before the END marker.
@@ -42,14 +36,7 @@ GROK_APPENDED_INSIDE_SPAN = (
     + glc.UI_END + "\n"
 )
 
-MARKETPLACE_LINES = [
-    "[marketplace]",
-    "default_skills_installs_purged = true",
-    "official_marketplace_auto_installed = true",
-    "[[marketplace.sources]]",
-    'name = "example"',
-    'git = "https://example.invalid/repo.git"',
-]
+MARKETPLACE_LINES = ["[marketplace]", "default_skills_installs_purged = true", "official_marketplace_auto_installed = true", "[[marketplace.sources]]", 'name = "example"', 'git = "https://example.invalid/repo.git"', ]
 
 
 def _install(path: Path) -> None:
@@ -76,9 +63,7 @@ def test_tables_grok_wrote_inside_our_span_survive_reinstall(tmp_path):
     _install(path)
     text = path.read_text(encoding="utf-8")
     data = tomllib.loads(text)
-    assert data["marketplace"]["sources"] == [
-        {"name": "example", "git": "https://example.invalid/repo.git"}
-    ]
+    assert data["marketplace"]["sources"] == [{"name": "example", "git": "https://example.invalid/repo.git"}]
     assert data["marketplace"]["default_skills_installs_purged"] is True
     lines = text.splitlines()
     for line in MARKETPLACE_LINES:
@@ -273,16 +258,7 @@ def test_tripwire_follows_a_symlink_into_the_protected_home(tmp_path, monkeypatc
 
 
 def test_ui_pins_are_not_added_to_a_following_array_table(tmp_path):
-    original = (
-        "[ui]\n"
-        'theme = "dark"\n'
-        "\n"
-        "[[marketplace.sources]]\n"
-        'name = "example"\n'
-        "\n"
-        "[skills]\n"
-        "disabled = []\n"
-    )
+    original = ("[ui]\n" 'theme = "dark"\n' "\n" "[[marketplace.sources]]\n" 'name = "example"\n' "\n" "[skills]\n" "disabled = []\n")
     path = tmp_path / "config.toml"
     path.write_text(original, encoding="utf-8")
     glc.apply_grok_ui_file(path)
@@ -296,16 +272,7 @@ def test_ui_pins_are_not_added_to_a_following_array_table(tmp_path):
 
 
 def test_outside_compat_strip_keeps_a_following_array_table(tmp_path):
-    original = (
-        "[compat.claude]\n"
-        "skills = true\n"
-        "\n"
-        "[[marketplace.sources]]\n"
-        'name = "example"\n'
-        "\n"
-        "[[mcp.servers]]\n"
-        'name = "srv"\n'
-    )
+    original = ("[compat.claude]\n" "skills = true\n" "\n" "[[marketplace.sources]]\n" 'name = "example"\n' "\n" "[[mcp.servers]]\n" 'name = "srv"\n')
     path = tmp_path / "config.toml"
     path.write_text(original, encoding="utf-8")
     glc.apply_lean_compat_file(path)

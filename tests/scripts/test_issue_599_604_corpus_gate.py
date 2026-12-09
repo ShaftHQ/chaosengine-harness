@@ -20,10 +20,7 @@ from runtime.repo_layout import (  # noqa: E402
 
 
 def _load_gate():
-    spec = importlib.util.spec_from_file_location(
-        "check_thin_router_599",
-        ROOT / "scripts" / "ci" / "check_thin_router.py",
-    )
+    spec = importlib.util.spec_from_file_location("check_thin_router_599", ROOT / "scripts" / "ci" / "check_thin_router.py", )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)

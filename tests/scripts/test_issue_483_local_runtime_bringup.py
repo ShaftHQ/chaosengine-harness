@@ -35,17 +35,8 @@ ensure_import_path(_ROOT)
 _script_dir = skills_root(_ROOT) / "local-runtimes" / "scripts" / "local-openai-compat"
 sys.path.insert(0, str(_script_dir))
 
-from budget import (
-    analyze_memory_budget,
-    build_local_endpoint_config,
-    validate_no_literal_cloud_keys,
-)
-from verify import (
-    evaluate_benchmark,
-    run_tool_call_smoke,
-    run_verify,
-    validate_benchmark_receipt,
-)
+from budget import (analyze_memory_budget, build_local_endpoint_config, validate_no_literal_cloud_keys, )
+from verify import (evaluate_benchmark, run_tool_call_smoke, run_verify, validate_benchmark_receipt, )
 
 
 # ===================================================================
@@ -89,50 +80,16 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
 
         tool_call_body = {
             "model": "default",
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [
-                            {
-                                "id": "call_1",
-                                "type": "function",
-                                "function": {
-                                    "name": "smoke_echo",
-                                    "arguments": json.dumps({"ok": True}),
-                                },
-                            }
-                        ],
-                    },
-                    "finish_reason": "tool_calls",
-                }
-            ],
+            "choices": [{"message": {"role": "assistant", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "smoke_echo", "arguments": json.dumps({"ok": True}), }, }], }, "finish_reason": "tool_calls", }],
             "usage": {"prompt_tokens": 10, "completion_tokens": 20},
             "timings": {"prompt_per_second": 50.0, "predicted_per_second": 30.0},
         }
 
-        no_tool_call_body = {
-            "model": "default",
-            "choices": [
-                {
-                    "message": {"role": "assistant", "content": "echo ok"},
-                    "finish_reason": "stop",
-                }
-            ],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
-        }
+        no_tool_call_body = {"model": "default", "choices": [{"message": {"role": "assistant", "content": "echo ok"}, "finish_reason": "stop", }], "usage": {"prompt_tokens": 10, "completion_tokens": 5}, }
 
         coding_body = {
             "model": "default",
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        yield a\n        a, b = b, a + 1",
-                    },
-                    "finish_reason": "stop",
-                }
-            ],
+            "choices": [{"message": {"role": "assistant", "content": "def fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        yield a\n        a, b = b, a + 1", }, "finish_reason": "stop", }],
             "usage": {"prompt_tokens": 30, "completion_tokens": 50},
             "timings": {"prompt_per_second": 40.0, "predicted_per_second": 25.0},
         }
@@ -240,10 +197,7 @@ class TestAC2BudgetAnalysis(unittest.TestCase):
         hw_path = Path("/tmp/hw_483_test.json")
         hw_path.write_text(json.dumps(_MIXED_DIMM_HARDWARE), encoding="utf-8")
         try:
-            result = subprocess.run(
-                [sys.executable, str(_script_dir / "budget.py"), "--hardware-json", str(hw_path), "--json"],
-                capture_output=True, text=True, timeout=10,
-            )
+            result = subprocess.run([sys.executable, str(_script_dir / "budget.py"), "--hardware-json", str(hw_path), "--json"], capture_output=True, text=True, timeout=10, )
             assert result.returncode == 0, f"CLI failed: {result.stderr}"
             data = json.loads(result.stdout)
             assert "recommendations" in data
@@ -264,29 +218,11 @@ class TestAC3BenchmarkReceipt(unittest.TestCase):
     receipt path and writes valid JSON receipt."""
 
     def test_receipt_pass_schema(self):
-        receipt = {
-            "schema": "ce-local-benchmark.v1",
-            "status": "PASS",
-            "prompt_tps": 50.0,
-            "gen_tps": 30.0,
-            "min_gen_tps": 10.0,
-            "tool_call_ok": True,
-            "context": 32768,
-            "recommendation": "",
-        }
+        receipt = {"schema": "ce-local-benchmark.v1", "status": "PASS", "prompt_tps": 50.0, "gen_tps": 30.0, "min_gen_tps": 10.0, "tool_call_ok": True, "context": 32768, "recommendation": "", }
         validate_benchmark_receipt(receipt)  # should not raise
 
     def test_receipt_fail_schema(self):
-        receipt = {
-            "schema": "ce-local-benchmark.v1",
-            "status": "FAIL",
-            "prompt_tps": 5.0,
-            "gen_tps": 7.5,
-            "min_gen_tps": 10.0,
-            "tool_call_ok": False,
-            "context": 32768,
-            "recommendation": "dense-9b or smaller context",
-        }
+        receipt = {"schema": "ce-local-benchmark.v1", "status": "FAIL", "prompt_tps": 5.0, "gen_tps": 7.5, "min_gen_tps": 10.0, "tool_call_ok": False, "context": 32768, "recommendation": "dense-9b or smaller context", }
         validate_benchmark_receipt(receipt)  # should not raise
 
     def test_receipt_rejects_invalid_schema(self):
@@ -295,22 +231,12 @@ class TestAC3BenchmarkReceipt(unittest.TestCase):
             validate_benchmark_receipt(bad)
 
     def test_receipt_rejects_missing_key(self):
-        bad = {
-            "schema": "ce-local-benchmark.v1",
-            "status": "PASS",
-            "gen_tps": 0, "min_gen_tps": 10.0,
-            "tool_call_ok": False, "context": 32768, "recommendation": "",
-        }
+        bad = {"schema": "ce-local-benchmark.v1", "status": "PASS", "gen_tps": 0, "min_gen_tps": 10.0, "tool_call_ok": False, "context": 32768, "recommendation": "", }
         with self.assertRaises(ValueError):
             validate_benchmark_receipt(bad)
 
     def test_receipt_rejects_invalid_status(self):
-        bad = {
-            "schema": "ce-local-benchmark.v1",
-            "status": "UNKNOWN",
-            "prompt_tps": 0, "gen_tps": 0, "min_gen_tps": 10.0,
-            "tool_call_ok": False, "context": 32768, "recommendation": "",
-        }
+        bad = {"schema": "ce-local-benchmark.v1", "status": "UNKNOWN", "prompt_tps": 0, "gen_tps": 0, "min_gen_tps": 10.0, "tool_call_ok": False, "context": 32768, "recommendation": "", }
         with self.assertRaises(ValueError):
             validate_benchmark_receipt(bad)
 
@@ -323,11 +249,7 @@ class TestAC3BenchmarkReceipt(unittest.TestCase):
         base_url, server, thread = start_mock_server()
         try:
             receipt_path = Path("/tmp/test-verify-483-receipt.json")
-            receipt = run_verify(
-                base_url,
-                "default",
-                receipt_path=receipt_path,
-            )
+            receipt = run_verify(base_url, "default", receipt_path=receipt_path, )
 
             # Check receipt has required fields
             assert receipt.get("schema") == "ce-local-benchmark.v1"
@@ -376,11 +298,7 @@ class TestAC4NoToolCall(unittest.TestCase):
         base_url, server, thread = start_mock_server()
         try:
             receipt_path = Path("/tmp/test-verify-483-no-tool-call.json")
-            receipt = run_verify(
-                base_url,
-                "default",
-                receipt_path=receipt_path,
-            )
+            receipt = run_verify(base_url, "default", receipt_path=receipt_path, )
             benchmark = receipt.get("benchmark", {})
             if isinstance(benchmark, dict):
                 assert receipt.get("status") == "FAIL"
@@ -403,49 +321,29 @@ class TestAC6LocalEndpointConfig(unittest.TestCase):
     with ValueError and rejects non-loopback "local-dummy"."""
 
     def test_build_local_endpoint_config(self):
-        config = build_local_endpoint_config(
-            "http://127.0.0.1:8080",
-            "test-model",
-            cloud_env_vars={"OPENAI_API_KEY": "MY_OPENAI_KEY"},
-        )
+        config = build_local_endpoint_config("http://127.0.0.1:8080", "test-model", cloud_env_vars={"OPENAI_API_KEY": "MY_OPENAI_KEY"}, )
         assert config["apiKey"] == "local-dummy"
         assert config["api_key"] == "local-dummy"
         assert config["cloud_env_vars"]["OPENAI_API_KEY"] == "{env:MY_OPENAI_KEY}"
 
     def test_validate_rejects_literal_cloud_key(self):
-        config = {
-            "base_url": "http://127.0.0.1:8080",
-            "apiKey": "sk-secret123",
-            "api_key": "local-dummy",
-        }
+        config = {"base_url": "http://127.0.0.1:8080", "apiKey": "sk-secret123", "api_key": "local-dummy", }
         with self.assertRaises(ValueError) as ctx:
             validate_no_literal_cloud_keys(config)
         assert "literal cloud key" in str(ctx.exception).lower() or "sk-secret123" in str(ctx.exception)
 
     def test_validate_accepts_env_placeholder(self):
-        config = {
-            "base_url": "http://127.0.0.1:8080",
-            "apiKey": "{env:OPENAI_API_KEY}",
-            "api_key": "{env:API_KEY}",
-            "cloud_env_vars": {"MY_VAR": "{env:OTHER_VAR}"},
-        }
+        config = {"base_url": "http://127.0.0.1:8080", "apiKey": "{env:OPENAI_API_KEY}", "api_key": "{env:API_KEY}", "cloud_env_vars": {"MY_VAR": "{env:OTHER_VAR}"}, }
         validate_no_literal_cloud_keys(config)  # should not raise
 
     def test_validate_rejects_non_loopback(self):
-        config = {
-            "base_url": "http://api.openai.com/v1",
-            "apiKey": "local-dummy",
-        }
+        config = {"base_url": "http://api.openai.com/v1", "apiKey": "local-dummy", }
         with self.assertRaises(ValueError):
             validate_no_literal_cloud_keys(config)
 
     def test_validate_recursive_url_check(self):
         """Test that nested URL fields are validated when apiKey is local-dummy."""
-        config = {
-            "base_url": "http://127.0.0.1:8080",
-            "apiKey": "local-dummy",
-            "nested": {"url": "http://api.example.com/v1"},
-        }
+        config = {"base_url": "http://127.0.0.1:8080", "apiKey": "local-dummy", "nested": {"url": "http://api.example.com/v1"}, }
         with self.assertRaises(ValueError):
             validate_no_literal_cloud_keys(config)
 
@@ -577,12 +475,7 @@ class TestAC5StoppedService(unittest.TestCase):
             state_dir = tmppath / ".chaos-engine-state"
             state_dir.mkdir(parents=True, exist_ok=True)
             service_file = state_dir / "local-runtime-service.json"
-            service_file.write_text(json.dumps({
-                "configured": True,
-                "state": "stopped",
-                "log_path": "/var/log/llama-server.log",
-                "reason": "supervised local runtime service is stopped",
-            }, indent=2))
+            service_file.write_text(json.dumps({"configured": True, "state": "stopped", "log_path": "/var/log/llama-server.log", "reason": "supervised local runtime service is stopped", }, indent=2))
 
             result: dict[str, object] = {}
             out = self.install.attach_local_runtime_doctor(result, tmppath)
@@ -591,9 +484,7 @@ class TestAC5StoppedService(unittest.TestCase):
             self.assertEqual(lr["status"], "UNHEALTHY")
             self.assertIn("/var/log/llama-server.log", lr.get("logPath", ""))
 
-            report = self.install.format_health_report(
-                {"localRuntime": lr}, release_root=Path("/tmp"),
-            )
+            report = self.install.format_health_report({"localRuntime": lr}, release_root=Path("/tmp"), )
             self.assertIn("UNHEALTHY", report)
             self.assertIn("/var/log/llama-server.log", report)
 
@@ -647,10 +538,141 @@ class TestAC7OwnerApprovalMarker(unittest.TestCase):
             # Check if this section is about install/download/build/start/service
             needs_approval = any(kw in block_text for kw in approval_keywords)
             if needs_approval:
-                self.assertIn("Owner approval required", "\n".join(lines[start:end]),
-                              f"Section '{lines[start]}' should contain 'Owner approval required'")
+                self.assertIn("Owner approval required", "\n".join(lines[start:end]), f"Section '{lines[start]}' should contain 'Owner approval required'")
 
     def test_req1_global_approval_statement_exists(self):
         """REQ-1: the global owner-approval statement is present."""
         self.assertIn("Owner approval required", self.content)
         self.assertIn("probe-only", self.content)
+
+
+class LocalRuntimeKV495Test(unittest.TestCase):
+    """Consolidated #495 REQ-6 Local Runtime KV Cache docs & read-only /props probe."""
+
+    def test_kv_props_probe_formula_and_guardrails(self):
+        import importlib.util
+        import subprocess
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from runtime.repo_layout import skills_root
+
+        probe = skills_root(_ROOT) / "local-runtimes" / "scripts" / "local-openai-compat" / "kv_probe.py"
+        spec = importlib.util.spec_from_file_location("ce_test_kv_probe", probe)
+        kv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kv)
+        requests_seen: list[tuple[str, str]] = []
+        payload = {"default_generation_settings": {"n_ctx": 65536, "cache_type_k": "q8_0", "cache_type_v": "q8_0"}, "total_slots": 1}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests_seen.append(("GET", self.path))
+                if self.path == "/props":
+                    body = json.dumps(payload).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+            def do_POST(self):
+                requests_seen.append(("POST", self.path))
+                self.send_response(405)
+                self.end_headers()
+            def log_message(self, *_a): pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            proc = subprocess.run([sys.executable, str(probe), "--url", f"http://127.0.0.1:{server.server_port}", "--kv-layers", "10", "--kv-heads", "2", "--head-dim", "256"], capture_output=True, text=True, check=True)
+        finally:
+            server.shutdown()
+            server.server_close()
+            t.join(timeout=2)
+        self.assertEqual([("GET", "/props")], requests_seen)
+        for tok in ("n_ctx: 65536", "KV types: K=q8_0 V=q8_0", "KV MiB at window: 640.00 MiB"):
+            self.assertIn(tok, proc.stdout)
+        unexp = kv.inspect_props({"default_generation_settings": {"n_ctx": 65536}, "total_slots": 1}, kv_layers=10, kv_heads=2, head_dim=256)
+        self.assertFalse(unexp["kv_types_exposed"])
+        self.assertEqual(("unknown", 1280.0), (unexp["type_k"], unexp["kv_mib_at_window"]))
+        self.assertEqual(1280.0, kv.compute_kv_mib(65536, 10, 2, 256, type_k="f16"))
+        self.assertEqual(640.0, kv.compute_kv_mib(65536, 10, 2, 256, type_k="q8_0", exact_ggml=False))
+        self.assertEqual(680.0, kv.compute_kv_mib(65536, 10, 2, 256, type_k="q8_0", exact_ggml=True))
+        self.assertEqual(320.0, kv.compute_kv_mib(65536, 10, 2, 256, type_k="q4_0", exact_ggml=False))
+        self.assertEqual(360.0, kv.compute_kv_mib(65536, 10, 2, 256, type_k="q4_0", exact_ggml=True))
+        doc_text = (skills_root(_ROOT) / "local-runtimes" / "references" / "kv-cache-and-ssd.md").read_text(encoding="utf-8")
+        for needle in ("10", "40", "1,280.0 MiB", "640.0 MiB", "680.0 MiB", "320.0 MiB", "360.0 MiB", "--ctx-checkpoints", "--slot-save-path", "#26004", "--no-kv-offload", "3x–9x"):
+            self.assertIn(needle, doc_text)
+        with self.assertRaises(ValueError): kv.props_url("https://example.com:8080")
+        with self.assertRaises(ValueError): kv.fetch_props("http://192.168.1.50:8080")
+        src = probe.read_text(encoding="utf-8")
+        self.assertNotIn("/slots", src)
+        self.assertNotIn("POST", src)
+
+    def test_issue_712_gpu_session_guard_crash_restore_thermal_and_spaces(self):
+        import importlib.util, json, tempfile, threading
+
+        guard_path = skills_root(_ROOT) / "local-runtimes" / "scripts" / "gpu_session_guard.py"
+        spec = importlib.util.spec_from_file_location("gpu_session_guard_712", guard_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(["systemctl", "--user", "stop", "my llm"], mod._service_argv("stop", "my llm", "linux"))
+        self.assertEqual(["sc.exe", "start", "my llm"], mod._service_argv("start", "my llm", "win32"))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "dir with spaces"
+            root.mkdir()
+            lease = root / ".gpu-lease.json"
+            actions = []
+            tel_ev = threading.Event()
+            tel_calls = [{"vram_free_mib": 512.0, "temp_c": 85.0}, {"vram_free_mib": 4096.0, "temp_c": 65.0}]
+            idx = {"i": 0}
+
+            def probe_tel():
+                res = tel_calls[min(idx["i"], len(tel_calls) - 1)]
+                idx["i"] += 1
+                tel_ev.set()
+                return res
+
+            def fake_workload(cmd):
+                self.assertEqual(["tool with spaces", "--arg"], cmd)
+                tel_ev.wait(timeout=2.0)
+                raise RuntimeError("simulated crash")
+
+            with self.assertRaises(RuntimeError):
+                mod.run_guarded_session(
+                    ["tool with spaces", "--arg"],
+                    lease_path=lease,
+                    service_name="local llm",
+                    sample_interval=0.01,
+                    service_runner=lambda act, name: (actions.append((act, name)), 0)[1],
+                    telemetry_probe=probe_tel,
+                    health_probe=lambda _url: True,
+                    workload_runner=fake_workload,
+                )
+            self.assertEqual([("stop", "local llm"), ("start", "local llm")], actions)
+            self.assertFalse(lease.exists())
+            self.assertTrue((root / "ROLLBACK.md").is_file())
+            log_text = (root / "service_downtime.log").read_text(encoding="utf-8")
+            self.assertIn("crashed:RuntimeError", log_text)
+            row = json.loads(log_text.strip().splitlines()[-1])
+            self.assertTrue(row["health_ok"])
+            # Deadman watchdog fires when heartbeat expires without sleeping blindly
+            restored_ev = threading.Event()
+            deadman = mod.run_guarded_session(
+                ["wait-for-deadman"],
+                lease_path=lease,
+                service_name="local llm",
+                heartbeat_timeout=0.05,
+                sample_interval=0.01,
+                service_runner=lambda act, _name: (restored_ev.set() if act == "start" else None, 0)[1],
+                telemetry_probe=lambda: {"vram_free_mib": 4096.0, "temp_c": 60.0},
+                health_probe=lambda _url: True,
+                workload_runner=lambda _cmd: (restored_ev.wait(timeout=2.0), 0)[1],
+            )
+            self.assertTrue(deadman["health_ok"])
+            self.assertIn("deadman-timeout", (root / "service_downtime.log").read_text(encoding="utf-8"))
+            self.assertFalse(lease.exists())

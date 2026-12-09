@@ -52,8 +52,7 @@ class FastMineTest(unittest.TestCase):
         self.replace(collection, self.db.cursor(), 1, "a", "newer a")
         self.replace(collection, self.db.cursor(), 1, "c", "new c")
         self.assertEqual([("a", "newer a"), ("b", "old b"), ("c", "new c")], self.rows())
-        self.assertEqual(1, self.db.execute(
-            "SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
+        self.assertEqual(1, self.db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
 
     def test_stale_map_falls_back_to_the_full_delete(self) -> None:
         collection = _Collection()
@@ -80,8 +79,7 @@ class FastMineTest(unittest.TestCase):
 
     def test_source_index_does_not_require_a_supported_version(self) -> None:
         self.shim.ensure_source_file_index(self.db.cursor())
-        self.assertEqual(1, self.db.execute(
-            "SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
+        self.assertEqual(1, self.db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
 
     def test_retired_shim_still_creates_the_source_index_on_connect(self) -> None:
         """3.12 deletes by rowid, so install must arm the index on _connect."""
@@ -99,18 +97,10 @@ class FastMineTest(unittest.TestCase):
         self.assertTrue(self.shim.upstream_deletes_by_rowid(Collection._replace_fts))
         backend = types.SimpleNamespace(sqlite_exact=types.SimpleNamespace(SQLiteExactCollection=Collection))
         package = types.SimpleNamespace(__version__="3.12.0")
-        with unittest.mock.patch.dict(
-            sys.modules,
-            {
-                "mempalace": package,
-                "mempalace.backends": backend,
-                "mempalace.backends.sqlite_exact": backend.sqlite_exact,
-            },
-        ):
+        with unittest.mock.patch.dict(sys.modules, {"mempalace": package, "mempalace.backends": backend, "mempalace.backends.sqlite_exact": backend.sqlite_exact, }, ):
             self.shim.install()
         Collection()._connect("palace")
-        self.assertEqual(1, db.execute(
-            "SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
+        self.assertEqual(1, db.execute("SELECT count(*) FROM sqlite_master WHERE name = 'chaos_engine_idx_source_file'").fetchone()[0])
 
     def test_stores_and_roots_are_cached_per_process(self) -> None:
         first = self.shim._stores()
@@ -164,14 +154,7 @@ print(registry)
         env.pop("PYTHONPATH", None)
         env.pop("CHAOS_ENGINE_STORE_REGISTRY", None)
         with tempfile.TemporaryDirectory() as temporary:
-            completed = subprocess.run(
-                [sys.executable, "-c", probe],
-                cwd=temporary,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = subprocess.run([sys.executable, "-c", probe], cwd=temporary, env=env, capture_output=True, text=True, check=False, )
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertTrue(Path(completed.stdout.strip()).is_absolute())
 

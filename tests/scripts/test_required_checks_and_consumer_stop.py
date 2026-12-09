@@ -20,9 +20,7 @@ import runtime.hosts as hosts  # noqa: E402
 
 
 def load_guard():
-    spec = importlib.util.spec_from_file_location(
-        "ce_required_merge_gate", hooks_root(ROOT) / "guard.py"
-    )
+    spec = importlib.util.spec_from_file_location("ce_required_merge_gate", hooks_root(ROOT) / "guard.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -30,52 +28,22 @@ def load_guard():
 
 
 def ready(**overrides):
-    snapshot = {
-        "checks": [
-            {"name": "installer", "status": "COMPLETED", "conclusion": "SUCCESS"},
-        ],
-        "unresolved": 0,
-        "hasNextPage": False,
-        "mergeStateStatus": "CLEAN",
-    }
+    snapshot = {"checks": [{"name": "installer", "status": "COMPLETED", "conclusion": "SUCCESS"}, ], "unresolved": 0, "hasNextPage": False, "mergeStateStatus": "CLEAN", }
     snapshot.update(overrides)
     return snapshot
 
 
 def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-c", "user.name=Hook Test", "-c", "user.email=hook-test@example.com", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    subprocess.run(["git", "-c", "user.name=Hook Test", "-c", "user.email=hook-test@example.com", *args], cwd=cwd, check=True, capture_output=True, text=True, )
 
 
 def _run(command: str, cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["bash", "-c", command],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True, check=False, )
 
 
-_RECORD_ARGV = (
-    "import json, os, sys\n"
-    "with open(os.environ['CE_TEST_ARGV'], 'w', encoding='utf-8') as handle:\n"
-    "    json.dump(sys.argv[1:], handle)\n"
-    'print("{}")\n'
-)
-_BLOCKING_JSON = (
-    '{"decision": "block", "reason": "ChaosEngine launch.py requires host name (e.g. claude)"}'
-)
-_BLOCK_LAUNCHER = (
-    "import sys\n"
-    f"print({_BLOCKING_JSON!r})\n"
-    "sys.exit(2)\n"
-)
+_RECORD_ARGV = ("import json, os, sys\n" "with open(os.environ['CE_TEST_ARGV'], 'w', encoding='utf-8') as handle:\n" "    json.dump(sys.argv[1:], handle)\n" 'print("{}")\n')
+_BLOCKING_JSON = ('{"decision": "block", "reason": "ChaosEngine launch.py requires host name (e.g. claude)"}')
+_BLOCK_LAUNCHER = ("import sys\n" f"print({_BLOCKING_JSON!r})\n" "sys.exit(2)\n")
 
 
 class RequiredCheckGateTests(unittest.TestCase):
@@ -99,34 +67,20 @@ class RequiredCheckGateTests(unittest.TestCase):
         self.assertEqual("", self.reason(snapshot))
 
     def test_skipped_required_check_is_not_success(self):
-        snapshot = ready(checks=[
-            {"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-            {"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": True},
-        ])
+        snapshot = ready(checks=[{"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True}, {"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": True}, ])
         self.assertIn("macos is not successful", self.reason(snapshot))
 
     def test_non_required_failure_still_blocks_when_nothing_is_required(self):
-        snapshot = ready(checks=[
-            {"name": "installer", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False},
-        ])
+        snapshot = ready(checks=[{"name": "installer", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False}, ])
         self.assertIn("installer is not successful", self.reason(snapshot))
 
     def test_non_required_failure_does_not_block_when_a_required_check_passed(self):
-        snapshot = ready(checks=[
-            {"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-            {"name": "codecov", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False},
-        ])
+        snapshot = ready(checks=[{"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True}, {"name": "codecov", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False}, ])
         self.assertEqual("", self.reason(snapshot))
 
     def test_contexts_keep_a_boolean_required_flag(self):
         checks = self.guard.checks_from_rollup_contexts([
-            {
-                "__typename": "CheckRun",
-                "name": "macos",
-                "status": "COMPLETED",
-                "conclusion": "SKIPPED",
-                "isRequired": False,
-            },
+            {"__typename": "CheckRun", "name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": False, },
             {"__typename": "StatusContext", "context": "ci", "state": "SUCCESS", "isRequired": True},
             {"name": "plain", "status": "COMPLETED", "conclusion": "SUCCESS"},
         ])
@@ -138,28 +92,10 @@ class RequiredCheckGateTests(unittest.TestCase):
     def test_probe_uses_graphql_required_marks(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_abc",
-                    "url": "https://github.com/acme/widgets/pull/9",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [
-                        {"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED"},
-                    ],
-                }, ""
+                return {"id": "PR_abc", "url": "https://github.com/acme/widgets/pull/9", "mergeStateStatus": "CLEAN", "statusCheckRollup": [{"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED"}, ], }, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             self.assertIn("isRequired", query)
             return {
                 "data": {
@@ -172,20 +108,8 @@ class RequiredCheckGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "unit",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": False,
-                                                    },
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "macos",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SKIPPED",
-                                                        "isRequired": False,
-                                                    },
+                                                    {"__typename": "CheckRun", "name": "unit", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": False, },
+                                                    {"__typename": "CheckRun", "name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": False, },
                                                 ],
                                             }
                                         }
@@ -205,28 +129,10 @@ class RequiredCheckGateTests(unittest.TestCase):
     def test_probe_accepts_a_hyphenated_pull_request_id(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_kwDO-abc",
-                    "url": "https://github.com/acme/widgets/pull/9",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [
-                        {"name": "installer", "status": "COMPLETED", "conclusion": "SKIPPED"},
-                    ],
-                }, ""
+                return {"id": "PR_kwDO-abc", "url": "https://github.com/acme/widgets/pull/9", "mergeStateStatus": "CLEAN", "statusCheckRollup": [{"name": "installer", "status": "COMPLETED", "conclusion": "SKIPPED"}, ], }, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             self.assertIn("PR_kwDO-abc", query)
             return {
                 "data": {
@@ -236,16 +142,7 @@ class RequiredCheckGateTests(unittest.TestCase):
                                 "nodes": [{
                                     "commit": {
                                         "statusCheckRollup": {
-                                            "contexts": {
-                                                "pageInfo": {"hasNextPage": False},
-                                                "nodes": [{
-                                                    "__typename": "CheckRun",
-                                                    "name": "installer",
-                                                    "status": "COMPLETED",
-                                                    "conclusion": "SKIPPED",
-                                                    "isRequired": False,
-                                                }],
-                                            }
+                                            "contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [{"__typename": "CheckRun", "name": "installer", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": False, }], }
                                         }
                                     }
                                 }]
@@ -263,28 +160,10 @@ class RequiredCheckGateTests(unittest.TestCase):
     def test_probe_keeps_an_unmarked_skip_when_graphql_fails(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_abc",
-                    "url": "https://github.com/acme/widgets/pull/9",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [
-                        {"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED"},
-                    ],
-                }, ""
+                return {"id": "PR_abc", "url": "https://github.com/acme/widgets/pull/9", "mergeStateStatus": "CLEAN", "statusCheckRollup": [{"name": "macos", "status": "COMPLETED", "conclusion": "SKIPPED"}, ], }, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             return None, "gh could not read the pull request."
 
         self.guard._gh_json = fake
@@ -295,48 +174,11 @@ class RequiredCheckGateTests(unittest.TestCase):
     def test_probe_errors_when_required_checks_do_not_fit_one_page(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_abc",
-                    "url": "https://github.com/acme/widgets/pull/9",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [
-                        {"name": "unit", "status": "COMPLETED", "conclusion": "SUCCESS"},
-                    ],
-                }, ""
+                return {"id": "PR_abc", "url": "https://github.com/acme/widgets/pull/9", "mergeStateStatus": "CLEAN", "statusCheckRollup": [{"name": "unit", "status": "COMPLETED", "conclusion": "SUCCESS"}, ], }, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
-            return {
-                "data": {
-                    "repository": {
-                        "pullRequest": {
-                            "commits": {
-                                "nodes": [{
-                                    "commit": {
-                                        "statusCheckRollup": {
-                                            "contexts": {
-                                                "pageInfo": {"hasNextPage": True},
-                                                "nodes": [],
-                                            }
-                                        }
-                                    }
-                                }]
-                            }
-                        }
-                    }
-                }
-            }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
+            return {"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": True}, "nodes": [], }}}}]}}}}}, ""
 
         self.guard._gh_json = fake
         snapshot = self.guard.live_merge_probe("9")
@@ -409,17 +251,8 @@ class UnixHookLauncherArgTests(unittest.TestCase):
         target.write_text(launcher, encoding="utf-8")
         return project, target
 
-    def _run_shell(
-        self, shell: str, command: str, cwd: Path, env: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [shell, "-c", command],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    def _run_shell(self, shell: str, command: str, cwd: Path, env: dict[str, str] | None = None, ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([shell, "-c", command], cwd=cwd, env=env, capture_output=True, text=True, check=False, )
 
     def test_codex_stop_passes_separate_words_in_every_available_shell(self):
         command = hosts.chaos_guard_locator_command(windows=False, host="codex", event="Stop")
@@ -439,22 +272,14 @@ class UnixHookLauncherArgTests(unittest.TestCase):
                 self.assertEqual(["codex", "Stop"], json.loads(argv_file.read_text(encoding="utf-8")))
 
     def test_unix_command_uses_literal_words_without_variable_splitting(self):
-        for host, event, words in (
-            ("codex", "Stop", "codex Stop"),
-            ("grok", "PreToolUse", "grok PreToolUse"),
-            ("claude", None, "claude"),
-        ):
+        for host, event, words in (("codex", "Stop", "codex Stop"), ("grok", "PreToolUse", "grok PreToolUse"), ("claude", None, "claude"), ):
             with self.subTest(host=host, event=event):
                 command = hosts.chaos_guard_locator_command(windows=False, host=host, event=event)
                 unix, _, _powershell = command.partition(": <<'#'")
                 self.assertNotIn("$a", unix)
                 self.assertNotIn('a="', unix)
-                self.assertIn(
-                    f'exec python3 "$f" {words}||exec py -3 "$f" {words}', unix
-                )
-        antigravity = hosts.chaos_guard_locator_command(
-            windows=False, host="antigravity", event="Stop"
-        )
+                self.assertIn(f'exec python3 "$f" {words}||exec py -3 "$f" {words}', unix)
+        antigravity = hosts.chaos_guard_locator_command(windows=False, host="antigravity", event="Stop")
         self.assertNotIn("$a", antigravity)
         self.assertIn('exec "$p" "$f" antigravity Stop', antigravity)
         self.assertIn('exec "$p" -3 "$f" antigravity Stop', antigravity)
@@ -468,29 +293,15 @@ class UnixHookLauncherArgTests(unittest.TestCase):
             bin_dir = Path(temporary) / "bin"
             bin_dir.mkdir()
             py = bin_dir / "py"
-            py.write_text(
-                f"#!{sys.executable}\n"
-                "import json, os, sys\n"
-                "with open(os.environ['CE_TEST_PY_ARGV'], 'w', encoding='utf-8') as handle:\n"
-                "    json.dump(sys.argv[1:], handle)\n"
-                'print("{}")\n',
-                encoding="utf-8",
-            )
+            py.write_text(f"#!{sys.executable}\n" "import json, os, sys\n" "with open(os.environ['CE_TEST_PY_ARGV'], 'w', encoding='utf-8') as handle:\n" "    json.dump(sys.argv[1:], handle)\n" 'print("{}")\n', encoding="utf-8", )
             py.chmod(0o755)
             argv_file = project / "argv.json"
             py_argv_file = project / "py-argv.json"
-            env = {
-                "CE_TEST_ARGV": str(argv_file),
-                "CE_TEST_PY_ARGV": str(py_argv_file),
-                "PATH": str(bin_dir),
-            }
+            env = {"CE_TEST_ARGV": str(argv_file), "CE_TEST_PY_ARGV": str(py_argv_file), "PATH": str(bin_dir), }
             result = self._run_shell(bash, command, project, env)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual("{}\n", result.stdout)
-            self.assertEqual(
-                ["-3", str(launcher), "codex", "Stop"],
-                json.loads(py_argv_file.read_text(encoding="utf-8")),
-            )
+            self.assertEqual(["-3", str(launcher), "codex", "Stop"], json.loads(py_argv_file.read_text(encoding="utf-8")), )
             self.assertFalse(argv_file.exists())
 
     def test_host_only_launcher_gets_no_second_argument(self):
@@ -515,19 +326,9 @@ class UnixHookLauncherArgTests(unittest.TestCase):
             bin_dir.mkdir()
             marker = bin_dir / "py-ran"
             py = bin_dir / "py"
-            py.write_text(
-                f"#!{sys.executable}\n"
-                "import os, pathlib, sys\n"
-                "pathlib.Path(os.environ['CE_TEST_PY_MARKER']).write_text('ran')\n"
-                'print("{}")\n',
-                encoding="utf-8",
-            )
+            py.write_text(f"#!{sys.executable}\n" "import os, pathlib, sys\n" "pathlib.Path(os.environ['CE_TEST_PY_MARKER']).write_text('ran')\n" 'print("{}")\n', encoding="utf-8", )
             py.chmod(0o755)
-            env = dict(
-                os.environ,
-                CE_TEST_PY_MARKER=str(marker),
-                PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            )
+            env = dict(os.environ, CE_TEST_PY_MARKER=str(marker), PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", )
             result = self._run_shell(bash, command, project, env)
             self.assertEqual(2, result.returncode, result.stderr)
             self.assertEqual(_BLOCKING_JSON + "\n", result.stdout)
@@ -546,11 +347,7 @@ class DeliveryGuidanceTests(unittest.TestCase):
         reflection = (references_root(ROOT) / "harness-learn.md").read_text(encoding="utf-8")
         lifecycle = (references_root(ROOT) / "lifecycle-hooks.md").read_text(encoding="utf-8")
         skill = (skills_root(ROOT) / "self-improve" / "SKILL.md").read_text(encoding="utf-8")
-        retrospective = (
-            "Write the learning retrospective only after the merge SHA exists "
-            "and after subagents and monitors have exited. A non-required check "
-            "must not start the note and must not be the only reason the note waits."
-        )
+        retrospective = ("Write the learning retrospective only after the merge SHA exists " "and after subagents and monitors have exited. A non-required check " "must not start the note and must not be the only reason the note waits.")
         for text in (cycle, reflection):
             self.assertIn("GIT_COMMITTER_NAME", text)
             self.assertIn("Environment committer variables override `git -c user.*`", text)

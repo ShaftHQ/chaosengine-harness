@@ -17,12 +17,7 @@ import pre_done_review  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        ["git", *args],
-        cwd=repo,
-        capture_output=True,
-        check=True,
-    )
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True, )
 
 
 def _init_repo(tmp_path: Path) -> Path:
@@ -101,9 +96,7 @@ def test_existing_crlf_file_without_growth_has_no_false_positive(tmp_path: Path)
 
     # Growing CR count (2 -> 3): flagged.
     script.write_bytes(b"#!/bin/sh\r\necho two\r\necho three\r\n")
-    assert pre_done_review.shell_script_problems(repo) == [
-        "NEW CR BYTES scripts/legacy.sh (2 -> 3)"
-    ]
+    assert pre_done_review.shell_script_problems(repo) == ["NEW CR BYTES scripts/legacy.sh (2 -> 3)"]
 
 
 def test_untracked_sh_with_cr_uses_zero_baseline(tmp_path: Path):
@@ -148,15 +141,11 @@ def test_mechanical_problems_wires_shell_check_and_shell_files(tmp_path: Path):
     assert pre_done_review.mechanical_problems({**base_obs, "project_root": str(repo)}) == []
 
     # With shell_check: True
-    reasons = pre_done_review.mechanical_problems(
-        {**base_obs, "project_root": str(repo), "shell_check": True}
-    )
+    reasons = pre_done_review.mechanical_problems({**base_obs, "project_root": str(repo), "shell_check": True})
     assert reasons == ["NEW CR BYTES run.sh (0 -> 1)"]
 
     # With explicit shell_files
-    reasons_files = pre_done_review.mechanical_problems(
-        {**base_obs, "root": str(repo), "shell_files": ["run.sh"]}
-    )
+    reasons_files = pre_done_review.mechanical_problems({**base_obs, "root": str(repo), "shell_files": ["run.sh"]})
     assert reasons_files == ["NEW CR BYTES run.sh (0 -> 1)"]
 
 
@@ -178,14 +167,10 @@ def test_autocrlf_true_stray_cr_fails_with_new_cr_bytes(tmp_path: Path):
     _git(repo, "config", "core.autocrlf", "true")
 
     script.write_bytes(b"#!/bin/sh\r\ntr -d '\r'\r\n")
-    assert pre_done_review.shell_script_problems(repo) == [
-        "NEW CR BYTES scripts/legacy.sh (2 -> 3)"
-    ]
+    assert pre_done_review.shell_script_problems(repo) == ["NEW CR BYTES scripts/legacy.sh (2 -> 3)"]
 
     script.write_bytes(b"#!/bin/sh\r\necho one\r\r\n")
-    assert pre_done_review.shell_script_problems(repo) == [
-        "NEW CR BYTES scripts/legacy.sh (2 -> 3)"
-    ]
+    assert pre_done_review.shell_script_problems(repo) == ["NEW CR BYTES scripts/legacy.sh (2 -> 3)"]
 
 
 def test_autocrlf_true_eol_lf_still_flags_crlf(tmp_path: Path):
@@ -197,9 +182,7 @@ def test_autocrlf_true_eol_lf_still_flags_crlf(tmp_path: Path):
     _git(repo, "config", "core.autocrlf", "true")
 
     script.write_bytes(b"#!/bin/sh\r\necho two\r\n")
-    assert pre_done_review.shell_script_problems(repo) == [
-        "NEW CR BYTES scripts/legacy.sh (0 -> 2)"
-    ]
+    assert pre_done_review.shell_script_problems(repo) == ["NEW CR BYTES scripts/legacy.sh (0 -> 2)"]
 
 
 def test_missing_bash_still_runs_cr_check(tmp_path: Path, monkeypatch):

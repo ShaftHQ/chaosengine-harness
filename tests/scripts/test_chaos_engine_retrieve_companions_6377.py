@@ -73,8 +73,7 @@ class GrokBotTest(unittest.TestCase):
 
     def test_bot_entry_names_every_startup_step(self):
         body = (references_root(ROOT) / "bot-entry.md").read_text(encoding="utf-8")
-        for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "companions/style-card.md",
-                        "retrieve-first.md", "Grok Bot", "GPT"):
+        for needle in ("tool.py entry", "skills/chaos-engine/SKILL.md", "companions/style-card.md", "retrieve-first.md", "Grok Bot", "GPT"):
             self.assertIn(needle, body)
 
     def test_entry_bundle_carries_core_and_companions(self):
@@ -100,10 +99,7 @@ class GrokBotTest(unittest.TestCase):
         stopped2 = tool.entry_bundle(SOURCE, "normal mode")
         self.assertNotIn("<!-- companions/caveman-ultra.md -->", stopped2)
         self.assertNotIn("<!-- companions/ponytail-ultra.md -->", stopped2)
-        self.assertNotIn(
-            "<!-- companions/ponytail-ultra.md -->",
-            tool.entry_bundle(SOURCE, "stop ponytail"),
-        )
+        self.assertNotIn("<!-- companions/ponytail-ultra.md -->", tool.entry_bundle(SOURCE, "stop ponytail"), )
 
     def test_entry_command_applies_the_stop_phrase(self):
         """Drives tool.py main, the documented bot start path."""
@@ -177,19 +173,13 @@ class StallWatchdogTest(unittest.TestCase):
 
     def test_progressing_process_outlives_the_stall_window(self):
         script = "import time\nend = time.monotonic() + 2.5\nwhile time.monotonic() < end:\n    pass\nprint('ok')"
-        completed = self.stores.run_until_stalled(
-            [sys.executable, "-c", script], stall_seconds=1, capture_output=True, text=True,
-            timeout=0.1,
-        )
+        completed = self.stores.run_until_stalled([sys.executable, "-c", script], stall_seconds=1, capture_output=True, text=True, timeout=0.1, )
         self.assertEqual(0, completed.returncode)
         self.assertIn("ok", completed.stdout)
 
     def test_idle_process_is_stopped_as_stalled(self):
         with self.assertRaises(subprocess.TimeoutExpired):
-            self.stores.run_until_stalled(
-                [sys.executable, "-c", "import time; time.sleep(30)"], stall_seconds=1,
-                capture_output=True, text=True,
-            )
+            self.stores.run_until_stalled([sys.executable, "-c", "import time; time.sleep(30)"], stall_seconds=1, capture_output=True, text=True, )
 
     def test_ps_fallback_measures_cpu_without_proc(self):
         with unittest.mock.patch.object(self.stores, "_descendant_cpu_ticks", return_value=None):
@@ -199,10 +189,7 @@ class StallWatchdogTest(unittest.TestCase):
         with unittest.mock.patch.object(self.stores, "process_tree_cpu", return_value=None), \
                 unittest.mock.patch.object(self.stores, "OUTPUT_ONLY_STALL_FACTOR", 2):
             with self.assertRaises(subprocess.TimeoutExpired):
-                self.stores.run_until_stalled(
-                    [sys.executable, "-c", "import time; time.sleep(30)"], stall_seconds=1,
-                    capture_output=True, text=True,
-                )
+                self.stores.run_until_stalled([sys.executable, "-c", "import time; time.sleep(30)"], stall_seconds=1, capture_output=True, text=True, )
 
     def test_independent_bots_never_drift_from_the_grok_bot_path(self):
         hosts = _load("hosts")
@@ -263,27 +250,10 @@ class EmptyPalaceTest(unittest.TestCase):
         with unittest.mock.patch.dict(self.stores._component_current.__globals__, {"resolve_palace": lambda _cwd: full}):
             self.assertFalse(self.stores._component_current(self.tmp, "mempalace"))
         revision = "ab" * 20
-        (full / self.stores.GENERIC_MARKER).write_text(
-            json.dumps({"schema_version": 1, "indexed_revision": revision}) + "\n",
-            encoding="utf-8",
-        )
-        with unittest.mock.patch.dict(
-            self.stores._component_current.__globals__,
-            {
-                "resolve_palace": lambda _cwd: full,
-                "is_git_work_tree": lambda _cwd: True,
-                "default_branch_commit": lambda _cwd: revision,
-            },
-        ):
+        (full / self.stores.GENERIC_MARKER).write_text(json.dumps({"schema_version": 1, "indexed_revision": revision}) + "\n", encoding="utf-8", )
+        with unittest.mock.patch.dict(self.stores._component_current.__globals__, {"resolve_palace": lambda _cwd: full, "is_git_work_tree": lambda _cwd: True, "default_branch_commit": lambda _cwd: revision, }, ):
             self.assertTrue(self.stores._component_current(self.tmp, "mempalace"))
-        with unittest.mock.patch.dict(
-            self.stores._component_current.__globals__,
-            {
-                "resolve_palace": lambda _cwd: full,
-                "is_git_work_tree": lambda _cwd: True,
-                "default_branch_commit": lambda _cwd: "cd" * 20,
-            },
-        ):
+        with unittest.mock.patch.dict(self.stores._component_current.__globals__, {"resolve_palace": lambda _cwd: full, "is_git_work_tree": lambda _cwd: True, "default_branch_commit": lambda _cwd: "cd" * 20, }, ):
             self.assertFalse(self.stores._component_current(self.tmp, "mempalace"))
 
     def test_setup_incomplete_when_empty(self):
@@ -407,10 +377,7 @@ class MaintainTest(unittest.TestCase):
     def test_reinstall_uses_recorded_source(self):
         root = self.tmp / "core"
         root.mkdir()
-        (root / "manifest.json").write_text(
-            '{"source": {"repository": "o/r", "branch": "main"}, "distribution": {"id": "portable"}}',
-            encoding="utf-8",
-        )
+        (root / "manifest.json").write_text('{"source": {"repository": "o/r", "branch": "main"}, "distribution": {"id": "portable"}}', encoding="utf-8", )
         commands = self.tool.maintain_commands(root, self.work)
         self.assertIn("o/r", commands[0])
         self.assertNotIn("--distribution", commands[0])
@@ -423,10 +390,7 @@ class MaintainTest(unittest.TestCase):
         """A rerun reidentifies. Maintain must not pin a stale distribution id."""
         root = self.tmp / "repo-dist-core"
         root.mkdir()
-        (root / "manifest.json").write_text(
-            '{"source": {"repository": "o/r", "branch": "main"}, "distribution": {"id": "repository"}}',
-            encoding="utf-8",
-        )
+        (root / "manifest.json").write_text('{"source": {"repository": "o/r", "branch": "main"}, "distribution": {"id": "repository"}}', encoding="utf-8", )
         reinstall = self.tool.maintain_commands(root, self.work)[0]
         self.assertNotIn("--distribution", reinstall)
         self.assertNotIn("repository", reinstall)
@@ -436,11 +400,8 @@ class MaintainTest(unittest.TestCase):
         import hashlib
         root = self.tmp / "digest-core"
         root.mkdir(exist_ok=True)
-        source = {"commit": "0" * 40, "kind": "git-digest",
-                  "repositorySha256": hashlib.sha256(repository.casefold().encode()).hexdigest(),
-                  "branchSha256": hashlib.sha256(branch.encode()).hexdigest()}
-        (root / "manifest.json").write_text(
-            json.dumps({"source": source, "distribution": {"id": "portable"}}), encoding="utf-8")
+        source = {"commit": "0" * 40, "kind": "git-digest", "repositorySha256": hashlib.sha256(repository.casefold().encode()).hexdigest(), "branchSha256": hashlib.sha256(branch.encode()).hexdigest()}
+        (root / "manifest.json").write_text(json.dumps({"source": source, "distribution": {"id": "portable"}}), encoding="utf-8")
         _git(self.work, "remote", "set-url", "origin", "https://github.com/Acme/Widget.git")
         return root
 
@@ -475,9 +436,7 @@ class MaintainTest(unittest.TestCase):
     def _local_manifest(self) -> Path:
         root = self.tmp / "local-core"
         root.mkdir(exist_ok=True)
-        (root / "manifest.json").write_text(
-            json.dumps({"source": {"commit": "0" * 40, "kind": "local"}, "distribution": {"id": "portable"}}),
-            encoding="utf-8")
+        (root / "manifest.json").write_text(json.dumps({"source": {"commit": "0" * 40, "kind": "local"}, "distribution": {"id": "portable"}}), encoding="utf-8")
         return root
 
     def test_local_install_reinstalls_from_source_snapshot_6757(self):
@@ -519,8 +478,7 @@ class MaintainTest(unittest.TestCase):
     def test_maintain_restarts_refresh_running_superseded_code(self):
         root = self.tmp / "core-superseded"
         root.mkdir()
-        (root / "manifest.json").write_text(
-            '{"source": {"repository": "o/r", "branch": "main"}}', encoding="utf-8")
+        (root / "manifest.json").write_text('{"source": {"repository": "o/r", "branch": "main"}}', encoding="utf-8")
         (root / "stores.py").write_text("# reinstalled\n", encoding="utf-8")
         lease = self.work / ".chaos-engine-state/jobs/stores-refresh/lease.json"
         lease.parent.mkdir(parents=True)
@@ -546,8 +504,7 @@ class MaintainTest(unittest.TestCase):
     def test_background_refresh_failure_only_warns_6849(self):
         root = self.tmp / "core-6849"
         root.mkdir()
-        (root / "manifest.json").write_text(
-            '{"source": {"repository": "o/r", "branch": "main"}}', encoding="utf-8")
+        (root / "manifest.json").write_text('{"source": {"repository": "o/r", "branch": "main"}}', encoding="utf-8")
 
         def runner(command, **_):
             failed = "stores-refresh" in command

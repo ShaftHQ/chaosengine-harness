@@ -37,13 +37,7 @@ def _git(cwd: Path, *args: str, env: dict[str, str] | None = None) -> subprocess
     merged_env.setdefault("GIT_AUTHOR_EMAIL", "tester@example.com")
     merged_env.setdefault("GIT_COMMITTER_NAME", "Tester")
     merged_env.setdefault("GIT_COMMITTER_EMAIL", "tester@example.com")
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        capture_output=True,
-        text=True,
-        env=merged_env,
-        check=False,
-    )
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, env=merged_env, check=False, )
 
 
 class ForcePushGitHook493Test(unittest.TestCase):
@@ -184,10 +178,7 @@ class ForcePushGitHook493Test(unittest.TestCase):
 
     def test_parser_blocks_force_if_includes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            self.assertEqual(
-                "force-push-without-approval",
-                self.boundary.force_push_block(Path(td), "git push --force-if-includes origin feat"),
-            )
+            self.assertEqual("force-push-without-approval", self.boundary.force_push_block(Path(td), "git push --force-if-includes origin feat"), )
 
     def test_opencode_shell_create_before_throws_on_deny(self) -> None:
         node = shutil.which("node")
@@ -201,15 +192,10 @@ class ForcePushGitHook493Test(unittest.TestCase):
             stub = root / "node_modules" / "@opencode" / "plugin"
             stub.mkdir(parents=True)
             (stub / "package.json").write_text('{"type":"module","main":"index.js"}\n', encoding="utf-8")
-            (stub / "index.js").write_text(
-                "export const Plugin = { define(d) { return d; } };\n", encoding="utf-8"
-            )
+            (stub / "index.js").write_text("export const Plugin = { define(d) { return d; } };\n", encoding="utf-8")
             hooks = root / ".chaos-engine" / "hooks"
             hooks.mkdir(parents=True)
-            (hooks / "launch.py").write_text(
-                'import json, sys; print(json.dumps({"decision": "block", "reason": "force-push-without-approval"})); sys.exit(2)\n',
-                encoding="utf-8",
-            )
+            (hooks / "launch.py").write_text('import json, sys; print(json.dumps({"decision": "block", "reason": "force-push-without-approval"})); sys.exit(2)\n', encoding="utf-8", )
             driver = root / "driver.mjs"
             driver.write_text(
                 'import plugin from "./plugin.js";\n'
@@ -224,15 +210,7 @@ class ForcePushGitHook493Test(unittest.TestCase):
                 "await hooks['create.before']({ command: 'git push --force origin feat', input: {} });\n",
                 encoding="utf-8",
             )
-            res = subprocess.run(
-                [node, str(driver)],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                env={**os.environ, "CE_OPENCODE_PYTHON": sys.executable},
-                check=False,
-                timeout=15,
-            )
+            res = subprocess.run([node, str(driver)], cwd=root, capture_output=True, text=True, env={**os.environ, "CE_OPENCODE_PYTHON": sys.executable}, check=False, timeout=15, )
             self.assertNotEqual(0, res.returncode)
             self.assertIn("force-push-without-approval", res.stderr)
 

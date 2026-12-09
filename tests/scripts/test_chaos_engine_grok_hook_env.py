@@ -114,12 +114,7 @@ class GrokHookEnvRefTest(unittest.TestCase):
             self.skipTest("py is not the Windows launcher")
 
     def _assert_guard(self, command: str, *, posix: bool = True, windows: bool = False, executable: str | None = None):
-        payload = {
-            "hook_event_name": "PreToolUse",
-            "cwd": str(ROOT),
-            "tool_name": "Read",
-            "tool_input": {"file_path": str(ROOT / "AGENTS.md")},
-        }
+        payload = {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "tool_name": "Read", "tool_input": {"file_path": str(ROOT / "AGENTS.md")}, }
         with tempfile.TemporaryDirectory() as temporary:
             # #7667: short commands need launch.py under cwd; guard still comes from payload cwd.
             launch_dir = Path(temporary) / ".chaos-engine/hooks"

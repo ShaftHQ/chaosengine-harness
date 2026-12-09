@@ -55,17 +55,9 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            entry = self.phase.record_phase(
-                "sess-wave-c",
-                "triage",
-                triage="public-contract",
-                note="test",
-                project=project,
-            )
+            entry = self.phase.record_phase("sess-wave-c", "triage", triage="public-contract", note="test", project=project, )
             self.assertEqual("public-contract", entry["triage"])
-            self.assertEqual(
-                "public-contract", self.phase.session_triage("sess-wave-c", project)
-            )
+            self.assertEqual("public-contract", self.phase.session_triage("sess-wave-c", project))
             summary = self.phase.doctor_phase_ledger_summary(project)
             self.assertEqual("healthy", summary["status"])
             self.assertGreaterEqual(summary["sessions"], 1)
@@ -75,33 +67,20 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            self.phase.record_phase(
-                "hard-sess", "triage", triage="public-contract", project=project
-            )
-            self.phase.record_phase(
-                "soft-sess", "triage", triage="one-file", project=project
-            )
+            self.phase.record_phase("hard-sess", "triage", triage="public-contract", project=project)
+            self.phase.record_phase("soft-sess", "triage", triage="one-file", project=project)
             # Point guard ledger lookup at this project via cwd.
-            triage_map = {
-                "hard-sess": "public-contract",
-                "soft-sess": "one-file",
-            }
+            triage_map = {"hard-sess": "public-contract", "soft-sess": "one-file", }
 
             def _triage_for(sid: str):
                 return triage_map.get(sid)
 
             with mock.patch.object(self.guard, "_phase_ledger_triage", side_effect=_triage_for):
-                hard = self.guard._research_before_mutation_reason(
-                    "PreToolUse", True, "hard-sess"
-                )
+                hard = self.guard._research_before_mutation_reason("PreToolUse", True, "hard-sess")
                 self.assertIsNotNone(hard)
                 self.assertIn("Research receipt required", hard)
-                with mock.patch.dict(
-                    os.environ, {"CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT": "1"}
-                ):
-                    soft = self.guard._research_before_mutation_reason(
-                        "PreToolUse", True, "soft-sess"
-                    )
+                with mock.patch.dict(os.environ, {"CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT": "1"}):
+                    soft = self.guard._research_before_mutation_reason("PreToolUse", True, "soft-sess")
                     self.assertIsNone(soft)
 
     def test_wake_pack_owner_only_and_locator(self):
@@ -109,31 +88,18 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            written = self.wake.write_wake_pack(
-                "L0: doctor first. L1: repair heal.",
-                project=project,
-                source="owner",
-            )
+            written = self.wake.write_wake_pack("L0: doctor first. L1: repair heal.", project=project, source="owner", )
             self.assertEqual("written", written["status"])
-            drafted = self.wake.write_wake_pack(
-                "draft from mempalace should not overwrite",
-                project=project,
-                source="mempalace",
-            )
+            drafted = self.wake.write_wake_pack("draft from mempalace should not overwrite", project=project, source="mempalace", )
             self.assertEqual("drafted", drafted["status"])
-            self.assertEqual(
-                "L0: doctor first. L1: repair heal.",
-                self.wake.read_wake_pack(project),
-            )
+            self.assertEqual("L0: doctor first. L1: repair heal.", self.wake.read_wake_pack(project), )
             locator = self.wake.session_start_locator(project)
             self.assertIn("wake-pack.md", locator)
             self.assertNotIn("doctor first", locator)
 
     def test_session_start_bans_memory_prose_includes_wake_locator(self):
         context = self.lifecycle.session_start_context("tok", "activation")
-        self.assertLessEqual(
-            len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES
-        )
+        self.assertLessEqual(len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES)
         self.assertNotIn("wake-pack.md", context)  # epic #6342: lean SessionStart
         self.assertNotIn("memory remember", context.casefold())
         self.assertNotIn("MemPalace palace dump", context)
@@ -150,9 +116,7 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
         self.assertEqual("graphify", self.retrieve.pick_store("deliver the open work item"))
         self.assertEqual("memory", self.retrieve.pick_store("has this constraint bitten us?"))
         self.assertEqual("mempalace", self.retrieve.pick_store("what happened before this session"))
-        self.assertEqual(
-            "memory", self.retrieve.pick_store("deliver the open work item", store="memory")
-        )
+        self.assertEqual("memory", self.retrieve.pick_store("deliver the open work item", store="memory"))
         completed = subprocess.run(  # nosec B603
             [sys.executable, str(TOOL), "retrieve", "--dry-run", "has this bitten us?"],
             cwd=ROOT,
@@ -168,17 +132,10 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
     def test_used_receipt_includes_a_bounded_excerpt(self):
         body = "src=chaos-engine/hooks/guard.py L714\n" + ("x" * 5000)
         completed = mock.Mock(returncode=0, stdout=body, stderr="")
-        with (
-            mock.patch.object(self.retrieve.subprocess, "run", return_value=completed),
-            mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)),
-            mock.patch.object(self.retrieve, "_record_store_outcome"),
-        ):
+        with (mock.patch.object(self.retrieve.subprocess, "run", return_value=completed), mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)), mock.patch.object(self.retrieve, "_record_store_outcome"), ):
             receipt = self.retrieve._run_store(ROOT, "graphify", "what calls guard")
         self.assertEqual("used", receipt["status"])
-        self.assertEqual(
-            [{"path": "chaos-engine/hooks/guard.py", "line": 714}],
-            receipt["hits"],
-        )
+        self.assertEqual([{"path": "chaos-engine/hooks/guard.py", "line": 714}], receipt["hits"], )
         self.assertIn("chaos-engine/hooks/guard.py", receipt["excerpt"])
         self.assertLessEqual(len(receipt["excerpt"].encode("utf-8")), 800)
         self.assertEqual(len(receipt["excerpt"].encode("utf-8")), receipt["bytes"])
@@ -187,11 +144,7 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
     def test_memory_store_uses_the_pinned_cli_query_verb(self):
         """#6329: `memory search` does not exist; the pinned CLI answers `memory query`."""
         completed = mock.Mock(returncode=0, stdout="# Memory\n1 matched", stderr="")
-        with (
-            mock.patch.object(self.retrieve.subprocess, "run", return_value=completed) as run,
-            mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)),
-            mock.patch.object(self.retrieve, "_record_store_outcome"),
-        ):
+        with (mock.patch.object(self.retrieve.subprocess, "run", return_value=completed) as run, mock.patch.object(self.retrieve, "_tool_py", return_value=tool_entry(ROOT)), mock.patch.object(self.retrieve, "_record_store_outcome"), ):
             receipt = self.retrieve._run_store(ROOT, "memory", "project lock collision")
         argv = run.call_args.args[0]
         self.assertEqual(["memory", "query", "project lock collision"], argv[2:])
@@ -209,11 +162,7 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
             self.skipTest(f"memory CLI unavailable: {error}")
         if completed.returncode != 0 or "Commands:" not in completed.stdout:
             self.skipTest("memory CLI is not installed on this machine")
-        commands = {
-            line.split()[0]
-            for line in completed.stdout.split("Commands:", 1)[1].splitlines()
-            if line.startswith("  ") and line.strip()
-        }
+        commands = {line.split()[0] for line in completed.stdout.split("Commands:", 1)[1].splitlines() if line.startswith("  ") and line.strip()}
         self.assertIn("query", commands)
         self.assertNotIn("search", commands)
 
@@ -234,15 +183,9 @@ class WaveCLedgerRetrieveLearningTests(unittest.TestCase):
             self.assertFalse(result["draftPrs"])
             self.assertEqual("issues-first", result["disposition"])
             self.assertEqual("learning-session-portable-finalize", result["kind"])
-            command = (
-                "python3 .chaos-engine/runtime/learning_session.py finalize "
-                "--session-id wave-c-learn"
-            )
+            command = ("python3 .chaos-engine/runtime/learning_session.py finalize " "--session-id wave-c-learn")
             self.assertTrue(self.guard.learning_session_finalize_command(command))
-            mono = (
-                "python3 scripts/agents/learning_session.py finalize "
-                "--session-id wave-c-learn"
-            )
+            mono = ("python3 scripts/agents/learning_session.py finalize " "--session-id wave-c-learn")
             self.assertTrue(self.guard.learning_session_finalize_command(mono))
 
     def test_docs_mention_wave_c_surfaces(self):

@@ -42,11 +42,7 @@ class SolidificationTests(unittest.TestCase):
             repository="ShaftHQ/chaosengine-harness",
             source_label="main",
             elapsed="00:01",
-            blockers=[{
-                "name": "mempalace-config",
-                "reason": "config drift",
-                "fixNext": "python3 .chaos-engine/install.py repair --project . --component mempalace",
-            }],
+            blockers=[{"name": "mempalace-config", "reason": "config drift", "fixNext": "python3 .chaos-engine/install.py repair --project . --component mempalace", }],
         )
         self.assertNotIn("(20/20)", report)
         self.assertIn("mempalace-config", report)
@@ -78,9 +74,7 @@ class SolidificationTests(unittest.TestCase):
                     seen["complete"] = name
 
             reporter = Reporter()
-            BOOT._run_optimize_existing(
-                project, reporter=reporter, remaining=lambda _name: (), scope="project", phase="mcp"
-            )
+            BOOT._run_optimize_existing(project, reporter=reporter, remaining=lambda _name: (), scope="project", phase="mcp")
             self.assertEqual("Optimize existing setup", seen["start"])
             self.assertEqual("Optimize existing setup", seen["complete"])
             self.assertIn("converted 1 MCP", reporter.detail)
@@ -94,26 +88,10 @@ class SolidificationTests(unittest.TestCase):
                 return {
                     "status": "recovery-required",
                     "commit": "b" * 40,
-                    "components": {
-                        "mempalace-config": {
-                            "status": "recovery-required",
-                            "taskImpact": "required",
-                            "detail": "drift",
-                            "fixNext": "repair",
-                        }
-                    },
-                    "escalatingChecks": [{
-                        "name": "mempalace-config",
-                        "status": "recovery-required",
-                        "reason": "drift",
-                        "fixNext": "repair",
-                    }],
+                    "components": {"mempalace-config": {"status": "recovery-required", "taskImpact": "required", "detail": "drift", "fixNext": "repair", }},
+                    "escalatingChecks": [{"name": "mempalace-config", "status": "recovery-required", "reason": "drift", "fixNext": "repair", }],
                 }
-            return {
-                "status": "healthy",
-                "commit": "b" * 40,
-                "components": {"core": {"status": "healthy"}},
-            }
+            return {"status": "healthy", "commit": "b" * 40, "components": {"core": {"status": "healthy"}}, }
 
         installer = mock.Mock()
         installer.doctor_with_dependencies.side_effect = doctor
@@ -153,12 +131,8 @@ class SolidificationTests(unittest.TestCase):
             (overlay / "VERSION").write_text("1.20261206.4\n", encoding="utf-8")
             pinned = "a" * 40
             recorded = "b" * 40
-            (overlay / "manifest.json").write_text(
-                json.dumps({"source": {"commit": pinned}}), encoding="utf-8"
-            )
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps({"coreCommit": recorded}), encoding="utf-8"
-            )
+            (overlay / "manifest.json").write_text(json.dumps({"source": {"commit": pinned}}), encoding="utf-8")
+            (project / ".chaos-engine-hosts.json").write_text(json.dumps({"coreCommit": recorded}), encoding="utf-8")
             components = {"core": {"status": "healthy"}}
             INSTALL._attach_l84_l92_doctor_findings(project, overlay, components)
             self.assertEqual("sync-advisory", components["core"]["status"])

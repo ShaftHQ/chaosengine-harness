@@ -20,18 +20,7 @@ PARITY_PATH = ROOT / "scripts" / "ci" / "agent_harness_parity.json"
 CI_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 CONTRACT_PATH = ROOT / ".github" / "workflows" / "installer-contract.yml"
 
-HOSTS = {
-    "claude",
-    "codex",
-    "grok",
-    "gemini",
-    "copilot",
-    "cursor",
-    "opencode",
-    "antigravity",
-    "grok-bot",
-    "openbot",
-}
+HOSTS = {"claude", "codex", "grok", "gemini", "copilot", "cursor", "opencode", "antigravity", "grok-bot", "openbot", }
 CAPABILITIES = {
     "entry_point_autoload",
     "session_start_identity",
@@ -58,14 +47,7 @@ def load_module(path: Path, name: str):
 
 
 def run_tool(*arguments: str, cwd: Path | None = None, env: dict[str, str] | None = None):
-    return subprocess.run(
-        [sys.executable, str(tool_entry(ROOT)), *arguments],
-        cwd=str(cwd or ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return subprocess.run([sys.executable, str(tool_entry(ROOT)), *arguments], cwd=str(cwd or ROOT), env=env, capture_output=True, text=True, check=False, )
 
 
 def read_json(path: Path) -> dict:
@@ -115,13 +97,7 @@ def test_manifest_lists_every_host_with_real_fields() -> None:
         assert layout_file(item["mcp"]["path"]).is_file(), item["id"]
         assert item["mcp"]["github_mcp"] is False, item["id"]
         assert "github" not in " ".join(item["mcp"]["servers"]).casefold(), item["id"]
-        assert set(item["hooks"]) <= {
-            "SessionStart",
-            "UserPromptSubmit",
-            "PreToolUse",
-            "PostToolUse",
-            "Stop",
-        }
+        assert set(item["hooks"]) <= {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", }
     assert set(manifest["backstop_hosts"]) == BACKSTOP_HOSTS
 
 
@@ -143,9 +119,7 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
                 if proof.startswith("control:"):
                     assert len(proof.split(":", 1)[1].strip()) > len(proof_path(proof))
     assert rows["architect_skill"]["claude"] == ["skills/architect/SKILL.md"]
-    assert rows["technical_presentations_skill"]["claude"] == [
-        "skills/technical-presentations/SKILL.md"
-    ]
+    assert rows["technical_presentations_skill"]["claude"] == ["skills/technical-presentations/SKILL.md"]
 
 
 def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
@@ -162,10 +136,7 @@ def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:
     assert "pre-done --gate" in push
     assert "force-push" in push
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "config", "core.hooksPath", "chaos-engine-hooks"],
-        check=True,
-    )
+    subprocess.run(["git", "-C", str(tmp_path), "config", "core.hooksPath", "chaos-engine-hooks"], check=True, )
     hooks = tmp_path / "chaos-engine-hooks"
     hooks.mkdir()
     (hooks / "secret_guard.py").write_bytes((runtime_root(ROOT) / "secret_guard.py").read_bytes())
@@ -185,10 +156,7 @@ def test_entry_bot_paste_is_stable_and_bounded() -> None:
 
 def test_verify_turn_prints_one_stable_body(tmp_path: Path) -> None:
     fixture = tmp_path / "turn.json"
-    fixture.write_text(
-        json.dumps({"entry": True, "retrieve": True, "gates": ["pre-done", "ethics-check"]}),
-        encoding="utf-8",
-    )
+    fixture.write_text(json.dumps({"entry": True, "retrieve": True, "gates": ["pre-done", "ethics-check"]}), encoding="utf-8", )
     first = run_tool("verify-turn", "--fixture", str(fixture))
     second = run_tool("verify-turn", "--fixture", str(fixture))
     assert first.returncode == 0, first.stderr
@@ -199,10 +167,7 @@ def test_verify_turn_prints_one_stable_body(tmp_path: Path) -> None:
 
 def test_verify_turn_fails_a_missing_gate(tmp_path: Path) -> None:
     fixture = tmp_path / "turn.json"
-    fixture.write_text(
-        json.dumps({"entry": True, "retrieve": True, "gates": ["pre-done"]}),
-        encoding="utf-8",
-    )
+    fixture.write_text(json.dumps({"entry": True, "retrieve": True, "gates": ["pre-done"]}), encoding="utf-8", )
     result = run_tool("verify-turn", "--fixture", str(fixture))
     assert result.returncode == 1
     assert "verify-turn: FAIL" in result.stdout
@@ -217,11 +182,7 @@ def test_shipped_checks_still_have_their_source_proofs() -> None:
         "install_parts/04.py": ("activationProof", "Detected client marketplace/plugin activation"),
         "install_parts/03.py": ("_locked=True",),
         "runtime/hosts_parts/06.py": ("/hooks-trust",),
-        "runtime/hosts_parts/02.py": (
-            "copilot_instruction_block",
-            ".github/copilot-instructions.md",
-            ".opencode/plugins/chaos-engine/index.js",
-        ),
+        "runtime/hosts_parts/02.py": ("copilot_instruction_block", ".github/copilot-instructions.md", ".opencode/plugins/chaos-engine/index.js", ),
         "runtime/worktree_overlay.py": ("primary hook is a symlink",),
         "runtime/hosts_parts/05.py": ('"UserPromptSubmit"',),
         "runtime/dependencies_parts/00.py": ("-ExecutionPolicy", "ByPass"),
@@ -249,12 +210,7 @@ def test_posix_stale_lock_timeout_is_pure() -> None:
 
 def test_line_endings_rule_is_not_a_new_untracked_file() -> None:
     attributes = ROOT / ".gitattributes"
-    tracked = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "--error-unmatch", ".gitattributes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--error-unmatch", ".gitattributes"], capture_output=True, text=True, check=False, )
     if tracked.returncode == 0:
         text = attributes.read_text(encoding="utf-8")
         for suffix in ("sh", "py", "md"):

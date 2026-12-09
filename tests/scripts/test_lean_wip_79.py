@@ -108,14 +108,7 @@ def test_seven_wastes_cycle_time_and_feedback_receipt(tmp_path: Path):
     ledger = {
         "schemaVersion": 1,
         "totals": {"localPromptTokens": 1, "localCompletionTokens": 1, "cloudPromptTokens": 0, "cloudCompletionTokens": 0},
-        "waste": {
-            "tokenWaste": 1,
-            "contextWaste": 0,
-            "reworkWaste": 0,
-            "source": "digest",
-            "softwareWastes": {"defects": "tagged", "waiting": "waived", "not-a-waste": "tagged"},
-            "prompt": "do not store this transcript",
-        },
+        "waste": {"tokenWaste": 1, "contextWaste": 0, "reworkWaste": 0, "source": "digest", "softwareWastes": {"defects": "tagged", "waiting": "waived", "not-a-waste": "tagged"}, "prompt": "do not store this transcript", },
         "feedbackReceipt": {"id": "fb-1", "accepted": True, "prompt": "hidden"},
         "cycleTimeSeconds": 12,
     }
@@ -127,13 +120,7 @@ def test_seven_wastes_cycle_time_and_feedback_receipt(tmp_path: Path):
     assert row["cycleTimeSeconds"] == 12
     assert "do not store this transcript" not in json.dumps(row)
     assert "hidden" not in json.dumps(row)
-    receipt = handoff_receipt.build(
-        task="gate",
-        head_sha="abc",
-        waste={"tokenWaste": 1, "softwareWastes": {"motion": "waived"}, "source": "digest"},
-        feedback_receipt={"id": "fb-2", "accepted": False},
-        cycle_time_seconds=9,
-    )
+    receipt = handoff_receipt.build(task="gate", head_sha="abc", waste={"tokenWaste": 1, "softwareWastes": {"motion": "waived"}, "source": "digest"}, feedback_receipt={"id": "fb-2", "accepted": False}, cycle_time_seconds=9, )
     assert receipt["waste"]["softwareWastes"]["waived"] == ["motion"]
     assert receipt["feedbackReceipt"]["id"] == "fb-2"
     assert receipt["cycleTimeSeconds"] == 9
@@ -145,12 +132,7 @@ def test_lead_blocked_and_queue_time_and_pull_block():
     times = task_ledger.flow_times(item)
     assert times == {"leadTimeSeconds": 40, "blockedTimeSeconds": 5, "queueTimeSeconds": 10}
     assert dod.flow_times(item) == times
-    ledger = {
-        "items": [
-            {"id": "a", "status": "done", "defect_type": "visual-inventory"},
-            {"id": "b", "status": "todo", "defect_type": "visual-inventory"},
-        ]
-    }
+    ledger = {"items": [{"id": "a", "status": "done", "defect_type": "visual-inventory"}, {"id": "b", "status": "todo", "defect_type": "visual-inventory"}, ]}
     blocked = dod.next_pull(ledger)
     assert blocked["ok"] is False
     assert "visual-inventory" in blocked["blocked"]

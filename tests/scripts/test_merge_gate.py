@@ -36,14 +36,7 @@ def load():
 
 def ready(**overrides):
     snapshot = {
-        "checks": [
-            {"name": "installer", "status": "COMPLETED", "conclusion": "SUCCESS"},
-            {
-                "name": "Offline structure and syntax checks",
-                "status": "COMPLETED",
-                "conclusion": "SUCCESS",
-            },
-        ],
+        "checks": [{"name": "installer", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", }, ],
         "unresolved": 0,
         "hasNextPage": False,
         "mergeStateStatus": "CLEAN",
@@ -69,19 +62,13 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("installer is not successful", self.reason("gh pr merge 76 --merge", snapshot))
 
     def test_empty_rollup_has_not_finished(self):
-        self.assertIn(
-            "CI checks have not finished",
-            self.reason("gh pr merge 76 --merge", ready(checks=[])),
-        )
+        self.assertIn("CI checks have not finished", self.reason("gh pr merge 76 --merge", ready(checks=[])), )
 
     def test_success_and_no_open_threads_allows_merge(self):
         self.assertEqual("", self.reason("gh pr merge 76 --merge", ready()))
 
     def test_unresolved_thread_blocks(self):
-        self.assertIn(
-            "review comments are still open",
-            self.reason("gh pr merge 76 --merge", ready(unresolved=1)),
-        )
+        self.assertIn("review comments are still open", self.reason("gh pr merge 76 --merge", ready(unresolved=1)), )
 
     def test_auto_does_not_bypass_a_pending_check(self):
         snapshot = ready(checks=[{"name": "installer", "status": "IN_PROGRESS", "conclusion": ""}])
@@ -113,14 +100,8 @@ class MergeGateTests(unittest.TestCase):
                 self.assertIn("is not successful", self.reason("gh pr merge 76 --merge", snapshot))
 
     def test_status_context_success_allows_and_pending_denies(self):
-        self.assertEqual(
-            "",
-            self.reason("gh pr merge 76 --merge", ready(checks=[{"context": "ci", "state": "SUCCESS"}])),
-        )
-        self.assertIn(
-            "has not finished",
-            self.reason("gh pr merge 76 --merge", ready(checks=[{"context": "ci", "state": "PENDING"}])),
-        )
+        self.assertEqual("", self.reason("gh pr merge 76 --merge", ready(checks=[{"context": "ci", "state": "SUCCESS"}])), )
+        self.assertIn("has not finished", self.reason("gh pr merge 76 --merge", ready(checks=[{"context": "ci", "state": "PENDING"}])), )
 
     def test_probe_exception_fails_closed(self):
         def boom(_target):
@@ -139,16 +120,10 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("could not be read", self.reason("gh pr merge 76 --merge", ready(unresolved=True)))
 
     def test_compound_merge_is_still_gated(self):
-        self.assertIn(
-            "CI checks have not finished",
-            self.reason("true && gh pr merge 76 --merge", ready(checks=[])),
-        )
+        self.assertIn("CI checks have not finished", self.reason("true && gh pr merge 76 --merge", ready(checks=[])), )
 
     def test_piped_merge_cannot_skip_the_gate(self):
-        reason = self.guard.merge_before_ready_reason(
-            "gh pr checks 76 | gh pr merge 76 --merge",
-            probe=lambda _target: ready(),
-        )
+        reason = self.guard.merge_before_ready_reason("gh pr checks 76 | gh pr merge 76 --merge", probe=lambda _target: ready(), )
         self.assertIn("could not be read", reason)
 
     def test_repo_flag_keeps_the_pull_request_number(self):
@@ -158,13 +133,7 @@ class MergeGateTests(unittest.TestCase):
             seen.append(target)
             return ready()
 
-        self.assertEqual(
-            "",
-            self.guard.merge_before_ready_reason(
-                "gh pr merge --repo ShaftHQ/chaosengine-harness 76 --merge",
-                probe=probe,
-            ),
-        )
+        self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge --repo ShaftHQ/chaosengine-harness 76 --merge", probe=probe, ), )
         self.assertEqual(["76"], seen)
 
     def test_attached_repo_flag_keeps_the_pull_request_number(self):
@@ -174,13 +143,7 @@ class MergeGateTests(unittest.TestCase):
             seen.append(target)
             return ready()
 
-        self.assertEqual(
-            "",
-            self.guard.merge_before_ready_reason(
-                "gh pr merge -R=ShaftHQ/chaosengine-harness 12 --merge",
-                probe=probe,
-            ),
-        )
+        self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge -R=ShaftHQ/chaosengine-harness 12 --merge", probe=probe, ), )
         self.assertEqual(["12"], seen)
 
     def test_merge_without_a_number_still_reads_the_current_pull_request(self):
@@ -198,10 +161,7 @@ class MergeGateTests(unittest.TestCase):
         self.assertIn("could not be read", reason)
 
     def test_unparsed_merge_fails_closed(self):
-        reason = self.guard.merge_before_ready_reason(
-            'gh pr merge 76 --body "unterminated',
-            probe=lambda _target: ready(),
-        )
+        reason = self.guard.merge_before_ready_reason('gh pr merge 76 --body "unterminated', probe=lambda _target: ready(), )
         self.assertIn("could not be read", reason)
 
     def test_removing_the_success_check_would_fail_this_test(self):
@@ -250,12 +210,7 @@ class MergeGateTests(unittest.TestCase):
 
         self.guard.live_merge_probe = probe
         _receipt, _mutation, reason = self.guard._command_guard_state(
-            {
-                "hook_event_name": "PreToolUse",
-                "cwd": str(ROOT),
-                "session_id": "merge-gate-unit",
-                "tool_name": "Bash",
-            },
+            {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": "merge-gate-unit", "tool_name": "Bash", },
             "PreToolUse",
             ("gh pr merge 76 --auto --merge",),
             "Bash",
@@ -269,11 +224,7 @@ class MergeGateTests(unittest.TestCase):
 
     def test_quoted_body_separators_still_gate_the_merge(self):
         pending = ready(checks=[{"name": "installer", "status": "IN_PROGRESS", "conclusion": ""}])
-        commands = (
-            'gh pr merge 76 --merge --body "a && b"',
-            "gh pr merge 76 --merge --body \"line1\nline2\"",
-            "gh pr merge 76 --merge --body 'a; b'",
-        )
+        commands = ('gh pr merge 76 --merge --body "a && b"', "gh pr merge 76 --merge --body \"line1\nline2\"", "gh pr merge 76 --merge --body 'a; b'", )
         for command in commands:
             seen = []
 
@@ -304,14 +255,7 @@ class MergeGateTests(unittest.TestCase):
                         "cwd": temporary,
                         "tool_name": "Bash",
                         "tool_input": {"command": "gh pr merge 99 --auto --merge"},
-                        "tool_response": {
-                            "status": "error",
-                            "exit_code": 1,
-                            "stderr": (
-                                "GraphQL: Resource not accessible by integration "
-                                "(EnablePullRequestAutoMerge)\nHTTP 403\n"
-                            ),
-                        },
+                        "tool_response": {"status": "error", "exit_code": 1, "stderr": ("GraphQL: Resource not accessible by integration " "(EnablePullRequestAutoMerge)\nHTTP 403\n"), },
                         "session_id": session,
                     },
                     "grok",
@@ -319,16 +263,7 @@ class MergeGateTests(unittest.TestCase):
                 self.assertEqual(0, posted)
                 captured = io.StringIO()
                 with redirect_stdout(captured):
-                    blocked = self.guard._run_event(
-                        {
-                            "hook_event_name": "PreToolUse",
-                            "cwd": temporary,
-                            "tool_name": "Bash",
-                            "tool_input": {"command": "gh pr merge 99 --auto --merge"},
-                            "session_id": session,
-                        },
-                        "grok",
-                    )
+                    blocked = self.guard._run_event({"hook_event_name": "PreToolUse", "cwd": temporary, "tool_name": "Bash", "tool_input": {"command": "gh pr merge 99 --auto --merge"}, "session_id": session, }, "grok", )
             text = captured.getvalue().casefold()
             self.assertNotEqual(0, blocked)
             self.assertIn("403", text)
@@ -359,14 +294,7 @@ class MergeGateTests(unittest.TestCase):
                         "cwd": temporary,
                         "tool_name": "Bash",
                         "tool_input": {"command": "gh pr merge 99 --auto --merge"},
-                        "tool_response": {
-                            "status": "error",
-                            "exit_code": 1,
-                            "stderr": (
-                                "GraphQL: Resource not accessible by integration "
-                                "(EnablePullRequestAutoMerge)\nHTTP 403\n"
-                            ),
-                        },
+                        "tool_response": {"status": "error", "exit_code": 1, "stderr": ("GraphQL: Resource not accessible by integration " "(EnablePullRequestAutoMerge)\nHTTP 403\n"), },
                         "session_id": session,
                     },
                     "grok",
@@ -374,16 +302,7 @@ class MergeGateTests(unittest.TestCase):
                 self.assertEqual(0, posted)
                 captured = io.StringIO()
                 with redirect_stdout(captured):
-                    blocked = self.guard._run_event(
-                        {
-                            "hook_event_name": "PreToolUse",
-                            "cwd": temporary,
-                            "tool_name": "Bash",
-                            "tool_input": {"command": multiline},
-                            "session_id": session,
-                        },
-                        "grok",
-                    )
+                    blocked = self.guard._run_event({"hook_event_name": "PreToolUse", "cwd": temporary, "tool_name": "Bash", "tool_input": {"command": multiline}, "session_id": session, }, "grok", )
             text = captured.getvalue().casefold()
             self.assertNotEqual(0, blocked)
             self.assertIn("403", text)
@@ -391,11 +310,7 @@ class MergeGateTests(unittest.TestCase):
 
     def test_backslash_continuation_still_hits_the_probe(self):
         pending = ready(checks=[{"name": "installer", "status": "IN_PROGRESS", "conclusion": ""}])
-        commands = (
-            ("gh pr merge 99 --merge \\\n--auto", "99"),
-            ('gh pr merge 76 --merge \\\n--body "long"', "76"),
-            ("gh pr merge \\\n76 --merge", "76"),
-        )
+        commands = (("gh pr merge 99 --merge \\\n--auto", "99"), ('gh pr merge 76 --merge \\\n--body "long"', "76"), ("gh pr merge \\\n76 --merge", "76"), )
         for command, number in commands:
             seen = []
 
@@ -407,27 +322,13 @@ class MergeGateTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual([number], seen)
                 self.assertIn("installer has not finished", reason)
-        self.assertEqual(
-            ["gh pr merge 99 --merge --auto"],
-            self.guard._merge_command_statements("gh pr merge 99 --merge \\\n--auto"),
-        )
-        self.assertEqual(
-            ["echo \\\\", "gh pr merge 76 --merge"],
-            self.guard._merge_command_statements("echo \\\\\ngh pr merge 76 --merge"),
-        )
-        self.assertEqual(
-            ['gh pr merge 76 --merge --body "a\nb"'],
-            self.guard._merge_command_statements('gh pr merge 76 --merge --body "a\nb"'),
-        )
+        self.assertEqual(["gh pr merge 99 --merge --auto"], self.guard._merge_command_statements("gh pr merge 99 --merge \\\n--auto"), )
+        self.assertEqual(["echo \\\\", "gh pr merge 76 --merge"], self.guard._merge_command_statements("echo \\\\\ngh pr merge 76 --merge"), )
+        self.assertEqual(['gh pr merge 76 --merge --body "a\nb"'], self.guard._merge_command_statements('gh pr merge 76 --merge --body "a\nb"'), )
 
 
 def _required_green():
-    return {
-        "name": "Offline structure and syntax checks",
-        "status": "COMPLETED",
-        "conclusion": "SUCCESS",
-        "isRequired": True,
-    }
+    return {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, }
 
 
 class InstallerContractMergeGateTests(unittest.TestCase):
@@ -436,79 +337,28 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         cls.guard = load()
 
     def test_installer_contract_paths_are_the_installer_surface(self):
-        self.assertEqual(
-            (
-                "install.py",
-                "bootstrap.py",
-                "runtime/dependencies.py",
-                "install.sh",
-                "install.ps1",
-            ),
-            self.guard._INSTALLER_CONTRACT_PATHS,
-        )
+        self.assertEqual(("install.py", "bootstrap.py", "runtime/dependencies.py", "install.sh", "install.ps1", ), self.guard._INSTALLER_CONTRACT_PATHS, )
 
     def test_failed_installer_cell_blocks_an_installer_diff(self):
-        cell = {
-            "name": "ubuntu-latest upgrade empty",
-            "status": "COMPLETED",
-            "conclusion": "FAILURE",
-            "isRequired": False,
-        }
-        for files in (
-            ["runtime/dependencies.py"],
-            ["./runtime/dependencies.py"],
-            ["runtime\\dependencies.py"],
-        ):
+        cell = {"name": "ubuntu-latest upgrade empty", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, }
+        for files in (["runtime/dependencies.py"], ["./runtime/dependencies.py"], ["runtime\\dependencies.py"], ):
             with self.subTest(files=files):
-                snapshot = ready(
-                    checks=[_required_green(), cell],
-                    files=files,
-                    mergeStateStatus="UNSTABLE",
-                )
+                snapshot = ready(checks=[_required_green(), cell], files=files, mergeStateStatus="UNSTABLE", )
                 reason = self.guard.merge_readiness_reason(snapshot)
                 self.assertIn("installer-contract", reason)
                 self.assertIn("ubuntu-latest upgrade empty", reason)
                 self.assertNotIn("UNSTABLE", reason)
 
     def test_workflow_name_blocks_an_installer_diff(self):
-        snapshot = ready(
-            checks=[
-                _required_green(),
-                {
-                    "name": "build",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "FAILURE",
-                    "isRequired": False,
-                },
-            ],
-            files=["install.py"],
-        )
+        snapshot = ready(checks=[_required_green(), {"name": "build", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, }, ], files=["install.py"], )
         reason = self.guard.merge_readiness_reason(snapshot)
         self.assertIn("installer-contract", reason)
         self.assertIn("build", reason)
 
     def test_pending_and_cancelled_installer_checks_block_installer_diffs(self):
-        pending = {
-            "name": "macos-latest upgrade empty",
-            "status": "IN_PROGRESS",
-            "conclusion": "",
-            "isRequired": False,
-        }
-        cancelled = {
-            "name": "windows-latest fresh empty",
-            "workflowName": "Installer-Contract",
-            "status": "COMPLETED",
-            "conclusion": "CANCELLED",
-            "isRequired": False,
-        }
-        cases = (
-            (["install.py"], pending),
-            (["bootstrap.py"], pending),
-            (["install.sh"], cancelled),
-            (["install.ps1"], cancelled),
-            ([{"path": "./install.py"}], pending),
-        )
+        pending = {"name": "macos-latest upgrade empty", "status": "IN_PROGRESS", "conclusion": "", "isRequired": False, }
+        cancelled = {"name": "windows-latest fresh empty", "workflowName": "Installer-Contract", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, }
+        cases = ((["install.py"], pending), (["bootstrap.py"], pending), (["install.sh"], cancelled), (["install.ps1"], cancelled), ([{"path": "./install.py"}], pending), )
         for files, check in cases:
             with self.subTest(files=files, check=check["conclusion"] or check["status"]):
                 snapshot = ready(checks=[_required_green(), check], files=files)
@@ -518,79 +368,28 @@ class InstallerContractMergeGateTests(unittest.TestCase):
 
     def test_same_failed_cell_allows_a_docs_only_diff(self):
         snapshot = ready(
-            checks=[
-                _required_green(),
-                {
-                    "name": "ubuntu-latest upgrade empty",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "FAILURE",
-                    "isRequired": False,
-                },
-            ],
+            checks=[_required_green(), {"name": "ubuntu-latest upgrade empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, }, ],
             files=["README.md"],
             mergeStateStatus="UNSTABLE",
         )
         self.assertEqual("", self.guard.merge_readiness_reason(snapshot))
 
     def test_skipped_installer_cell_on_a_docs_diff_stays_allowed(self):
-        snapshot = ready(
-            checks=[
-                _required_green(),
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "status": "COMPLETED",
-                    "conclusion": "SKIPPED",
-                    "isRequired": False,
-                },
-            ],
-            files=["docs/layout.md"],
-        )
+        snapshot = ready(checks=[_required_green(), {"name": "ubuntu-latest fresh empty", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": False, }, ], files=["docs/layout.md"], )
         self.assertEqual("", self.guard.merge_readiness_reason(snapshot))
 
     def test_non_installer_failure_still_does_not_block_an_installer_diff(self):
-        snapshot = ready(
-            checks=[
-                _required_green(),
-                {
-                    "name": "codecov",
-                    "status": "COMPLETED",
-                    "conclusion": "FAILURE",
-                    "isRequired": False,
-                },
-            ],
-            files=["install.py", "runtime/dependencies.py"],
-        )
+        snapshot = ready(checks=[_required_green(), {"name": "codecov", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, }, ], files=["install.py", "runtime/dependencies.py"], )
         self.assertEqual("", self.guard.merge_readiness_reason(snapshot))
 
     def test_empty_check_list_still_blocks(self):
-        self.assertIn(
-            "CI checks have not finished",
-            self.guard.merge_readiness_reason(ready(checks=[], files=["install.py"])),
-        )
-        self.assertIn(
-            "CI checks have not finished",
-            self.guard.merge_readiness_reason(ready(checks=[])),
-        )
+        self.assertIn("CI checks have not finished", self.guard.merge_readiness_reason(ready(checks=[], files=["install.py"])), )
+        self.assertIn("CI checks have not finished", self.guard.merge_readiness_reason(ready(checks=[])), )
 
     def test_rollup_preserves_workflow_name_and_probe_reads_files(self):
         checks = self.guard.checks_from_rollup_contexts([
-            {
-                "__typename": "CheckRun",
-                "name": "ubuntu-latest upgrade empty",
-                "status": "COMPLETED",
-                "conclusion": "FAILURE",
-                "isRequired": False,
-                "checkSuite": {"workflowRun": {"workflow": {"name": "installer-contract"}}},
-            },
-            {
-                "__typename": "CheckRun",
-                "name": "build",
-                "status": "COMPLETED",
-                "conclusion": "SUCCESS",
-                "isRequired": True,
-                "workflowName": "offline",
-            },
+            {"__typename": "CheckRun", "name": "ubuntu-latest upgrade empty", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, "checkSuite": {"workflowRun": {"workflow": {"name": "installer-contract"}}}, },
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, "workflowName": "offline", },
             {"__typename": "StatusContext", "context": "ci", "state": "SUCCESS", "isRequired": True},
         ])
         self.assertEqual("installer-contract", checks[0]["workflowName"])
@@ -603,29 +402,11 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             seen.append(list(args))
             if args[:2] == ["pr", "view"]:
                 self.assertIn("files", args[args.index("--json") + 1])
-                return {
-                    "id": "PR_abc",
-                    "url": "https://github.com/acme/widgets/pull/9",
-                    "mergeStateStatus": "UNSTABLE",
-                    "statusCheckRollup": [],
-                    "files": [{"path": "runtime/dependencies.py", "additions": 1, "deletions": 0}],
-                }, ""
+                return {"id": "PR_abc", "url": "https://github.com/acme/widgets/pull/9", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": [], "files": [{"path": "runtime/dependencies.py", "additions": 1, "deletions": 0}], }, ""
             query = args[-1]
             if "reviewThreads" in query:
                 self.assertIn("files(first: 100)", query)
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "files": {"nodes": [{"path": "ignored-by-view.py"}]},
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                },
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"files": {"nodes": [{"path": "ignored-by-view.py"}]}, "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }, }}}}, ""
             self.assertIn("workflow { name }", query)
             self.assertIn("isRequired", query)
             return {
@@ -644,11 +425,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                                     "status": "COMPLETED",
                                                     "conclusion": "FAILURE",
                                                     "isRequired": False,
-                                                    "checkSuite": {
-                                                        "workflowRun": {
-                                                            "workflow": {"name": "installer-contract"}
-                                                        }
-                                                    },
+                                                    "checkSuite": {"workflowRun": {"workflow": {"name": "installer-contract"}}},
                                                 }],
                                             }
                                         }
@@ -670,34 +447,12 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         self.assertTrue(seen)
 
     def test_skipped_installer_cell_on_installer_diff_stays_allowed(self):
-        snapshot = ready(
-            checks=[
-                _required_green(),
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "SKIPPED",
-                    "isRequired": False,
-                },
-            ],
-            files=["install.py"],
-        )
+        snapshot = ready(checks=[_required_green(), {"name": "ubuntu-latest fresh empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "SKIPPED", "isRequired": False, }, ], files=["install.py"], )
         self.assertEqual("", self.guard.merge_readiness_reason(snapshot))
 
     def test_incomplete_file_list_fails_closed_on_red_installer_contract(self):
-        failed = {
-            "name": "ubuntu-latest upgrade empty",
-            "workflowName": "installer-contract",
-            "status": "COMPLETED",
-            "conclusion": "FAILURE",
-            "isRequired": False,
-        }
-        snapshot = ready(
-            checks=[_required_green(), failed],
-            files=["README.md"],
-            filesComplete=False,
-        )
+        failed = {"name": "ubuntu-latest upgrade empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, }
+        snapshot = ready(checks=[_required_green(), failed], files=["README.md"], filesComplete=False, )
         reason = self.guard.merge_readiness_reason(snapshot)
         self.assertIn("installer-contract", reason)
         self.assertIn("ubuntu-latest upgrade empty", reason)
@@ -705,44 +460,21 @@ class InstallerContractMergeGateTests(unittest.TestCase):
     def test_live_probe_paginates_pr_files_beyond_100_and_blocks(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_big",
-                    "url": "https://github.com/acme/widgets/pull/201",
-                    "mergeStateStatus": "UNSTABLE",
-                    "statusCheckRollup": [],
-                    "files": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                }, ""
+                return {"id": "PR_big", "url": "https://github.com/acme/widgets/pull/201", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": [], "files": [{"path": f"docs/file-{i}.md"} for i in range(100)], }, ""
             query = args[-1]
             if "reviewThreads" in query:
                 return {
                     "data": {
                         "repository": {
                             "pullRequest": {
-                                "files": {
-                                    "pageInfo": {"hasNextPage": True, "endCursor": "CUR100"},
-                                    "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                                },
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                },
+                                "files": {"pageInfo": {"hasNextPage": True, "endCursor": "CUR100"}, "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)], },
+                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], },
                             }
                         }
                     }
                 }, ""
             if 'after: "CUR100"' in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "files": {
-                                    "pageInfo": {"hasNextPage": False, "endCursor": "CUR143"},
-                                    "nodes": [{"path": "runtime/dependencies.py"}],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"files": {"pageInfo": {"hasNextPage": False, "endCursor": "CUR143"}, "nodes": [{"path": "runtime/dependencies.py"}], }}}}}, ""
             return {
                 "data": {
                     "repository": {
@@ -754,24 +486,14 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "Offline structure and syntax checks",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": True,
-                                                    },
+                                                    {"__typename": "CheckRun", "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
                                                     {
                                                         "__typename": "CheckRun",
                                                         "name": "windows-latest fresh shaft-dev",
                                                         "status": "COMPLETED",
                                                         "conclusion": "FAILURE",
                                                         "isRequired": False,
-                                                        "checkSuite": {
-                                                            "workflowRun": {
-                                                                "workflow": {"name": "installer-contract"}
-                                                            }
-                                                        },
+                                                        "checkSuite": {"workflowRun": {"workflow": {"name": "installer-contract"}}},
                                                     },
                                                 ],
                                             }
@@ -795,27 +517,15 @@ class InstallerContractMergeGateTests(unittest.TestCase):
     def test_live_probe_pagination_error_marks_files_incomplete_and_fails_closed(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_trunc",
-                    "url": "https://github.com/acme/widgets/pull/202",
-                    "mergeStateStatus": "UNSTABLE",
-                    "statusCheckRollup": [],
-                    "files": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                }, ""
+                return {"id": "PR_trunc", "url": "https://github.com/acme/widgets/pull/202", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": [], "files": [{"path": f"docs/file-{i}.md"} for i in range(100)], }, ""
             query = args[-1]
             if "reviewThreads" in query:
                 return {
                     "data": {
                         "repository": {
                             "pullRequest": {
-                                "files": {
-                                    "pageInfo": {"hasNextPage": True, "endCursor": "CUR100"},
-                                    "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                                },
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                },
+                                "files": {"pageInfo": {"hasNextPage": True, "endCursor": "CUR100"}, "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)], },
+                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], },
                             }
                         }
                     }
@@ -833,20 +543,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "Offline structure and syntax checks",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": True,
-                                                    },
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "ubuntu-latest upgrade empty",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "FAILURE",
-                                                        "isRequired": False,
-                                                    },
+                                                    {"__typename": "CheckRun", "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
+                                                    {"__typename": "CheckRun", "name": "ubuntu-latest upgrade empty", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, },
                                                 ],
                                             }
                                         }
@@ -870,44 +568,21 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             with self.subTest(page2_info=page2_info):
                 def fake(args, page2_info=page2_info):
                     if args[:2] == ["pr", "view"]:
-                        return {
-                            "id": "PR_p2",
-                            "url": "https://github.com/acme/widgets/pull/203",
-                            "mergeStateStatus": "UNSTABLE",
-                            "statusCheckRollup": [],
-                            "files": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                        }, ""
+                        return {"id": "PR_p2", "url": "https://github.com/acme/widgets/pull/203", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": [], "files": [{"path": f"docs/file-{i}.md"} for i in range(100)], }, ""
                     query = args[-1]
                     if "reviewThreads" in query:
                         return {
                             "data": {
                                 "repository": {
                                     "pullRequest": {
-                                        "files": {
-                                            "pageInfo": {"hasNextPage": True, "endCursor": "CUR100"},
-                                            "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                                        },
-                                        "reviewThreads": {
-                                            "pageInfo": {"hasNextPage": False},
-                                            "nodes": [],
-                                        },
+                                        "files": {"pageInfo": {"hasNextPage": True, "endCursor": "CUR100"}, "nodes": [{"path": f"docs/file-{i}.md"} for i in range(100)], },
+                                        "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], },
                                     }
                                 }
                             }
                         }, ""
                     if 'after: "CUR100"' in query:
-                        return {
-                            "data": {
-                                "repository": {
-                                    "pullRequest": {
-                                        "files": {
-                                            "pageInfo": page2_info,
-                                            "nodes": [{"path": f"docs/page2-{i}.md"} for i in range(100)],
-                                        }
-                                    }
-                                }
-                            }
-                        }, ""
+                        return {"data": {"repository": {"pullRequest": {"files": {"pageInfo": page2_info, "nodes": [{"path": f"docs/page2-{i}.md"} for i in range(100)], }}}}}, ""
                     return {
                         "data": {
                             "repository": {
@@ -919,20 +594,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                                     "contexts": {
                                                         "pageInfo": {"hasNextPage": False},
                                                         "nodes": [
-                                                            {
-                                                                "__typename": "CheckRun",
-                                                                "name": "Offline structure and syntax checks",
-                                                                "status": "COMPLETED",
-                                                                "conclusion": "SUCCESS",
-                                                                "isRequired": True,
-                                                            },
-                                                            {
-                                                                "__typename": "CheckRun",
-                                                                "name": "ubuntu-latest upgrade empty",
-                                                                "status": "COMPLETED",
-                                                                "conclusion": "FAILURE",
-                                                                "isRequired": False,
-                                                            },
+                                                            {"__typename": "CheckRun", "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
+                                                            {"__typename": "CheckRun", "name": "ubuntu-latest upgrade empty", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, },
                                                         ],
                                                     }
                                                 }
@@ -954,31 +617,10 @@ class InstallerContractMergeGateTests(unittest.TestCase):
     def test_live_probe_empty_graphql_with_100_view_files_fails_closed(self):
         def fake(args):
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "PR_v100",
-                    "url": "https://github.com/acme/widgets/pull/204",
-                    "mergeStateStatus": "UNSTABLE",
-                    "statusCheckRollup": [],
-                    "files": [{"path": f"docs/file-{i}.md"} for i in range(100)],
-                }, ""
+                return {"id": "PR_v100", "url": "https://github.com/acme/widgets/pull/204", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": [], "files": [{"path": f"docs/file-{i}.md"} for i in range(100)], }, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "files": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                },
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                },
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"files": {"pageInfo": {"hasNextPage": False}, "nodes": [], }, "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }, }}}}, ""
             return {
                 "data": {
                     "repository": {
@@ -990,20 +632,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "Offline structure and syntax checks",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": True,
-                                                    },
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "name": "ubuntu-latest upgrade empty",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "FAILURE",
-                                                        "isRequired": False,
-                                                    },
+                                                    {"__typename": "CheckRun", "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
+                                                    {"__typename": "CheckRun", "name": "ubuntu-latest upgrade empty", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": False, },
                                                 ],
                                             }
                                         }
@@ -1028,15 +658,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             filesComplete=True,
             checks=[
                 {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "CANCELLED",
-                    "isRequired": False,
-                    "steps": [],
-                    "runAttempt": 1,
-                },
+                {"name": "ubuntu-latest fresh empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, "steps": [], "runAttempt": 1, },
             ],
         )
         reason_first = self.guard.merge_readiness_reason(first)
@@ -1049,15 +671,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             filesComplete=True,
             checks=[
                 {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "CANCELLED",
-                    "isRequired": False,
-                    "steps": [],
-                    "runAttempt": 2,
-                },
+                {"name": "ubuntu-latest fresh empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, "steps": [], "runAttempt": 2, },
             ],
         )
         reason_second = self.guard.merge_readiness_reason(second)
@@ -1070,56 +684,27 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             filesComplete=True,
             checks=[
                 {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "workflowName": "installer-contract",
-                    "status": "COMPLETED",
-                    "conclusion": "CANCELLED",
-                    "isRequired": False,
-                    "steps": [{"name": "Checkout", "conclusion": "cancelled"}],
-                },
+                {"name": "ubuntu-latest fresh empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, "steps": [{"name": "Checkout", "conclusion": "cancelled"}], },
             ],
         )
         self.assertIn("is not successful", self.guard.merge_readiness_reason(with_steps))
 
-        other_wf = ready(
-            checks=[
-                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "CANCELLED", "steps": []},
-            ],
-        )
+        other_wf = ready(checks=[{"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "CANCELLED", "steps": []}, ], )
         self.assertIn("is not successful", self.guard.merge_readiness_reason(other_wf))
 
     def test_cancelled_installer_contract_empty_steps_with_stepCount_zero(self):
-        check = {
-            "name": "ubuntu-latest fresh empty-count",
-            "workflowName": "installer-contract",
-            "status": "COMPLETED",
-            "conclusion": "CANCELLED",
-            "stepCount": 0,
-        }
+        check = {"name": "ubuntu-latest fresh empty-count", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "stepCount": 0, }
         reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
         self.assertIn("runner reclaim", reason)
         self.assertIn("pending a rerun", reason)
 
     def test_cancelled_installer_contract_empty_steps_with_stepCount_positive_is_not_empty(self):
-        check = {
-            "name": "ubuntu-latest fresh empty-contradiction",
-            "workflowName": "installer-contract",
-            "status": "COMPLETED",
-            "conclusion": "CANCELLED",
-            "steps": [],
-            "stepCount": 3,
-        }
+        check = {"name": "ubuntu-latest fresh empty-contradiction", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "steps": [], "stepCount": 3, }
         reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
         self.assertIn("is not successful", reason)
 
     def test_cancelled_installer_contract_missing_step_info_is_not_successful(self):
-        check = {
-            "name": "ubuntu-latest fresh no-step-info",
-            "workflowName": "installer-contract",
-            "status": "COMPLETED",
-            "conclusion": "CANCELLED",
-        }
+        check = {"name": "ubuntu-latest fresh no-step-info", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", }
         reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
         self.assertIn("is not successful", reason)
 
@@ -1165,16 +750,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                 return {"id": 9901, "steps": [], "run_attempt": 1}, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]},
-                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []},
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]}, "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}, }}}}, ""
             return {
                 "data": {
                     "repository": {
@@ -1186,22 +762,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "databaseId": 1001,
-                                                        "name": "Offline structure and syntax checks",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": True,
-                                                    },
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "databaseId": 9901,
-                                                        "name": "ubuntu-latest fresh empty",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "CANCELLED",
-                                                        "isRequired": False,
-                                                    },
+                                                    {"__typename": "CheckRun", "databaseId": 1001, "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
+                                                    {"__typename": "CheckRun", "databaseId": 9901, "name": "ubuntu-latest fresh empty", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, },
                                                 ],
                                             }
                                         }
@@ -1243,16 +805,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                 return {"id": 98765, "steps": [], "run_attempt": 1}, ""
             query = args[-1]
             if "reviewThreads" in query:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]},
-                                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []},
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"files": {"pageInfo": {"hasNextPage": False}, "nodes": [{"path": "install.py"}]}, "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}, }}}}, ""
             return {
                 "data": {
                     "repository": {
@@ -1264,14 +817,7 @@ class InstallerContractMergeGateTests(unittest.TestCase):
                                             "contexts": {
                                                 "pageInfo": {"hasNextPage": False},
                                                 "nodes": [
-                                                    {
-                                                        "__typename": "CheckRun",
-                                                        "databaseId": 1001,
-                                                        "name": "Offline structure and syntax checks",
-                                                        "status": "COMPLETED",
-                                                        "conclusion": "SUCCESS",
-                                                        "isRequired": True,
-                                                    },
+                                                    {"__typename": "CheckRun", "databaseId": 1001, "name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, },
                                                     {
                                                         "__typename": "CheckRun",
                                                         "name": "ubuntu-latest fresh empty",
@@ -1294,20 +840,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         self.guard._gh_json = fake
         self.guard._marked_required_checks = lambda *a, **k: (
             [
-                {
-                    "name": "Offline structure and syntax checks",
-                    "status": "COMPLETED",
-                    "conclusion": "SUCCESS",
-                    "databaseId": 1001,
-                    "isRequired": True,
-                },
-                {
-                    "name": "ubuntu-latest fresh empty",
-                    "status": "COMPLETED",
-                    "conclusion": "CANCELLED",
-                    "detailsUrl": "https://github.com/ShaftHQ/chaosengine-harness/actions/runs/1/job/98765",
-                    "isRequired": False,
-                },
+                {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "databaseId": 1001, "isRequired": True, },
+                {"name": "ubuntu-latest fresh empty", "status": "COMPLETED", "conclusion": "CANCELLED", "detailsUrl": "https://github.com/ShaftHQ/chaosengine-harness/actions/runs/1/job/98765", "isRequired": False, },
             ],
             "",
         )
@@ -1325,9 +859,7 @@ class WatchPrChecksTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location(
-            "watch_pr_checks", ROOT / "scripts" / "agents" / "watch_pr_checks.py",
-        )
+        spec = importlib.util.spec_from_file_location("watch_pr_checks", ROOT / "scripts" / "agents" / "watch_pr_checks.py", )
         cls.wpc = importlib.util.module_from_spec(spec)
         sys.modules["watch_pr_checks"] = cls.wpc
         spec.loader.exec_module(cls.wpc)
@@ -1357,44 +889,24 @@ class WatchPrChecksTests(unittest.TestCase):
                 has_is_merged = "isMerged" in cmd
                 has_head_ref = "headRefOid" in cmd
                 if has_is_merged:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": is_merged}), stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": is_merged}), stderr="", )
                 if has_head_ref:
-                    return unittest.mock.MagicMock(
-                        returncode=0,
-                        stdout=_json.dumps({"headRefOid": head_sha}) if head_sha else _json.dumps({}),
-                        stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": head_sha}) if head_sha else _json.dumps({}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps(checks), stderr="",
-                )
-            return unittest.mock.MagicMock(
-                returncode=1, stdout="", stderr="gh error",
-            )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps(checks), stderr="", )
+            return unittest.mock.MagicMock(returncode=1, stdout="", stderr="gh error", )
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            result = self.wpc.main(
-                ["--pr", pr_number],
-                _sleep=sleep_fn or (lambda n: None),
-                _max_polls=max_polls,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            result = self.wpc.main(["--pr", pr_number], _sleep=sleep_fn or (lambda n: None), _max_polls=max_polls, )
         return result
 
     def test_green_exit_zero(self):
-        checks = [
-            {"name": "ci", "state": "SUCCESS", "bucket": ""},
-        ]
+        checks = [{"name": "ci", "state": "SUCCESS", "bucket": ""}, ]
         exit_code = self._run_main(checks=checks)
         self.assertEqual(0, exit_code)
 
     def test_red_exits_non_zero(self):
-        checks = [
-            {"name": "ci", "state": "FAILURE", "bucket": ""},
-        ]
+        checks = [{"name": "ci", "state": "FAILURE", "bucket": ""}, ]
         exit_code = self._run_main(checks=checks)
         self.assertEqual(1, exit_code)
 
@@ -1414,37 +926,21 @@ class WatchPrChecksTests(unittest.TestCase):
                 has_is_merged = "isMerged" in cmd
                 has_head_ref = "headRefOid" in cmd
                 if has_is_merged:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="", )
                 if has_head_ref:
                     idx = sha_idx[0]
                     sha_idx[0] += 1
-                    return unittest.mock.MagicMock(
-                        returncode=0,
-                        stdout=_json.dumps({"headRefOid": sha_sequence[idx]}),
-                        stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": sha_sequence[idx]}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
                 idx = check_idx[0]
                 check_idx[0] += 1
                 state = check_state[idx]
-                return unittest.mock.MagicMock(
-                    returncode=0,
-                    stdout=_json.dumps([{"name": "ci", "state": state, "bucket": ""}]),
-                    stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps([{"name": "ci", "state": state, "bucket": ""}]), stderr="", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="gh error")
 
         args_list_local: list[list[str]] = []
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            exit_code = self.wpc.main(
-                ["--pr", "42"],
-                _sleep=lambda n: None,
-                _max_polls=2,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            exit_code = self.wpc.main(["--pr", "42"], _sleep=lambda n: None, _max_polls=2, )
         self.assertEqual(0, exit_code)
 
     def test_gh_error_does_not_exit_zero(self):
@@ -1456,38 +952,22 @@ class WatchPrChecksTests(unittest.TestCase):
                 has_is_merged = "isMerged" in cmd
                 has_head_ref = "headRefOid" in cmd
                 if has_is_merged:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="", )
                 if has_head_ref:
-                    return unittest.mock.MagicMock(
-                        returncode=0,
-                        stdout=_json.dumps({"headRefOid": "abc123"}),
-                        stderr="",
-                    )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
                 # gh error — non-zero return code
-                return unittest.mock.MagicMock(
-                    returncode=1, stdout="", stderr="rate limit exceeded",
-                )
+                return unittest.mock.MagicMock(returncode=1, stdout="", stderr="rate limit exceeded", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            exit_code = self.wpc.main(
-                ["--pr", "42"],
-                _sleep=lambda n: None,
-                _max_polls=1,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            exit_code = self.wpc.main(["--pr", "42"], _sleep=lambda n: None, _max_polls=1, )
         self.assertEqual(1, exit_code)
 
     def test_closed_pr_not_merged_exits_non_zero(self):
         # PR is closed but not merged -- _is_merged returns False.
         # Checks include a PENDING-like state so classification is not GREEN.
-        checks: list[dict] = [
-            {"name": "ci", "state": "PENDING", "bucket": ""},
-        ]
+        checks: list[dict] = [{"name": "ci", "state": "PENDING", "bucket": ""}, ]
         exit_code = self._run_main(checks=checks, is_merged=False)
         self.assertEqual(1, exit_code)
 
@@ -1500,35 +980,19 @@ class WatchPrChecksTests(unittest.TestCase):
         def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
             if cmd[:3] == ["gh", "pr", "view"]:
                 if "isMerged" in cmd:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": calls.pop()}), stderr="",
-                    )
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
-                )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": calls.pop()}), stderr="", )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
-                return unittest.mock.MagicMock(
-                    returncode=0,
-                    stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]),
-                    stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]), stderr="", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            exit_code = self.wpc.main(
-                ["--pr", "42", "--until-merged"],
-                _sleep=lambda n: None,
-                _max_polls=3,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            exit_code = self.wpc.main(["--pr", "42", "--until-merged"], _sleep=lambda n: None, _max_polls=3, )
         self.assertEqual(0, exit_code)
 
     def test_until_merged_exits_non_zero_when_timeout(self):
         checks: list[dict] = [{"name": "ci", "state": "FAILURE", "bucket": ""}]
-        exit_code = self._run_main(
-            checks=checks, is_merged=False, until_merged=True, max_polls=1,
-        )
+        exit_code = self._run_main(checks=checks, is_merged=False, until_merged=True, max_polls=1, )
         self.assertEqual(1, exit_code)
 
     def test_digest_prints_on_first_green(self):
@@ -1537,33 +1001,17 @@ class WatchPrChecksTests(unittest.TestCase):
         def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
             if cmd[:3] == ["gh", "pr", "view"]:
                 if "isMerged" in cmd:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
-                    )
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
-                )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="", )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
-                return unittest.mock.MagicMock(
-                    returncode=0,
-                    stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]),
-                    stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": ""}]), stderr="", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
             with unittest.mock.patch("watch_pr_checks.sys.stdout") as mock_stdout:
-                self.wpc.main(
-                    ["--pr", "42", "--digest"],
-                    _sleep=lambda n: None,
-                    _max_polls=1,
-                )
+                self.wpc.main(["--pr", "42", "--digest"], _sleep=lambda n: None, _max_polls=1, )
 
-        output = "".join(
-            str(call[0][0]) for call in mock_stdout.write.call_args_list
-        )
+        output = "".join(str(call[0][0]) for call in mock_stdout.write.call_args_list)
         self.assertIn("GREEN", output)
         self.assertIn("abc123", output)
 
@@ -1576,33 +1024,20 @@ class WatchPrChecksTests(unittest.TestCase):
         def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
             captured_cmds.append(list(cmd))
             if cmd[:3] == ["gh", "pr", "view"]:
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps([]), stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps([]), stderr="", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            self.wpc.main(
-                ["--pr", "42"],
-                _sleep=lambda n: None,
-                _max_polls=1,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            self.wpc.main(["--pr", "42"], _sleep=lambda n: None, _max_polls=1, )
 
         # Check that no command has --json appearing twice consecutively.
         for cmd in captured_cmds:
             json_indices = [i for i, a in enumerate(cmd) if a == "--json"]
             for idx in json_indices:
                 next_arg = cmd[idx + 1] if idx + 1 < len(cmd) else ""
-                self.assertNotEqual(
-                    next_arg, "--json",
-                    f"--json appended twice in command: {cmd}",
-                )
+                self.assertNotEqual(next_arg, "--json", f"--json appended twice in command: {cmd}", )
 
     def test_interval_le_zero_raises_value_error(self):
         with self.assertRaises(ValueError):
@@ -1624,28 +1059,14 @@ class WatchPrChecksTests(unittest.TestCase):
         def fake_subprocess_run(cmd, *, capture_output=False, text=False, timeout=None):
             if cmd[:3] == ["gh", "pr", "view"]:
                 if "isMerged" in cmd:
-                    return unittest.mock.MagicMock(
-                        returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="",
-                    )
-                return unittest.mock.MagicMock(
-                    returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="",
-                )
+                    return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"isMerged": False}), stderr="", )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps({"headRefOid": "abc123"}), stderr="", )
             if cmd[:3] == ["gh", "pr", "checks"]:
-                return unittest.mock.MagicMock(
-                    returncode=0,
-                    stdout=_json.dumps(checks),
-                    stderr="",
-                )
+                return unittest.mock.MagicMock(returncode=0, stdout=_json.dumps(checks), stderr="", )
             return unittest.mock.MagicMock(returncode=1, stdout="", stderr="error")
 
-        with unittest.mock.patch(
-            "watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run,
-        ):
-            exit_code = self.wpc.main(
-                ["--pr", "42"],
-                _sleep=counting_sleep,
-                _max_polls=1,
-            )
+        with unittest.mock.patch("watch_pr_checks.subprocess.run", side_effect=fake_subprocess_run, ):
+            exit_code = self.wpc.main(["--pr", "42"], _sleep=counting_sleep, _max_polls=1, )
         self.assertEqual(1, exit_code)
         # sleep should have been called once after the non-green poll before loop ends
         self.assertEqual(poll_count[0], 1)

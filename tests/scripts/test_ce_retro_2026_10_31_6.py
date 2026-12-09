@@ -24,10 +24,7 @@ class VersionBumpGateTest(unittest.TestCase):
     def test_pass_when_version_in_paths(self) -> None:
         from scripts.ci.overlay_pre_push import ce_version_bump_failures
 
-        hits = ce_version_bump_failures(
-            ROOT,
-            ["references/bot-entry.md", "VERSION"],
-        )
+        hits = ce_version_bump_failures(ROOT, ["references/bot-entry.md", "VERSION"], )
         self.assertEqual([], hits)
 
 

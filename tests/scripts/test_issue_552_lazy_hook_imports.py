@@ -15,14 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BANNED = (
-    "urllib.request",
-    "ssl",
-    "http.client",
-    "email",
-    "inspect",
-    "shutil",
-)
+BANNED = ("urllib.request", "ssl", "http.client", "email", "inspect", "shutil", )
 
 _CHILD = r"""
 import io, json, os, re, sys
@@ -60,14 +53,7 @@ def _hook(payload: dict) -> dict:
     env["CE_ROOT"] = str(ROOT)
     env["CE_PAYLOAD"] = json.dumps(payload)
     env["PYTHONPATH"] = str(ROOT / "harness") + os.pathsep + env.get("PYTHONPATH", "")
-    completed = subprocess.run(
-        [sys.executable, "-c", _CHILD],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = subprocess.run([sys.executable, "-c", _CHILD], cwd=ROOT, env=env, capture_output=True, text=True, check=False, )
     line = completed.stderr.strip().splitlines()[-1]
     report = json.loads(line)
     report["process_stdout"] = completed.stdout
@@ -77,37 +63,19 @@ def _hook(payload: dict) -> dict:
 
 class LazyHookImportsTest(unittest.TestCase):
     def test_safe_read_skips_network_and_delete_patterns(self) -> None:
-        report = _hook({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Read",
-            "session_id": "s552-read",
-            "cwd": str(ROOT),
-            "tool_input": {"file_path": "harness/hooks/fast_path.py"},
-        })
+        report = _hook({"hook_event_name": "PreToolUse", "tool_name": "Read", "session_id": "s552-read", "cwd": str(ROOT), "tool_input": {"file_path": "harness/hooks/fast_path.py"}, })
         self.assertEqual(report["present"], [], report["process_stderr"][-500:])
         self.assertFalse(report["delete_group"])
         self.assertEqual(report["code"], 0)
 
     def test_bash_allow_skips_network_stack(self) -> None:
-        report = _hook({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "session_id": "s552-bash",
-            "cwd": str(ROOT),
-            "tool_input": {"command": "git status"},
-        })
+        report = _hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s552-bash", "cwd": str(ROOT), "tool_input": {"command": "git status"}, })
         self.assertEqual(report["present"], [], report["process_stderr"][-800:])
         self.assertFalse(report["delete_group"])
         self.assertEqual(report["code"], 0)
 
     def test_delete_command_imports_urllib(self) -> None:
-        report = _hook({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "session_id": "s552-rm",
-            "cwd": str(ROOT),
-            "tool_input": {"command": "rm -f harness/hooks/fast_path.py"},
-        })
+        report = _hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s552-rm", "cwd": str(ROOT), "tool_input": {"command": "rm -f harness/hooks/fast_path.py"}, })
         self.assertIn("urllib.request", report["present"])
 
 

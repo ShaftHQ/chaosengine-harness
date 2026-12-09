@@ -59,10 +59,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
 
     def _trigger_third_fix(self) -> None:
         for target in ("t1", "t2", "t3"):
-            self.reflection.record_failure(
-                self.sid, phase="tool-outcome", target=target,
-                failure_class="tool-failure", attempted=True,
-            )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=target, failure_class="tool-failure", attempted=True, )
         self.assertIsNotNone(self.reflection.pending_checkpoint(self.sid))
 
     # ── read_only_diagnostic_command ──────────────────────────────────
@@ -77,18 +74,14 @@ class TestReflectionGateReadonly504(unittest.TestCase):
         self.assertTrue(self.guard.read_only_diagnostic_command("git cat-file -e HEAD:README.md"))
 
     def test_read_only_git_merge_base(self) -> None:
-        self.assertTrue(
-            self.guard.read_only_diagnostic_command("git merge-base --is-ancestor origin/main HEAD")
-        )
+        self.assertTrue(self.guard.read_only_diagnostic_command("git merge-base --is-ancestor origin/main HEAD"))
 
     def test_read_only_chained_fetch_rev_parse_merge_base(self) -> None:
         cmd = "git fetch origin main && git rev-parse origin/main && git merge-base --is-ancestor origin/main HEAD"
         self.assertTrue(self.guard.read_only_diagnostic_command(cmd))
 
     def test_read_only_git_log_grep(self) -> None:
-        self.assertTrue(
-            self.guard.read_only_diagnostic_command("git log --grep='rm cp fix' -n 1")
-        )
+        self.assertTrue(self.guard.read_only_diagnostic_command("git log --grep='rm cp fix' -n 1"))
 
     # ── branch flags ──────────────────────────────────────────────────
 
@@ -104,11 +97,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
         self.assertTrue(self.guard.mutation_command("git commit -m fix"))
 
     def test_read_only_commands_are_not_mutation(self) -> None:
-        for cmd in (
-            "git -C /tmp/repo log -n 5",
-            "git status",
-            "git cat-file -e HEAD:README.md",
-        ):
+        for cmd in ("git -C /tmp/repo log -n 5", "git status", "git cat-file -e HEAD:README.md", ):
             self.assertFalse(self.guard.mutation_command(cmd))
 
     # ── _command_guard_state ─────────────────────────────────────────
@@ -124,36 +113,23 @@ class TestReflectionGateReadonly504(unittest.TestCase):
             "git log --grep='rm cp fix' -n 1",
         ):
             event = {"cwd": self.td.name}
-            receipt, mutation, reason = self.guard._command_guard_state(
-                event, "PreToolUse", (cmd,), "Bash", {}, "", "", self.sid
-            )
+            receipt, mutation, reason = self.guard._command_guard_state(event, "PreToolUse", (cmd,), "Bash", {}, "", "", self.sid)
             self.assertEqual("", reason, f"Expected empty reason for: {cmd}")
 
     def test_guard_state_mutation_returns_reflection_required(self) -> None:
         self._trigger_third_fix()
         event = {"cwd": self.td.name}
-        receipt, mutation, reason = self.guard._command_guard_state(
-            event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid
-        )
+        receipt, mutation, reason = self.guard._command_guard_state(event, "PreToolUse", ("git commit -m fix",), "Bash", {}, "", "", self.sid)
         self.assertIn("Reflection required", reason)
 
     # ── _record_failed_result ────────────────────────────────────────
 
     def test_record_failed_result_marks_attempted_false_on_read_only(self) -> None:
         response = {"exit_code": 1, "stderr": "network error"}
-        event = {
-            "hook_event_name": "PostToolUseFailure",
-            "tool_name": "Bash",
-            "session_id": self.sid,
-            "tool_use_id": "obs-1",
-            "tool_input": {"command": "git fetch origin main"},
-            "tool_response": response,
-        }
+        event = {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "session_id": self.sid, "tool_use_id": "obs-1", "tool_input": {"command": "git fetch origin main"}, "tool_response": response, }
         buffer = StringIO()
         with redirect_stdout(buffer):
-            result = self.guard._record_failed_result(
-                event, "PostToolUseFailure", ("git fetch origin main",), "Bash", self.sid
-            )
+            result = self.guard._record_failed_result(event, "PostToolUseFailure", ("git fetch origin main",), "Bash", self.sid)
         entries_list = self.reflection.entries(self.sid)
         latest = entries_list[-1]
         self.assertFalse(latest.get("attempted"))
@@ -162,13 +138,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
 
     def test_three_failures_trigger_checkpoint_third_fix(self) -> None:
         for i, target in enumerate(["t1", "t2", "t3"], 1):
-            self.reflection.record_failure(
-                self.sid,
-                phase="tool-outcome",
-                target=target,
-                failure_class="tool-failure",
-                attempted=True,
-            )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=target, failure_class="tool-failure", attempted=True, )
         checkpoint = self.reflection.pending_checkpoint(self.sid)
         self.assertIsNotNone(checkpoint)
         self.assertEqual(checkpoint["trigger"], "third-fix")
@@ -176,22 +146,8 @@ class TestReflectionGateReadonly504(unittest.TestCase):
     def test_killed_monitor_and_hook_deny_do_not_count_toward_third_fix(self) -> None:
         """Issue 543: a killed monitor and a hook deny are not fix attempts."""
         for index in range(3):
-            self.reflection.record_failure(
-                self.sid,
-                phase="tool-outcome",
-                target=f"kill-{index}",
-                failure_class="interrupted",
-                attempted=True,
-                command=f"python3 ce-watch-{index}.py",
-            )
-            self.reflection.record_failure(
-                self.sid,
-                phase="tool-outcome",
-                target=f"deny-{index}",
-                failure_class="hook-deny",
-                attempted=True,
-                command="hook deny delegation_gate.py record",
-            )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=f"kill-{index}", failure_class="interrupted", attempted=True, command=f"python3 ce-watch-{index}.py", )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=f"deny-{index}", failure_class="hook-deny", attempted=True, command="hook deny delegation_gate.py record", )
         self.reflection.append_entry(
             self.sid,
             {
@@ -215,52 +171,22 @@ class TestReflectionGateReadonly504(unittest.TestCase):
         """12:00-12:28 shape: one real regression, diagnostics do not deny."""
         rows = [
             ("python3 -m pytest tests/scripts/test_rollback.py", "real", "tool-failure"),
-            (
-                "git checkout origin/main && python3 -m pytest tests/scripts/test_rollback.py",
-                "base-1",
-                "tool-failure",
-            ),
-            (
-                "python3 -m pytest tests/scripts/test_rollback.py baseline",
-                "base-2",
-                "tool-failure",
-            ),
-            (
-                "python3 -m pytest tests/scripts/test_rollback.py baseline",
-                "base-3",
-                "tool-failure",
-            ),
+            ("git checkout origin/main && python3 -m pytest tests/scripts/test_rollback.py", "base-1", "tool-failure", ),
+            ("python3 -m pytest tests/scripts/test_rollback.py baseline", "base-2", "tool-failure", ),
+            ("python3 -m pytest tests/scripts/test_rollback.py baseline", "base-3", "tool-failure", ),
             ("gh pr checks 165", "checks", "tool-failure"),
             ("python3 ce-watch-526.py", "watch", "interrupted"),
             ("hook deny", "deny", "hook-deny"),
         ]
         for command, target, failure_class in rows:
-            self.reflection.record_failure(
-                self.sid,
-                phase="tool-outcome",
-                target=target,
-                failure_class=failure_class,
-                attempted=True,
-                command=command,
-            )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=target, failure_class=failure_class, attempted=True, command=command, )
         self.assertLess(self.reflection.attempted_failure_count(self.sid), 3)
         self.assertIsNone(self.reflection.pending_checkpoint(self.sid))
 
     def test_deny_message_lists_counted_commands(self) -> None:
-        commands = [
-            "python3 -m pytest tests/a.py",
-            "python3 -m pytest tests/b.py",
-            "python3 -m pytest tests/c.py",
-        ]
+        commands = ["python3 -m pytest tests/a.py", "python3 -m pytest tests/b.py", "python3 -m pytest tests/c.py", ]
         for command, target in zip(commands, ("t1", "t2", "t3"), strict=True):
-            self.reflection.record_failure(
-                self.sid,
-                phase="tool-outcome",
-                target=target,
-                failure_class="tool-failure",
-                attempted=True,
-                command=command,
-            )
+            self.reflection.record_failure(self.sid, phase="tool-outcome", target=target, failure_class="tool-failure", attempted=True, command=command, )
         checkpoint = self.reflection.pending_checkpoint(self.sid)
         self.assertIsNotNone(checkpoint)
         self.assertEqual("third-fix", checkpoint["trigger"])
@@ -274,11 +200,7 @@ class TestReflectionGateReadonly504(unittest.TestCase):
     def test_chaosengine_name_blocked_when_origin_unset(self) -> None:
         """ChaosEngine authorship must fail when origin URL is empty."""
         mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
-        failures = mod.pre_commit_identity_failures(
-            name="ChaosEngine",
-            email="chaosengine@mail.grokbot.com",
-            remote_url="",
-        )
+        failures = mod.pre_commit_identity_failures(name="ChaosEngine", email="chaosengine@mail.grokbot.com", remote_url="", )
         self.assertEqual(len(failures), 1)
         self.assertIn("unset", failures[0])
         self.assertIn("ChaosEngine authorship blocked", failures[0])
@@ -286,32 +208,19 @@ class TestReflectionGateReadonly504(unittest.TestCase):
     def test_chaosengine_name_blocked_when_origin_unrecognized(self) -> None:
         """ChaosEngine authorship must fail for an unknown origin."""
         mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
-        failures = mod.pre_commit_identity_failures(
-            name="ChaosEngine",
-            email="chaosengine@mail.grokbot.com",
-            remote_url="https://github.com/other/repo.git",
-        )
+        failures = mod.pre_commit_identity_failures(name="ChaosEngine", email="chaosengine@mail.grokbot.com", remote_url="https://github.com/other/repo.git", )
         self.assertEqual(len(failures), 1)
         self.assertIn("ChaosEngine authorship blocked", failures[0])
 
     def test_non_chaosengine_identity_allowed_when_origin_unset(self) -> None:
         """Non-ChaosEngine identities must be allowed when origin is unset."""
         mod = _load("commit_identity_524", runtime_root(ROOT) / "commit_identity.py")
-        failures = mod.pre_commit_identity_failures(
-            name="Developer",
-            email="dev@example.com",
-            remote_url="",
-        )
+        failures = mod.pre_commit_identity_failures(name="Developer", email="dev@example.com", remote_url="", )
         self.assertEqual(failures, [])
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    completed = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True, text=True, )
     if check and completed.returncode != 0:
         raise AssertionError(completed.stderr or completed.stdout)
     return completed
@@ -353,9 +262,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         installed.mkdir(parents=True)
         (installed / "same_hook.py").write_text("same\n", encoding="utf-8")
         (installed / "drifted_hook.py").write_text("old\n", encoding="utf-8")
-        (repo / ".chaos-engine-hosts.json").write_text(
-            json.dumps({"coreCommit": old}), encoding="utf-8"
-        )
+        (repo / ".chaos-engine-hosts.json").write_text(json.dumps({"coreCommit": old}), encoding="utf-8")
         (hooks / "drifted_hook.py").write_text("new\n", encoding="utf-8")
         _git(repo, "add", "harness/hooks/drifted_hook.py")
         _git(repo, "commit", "-m", "new hooks")
@@ -366,16 +273,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         self.assertFalse(any(item.endswith("same_hook.py") for item in listed))
         buffer = StringIO()
         with redirect_stdout(buffer):
-            code = self.guard._session_start_output(
-                {
-                    "hook_event_name": "SessionStart",
-                    "cwd": str(repo),
-                    "session_id": self.sid,
-                },
-                "SessionStart",
-                self.sid,
-                None,
-            )
+            code = self.guard._session_start_output({"hook_event_name": "SessionStart", "cwd": str(repo), "session_id": self.sid, }, "SessionStart", self.sid, None, )
         self.assertEqual(0, code)
         context = json.loads(buffer.getvalue())["additionalContext"]
         self.assertIn("1 commits behind", context)
@@ -429,9 +327,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         self.assertIn("awaiting approval:", draft.read_text(encoding="utf-8"))
         self.assertEqual([], calls)
         self.guard.reflection.record_activity(self.sid, "delivery-complete")
-        reason = self.guard.learning_session_reason(
-            self.sid, {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
-        )
+        reason = self.guard.learning_session_reason(self.sid, {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid})
         self.assertTrue(reason)
         drafts = list(scratch.folder(project, self.sid).glob("learning-draft.md"))
         self.assertEqual(1, len(drafts))
@@ -457,10 +353,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         _git(repo, "merge", "--no-ff", "-m", "merge stop text", "change-stop")
         self.assertEqual("OLD_STOP_MESSAGE", installed.read_text(encoding="utf-8").strip())
         self.reflection.record_activity(self.sid, "delivery-complete")
-        reason = self.guard._stop_block_reason(
-            {"hook_event_name": "Stop", "cwd": str(repo), "session_id": self.sid},
-            self.sid,
-        )
+        reason = self.guard._stop_block_reason({"hook_event_name": "Stop", "cwd": str(repo), "session_id": self.sid}, self.sid, )
         self.assertIn("MERGED_STOP_MESSAGE", reason)
         self.assertNotIn("OLD_STOP_MESSAGE", reason)
 
@@ -494,85 +387,27 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         verdict = project / ".chaos-engine-state" / "review-verdict.txt"
         verdict.parent.mkdir(parents=True)
         verdict.write_text("residual: awaiting-approval draft\n", encoding="utf-8")
-        ready = {
-            "mergeStateStatus": "CLEAN",
-            "unresolved": 0,
-            "hasStrategyFlag": True,
-            "checks": [
-                {
-                    "name": "ci",
-                    "status": "COMPLETED",
-                    "conclusion": "SUCCESS",
-                    "isRequired": True,
-                }
-            ],
-        }
+        ready = {"mergeStateStatus": "CLEAN", "unresolved": 0, "hasStrategyFlag": True, "checks": [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True, }], }
         self.guard.live_merge_probe = lambda *_args, **_kwargs: ready
         event = {"cwd": str(project), "hook_event_name": "PreToolUse"}
-        _receipt, _mutation, reason = self.guard._command_guard_state(
-            event,
-            "PreToolUse",
-            ("gh pr merge 544 --merge",),
-            "Bash",
-            {"command": "gh pr merge 544 --merge"},
-            "",
-            "",
-            self.sid,
-        )
+        _receipt, _mutation, reason = self.guard._command_guard_state(event, "PreToolUse", ("gh pr merge 544 --merge",), "Bash", {"command": "gh pr merge 544 --merge"}, "", "", self.sid, )
         self.assertIn("residual", reason.casefold())
         self.assertIn("refused gh pr merge", reason.casefold())
-        verdict.write_text(
-            "residual: awaiting-approval draft\n"
-            "filed: https://github.com/ShaftHQ/chaosengine-harness/issues/544\n",
-            encoding="utf-8",
-        )
-        _receipt, _mutation, allowed = self.guard._command_guard_state(
-            event,
-            "PreToolUse",
-            ("gh pr merge 544 --merge",),
-            "Bash",
-            {"command": "gh pr merge 544 --merge"},
-            "",
-            "",
-            self.sid,
-        )
+        verdict.write_text("residual: awaiting-approval draft\n" "filed: https://github.com/ShaftHQ/chaosengine-harness/issues/544\n", encoding="utf-8", )
+        _receipt, _mutation, allowed = self.guard._command_guard_state(event, "PreToolUse", ("gh pr merge 544 --merge",), "Bash", {"command": "gh pr merge 544 --merge"}, "", "", self.sid, )
         self.assertNotIn("residual", allowed.casefold())
-        verdict.write_text(
-            "residual: known limit\naccepted-by-owner: owner accepted the limit\n",
-            encoding="utf-8",
-        )
-        _receipt, _mutation, accepted = self.guard._command_guard_state(
-            event,
-            "PreToolUse",
-            ("gh pr merge 544 --merge",),
-            "Bash",
-            {"command": "gh pr merge 544 --merge"},
-            "",
-            "",
-            self.sid,
-        )
+        verdict.write_text("residual: known limit\naccepted-by-owner: owner accepted the limit\n", encoding="utf-8", )
+        _receipt, _mutation, accepted = self.guard._command_guard_state(event, "PreToolUse", ("gh pr merge 544 --merge",), "Bash", {"command": "gh pr merge 544 --merge"}, "", "", self.sid, )
         self.assertNotIn("residual", accepted.casefold())
 
     def test_next_action_merge_without_wake_is_rejected(self) -> None:
         project = Path(self.td.name) / "next-action"
         project.mkdir()
-        event = {
-            "hook_event_name": "Stop",
-            "cwd": str(project),
-            "session_id": self.sid,
-            "last_assistant_message": "Next action: merge PR 539\n",
-        }
+        event = {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid, "last_assistant_message": "Next action: merge PR 539\n", }
         reason = self.guard._stop_block_reason(event, self.sid)
         self.assertIn("539", reason)
         self.assertIn("Hint:", reason)
-        watching = {
-            **event,
-            "backgroundTasks": [
-                {
-                    "command": "python3 scripts/agents/watch_pr_checks.py --pr 539 --until-merged",
-                }
-            ],
-        }
+        watching = {**event, "backgroundTasks": [{"command": "python3 scripts/agents/watch_pr_checks.py --pr 539 --until-merged", }], }
         self.assertNotIn("Hint:", self.guard._stop_block_reason(watching, self.sid))
         armed = project / ".chaos-engine-state" / "auto-merge.json"
         armed.parent.mkdir(parents=True)
@@ -593,9 +428,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
         project = Path(self.td.name) / "proj-677"
         project.mkdir()
         event = {"hook_event_name": "PreToolUse", "cwd": str(project), "session_id": self.sid}
-        _rcpt, _mut, pre_reason = self.guard._command_guard_state(
-            event, "PreToolUse", ("pytest -q",), "Bash", {"command": "pytest -q"}, "", "", self.sid
-        )
+        _rcpt, _mut, pre_reason = self.guard._command_guard_state(event, "PreToolUse", ("pytest -q",), "Bash", {"command": "pytest -q"}, "", "", self.sid)
         self.assertEqual("", pre_reason)
         stop_event = {"hook_event_name": "Stop", "cwd": str(project), "session_id": self.sid}
         self.assertEqual("", self.guard._terminal_reflection_reason(stop_event, self.sid))
@@ -642,9 +475,7 @@ class TestIssue544Closeout(TestReflectionGateReadonly504):
             event = {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": self.sid}
             for cmd, expected in cases:
                 with self.subTest(cmd=cmd):
-                    rcpt, _mut, reason = self.guard._command_guard_state(
-                        event, "PreToolUse", (cmd,), "Bash", {"command": cmd}, "", "", self.sid
-                    )
+                    rcpt, _mut, reason = self.guard._command_guard_state(event, "PreToolUse", (cmd,), "Bash", {"command": cmd}, "", "", self.sid)
                     self.assertEqual(expected, rcpt)
                     if expected:
                         self.assertEqual("", reason)

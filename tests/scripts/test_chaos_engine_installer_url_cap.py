@@ -28,9 +28,7 @@ def test_probe_url_has_the_requested_length():
     measure = load_measure()
     url = measure.issues_new_url(6973)
     assert len(url) == 6973
-    assert url.startswith(
-        "https://github.com/ShaftHQ/chaosengine-harness/issues/new?template=chaos-engine-installer.yml"
-    )
+    assert url.startswith("https://github.com/ShaftHQ/chaosengine-harness/issues/new?template=chaos-engine-installer.yml")
 
 
 def test_choose_cap_keeps_7800_only_when_it_is_under_the_boundary():
@@ -84,16 +82,9 @@ def test_failure_payload_ratio_uses_the_shipped_encoder():
 def test_fifty_kb_trace_keeps_required_fields_under_the_cap():
     measure = load_measure()
     bootstrap = measure.load_bootstrap()
-    fields = {
-        key: "required-value"
-        for key in bootstrap.REQUIRED_ISSUE_FORM_FIELDS
-    }
+    fields = {key: "required-value" for key in bootstrap.REQUIRED_ISSUE_FORM_FIELDS}
     fields["install_trace_snippet"] = "T" * 50_000
-    url = bootstrap.encode_issue_form_url(
-        "ShaftHQ/chaosengine-harness",
-        "ChaosEngine install failed",
-        fields,
-    )
+    url = bootstrap.encode_issue_form_url("ShaftHQ/chaosengine-harness", "ChaosEngine install failed", fields, )
     assert len(url) <= bootstrap.MAX_ISSUE_URL_CHARS == 5578
     decoded = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
     for key in bootstrap.REQUIRED_ISSUE_FORM_FIELDS:

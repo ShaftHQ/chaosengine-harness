@@ -29,9 +29,7 @@ def load(name: str, path: Path):
 GATE = load("ce_state_file_audit_367", hooks_root(ROOT) / "delegation_gate.py")
 GUARD = load("ce_state_file_audit_367_guard", hooks_root(ROOT) / "guard.py")
 PHASE = load("ce_state_file_audit_367_phase", runtime_root(ROOT) / "phase_ledger.py")
-RETRIEVE = load(
-    "ce_state_file_audit_367_retrieve", hooks_root(ROOT) / "retrieve_justification.py"
-)
+RETRIEVE = load("ce_state_file_audit_367_retrieve", hooks_root(ROOT) / "retrieve_justification.py")
 
 RECOVERY = "Remove the corrupt file so the harness can write a fresh one."
 OPEN_PR = ".chaos-engine-state/open-pull-request.json"
@@ -48,11 +46,7 @@ def _project(root: Path) -> None:
 
 
 def _deny(root: Path) -> str:
-    denied = GATE.check_review_chain(
-        {"subagent_type": "chaos-engine-reviewer", "prompt": PROMPT},
-        root,
-        now=1_000.0,
-    )
+    denied = GATE.check_review_chain({"subagent_type": "chaos-engine-reviewer", "prompt": PROMPT}, root, now=1_000.0, )
     if not denied:
         raise AssertionError("gate passed")
     return denied
@@ -83,15 +77,7 @@ class StateFileAudit367(unittest.TestCase):
             _project(root)
             path = root / GATE.REVIEW_ROUNDS_NAME
             path.parent.mkdir(parents=True)
-            path.write_text(
-                json.dumps(
-                    {
-                        "subjects": {"ChaosEngine/audit": 2},
-                        "foreign": "not a harness field",
-                    }
-                ),
-                encoding="utf-8",
-            )
+            path.write_text(json.dumps({"subjects": {"ChaosEngine/audit": 2}, "foreign": "not a harness field", }), encoding="utf-8", )
             denied = _deny(root)
             self.assertIn("ChaosEngine/audit", denied)
             self.assertIn("two adversarial reviews", denied)
@@ -163,10 +149,7 @@ class StateFileAudit367(unittest.TestCase):
             _project(root)
             state = root / ".chaos-engine-state"
             state.mkdir(parents=True)
-            (state / "review-rounds.json").write_text(
-                json.dumps({"subjects": {"ChaosEngine/audit": 2}}),
-                encoding="utf-8",
-            )
+            (state / "review-rounds.json").write_text(json.dumps({"subjects": {"ChaosEngine/audit": 2}}), encoding="utf-8", )
             (state / "review-rounds.jsonl").write_text("", encoding="utf-8")
             denied = _deny(root)
             self.assertIn("two adversarial reviews", denied)
@@ -222,17 +205,7 @@ class CorruptStateFailsClosed(unittest.TestCase):
             root = Path(temporary)
             path = root / OPEN_PR
             path.parent.mkdir(parents=True)
-            path.write_text(
-                json.dumps(
-                    {
-                        "active": True,
-                        "state": "open",
-                        "pullRequest": 7,
-                        "foreign": "ignored",
-                    }
-                ),
-                encoding="utf-8",
-            )
+            path.write_text(json.dumps({"active": True, "state": "open", "pullRequest": 7, "foreign": "ignored", }), encoding="utf-8", )
             denied = GUARD._open_pull_request_reason("s", {"cwd": str(root)})
             self.assertIn("pull request is open", denied)
             self.assertNotIn(RECOVERY, denied)
@@ -256,9 +229,7 @@ class CorruptStateFailsClosed(unittest.TestCase):
                 denied = GUARD._research_before_mutation_reason("PreToolUse", True, "s")
                 _assert_corrupt_denial(self, denied or "", PHASE_LEDGER)
                 self.assertIn(PHASE_LEDGER, PHASE.corrupt_reason(root) or "")
-                self.assertIsNone(
-                    GUARD._research_before_mutation_reason("PreToolUse", False, "s")
-                )
+                self.assertIsNone(GUARD._research_before_mutation_reason("PreToolUse", False, "s"))
                 path.unlink()
                 self.assertIsNone(PHASE.corrupt_reason(root))
             finally:
@@ -303,21 +274,5 @@ class CorruptStateFailsClosed(unittest.TestCase):
             root = Path(temporary)
             path = root / RETRIEVE_LEDGER
             path.parent.mkdir(parents=True)
-            path.write_text(
-                json.dumps(
-                    {
-                        "foreign": True,
-                        "sessions": {
-                            "s": {
-                                "retrieveOwed": True,
-                                "retrieved": False,
-                                "updated": time.time(),
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                RETRIEVE.RETRIEVE_COMMAND, RETRIEVE.session_retrieve_gap(root, "s")
-            )
+            path.write_text(json.dumps({"foreign": True, "sessions": {"s": {"retrieveOwed": True, "retrieved": False, "updated": time.time(), }}, }), encoding="utf-8", )
+            self.assertEqual(RETRIEVE.RETRIEVE_COMMAND, RETRIEVE.session_retrieve_gap(root, "s"))

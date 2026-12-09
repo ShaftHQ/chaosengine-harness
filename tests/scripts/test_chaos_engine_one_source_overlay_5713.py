@@ -59,18 +59,11 @@ class OneSourceOverlayTests(unittest.TestCase):
         self.assertNotIn(self.hosts.ORIGIN_OVERLAY_START, text)
 
     def test_installer_preserves_origin_extra_ignore_after_ce_block(self):
-        extra = (
-            f"{self.hosts.ORIGIN_OVERLAY_START}\n"
-            ".chaos-engine/\n"
-            f"{self.hosts.ORIGIN_OVERLAY_END}\n"
-        )
+        extra = (f"{self.hosts.ORIGIN_OVERLAY_START}\n" ".chaos-engine/\n" f"{self.hosts.ORIGIN_OVERLAY_END}\n")
         before = self.hosts.gitignore_content(None) + extra.encode()
         after = self.hosts.gitignore_content(before).decode("utf-8")
         self.assertIn(self.hosts.ORIGIN_OVERLAY_START, after)
-        self.assertGreater(
-            after.index(self.hosts.ORIGIN_OVERLAY_START),
-            after.index(self.hosts.GITIGNORE_END),
-        )
+        self.assertGreater(after.index(self.hosts.ORIGIN_OVERLAY_START), after.index(self.hosts.GITIGNORE_END), )
         self.assertIn(".chaos-engine/", after.split(self.hosts.GITIGNORE_END, 1)[1])
 
     def test_origin_gitignore_extra_ignore_is_after_ce_block(self):
@@ -79,10 +72,7 @@ class OneSourceOverlayTests(unittest.TestCase):
         self.assertNotIn("!.chaos-engine/", text)
         self.assertNotIn("!.chaos-engine/**", text)
         if self.hosts.GITIGNORE_END in text and self.hosts.ORIGIN_OVERLAY_START in text:
-            self.assertGreater(
-                text.index(self.hosts.ORIGIN_OVERLAY_START),
-                text.index(self.hosts.GITIGNORE_END),
-            )
+            self.assertGreater(text.index(self.hosts.ORIGIN_OVERLAY_START), text.index(self.hosts.GITIGNORE_END), )
             runtime = text.split(self.hosts.GITIGNORE_END, 1)[0]
             self.assertNotIn("!.chaos-engine/", runtime)
             overlay = text.split(self.hosts.ORIGIN_OVERLAY_START, 1)[1]
@@ -100,12 +90,7 @@ class OneSourceOverlayTests(unittest.TestCase):
             text=True,
         )
         tracked = [line for line in result.stdout.splitlines() if line]
-        allowed = {
-            "agent-plugins/chaos-engine/CHANGELOG.md",
-            "agent-plugins/chaos-engine/COMPATIBILITY.md",
-            ".agents/skills/README.md",
-            ".claude-plugin/marketplace.json",
-        }
+        allowed = {"agent-plugins/chaos-engine/CHANGELOG.md", "agent-plugins/chaos-engine/COMPATIBILITY.md", ".agents/skills/README.md", ".claude-plugin/marketplace.json", }
         self.assertEqual(set(tracked) - allowed, set())
 
     def test_marker_bodies_are_policy_identical(self):
@@ -123,25 +108,14 @@ class OneSourceOverlayTests(unittest.TestCase):
         try:
             agents.write_bytes(mutated)
             self.assertIn("AGENTS.md: policy sentence drifted", rules.policy_drift())
-            self.assertIn(
-                "AGENTS.md: policy sentence drifted",
-                self.hosts.competing_policy_errors(ROOT),
-            )
+            self.assertIn("AGENTS.md: policy sentence drifted", self.hosts.competing_policy_errors(ROOT), )
         finally:
             agents.write_bytes(original)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / "AGENTS.md").write_text(
-                self.hosts.instruction_block().replace(
-                    "Before every task", "Before some tasks", 1
-                ),
-                encoding="utf-8",
-            )
+            (project / "AGENTS.md").write_text(self.hosts.instruction_block().replace("Before every task", "Before some tasks", 1), encoding="utf-8", )
             (project / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
-            self.assertIn(
-                "AGENTS.md: policy sentence drifted",
-                self.hosts.competing_policy_errors(project),
-            )
+            self.assertIn("AGENTS.md: policy sentence drifted", self.hosts.competing_policy_errors(project), )
             self.assertEqual([], rules.policy_drift())
             self.assertEqual([], self.hosts.competing_policy_errors(ROOT))
 
@@ -203,12 +177,7 @@ class OneSourceOverlayTests(unittest.TestCase):
             project.mkdir()
             subprocess.run(["git", "init"], cwd=project, check=True, capture_output=True)  # nosec B607 - fixed git argv in a temp repo.
             installer = load(INSTALL, "ce_install_5713")
-            installer.install_with_dependencies(
-                project,
-                ROOT,
-                "0" * 40,
-                provisioner=lambda *_a, **_k: None,
-            )
+            installer.install_with_dependencies(project, ROOT, "0" * 40, provisioner=lambda *_a, **_k: None, )
             ignored = subprocess.run(  # nosec B607 - fixed git argv in a temp repo.
                 ["git", "check-ignore", "-v", ".chaos-engine/skills/chaos-engine/SKILL.md"],
                 cwd=project,
@@ -227,11 +196,7 @@ class OneSourceOverlayTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            for relative in (
-                ".chaos-engine/skills/chaos-engine/SKILL.md",
-                ".agents/skills/chaos-engine/SKILL.md",
-                ".claude/skills/chaos-engine/SKILL.md",
-            ):
+            for relative in (".chaos-engine/skills/chaos-engine/SKILL.md", ".agents/skills/chaos-engine/SKILL.md", ".claude/skills/chaos-engine/SKILL.md", ):
                 self.assertIn(relative, listed.stdout, listed.stdout)
             gitignore = (project / ".gitignore").read_text(encoding="utf-8")
             self.assertNotIn(self.hosts.ORIGIN_OVERLAY_START, gitignore)
@@ -254,10 +219,7 @@ class OneSourceOverlayTests(unittest.TestCase):
             project = Path(temporary)
             block = self.hosts.instruction_block(".chaos-engine")
             (project / "AGENTS.md").write_text(block, encoding="utf-8")
-            (project / "CLAUDE.md").write_text(
-                "Load [ChaosEngine](.claude/skills/chaos-engine/SKILL.md)\n" + block,
-                encoding="utf-8",
-            )
+            (project / "CLAUDE.md").write_text("Load [ChaosEngine](.claude/skills/chaos-engine/SKILL.md)\n" + block, encoding="utf-8", )
             (project / "GEMINI.md").write_text(block, encoding="utf-8")
             errors = self.hosts.competing_policy_errors(project)
             self.assertTrue(any("extra ChaosEngine Load" in item for item in errors))
@@ -265,26 +227,11 @@ class OneSourceOverlayTests(unittest.TestCase):
     def test_install_docs_path_table(self):
         text = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn("Source vs generated paths", text)
-        for name in (
-            "chaos-engine/",
-            ".chaos-engine/",
-            ".agents/",
-            ".claude/",
-            ".codex/",
-            ".gemini/",
-            ".grok/",
-            ".github/skills/",
-            "plugins/chaos-engine/",
-            "AGENTS.md",
-            "CLAUDE.md",
-            "GEMINI.md",
-        ):
+        for name in ("chaos-engine/", ".chaos-engine/", ".agents/", ".claude/", ".codex/", ".gemini/", ".grok/", ".github/skills/", "plugins/chaos-engine/", "AGENTS.md", "CLAUDE.md", "GEMINI.md", ):
             self.assertIn(name, text)
 
     def test_kanban_is_default_method(self):
-        text = (references_root(ROOT) / "process-owner-scrum-master.md").read_text(
-            encoding="utf-8"
-        )
+        text = (references_root(ROOT) / "process-owner-scrum-master.md").read_text(encoding="utf-8")
         self.assertIn("Kanban", text)
         self.assertIn("process-owner is the role name", text.casefold())
         self.assertIn("alias only when the user explicitly asks", text.casefold())
@@ -303,9 +250,7 @@ class OneSourceOverlayTests(unittest.TestCase):
 class OriginTreeCopyTests(unittest.TestCase):
     def test_root_temp_directory_is_left_out_of_the_origin_copy(self):
         """A live repo-root tmp directory must not be copied. Nested tmp names stay."""
-        with tempfile.TemporaryDirectory(dir=ROOT) as root_tmp, tempfile.TemporaryDirectory(
-            dir=ROOT / "tests", prefix="tmp"
-        ) as nested_tmp:
+        with tempfile.TemporaryDirectory(dir=ROOT) as root_tmp, tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="tmp") as nested_tmp:
             root_name = Path(root_tmp).name
             nested_name = Path(nested_tmp).name
             self.assertTrue(root_name.startswith("tmp"), root_name)

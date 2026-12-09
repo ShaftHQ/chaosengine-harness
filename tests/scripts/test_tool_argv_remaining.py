@@ -65,32 +65,11 @@ def test_pr_watch_passes_parser_argv_and_help_skips_network(monkeypatch: pytest.
 
 def test_delegation_report_prints_receipt_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     record = tmp_path / "run.json"
-    record.write_text(
-        json.dumps(
-            {
-                "wall_time": 1998,
-                "requests": 113,
-                "prompt_tokens": 174260,
-                "generated_tokens": 12772,
-                "generation_tok_s": [14, 15, 16],
-                "max_context": 52000,
-                "outcome": "budget-stop",
-            }
-        ),
-        encoding="utf-8",
-    )
+    record.write_text(json.dumps({"wall_time": 1998, "requests": 113, "prompt_tokens": 174260, "generated_tokens": 12772, "generation_tok_s": [14, 15, 16], "max_context": 52000, "outcome": "budget-stop", }), encoding="utf-8", )
     monkeypatch.setattr(sys, "argv", ["tool.py", "delegation", "report", str(record)])
     assert tool.main() == 0
     text = capsys.readouterr().out
-    for label in (
-        "wall time",
-        "requests",
-        "prompt tokens",
-        "generated tokens",
-        "median tok/s",
-        "max context",
-        "outcome",
-    ):
+    for label in ("wall time", "requests", "prompt tokens", "generated tokens", "median tok/s", "max context", "outcome", ):
         assert label in text
     assert "median tok/s: 15" in text
     assert "outcome: budget-stop" in text

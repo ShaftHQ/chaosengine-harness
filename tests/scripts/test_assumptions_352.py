@@ -18,12 +18,7 @@ def test_three_tagged_assumptions_are_in_the_first_ten_lines():
         "open": {"next": "ship"},
         "coverage": "unknown",
         "outcome": "unknown",
-        "rows": [
-            {"tag": "note", "text": "ignore-me"},
-            {"tag": "assumption", "text": "alpha-holds"},
-            {"tag": "assumption", "text": "beta-holds"},
-            {"tag": "assumption", "text": "gamma-holds"},
-        ],
+        "rows": [{"tag": "note", "text": "ignore-me"}, {"tag": "assumption", "text": "alpha-holds"}, {"tag": "assumption", "text": "beta-holds"}, {"tag": "assumption", "text": "gamma-holds"}, ],
     }
     lines = handoff_receipt.resume_from_receipt(receipt).splitlines()
     head = lines[:10]

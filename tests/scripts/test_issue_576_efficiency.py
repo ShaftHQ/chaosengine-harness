@@ -18,11 +18,7 @@ DISPATCH_PATH = ROOT / "harness/skills/local-agency/scripts/dispatch.py"
 RUNTIME = ROOT / "harness/runtime"
 HOOKS = ROOT / "harness/hooks"
 
-PHRASES = (
-    "Fix offline pytest path",
-    "Fix shims and eval paths",
-    "Fix Windows installer binding",
-)
+PHRASES = ("Fix offline pytest path", "Fix shims and eval paths", "Fix Windows installer binding", )
 
 LAUNCH_BRIEF = """Goal
 ship the slice
@@ -75,15 +71,9 @@ def test_throttled_or_swap_selects_paid_and_healthy_stays_local(monkeypatch) -> 
 
     monkeypatch.setattr(socket, "create_connection", blocked)
     started = time.monotonic()
-    throttled = dispatch.select_writer_rung(
-        {"generation_tok_s": 4, "benchmark_tok_s": 26, "swap_free": 0.8}
-    )
-    low_swap = dispatch.select_writer_rung(
-        {"generation_tok_s": 26, "benchmark_tok_s": 26, "swap_free": 0.09}
-    )
-    healthy = dispatch.select_writer_rung(
-        {"generation_tok_s": 26, "benchmark_tok_s": 26, "swap_free": 0.5}
-    )
+    throttled = dispatch.select_writer_rung({"generation_tok_s": 4, "benchmark_tok_s": 26, "swap_free": 0.8})
+    low_swap = dispatch.select_writer_rung({"generation_tok_s": 26, "benchmark_tok_s": 26, "swap_free": 0.09})
+    healthy = dispatch.select_writer_rung({"generation_tok_s": 26, "benchmark_tok_s": 26, "swap_free": 0.5})
     assert time.monotonic() - started < 5
     assert throttled["rung"] == "paid"
     assert "local-degraded" in throttled["log"]
@@ -100,10 +90,7 @@ def test_degraded_launch_logs_and_does_not_probe_local(tmp_path, monkeypatch, ca
         raise AssertionError("local probe")
 
     monkeypatch.setattr(dispatch, "resolve_local", boom)
-    monkeypatch.setenv(
-        "CHAOS_ENGINE_WRITER_HEALTH",
-        json.dumps({"generation_tok_s": 4, "benchmark_tok_s": 26, "swap_free": 0.8}),
-    )
+    monkeypatch.setenv("CHAOS_ENGINE_WRITER_HEALTH", json.dumps({"generation_tok_s": 4, "benchmark_tok_s": 26, "swap_free": 0.8}), )
     brief = _brief(tmp_path, LAUNCH_BRIEF)
     code = dispatch.main(["launch", "--brief", str(brief), "--worktree", str(tmp_path)])
     captured = capsys.readouterr()
@@ -133,20 +120,7 @@ def test_budget_stop_keeps_partial_diff_and_is_not_failed(tmp_path) -> None:
     proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
     (state / "pid").write_text(str(proc.pid), encoding="utf-8")
     try:
-        code = dispatch.main(
-            [
-                "wait",
-                "writer1",
-                "--worktree",
-                str(tmp_path),
-                "--no-diff-seconds",
-                "0.2",
-                "--budget-seconds",
-                "30",
-                "--stall-seconds",
-                "30",
-            ]
-        )
+        code = dispatch.main(["wait", "writer1", "--worktree", str(tmp_path), "--no-diff-seconds", "0.2", "--budget-seconds", "30", "--stall-seconds", "30", ])
     finally:
         proc.kill()
         proc.wait(timeout=5)
@@ -166,51 +140,17 @@ def test_duplicate_launch_names_the_first_id(tmp_path, capsys) -> None:
         refusal = dispatch.claim_task_launch(tmp_path, "576", "installer", phrase, "second")
         assert refusal is not None
         assert phrase in refusal
-    folded = dispatch.claim_task_launch(
-        tmp_path, "576", "installer", "Fix   OFFLINE   pytest path", "third"
-    )
+    folded = dispatch.claim_task_launch(tmp_path, "576", "installer", "Fix   OFFLINE   pytest path", "third")
     assert folded is not None
     assert "Fix offline pytest path" in folded
     assert dispatch.claim_task_launch(tmp_path, "576", "other-slice", PHRASES[0], "slice-b") is None
 
     brief = _brief(tmp_path, LAUNCH_BRIEF)
-    first = dispatch.main(
-        [
-            "launch",
-            "--brief",
-            str(brief),
-            "--worktree",
-            str(tmp_path),
-            "--writer",
-            "/bin/true",
-            "--issue",
-            "576",
-            "--slice",
-            "cli",
-            "--description",
-            PHRASES[0],
-        ]
-    )
+    first = dispatch.main(["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "576", "--slice", "cli", "--description", PHRASES[0], ])
     first_out = capsys.readouterr()
     assert first == 0, first_out.err
     first_id = first_out.out.strip().splitlines()[-1]
-    second = dispatch.main(
-        [
-            "launch",
-            "--brief",
-            str(brief),
-            "--worktree",
-            str(tmp_path),
-            "--writer",
-            "/bin/true",
-            "--issue",
-            "576",
-            "--slice",
-            "cli",
-            "--description",
-            PHRASES[0],
-        ]
-    )
+    second = dispatch.main(["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "576", "--slice", "cli", "--description", PHRASES[0], ])
     second_out = capsys.readouterr()
     assert second == 2
     assert first_id in second_out.err
@@ -231,9 +171,7 @@ def test_launch_brief_states_remaining_new_files(tmp_path, monkeypatch, capsys) 
     fake.remaining_new_files = lambda root: 2
     monkeypatch.setitem(sys.modules, "file_budget", fake)
     brief = _brief(tmp_path, LAUNCH_BRIEF)
-    code = dispatch.main(
-        ["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "576"]
-    )
+    code = dispatch.main(["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "576"])
     captured = capsys.readouterr()
     assert code == 0, captured.err
     stored = list((tmp_path / ".chaos-engine-state" / "writers").glob("*/brief.md"))
@@ -252,9 +190,7 @@ def test_launch_works_when_file_budget_is_absent(tmp_path, monkeypatch, capsys) 
 
     monkeypatch.setattr("builtins.__import__", blocked)
     brief = _brief(tmp_path, LAUNCH_BRIEF)
-    code = dispatch.main(
-        ["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "577"]
-    )
+    code = dispatch.main(["launch", "--brief", str(brief), "--worktree", str(tmp_path), "--writer", "/bin/true", "--issue", "577"])
     captured = capsys.readouterr()
     assert code == 0, captured.err
     stored = list((tmp_path / ".chaos-engine-state" / "writers").glob("*/brief.md"))
@@ -277,13 +213,7 @@ def test_guard_hint_names_the_earlier_turn(tmp_path) -> None:
     assert "_post_tool_activity" in guard.__dict__
 
     def run(turn: int, tool: str = "Read") -> str:
-        event = {
-            "hook_event_name": "PostToolUse",
-            "tool_name": tool,
-            "tool_input": {"file_path": "pkg/notes.py", "offset": 1, "limit": 10},
-            "cwd": str(tmp_path),
-            "turn": turn,
-        }
+        event = {"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": {"file_path": "pkg/notes.py", "offset": 1, "limit": 10}, "cwd": str(tmp_path), "turn": turn, }
         buffer = io.StringIO()
         with redirect_stdout(buffer):
             guard._post_tool_activity(event, "PostToolUse", (), "sess", False, False)
@@ -299,27 +229,12 @@ def test_guard_hint_names_the_earlier_turn(tmp_path) -> None:
 
 
 def test_third_read_protocol_stdout_is_one_object_with_the_overlap_hint(tmp_path, monkeypatch) -> None:
-    for name in (
-        "CHAOS_ENGINE_HOST",
-        "GROK_HOOK_EVENT",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_PLUGIN_ROOT",
-        "CODEX_HOME",
-    ):
+    for name in ("CHAOS_ENGINE_HOST", "GROK_HOOK_EVENT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "CODEX_HOME", ):
         monkeypatch.delenv(name, raising=False)
     guard = _load("ce_guard_576_protocol", HOOKS / "guard.py")
 
     def run(turn: int, tool: str = "Read") -> dict:
-        raw = json.dumps(
-            {
-                "hook_event_name": "PostToolUse",
-                "tool_name": tool,
-                "tool_input": {"file_path": "pkg/notes.py", "offset": 1, "limit": 10},
-                "cwd": str(tmp_path),
-                "turn": turn,
-                "session_id": "read-hint",
-            }
-        )
+        raw = json.dumps({"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": {"file_path": "pkg/notes.py", "offset": 1, "limit": 10}, "cwd": str(tmp_path), "turn": turn, "session_id": "read-hint", })
         stdout = io.StringIO()
         stderr = io.StringIO()
         previous_stdin = sys.stdin
@@ -352,11 +267,7 @@ def test_pr_watch_blocks_with_backoff_and_no_network(monkeypatch, capsys) -> Non
     monkeypatch.setattr(pr_watch, "_gh_fetch", explode)
     states = iter(("pending", "green"))
     slept: list[float] = []
-    code = pr_watch.main(
-        ["12", "--until", "green", "--backoff", "1"],
-        fetch=lambda _number: next(states),
-        sleep=slept.append,
-    )
+    code = pr_watch.main(["12", "--until", "green", "--backoff", "1"], fetch=lambda _number: next(states), sleep=slept.append, )
     assert code == 0
     assert pr_watch.MIN_BACKOFF_SECONDS >= 60
     assert slept
@@ -366,31 +277,10 @@ def test_pr_watch_blocks_with_backoff_and_no_network(monkeypatch, capsys) -> Non
 
 def test_delegation_receipt_main_prints_the_run(tmp_path, capsys) -> None:
     record = tmp_path / "run.json"
-    record.write_text(
-        json.dumps(
-            {
-                "wall_time": 1998,
-                "requests": 113,
-                "prompt_tokens": 174260,
-                "generated_tokens": 12772,
-                "generation_tok_s": [14, 15, 16],
-                "max_context": 52000,
-                "outcome": "budget-stop",
-            }
-        ),
-        encoding="utf-8",
-    )
+    record.write_text(json.dumps({"wall_time": 1998, "requests": 113, "prompt_tokens": 174260, "generated_tokens": 12772, "generation_tok_s": [14, 15, 16], "max_context": 52000, "outcome": "budget-stop", }), encoding="utf-8", )
     assert delegation_receipt.main([str(record)]) == 0
     text = capsys.readouterr().out
-    for label in (
-        "wall time",
-        "requests",
-        "prompt tokens",
-        "generated tokens",
-        "median tok/s",
-        "max context",
-        "outcome",
-    ):
+    for label in ("wall time", "requests", "prompt tokens", "generated tokens", "median tok/s", "max context", "outcome", ):
         assert label in text
     assert "median tok/s: 15" in text
     assert "prompt tokens: 174260" in text
@@ -400,12 +290,7 @@ def test_delegation_receipt_main_prints_the_run(tmp_path, capsys) -> None:
 
 
 def test_orchestrator_state_round_trip(tmp_path) -> None:
-    saved = orchestrator_state.save(
-        tmp_path,
-        pull_requests=[519, 576],
-        shas=["a" * 40, "b" * 40],
-        open_slices=["ws-c", "installer"],
-    )
+    saved = orchestrator_state.save(tmp_path, pull_requests=[519, 576], shas=["a" * 40, "b" * 40], open_slices=["ws-c", "installer"], )
     assert orchestrator_state.load(tmp_path) == saved
 
 

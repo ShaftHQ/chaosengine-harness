@@ -15,14 +15,7 @@ SCRIPTS = ROOT / "addons" / "design-skills" / "scripts"
 PACK = ROOT / "addons" / "design-skills" / "brand"
 DOCS = ROOT / "docs" / "brand"
 QC = SCRIPTS / "design_qc.py"
-SHARED = (
-    "symbol-primary.svg",
-    "symbol-light.svg",
-    "symbol-dark.svg",
-    "lockup-light.svg",
-    "lockup-dark.svg",
-    "palette.json",
-)
+SHARED = ("symbol-primary.svg", "symbol-light.svg", "symbol-dark.svg", "lockup-light.svg", "lockup-dark.svg", "palette.json", )
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
@@ -48,19 +41,7 @@ def _ready(tmp: Path, script: str, transcript: str) -> list[str]:
     script_path.write_text(script + "\n", encoding="utf-8")
     transcript_path.write_text(transcript + "\n", encoding="utf-8")
     tokens.write_text(" ".join(["ok"] * 40), encoding="utf-8")
-    return [
-        sys.executable,
-        str(QC),
-        "tts",
-        str(script_path),
-        str(transcript_path),
-        "--tokens",
-        str(tokens),
-        "--language-id",
-        "en",
-        "--max-wer",
-        "0.05",
-    ]
+    return [sys.executable, str(QC), "tts", str(script_path), str(transcript_path), "--tokens", str(tokens), "--language-id", "en", "--max-wer", "0.05", ]
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -71,10 +52,7 @@ def test_protected_name_fails_and_plain_wer_passes(tmp_path: Path) -> None:
     script = _words(40)
     heard = _words(40, "Akme")
     terms = tmp_path / "terms.json"
-    terms.write_text(
-        json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]),
-        encoding="utf-8",
-    )
+    terms.write_text(json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]), encoding="utf-8", )
     plain = _run(_ready(tmp_path, script, heard))
     assert plain.returncode == 0, plain.stdout + plain.stderr
     gated = _run(_ready(tmp_path, script, heard) + ["--protected", str(terms)])
@@ -86,10 +64,7 @@ def test_forbidden_variant_fails_even_when_term_is_present(tmp_path: Path) -> No
     script = _words(40) + " extra"
     transcript = _words(40) + " Akme"
     terms = tmp_path / "terms.json"
-    terms.write_text(
-        json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]),
-        encoding="utf-8",
-    )
+    terms.write_text(json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]), encoding="utf-8", )
     result = _run(_ready(tmp_path, script, transcript) + ["--protected", str(terms)])
     assert result.returncode != 0
     assert "Akme" in result.stdout
@@ -99,13 +74,8 @@ def test_fold_does_not_hide_a_protected_variant(tmp_path: Path) -> None:
     script = _words(40)
     heard = _words(40, "Akme")
     terms = tmp_path / "terms.json"
-    terms.write_text(
-        json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]),
-        encoding="utf-8",
-    )
-    result = _run(
-        _ready(tmp_path, script, heard) + ["--fold", "akme=acme", "--protected", str(terms)]
-    )
+    terms.write_text(json.dumps([{"term": "Acme", "forbidden_variants": ["Akme"]}]), encoding="utf-8", )
+    result = _run(_ready(tmp_path, script, heard) + ["--fold", "akme=acme", "--protected", str(terms)])
     assert result.returncode != 0
     assert "Acme" in result.stdout and "Akme" in result.stdout
 
@@ -115,14 +85,7 @@ def test_asr_provenance(tmp_path: Path) -> None:
     base = _ready(tmp_path, script, script)
     slow = tmp_path / "slow.json"
     ok = tmp_path / "ok.json"
-    body = {
-        "sample_rate_hz": 24000,
-        "channels": 1,
-        "compute_type": "float32",
-        "model": "whisper-16k",
-        "language": "en",
-        "temperature": 0,
-    }
+    body = {"sample_rate_hz": 24000, "channels": 1, "compute_type": "float32", "model": "whisper-16k", "language": "en", "temperature": 0, }
     slow.write_text(json.dumps(body), encoding="utf-8")
     body["sample_rate_hz"] = 16000
     ok.write_text(json.dumps(body), encoding="utf-8")
@@ -146,18 +109,7 @@ def test_help_lists_flags_and_schemas_reject_unknown_keys(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="unknown"):
         design_qc.load_protected_terms(str(terms))
     meta = tmp_path / "asr.json"
-    meta.write_text(
-        json.dumps({
-            "sample_rate_hz": 16000,
-            "channels": 1,
-            "compute_type": "float32",
-            "model": "whisper-16k",
-            "language": "en",
-            "temperature": 0,
-            "extra": True,
-        }),
-        encoding="utf-8",
-    )
+    meta.write_text(json.dumps({"sample_rate_hz": 16000, "channels": 1, "compute_type": "float32", "model": "whisper-16k", "language": "en", "temperature": 0, "extra": True, }), encoding="utf-8", )
     with pytest.raises(ValueError, match="unknown"):
         design_qc.load_asr_meta(str(meta))
 

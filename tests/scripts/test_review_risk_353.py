@@ -51,12 +51,7 @@ def test_sensitive_hit_caps_at_two_even_when_the_diff_is_large():
     large = review_packet.budget(40, 5000, paths=["wallet/pay.py"], blast="high")
     assert large["min"] == 2
     assert large["max"] == 2
-    both = review_packet.budget(
-        1,
-        12,
-        public_contract=True,
-        paths=["src/session/store.py"],
-    )
+    both = review_packet.budget(1, 12, public_contract=True, paths=["src/session/store.py"], )
     assert both["min"] == 2
     assert both["max"] == 2
 

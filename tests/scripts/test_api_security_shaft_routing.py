@@ -43,10 +43,7 @@ def _description(path: Path) -> str:
 class ClassifyTests(unittest.TestCase):
     def test_signature_is_unchanged(self) -> None:
         source = (SECURITY / "verify.py").read_text(encoding="utf-8")
-        self.assertIn(
-            "def classify(repo_owned: bool, verifier_is_writer: bool, second_pass_verified: bool) -> str:",
-            source,
-        )
+        self.assertIn("def classify(repo_owned: bool, verifier_is_writer: bool, second_pass_verified: bool) -> str:", source, )
 
     def test_unowned_repository_stops(self) -> None:
         for writer in (False, True):
@@ -76,29 +73,17 @@ class ScanPostureTests(unittest.TestCase):
 
     def test_active_scan_without_a_named_target_stops(self) -> None:
         self.assertEqual("stop", VERIFY.scan_posture(True, False, True))
-        self.assertEqual(
-            "stop",
-            VERIFY.scan_posture(False, False, True, authorized_target=True),
-        )
+        self.assertEqual("stop", VERIFY.scan_posture(False, False, True, authorized_target=True), )
 
     def test_named_active_scan_is_authorized_for_owned_or_authorized_targets(self) -> None:
         self.assertEqual("authorized", VERIFY.scan_posture(True, True, True))
-        self.assertEqual(
-            "authorized",
-            VERIFY.scan_posture(False, True, True, authorized_target=True),
-        )
-        self.assertEqual(
-            "authorized",
-            VERIFY.scan_posture(True, True, True, authorized_target=True),
-        )
+        self.assertEqual("authorized", VERIFY.scan_posture(False, True, True, authorized_target=True), )
+        self.assertEqual("authorized", VERIFY.scan_posture(True, True, True, authorized_target=True), )
 
     def test_inactive_owned_or_authorized_work_is_design_only(self) -> None:
         self.assertEqual("design-only", VERIFY.scan_posture(True, False, False))
         self.assertEqual("design-only", VERIFY.scan_posture(True, True, False))
-        self.assertEqual(
-            "design-only",
-            VERIFY.scan_posture(False, True, False, authorized_target=True),
-        )
+        self.assertEqual("design-only", VERIFY.scan_posture(False, True, False, authorized_target=True), )
 
 
 class RouteTests(unittest.TestCase):

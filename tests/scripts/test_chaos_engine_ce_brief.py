@@ -56,10 +56,7 @@ class CeBriefTests(unittest.TestCase):
             self.assertFalse(line.startswith("#"), f"markdown heading leaked: {line!r}")
             self.assertNotIn("```", line)
             # locator paths use / or end with .md/.py
-            self.assertTrue(
-                "/" in line or line.endswith(".md") or line.endswith(".py"),
-                f"non-locator line: {line!r}",
-            )
+            self.assertTrue("/" in line or line.endswith(".md") or line.endswith(".py"), f"non-locator line: {line!r}", )
         # must not dump skill body markers
         blob = brief["text"].lower()
         for banned in ("never regress", "hard rails", "api_key", "bearer ", "ghp_", "sk-"):
@@ -75,6 +72,23 @@ class CeBriefTests(unittest.TestCase):
         for item in brief["used"] + brief["skipped"]:
             self.assertIsInstance(item, str)
             self.assertNotRegex(item, r"(?i)(token|secret|password|api[_-]?key)\s*=")
+
+    def test_doctor_ce_brief_healthy_and_catalogs_documented(self):
+        from runtime.repo_layout import references_root
+
+        payload = self.mod.doctor_ce_brief(ROOT)
+        self.assertEqual(payload["schemaVersion"], 1)
+        self.assertEqual(payload["status"], "healthy")
+        self.assertTrue(payload["dispatchBrief"])
+        self.assertGreaterEqual(payload["locatorCount"], 3)
+        self.assertIn("sampleBytes", payload)
+        blob = str(payload).lower()
+        for banned in ("token", "password", "api_key", "bearer"):
+            self.assertNotIn(banned, blob)
+        for cat in ("level-1-catalog.md", "zero-llm-catalog.md"):
+            text = (references_root(ROOT) / cat).read_text(encoding="utf-8")
+            for tok in ("ce_brief.py", "Dispatch CE brief", "dispatch.py"):
+                self.assertIn(tok, text)
 
 if __name__ == "__main__":
     unittest.main()

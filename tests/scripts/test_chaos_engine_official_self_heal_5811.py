@@ -55,11 +55,7 @@ class MemoryStoreDataIsNotHealedByReinstall6234Test(unittest.TestCase):
                 result = {
                     "status": "recovery-required",
                     "components": {
-                        "memory": {
-                            "status": "recovery-required",
-                            "taskImpact": "advisory",
-                            "code": code,
-                        },
+                        "memory": {"status": "recovery-required", "taskImpact": "advisory", "code": code, },
                         "mempalace": {"status": "healthy", "taskImpact": "advisory"},
                         "graphify": {"status": "healthy", "taskImpact": "advisory"},
                     },
@@ -89,20 +85,7 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
     def test_inventory_covers_bundle_and_companions(self):
         module = load(HEAL, "ce_official_self_heal_inv")
         items = {row["item"] for row in module.inventory_table()}
-        for name in (
-            "caveman",
-            "ponytail",
-            "memory",
-            "mempalace",
-            "graphify",
-            "context7",
-            "gh",
-            "node",
-            "java",
-            "uv",
-            "mcps",
-            "skills",
-        ):
+        for name in ("caveman", "ponytail", "memory", "mempalace", "graphify", "context7", "gh", "node", "java", "uv", "mcps", "skills", ):
             self.assertIn(name, items)
             self.assertTrue(module.official_command_for(name))
 
@@ -127,14 +110,7 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
             (project / ".chaos-engine-state").mkdir(parents=True)
             result = {
                 "status": "recovery-required",
-                "components": {
-                    "memory": {
-                        "status": "absent",
-                        "taskImpact": "advisory",
-                    },
-                    "mempalace": {"status": "healthy", "taskImpact": "advisory"},
-                    "graphify": {"status": "healthy", "taskImpact": "advisory"},
-                },
+                "components": {"memory": {"status": "absent", "taskImpact": "advisory", }, "mempalace": {"status": "healthy", "taskImpact": "advisory"}, "graphify": {"status": "healthy", "taskImpact": "advisory"}, },
             }
 
             def fake_rematerialize(proj, *, names=None):
@@ -147,30 +123,14 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
             def fake_repair(proj, name, **_kwargs):
                 return {"status": "repaired", "component": name, "action": "account-reinstall"}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": True,
-                    "mempalace": True,
-                    "graphify": True,
-                    "caveman": True,
-                    "ponytail": True,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": True, "mempalace": True, "graphify": True, "caveman": True, "ponytail": True, }, )
             self.assertIn("caveman", summary["healed"])
             self.assertIn("ponytail", summary["healed"])
             self.assertIn("memory", summary["healed"])
             self.assertEqual("healthy", result["components"]["companion-caveman"]["status"])
             self.assertEqual("healthy", result["components"]["memory"]["status"])
-            self.assertFalse(
-                (project / ".chaos-engine-state/companion-handoff.md").is_file()
-            )
-            self.assertFalse(
-                (project / ".chaos-engine-state/official-self-heal-handoff.md").is_file()
-            )
+            self.assertFalse((project / ".chaos-engine-state/companion-handoff.md").is_file())
+            self.assertFalse((project / ".chaos-engine-state/official-self-heal-handoff.md").is_file())
 
     def test_doctor_handoff_on_heal_failure_for_two_items(self):
         module = load(HEAL, "ce_official_self_heal_fail")
@@ -179,11 +139,7 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
             (project / ".chaos-engine-state").mkdir(parents=True)
             result = {
                 "status": "healthy",
-                "components": {
-                    "memory": {"status": "absent", "taskImpact": "advisory"},
-                    "graphify": {"status": "broken", "taskImpact": "advisory"},
-                    "mempalace": {"status": "healthy", "taskImpact": "advisory"},
-                },
+                "components": {"memory": {"status": "absent", "taskImpact": "advisory"}, "graphify": {"status": "broken", "taskImpact": "advisory"}, "mempalace": {"status": "healthy", "taskImpact": "advisory"}, },
             }
 
             def boom_rematerialize(proj, *, names=None):
@@ -192,19 +148,7 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
             def boom_repair(proj, name, **_kwargs):
                 raise RuntimeError(f"cannot-install-{name}")
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=boom_rematerialize,
-                repair=boom_repair,
-                bundle={
-                    "memory": True,
-                    "mempalace": True,
-                    "graphify": True,
-                    "caveman": True,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=boom_rematerialize, repair=boom_repair, bundle={"memory": True, "mempalace": True, "graphify": True, "caveman": True, "ponytail": False, }, )
             self.assertIn("caveman", summary["failed"])
             self.assertIn("memory", summary["failed"])
             self.assertIn("graphify", summary["failed"])
@@ -245,25 +189,10 @@ class OfficialSelfHeal5811Test(unittest.TestCase):
                 called["repair"] += 1
                 return {"status": "repaired", "component": name}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=rematerialize,
-                repair=repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=rematerialize, repair=repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertEqual(0, called["rematerialize"])
             self.assertEqual(0, called["repair"])
-            self.assertEqual(
-                {"caveman", "ponytail", "memory", "mempalace", "graphify"},
-                set(summary["skipped"]),
-            )
+            self.assertEqual({"caveman", "ponytail", "memory", "mempalace", "graphify"}, set(summary["skipped"]), )
             self.assertEqual("optional", result["components"]["companion-caveman"]["taskImpact"])
 
 

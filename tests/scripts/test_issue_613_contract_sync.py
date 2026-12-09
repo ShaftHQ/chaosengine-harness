@@ -28,16 +28,12 @@ class Issue613ContractSyncTest(unittest.TestCase):
         self.assertIn("overlay_pre_push.py --skill-doc", workflow)
         roles = (ROOT / "harness/references/roles.md").read_text(encoding="utf-8")
         self.assertIn("Skill-doc contract", roles)
-        playbook = (ROOT / "harness/skills/ci-cd/references/ci-cd-playbook.md").read_text(
-            encoding="utf-8"
-        )
+        playbook = (ROOT / "harness/skills/ci-cd/references/ci-cd-playbook.md").read_text(encoding="utf-8")
         self.assertIn("/tmp/ce-publish.sh", playbook)
         self.assertIn("verb=pus", playbook)
         self.assertNotIn("git push", playbook)
         self.assertNotIn("gh pr merge", playbook)
-        touched = overlay.overlay_pre_push_failures(
-            ROOT, ["harness/skills/ci-cd/SKILL.md"]
-        )
+        touched = overlay.overlay_pre_push_failures(ROOT, ["harness/skills/ci-cd/SKILL.md"])
         self.assertFalse(any(item.startswith("skill-doc:") for item in touched))
         skipped = overlay._skill_doc_paths(["README.md"])
         self.assertFalse(skipped)

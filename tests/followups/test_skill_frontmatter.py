@@ -27,11 +27,7 @@ def _write_skill(root: Path, directory: str, frontmatter: str) -> Path:
 
 def test_mismatched_skill_name_fails_the_audit(tmp_path):
     audit = _load()
-    path = _write_skill(
-        tmp_path,
-        "demo",
-        "---\nname: other\ndescription: Use when a demo skill is requested.\n---\n\n# Demo\n",
-    )
+    path = _write_skill(tmp_path, "demo", "---\nname: other\ndescription: Use when a demo skill is requested.\n---\n\n# Demo\n", )
     errors = audit.frontmatter_errors(path)
     assert errors
     assert any("demo" in error for error in errors)
@@ -39,11 +35,7 @@ def test_mismatched_skill_name_fails_the_audit(tmp_path):
 
 def test_official_name_and_description_pass(tmp_path):
     audit = _load()
-    path = _write_skill(
-        tmp_path,
-        "demo",
-        "---\nname: demo\ndescription: Use when a demo skill is requested.\n---\n\n# Demo\n",
-    )
+    path = _write_skill(tmp_path, "demo", "---\nname: demo\ndescription: Use when a demo skill is requested.\n---\n\n# Demo\n", )
     assert audit.frontmatter_errors(path) == []
 
 

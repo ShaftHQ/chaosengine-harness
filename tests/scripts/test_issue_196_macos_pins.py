@@ -17,15 +17,7 @@ from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 CONTROLLER = runtime_root(ROOT) / "dependencies.py"
 SPECIFICATION = manifest_path(ROOT, "dependencies.json")
 
-NODE_SPEC = {
-    "schemaVersion": 3,
-    "dependencies": {
-        "node": {
-            "executables": ["node", "npm", "npx"],
-            "probe": ["node", "--version"],
-        }
-    },
-}
+NODE_SPEC = {"schemaVersion": 3, "dependencies": {"node": {"executables": ["node", "npm", "npx"], "probe": ["node", "--version"], }}, }
 
 
 def load_controller():
@@ -122,13 +114,8 @@ class ManagedNodeNpmTest(unittest.TestCase):
                     return str(node13_npx)
                 return None
 
-            with mock.patch.dict(os.environ, {
-                "CHAOS_ENGINE_USER_DIR": str(user),
-                "CHAOS_ENGINE_USER_PATHS": "1",
-            }):
-                _local, commands = module.discover_account_commands(
-                    NODE_SPEC, which=which, runner=_probe_runner
-                )
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user), "CHAOS_ENGINE_USER_PATHS": "1", }):
+                _local, commands = module.discover_account_commands(NODE_SPEC, which=which, runner=_probe_runner)
                 text = (user / "user.properties").read_text(encoding="utf-8")
 
         self.assertEqual(str(managed_npm.resolve()), commands["npm"])
@@ -156,14 +143,9 @@ class ManagedNodeNpmTest(unittest.TestCase):
                     return str(node13_npx)
                 return None
 
-            with mock.patch.dict(os.environ, {
-                "CHAOS_ENGINE_USER_DIR": str(user),
-                "CHAOS_ENGINE_USER_PATHS": "1",
-            }):
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user), "CHAOS_ENGINE_USER_PATHS": "1", }):
                 with self.assertRaises((RuntimeError, ValueError)):
-                    module.discover_account_commands(
-                        NODE_SPEC, which=which, runner=_probe_runner
-                    )
+                    module.discover_account_commands(NODE_SPEC, which=which, runner=_probe_runner)
                 properties = user / "user.properties"
                 text = properties.read_text(encoding="utf-8") if properties.exists() else ""
 
@@ -181,13 +163,8 @@ class ManagedNodeNpmTest(unittest.TestCase):
                 del path
                 return {"node": str(node), "npm": str(npm), "npx": str(npx)}.get(name)
 
-            with mock.patch.dict(os.environ, {
-                "CHAOS_ENGINE_USER_DIR": str(user),
-                "CHAOS_ENGINE_USER_PATHS": "1",
-            }):
-                _local, commands = module.discover_account_commands(
-                    NODE_SPEC, which=which, runner=_probe_runner
-                )
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user), "CHAOS_ENGINE_USER_PATHS": "1", }):
+                _local, commands = module.discover_account_commands(NODE_SPEC, which=which, runner=_probe_runner)
 
         self.assertEqual(str(npm.resolve()), commands["npm"])
         self.assertEqual(str(npx.resolve()), commands["npx"])
@@ -203,33 +180,20 @@ class ManagedNodeNpmTest(unittest.TestCase):
 
             def discover(specification, preferred_commands=None, which=None, runner=None):
                 del specification, preferred_commands, which, runner
-                commands = {
-                    "node": str(node13),
-                    "npm": str(node13_npm),
-                    "npx": str(node13_npx),
-                }
+                commands = {"node": str(node13), "npm": str(node13_npm), "npx": str(node13_npx), }
                 local = {
                     "uv": {"healthy": True, "version": "0.9.0", "siblings": {"uv": "/bin/uv"}},
                     "python": {"healthy": True, "version": "3.14.10", "siblings": {"python3": "/bin/python3"}},
                     "java": {"healthy": True, "version": "25.0.1", "siblings": {"java": "/bin/java"}},
-                    "node": {
-                        "healthy": True,
-                        "version": "13.14.0",
-                        "siblings": dict(commands),
-                    },
+                    "node": {"healthy": True, "version": "13.14.0", "siblings": dict(commands), },
                 }
                 module.publish_user_tool_paths(dict(commands))
                 published["path"] = "written"
                 return local, commands
 
-            with mock.patch.dict(os.environ, {
-                "CHAOS_ENGINE_USER_DIR": str(user),
-                "CHAOS_ENGINE_USER_PATHS": "1",
-            }), mock.patch.object(
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user), "CHAOS_ENGINE_USER_PATHS": "1", }), mock.patch.object(
                 module, "discover_account_commands", side_effect=discover
-            ), mock.patch.object(
-                module, "install_exact_node", return_value=str(managed_node)
-            ):
+            ), mock.patch.object(module, "install_exact_node", return_value=str(managed_node)):
                 _local, commands = module._reprobe_managed_account_runtimes(
                     root,
                     NODE_SPEC,

@@ -18,13 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MARKER_START = "<!-- CHAOSENGINE:START -->"
 MARKER_END = "<!-- CHAOSENGINE:END -->"
-PAIRS = (
-    ("tester", "grok"),
-    ("frontend", "claude"),
-    ("backend", "codex"),
-    ("product-owner", "gemini"),
-    ("scrum-master", "cursor"),
-)
+PAIRS = (("tester", "grok"), ("frontend", "claude"), ("backend", "codex"), ("product-owner", "gemini"), ("scrum-master", "cursor"), )
 
 
 def _env(home: Path) -> dict[str, str]:
@@ -38,15 +32,7 @@ def _env(home: Path) -> dict[str, str]:
 def _run(home: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     grok_home = home / ".grok"
     grok_home.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(
-        [sys.executable, "-m", "chaosengine_harness", *args],
-        cwd=ROOT,
-        env=_env(home),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=180,
-    )
+    return subprocess.run([sys.executable, "-m", "chaosengine_harness", *args], cwd=ROOT, env=_env(home), capture_output=True, text=True, check=False, timeout=180, )
 
 
 def _accept_doctor(test: unittest.TestCase, completed: subprocess.CompletedProcess[str]) -> None:
@@ -98,27 +84,19 @@ class CliInstall8058Tests(unittest.TestCase):
                 project = root / "project"
                 project.mkdir()
                 (project / "AGENTS.md").write_text("KEEP-OUTSIDE\n", encoding="utf-8")
-                completed = _run(
-                    home,
-                    ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"],
-                )
+                completed = _run(home, ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"], )
                 text = (project / "AGENTS.md").read_text(encoding="utf-8")
                 self.assertIn("KEEP-OUTSIDE", text)
                 self.assertIn(MARKER_START, text)
                 self.assertIn(".chaos-engine/skills/chaos-engine/SKILL.md", text)
                 self.assertLess(len(text), 4000)
                 _accept_doctor(self, completed)
-                recorded = json.loads(
-                    (project / ".chaos-engine-state" / "guided-init.json").read_text(encoding="utf-8")
-                )
+                recorded = json.loads((project / ".chaos-engine-state" / "guided-init.json").read_text(encoding="utf-8"))
                 self.assertEqual(role, recorded["role"])
                 self.assertEqual(tool, recorded["tool"])
                 seen_roles.add(role)
                 seen_tools.add(tool)
-        self.assertEqual(
-            {"tester", "frontend", "backend", "product-owner", "scrum-master"},
-            seen_roles,
-        )
+        self.assertEqual({"tester", "frontend", "backend", "product-owner", "scrum-master"}, seen_roles, )
         self.assertEqual({"grok", "claude", "codex", "gemini", "cursor"}, seen_tools)
 
     def test_unknown_role_is_a_named_failure(self) -> None:
@@ -126,10 +104,7 @@ class CliInstall8058Tests(unittest.TestCase):
             home = Path(temporary) / "home"
             project = Path(temporary) / "project"
             project.mkdir()
-            completed = _run(
-                home,
-                ["init", "--project", str(project), "--role", "shaft", "--tool", "grok", "--yes"],
-            )
+            completed = _run(home, ["init", "--project", str(project), "--role", "shaft", "--tool", "grok", "--yes"], )
         self.assertNotEqual(0, completed.returncode)
         self.assertIn("role-invalid", completed.stdout + completed.stderr)
         self.assertFalse((project / ".chaos-engine").exists())
@@ -143,15 +118,7 @@ class CliInstall8058Tests(unittest.TestCase):
             python_help = _run(home, ["init", "--help"])
             grok_home = home / ".grok"
             grok_home.mkdir(parents=True, exist_ok=True)
-            node_help = subprocess.run(
-                [node, str(ROOT / "installer" / "bin" / "chaosengine-harness.js"), "init", "--help"],
-                cwd=ROOT,
-                env=_env(home),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=60,
-            )
+            node_help = subprocess.run([node, str(ROOT / "installer" / "bin" / "chaosengine-harness.js"), "init", "--help"], cwd=ROOT, env=_env(home), capture_output=True, text=True, check=False, timeout=60, )
         self.assertEqual(0, python_help.returncode, python_help.stderr)
         self.assertEqual(0, node_help.returncode, node_help.stderr)
         self.assertEqual(python_help.stdout, node_help.stdout)
@@ -165,10 +132,7 @@ class CliInstall8058Tests(unittest.TestCase):
         graphify.mkdir()
         graphify.joinpath("keep.txt").write_text("index", encoding="utf-8")
         (project / "AGENTS.md").write_text("USER-OUTSIDE-BEFORE\n", encoding="utf-8")
-        init = _run(
-            home,
-            ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"],
-        )
+        init = _run(home, ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"], )
         agents = (project / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("USER-OUTSIDE-BEFORE", agents)
         self.assertLess(agents.index(MARKER_START), agents.index("USER-OUTSIDE-BEFORE"))
@@ -177,10 +141,7 @@ class CliInstall8058Tests(unittest.TestCase):
         if not agents.endswith("\n"):
             agents += "\n"
         (project / "AGENTS.md").write_text(agents + "USER-OUTSIDE-AFTER\n", encoding="utf-8")
-        again = _run(
-            home,
-            ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"],
-        )
+        again = _run(home, ["init", "--project", str(project), "--role", role, "--tool", tool, "--yes"], )
         _accept_doctor(self, again)
         agents = (project / "AGENTS.md").read_text(encoding="utf-8")
         self.assertLess(agents.index(MARKER_END), agents.index("USER-OUTSIDE-BEFORE"))
@@ -190,10 +151,7 @@ class CliInstall8058Tests(unittest.TestCase):
         original = manifest["source"]["commit"]
         empty = project.parent / "not-a-source"
         empty.mkdir()
-        refused = _run(
-            home,
-            ["upgrade", "--project", str(project), "--source", str(empty), "--commit", "d" * 40],
-        )
+        refused = _run(home, ["upgrade", "--project", str(project), "--source", str(empty), "--commit", "d" * 40], )
         self.assertNotEqual(0, refused.returncode)
         manifest = json.loads((project / ".chaos-engine" / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(original, manifest["source"]["commit"])

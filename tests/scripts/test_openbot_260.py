@@ -65,10 +65,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
             skill.parent.mkdir(parents=True)
             skill.write_text("# ChaosEngine\n", encoding="utf-8")
             self.assertEqual("openbot", self.hosts.classify_instruction_host(project))
-            self.assertEqual(
-                "openbot",
-                self.hosts.classify_instruction_host(project, environ={"OPENBOT_SESSION_ID": "ob-1"}),
-            )
+            self.assertEqual("openbot", self.hosts.classify_instruction_host(project, environ={"OPENBOT_SESSION_ID": "ob-1"}), )
 
     def test_d2_grok_runtime_status_unbound_project_and_failed_probe_never_emit_hooks_trust(self):
         def result(stdout: str, returncode: int = 0):
@@ -76,41 +73,25 @@ class OpenBotIssue260Tests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            unbound = self.hosts.grok_runtime_status(
-                project,
-                executable="grok",
-                runner=lambda *_a, **_k: result(json.dumps({"projectRoot": None, "projectTrusted": False})),
-            )
+            unbound = self.hosts.grok_runtime_status(project, executable="grok", runner=lambda *_a, **_k: result(json.dumps({"projectRoot": None, "projectTrusted": False})), )
             self.assertEqual("failed", unbound["status"])
             self.assertEqual("CE_GROK_PROJECT_UNBOUND", unbound["code"])
             self.assertIs(False, unbound["hooksLoaded"])
             self.assertNotIn("/hooks-trust", str(unbound["detail"]))
 
-            unbound_even_trusted = self.hosts.grok_runtime_status(
-                project,
-                executable="grok",
-                runner=lambda *_a, **_k: result(json.dumps({"projectRoot": None, "projectTrusted": True, "hooks": []})),
-            )
+            unbound_even_trusted = self.hosts.grok_runtime_status(project, executable="grok", runner=lambda *_a, **_k: result(json.dumps({"projectRoot": None, "projectTrusted": True, "hooks": []})), )
             self.assertEqual("failed", unbound_even_trusted["status"])
             self.assertIs(False, unbound_even_trusted["hooksLoaded"])
             self.assertNotIn("/hooks-trust", str(unbound_even_trusted["detail"]))
 
             for bad in (result("", 1), result("not-json", 0), result("{}", 0)):
-                probe_fail = self.hosts.grok_runtime_status(
-                    project,
-                    executable="grok",
-                    runner=lambda *_a, _r=bad, **_k: _r,
-                )
+                probe_fail = self.hosts.grok_runtime_status(project, executable="grok", runner=lambda *_a, _r=bad, **_k: _r, )
                 self.assertEqual("failed", probe_fail["status"])
                 self.assertEqual("CE_GROK_INSPECT_FAILED", probe_fail["code"])
                 self.assertIs(False, probe_fail["hooksLoaded"])
                 self.assertNotIn("/hooks-trust", str(probe_fail["detail"]))
 
-            untrusted = self.hosts.grok_runtime_status(
-                project,
-                executable="grok",
-                runner=lambda *_a, **_k: result(json.dumps({"projectRoot": str(project), "projectTrusted": False})),
-            )
+            untrusted = self.hosts.grok_runtime_status(project, executable="grok", runner=lambda *_a, **_k: result(json.dumps({"projectRoot": str(project), "projectTrusted": False})), )
             self.assertEqual("sync-advisory", untrusted["status"])
             self.assertIn("/hooks-trust", str(untrusted["detail"]))
 
@@ -163,11 +144,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
         doc = {
             "status": "healthy",
             "commit": "a" * 40,
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "graphify": {"status": "degraded", "taskImpact": "required-when-indexed"},
-                "mempalace": {"status": "degraded", "taskImpact": "advisory"},
-            },
+            "components": {"core": {"status": "healthy", "taskImpact": "required"}, "graphify": {"status": "degraded", "taskImpact": "required-when-indexed"}, "mempalace": {"status": "degraded", "taskImpact": "advisory"}, },
             "hosts": {"status": "healthy"},
         }
         self.assertTrue(self.install.component_escalates_overall(doc["components"]["graphify"]))
@@ -184,20 +161,8 @@ class OpenBotIssue260Tests(unittest.TestCase):
 
         required_degraded = {"status": "degraded", "taskImpact": "required"}
         self.assertTrue(self.install.component_escalates_overall(required_degraded))
-        self.assertFalse(
-            self.install.component_escalates_overall(
-                {"status": "degraded", "taskImpact": "advisory"}
-            )
-        )
-        required_doc = {
-            "status": "healthy",
-            "commit": "b" * 40,
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "tools": required_degraded,
-            },
-            "hosts": {"status": "healthy"},
-        }
+        self.assertFalse(self.install.component_escalates_overall({"status": "degraded", "taskImpact": "advisory"}))
+        required_doc = {"status": "healthy", "commit": "b" * 40, "components": {"core": {"status": "healthy", "taskImpact": "required"}, "tools": required_degraded, }, "hosts": {"status": "healthy"}, }
         self.assertEqual(1, self.install.doctor_exit_code(required_doc))
         required_rendered = self.install.format_health_report(required_doc)
         self.assertNotIn("ChaosEngine doctor: healthy", required_rendered)
@@ -219,18 +184,14 @@ class OpenBotIssue260Tests(unittest.TestCase):
             with mock.patch.object(self.stores, "_store_tool", return_value="graphify"):
                 # First refresh on non-git fixture.
                 rev1 = self.stores.store_revision(project)
-                self.stores._refresh_graphify(
-                    project, snapshot=project, scratch=project / ".scratch", revision=rev1, invoke=invoke
-                )
+                self.stores._refresh_graphify(project, snapshot=project, scratch=project / ".scratch", revision=rev1, invoke=invoke)
                 marker = json.loads((project / "graphify-out" / ".chaos-engine-source-revision.json").read_text(encoding="utf-8"))
                 self.assertEqual(self.stores.project_content_revision(project), marker["indexed_revision"])
                 self.assertEqual((True, str((project / "graphify-out").resolve())), self.stores.graph_freshness(project))
 
                 # Second refresh when graphify-out already exists (backup rename path).
                 rev2 = self.stores.store_revision(project)
-                self.stores._refresh_graphify(
-                    project, snapshot=project, scratch=project / ".scratch", revision=rev2, invoke=invoke
-                )
+                self.stores._refresh_graphify(project, snapshot=project, scratch=project / ".scratch", revision=rev2, invoke=invoke)
                 marker2 = json.loads((project / "graphify-out" / ".chaos-engine-source-revision.json").read_text(encoding="utf-8"))
                 self.assertEqual(self.stores.project_content_revision(project), marker2["indexed_revision"])
                 self.assertFalse((project / "graphify-out.replacing").exists())
@@ -241,9 +202,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
                 (project / "graphify-out" / "sentinel.txt").write_text("keep-me\n", encoding="utf-8")
                 with mock.patch.object(self.stores, "write_marker", side_effect=RuntimeError("boom")):
                     with self.assertRaises(RuntimeError):
-                        self.stores._refresh_graphify(
-                            project, snapshot=project, scratch=project / ".scratch", revision=rev2, invoke=invoke
-                        )
+                        self.stores._refresh_graphify(project, snapshot=project, scratch=project / ".scratch", revision=rev2, invoke=invoke)
                 self.assertEqual("keep-me\n", (project / "graphify-out" / "sentinel.txt").read_text(encoding="utf-8"))
 
     def test_d6_memory_command_resolves_in_clean_shell_with_user_bin_on_path(self):
@@ -257,21 +216,12 @@ class OpenBotIssue260Tests(unittest.TestCase):
             fake_memory.write_text("#!/bin/sh\necho memory-ok:$*\n", encoding="utf-8")
             fake_memory.chmod(0o755)
 
-            with mock.patch.dict(
-                os.environ,
-                {"CHAOS_ENGINE_USER_DIR": str(user_dir), "CHAOS_ENGINE_USER_PATHS": "1"},
-            ):
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user_dir), "CHAOS_ENGINE_USER_PATHS": "1"}, ):
                 self.deps.publish_user_tool_paths({"memory": str(fake_memory)})
 
             bindir = user_dir / "bin"
             self.assertTrue((bindir / "memory").exists())
-            completed = subprocess.run(
-                ["memory", "--help"],
-                env={"PATH": str(bindir)},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = subprocess.run(["memory", "--help"], env={"PATH": str(bindir)}, capture_output=True, text=True, check=False, )
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertIn("memory-ok:--help", completed.stdout)
 
@@ -325,28 +275,14 @@ class OpenBotIssue260Tests(unittest.TestCase):
             self.assertNotIn(str(bin_link), cmd)
 
     def test_f6_openbot_doctor_skips_failed_or_unbound_grok_host_environment(self):
-        unbound = {
-            "status": "failed",
-            "code": "CE_GROK_PROJECT_UNBOUND",
-            "detail": "Grok has no projectRoot for this directory",
-        }
-        failed = {
-            "status": "failed",
-            "code": "CE_GROK_INSPECT_FAILED",
-            "detail": "Grok CLI probe failed",
-        }
-        untrusted = {
-            "status": "sync-advisory",
-            "detail": "projectTrusted is false; run `/hooks-trust`",
-        }
+        unbound = {"status": "failed", "code": "CE_GROK_PROJECT_UNBOUND", "detail": "Grok has no projectRoot for this directory", }
+        failed = {"status": "failed", "code": "CE_GROK_INSPECT_FAILED", "detail": "Grok CLI probe failed", }
+        untrusted = {"status": "sync-advisory", "detail": "projectTrusted is false; run `/hooks-trust`", }
 
         def record(project: Path, probe: dict, targets: tuple[str, ...], controller=None):
             result = {"hosts": {"status": "healthy"}}
             host = self.hosts if controller is None else controller
-            with mock.patch.dict(
-                os.environ,
-                {"OPENBOT_HOME": "", "OPENBOT_SESSION_ID": "", "CHAOS_ENGINE_HOST": ""},
-            ), mock.patch.object(host, "grok_runtime_status", return_value=probe):
+            with mock.patch.dict(os.environ, {"OPENBOT_HOME": "", "OPENBOT_SESSION_ID": "", "CHAOS_ENGINE_HOST": ""}, ), mock.patch.object(host, "grok_runtime_status", return_value=probe):
                 self.install._record_grok_doctor_probe(result, project, host, targets)
             return result
 
@@ -375,21 +311,12 @@ class OpenBotIssue260Tests(unittest.TestCase):
             self.assertEqual("failed", openbot_only["hosts"]["openbotHookHealth"]["status"])
             self.assertIn("hostEnvironment", openbot_only["hosts"])
 
-            loaded = {
-                "status": "failed",
-                "code": "CE_GROK_PROJECT_UNBOUND",
-                "hooksLoaded": True,
-                "detail": "A ChaosEngine PreToolUse hook is loaded.",
-            }
+            loaded = {"status": "failed", "code": "CE_GROK_PROJECT_UNBOUND", "hooksLoaded": True, "detail": "A ChaosEngine PreToolUse hook is loaded.", }
             loaded_openbot = record(project, loaded, ("openbot",))
             self.assertNotIn("hostEnvironment", loaded_openbot["hosts"])
             self.assertNotIn("openbotHookHealth", loaded_openbot["hosts"])
 
-            empty_hooks = {
-                "status": "sync-advisory",
-                "hooks": [],
-                "detail": "Grok project is trusted. Loaded hooks are missing.",
-            }
+            empty_hooks = {"status": "sync-advisory", "hooks": [], "detail": "Grok project is trusted. Loaded hooks are missing.", }
             empty_openbot = record(project, empty_hooks, ("openbot",))
             self.assertEqual("CE_GROK_HOOKS_EMPTY", empty_openbot["hosts"]["openbotHookHealth"]["code"])
             self.assertIn("hostEnvironment", empty_openbot["hosts"])
@@ -412,10 +339,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            stores = {
-                "palace_drawer_count": self.stores.palace_drawer_count,
-                "resolve_palace": lambda _p: palace,
-            }
+            stores = {"palace_drawer_count": self.stores.palace_drawer_count, "resolve_palace": lambda _p: palace, }
             with mock.patch.object(self.install, "_load_stores_module", return_value=stores):
                 finding = self.install._mempalace_empty_finding(project, None)
                 running = self.install._mempalace_empty_finding(project, {"status": "running"})
@@ -427,40 +351,15 @@ class OpenBotIssue260Tests(unittest.TestCase):
             doc = {
                 "status": "healthy",
                 "commit": "a" * 40,
-                "components": {
-                    "core": {"status": "healthy", "taskImpact": "required"},
-                    "mempalace": {
-                        "status": finding["status"],
-                        "taskImpact": "advisory",
-                        "detail": finding["detail"],
-                        "fixNext": finding["fixNext"],
-                    },
-                },
+                "components": {"core": {"status": "healthy", "taskImpact": "required"}, "mempalace": {"status": finding["status"], "taskImpact": "advisory", "detail": finding["detail"], "fixNext": finding["fixNext"], }, },
             }
             report = self.install.format_health_report(doc)
             self.assertIn("1/2 healthy", report)
             self.assertIn("[warning] mempalace — empty", report)
 
     def test_openbot_empty_hooks_fail_the_hook_row(self):
-        components = {
-            "hooks": {
-                "status": "sync-advisory",
-                "taskImpact": "advisory",
-                "detail": "instruction-only",
-            }
-        }
-        result = {
-            "status": "healthy",
-            "hosts": {
-                "status": "healthy",
-                "openbotHookHealth": {
-                    "status": "failed",
-                    "code": "CE_GROK_HOOKS_EMPTY",
-                    "detail": "hooks []",
-                },
-            },
-            "components": components,
-        }
+        components = {"hooks": {"status": "sync-advisory", "taskImpact": "advisory", "detail": "instruction-only", }}
+        result = {"status": "healthy", "hosts": {"status": "healthy", "openbotHookHealth": {"status": "failed", "code": "CE_GROK_HOOKS_EMPTY", "detail": "hooks []", }, }, "components": components, }
         self.install._apply_openbot_grok_hook_denial(result, components)
         self.assertEqual("degraded", components["hooks"]["status"])
         self.assertEqual("required", components["hooks"]["taskImpact"])
@@ -479,25 +378,19 @@ class OpenBotIssue260Tests(unittest.TestCase):
             (project / "AGENTS.md").write_text("x" * 32001, encoding="utf-8")
             self.install.record_completion_targets(project, ("openbot",))
             components = {"hooks": {"status": "healthy", "taskImpact": "required"}}
-            self.install._apply_completion_hook_health(
-                project, target, components, host_controller=self.hosts
-            )
+            self.install._apply_completion_hook_health(project, target, components, host_controller=self.hosts)
             self.install._stamp_openbot_instruction_cap(project, components)
             warning = str(components["hooks"]["instructionCapWarning"])
             self.assertIn("32000", warning)
             self.assertIn("32001", warning)
-            report = self.install.format_health_report(
-                {"status": "healthy", "commit": "c" * 40, "components": components}
-            )
+            report = self.install.format_health_report({"status": "healthy", "commit": "c" * 40, "components": components})
             self.assertIn("[warning] hooks/openbot —", report)
             self.assertIn("32000", report)
 
             (project / "AGENTS.md").unlink()
             (project / "CLAUDE.md").write_text("y" * 32000, encoding="utf-8")
             capped = {"hooks": {"status": "healthy", "taskImpact": "required"}}
-            self.install._apply_completion_hook_health(
-                project, target, capped, host_controller=self.hosts
-            )
+            self.install._apply_completion_hook_health(project, target, capped, host_controller=self.hosts)
             self.install._stamp_openbot_instruction_cap(project, capped)
             self.assertNotIn("instructionCapWarning", capped["hooks"])
 
@@ -522,11 +415,7 @@ class OpenBotIssue260Tests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            state = self.hosts.grok_runtime_status(
-                project,
-                executable="grok",
-                runner=lambda *_a, **_k: result({"projectTrusted": True, "projectRoot": str(project), "hooks": []}),
-            )
+            state = self.hosts.grok_runtime_status(project, executable="grok", runner=lambda *_a, **_k: result({"projectTrusted": True, "projectRoot": str(project), "hooks": []}), )
             self.assertEqual([], state["hooks"])
             self.assertIs(False, state["hooksLoaded"])
             self.assertNotIn("/hooks-trust", str(state["detail"]))

@@ -46,28 +46,15 @@ class HeadlessReviewTest(unittest.TestCase):
         self.assertEqual(300, step["timeout"])
 
     def test_running_reviewer_denies_turn_end_and_names_the_wait(self) -> None:
-        findings = PRE_DONE.mechanical_problems({
-            "proof_required": False,
-            "harness_reviewer": {
-                "harness_started": True,
-                "status": "running",
-                "tier": "normal",
-            },
-        })
+        findings = PRE_DONE.mechanical_problems({"proof_required": False, "harness_reviewer": {"harness_started": True, "status": "running", "tier": "normal", }, })
         self.assertTrue(any("get_command_or_subagent_output" in item for item in findings))
         self.assertTrue(any("600" in item for item in findings))
 
     def test_over_budget_is_timed_out_and_not_passed(self) -> None:
-        stopped = HEADLESS.stop_if_over_budget(
-            {"tier": "small", "status": "running", "harness_started": True},
-            301,
-        )
+        stopped = HEADLESS.stop_if_over_budget({"tier": "small", "status": "running", "harness_started": True}, 301, )
         self.assertEqual("timed-out", stopped["verdict"])
         self.assertEqual("stopped", stopped["status"])
-        kept = HEADLESS.stop_if_over_budget(
-            {"tier": "small", "status": "running", "harness_started": True},
-            300,
-        )
+        kept = HEADLESS.stop_if_over_budget({"tier": "small", "status": "running", "harness_started": True}, 300, )
         self.assertNotEqual("timed-out", kept.get("verdict"))
         findings = PRE_DONE.mechanical_problems({"proof_required": False, "harness_reviewer": stopped})
         self.assertTrue(any("timed-out" in item and "not passed" in item for item in findings))

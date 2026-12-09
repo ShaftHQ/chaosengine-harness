@@ -30,13 +30,7 @@ class EntryCoverageTest(unittest.TestCase):
             env["CHAOS_ENGINE_TASKS_DIR"] = str(root / "tasks")
             env["HOME"] = str(root / "home")
             env["USERPROFILE"] = str(root / "home")
-            completed = subprocess.run(
-                [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
-                cwd=ROOT,
-                env=env,
-                capture_output=True,
-                check=False,
-            )
+            completed = subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry", "--full"], cwd=ROOT, env=env, capture_output=True, check=False, )
         self.assertEqual(0, completed.returncode, completed.stderr.decode("utf-8", "replace"))
         stdout = completed.stdout
         self.assertTrue(stdout)

@@ -34,14 +34,7 @@ def _load(path: Path, name: str):
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
-    env = dict(
-        os.environ,
-        GIT_AUTHOR_NAME="t",
-        GIT_AUTHOR_EMAIL="t@e",
-        GIT_COMMITTER_NAME="t",
-        GIT_COMMITTER_EMAIL="t@e",
-        CHAOS_ENGINE_SECRET_GUARD="1",
-    )
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e", CHAOS_ENGINE_SECRET_GUARD="1", )
     env.pop("GIT_DIR", None)
     env.pop("GIT_WORK_TREE", None)
     return subprocess.run(  # nosec B603
@@ -85,15 +78,7 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
         )
 
     def _run_guard_pretool(self, command: str) -> subprocess.CompletedProcess:
-        payload = json.dumps(
-            {
-                "hook_event_name": "PreToolUse",
-                "session_id": "s2-rebase",
-                "cwd": str(self.repo),
-                "tool_name": "Bash",
-                "tool_input": {"command": command},
-            }
-        )
+        payload = json.dumps({"hook_event_name": "PreToolUse", "session_id": "s2-rebase", "cwd": str(self.repo), "tool_name": "Bash", "tool_input": {"command": command}, })
         env = os.environ.copy()
         env.pop("GIT_DIR", None)
         env.pop("GIT_WORK_TREE", None)
@@ -108,41 +93,14 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
 
     def test_pure_diff_parser_flags_gitignore_delete_rename_and_new_secrets_binaries(self) -> None:
         raw_lines = "\n".join(
-            [
-                "D\t.gitignore",
-                "R100\tsafe.txt\tconfig/login.json",
-                "A\tandroid/app-release.apk",
-                "A\tios/build.ipa",
-                "A\tbundle/app.aab",
-                "M\texisting/secrets.properties",
-                "R100\told/secrets.properties\tnew/secrets.properties",
-            ]
+            ["D\t.gitignore", "R100\tsafe.txt\tconfig/login.json", "A\tandroid/app-release.apk", "A\tios/build.ipa", "A\tbundle/app.aab", "M\texisting/secrets.properties", "R100\told/secrets.properties\tnew/secrets.properties", ]
         )
         findings = self.secret_guard.pre_rebase_findings_from_diff(raw_lines)
-        self.assertEqual(
-            [
-                ".gitignore (deleted)",
-                "config/login.json (renamed from safe.txt)",
-                "android/app-release.apk (added)",
-                "ios/build.ipa (added)",
-                "bundle/app.aab (added)",
-            ],
-            findings,
-        )
+        self.assertEqual([".gitignore (deleted)", "config/login.json (renamed from safe.txt)", "android/app-release.apk (added)", "ios/build.ipa (added)", "bundle/app.aab (added)", ], findings, )
         renamed_gitignore = "R100\t.gitignore\t.gitignore.bak\n"
-        self.assertEqual(
-            [".gitignore (renamed to .gitignore.bak)"],
-            self.secret_guard.pre_rebase_findings_from_diff(renamed_gitignore),
-        )
+        self.assertEqual([".gitignore (renamed to .gitignore.bak)"], self.secret_guard.pre_rebase_findings_from_diff(renamed_gitignore), )
         nul_diff = "D\0.gitignore\0A\0sub/Secrets.Properties\0R095\0.gitignore\0.gitignore.off\0"
-        self.assertEqual(
-            [
-                ".gitignore (deleted)",
-                "sub/Secrets.Properties (added)",
-                ".gitignore (renamed to .gitignore.off)",
-            ],
-            self.secret_guard.pre_rebase_findings_from_diff(nul_diff),
-        )
+        self.assertEqual([".gitignore (deleted)", "sub/Secrets.Properties (added)", ".gitignore (renamed to .gitignore.off)", ], self.secret_guard.pre_rebase_findings_from_diff(nul_diff), )
 
     def test_sc1_poisoned_target_exits_2_no_contents_and_pre_rebase_hook_refuses(self) -> None:
         _git(self.repo, "checkout", "-q", "-b", "feature")
@@ -254,11 +212,7 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
         _git(self.repo, "commit", "-q", "-m", "clean")
 
         _git(self.repo, "checkout", "-q", "feature")
-        for cmd in (
-            "git rebase poison",
-            "git rebase --onto poison main feature",
-            "git merge poison",
-        ):
+        for cmd in ("git rebase poison", "git rebase --onto poison main feature", "git merge poison", ):
             with self.subTest(cmd=cmd):
                 proc = self._run_guard_pretool(cmd)
                 self.assertEqual(2, proc.returncode, msg=proc.stdout + proc.stderr)
@@ -285,25 +239,13 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
         self.assertTrue(self.guard.shares_git_directory(wt))
 
         # Quoted pipe mention inside rg must NOT trigger R8 stash block.
-        self.assertEqual(
-            "",
-            self.guard.linked_worktree_stash_reason(
-                ('rg -n "foo|git stash|bar" hooks/guard.py',), wt
-            ),
-        )
+        self.assertEqual("", self.guard.linked_worktree_stash_reason(('rg -n "foo|git stash|bar" hooks/guard.py',), wt), )
         # Real piped / newline / chained git stash MUST still be blocked.
-        for cmd in (
-            "echo ok | git stash",
-            "echo ok\ngit stash push -m wip",
-            "true && git stash",
-        ):
+        for cmd in ("echo ok | git stash", "echo ok\ngit stash push -m wip", "true && git stash", ):
             with self.subTest(cmd=cmd):
                 reason = self.guard.linked_worktree_stash_reason((cmd,), wt)
                 self.assertIn("R8", reason)
-        self.assertEqual(
-            "",
-            self.guard.linked_worktree_stash_reason(("git stash list",), wt),
-        )
+        self.assertEqual("", self.guard.linked_worktree_stash_reason(("git stash list",), wt), )
 
     def test_eval_parity_scripts_use_real_repo_validator(self) -> None:
         draft = _load(DRAFT_PR, "ce_draft_skill_pr_266")
@@ -352,9 +294,7 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
         _git(self.repo, "commit", "-q", "-m", "work")
         _git(self.repo, "checkout", "-q", "-b", "poison", "main")
         _git(self.repo, "rm", "-q", ".gitignore")
-        (self.repo / "login.json").write_text(
-            f'{{"token":"{SYNTHETIC_SECRET}"}}', encoding="utf-8"
-        )
+        (self.repo / "login.json").write_text(f'{{"token":"{SYNTHETIC_SECRET}"}}', encoding="utf-8")
         _git(self.repo, "add", "login.json")
         _git(self.repo, "commit", "-q", "-m", "poison")
         _git(self.repo, "checkout", "-q", "feature")
@@ -379,10 +319,7 @@ class PreRebaseTreeGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 proc = self._run_guard_pretool(command)
                 self.assertEqual(2, proc.returncode, msg=proc.stdout + proc.stderr)
-                self.assertTrue(
-                    ".gitignore" in proc.stdout or "login.json" in proc.stdout,
-                    msg=proc.stdout,
-                )
+                self.assertTrue(".gitignore" in proc.stdout or "login.json" in proc.stdout, msg=proc.stdout, )
                 self.assertNotIn(SYNTHETIC_SECRET, proc.stdout + proc.stderr)
 
 

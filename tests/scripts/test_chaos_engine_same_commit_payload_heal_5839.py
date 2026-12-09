@@ -43,26 +43,13 @@ def copy_source(destination: Path) -> Path:
         copied = Path(shutil.copytree(SOURCE, destination, ignore=ignored))
     except shutil.Error as error:
         rows = error.args[0] if error.args else []
-        if not rows or any(
-            not (
-                isinstance(row, tuple)
-                and len(row) >= 3
-                and Path(str(row[0])).name.startswith("tmp")
-                and "No such file or directory" in str(row[2])
-            )
-            for row in rows
-        ):
+        if not rows or any(not (isinstance(row, tuple) and len(row) >= 3 and Path(str(row[0])).name.startswith("tmp") and "No such file or directory" in str(row[2])) for row in rows):
             raise
         copied = Path(destination)
     # CE-10: the project pack ships beside the core tree when present.
     ce_pack = SOURCE.parent / "shaft-skills/ce-pack"
     if ce_pack.is_dir():
-        shutil.copytree(
-            ce_pack,
-            copied.parent / "shaft-skills/ce-pack",
-            ignore=ignored,
-            dirs_exist_ok=True,
-        )
+        shutil.copytree(ce_pack, copied.parent / "shaft-skills/ce-pack", ignore=ignored, dirs_exist_ok=True, )
     return copied
 
 
@@ -74,19 +61,8 @@ class SameCommitPayloadHeal5839Test(unittest.TestCase):
             project.mkdir()
             source_a = copy_source(root / "source-a")
             source_b = copy_source(root / "source-b")
-            record = {
-                "kind": "git",
-                "commit": TEST_COMMIT,
-                "repository": "shafthq/shaft_engine",
-                "branch": "main",
-            }
-            installed = MODULE.install(
-                project,
-                source_a,
-                TEST_COMMIT,
-                source_record=record,
-                distribution="repository",
-            )
+            record = {"kind": "git", "commit": TEST_COMMIT, "repository": "shafthq/shaft_engine", "branch": "main", }
+            installed = MODULE.install(project, source_a, TEST_COMMIT, source_record=record, distribution="repository", )
             manifest = json.loads((installed / "manifest.json").read_text(encoding="utf-8"))
             host_token = manifest["hostToken"]
 
@@ -95,31 +71,19 @@ class SameCommitPayloadHeal5839Test(unittest.TestCase):
             identity.write_text(identity.read_text(encoding="utf-8") + "\n# overlay-drift\n", encoding="utf-8")
             rewritten = json.loads((installed / "manifest.json").read_text(encoding="utf-8"))
             rewritten["files"] = MODULE.installed_payload(installed)
-            (installed / "manifest.json").write_text(
-                json.dumps(rewritten, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
+            (installed / "manifest.json").write_text(json.dumps(rewritten, indent=2, sort_keys=True) + "\n", encoding="utf-8", )
             MODULE.verify_install(installed)
 
             # Distinct bytes at the same SOURCE commit (network vs overlay).
             drifted = (source_b / "harness" if (source_b / "harness").is_dir() else source_b) / "identity.md"
             drifted.write_text(drifted.read_text(encoding="utf-8") + "\n# resolved-source\n", encoding="utf-8")
 
-            healed = MODULE.install(
-                project,
-                source_b,
-                TEST_COMMIT,
-                source_record=record,
-                distribution="repository",
-            )
+            healed = MODULE.install(project, source_b, TEST_COMMIT, source_record=record, distribution="repository", )
             MODULE.verify_install(healed)
             after = json.loads((healed / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(host_token, after["hostToken"])
             self.assertEqual(TEST_COMMIT, after["source"]["commit"])
-            self.assertEqual(
-                MODULE.file_sha256(drifted),
-                after["files"]["identity.md"],
-            )
+            self.assertEqual(MODULE.file_sha256(drifted), after["files"]["identity.md"], )
             self.assertIn("# resolved-source", (healed / "identity.md").read_text(encoding="utf-8"))
 
     def test_identical_same_commit_install_remains_noop(self):

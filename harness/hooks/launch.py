@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import atexit
 import errno
-import io
 import json
 import os
 import pathlib
@@ -445,6 +444,108 @@ def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
     return int(module.run(argv, payload))
 
 
+def _is_windows_store_python_stub(candidate: str) -> bool:
+    return "\\microsoft\\windowsapps\\" in candidate.replace("/", "\\").lower()
+
+
+def _safe_home() -> pathlib.Path | None:
+    for key in ("CHAOS_ENGINE_USER_HOME", "HOME", "USERPROFILE"):
+        if val := os.environ.get(key, "").strip():
+            return pathlib.Path(os.path.expandvars(os.path.expanduser(val)))
+    if (d := os.environ.get("HOMEDRIVE", "").strip()) or os.environ.get("HOMEPATH", "").strip():
+        return pathlib.Path(f"{d}{os.environ.get('HOMEPATH', '').strip()}")
+    try:
+        return pathlib.Path.home()
+    except RuntimeError:
+        return None
+
+
+def _python_pointer_paths(base: pathlib.Path | None) -> list[pathlib.Path]:
+    home = _safe_home()
+    state_env = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+    xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    ptrs: list[pathlib.Path] = ([base / HOOK_PYTHON_POINTER] if base is not None else [])
+    if state_env:
+        ptrs.append(pathlib.Path(state_env) / "hook-python")
+    if xdg_state:
+        ptrs.append(pathlib.Path(xdg_state) / "chaos-engine" / "hook-python")
+    if home is not None:
+        ptrs.append(home / ".local" / "state" / "chaos-engine" / "hook-python")
+        if sys.platform == "darwin":
+            ptrs.append(home / "Library" / "Application Support" / "chaos-engine" / "state" / "hook-python")
+    if local_app:
+        ptrs.append(pathlib.Path(local_app) / "chaos-engine" / "state" / "hook-python")
+    return ptrs
+
+
+def _candidate_pythons(base: pathlib.Path | None = None) -> list[str]:
+    """Candidate Python 3.14+ interpreters across pointers and managed roots (#720)."""
+    import shutil
+
+    found: list[str] = []
+    seen: set[str] = set()
+    for ptr in _python_pointer_paths(base):
+        try:
+            raw = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() and not ptr.is_symlink() else ""
+        except OSError:
+            raw = ""
+        if raw and raw not in seen and not _is_windows_store_python_stub(raw) and pathlib.Path(raw).is_file():
+            seen.add(raw); found.append(raw)
+    home = _safe_home()
+    xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    share = pathlib.Path(xdg_data) if xdg_data else (home / ".local" / "share" if home is not None else None)
+    bdirs = ([share / "chaos-engine" / "bin"] if share else []) + ([home / ".local" / "bin"] if home else [])
+    roots = [share / "chaos-engine" / "python"] if share else []
+    if uv_py := os.environ.get("UV_PYTHON_INSTALL_DIR", "").strip():
+        roots.insert(0, pathlib.Path(uv_py))
+    if local_app:
+        bdirs.extend([pathlib.Path(local_app) / "chaos-engine" / "bin", pathlib.Path(local_app) / "ce" / "bin"])
+        roots.extend([pathlib.Path(local_app) / "chaos-engine" / "python", pathlib.Path(local_app) / "ce" / "py"])
+    if sys.platform == "darwin":
+        bdirs.extend([pathlib.Path("/opt/homebrew/bin"), pathlib.Path("/usr/local/bin")])
+    exes = ("python3.14", "python3", "python", "python.exe")
+    cands = [b / e for b in bdirs for e in exes] + [m for rd in roots if rd.is_dir() for e in ("python.exe", "python3", "python") for m in sorted(rd.rglob(e))]
+    for raw in [str(c) for c in cands] + [w for cmd in ("python3.14", "python3", "python") if (w := shutil.which(cmd))]:
+        if raw not in seen and not _is_windows_store_python_stub(raw) and pathlib.Path(raw).is_file():
+            seen.add(raw); found.append(raw)
+    return found
+
+
+def _usable_python_314(executable: str) -> bool:
+    if not executable or _is_windows_store_python_stub(executable):
+        return False
+    try:
+        if os.path.realpath(executable) == os.path.realpath(sys.executable):
+            return sys.version_info >= HOOK_PYTHON_FLOOR
+        return os.spawnv(os.P_WAIT, executable, [executable, "-c", "import sys;p=sys.executable.lower().replace('/','\\\\');raise SystemExit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,14)) else 0)"]) == 0  # nosec B603
+    except OSError:
+        return False
+
+
+def _find_python_314(base: pathlib.Path | None = None) -> str | None:
+    return next((c for c in _candidate_pythons(base) if _usable_python_314(c)), None)
+
+
+def _reexec_with_python(py: str, argv: list[str], data: str | None = None, extra_pythonpath: list[str] | tuple[str, ...] = ()) -> None:
+    import tempfile
+
+    if extra_pythonpath:
+        parts = [i for i in os.environ.get("PYTHONPATH", "").split(os.pathsep) if i]
+        for r in reversed(extra_pythonpath):
+            if r not in parts:
+                parts.insert(0, r)
+        os.environ["PYTHONPATH"] = os.pathsep.join(parts)
+    os.environ["CHAOS_ENGINE_REEXEC_PY"] = os.path.realpath(py)
+    note_hook_time()
+    if os.name == "nt":
+        raise SystemExit(_windows_hook_exit([py, *argv], data.encode("utf-8") if data is not None else None))
+    if data is not None:
+        tmp = tempfile.TemporaryFile(); tmp.write(data.encode("utf-8")); tmp.flush(); tmp.seek(0); os.dup2(tmp.fileno(), 0)
+    os.execv(py, [py, *argv])  # nosec B606 - resolved managed python + fixed entrypoint
+
+
 def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
     if os.environ.get("CE_HOOK_DAEMON") == "1" and data:
         daemon_path = path.with_name("hook_daemon.py")
@@ -476,35 +577,17 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
     overlay_roots = _overlay_roots(path)
     ptr = base / HOOK_PYTHON_POINTER
     py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
+    if (not py or not os.path.isfile(py) or _is_windows_store_python_stub(py)) and sys.version_info < HOOK_PYTHON_FLOOR:
+        py = _find_python_314(base) or ""
     # Already the pointer target: a second execv is another interpreter start (#550).
     if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
-        import tempfile
-
-        existing_pp = os.environ.get("PYTHONPATH", "")
-        parts = [item for item in existing_pp.split(os.pathsep) if item]
-        for r in reversed(overlay_roots):
-            if r not in parts:
-                parts.insert(0, r)
-        os.environ["PYTHONPATH"] = os.pathsep.join(parts)
-        note_hook_time()
-        if os.name == "nt":
-            raise SystemExit(
-                _windows_hook_exit(
-                    [py, str(path)],
-                    data.encode("utf-8") if data is not None else None,
-                )
-            )
-        if data is not None:
-            tmp = tempfile.TemporaryFile()
-            tmp.write(data.encode("utf-8"))
-            tmp.flush()
-            tmp.seek(0)
-            os.dup2(tmp.fileno(), 0)
-        os.execv(py, [py, str(path)])  # nosec B606 - argv is fixed managed python + guard path
+        _reexec_with_python(py, [str(path)], data=data, extra_pythonpath=overlay_roots)
     for r in reversed(overlay_roots):
         if r not in sys.path:
             sys.path.insert(0, r)
     if data is not None:
+        import io
+
         sys.stdin = io.StringIO(data)
     try:
         main_globals = {"__name__": "__main__", "__file__": str(path), "__package__": None}
@@ -928,9 +1011,21 @@ def main(argv: list[str]) -> None:
     if event is not None:
         os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
     _prepend_macos_path_if_needed()
-    if sys.version_info < HOOK_PYTHON_FLOOR:
-        deny(PYTHON_UNAVAILABLE, host=host, event=event)
     data = read_payload(event)
+    if sys.version_info < HOOK_PYTHON_FLOOR:
+        try:
+            probe_base = usable_cwd()
+        except SystemExit:
+            probe_base = None
+        py314 = _find_python_314(probe_base)
+        if py314 and os.path.realpath(py314) != os.path.realpath(sys.executable) and os.environ.get("CHAOS_ENGINE_REEXEC_PY") != os.path.realpath(py314):
+            if data is None:
+                try:
+                    data = sys.stdin.buffer.read().decode("utf-8", "replace").lstrip(chr(65279))
+                except OSError:
+                    data = ""
+            _reexec_with_python(py314, [str(pathlib.Path(__file__).resolve()), *argv[1:]], data=data)
+        deny(PYTHON_UNAVAILABLE, host=host, event=event)
     if data is None:
         try:
             data = sys.stdin.buffer.read().decode("utf-8", "replace").lstrip(chr(65279))
@@ -946,7 +1041,7 @@ def main(argv: list[str]) -> None:
         _early_exit_ok(host, event)
     if layer != "user":
         _note_project_layer(start, data)
-    if not installing(start):
+    if not ((start / ".chaos-engine" / "hooks" / "guard.py").is_file() or (start / "harness" / "hooks" / "guard.py").is_file()) and not installing(start):
         try:
             seed_delegate_hooks_if_guard_missing(start)
         except (OSError, RuntimeError):

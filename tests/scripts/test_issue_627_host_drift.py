@@ -55,13 +55,8 @@ class HostDirectoryDriftTest(unittest.TestCase):
         if os.name != "nt":
             with self.assertRaisesRegex(ValueError, "directory ownership is invalid"):
                 self.hosts.receipt_directories(upper)
-        with mock.patch.object(
-            self.hosts.os.path, "normcase", side_effect=lambda value: value.casefold()
-        ):
-            self.assertEqual(
-                len(upper["createdDirectories"]),
-                len(self.hosts.receipt_directories(upper)),
-            )
+        with mock.patch.object(self.hosts.os.path, "normcase", side_effect=lambda value: value.casefold()):
+            self.assertEqual(len(upper["createdDirectories"]), len(self.hosts.receipt_directories(upper)), )
 
     def test_os_metadata_does_not_block_directory_removal(self):
         self.hosts.prepare_uninstall(self.project)
@@ -80,10 +75,7 @@ class HostDirectoryDriftTest(unittest.TestCase):
 
         self.hosts.prepare_created_directories(self.project, self.receipt)
 
-        self.assertEqual(
-            self.hosts.directory_marker(self.project, self.receipt, ".claude/rules"),
-            marker.read_bytes(),
-        )
+        self.assertEqual(self.hosts.directory_marker(self.project, self.receipt, ".claude/rules"), marker.read_bytes(), )
         self.hosts.verify_created_directories(self.project, self.receipt)
 
     def test_missing_marker_with_foreign_file_still_collides(self):

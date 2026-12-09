@@ -26,16 +26,7 @@ import session_token_usage as stu
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 def _candidate(alias: str = "test-alias", **overrides: object) -> dict:
-    base = {
-        "alias": alias,
-        "transport": "api",
-        "model": "<model>",
-        "service_tier": "standard",
-        "data_use": "no-training",
-        "max_concurrency": 1,
-        "cache_min_tokens": 0,
-        "cost_class": "cheap",
-    }
+    base = {"alias": alias, "transport": "api", "model": "<model>", "service_tier": "standard", "data_use": "no-training", "max_concurrency": 1, "cache_min_tokens": 0, "cost_class": "cheap", }
     base.update(overrides)
     return base
 
@@ -122,13 +113,7 @@ class TestSchemaValidation(unittest.TestCase):
         self.assertTrue(any("invalid data_use" in e for e in errors))
 
     def test_validate_bad_review_all_free(self):
-        profile = _profile(tiers={
-            "plan": [_candidate("p1")],
-            "review": [_candidate("r1", cost_class="free")],
-            "execute": [_candidate("e1")],
-            "routine": [_candidate("rt1")],
-            "bulk": [_candidate("b1")],
-        })
+        profile = _profile(tiers={"plan": [_candidate("p1")], "review": [_candidate("r1", cost_class="free")], "execute": [_candidate("e1")], "routine": [_candidate("rt1")], "bulk": [_candidate("b1")], })
         errors = mr.validate_routing_profile(profile)
         self.assertTrue(any("review" in e and "strong/cheap" in e for e in errors))
 
@@ -167,10 +152,7 @@ class TestLoadProfile(unittest.TestCase):
 class TestRoutingCLI(unittest.TestCase):
     def test_routing_explain_execute(self):
         import subprocess
-        result = subprocess.run(
-            [sys.executable, str(tool_entry(ROOT)), "routing", "explain", "execute"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = subprocess.run([sys.executable, str(tool_entry(ROOT)), "routing", "explain", "execute"], capture_output=True, text=True, cwd=str(ROOT), )
         self.assertEqual(result.returncode, 0)
         self.assertIn("tier: execute", result.stdout)
 
@@ -233,36 +215,21 @@ class TestDataUseGate(unittest.TestCase):
 
 class TestPromptAssembly(unittest.TestCase):
     def test_assemble_deterministic(self):
-        p1 = mr.assemble_prompt(
-            identity_card="id", role_card="role", repo_context={"k": "v"},
-            tool_schemas=[{"name": "b"}, {"name": "a"}],
-        )
-        p2 = mr.assemble_prompt(
-            identity_card="id", role_card="role", repo_context={"k": "v"},
-            tool_schemas=[{"name": "b"}, {"name": "a"}],
-        )
+        p1 = mr.assemble_prompt(identity_card="id", role_card="role", repo_context={"k": "v"}, tool_schemas=[{"name": "b"}, {"name": "a"}], )
+        p2 = mr.assemble_prompt(identity_card="id", role_card="role", repo_context={"k": "v"}, tool_schemas=[{"name": "b"}, {"name": "a"}], )
         self.assertEqual(p1["full_prompt"], p2["full_prompt"])
 
     def test_assemble_sorted_by_name(self):
-        result = mr.assemble_prompt(
-            identity_card="id", role_card="role", repo_context={},
-            tool_schemas=[{"name": "z_tool"}, {"name": "a_tool"}],
-        )
+        result = mr.assemble_prompt(identity_card="id", role_card="role", repo_context={}, tool_schemas=[{"name": "z_tool"}, {"name": "a_tool"}], )
         prefix = result["prefix"]
         self.assertLess(prefix.index("a_tool"), prefix.index("z_tool"))
 
     def test_assemble_volatile_tail_appended(self):
-        result = mr.assemble_prompt(
-            identity_card="id", role_card="role", repo_context="",
-            tool_schemas={}, volatile_tail="tail content",
-        )
+        result = mr.assemble_prompt(identity_card="id", role_card="role", repo_context="", tool_schemas={}, volatile_tail="tail content", )
         self.assertIn("tail content", result["full_prompt"])
 
     def test_assemble_no_volatile_tail(self):
-        result = mr.assemble_prompt(
-            identity_card="id", role_card="role", repo_context="",
-            tool_schemas={}, volatile_tail="",
-        )
+        result = mr.assemble_prompt(identity_card="id", role_card="role", repo_context="", tool_schemas={}, volatile_tail="", )
         self.assertEqual(result["prefix"], result["full_prompt"])
 
 
@@ -325,10 +292,7 @@ class TestPrefixHash(unittest.TestCase):
 class TestPromptCLI(unittest.TestCase):
     def test_prompt_prefix_hash_kind_entry(self):
         import subprocess
-        result = subprocess.run(
-            [sys.executable, str(tool_entry(ROOT)), "prompt", "prefix-hash", "--kind", "entry"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = subprocess.run([sys.executable, str(tool_entry(ROOT)), "prompt", "prefix-hash", "--kind", "entry"], capture_output=True, text=True, cwd=str(ROOT), )
         self.assertEqual(result.returncode, 0)
 
 
@@ -338,10 +302,7 @@ class TestRecordTaskUsage(unittest.TestCase):
     def test_unknown_tokens_preserved(self):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td)
-            rec = stu.record_task_usage(
-                "t1", task_tier="plan", alias="alias-1", cost_class="strong",
-                project=proj,
-            )
+            rec = stu.record_task_usage("t1", task_tier="plan", alias="alias-1", cost_class="strong", project=proj, )
             self.assertEqual(rec["input_tokens"], "unknown")
             self.assertEqual(rec["cached_input_tokens"], "unknown")
             self.assertEqual(rec["output_tokens"], "unknown")
@@ -349,20 +310,14 @@ class TestRecordTaskUsage(unittest.TestCase):
     def test_cache_advisory_emitted(self):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td)
-            rec = stu.record_task_usage(
-                "t1", task_tier="plan", alias="alias-1", cost_class="strong",
-                prefix_tokens=50, cache_min_tokens=100, project=proj,
-            )
+            rec = stu.record_task_usage("t1", task_tier="plan", alias="alias-1", cost_class="strong", prefix_tokens=50, cache_min_tokens=100, project=proj, )
             self.assertIsNotNone(rec["cache_advisory"])
             self.assertIn("prefix_tokens", rec["cache_advisory"])
 
     def test_no_cache_advisory_when_above_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td)
-            rec = stu.record_task_usage(
-                "t1", task_tier="plan", alias="alias-1", cost_class="strong",
-                prefix_tokens=200, cache_min_tokens=100, project=proj,
-            )
+            rec = stu.record_task_usage("t1", task_tier="plan", alias="alias-1", cost_class="strong", prefix_tokens=200, cache_min_tokens=100, project=proj, )
             self.assertIsNone(rec["cache_advisory"])
 
     def test_summarize_no_task_routing(self):
@@ -377,10 +332,7 @@ class TestRecordTaskUsage(unittest.TestCase):
 class TestUsageReportCLI(unittest.TestCase):
     def test_usage_report_fixture(self):
         import subprocess
-        result = subprocess.run(
-            [sys.executable, str(tool_entry(ROOT)), "usage", "report"],
-            capture_output=True, text=True, cwd=str(ROOT),
-        )
+        result = subprocess.run([sys.executable, str(tool_entry(ROOT)), "usage", "report"], capture_output=True, text=True, cwd=str(ROOT), )
         self.assertEqual(result.returncode, 0)
 
 
@@ -444,10 +396,7 @@ class TestBulkLane(unittest.TestCase):
         def dispatch_fn(item, candidate):
             raise Exception("503 Service Unavailable")
         fallback = _candidate("fallback-1", cost_class="free")
-        result = mr.run_bulk_lane(
-            items, dispatch_fn, state_dir=state_dir,
-            candidate=_candidate("primary-1"), fallback_candidates=[fallback],
-        )
+        result = mr.run_bulk_lane(items, dispatch_fn, state_dir=state_dir, candidate=_candidate("primary-1"), fallback_candidates=[fallback], )
         # All should fail with unrecoverable since both candidates get 503
         self.assertTrue(all(r.get("error") == "unrecoverable" for r in result["results"]))
 
@@ -553,31 +502,19 @@ class TestCooldown(unittest.TestCase):
 
 class TestReviewGate(unittest.TestCase):
     def test_free_write_with_cheap_reviewer_rejected(self):
-        problems = rp.strong_tier_review_problems(
-            writer_cost_class="free", reviewer_cost_class="cheap",
-            writer_alias="writer-1", reviewer_alias="reviewer-1",
-        )
+        problems = rp.strong_tier_review_problems(writer_cost_class="free", reviewer_cost_class="cheap", writer_alias="writer-1", reviewer_alias="reviewer-1", )
         self.assertTrue(any("strong-tier" in p for p in problems))
 
     def test_same_alias_rejected_without_opt_in(self):
-        problems = rp.strong_tier_review_problems(
-            writer_cost_class="free", reviewer_cost_class="strong",
-            writer_alias="same-alias", reviewer_alias="same-alias",
-        )
+        problems = rp.strong_tier_review_problems(writer_cost_class="free", reviewer_cost_class="strong", writer_alias="same-alias", reviewer_alias="same-alias", )
         self.assertTrue(any("same-alias" in p for p in problems))
 
     def test_free_write_with_strong_distinct_reviewer_passes(self):
-        problems = rp.strong_tier_review_problems(
-            writer_cost_class="free", reviewer_cost_class="strong",
-            writer_alias="writer-1", reviewer_alias="reviewer-1",
-        )
+        problems = rp.strong_tier_review_problems(writer_cost_class="free", reviewer_cost_class="strong", writer_alias="writer-1", reviewer_alias="reviewer-1", )
         self.assertEqual(problems, [])
 
     def test_strong_write_with_strong_reviewer_passes(self):
-        problems = rp.strong_tier_review_problems(
-            writer_cost_class="strong", reviewer_cost_class="strong",
-            writer_alias="writer-1", reviewer_alias="reviewer-1",
-        )
+        problems = rp.strong_tier_review_problems(writer_cost_class="strong", reviewer_cost_class="strong", writer_alias="writer-1", reviewer_alias="reviewer-1", )
         self.assertEqual(problems, [])
 
     def test_mechanical_problems_missing_proof(self):
@@ -635,10 +572,7 @@ class TestDoctorRoutingSummary(unittest.TestCase):
             overlay_dir = project / ".chaos-engine-user"
             overlay_dir.mkdir(parents=True)
             profile_path = overlay_dir / "model-routing.json"
-            profile_path.write_text(json.dumps({
-                "schema": "ce-model-routing.v1",
-                "tiers": mr.OVERLAY_TEMPLATES["single-model"],
-            }), encoding="utf-8")
+            profile_path.write_text(json.dumps({"schema": "ce-model-routing.v1", "tiers": mr.OVERLAY_TEMPLATES["single-model"], }), encoding="utf-8")
             summary = mr.doctor_routing_summary(project)
             self.assertEqual(summary["status"], "ok")
             self.assertTrue(len(summary["aliases"]) > 0)
@@ -653,11 +587,7 @@ class TestFormatHealthReport(unittest.TestCase):
         self.assertIsNotNone(spec)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        healthy_doc = {
-            "status": "healthy",
-            "commit": "abc123def",
-            "components": {},
-        }
+        healthy_doc = {"status": "healthy", "commit": "abc123def", "components": {}, }
         report = mod.format_health_report(healthy_doc, kind="test")
         lines = [l for l in report.split("\n") if l.strip()]
         self.assertLessEqual(len(lines), 4, f"report has {len(lines)} lines, expected <= 4:\n{report}")
@@ -729,3 +659,32 @@ class TestSchemaFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLowestTier634(unittest.TestCase):
+    """Consolidated #634 W1 lowest-tier writer/fixer routing helpers."""
+
+    def test_choose_writer_tier_and_roles_docs(self):
+        self.assertEqual(mr.choose_writer_tier(), {"tier": "low", "reason": "initial-low"})
+        self.assertEqual(mr.choose_writer_tier(1), {"tier": "medium", "reason": "escalated-after-fail"})
+        for attempts in (2, 3, 99):
+            self.assertEqual(mr.choose_writer_tier(attempts), {"tier": "high", "reason": "escalated-after-fail"})
+        self.assertEqual(mr.choose_writer_tier(complex_scope=True), {"tier": "high", "reason": "complex-scope"})
+        self.assertEqual(mr.choose_writer_tier(1, complex_scope=True), {"tier": "high", "reason": "complex-scope"})
+        self.assertEqual(mr.choose_writer_tier(multi_file=True), {"tier": "medium", "reason": "complex-scope"})
+        self.assertEqual(mr.WRITER_TIER_LADDER, ("low", "medium", "high"))
+        self.assertNotIn("xhigh", mr.WRITER_TIER_LADDER)
+        self.assertEqual(set(mr.WRITER_TIER_REASONS), {"initial-low", "escalated-after-fail", "complex-scope"})
+        for kwargs in ({}, {"failed_attempts": 1}, {"failed_attempts": 2}, {"complex_scope": True}, {"multi_file": True}, {"failed_attempts": 1, "multi_file": True}):
+            choice = mr.choose_writer_tier(**kwargs)
+            self.assertIn(choice["tier"], mr.WRITER_TIER_LADDER)
+            self.assertIn(choice["reason"], mr.WRITER_TIER_REASONS)
+        for bad in (-1, True, "2"):
+            with self.assertRaises(ValueError):
+                mr.choose_writer_tier(bad)
+        text = (ROOT / "harness" / "references" / "roles.md").read_text(encoding="utf-8")
+        self.assertIn("Writer and fixer subagents", text)
+        self.assertIn("lowest viable intelligence tier", text)
+        self.assertIn("never `xhigh`", text)
+        for token in mr.WRITER_TIER_REASONS:
+            self.assertIn(token, text)

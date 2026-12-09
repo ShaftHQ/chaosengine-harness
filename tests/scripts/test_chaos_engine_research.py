@@ -22,21 +22,9 @@ class ChaosEngineResearchTest(unittest.TestCase):
         content = MATRIX.read_text(encoding="utf-8")
         self.assertIn("Accessed: 2026-08-15", content)
         self.assertIn("47f943859bef60e4160492346772ded9b24f765a", content)
-        for adopted in (
-            "capability ownership",
-            "declarative composition",
-            "orthogonal outcomes",
-            "bounded asynchronous behavior",
-            "quiescent teardown",
-        ):
+        for adopted in ("capability ownership", "declarative composition", "orthogonal outcomes", "bounded asynchronous behavior", "quiescent teardown", ):
             self.assertIn(adopted, content.lower())
-        for rejected in (
-            "node runtime",
-            "agent loop",
-            "session log",
-            "goals/todos",
-            "everything is a plugin",
-        ):
+        for rejected in ("node runtime", "agent loop", "session log", "goals/todos", "everything is a plugin", ):
             self.assertIn(rejected, content.lower())
 
     def test_token_first_adoption_is_dated_and_rejects_auto_loaded_companions(self):

@@ -2,6 +2,7 @@
   "schema": "ce-env/v1",
   "addon_flags": [
     "design-skills",
+    "course-studio",
     "shaft-engine-users",
     "shaft-core-developers"
   ],
@@ -1143,6 +1144,19 @@
         "runtime/ce_ui.py:226"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_REEXEC_PY",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Internal sentinel preventing duplicate Python 3.14 re-exec loops in launch.py (#720).",
+      "read_at": [
+        "hooks/launch.py:570"
+      ],
+      "since": "1.20261209.1"
     },
     {
       "name": "CHAOS_ENGINE_RELEASE_FEED",

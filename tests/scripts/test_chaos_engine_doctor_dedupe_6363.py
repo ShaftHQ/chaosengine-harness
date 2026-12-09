@@ -21,12 +21,7 @@ def _document(*, failing: bool) -> dict[str, object]:
         "status": "unhealthy" if failing else "healthy",
         "commit": "abc123",
         "components": components,
-        "kernel": {
-            "capabilities": {
-                "copilot": {"blockingGap": GAP, "processExit2Honored": False},
-                "grok": {"blockingGap": GAP, "processExit2Honored": False},
-            }
-        },
+        "kernel": {"capabilities": {"copilot": {"blockingGap": GAP, "processExit2Honored": False}, "grok": {"blockingGap": GAP, "processExit2Honored": False}, }},
     }
 
 
@@ -47,10 +42,7 @@ class DoctorWarningDedupeTest(unittest.TestCase):
 
     def test_dedupe_helper_keeps_first_order_and_plain_lines(self) -> None:
         lines = ["[warning] a", "  fix-next: x", "[warning] a", "  fix-next: x", "[info] b"]
-        self.assertEqual(
-            MODULE._dedupe_severity_rows(lines),
-            ["[warning] a", "  fix-next: x", "  fix-next: x", "[info] b"],
-        )
+        self.assertEqual(MODULE._dedupe_severity_rows(lines), ["[warning] a", "  fix-next: x", "  fix-next: x", "[info] b"], )
 
 
 if __name__ == "__main__":

@@ -57,13 +57,7 @@ def test_auto_materialize_writes_checklist(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
     monkeypatch.chdir(tmp_path)
     kernel = _kernel()
-    calls = (
-        ("TodoWrite", _todos("Claude")),
-        ("update_plan", {"plan": [{"id": "s1", "step": "Codex", "status": "pending"}]}),
-        ("todowrite", _todos("Open")),
-        ("write_todos", _todos("Gemini")),
-        ("manage_todo_list", _todos("Generic")),
-    )
+    calls = (("TodoWrite", _todos("Claude")), ("update_plan", {"plan": [{"id": "s1", "step": "Codex", "status": "pending"}]}), ("todowrite", _todos("Open")), ("write_todos", _todos("Gemini")), ("manage_todo_list", _todos("Generic")), )
     for index, (tool, payload) in enumerate(calls):
         tasks = tmp_path / f"tasks-{index}"
         monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks))
@@ -86,11 +80,7 @@ def test_opt_out_skips_projection(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
     monkeypatch.setenv("CHAOS_ENGINE_STICKY_CHECKLIST", "0")
     monkeypatch.chdir(tmp_path)
-    plan = plan_model.fresh_plan(
-        "session-opt",
-        [plan_model.blank_step("s1", "Hold", "pending")],
-        goal="Active session checklist",
-    )
+    plan = plan_model.fresh_plan("session-opt", [plan_model.blank_step("s1", "Hold", "pending")], goal="Active session checklist", )
     plan_model.save(plan)
     assert not (tmp_path / ".chaos-engine-state" / "active-checklist.md").exists()
 
@@ -98,11 +88,7 @@ def test_opt_out_skips_projection(tmp_path, monkeypatch):
 def test_complete_projection_marks_header(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CHAOS_ENGINE_STICKY_CHECKLIST", raising=False)
-    plan = plan_model.fresh_plan(
-        "session-done",
-        [plan_model.blank_step("s1", "Hold", "done")],
-        goal="Finished",
-    )
+    plan = plan_model.fresh_plan("session-done", [plan_model.blank_step("s1", "Hold", "done")], goal="Finished", )
     plan_model.write_active_checklist_projection(plan, root=tmp_path)
     text = (tmp_path / ".chaos-engine-state" / "active-checklist.txt").read_text(encoding="utf-8")
     assert "[COMPLETE]" in text
@@ -115,9 +101,7 @@ def test_pane_tmux_once_then_already_running(tmp_path, monkeypatch):
     monkeypatch.delenv("CHAOS_ENGINE_PLAN_AUTO_PANE", raising=False)
     monkeypatch.delenv("CHAOS_ENGINE_STICKY_CHECKLIST", raising=False)
     env = {"TMUX": "1", "TMUX_PANE": "%1", "TERM": "xterm"}
-    with mock.patch("plan_pane.shutil.which", return_value="/usr/bin/tmux"), mock.patch(
-        "plan_pane.subprocess.run"
-    ) as run:
+    with mock.patch("plan_pane.shutil.which", return_value="/usr/bin/tmux"), mock.patch("plan_pane.subprocess.run") as run:
         assert plan_pane.maybe_launch_watch_pane(tmp_path, env=env) == "launched"
         run.assert_called_once()
         argv = run.call_args.args[0]
@@ -133,17 +117,13 @@ def test_pane_zellij_and_windows(tmp_path, monkeypatch):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("CHAOS_ENGINE_TEST_REPO_GUARD", raising=False)
     env = {"ZELLIJ": "1", "ZELLIJ_SESSION_NAME": "main", "TERM": "xterm"}
-    with mock.patch("plan_pane.shutil.which", return_value="/usr/bin/zellij"), mock.patch(
-        "plan_pane.subprocess.run"
-    ) as run:
+    with mock.patch("plan_pane.shutil.which", return_value="/usr/bin/zellij"), mock.patch("plan_pane.subprocess.run") as run:
         assert plan_pane.maybe_launch_watch_pane(tmp_path, env=env) == "launched"
         assert run.call_args.args[0][:4] == ["zellij", "action", "new-pane", "--direction"]
     windows = tmp_path / "win"
     windows.mkdir()
     env = {"WT_SESSION": "9", "TERM": "xterm"}
-    with mock.patch("plan_pane.os.name", "nt"), mock.patch("plan_pane.shutil.which", return_value="wt"), mock.patch(
-        "plan_pane.subprocess.Popen"
-    ) as popen:
+    with mock.patch("plan_pane.os.name", "nt"), mock.patch("plan_pane.shutil.which", return_value="wt"), mock.patch("plan_pane.subprocess.Popen") as popen:
         assert plan_pane.maybe_launch_watch_pane(windows, env=env) == "launched"
         argv = popen.call_args.args[0]
         assert argv[:3] == ["wt", "-w", "0"]
@@ -156,7 +136,4 @@ def test_pane_noop_without_multiplexer_or_when_disabled(tmp_path, monkeypatch):
     assert plan_pane.maybe_launch_watch_pane(tmp_path, env={"TERM": "xterm"}) == "no-multiplexer"
     assert plan_pane.maybe_launch_watch_pane(tmp_path, env={"CI": "true", "TMUX": "1"}) == "disabled"
     assert plan_pane.maybe_launch_watch_pane(tmp_path, env={"TERM": "dumb", "TMUX": "1"}) == "disabled"
-    assert (
-        plan_pane.maybe_launch_watch_pane(tmp_path, env={"CHAOS_ENGINE_PLAN_AUTO_PANE": "0", "TMUX": "1"})
-        == "disabled"
-    )
+    assert (plan_pane.maybe_launch_watch_pane(tmp_path, env={"CHAOS_ENGINE_PLAN_AUTO_PANE": "0", "TMUX": "1"}) == "disabled")

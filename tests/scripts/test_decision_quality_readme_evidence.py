@@ -38,10 +38,7 @@ class DecisionQualityReadmeEvidenceTest(unittest.TestCase):
         self.assertIn("decision-quality-report.md", block)
         # Missing cost/external-run-minutes stay literal UNAVAILABLE, never coerced to 0.
         self.assertRegex(block, r"\|\s*`cost_usd`\s*\|\s*UNAVAILABLE\s*\|\s*UNAVAILABLE\s*\|")
-        self.assertRegex(
-            block,
-            r"\|\s*`external_run_minutes`\s*\|\s*UNAVAILABLE\s*\|\s*UNAVAILABLE\s*\|",
-        )
+        self.assertRegex(block, r"\|\s*`external_run_minutes`\s*\|\s*UNAVAILABLE\s*\|\s*UNAVAILABLE\s*\|", )
 
     def test_repository_readme_evidence_matches_renderer_and_write_is_idempotent(self):
         write_generated = getattr(readme_owner, "write_generated", None)
@@ -60,15 +57,9 @@ class DecisionQualityReadmeEvidenceTest(unittest.TestCase):
 
             before, rest = original.split(start, 1)
             _, after = rest.split(end, 1)
-            readme.write_text(
-                f"{before}{start}\n| Metric | control | chaos-engine |\n| --- | --- | --- |\n| `tokens` | 1 | 2 |\n{end}{after}",
-                encoding="utf-8",
-            )
+            readme.write_text(f"{before}{start}\n| Metric | control | chaos-engine |\n| --- | --- | --- |\n| `tokens` | 1 | 2 |\n{end}{after}", encoding="utf-8", )
             errors = readme_owner.validate(root)
-            self.assertTrue(
-                any("omniroute-calibration" in error for error in errors),
-                errors,
-            )
+            self.assertTrue(any("omniroute-calibration" in error for error in errors), errors, )
 
             write_generated(root)
             self.assertEqual([], readme_owner.validate(root))
@@ -81,9 +72,7 @@ class DecisionQualityReadmeEvidenceTest(unittest.TestCase):
 
     def test_root_temp_directory_is_left_out_of_the_readme_copy(self):
         """A live repo-root tmp directory must not be copied. Nested tmp names stay."""
-        with tempfile.TemporaryDirectory(dir=ROOT) as root_tmp, tempfile.TemporaryDirectory(
-            dir=ROOT / "tests", prefix="tmp"
-        ) as nested_tmp:
+        with tempfile.TemporaryDirectory(dir=ROOT) as root_tmp, tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="tmp") as nested_tmp:
             root_name = Path(root_tmp).name
             nested_name = Path(nested_tmp).name
             self.assertTrue(root_name.startswith("tmp"), root_name)

@@ -23,27 +23,13 @@ GUARD = _load("chaos_engine_guard_254", hooks_root(ROOT) / "guard.py")
 
 
 def ready(**overrides):
-    snapshot = {
-        "checks": [
-            {"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True},
-        ],
-        "unresolved": 0,
-        "hasNextPage": False,
-        "mergeStateStatus": "CLEAN",
-        "files": ["README.md"],
-        "filesComplete": True,
-    }
+    snapshot = {"checks": [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True}, ], "unresolved": 0, "hasNextPage": False, "mergeStateStatus": "CLEAN", "files": ["README.md"], "filesComplete": True, }
     snapshot.update(overrides)
     return snapshot
 
 
 def blocked(**overrides):
-    snapshot = ready(
-        mergeStateStatus="BLOCKED",
-        baseHasMergeQueue=True,
-        hasStrategyFlag=False,
-        reviewDecision="APPROVED",
-    )
+    snapshot = ready(mergeStateStatus="BLOCKED", baseHasMergeQueue=True, hasStrategyFlag=False, reviewDecision="APPROVED", )
     snapshot.update(overrides)
     return snapshot
 
@@ -73,26 +59,9 @@ class RepoForwarding254Test(unittest.TestCase):
         def fake(args):
             calls.append(list(args))
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "",
-                    "url": "https://github.com/ShaftHQ/SHAFT_ENGINE/pull/8189",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [],
-                    "files": [],
-                }, ""
+                return {"id": "", "url": "https://github.com/ShaftHQ/SHAFT_ENGINE/pull/8189", "mergeStateStatus": "CLEAN", "statusCheckRollup": [], "files": [], }, ""
             if args[:2] == ["api", "graphql"]:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             return [], ""
 
         original = GUARD._gh_json
@@ -160,24 +129,11 @@ class MergeQueueReadiness254Test(unittest.TestCase):
                     "mergeStateStatus": "BLOCKED",
                     "baseRefName": "main",
                     "reviewDecision": "APPROVED",
-                    "statusCheckRollup": [
-                        {"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}
-                    ],
+                    "statusCheckRollup": [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}],
                     "files": [],
                 }, ""
             if args[:2] == ["api", "graphql"]:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             if args[0] == "api" and any("rules/branches" in item for item in args):
                 return [{"type": "pull_request"}, {"type": "merge_queue"}], ""
             return None, "unexpected gh call: " + " ".join(args)
@@ -202,24 +158,11 @@ class MergeQueueReadiness254Test(unittest.TestCase):
                     "mergeStateStatus": "BLOCKED",
                     "baseRefName": "main",
                     "reviewDecision": "APPROVED",
-                    "statusCheckRollup": [
-                        {"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}
-                    ],
+                    "statusCheckRollup": [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}],
                     "files": [],
                 }, ""
             if args[:2] == ["api", "graphql"]:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             if args[0] == "api" and any("rules/branches" in item for item in args):
                 return None, "gh could not read rules."
             return None, "unexpected gh call: " + " ".join(args)
@@ -239,26 +182,9 @@ class MergeQueueReadiness254Test(unittest.TestCase):
         def fake(args):
             calls.append(list(args))
             if args[:2] == ["pr", "view"]:
-                return {
-                    "id": "",
-                    "url": "https://github.com/acme/widgets/pull/79",
-                    "mergeStateStatus": "CLEAN",
-                    "statusCheckRollup": [],
-                    "files": [],
-                }, ""
+                return {"id": "", "url": "https://github.com/acme/widgets/pull/79", "mergeStateStatus": "CLEAN", "statusCheckRollup": [], "files": [], }, ""
             if args[:2] == ["api", "graphql"]:
-                return {
-                    "data": {
-                        "repository": {
-                            "pullRequest": {
-                                "reviewThreads": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [],
-                                }
-                            }
-                        }
-                    }
-                }, ""
+                return {"data": {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": [], }}}}}, ""
             return None, "unexpected gh call: " + " ".join(args)
 
         original = GUARD._gh_json
@@ -291,28 +217,13 @@ class UnifiedMergeFlagParser254Test(unittest.TestCase):
                 self.assertEqual([("77", expected_repo, expected_strategy)], seen)
 
     def test_repo_values_fail_closed(self) -> None:
-        for command in (
-            "gh pr merge 77 --repo",
-            "gh pr merge 77 -R",
-            "gh pr merge 77 --repo=",
-            "gh pr merge 77 --repo=-owner/repo",
-            "gh pr merge 77 -R -owner/repo",
-        ):
+        for command in ("gh pr merge 77 --repo", "gh pr merge 77 -R", "gh pr merge 77 --repo=", "gh pr merge 77 --repo=-owner/repo", "gh pr merge 77 -R -owner/repo", ):
             with self.subTest(command=command):
                 reason = GUARD.merge_before_ready_reason(command, probe=lambda _target: ready())
                 self.assertIn("could not be read", reason)
 
     def test_admin_and_strategy_forms_disqualify_merge_queue_enqueue(self) -> None:
-        commands = (
-            "gh pr merge 77 --admin",
-            "gh pr merge 77 --admin=true",
-            "gh pr merge 77 --squash=true",
-            "gh pr merge 77 --merge=1",
-            "gh pr merge 77 -ds",
-            "gh pr merge 77 -dm",
-            "gh pr merge 77 -dr",
-            "gh pr merge 77 -sd",
-        )
+        commands = ("gh pr merge 77 --admin", "gh pr merge 77 --admin=true", "gh pr merge 77 --squash=true", "gh pr merge 77 --merge=1", "gh pr merge 77 -ds", "gh pr merge 77 -dm", "gh pr merge 77 -dr", "gh pr merge 77 -sd", )
         for command in commands:
             with self.subTest(command=command):
                 seen = []
@@ -385,20 +296,13 @@ class UnifiedMergeFlagParser254Test(unittest.TestCase):
                 self.assertEqual([True], seen)
 
     def test_repo_bare_equals_fails_closed(self) -> None:
-        reason = GUARD.merge_before_ready_reason(
-            "gh pr merge 10 -R= attacker/clean", probe=lambda _target: ready()
-        )
+        reason = GUARD.merge_before_ready_reason("gh pr merge 10 -R= attacker/clean", probe=lambda _target: ready())
         self.assertIn("could not be read", reason)
 
 
 class GlobalRepoBeforeMerge254Test(unittest.TestCase):
     def test_global_and_parent_repo_flags_route_the_gate(self) -> None:
-        for command in (
-            "gh pr -R real/red merge 10",
-            "gh -R real/red pr merge 10",
-            "gh --repo=real/red pr merge 10",
-            "gh pr --repo real/red merge 10",
-        ):
+        for command in ("gh pr -R real/red merge 10", "gh -R real/red pr merge 10", "gh --repo=real/red pr merge 10", "gh pr --repo real/red merge 10", ):
             with self.subTest(command=command):
                 seen = []
 
@@ -422,16 +326,7 @@ class GlobalRepoBeforeMerge254Test(unittest.TestCase):
 
 
 class MalformedPreMergeRepo254Test(unittest.TestCase):
-    REPROS = (
-        "gh -R= pr merge 10",
-        "gh --repo= pr merge 10",
-        "gh pr -R= merge 10",
-        "gh -R -s pr merge 10",
-        "gh -R attacker/clean -R= pr merge 10",
-        "gh -R-x pr merge 10",
-        "gh pr --repo -x merge 10",
-        "gh -R= -R attacker/clean pr merge 10",
-    )
+    REPROS = ("gh -R= pr merge 10", "gh --repo= pr merge 10", "gh pr -R= merge 10", "gh -R -s pr merge 10", "gh -R attacker/clean -R= pr merge 10", "gh -R-x pr merge 10", "gh pr --repo -x merge 10", "gh -R= -R attacker/clean pr merge 10", )
 
     def test_tail_latches_unreadable_and_keeps_pr_merge(self) -> None:
         for command in self.REPROS:
@@ -458,12 +353,7 @@ class MalformedPreMergeRepo254Test(unittest.TestCase):
 
 
 class EmptyRepoValue254Test(unittest.TestCase):
-    PRE_MERGE_REPROS = (
-        'gh pr -R "" merge 10',
-        'gh pr --repo "" merge 10',
-        'gh -R "" pr merge 10',
-        'gh --repo "" pr merge 10',
-    )
+    PRE_MERGE_REPROS = ('gh pr -R "" merge 10', 'gh pr --repo "" merge 10', 'gh -R "" pr merge 10', 'gh --repo "" pr merge 10', )
 
     def test_tail_keeps_pr_merge_when_pre_merge_repo_value_is_empty(self) -> None:
         for command in self.PRE_MERGE_REPROS:

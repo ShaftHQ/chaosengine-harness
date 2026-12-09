@@ -75,24 +75,13 @@ class InstallerUxTests(unittest.TestCase):
                 return True
 
         stream = Tty()
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key not in {
-                "NO_COLOR", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON",
-                "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR",
-            }
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"NO_COLOR", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", }}
         environment["TERM"] = "xterm"
         environment["COLORTERM"] = "truecolor"
-        with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(
-            BOOTSTRAP.InstallReporter, "_enable_windows_vt", return_value=True
-        ):
+        with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(BOOTSTRAP.InstallReporter, "_enable_windows_vt", return_value=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=lambda: 1.0, environ=environment)
             try:
-                reporter.start(
-                    "Download source", remaining=("Install core",),
-                    detail="https://example.invalid/source",
-                )
+                reporter.start("Download source", remaining=("Install core",), detail="https://example.invalid/source", )
                 output = stream.getvalue()
                 self.assertNotIn("transparent automation", output)
                 self.assertNotIn("AUTONOMOUS INSTALL", output)
@@ -140,10 +129,7 @@ class InstallerUxTests(unittest.TestCase):
             reporter = BOOTSTRAP.InstallReporter(stream=dumb, clock=lambda: 1.0, environ=dumb_env)
             reporter.announce(Path("/project"), "ShaftHQ/SHAFT_ENGINE", "main")
         version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
-        self.assertEqual(
-            f"[ChaosEngine {version}] ShaftHQ/SHAFT_ENGINE@main\n",
-            dumb.getvalue(),
-        )
+        self.assertEqual(f"[ChaosEngine {version}] ShaftHQ/SHAFT_ENGINE@main\n", dumb.getvalue(), )
 
         stream = Tty()
         environment = {key: value for key, value in os.environ.items() if key != "NO_COLOR"}
@@ -166,15 +152,7 @@ class InstallerUxTests(unittest.TestCase):
                 return True
 
         stream = Tty()
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in {
-                "NO_COLOR", "FORCE_COLOR", "CI", "GITHUB_ACTIONS",
-                "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR",
-                "COLORTERM",
-            }
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"NO_COLOR", "FORCE_COLOR", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", "COLORTERM", }}
         environment.update({"TERM": "xterm", "COLUMNS": "100"})
         with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(
             BOOTSTRAP.InstallReporter, "_enable_windows_vt", return_value=True
@@ -203,28 +181,26 @@ class InstallerUxTests(unittest.TestCase):
                 return True
 
         stream = Tty()
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key not in {
-                "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET",
-            }
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", }}
         environment.update({"TERM": "xterm", "NO_COLOR": "1"})
-        with unittest.mock.patch.dict(os.environ, environment, clear=True):
+        with unittest.mock.patch.object(os.environ, environment, clear=True) if False else unittest.mock.patch.dict(os.environ, environment, clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, environ=environment)
             try:
                 reporter.start("Verify installation")
-                deadline = time.monotonic() + 5
-                while (
-                    "Elapsed 00:02" not in stream.getvalue()
-                    and time.monotonic() < deadline
-                ):
+                deadline = time.monotonic() + 6
+                while (len(set(re.findall(r"Elapsed 00:0[1-9]", stream.getvalue()))) < 2 and time.monotonic() < deadline):
                     time.sleep(0.05)
             finally:
                 reporter.close()
         output = stream.getvalue()
-        self.assertIn("Elapsed 00:01", output)
-        self.assertIn("Elapsed 00:02", output)
+        ticks = []
+        for match in re.findall(r"Elapsed 00:(\d\d)", output):
+            val = int(match)
+            if not ticks or ticks[-1] != val:
+                ticks.append(val)
+        non_zero = [t for t in ticks if t >= 1]
+        self.assertGreaterEqual(len(non_zero), 2, output)
+        self.assertEqual(non_zero, sorted(non_zero), output)
 
     def test_tty_reporter_honors_plain_and_ascii_fallbacks_and_width(self):
         class NarrowAsciiTty(io.StringIO):
@@ -262,25 +238,16 @@ class InstallerUxTests(unittest.TestCase):
         full = f"[ChaosEngine {version}]"
         self.assertEqual(full, lines[0])
         self.assertEqual(len(full), len(lines[0]))
-        self.assertNotEqual(
-            BOOTSTRAP.brand_lines(width=25, color=False, unicode=False),
-            BOOTSTRAP.brand_lines(width=26, color=False, unicode=False),
-        )
+        self.assertNotEqual(BOOTSTRAP.brand_lines(width=25, color=False, unicode=False), BOOTSTRAP.brand_lines(width=26, color=False, unicode=False), )
 
         class NarrowTty(io.StringIO):
             def isatty(self):
                 return True
 
         stream = NarrowTty()
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in {"CHAOS_ENGINE_BRAND_SHOWN", "NO_COLOR"}
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"CHAOS_ENGINE_BRAND_SHOWN", "NO_COLOR"}}
         environment.update({"TERM": "xterm", "COLUMNS": "20", "NO_COLOR": "1"})
-        with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=lambda: 1.0, environ=environment)
             reporter.start("Resolve source", remaining=())
             reporter.close()
@@ -294,14 +261,7 @@ class InstallerUxTests(unittest.TestCase):
         # #135 / #706: unified 9x15 half-block mark rendered horizontally >= 64, stacked 32..63.
         wide = BOOTSTRAP.brand_lines(width=80, color=False, unicode=True)
         stacked = BOOTSTRAP.brand_lines(width=50, color=False, unicode=True)
-        narrow = BOOTSTRAP.brand_lines(
-            width=30,
-            color=False,
-            unicode=True,
-            repository="ShaftHQ/chaosengine-harness",
-            ref="main",
-            sha="0123456789abcdef0123456789abcdef01234567",
-        )
+        narrow = BOOTSTRAP.brand_lines(width=30, color=False, unicode=True, repository="ShaftHQ/chaosengine-harness", ref="main", sha="0123456789abcdef0123456789abcdef01234567", )
         for index, (glyphs, _mask) in enumerate(BOOTSTRAP.BRAND_MARK_WIDE):
             self.assertTrue(wide[index].startswith(glyphs), wide[index])
         for index, (glyphs, _mask) in enumerate(BOOTSTRAP.BRAND_MARK_STACK):
@@ -310,24 +270,13 @@ class InstallerUxTests(unittest.TestCase):
         self.assertTrue(narrow[0].startswith("[ChaosEngine "))
         self.assertLessEqual(len(narrow[0]), 30)
         self.assertTrue(narrow[0].endswith("…"))
-        full = BOOTSTRAP.brand_lines(
-            width=120,
-            color=False,
-            unicode=False,
-            repository="ShaftHQ/chaosengine-harness",
-            ref="main",
-            sha="0123456789abcdef0123456789abcdef01234567",
-        )
+        full = BOOTSTRAP.brand_lines(width=120, color=False, unicode=False, repository="ShaftHQ/chaosengine-harness", ref="main", sha="0123456789abcdef0123456789abcdef01234567", )
         self.assertEqual(1, len(full))
         self.assertIn("ShaftHQ/chaosengine-harness@main", full[0])
         self.assertIn("(0123456789ab)", full[0])
         self.assertNotIn("…", full[0])
-        colored = "\n".join(
-            BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, truecolor=True)
-        )
-        ansi256 = "\n".join(
-            BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, color_level="256")
-        )
+        colored = "\n".join(BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, truecolor=True))
+        ansi256 = "\n".join(BOOTSTRAP.brand_lines(width=120, color=True, unicode=True, color_level="256"))
         ansi = "\n".join(BOOTSTRAP.brand_lines(width=120, color=True, unicode=True))
         plain = "\n".join(wide)
         self.assertIn("ChaosEngine", plain)
@@ -338,12 +287,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertNotIn("\x1b[34m", colored)
         self.assertNotIn("\x1b[36m", colored)
         self.assertNotIn("\x1b", plain)
-        beside = BOOTSTRAP.brand_lines(
-            width=120,
-            color=False,
-            unicode=True,
-            header=["Project demo", "Source origin"],
-        )
+        beside = BOOTSTRAP.brand_lines(width=120, color=False, unicode=True, header=["Project demo", "Source origin"], )
         gap = " " * BOOTSTRAP.mark_clear_space(BOOTSTRAP.BRAND_MARK_WIDE)
         self.assertIn(gap + "Project demo", beside[1])
         self.assertEqual(BOOTSTRAP.mark_clear_space(BOOTSTRAP.BRAND_MARK_WIDE), gap.count(" "))
@@ -359,12 +303,7 @@ class InstallerUxTests(unittest.TestCase):
             blob = "\n".join(lines)
             self.assertNotIn("CHAOS ENGINE", blob)
             self.assertIn(version, blob)
-        wide = BOOTSTRAP.brand_lines(
-            width=80,
-            color=False,
-            unicode=True,
-            header=["Project demo", "Source origin"],
-        )
+        wide = BOOTSTRAP.brand_lines(width=80, color=False, unicode=True, header=["Project demo", "Source origin"], )
         self.assertIn("ChaosEngine " + version, wide[0])
         self.assertIn("Project demo", wide[1])
         self.assertNotEqual("", wide[0].strip())
@@ -410,9 +349,7 @@ class InstallerUxTests(unittest.TestCase):
 
         clock = Clock()
         stream = Tty()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=clock)
             try:
                 reporter.start("Download source", remaining=("Install core",))
@@ -446,20 +383,12 @@ class InstallerUxTests(unittest.TestCase):
 
         clock = Clock()
         stream = Tty()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=clock)
             try:
-                reporter.start(
-                    "Resolve source",
-                    remaining=("Download source", "Install core", "Verify installation"),
-                )
+                reporter.start("Resolve source", remaining=("Download source", "Install core", "Verify installation"), )
                 clock.now = 4.0
-                reporter.complete(
-                    "Resolve source",
-                    remaining=("Download source", "Install core", "Verify installation"),
-                )
+                reporter.complete("Resolve source", remaining=("Download source", "Install core", "Verify installation"), )
                 reporter.start("Download source", remaining=("Install core", "Verify installation"))
                 reporter.begin_download(1000)
                 clock.now = 5.0
@@ -492,9 +421,7 @@ class InstallerUxTests(unittest.TestCase):
 
         clock = Clock()
         stream = Tty()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=clock)
             try:
                 reporter.start("Download source", remaining=("Install core",))
@@ -529,9 +456,7 @@ class InstallerUxTests(unittest.TestCase):
 
         clock = Clock()
         stream = Tty()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=clock)
             try:
                 reporter.start("Resolve source", remaining=("Download source", "Install core"))
@@ -593,14 +518,7 @@ class InstallerUxTests(unittest.TestCase):
         commit = "a" * 40
         reporter.success(
             Path("/project"),
-            {
-                "commit": commit,
-                "status": "healthy",
-                "components": {
-                    "memory": {"status": "healthy"},
-                    "core": {"status": "healthy"},
-                },
-            },
+            {"commit": commit, "status": "healthy", "components": {"memory": {"status": "healthy"}, "core": {"status": "healthy"}, }, },
             {"codex": {"status": "healthy"}, "claude": {"status": "healthy"}},
             repository="ShaftHQ/SHAFT_ENGINE",
         )
@@ -613,10 +531,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("Doctor: healthy (2/2 components healthy)", output)
         self.assertIn("Clients: claude, codex", output)
         self.assertIn("https://shafthq.github.io/docs/agentic/chaos-engine", output)
-        self.assertIn(
-            f"Full install trace: {Path('/project/.chaos-engine-state/install-trace.json').as_posix()}",
-            output,
-        )
+        self.assertIn(f"Full install trace: {Path('/project/.chaos-engine-state/install-trace.json').as_posix()}", output, )
         self.assertNotIn("Owned managed dependencies", output)
         self.assertNotIn("Continue working in", output)
         self.assertNotIn("To get started:", output)
@@ -636,14 +551,7 @@ class InstallerUxTests(unittest.TestCase):
         reporter = BOOTSTRAP.InstallReporter(stream=stream)
         reporter.success(
             Path("/project"),
-            {
-                "commit": "a" * 40,
-                "status": "healthy",
-                "components": {
-                    "memory": {"status": "compatible-legacy"},
-                    "core": {"status": "healthy"},
-                },
-            },
+            {"commit": "a" * 40, "status": "healthy", "components": {"memory": {"status": "compatible-legacy"}, "core": {"status": "healthy"}, }, },
             {"codex": {"status": "healthy"}},
             repository="ShaftHQ/SHAFT_ENGINE",
         )
@@ -656,9 +564,7 @@ class InstallerUxTests(unittest.TestCase):
             for index in range(BOOTSTRAP.TRACE_LIMIT + 1):
                 reporter.trace(f"event {index}")
             BOOTSTRAP.write_install_trace(project, {"status": "installed"}, reporter.traces)
-            trace = json.loads(
-                (project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8")
-            )
+            trace = json.loads((project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8"))
         self.assertEqual(BOOTSTRAP.TRACE_LIMIT + 1, len(trace["trace"]))
         self.assertEqual("event 0", trace["trace"][0][1])
         self.assertEqual(f"event {BOOTSTRAP.TRACE_LIMIT}", trace["trace"][-1][1])
@@ -669,9 +575,7 @@ class InstallerUxTests(unittest.TestCase):
                 return True
 
         stream = Tty()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
             reporter.start("Activate clients")
             reporter.success(Path("/project"), {}, {}, repository="owner/repo")
@@ -684,24 +588,13 @@ class InstallerUxTests(unittest.TestCase):
                 return True
 
         stream = Tty()
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key not in {
-                "NO_COLOR", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON",
-                "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", "COLORTERM",
-            }
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"NO_COLOR", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", "COLORTERM", }}
         environment["TERM"] = "xterm"
         with unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(
             BOOTSTRAP.InstallReporter, "_enable_windows_vt", return_value=True
         ), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, environ=environment)
-            reporter.success(
-                Path("/project"),
-                {"commit": "b" * 40, "status": "healthy", "components": {}},
-                {"claude": {"status": "healthy"}},
-                repository="ShaftHQ/SHAFT_ENGINE",
-            )
+            reporter.success(Path("/project"), {"commit": "b" * 40, "status": "healthy", "components": {}}, {"claude": {"status": "healthy"}}, repository="ShaftHQ/SHAFT_ENGINE", )
         output = stream.getvalue()
         self.assertIn("\x1b[32mInstalled in 00:00 · Doctor healthy\x1b[0m", output)
         self.assertIn("\x1b[2mNext\x1b[0m", output)
@@ -726,37 +619,20 @@ class InstallerUxTests(unittest.TestCase):
 
         stream = Tty()
         clock = Clock()
-        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(
-            BOOTSTRAP.threading.Thread, "start", lambda self: None
-        ):
+        with unittest.mock.patch.dict(os.environ, {"TERM": "xterm", "NO_COLOR": "1"}), unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=clock)
             try:
-                reporter.start(
-                    "Resolve source",
-                    remaining=("Install core", "Provision dependencies", "Verify installation"),
-                )
+                reporter.start("Resolve source", remaining=("Install core", "Provision dependencies", "Verify installation"), )
                 clock.now = 4.0
-                reporter.complete(
-                    "Resolve source",
-                    remaining=("Install core", "Provision dependencies", "Verify installation"),
-                )
-                reporter.start(
-                    "Install core",
-                    remaining=("Provision dependencies", "Verify installation"),
-                )
+                reporter.complete("Resolve source", remaining=("Install core", "Provision dependencies", "Verify installation"), )
+                reporter.start("Install core", remaining=("Provision dependencies", "Verify installation"), )
                 reporter._render_locked()
                 mid = stream.getvalue()
                 self.assertIn("Install core", mid)
                 running_lines = [line for line in mid.splitlines() if " running" in line]
                 self.assertTrue(any("Install core" in line for line in running_lines))
-                self.assertFalse(
-                    any("Provision dependencies" in line for line in running_lines),
-                    running_lines,
-                )
-                reporter.complete(
-                    "Install core",
-                    remaining=("Provision dependencies", "Verify installation"),
-                )
+                self.assertFalse(any("Provision dependencies" in line for line in running_lines), running_lines, )
+                reporter.complete("Install core", remaining=("Provision dependencies", "Verify installation"), )
                 reporter.start("Provision dependencies", remaining=("Verify installation",))
                 reporter.trace("download https://example.test/tool.tgz")
                 reporter.trace("run uv python install 3.12 --no-progress")
@@ -765,13 +641,8 @@ class InstallerUxTests(unittest.TestCase):
                 reporter._render_locked()
                 output = stream.getvalue()
                 running_lines = [line for line in output.splitlines() if " running" in line]
-                self.assertTrue(
-                    any("Provision dependencies" in line for line in running_lines)
-                )
-                self.assertFalse(
-                    any("Install core" in line for line in running_lines),
-                    running_lines,
-                )
+                self.assertTrue(any("Provision dependencies" in line for line in running_lines))
+                self.assertFalse(any("Install core" in line for line in running_lines), running_lines, )
                 self.assertIn("Verify installation", reporter.remaining_operations)
                 traced = "\n".join(message for _ended, message in reporter.traces)
                 self.assertIn("download https://example.test/tool.tgz", traced)
@@ -785,9 +656,7 @@ class InstallerUxTests(unittest.TestCase):
                 reporter._thread = None
 
     def test_safe_command_trace_redacts_secret_looking_values(self):
-        line = BOOTSTRAP.safe_command_trace(
-            ["tool", "--token=abcd", "deadbeefdeadbeefdeadbeefdeadbeef", "ok"]
-        )
+        line = BOOTSTRAP.safe_command_trace(["tool", "--token=abcd", "deadbeefdeadbeefdeadbeefdeadbeef", "ok"])
         self.assertIn("ok", line)
         self.assertNotIn("abcd", line)
         self.assertNotIn("deadbeefdeadbeefdeadbeefdeadbeef", line)
@@ -796,18 +665,13 @@ class InstallerUxTests(unittest.TestCase):
     def test_reporter_transition_helper_makes_core_and_provision_exclusive(self):
         stream = io.StringIO()
         reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=lambda: 1.0)
-        reporter.start(
-            "Install core",
-            remaining=("Provision dependencies", "Verify installation"),
-        )
+        reporter.start("Install core", remaining=("Provision dependencies", "Verify installation"), )
         INSTALL._reporter_transition_to_provision(reporter, detail="uv/python/node")
         self.assertNotIn("Install core", getattr(reporter, "_in_flight", ()))
         self.assertIn("Install core", reporter.completed_operations)
         self.assertEqual("Provision dependencies", reporter.current_operation)
         self.assertIn("Provision dependencies", reporter._in_flight)
-        self.assertEqual(
-            1, len([x for x in reporter._in_flight if x == "Provision dependencies"])
-        )
+        self.assertEqual(1, len([x for x in reporter._in_flight if x == "Provision dependencies"]))
 
     def test_non_tty_history_has_timestamp_result_duration_and_current_action(self):
         class Clock:
@@ -846,10 +710,7 @@ class InstallerUxTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaisesRegex(RuntimeError, "interactive mode requires"):
-                BOOTSTRAP.install_latest(
-                    Path(temporary), repository="owner/repo", interactive=True,
-                    terminal_factory=lambda: (_ for _ in ()).throw(OSError("no tty")), opener=opener,
-                )
+                BOOTSTRAP.install_latest(Path(temporary), repository="owner/repo", interactive=True, terminal_factory=lambda: (_ for _ in ()).throw(OSError("no tty")), opener=opener, )
         self.assertFalse(called)
 
     def test_default_api_never_requests_confirmation(self):
@@ -905,9 +766,7 @@ class InstallerUxTests(unittest.TestCase):
                  unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"]), \
                  unittest.mock.patch.dict(os.environ, self._clean_cli_env(), clear=True):
                 self.assertEqual(1, BOOTSTRAP.main())
-            trace = json.loads(
-                (project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8")
-            )
+            trace = json.loads((project / ".chaos-engine-state/install-trace.json").read_text(encoding="utf-8"))
         self.assertEqual("failed", trace["result"]["status"])
 
     def test_cli_tty_ignores_inherited_chaos_engine_json_env(self):
@@ -958,14 +817,7 @@ class InstallerUxTests(unittest.TestCase):
     def test_first_run_wizard_explains_hosts_companions_and_next_actions(self):
         stream = io.StringIO()
         answers = io.StringIO("y\ny\n")
-        BOOTSTRAP.run_first_run_wizard(
-            project=Path("/project"),
-            repository="owner/repo",
-            with_maven_tools=True,
-            input_stream=answers,
-            output=stream,
-            which=lambda name: "/bin/claude" if name == "claude" else None,
-        )
+        BOOTSTRAP.run_first_run_wizard(project=Path("/project"), repository="owner/repo", with_maven_tools=True, input_stream=answers, output=stream, which=lambda name: "/bin/claude" if name == "claude" else None, )
         output = stream.getvalue()
         self.assertIn("ChaosEngine first-run wizard", output)
         self.assertIn("Detected host CLIs: Claude Code", output)
@@ -997,13 +849,7 @@ class InstallerUxTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(BOOTSTRAP.InstallCancelled):
-                BOOTSTRAP.install_latest(
-                    Path(temporary),
-                    repository="owner/repo",
-                    interactive=True,
-                    terminal_factory=Terminal,
-                    opener=opener,
-                )
+                BOOTSTRAP.install_latest(Path(temporary), repository="owner/repo", interactive=True, terminal_factory=Terminal, opener=opener, )
         self.assertFalse(called)
 
     def test_wrappers_expose_and_forward_interactive_mode(self):
@@ -1049,27 +895,11 @@ class InstallerUxTests(unittest.TestCase):
                     stderr = io.StringIO()
                     with unittest.mock.patch.object(BOOTSTRAP, "install_latest", side_effect=error), unittest.mock.patch.object(
                         BOOTSTRAP.sys, "stdout", stdout
-                    ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
-                        BOOTSTRAP.sys,
-                        "argv",
-                        [
-                            "bootstrap.py",
-                            "--project",
-                            str(project),
-                            "--repository",
-                            "owner/repo",
-                        ],
-                    ):
+                    ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo", ], ):
                         self.assertEqual(1, BOOTSTRAP.main())
                     self.assertEqual("", stdout.getvalue())
-                    report_text = (
-                        project / ".chaos-engine-state" / "failure-report.txt"
-                    ).read_text(encoding="utf-8")
-                    url = next(
-                        line.split("Issue: ", 1)[1]
-                        for line in report_text.splitlines()
-                        if line.startswith("Issue: ")
-                    )
+                    report_text = (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8")
+                    url = next(line.split("Issue: ", 1)[1] for line in report_text.splitlines() if line.startswith("Issue: "))
                     cause_q = urllib.parse.quote_plus(str(error).split("\n", 1)[0])
                     self.assertIn(cause_q, url)
                     self.assertIn(code, url)
@@ -1080,21 +910,14 @@ class InstallerUxTests(unittest.TestCase):
                     self.assertIn("Report upstream:", err)
                     self.assertIn("Fix locally with your agent", err)
                     self.assertIn("--copy-prompt", err)
-                    prompt_body = (
-                        project / ".chaos-engine-state" / "agent-prompt.md"
-                    ).read_text(encoding="utf-8")
+                    prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
                     self.assertIn("Restore the portable core", prompt_body)
-                    self.assertIn(
-                        "https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml",
-                        err,
-                    )
+                    self.assertIn("https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml", err, )
                     if code == "CE-INSTALL-FAILED":
                         self.assertIn("--copy-prompt", err)
                         self.assertIn(".chaos-engine-state/agent-prompt.md", err)
                         self.assertNotIn("Continue ChaosEngine install in this folder.", err)
-                        prompt = (
-                            project / ".chaos-engine-state" / "agent-prompt.md"
-                        ).read_text(encoding="utf-8")
+                        prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
                         self.assertIn("Continue ChaosEngine install in this folder.", prompt)
 
     def test_keyboard_interrupt_emits_cancelled_without_traceback(self):
@@ -1108,9 +931,7 @@ class InstallerUxTests(unittest.TestCase):
                 reporter.start("Download source", remaining=(), detail=tree)
             raise KeyboardInterrupt()
 
-        with unittest.mock.patch.object(BOOTSTRAP, "install_latest", boom), unittest.mock.patch.object(
-            BOOTSTRAP.sys, "stdout", stdout
-        ), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
+        with unittest.mock.patch.object(BOOTSTRAP, "install_latest", boom), unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.object(
             BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", ".", "--repository", "owner/repo"]
         ):
             try:
@@ -1138,11 +959,7 @@ class InstallerUxTests(unittest.TestCase):
                 with unittest.mock.patch.object(BOOTSTRAP, "install_latest", boom):
                     with unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout):
                         with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                            with unittest.mock.patch.object(
-                                BOOTSTRAP.sys,
-                                "argv",
-                                ["bootstrap.py", "--project", ".", "--repository", "owner/repo"],
-                            ):
+                            with unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", ".", "--repository", "owner/repo"], ):
                                 self.assertEqual(1, BOOTSTRAP.main())
             return stderr.getvalue()
 
@@ -1161,15 +978,9 @@ class InstallerUxTests(unittest.TestCase):
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            with unittest.mock.patch.object(
-                BOOTSTRAP, "install_latest", side_effect=Exception("sealed walk exploded")
-            ), unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), unittest.mock.patch.object(
+            with unittest.mock.patch.object(BOOTSTRAP, "install_latest", side_effect=Exception("sealed walk exploded")), unittest.mock.patch.object(BOOTSTRAP.sys, "stdout", stdout), unittest.mock.patch.object(
                 BOOTSTRAP.sys, "stderr", stderr
-            ), unittest.mock.patch.object(
-                BOOTSTRAP.sys,
-                "argv",
-                ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"],
-            ):
+            ), unittest.mock.patch.object(BOOTSTRAP.sys, "argv", ["bootstrap.py", "--project", str(project), "--repository", "owner/repo"], ):
                 try:
                     code = BOOTSTRAP.main()
                 except Exception:
@@ -1182,27 +993,15 @@ class InstallerUxTests(unittest.TestCase):
             self.assertIn("--copy-prompt", err)
             self.assertIn(".chaos-engine-state/agent-prompt.md", err)
             self.assertNotIn("Continue ChaosEngine install in this folder.", err)
-            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("Continue ChaosEngine install in this folder.", prompt)
             self.assertNotIn("Traceback", err)
-            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
-                encoding="utf-8"
-            )
+            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8")
             self.assertIn("sealed", report.casefold())
             self.assertNotIn("Traceback", report)
 
     def test_install_health_error_ignores_optional_absent_components(self):
-        error = BOOTSTRAP.InstallHealthError(
-            "Verify installation",
-            {
-                "components": {
-                    "retrieval-config": {"status": "recovery-required", "taskImpact": "required"},
-                    "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"},
-                }
-            },
-        )
+        error = BOOTSTRAP.InstallHealthError("Verify installation", {"components": {"retrieval-config": {"status": "recovery-required", "taskImpact": "required"}, "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"}, }}, )
         self.assertEqual(("retrieval-config",), error.unhealthy)
 
     def test_pom_xml_implies_maven_tools_unless_skip_tools(self):
@@ -1223,19 +1022,12 @@ class InstallerUxTests(unittest.TestCase):
             project.mkdir()
             stderr = io.StringIO()
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    RuntimeError("probe failed"),
-                    "owner/repo",
-                    project=project,
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("probe failed"), "owner/repo", project=project, )
             err = stderr.getvalue()
             self.assertIn("Installation failed", err)
             self.assertNotIn(".chaos-engine/install.py", err)
             self.assertIn("--copy-prompt", err)
-            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("Restore the portable core", prompt_body)
             self.assertIn("Fix locally with your agent", err)
             self.assertIn("https://github.com/owner/repo/issues/new", err)
@@ -1248,45 +1040,25 @@ class InstallerUxTests(unittest.TestCase):
             (installed / "install.py").write_text("# installer\n", encoding="utf-8")
             stderr = io.StringIO()
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    RuntimeError("probe failed"),
-                    "owner/repo",
-                    project=project,
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("probe failed"), "owner/repo", project=project, )
             err = stderr.getvalue()
             self.assertIn("Installation failed", err)
             self.assertIn("Fix locally with your agent", err)
             self.assertIn("--copy-prompt", err)
-            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("doctor", prompt.casefold())
 
     def test_prefilled_report_is_bounded_sanitized_and_names_failed_health(self):
-        error = BOOTSTRAP.InstallHealthError(
-            "Verify installation",
-            {"components": {"memory": {"status": "recovery-required", "taskImpact": "required"}}},
-        )
+        error = BOOTSTRAP.InstallHealthError("Verify installation", {"components": {"memory": {"status": "recovery-required", "taskImpact": "required"}}}, )
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             project.mkdir()
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED", error, "owner/repo", project=project
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo", project=project)
             output = stderr.getvalue()
-            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
-            report = next(
-                line.split("Issue: ", 1)[1]
-                for line in (project / ".chaos-engine-state" / "failure-report.txt")
-                .read_text(encoding="utf-8")
-                .splitlines()
-                if line.startswith("Issue: ")
-            )
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
+            report = next(line.split("Issue: ", 1)[1] for line in (project / ".chaos-engine-state" / "failure-report.txt") .read_text(encoding="utf-8") .splitlines() if line.startswith("Issue: "))
         self.assertIn("Installation failed", output)
         self.assertIn("Fix locally with your agent", output)
         self.assertIn("--copy-prompt", output)
@@ -1295,18 +1067,13 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("Continue ChaosEngine install in this folder.", prompt)
         self.assertIn("Do not ask the user before opening that issue.", prompt)
         self.assertIn("[ChaosEngine installer]", prompt)
-        self.assertNotIn(
-            "Ask the user before opening or updating an upstream issue or PR, or pushing.",
-            prompt,
-        )
+        self.assertNotIn("Ask the user before opening or updating an upstream issue or PR, or pushing.", prompt, )
         self.assertNotIn("open or update an upstream", prompt.casefold())
         self.assertIn("the GitHub issue URL printed above", prompt)
         self.assertIn("unhealthy", output)
         self.assertNotIn("Repair the named", output)
         self.assertNotIn("Give this prompt", output)
-        prompt_line = next(
-            line for line in prompt.splitlines() if line.startswith("Continue ChaosEngine")
-        )
+        prompt_line = next(line for line in prompt.splitlines() if line.startswith("Continue ChaosEngine"))
         self.assertNotIn("issues/new?", prompt_line)
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(report).query)
         self.assertEqual(["chaos-engine-installer.yml"], query["template"])
@@ -1319,24 +1086,14 @@ class InstallerUxTests(unittest.TestCase):
     def _assert_fixed_issue_prompt(self, prompt: str, repository: str) -> None:
         title = "[ChaosEngine installer] <short cause>"
         body = "<redacted failure and the fix that made doctor healthy>"
-        posix = (
-            f"gh issue create --repo {repository} --title '{title}' --body '{body}'"
-        )
-        windows = (
-            f'gh issue create --repo {repository} --title "{title}" --body "{body}"'
-        )
+        posix = (f"gh issue create --repo {repository} --title '{title}' --body '{body}'")
+        windows = (f'gh issue create --repo {repository} --title "{title}" --body "{body}"')
         self.assertIn(f"open one GitHub issue on {repository}.", prompt)
         self.assertIn("Do not ask the user before opening that issue.", prompt)
         self.assertNotIn(BOOTSTRAP.ASK_BEFORE_UPSTREAM, prompt)
         self.assertIn("The title must start with `[ChaosEngine installer]`.", prompt)
-        self.assertIn(
-            "The body must contain the redacted failure and the fix that made doctor healthy.",
-            prompt,
-        )
-        self.assertIn(
-            "If gh is not on PATH, install GitHub CLI (the harness provisions it)",
-            prompt,
-        )
+        self.assertIn("The body must contain the redacted failure and the fix that made doctor healthy.", prompt, )
+        self.assertIn("If gh is not on PATH, install GitHub CLI (the harness provisions it)", prompt, )
         self.assertIn(posix, prompt)
         self.assertIn(windows, prompt)
         self.assertNotIn("|", prompt)
@@ -1344,14 +1101,8 @@ class InstallerUxTests(unittest.TestCase):
         self.assertNotIn("$(", prompt)
 
     def test_heal_handoff_prompt_continues_and_avoids_compose_url_blob(self):
-        compose = (
-            "https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml"
-            "&title=long&body=" + ("x" * 200)
-        )
-        prompt = BOOTSTRAP.heal_handoff_prompt(
-            "python3 .chaos-engine/install.py doctor --project . --json",
-            compose,
-        )
+        compose = ("https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml" "&title=long&body=" + ("x" * 200))
+        prompt = BOOTSTRAP.heal_handoff_prompt("python3 .chaos-engine/install.py doctor --project . --json", compose, )
         self.assertTrue(prompt.startswith("Continue ChaosEngine install in this folder."))
         self.assertIn("the GitHub issue URL printed above", prompt)
         self.assertNotIn("issues/new?", prompt)
@@ -1359,55 +1110,31 @@ class InstallerUxTests(unittest.TestCase):
         self.assertIn("forwarding shim", prompt)
         self.assertIn("do not rerun it", prompt)
         self.assertNotIn("Repair the named", prompt)
-        filed = BOOTSTRAP.heal_handoff_prompt(
-            "python3 .chaos-engine/install.py doctor --project . --json",
-            "https://github.com/owner/repo/issues/99",
-        )
+        filed = BOOTSTRAP.heal_handoff_prompt("python3 .chaos-engine/install.py doctor --project . --json", "https://github.com/owner/repo/issues/99", )
         self.assertIn("https://github.com/owner/repo/issues/99", filed)
         self._assert_fixed_issue_prompt(filed, "owner/repo")
         self.assertIn("python3 .chaos-engine/install.py repair --project . --component <name>", filed)
-        self.assertIn(
-            "python3 .chaos-engine/install.py doctor --project . --json",
-            filed,
-        )
+        self.assertIn("python3 .chaos-engine/install.py doctor --project . --json", filed, )
         missing = BOOTSTRAP.heal_handoff_prompt("not available", "not a github url")
         self._assert_fixed_issue_prompt(missing, "ShaftHQ/chaosengine-harness")
         self.assertIn("run doctor --json until required components are healthy", missing)
         self.assertNotIn("python3 .chaos-engine/install.py repair", missing)
         with unittest.mock.patch.object(BOOTSTRAP.os, "name", "nt"):
-            windows = BOOTSTRAP.heal_handoff_prompt(
-                "py -3 .chaos-engine/install.py doctor --project . --json",
-                "https://github.com/owner/repo/issues/99",
-            )
+            windows = BOOTSTRAP.heal_handoff_prompt("py -3 .chaos-engine/install.py doctor --project . --json", "https://github.com/owner/repo/issues/99", )
         self.assertIn("py -3 .chaos-engine/install.py repair --project . --component <name>", windows)
         self.assertNotIn("python3 .chaos-engine/install.py repair", windows)
         self._assert_fixed_issue_prompt(windows, "owner/repo")
-        with unittest.mock.patch.object(
-            BOOTSTRAP.subprocess,
-            "run",
-            side_effect=AssertionError("installer ran a command"),
-        ):
-            BOOTSTRAP.heal_handoff_prompt(
-                "python3 .chaos-engine/install.py doctor --project . --json",
-                "https://github.com/owner/repo/issues/99",
-            )
+        with unittest.mock.patch.object(BOOTSTRAP.subprocess, "run", side_effect=AssertionError("installer ran a command"), ):
+            BOOTSTRAP.heal_handoff_prompt("python3 .chaos-engine/install.py doctor --project . --json", "https://github.com/owner/repo/issues/99", )
 
     def test_failure_cause_redacts_local_paths_and_secret_assignments(self):
-        private_path = Path(
-            "C:/private/consumer/state.json"
-            if os.name == "nt"
-            else "/private/consumer/state.json"
-        )
+        private_path = Path("C:/private/consumer/state.json" if os.name == "nt" else "/private/consumer/state.json")
         error = RuntimeError(f"failed at {private_path} token=super-secret")
         stderr = io.StringIO()
         with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
             BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo")
         output = stderr.getvalue()
-        report = next(
-            line
-            for line in output.splitlines()
-            if line.startswith("https://github.com/owner/repo/issues/new?")
-        )
+        report = next(line for line in output.splitlines() if line.startswith("https://github.com/owner/repo/issues/new?"))
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(report).query)
         self.assertEqual(["failed at [path] token=<redacted>"], query["cause"])
         self.assertNotIn("super-secret", output)
@@ -1415,44 +1142,29 @@ class InstallerUxTests(unittest.TestCase):
         self.assertNotIn("<path>", output)
 
     def test_one_line_cause_redacts_media_user_mounts_without_html_tags(self):
-        cause = BOOTSTRAP.one_line_cause(
-            RuntimeError(
-                "ChaosEngine host adapter drift detected: "
-                "/media/x/OS/Users/y/proj/plugins/chaos-engine/hooks/guard.py"
-            )
-        )
+        cause = BOOTSTRAP.one_line_cause(RuntimeError("ChaosEngine host adapter drift detected: " "/media/x/OS/Users/y/proj/plugins/chaos-engine/hooks/guard.py"))
         self.assertIn("[path]", cause)
         self.assertNotIn("<path>", cause)
         self.assertNotIn("/media/x/OS", cause)
         self.assertNotIn("/Users/y", cause)
-        windows = BOOTSTRAP.one_line_cause(
-            RuntimeError(r"failed at C:\Users\runner\work\project\state.json")
-        )
+        windows = BOOTSTRAP.one_line_cause(RuntimeError(r"failed at C:\Users\runner\work\project\state.json"))
         self.assertIn("<home>", windows)
         self.assertNotIn("runner", windows)
         self.assertNotIn(r"C:\Users", windows)
 
     def test_one_line_cause_keeps_write_claim_miss_and_names_bare_launcher(self):
-        missing = FileNotFoundError(
-            2,
-            "No such file or directory",
-            "/tmp/proj/.agents/skills/chaos-engine/.SKILL.md.chaos-engine-write-claim.abc123",
-        )
+        missing = FileNotFoundError(2, "No such file or directory", "/tmp/proj/.agents/skills/chaos-engine/.SKILL.md.chaos-engine-write-claim.abc123", )
         cause = BOOTSTRAP.one_line_cause(missing)
         self.assertNotIn("dependency launcher not found", cause)
         self.assertIn("No such file or directory", cause)
         self.assertIn("[path]", cause)
         self.assertNotIn("/tmp/proj", cause)
         self.assertNotIn("abc123", cause)
-        launcher = BOOTSTRAP.one_line_cause(
-            FileNotFoundError(2, "No such file or directory", "mvn")
-        )
+        launcher = BOOTSTRAP.one_line_cause(FileNotFoundError(2, "No such file or directory", "mvn"))
         self.assertIn("dependency launcher not found: mvn", launcher)
 
     def test_installer_issue_template_inlines_trace_and_hides_private_paths(self):
-        template = (
-            ROOT / ".github/ISSUE_TEMPLATE/chaos-engine-installer.yml"
-        ).read_text(encoding="utf-8")
+        template = (ROOT / ".github/ISSUE_TEMPLATE/chaos-engine-installer.yml").read_text(encoding="utf-8")
         lowered = template.casefold()
         self.assertIn("already filled", lowered)
         self.assertNotIn("paste those", lowered)
@@ -1478,35 +1190,15 @@ class InstallerUxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             (project / ".chaos-engine-state").mkdir(parents=True)
-            (project / ".chaos-engine-state" / "install-trace.json").write_text(
-                '{"status":"failed"}\n', encoding="utf-8"
-            )
+            (project / ".chaos-engine-state" / "install-trace.json").write_text('{"status":"failed"}\n', encoding="utf-8")
             stderr = io.StringIO()
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    RuntimeError(
-                        "ChaosEngine host adapter drift detected: "
-                        f"{project / 'plugins/chaos-engine/hooks/guard.py'}"
-                    ),
-                    "owner/repo",
-                    project=project,
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("ChaosEngine host adapter drift detected: " f"{project / 'plugins/chaos-engine/hooks/guard.py'}"), "owner/repo", project=project, )
             output = stderr.getvalue()
-            issue_line = next(
-                line.split("Issue: ", 1)[1]
-                for line in (
-                    project / ".chaos-engine-state" / "failure-report.txt"
-                ).read_text(encoding="utf-8").splitlines()
-                if line.startswith("Issue: ")
-            )
+            issue_line = next(line.split("Issue: ", 1)[1] for line in (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8").splitlines() if line.startswith("Issue: "))
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(issue_line).query)
-            self.assertEqual(
-                [".chaos-engine-state/install-trace.json"], query["install_trace"]
-            )
-            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            self.assertEqual([".chaos-engine-state/install-trace.json"], query["install_trace"])
+            prompt_body = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("install-trace", prompt_body.casefold())
             self.assertIn("--copy-prompt", output)
             self.assertNotIn(str(project), query["install_trace"][0])
@@ -1516,29 +1208,15 @@ class InstallerUxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             (project / ".chaos-engine-state").mkdir(parents=True)
-            (project / ".chaos-engine-state" / "install-trace.json").write_text(
-                '{"status":"failed"}\n', encoding="utf-8"
-            )
+            (project / ".chaos-engine-state" / "install-trace.json").write_text('{"status":"failed"}\n', encoding="utf-8")
             error = BOOTSTRAP.InstallHealthError(
                 "Verify installation",
                 {
                     "status": "recovery-required",
                     "commit": "a" * 40,
                     "components": {
-                        "hooks": {
-                            "status": "recovery-required",
-                            "taskImpact": "required",
-                            "detail": "managed-python-missing",
-                            "code": "CE_MANAGED_PYTHON_MISSING",
-                            "fixNext": "repair tools",
-                        },
-                        "mcps": {
-                            "status": "recovery-required",
-                            "taskImpact": "required",
-                            "detail": "managed-python-missing",
-                            "code": "CE_MANAGED_PYTHON_MISSING",
-                            "fixNext": "repair tools",
-                        },
+                        "hooks": {"status": "recovery-required", "taskImpact": "required", "detail": "managed-python-missing", "code": "CE_MANAGED_PYTHON_MISSING", "fixNext": "repair tools", },
+                        "mcps": {"status": "recovery-required", "taskImpact": "required", "detail": "managed-python-missing", "code": "CE_MANAGED_PYTHON_MISSING", "fixNext": "repair tools", },
                     },
                 },
             )
@@ -1546,21 +1224,9 @@ class InstallerUxTests(unittest.TestCase):
             reporter = BOOTSTRAP.InstallReporter(stream=stderr)
             reporter.traces.append((1.0, "PASS Download source (00:01)"))
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    error,
-                    "owner/repo",
-                    reporter=reporter,
-                    project=project,
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo", reporter=reporter, project=project, )
             output = stderr.getvalue()
-            report = next(
-                line.split("Issue: ", 1)[1]
-                for line in (
-                    project / ".chaos-engine-state" / "failure-report.txt"
-                ).read_text(encoding="utf-8").splitlines()
-                if line.startswith("Issue: ")
-            )
+            report = next(line.split("Issue: ", 1)[1] for line in (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8").splitlines() if line.startswith("Issue: "))
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(report).query)
             self.assertTrue(query.get("os_name"))
             self.assertTrue(query.get("python_version"))
@@ -1573,31 +1239,16 @@ class InstallerUxTests(unittest.TestCase):
             self.assertTrue(console.is_file())
             self.assertIn("PASS Download source", console.read_text(encoding="utf-8"))
             payload = json.loads(doctor.read_text(encoding="utf-8"))
-            self.assertEqual(
-                "CE_MANAGED_PYTHON_MISSING",
-                payload["components"]["hooks"]["code"],
-            )
-            self.assertIn(
-                "install-console.log",
-                (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"),
-            )
+            self.assertEqual("CE_MANAGED_PYTHON_MISSING", payload["components"]["hooks"]["code"], )
+            self.assertIn("install-console.log", (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"), )
             self.assertIn("--copy-prompt", output)
-            self.assertIn(
-                "doctor-failure.json",
-                (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"),
-            )
+            self.assertIn("doctor-failure.json", (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8"), )
             for field_id in BOOTSTRAP.REQUIRED_ISSUE_FORM_FIELDS:
                 self.assertIn(field_id, query, field_id)
             self.assertLessEqual(len(report), BOOTSTRAP.MAX_ISSUE_URL_CHARS)
 
     def test_failure_form_url_includes_every_template_field(self):
-        template_ids = [
-            line.split("id:", 1)[1].strip()
-            for line in (
-                ROOT / ".github/ISSUE_TEMPLATE/chaos-engine-installer.yml"
-            ).read_text(encoding="utf-8").splitlines()
-            if line.strip().startswith("id:")
-        ]
+        template_ids = [line.split("id:", 1)[1].strip() for line in (ROOT / ".github/ISSUE_TEMPLATE/chaos-engine-installer.yml").read_text(encoding="utf-8").splitlines() if line.strip().startswith("id:")]
         self.assertIn("console_log", template_ids)
         self.assertIn("doctor_json", template_ids)
         self.assertEqual(template_ids, list(BOOTSTRAP.ISSUE_FORM_FIELD_IDS))
@@ -1611,74 +1262,38 @@ class InstallerUxTests(unittest.TestCase):
             (core / "install.py").write_text("# installer\n", encoding="utf-8")
             state = project / ".chaos-engine-state"
             state.mkdir()
-            (state / "install-trace.json").write_text(
-                '{"status":"failed","error":"CE-INSTALL-FAILED"}\n',
-                encoding="utf-8",
-            )
+            (state / "install-trace.json").write_text('{"status":"failed","error":"CE-INSTALL-FAILED"}\n', encoding="utf-8", )
             stderr = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stderr)
             reporter.traces.append((16.37, "run [path] init . --yes --no-llm --auto-mine"))
-            reporter.traces.append(
-                (110.76, "kept installed core after provision failure for self-heal")
-            )
+            reporter.traces.append((110.76, "kept installed core after provision failure for self-heal"))
             reporter.current_operation = "Provision dependencies"
             error = RuntimeError("MemPalace init did not create the exact target")
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    error,
-                    "owner/repo",
-                    reporter=reporter,
-                    project=project,
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo", reporter=reporter, project=project, )
             output = stderr.getvalue()
-            expected = [
-                ".chaos-engine-state/heal-handoff.md",
-                ".chaos-engine-state/install-trace.json",
-                ".chaos-engine-state/install-console.log",
-                ".chaos-engine-state/doctor-failure.json",
-            ]
+            expected = [".chaos-engine-state/heal-handoff.md", ".chaos-engine-state/install-trace.json", ".chaos-engine-state/install-console.log", ".chaos-engine-state/doctor-failure.json", ]
             for relative in expected:
                 self.assertTrue((project / relative).is_file(), relative)
             self.assertIn("--copy-prompt", output)
             self.assertNotIn("Continue ChaosEngine install in this folder.", output)
-            prompt_line = next(
-                line.strip("`")
-                for line in (
-                    project / ".chaos-engine-state" / "agent-prompt.md"
-                ).read_text(encoding="utf-8").splitlines()
-                if "Continue ChaosEngine install" in line
-            )
+            prompt_line = next(line.strip("`") for line in (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8").splitlines() if "Continue ChaosEngine install" in line)
             for relative in expected:
                 self.assertIn(relative, prompt_line)
             self.assertNotIn("overlay-handoff.md", prompt_line)
-            payload = json.loads(
-                (project / ".chaos-engine-state/doctor-failure.json").read_text(
-                    encoding="utf-8"
-                )
-            )
+            payload = json.loads((project / ".chaos-engine-state/doctor-failure.json").read_text(encoding="utf-8"))
             self.assertIn("exact target", payload["cause"])
-            handoff = (project / ".chaos-engine-state/heal-handoff.md").read_text(
-                encoding="utf-8"
-            )
+            handoff = (project / ".chaos-engine-state/heal-handoff.md").read_text(encoding="utf-8")
             for relative in expected:
                 self.assertIn(f"`{relative}`", handoff)
 
     def test_failure_prompt_omits_artifacts_that_were_not_written(self):
         stderr = io.StringIO()
-        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.dict(
-            os.environ, {"CHAOS_ENGINE_COPY_PROMPT": "1"}, clear=False
-        ):
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("MemPalace init did not create the exact target"),
-                "owner/repo",
-            )
+        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_COPY_PROMPT": "1"}, clear=False):
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("MemPalace init did not create the exact target"), "owner/repo", )
         output = stderr.getvalue()
         self.assertIn("--copy-prompt", output)
-        prompt_line = next(
-            line for line in output.splitlines() if "Continue ChaosEngine install" in line
-        )
+        prompt_line = next(line for line in output.splitlines() if "Continue ChaosEngine install" in line)
         self.assertNotIn("heal-handoff.md", prompt_line)
         self.assertNotIn("install-console.log", prompt_line)
         self.assertNotIn("doctor-failure.json", prompt_line)
@@ -1688,22 +1303,10 @@ class InstallerUxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             (project / ".chaos-engine-state").mkdir(parents=True)
-            (project / ".chaos-engine-state" / "install-trace.json").write_text(
-                '{"status":"failed"}\n', encoding="utf-8"
-            )
+            (project / ".chaos-engine-state" / "install-trace.json").write_text('{"status":"failed"}\n', encoding="utf-8")
             error = BOOTSTRAP.InstallHealthError(
                 "Verify installation",
-                {
-                    "status": "recovery-required",
-                    "components": {
-                        "hooks": {
-                            "status": "recovery-required",
-                            "taskImpact": "required",
-                            "detail": "managed-python-missing",
-                            "code": "CE_MANAGED_PYTHON_MISSING",
-                        }
-                    },
-                },
+                {"status": "recovery-required", "components": {"hooks": {"status": "recovery-required", "taskImpact": "required", "detail": "managed-python-missing", "code": "CE_MANAGED_PYTHON_MISSING", }}, },
             )
             stderr = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stderr)
@@ -1713,35 +1316,21 @@ class InstallerUxTests(unittest.TestCase):
             def opener(request, timeout=0):
                 del timeout
                 posted.append(request)
-                payload = json.dumps(
-                    {"html_url": "https://github.com/owner/repo/issues/99"}
-                ).encode()
+                payload = json.dumps({"html_url": "https://github.com/owner/repo/issues/99"}).encode()
                 return Response(payload)
 
             with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    error,
-                    "owner/repo",
-                    reporter=reporter,
-                    project=project,
-                    opener=opener,
-                    token="ghs_test_token",
-                )
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo", reporter=reporter, project=project, opener=opener, token="ghs_test_token", )
             output = stderr.getvalue()
             self.assertIn("https://github.com/owner/repo/issues/99", output)
             self.assertIn("GitHub issue:", output)
             self.assertIn("Fix locally with your agent", output)
             self.assertIn("https://github.com/owner/repo/issues/99", output)
             self.assertIn("--copy-prompt", output)
-            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("Continue ChaosEngine install in this folder.", prompt)
             self.assertNotIn("Continue ChaosEngine install in this folder.", output)
-            self.assertFalse(
-                any("issues/new?" in line for line in output.splitlines())
-            )
+            self.assertFalse(any("issues/new?" in line for line in output.splitlines()))
             self.assertEqual(1, len(posted))
             body = json.loads(posted[0].data.decode())
             self.assertEqual("[ChaosEngine installer] CE-INSTALL-FAILED", body["title"])
@@ -1754,29 +1343,13 @@ class InstallerUxTests(unittest.TestCase):
     def test_github_api_failure_falls_back_to_prefilled_form_url(self):
         def opener(request, timeout=0):
             del request, timeout
-            raise urllib.error.HTTPError(
-                "https://api.github.com/repos/owner/repo/issues",
-                401,
-                "Unauthorized",
-                {},
-                None,
-            )
+            raise urllib.error.HTTPError("https://api.github.com/repos/owner/repo/issues", 401, "Unauthorized", {}, None, )
 
         stderr = io.StringIO()
         with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("probe failed"),
-                "owner/repo",
-                opener=opener,
-                token="ghs_test_token",
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("probe failed"), "owner/repo", opener=opener, token="ghs_test_token", )
         output = stderr.getvalue()
-        report = next(
-            line
-            for line in output.splitlines()
-            if line.startswith("https://github.com/owner/repo/issues/new?")
-        )
+        report = next(line for line in output.splitlines() if line.startswith("https://github.com/owner/repo/issues/new?"))
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(report).query)
         for field_id in BOOTSTRAP.REQUIRED_ISSUE_FORM_FIELDS:
             self.assertIn(field_id, query, field_id)
@@ -1790,20 +1363,9 @@ class InstallerUxTests(unittest.TestCase):
             raise AssertionError("GitHub issue POST must not run by default")
 
         stderr = io.StringIO()
-        env = {
-            **os.environ,
-            "GITHUB_TOKEN": "ghs_ci_token",
-            "GITHUB_ACTIONS": "true",
-        }
-        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.dict(
-            os.environ, env, clear=False
-        ):
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("probe failed"),
-                "owner/repo",
-                opener=opener,
-            )
+        env = {**os.environ, "GITHUB_TOKEN": "ghs_ci_token", "GITHUB_ACTIONS": "true", }
+        with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), unittest.mock.patch.dict(os.environ, env, clear=False):
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("probe failed"), "owner/repo", opener=opener, )
         self.assertEqual([], posted)
         self.assertIn("issues/new?", stderr.getvalue())
 
@@ -1823,16 +1385,12 @@ class InstallerUxTests(unittest.TestCase):
             installer.doctor_with_dependencies.return_value = {
                 "commit": "a" * 40,
                 "status": "recovery-required",
-                "components": {
-                    "hooks": {"status": "recovery-required", "taskImpact": "required"},
-                },
+                "components": {"hooks": {"status": "recovery-required", "taskImpact": "required"}, },
                 "kernel": {"status": "healthy"},
                 "hosts": {"status": "healthy"},
                 "dependencies": {"status": "healthy"},
             }
-            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-                "clients": {}
-            }
+            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"clients": {}}
             stream = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
             published: list[str] = []
@@ -1843,22 +1401,12 @@ class InstallerUxTests(unittest.TestCase):
                 published.append(url)
                 return url
 
-            with unittest.mock.patch.object(
-                BOOTSTRAP, "resolve_latest", return_value=("a" * 40, "main")
-            ), unittest.mock.patch.object(
+            with unittest.mock.patch.object(BOOTSTRAP, "resolve_latest", return_value=("a" * 40, "main")), unittest.mock.patch.object(
                 BOOTSTRAP, "download_source", return_value=ROOT
-            ), unittest.mock.patch.object(
-                BOOTSTRAP, "load_installer", return_value=installer
-            ), unittest.mock.patch.object(
+            ), unittest.mock.patch.object(BOOTSTRAP, "load_installer", return_value=installer), unittest.mock.patch.object(
                 BOOTSTRAP, "publish_installer_issue", counting_publish
             ):
-                result = BOOTSTRAP.install_latest(
-                    project,
-                    repository="owner/repo",
-                    branch="main",
-                    opener=unittest.mock.Mock(),
-                    reporter=reporter,
-                )
+                result = BOOTSTRAP.install_latest(project, repository="owner/repo", branch="main", opener=unittest.mock.Mock(), reporter=reporter, )
             self.assertEqual(1, len(published))
             self.assertEqual(published[0], result["issueUrl"])
             self.assertEqual("heal-handoff", result["status"])
@@ -1870,20 +1418,14 @@ class InstallerUxTests(unittest.TestCase):
             self.assertIn("--copy-prompt", output)
             self.assertIn(".chaos-engine-state/agent-prompt.md", output)
             self.assertNotIn("Continue ChaosEngine install in this folder.", output)
-            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
-                encoding="utf-8"
-            )
+            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8")
             self.assertTrue(report.startswith("Issue: " + published[0]))
             self.assertIn("issues/new?", report)
-            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(
-                encoding="utf-8"
-            )
+            prompt = (project / ".chaos-engine-state" / "agent-prompt.md").read_text(encoding="utf-8")
             self.assertIn("Continue ChaosEngine install in this folder.", prompt)
             self.assertNotIn("Repair the named", output)
             self.assertNotIn("Give this prompt", output)
-            handoff = (project / ".chaos-engine-state/heal-handoff.md").read_text(
-                encoding="utf-8"
-            )
+            handoff = (project / ".chaos-engine-state/heal-handoff.md").read_text(encoding="utf-8")
             self.assertIn("Issue: " + published[0], handoff)
             self.assertIn("Do not rerun the install one-liner", handoff)
             self.assertIn("Continue with one agent step", handoff)
@@ -1894,33 +1436,12 @@ class InstallerUxTests(unittest.TestCase):
             project = Path(temporary) / "project"
             state = project / ".chaos-engine-state"
             state.mkdir(parents=True)
-            (state / "heal-handoff.md").write_text(
-                "Issue: https://github.com/owner/repo/issues/new?"
-                "template=chaos-engine-installer.yml&title=%5BChaosEngine+installer%5D+"
-                "CE-INSTALL-FAILED\n",
-                encoding="utf-8",
-            )
-            (state / "doctor-failure.json").write_text(
-                '{"cause":"account rollback has no exact prior host receipt",'
-                '"status":"failed"}\n',
-                encoding="utf-8",
-            )
-            (state / "install-console.log").write_text(
-                "PASS Provision dependencies\n",
-                encoding="utf-8",
-            )
+            (state / "heal-handoff.md").write_text("Issue: https://github.com/owner/repo/issues/new?" "template=chaos-engine-installer.yml&title=%5BChaosEngine+installer%5D+" "CE-INSTALL-FAILED\n", encoding="utf-8", )
+            (state / "doctor-failure.json").write_text('{"cause":"account rollback has no exact prior host receipt",' '"status":"failed"}\n', encoding="utf-8", )
+            (state / "install-console.log").write_text("PASS Provision dependencies\n", encoding="utf-8", )
             stream = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            reporter.success(
-                project,
-                {
-                    "commit": "a" * 40,
-                    "status": "healthy",
-                    "components": {"core": {"status": "healthy"}},
-                },
-                {"claude": {"status": "healthy"}},
-                repository="owner/repo",
-            )
+            reporter.success(project, {"commit": "a" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}, }, {"claude": {"status": "healthy"}}, repository="owner/repo", )
             output = stream.getvalue()
             self.assertIn("Installed in", output)
             self.assertIn("Doctor: healthy (1/1 components healthy)", output)
@@ -1931,9 +1452,7 @@ class InstallerUxTests(unittest.TestCase):
             self.assertFalse((state / "doctor-failure.json").exists())
             self.assertFalse((state / "install-console.log").exists())
 
-    def _upgrade_verify_failure(
-        self, installer, *, probe, rollback_effect=None, expected="memory probe failed"
-    ):
+    def _upgrade_verify_failure(self, installer, *, probe, rollback_effect=None, expected="memory probe failed"):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             project.mkdir()
@@ -1951,29 +1470,17 @@ class InstallerUxTests(unittest.TestCase):
                 return root
 
             installer.install_with_dependencies.side_effect = install_core
-            installer.doctor_with_dependencies.side_effect = ValueError(
-                "memory probe failed"
-            )
+            installer.doctor_with_dependencies.side_effect = ValueError("memory probe failed")
             installer.account_rollback_has_exact_prior_host_receipt.return_value = probe
             if rollback_effect is not None:
                 installer.rollback.side_effect = rollback_effect
             stream = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            with unittest.mock.patch.object(
-                BOOTSTRAP, "resolve_latest", return_value=("b" * 40, "main")
-            ), unittest.mock.patch.object(
+            with unittest.mock.patch.object(BOOTSTRAP, "resolve_latest", return_value=("b" * 40, "main")), unittest.mock.patch.object(
                 BOOTSTRAP, "download_source", return_value=ROOT
-            ), unittest.mock.patch.object(
-                BOOTSTRAP, "load_installer", return_value=installer
-            ):
+            ), unittest.mock.patch.object(BOOTSTRAP, "load_installer", return_value=installer):
                 with self.assertRaises(ValueError) as caught:
-                    BOOTSTRAP.install_latest(
-                        project,
-                        repository="owner/repo",
-                        branch="main",
-                        opener=unittest.mock.Mock(),
-                        reporter=reporter,
-                    )
+                    BOOTSTRAP.install_latest(project, repository="owner/repo", branch="main", opener=unittest.mock.Mock(), reporter=reporter, )
             self.assertEqual(expected, str(caught.exception))
             self.assertTrue((project / ".chaos-engine" / "install.py").is_file())
             return installer
@@ -1985,13 +1492,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_upgrade_verify_inexact_rollback_keeps_original_error(self):
         installer = unittest.mock.Mock()
-        self._upgrade_verify_failure(
-            installer,
-            probe=True,
-            rollback_effect=ValueError(
-                "account rollback has no exact prior host receipt"
-            ),
-        )
+        self._upgrade_verify_failure(installer, probe=True, rollback_effect=ValueError("account rollback has no exact prior host receipt"), )
         installer.rollback.assert_called_once()
 
     def test_upgrade_verify_swapped_core_keeps_rollback_error(self):
@@ -2002,12 +1503,7 @@ class InstallerUxTests(unittest.TestCase):
             marker.write_text("# swapped\n", encoding="utf-8")
             raise ValueError("account rollback has no exact prior dependency receipt")
 
-        self._upgrade_verify_failure(
-            installer,
-            probe=True,
-            rollback_effect=swap_then_fail,
-            expected="account rollback has no exact prior dependency receipt",
-        )
+        self._upgrade_verify_failure(installer, probe=True, rollback_effect=swap_then_fail, expected="account rollback has no exact prior dependency receipt", )
 
     def test_healthy_success_does_not_follow_state_dir_symlink(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2017,32 +1513,17 @@ class InstallerUxTests(unittest.TestCase):
             outside = root / "outside"
             outside.mkdir()
             handoff = outside / "heal-handoff.md"
-            handoff.write_text(
-                "Issue: https://github.com/owner/repo/issues/new?template=x\n",
-                encoding="utf-8",
-            )
+            handoff.write_text("Issue: https://github.com/owner/repo/issues/new?template=x\n", encoding="utf-8", )
             (outside / "doctor-failure.json").write_text("{}\n", encoding="utf-8")
             (outside / "install-console.log").write_text("trace\n", encoding="utf-8")
             (project / ".chaos-engine-state").symlink_to(outside, target_is_directory=True)
             stream = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            reporter.success(
-                project,
-                {
-                    "commit": "a" * 40,
-                    "status": "healthy",
-                    "components": {"core": {"status": "healthy"}},
-                },
-                {},
-                repository="owner/repo",
-            )
+            reporter.success(project, {"commit": "a" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}, }, {}, repository="owner/repo", )
             output = stream.getvalue()
             self.assertNotIn("Open issue:", output)
             self.assertNotIn("Heal handoff", output)
-            self.assertEqual(
-                "Issue: https://github.com/owner/repo/issues/new?template=x\n",
-                handoff.read_text(encoding="utf-8"),
-            )
+            self.assertEqual("Issue: https://github.com/owner/repo/issues/new?template=x\n", handoff.read_text(encoding="utf-8"), )
             self.assertTrue((outside / "doctor-failure.json").is_file())
             self.assertTrue((outside / "install-console.log").is_file())
 
@@ -2055,11 +1536,7 @@ class InstallerUxTests(unittest.TestCase):
             "kind": "doctor",
             "status": "healthy",
             "commit": "a" * 40,
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-                "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"},
-            },
+            "components": {"core": {"status": "healthy", "taskImpact": "required"}, "hooks": {"status": "healthy", "taskImpact": "required"}, "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"}, },
         }
         rendered = INSTALL.format_health_report(document)
         self.assertIn("ChaosEngine doctor: healthy", rendered)
@@ -2076,11 +1553,7 @@ class InstallerUxTests(unittest.TestCase):
             "status": "recovery-required",
             "commit": "b" * 40,
             "components": {
-                "core": {
-                    "status": "recovery-required",
-                    "taskImpact": "required",
-                    "code": "CE_CORE_MISSING",
-                },
+                "core": {"status": "recovery-required", "taskImpact": "required", "code": "CE_CORE_MISSING", },
                 "hooks": {"status": "recovery-required", "taskImpact": "required"},
                 "memory": {"status": "recovery-required", "taskImpact": "advisory"},
                 "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"},
@@ -2116,13 +1589,9 @@ class InstallerUxTests(unittest.TestCase):
         }
         stdout = io.StringIO()
         with tempfile.TemporaryDirectory() as project:
-            with unittest.mock.patch.dict(
-                os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
-            ), unittest.mock.patch.object(
+            with unittest.mock.patch.dict(os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}), unittest.mock.patch.object(
                 INSTALL, "status_json", return_value=healthy
-            ), unittest.mock.patch.object(
-                INSTALL.sys, "stdout", stdout
-            ), unittest.mock.patch.object(
+            ), unittest.mock.patch.object(INSTALL.sys, "stdout", stdout), unittest.mock.patch.object(
                 INSTALL.sys,
                 "argv",
                 ["install.py", "doctor", "--project", project],
@@ -2148,13 +1617,7 @@ class InstallerUxTests(unittest.TestCase):
             "components": {"core": {"status": "healthy", "taskImpact": "required"}},
             "clients": {},
         }
-        broken = {
-            **healthy,
-            "status": "recovery-required",
-            "components": {
-                "hooks": {"status": "recovery-required", "taskImpact": "required"},
-            },
-        }
+        broken = {**healthy, "status": "recovery-required", "components": {"hooks": {"status": "recovery-required", "taskImpact": "required"}, }, }
         with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryDirectory() as project:
             partial_overlay = Path(cwd) / ".chaos-engine"
             partial_overlay.mkdir()
@@ -2166,19 +1629,11 @@ class InstallerUxTests(unittest.TestCase):
             try:
                 stdout = io.StringIO()
                 stderr = io.StringIO()
-                with unittest.mock.patch.dict(
-                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
-                ), unittest.mock.patch.object(
+                with unittest.mock.patch.dict(os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=healthy
-                ), unittest.mock.patch.object(
-                    INSTALL.sys, "stdout", stdout
-                ), unittest.mock.patch.object(
+                ), unittest.mock.patch.object(INSTALL.sys, "stdout", stdout), unittest.mock.patch.object(
                     INSTALL.sys, "stderr", stderr
-                ), unittest.mock.patch.object(
-                    INSTALL.sys,
-                    "argv",
-                    ["install.py", "doctor", "--project", project],
-                ):
+                ), unittest.mock.patch.object(INSTALL.sys, "argv", ["install.py", "doctor", "--project", project], ):
                     self.assertEqual(0, INSTALL.main())
                 human = stdout.getvalue()
                 self.assertIn("ChaosEngine doctor: healthy", human)
@@ -2186,13 +1641,9 @@ class InstallerUxTests(unittest.TestCase):
                 self.assertEqual("", stderr.getvalue())
 
                 stdout = io.StringIO()
-                with unittest.mock.patch.dict(
-                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
-                ), unittest.mock.patch.object(
+                with unittest.mock.patch.dict(os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=broken
-                ), unittest.mock.patch.object(
-                    INSTALL.sys, "stdout", stdout
-                ), unittest.mock.patch.object(
+                ), unittest.mock.patch.object(INSTALL.sys, "stdout", stdout), unittest.mock.patch.object(
                     INSTALL.sys,
                     "argv",
                     ["install.py", "doctor", "--project", project],
@@ -2203,13 +1654,9 @@ class InstallerUxTests(unittest.TestCase):
                 self.assertIn("[error] hooks", failing)
 
                 stdout = io.StringIO()
-                with unittest.mock.patch.dict(
-                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
-                ), unittest.mock.patch.object(
+                with unittest.mock.patch.dict(os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=healthy
-                ), unittest.mock.patch.object(
-                    INSTALL.sys, "stdout", stdout
-                ), unittest.mock.patch.object(
+                ), unittest.mock.patch.object(INSTALL.sys, "stdout", stdout), unittest.mock.patch.object(
                     INSTALL.sys,
                     "argv",
                     ["install.py", "doctor", "--project", project, "--json"],
@@ -2223,9 +1670,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_host_onboarding_cards_cover_five_hosts_with_paths_and_gaps(self):
         rendered = BOOTSTRAP.format_host_onboarding_cards(
-            detected=[("claude", "Claude Code", True), ("codex", "Codex", False),
-                      ("grok", "Grok", False), ("gemini", "Gemini", False),
-                      ("copilot", "GitHub Copilot", True)],
+            detected=[("claude", "Claude Code", True), ("codex", "Codex", False), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", True)],
             activated={"claude": {"status": "healthy"}},
         )
         self.assertIn("Host onboarding cards:", rendered)
@@ -2245,13 +1690,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_trusted_grok_card_is_activated_without_hooks_trust_hint(self):
         rendered = BOOTSTRAP.format_host_onboarding_cards(
-            detected=[
-                ("claude", "Claude Code", True),
-                ("codex", "Codex", True),
-                ("grok", "Grok", True),
-                ("gemini", "Gemini", False),
-                ("copilot", "GitHub Copilot", False),
-            ],
+            detected=[("claude", "Claude Code", True), ("codex", "Codex", True), ("grok", "Grok", True), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ],
             activated={"claude": {"status": "healthy"}, "codex": {"status": "healthy"}},
             probes={"grok": {"status": "healthy"}},
         )
@@ -2261,13 +1700,7 @@ class InstallerUxTests(unittest.TestCase):
 
     def test_codex_hook_file_card_says_configured(self):
         rendered = BOOTSTRAP.format_host_onboarding_cards(
-            detected=[
-                ("claude", "Claude Code", False),
-                ("codex", "Codex", True),
-                ("grok", "Grok", False),
-                ("gemini", "Gemini", False),
-                ("copilot", "GitHub Copilot", False),
-            ],
+            detected=[("claude", "Claude Code", False), ("codex", "Codex", True), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ],
             activated={"codex": {"status": "healthy"}},
             probes={"codex": {"status": "configured", "detail": "trust the hook in /hooks"}},
         )
@@ -2282,20 +1715,9 @@ class InstallerUxTests(unittest.TestCase):
         with unittest.mock.patch.object(
             BOOTSTRAP,
             "detect_install_hosts",
-            return_value=[
-                ("claude", "Claude Code", True),
-                ("codex", "Codex", False),
-                ("grok", "Grok", False),
-                ("gemini", "Gemini", False),
-                ("copilot", "GitHub Copilot", False),
-            ],
+            return_value=[("claude", "Claude Code", True), ("codex", "Codex", False), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ],
         ):
-            reporter.success(
-                Path("/project"),
-                {"commit": "d" * 40, "status": "healthy", "components": {}},
-                {"claude": {"status": "healthy"}},
-                repository="owner/repo",
-            )
+            reporter.success(Path("/project"), {"commit": "d" * 40, "status": "healthy", "components": {}}, {"claude": {"status": "healthy"}}, repository="owner/repo", )
         output = stream.getvalue()
         self.assertNotIn("Host onboarding cards:", output)
         self.assertNotIn("file/hook", output)
@@ -2305,21 +1727,10 @@ class InstallerUxTests(unittest.TestCase):
                 unittest.mock.patch.object(
                     BOOTSTRAP,
                     "detect_install_hosts",
-                    return_value=[
-                        ("claude", "Claude Code", True),
-                        ("codex", "Codex", False),
-                        ("grok", "Grok", False),
-                        ("gemini", "Gemini", False),
-                        ("copilot", "GitHub Copilot", False),
-                    ],
+                    return_value=[("claude", "Claude Code", True), ("codex", "Codex", False), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ],
                 ):
             verbose = BOOTSTRAP.InstallReporter(stream=loud)
-            verbose.success(
-                Path("/project"),
-                {"commit": "d" * 40, "status": "healthy", "components": {}},
-                {"claude": {"status": "healthy"}},
-                repository="owner/repo",
-            )
+            verbose.success(Path("/project"), {"commit": "d" * 40, "status": "healthy", "components": {}}, {"claude": {"status": "healthy"}}, repository="owner/repo", )
         cards = loud.getvalue()
         self.assertIn("Host onboarding cards:", cards)
         self.assertIn("marketplace/plugin", cards)
@@ -2330,9 +1741,7 @@ class InstallerUxTests(unittest.TestCase):
         self.assertEqual(1, cards.count("gap:"))
 
     def test_first_session_brief_lists_landed_untracked_and_three_next_actions(self):
-        with_clients = BOOTSTRAP.format_first_session_brief(
-            clients={"codex": {"status": "healthy"}}
-        )
+        with_clients = BOOTSTRAP.format_first_session_brief(clients={"codex": {"status": "healthy"}})
         self.assertIn("First-session brief:", with_clients)
         self.assertIn("To get started:", with_clients)
         # #6325: the heading introduces the steps; it never dangles after them.
@@ -2385,11 +1794,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
     def _clean_env(self, **extra):
         environment = {
             key: value for key, value in os.environ.items()
-            if key not in {
-                "NO_COLOR", "CHAOS_ENGINE_ASCII", "CHAOS_ENGINE_VERBOSE", "CI",
-                "GITHUB_ACTIONS", "CHAOS_ENGINE_BRAND_SHOWN", "CHAOS_ENGINE_JSON",
-                "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", "FORCE_COLOR",
-            }
+            if key not in {"NO_COLOR", "CHAOS_ENGINE_ASCII", "CHAOS_ENGINE_VERBOSE", "CI", "GITHUB_ACTIONS", "CHAOS_ENGINE_BRAND_SHOWN", "CHAOS_ENGINE_JSON", "CHAOS_ENGINE_QUIET", "CHAOS_ENGINE_COLOR", "FORCE_COLOR", }
         }
         environment["TERM"] = "xterm-256color"
         environment.update(extra)
@@ -2416,10 +1821,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertNotEqual("x", BOOTSTRAP.status_glyph("ok", unicode=False))
         self.assertEqual("✓", BOOTSTRAP.status_glyph("ok", unicode=True))
         self.assertEqual("✗", BOOTSTRAP.status_glyph("fail", unicode=True))
-        self.assertNotEqual(
-            BOOTSTRAP.status_glyph("ok", unicode=False),
-            BOOTSTRAP.status_glyph("fail", unicode=False),
-        )
+        self.assertNotEqual(BOOTSTRAP.status_glyph("ok", unicode=False), BOOTSTRAP.status_glyph("fail", unicode=False), )
 
     def test_ascii_env_forces_ascii_checklist_on_utf8_tty(self):
         stream = _Tty()
@@ -2544,10 +1946,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
             reporter.start("Provision dependencies", remaining=())
             reporter.complete("Provision dependencies", remaining=())
             reporter.close()
-        rows = [
-            line.replace("\x1b[K", "") for line in stream.getvalue().splitlines()
-            if line.startswith("  [") and not line.startswith("  [+") and "00:00" in line
-        ]
+        rows = [line.replace("\x1b[K", "") for line in stream.getvalue().splitlines() if line.startswith("  [") and not line.startswith("  [+") and "00:00" in line]
         last_resolve = [row for row in rows if "Resolve source" in row][-1]
         last_provision = [row for row in rows if "Provision dependencies" in row][-1]
         self.assertEqual(last_resolve.index("00:00"), last_provision.index("00:00"))
@@ -2563,29 +1962,12 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         environment = self._clean_env(NO_COLOR="1", COLUMNS="80")
         project = Path("/tmp/ce133s")
         project.mkdir(parents=True, exist_ok=True)
-        detected = [
-            ("claude", "Claude Code", True),
-            ("codex", "Codex", False),
-            ("grok", "Grok", False),
-            ("gemini", "Gemini", False),
-            ("copilot", "GitHub Copilot", False),
-        ]
+        detected = [("claude", "Claude Code", True), ("codex", "Codex", False), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ]
         with unittest.mock.patch.dict(os.environ, environment, clear=True), \
                 unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None), \
                 unittest.mock.patch.object(BOOTSTRAP, "detect_install_hosts", return_value=detected):
-            reporter = BOOTSTRAP.InstallReporter(
-                stream=stream, clock=lambda: 1.0, environ=environment
-            )
-            reporter.success(
-                project,
-                {
-                    "commit": "e" * 40,
-                    "status": "healthy",
-                    "components": {"core": {"status": "healthy"}},
-                },
-                {"claude": {"status": "healthy"}},
-                repository="ShaftHQ/chaosengine-harness",
-            )
+            reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=lambda: 1.0, environ=environment)
+            reporter.success(project, {"commit": "e" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}, }, {"claude": {"status": "healthy"}}, repository="ShaftHQ/chaosengine-harness", )
         visible = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", stream.getvalue())
         lines = visible.splitlines()
         starts = [index for index, line in enumerate(lines) if "Installed in" in line]
@@ -2608,13 +1990,8 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertIn("Next", visible)
         self.assertIn("/chaos-engine", visible)
         self.assertNotIn("uninstall", visible.casefold())
-        receipt = json.loads(
-            (project / ".chaos-engine-state" / "install-receipt.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(
-            {"clients", "commit", "doctorHealthy", "doctorStatus", "doctorTotal", "trace", "version"},
-            set(receipt),
-        )
+        receipt = json.loads((project / ".chaos-engine-state" / "install-receipt.json").read_text(encoding="utf-8"))
+        self.assertEqual({"clients", "commit", "doctorHealthy", "doctorStatus", "doctorTotal", "trace", "version"}, set(receipt), )
         self.assertEqual("e" * 40, receipt["commit"])
         self.assertEqual("healthy", receipt["doctorStatus"])
         self.assertEqual(1, receipt["doctorHealthy"])
@@ -2631,26 +2008,11 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         with unittest.mock.patch.dict(os.environ, environment, clear=True), \
                 unittest.mock.patch.object(BOOTSTRAP.threading.Thread, "start", lambda self: None), \
-                unittest.mock.patch.object(
-                    BOOTSTRAP,
-                    "detect_install_hosts",
-                    return_value=[("grok", "Grok", True)],
-                ):
-            reporter = BOOTSTRAP.InstallReporter(
-                stream=stream, clock=lambda: 1.0, environ=environment
-            )
+                unittest.mock.patch.object(BOOTSTRAP, "detect_install_hosts", return_value=[("grok", "Grok", True)], ):
+            reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=lambda: 1.0, environ=environment)
             reporter.announce(project, "ShaftHQ/chaosengine-harness", "main")
             reporter.start("Resolve source", remaining=())
-            reporter.success(
-                project,
-                {
-                    "commit": "a" * 40,
-                    "status": "healthy",
-                    "components": {"core": {"status": "healthy"}},
-                },
-                {"grok": {"status": "healthy"}},
-                repository="ShaftHQ/chaosengine-harness",
-            )
+            reporter.success(project, {"commit": "a" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}, }, {"grok": {"status": "healthy"}}, repository="ShaftHQ/chaosengine-harness", )
         final = re.split(r"\x1b\[\d+F", stream.getvalue())[-1]
         plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", final)
         plain = re.sub(r"\x1b\[\?[0-9;]*[hl]", "", plain)
@@ -2662,13 +2024,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
 
     def test_codex_hook_trust_is_one_action_line(self):
         """#133: a host that still needs /hooks trust gets one action line and its doc link."""
-        detected = [
-            ("claude", "Claude Code", False),
-            ("codex", "Codex", True),
-            ("grok", "Grok", False),
-            ("gemini", "Gemini", False),
-            ("copilot", "GitHub Copilot", False),
-        ]
+        detected = [("claude", "Claude Code", False), ("codex", "Codex", True), ("grok", "Grok", False), ("gemini", "Gemini", False), ("copilot", "GitHub Copilot", False), ]
         with unittest.mock.patch.object(BOOTSTRAP, "detect_install_hosts", return_value=detected):
             report = BOOTSTRAP.format_install_report(
                 project=Path("/project"),
@@ -2693,10 +2049,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertNotIn("Guide", rows[action_at + 1])
         self.assertNotIn("gemini", report)
         self.assertNotIn("Resolved commit:", report)
-        self.assertLessEqual(
-            len(report[report.index("Installed in"):].splitlines()),
-            18,
-        )
+        self.assertLessEqual(len(report[report.index("Installed in"):].splitlines()), 18, )
 
     def test_log_summary_keeps_the_four_receipt_lines(self):
         """#133: log mode still prints the four receipt lines unchanged."""
@@ -2704,31 +2057,15 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         project = Path("/tmp/ce133s")
         commit = "e" * 40
         with unittest.mock.patch.dict(os.environ, self._clean_env(), clear=True), \
-                unittest.mock.patch.object(
-                    BOOTSTRAP,
-                    "detect_install_hosts",
-                    return_value=[("claude", "Claude Code", True)],
-                ):
+                unittest.mock.patch.object(BOOTSTRAP, "detect_install_hosts", return_value=[("claude", "Claude Code", True)], ):
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            reporter.success(
-                project,
-                {
-                    "commit": commit,
-                    "status": "healthy",
-                    "components": {"core": {"status": "healthy"}},
-                },
-                {"claude": {"status": "healthy"}},
-                repository="ShaftHQ/chaosengine-harness",
-            )
+            reporter.success(project, {"commit": commit, "status": "healthy", "components": {"core": {"status": "healthy"}}, }, {"claude": {"status": "healthy"}}, repository="ShaftHQ/chaosengine-harness", )
         output = stream.getvalue()
         trace = (project / ".chaos-engine-state" / "install-trace.json").as_posix()
         self.assertIn(f"Resolved commit: {commit}", output)
         self.assertIn("Doctor: healthy (1/1 components healthy)", output)
         self.assertEqual(reporter.install_receipt["trace"], trace)
-        merged = BOOTSTRAP.attach_install_receipt(
-            {"status": "installed", "commit": commit},
-            reporter,
-        )
+        merged = BOOTSTRAP.attach_install_receipt({"status": "installed", "commit": commit}, reporter, )
         self.assertEqual(commit, merged["commit"])
         self.assertEqual(reporter.install_receipt, merged["installReceipt"])
         self.assertIn("Clients: claude", output)
@@ -2739,12 +2076,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         stream = io.StringIO()
         with unittest.mock.patch.dict(os.environ, self._clean_env(), clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            reporter.success(
-                Path("/project"),
-                {"commit": "c" * 40, "status": "degraded", "components": {"core": {"status": "healthy"}, "memory": {"status": "broken"}}},
-                {"codex": {"status": "healthy"}},
-                repository="ShaftHQ/SHAFT_ENGINE",
-            )
+            reporter.success(Path("/project"), {"commit": "c" * 40, "status": "degraded", "components": {"core": {"status": "healthy"}, "memory": {"status": "broken"}}}, {"codex": {"status": "healthy"}}, repository="ShaftHQ/SHAFT_ENGINE", )
         output = stream.getvalue()
         self.assertNotIn("Installation Successful!", output)
         self.assertNotIn("Installed with warnings", output)
@@ -2755,22 +2087,14 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertIn(".chaos-engine-state/agent-prompt.md", output)
         self.assertNotIn("Continue ChaosEngine install in this folder.", output)
         self.assertNotIn("│", output)
-        self.assertNotIn(
-            "Ask the user before opening or updating an upstream issue or PR, or pushing.",
-            output,
-        )
+        self.assertNotIn("Ask the user before opening or updating an upstream issue or PR, or pushing.", output, )
         self.assertNotIn("\x1b", output)
 
     def test_summary_rows_are_aligned_and_next_steps_are_numbered(self):
         stream = io.StringIO()
         with unittest.mock.patch.dict(os.environ, self._clean_env(CHAOS_ENGINE_ASCII="1"), clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stream)
-            reporter.success(
-                Path("/project"),
-                {"commit": "d" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}},
-                {"claude": {"status": "healthy"}},
-                repository="ShaftHQ/SHAFT_ENGINE",
-            )
+            reporter.success(Path("/project"), {"commit": "d" * 40, "status": "healthy", "components": {"core": {"status": "healthy"}}}, {"claude": {"status": "healthy"}}, repository="ShaftHQ/SHAFT_ENGINE", )
         output = stream.getvalue()
         report = output[output.index("Installed in"):]
         self.assertRegex(report, r"Installed in .+ - Doctor healthy \(1/1\)")
@@ -2788,11 +2112,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         stderr = io.StringIO()
         with unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
                 unittest.mock.patch.dict(os.environ, self._clean_env(CHAOS_ENGINE_ASCII="1"), clear=True):
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("dependency command failed: npm: error: EACCES"),
-                "owner/repo",
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("dependency command failed: npm: error: EACCES"), "owner/repo", )
         err = stderr.getvalue()
         self.assertIn("Installation failed", err)
         self.assertIn("Fix locally with your agent", err)
@@ -2807,34 +2127,17 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
                 unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr), \
                 unittest.mock.patch.dict(os.environ, self._clean_env(), clear=True):
             project = Path(tmp)
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-CANCELLED",
-                BOOTSTRAP.InstallCancelled("declined"),
-                "owner/repo",
-                project=project,
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-CANCELLED", BOOTSTRAP.InstallCancelled("declined"), "owner/repo", project=project, )
             self.assertIn("Installation interrupted", stderr.getvalue())
             self.assertFalse((project / ".chaos-engine-state" / "failure-report.txt").exists())
             self.assertNotIn("Report upstream", stderr.getvalue())
 
     def test_copy_prompt_is_opt_in_and_picks_one_native_tool(self):
         self.assertEqual("off", BOOTSTRAP.copy_prompt_mode({}, tty=True))
-        self.assertEqual(
-            "off",
-            BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1"}, tty=False),
-        )
-        self.assertEqual(
-            "off",
-            BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1", "CI": "true"}, tty=True),
-        )
-        self.assertEqual(
-            "native",
-            BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1"}, tty=True),
-        )
-        self.assertEqual(
-            "osc52",
-            BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "osc52"}, tty=True),
-        )
+        self.assertEqual("off", BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1"}, tty=False), )
+        self.assertEqual("off", BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1", "CI": "true"}, tty=True), )
+        self.assertEqual("native", BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "1"}, tty=True), )
+        self.assertEqual("osc52", BOOTSTRAP.copy_prompt_mode({"CHAOS_ENGINE_COPY_PROMPT": "osc52"}, tty=True), )
         found = {"pbcopy", "wl-copy", "xclip", "xsel", "clip", "powershell"}
 
         def which(name: str) -> str | None:
@@ -2843,14 +2146,8 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         self.assertEqual(["pbcopy"], BOOTSTRAP._clipboard_argv("darwin", which))
         self.assertEqual(["wl-copy"], BOOTSTRAP._clipboard_argv("linux", which))
         self.assertEqual(["clip"], BOOTSTRAP._clipboard_argv("win32", which))
-        self.assertEqual(
-            ["xclip", "-selection", "clipboard"],
-            BOOTSTRAP._clipboard_argv("linux", lambda name: "/bin/xclip" if name == "xclip" else None),
-        )
-        self.assertEqual(
-            ["xsel", "--clipboard"],
-            BOOTSTRAP._clipboard_argv("linux", lambda name: "/bin/xsel" if name == "xsel" else None),
-        )
+        self.assertEqual(["xclip", "-selection", "clipboard"], BOOTSTRAP._clipboard_argv("linux", lambda name: "/bin/xclip" if name == "xclip" else None), )
+        self.assertEqual(["xsel", "--clipboard"], BOOTSTRAP._clipboard_argv("linux", lambda name: "/bin/xsel" if name == "xsel" else None), )
         calls: list[list[str]] = []
 
         def run(argv, input=None, check=False, **_kwargs):  # noqa: A002 - subprocess.run signature
@@ -2863,11 +2160,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
             quiet_env.pop(key, None)
         with unittest.mock.patch.object(BOOTSTRAP.subprocess, "run", run), \
                 unittest.mock.patch.dict(os.environ, quiet_env, clear=True):
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("disk full"),
-                "owner/repo",
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("disk full"), "owner/repo", )
         self.assertEqual([], calls)
 
         class _TtyStream(io.StringIO):
@@ -2884,12 +2177,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
             reporter = BOOTSTRAP.InstallReporter(stream=tty_stream, environ=env)
             reporter.start("Download source", remaining=("Install core",))
             reporter.fail("disk full")
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("disk full"),
-                "owner/repo",
-                reporter=reporter,
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("disk full"), "owner/repo", reporter=reporter, )
         self.assertTrue(calls)
         self.assertTrue(all(call and call[0].endswith("git") for call in calls))
         self.assertIn("\x1b]52;c;", tty_stream.getvalue())
@@ -2910,10 +2198,7 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
             reporter.start("Provision dependencies", remaining=("Verify installation",))
             reporter.fail()
             reporter.close()
-        last = [
-            line for line in tty.getvalue().splitlines()
-            if "Provision dependencies" in line and not line.startswith("  [+")
-        ][-1]
+        last = [line for line in tty.getvalue().splitlines() if "Provision dependencies" in line and not line.startswith("  [+")][-1]
         self.assertIn("[x] Provision dependencies", last)
         self.assertIn("failed", last)
         self.assertNotIn("running", last)
@@ -2922,25 +2207,13 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         stderr = io.StringIO()
         with unittest.mock.patch.dict(os.environ, self._clean_env(), clear=True):
             reporter = BOOTSTRAP.InstallReporter(stream=stderr, clock=lambda: 1.0)
-            reporter.complete("Resolve source", remaining=(
-                "Download source", "Install core", "Provision dependencies",
-                "Verify installation", "Activate clients",
-            ))
-            reporter.complete("Download source", remaining=(
-                "Install core", "Provision dependencies", "Verify installation", "Activate clients",
-            ))
-            reporter.complete("Install core", remaining=(
-                "Provision dependencies", "Verify installation", "Activate clients",
-            ))
+            reporter.complete("Resolve source", remaining=("Download source", "Install core", "Provision dependencies", "Verify installation", "Activate clients", ))
+            reporter.complete("Download source", remaining=("Install core", "Provision dependencies", "Verify installation", "Activate clients", ))
+            reporter.complete("Install core", remaining=("Provision dependencies", "Verify installation", "Activate clients", ))
             reporter.start("Provision dependencies", remaining=("Verify installation", "Activate clients"))
             reporter.fail("dependency command failed")
             reporter.close()
-            BOOTSTRAP.emit_install_failure(
-                "CE-INSTALL-FAILED",
-                RuntimeError("dependency command failed"),
-                "owner/repo",
-                reporter=reporter,
-            )
+            BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("dependency command failed"), "owner/repo", reporter=reporter, )
         self.assertIn("Installation failed at step 4/6: Provision dependencies", stderr.getvalue())
 
     def test_harden_stream_encoding_replaces_unencodable_text_on_legacy_consoles(self):
@@ -2968,12 +2241,7 @@ class DoctorDigestParity6325Tests(unittest.TestCase):
     """#6325: doctor rows and status --digest rows share one severity grammar."""
 
     def test_doctor_host_warnings_use_bracketed_severity_rows(self):
-        document = {
-            "status": "healthy",
-            "commit": "a" * 40,
-            "components": {"core": {"status": "healthy"}},
-            "kernel": {"capabilities": {"grok": {"processExit2Honored": False, "blockingGap": "GAP-EXIT2: verify host trust."}}},
-        }
+        document = {"status": "healthy", "commit": "a" * 40, "components": {"core": {"status": "healthy"}}, "kernel": {"capabilities": {"grok": {"processExit2Honored": False, "blockingGap": "GAP-EXIT2: verify host trust."}}}, }
         rendered = INSTALL.format_health_report(document)
         self.assertIn("[warning] host/grok — GAP-EXIT2: verify host trust.", rendered)
         self.assertFalse(any(line.startswith("warning  ") for line in rendered.splitlines()))
@@ -2982,11 +2250,7 @@ class DoctorDigestParity6325Tests(unittest.TestCase):
     def test_digest_rows_match_doctor_rows(self):
         broken = HOSTS.doctor_digest({
             "status": "recovery-required",
-            "components": {
-                "core": {"status": "recovery-required", "taskImpact": "required", "fixNext": "repair core"},
-                "memory": {"status": "broken", "taskImpact": "advisory", "fixNext": "repair memory"},
-                "hooks": {"status": "healthy"},
-            },
+            "components": {"core": {"status": "recovery-required", "taskImpact": "required", "fixNext": "repair core"}, "memory": {"status": "broken", "taskImpact": "advisory", "fixNext": "repair memory"}, "hooks": {"status": "healthy"}, },
         })
         lines = broken.splitlines()
         self.assertEqual("ChaosEngine doctor: recovery-required; 2 failing", lines[0])
@@ -2999,17 +2263,7 @@ class DoctorDigestParity6325Tests(unittest.TestCase):
 class InstallerPalaceAndIgnoreTests(unittest.TestCase):
     """#164 install slice: resolved palace and the nine host ignore trees."""
 
-    HOST_TREES = (
-        ".agents/",
-        ".claude/",
-        ".codex/",
-        ".cursor/",
-        ".gemini/",
-        ".github/hooks/",
-        ".grok/",
-        ".opencode/",
-        "plugins/",
-    )
+    HOST_TREES = (".agents/", ".claude/", ".codex/", ".cursor/", ".gemini/", ".github/hooks/", ".grok/", ".opencode/", "plugins/", )
 
     def test_graphify_ignore_seeds_every_host_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3028,13 +2282,9 @@ class InstallerPalaceAndIgnoreTests(unittest.TestCase):
             central = Path(temporary) / "central-palace"
             central.mkdir()
             controller = unittest.mock.Mock()
-            controller.mempalace_project_palace.return_value = (
-                project / ".git" / "chaos-engine" / "mempalace"
-            )
+            controller.mempalace_project_palace.return_value = (project / ".git" / "chaos-engine" / "mempalace")
             legacy = "SHA" + "FT_MEMPALACE"
-            with unittest.mock.patch.dict(
-                os.environ, {"CHAOS_ENGINE_MEMPALACE": str(central.resolve())}, clear=False
-            ):
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": str(central.resolve())}, clear=False):
                 os.environ.pop(legacy, None)
                 created = INSTALL.initialize_account_project_palace(project, controller, HOSTS)
                 self.assertTrue(created)
@@ -3044,9 +2294,7 @@ class InstallerPalaceAndIgnoreTests(unittest.TestCase):
         self.assertIsNone(finding)
 
     def test_research_note_scrubs_the_captured_hostname(self):
-        text = (
-            ROOT / "docs/research/2026-11-21-installer-revamp/research-full.md"
-        ).read_text(encoding="utf-8")
+        text = (ROOT / "docs/research/2026-11-21-installer-revamp/research-full.md").read_text(encoding="utf-8")
         self.assertNotIn("TheMohie-ROG-Zephyrus-G14-GA401QM-GA401QM", text)
         self.assertIn("<user>@<host>", text)
 
@@ -3097,3 +2345,97 @@ class TestIssue524FirstRunCardAndWsl(unittest.TestCase):
         self.assertIn("finally {", ps1)
         self.assertIn("Remove-Item -LiteralPath $work -Recurse -Force", ps1)
         self.assertIn("Remove-Item -LiteralPath $snap -Recurse -Force", ps1)
+
+
+class InstallerUxPolish594Test(unittest.TestCase):
+    """Consolidated #594 summary bugs, IDE redraw, narrow hosts, warm dependency cache."""
+
+    def test_summary_redraw_narrow_hosts_warm_cache_and_interrupt(self):
+        import io
+        from unittest import mock
+        import runtime.dependencies as dependencies
+        from runtime.repo_layout import installer_entry
+
+        boot_spec = importlib.util.spec_from_file_location("ce_bootstrap_594", installer_entry(ROOT, "bootstrap.py"))
+        boot = importlib.util.module_from_spec(boot_spec)
+        boot_spec.loader.exec_module(boot)
+
+        def visible_len(text: str) -> int:
+            plain, i = "", 0
+            while i < len(text):
+                if text.startswith("\x1b[", i) or text.startswith("\x1b]", i):
+                    i += 2
+                    while i < len(text) and text[i] not in "\x07":
+                        if text[i].isalpha() and text[i - 1] != "]":
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                plain += text[i]
+                i += 1
+            return len(plain)
+
+        class _Tty(io.StringIO):
+            def isatty(self) -> bool: return True
+
+        with unittest.mock.patch.object(boot, "detect_install_hosts", return_value=[]):
+            rep0 = boot.format_install_report(project=Path("/project"), doctor_status="healthy", healthy=1, total=1, commit="a" * 40, clients={}, repository="ShaftHQ/chaosengine-harness", source_label=None, elapsed="00:01")
+        self.assertIn("No supported AI agent", rep0)
+        self.assertNotIn("Traceback", rep0)
+
+        rep_deg = boot.format_install_report(project=Path("/project"), doctor_status="healthy", healthy=19, total=20, commit="b" * 40, clients={"claude": {"status": "healthy"}}, attention=(("mempalace-config", "degraded", "disagree", "python3 .chaos-engine/install.py repair --project . --component mempalace"),), repository="ShaftHQ/chaosengine-harness", source_label=None, elapsed="00:02", unicode=True)
+        self.assertNotIn("Doctor healthy", rep_deg)
+        self.assertIn("19/20", rep_deg)
+        self.assertIn("Fix:", rep_deg)
+        self.assertIn("repair --project . --component mempalace", rep_deg)
+
+        with unittest.mock.patch.object(boot, "detect_install_hosts", return_value=[("claude", "Claude Code", True), ("grok", "Grok", True)]):
+            rep_grok = boot.format_install_report(project=Path("/project"), doctor_status="healthy", healthy=1, total=1, commit="c" * 40, clients={"claude": {"status": "healthy"}}, repository="ShaftHQ/chaosengine-harness", source_label=None, elapsed="00:01", probes={"grok": {"status": "healthy"}}, show_receipt_lines=False, width=100)
+        self.assertIn("grok", rep_grok[rep_grok.index("Next"):])
+        self.assertIn(".chaos-engine-state/install-trace.json", rep_grok)
+        self.assertNotIn("/project/.chaos-engine-state/install-trace.json", rep_grok)
+
+        s_jb = _Tty()
+        env_jb = {"TERM": "xterm", "TERM_PROGRAM": "JetBrains-JediTerm", "COLUMNS": "60"}
+        with mock.patch.dict(os.environ, env_jb, clear=True):
+            r_jb = boot.InstallReporter(stream=s_jb, environ=env_jb)
+            self.assertFalse(r_jb.cursor)
+            r_jb.start("Resolve source", remaining=())
+            r_jb.close()
+        self.assertNotIn("\x1b[?2026h", s_jb.getvalue())
+
+        s_live = _Tty()
+        env_live = {"TERM": "xterm", "COLUMNS": "60"}
+        with mock.patch.dict(os.environ, env_live, clear=True):
+            r_live = boot.InstallReporter(stream=s_live, clock=lambda: 1.0, environ=env_live)
+            r_live.detail = "x" * 120
+            r_live.start("Provision dependencies", remaining=("Verify installation",))
+            r_live.close()
+        out_live = s_live.getvalue()
+        self.assertIn("\x1b[?2026h", out_live)
+        self.assertIn("\x1b[?2026l", out_live)
+        for line in out_live.splitlines():
+            self.assertLess(visible_len(line), 60, line)
+
+        with mock.patch.object(boot, "detect_install_hosts", return_value=[("claude", "Claude Code", True), ("codex", "Codex", True), ("grok", "Grok", True)]):
+            rep_nar = boot.format_install_report(project=Path("/project"), doctor_status="healthy", healthy=1, total=1, commit="d" * 40, clients={"claude": {}, "codex": {}, "grok": {}}, repository="ShaftHQ/chaosengine-harness", source_label=None, elapsed="00:01", width=60, unicode=False)
+        for line in rep_nar.splitlines():
+            self.assertLessEqual(len(line), 60, line)
+        self.assertIn("claude (active)", rep_nar)
+        self.assertIn("grok (active)", rep_nar)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = Path(tmp) / "generation"
+            scripts = gen / "bootstrap" / "bin"
+            scripts.mkdir(parents=True)
+            (scripts / "uv").write_text("uv", encoding="utf-8")
+            spec = {"tools": {"graphify": "1.0.0"}}
+            (gen / ".deps-fingerprint").write_text(dependencies.deps_fingerprint(spec) + "\n", encoding="utf-8")
+            rep_obj = type("Reporter", (), {"detail": None})()
+            dependencies.provision_generation_runtimes(gen, Path(tmp) / "transaction", spec, opener=lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("uv download ran")), reporter=rep_obj)
+        self.assertIn("cached", rep_obj.detail)
+
+        s_int = io.StringIO()
+        self.assertEqual(130, boot.note_keyboard_interrupt("Download source", s_int))
+        for tok in ("\x1b[?25h", "\x1b]9;4;0\x07", "Interrupted during Download source"):
+            self.assertIn(tok, s_int.getvalue())

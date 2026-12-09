@@ -19,14 +19,7 @@ def test_typo_request_does_not_take_the_path():
 
 
 def test_replacement_stops_for_yes_and_does_not_emit_it():
-    result = raise_the_bar.consider(
-        {
-            "asked": "raise the bar on this crash fix",
-            "raise_bar": True,
-            "replaces_deliverable": True,
-            "replacement": "replace the surrounding workflow",
-        }
-    )
+    result = raise_the_bar.consider({"asked": "raise the bar on this crash fix", "raise_bar": True, "replaces_deliverable": True, "replacement": "replace the surrounding workflow", })
     assert result["taken"] is True
     assert result["stop_for_yes"] is True
     assert "replace the surrounding workflow" not in json.dumps(result)
@@ -79,29 +72,12 @@ def test_missing_access_is_named_not_invented():
 
 def test_missed_hard_target_with_evidence_is_not_a_pass():
     missed = raise_the_bar.consider(
-        {
-            "raise_bar": True,
-            "asked": "aim higher on the suite",
-            "hard_target": 90,
-            "measured": 40,
-            "outcome": "the suite holds a measured line",
-            "check": "the outside count",
-            "pass_line": "measured count reaches 90",
-        }
+        {"raise_bar": True, "asked": "aim higher on the suite", "hard_target": 90, "measured": 40, "outcome": "the suite holds a measured line", "check": "the outside count", "pass_line": "measured count reaches 90", }
     )
     assert missed["pass"] is False
     assert missed["honest_miss"] is True
     assert missed["measured"] == 40
-    unrun = raise_the_bar.consider(
-        {
-            "raise_bar": True,
-            "asked": "aim higher on the suite",
-            "hard_target": 90,
-            "outcome": "the suite holds a measured line",
-            "check": "the outside count",
-            "pass_line": "measured count reaches 90",
-        }
-    )
+    unrun = raise_the_bar.consider({"raise_bar": True, "asked": "aim higher on the suite", "hard_target": 90, "outcome": "the suite holds a measured line", "check": "the outside count", "pass_line": "measured count reaches 90", })
     assert unrun["pass"] is False
     assert unrun["unmeasured"] is True
     assert unrun.get("honest_miss") is not True

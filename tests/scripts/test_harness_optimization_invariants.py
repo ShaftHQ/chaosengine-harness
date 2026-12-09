@@ -55,10 +55,7 @@ def test_every_skill_is_linked_from_the_entry_point_and_the_walk_is_clean() -> N
     assert "references/catalog.md" in core_links
     l1_text = _text("references/level-1-catalog.md")
     cat_text = _text("references/catalog.md")
-    skills = sorted(
-        path.relative_to(harness_root(ROOT)).as_posix()
-        for path in skills_root(ROOT).glob("*/SKILL.md")
-    )
+    skills = sorted(path.relative_to(harness_root(ROOT)).as_posix() for path in skills_root(ROOT).glob("*/SKILL.md"))
     assert skills
     for path in skills:
         if path == CORE:

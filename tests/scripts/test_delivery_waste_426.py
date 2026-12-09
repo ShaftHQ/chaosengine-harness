@@ -54,24 +54,15 @@ class DeliveryWaste426(unittest.TestCase):
         }
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            self.guard._record_failed_result(
-                event, "PostToolUseFailure", (command,), "Bash", self.session
-            )
+            self.guard._record_failed_result(event, "PostToolUseFailure", (command,), "Bash", self.session)
         return buffer.getvalue()
 
     def test_block_is_not_a_product_failure(self) -> None:
-        network = (
-            "fatal: unable to access 'https://github.com/ShaftHQ/chaosengine-harness.git/': "
-            "Failed to connect to github.com port 443 after 132755 ms"
-        )
+        network = ("fatal: unable to access 'https://github.com/ShaftHQ/chaosengine-harness.git/': " "Failed to connect to github.com port 443 after 132755 ms")
         upstream = "fatal: branch 'ChaosEngine/413-j-state' has no upstream information"
         denial = "ChaosEngine rejected destructive broad scope. branch=uninspected fragment=python3 launch.py"
         before = self.reflection.attempted_failure_count(self.session)
-        notes = [
-            self._record("git fetch", network, "net"),
-            self._record("git push", upstream, "up"),
-            self._record("python3 launch.py", denial, "deny"),
-        ]
+        notes = [self._record("git fetch", network, "net"), self._record("git push", upstream, "up"), self._record("python3 launch.py", denial, "deny"), ]
         self.assertEqual(before, self.reflection.attempted_failure_count(self.session))
         self.assertIsNone(self.reflection.pending_checkpoint(self.session))
         for note in notes:
@@ -80,16 +71,9 @@ class DeliveryWaste426(unittest.TestCase):
             reason = payload["additionalContext"]
             self.assertEqual(1, len(reason.splitlines()))
             self.assertNotIn("\n", reason)
-        classes = [
-            item.get("failureClass")
-            for item in self.reflection.entries(self.session)
-            if item.get("kind") == "task-failure"
-        ]
+        classes = [item.get("failureClass") for item in self.reflection.entries(self.session) if item.get("kind") == "task-failure"]
         self.assertEqual(["blocked", "blocked", "blocked"], classes)
-        failure_class, tool = self.guard.classify_result_failure(
-            {"exit_code": 1, "stderr": "AssertionError: 1 != 2"},
-            ("pytest tests/scripts/test_delivery_waste_426.py",),
-        )
+        failure_class, tool = self.guard.classify_result_failure({"exit_code": 1, "stderr": "AssertionError: 1 != 2"}, ("pytest tests/scripts/test_delivery_waste_426.py",), )
         self.assertEqual("tool-failure", failure_class)
         self.assertIsNone(tool)
         product = self._record("pytest tests/scripts/test_delivery_waste_426.py", "AssertionError: 1 != 2", "prod")
@@ -102,10 +86,7 @@ class DeliveryWaste426(unittest.TestCase):
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir()
         script = folder / "launch.py"
-        script.write_text(
-            "import subprocess\ncmd = ['echo', 'ok']\nsubprocess.run(cmd)\nnote = 'rm -rf /'\n",
-            encoding="utf-8",
-        )
+        script.write_text("import subprocess\ncmd = ['echo', 'ok']\nsubprocess.run(cmd)\nnote = 'rm -rf /'\n", encoding="utf-8", )
         command = f"python3 {script}"
         inspected, found = self.guard._inspect_command_text((command,), folder)
         reason = self.guard._destructive_scope_reason(inspected, folder, False, found=found)
@@ -116,22 +97,14 @@ class DeliveryWaste426(unittest.TestCase):
         safe.write_text("import subprocess\nsubprocess.run(['echo', 'ok'])\n", encoding="utf-8")
         safe_command = f"python3 {safe}"
         safe_inspected, safe_found = self.guard._inspect_command_text((safe_command,), folder)
-        self.assertEqual(
-            "",
-            self.guard._destructive_scope_reason(safe_inspected, folder, False, found=safe_found),
-        )
+        self.assertEqual("", self.guard._destructive_scope_reason(safe_inspected, folder, False, found=safe_found), )
 
     def test_read_only_review_is_not_a_stall(self) -> None:
         skill = SKILL.read_text(encoding="utf-8")
         self.assertEqual(1, skill.count("no product-file change"))
         self.assertEqual(1, skill.count("delegate-log progress"))
-        decisions = (SKILL.parent.parent.parent / "references" / "preserved-decisions.md").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(
-            "a read-only review that is still producing a report is not a stall",
-            decisions,
-        )
+        decisions = (SKILL.parent.parent.parent / "references" / "preserved-decisions.md").read_text(encoding="utf-8")
+        self.assertIn("a read-only review that is still producing a report is not a stall", decisions, )
         self.assertIn("Reading, when reading is the work, is progress", decisions)
         self.assertIn("An exited process with no report is a stall", decisions)
         self.assertIn("Do not set --max-turns", decisions)

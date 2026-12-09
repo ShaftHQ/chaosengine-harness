@@ -26,29 +26,13 @@ sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import install_doc, installer_entry  # noqa: E402
 POWERSHELL = ROOT / "install.ps1"
 SHELL = ROOT / "install.sh"
-RAW_URL = re.compile(
-    r"https://raw\.githubusercontent\.com/"
-    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/"
-    r"(.+?)/install\.(ps1|sh)\b",
-    re.IGNORECASE,
-)
+RAW_URL = re.compile(r"https://raw\.githubusercontent\.com/" r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/" r"(.+?)/install\.(ps1|sh)\b", re.IGNORECASE, )
 PLACEHOLDER = "owner/repository"
-WINDOWS_ONE_LINER = (
-    'irm "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex'
-)
-POSIX_ONE_LINER = (
-    'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"'
-    + ' | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"'
-)
-USER_WINDOWS_COMMAND = (
-    'irm "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex'
-)
-FORK_WINDOWS_COMMAND = (
-    'irm "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex'
-)
-ROOT_WINDOWS_COMMAND = (
-    'irm "https://raw.githubusercontent.com/Example/chaos-engine/main/install.ps1" | iex'
-)
+WINDOWS_ONE_LINER = ('irm "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex')
+POSIX_ONE_LINER = ('curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"' + ' | bash -s -- "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"')
+USER_WINDOWS_COMMAND = ('irm "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex')
+FORK_WINDOWS_COMMAND = ('irm "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/install.ps1" | iex')
+ROOT_WINDOWS_COMMAND = ('irm "https://raw.githubusercontent.com/Example/chaos-engine/main/install.ps1" | iex')
 
 
 def parse_raw_url(text: str) -> dict[str, str] | None:
@@ -64,102 +48,45 @@ def parse_raw_url(text: str) -> dict[str, str] | None:
         ref, prefix = rest.removesuffix("/chaos-engine"), "chaos-engine"
     else:
         ref, prefix = rest, ""
-    bootstrap_path = (
-        "bootstrap.py" if not prefix else f"{prefix}/bootstrap.py"
-    )
+    bootstrap_path = ("bootstrap.py" if not prefix else f"{prefix}/bootstrap.py")
     folded = repository.casefold().encode()
     # Same digest install.sh / install.ps1 use for the nested forwarder.
-    if (
-        hashlib.sha256(folded).hexdigest()
-        == "784908b613872582bc8185e13b6132a40ace924b406c1b60fa86c1d45eebd135"
-        and prefix == "chaos-engine"
-    ):
+    if (hashlib.sha256(folded).hexdigest() == "784908b613872582bc8185e13b6132a40ace924b406c1b60fa86c1d45eebd135" and prefix == "chaos-engine"):
         repository = "ShaftHQ/chaosengine-harness"
         ref = "main"
         prefix = ""
         bootstrap_path = "bootstrap.py"
-    return {
-        "repository": repository,
-        "ref": ref,
-        "prefix": prefix,
-        "script": f"install.{script}",
-        "bootstrap_url": (
-            f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap_path}"
-        ),
-    }
+    return {"repository": repository, "ref": ref, "prefix": prefix, "script": f"install.{script}", "bootstrap_url": (f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap_path}"), }
 
 
 SLASH_REF_CASES = (
-    (
-        "https://raw.githubusercontent.com/Example/project/refs/heads/feature/x/chaos-engine/install.ps1",
-        "refs/heads/feature/x",
-        "chaos-engine",
-    ),
-    (
-        "https://raw.githubusercontent.com/Example/project/feature/x/chaos-engine/install.sh",
-        "feature/x",
-        "chaos-engine",
-    ),
-    (
-        "https://raw.githubusercontent.com/Example/project/main/chaos-engine/install.sh",
-        "main",
-        "chaos-engine",
-    ),
-    (
-        "https://raw.githubusercontent.com/Example/chaos-engine/refs/heads/team/a/b/install.sh",
-        "refs/heads/team/a/b",
-        "",
-    ),
-    (
-        "https://raw.githubusercontent.com/Example/chaos-engine/refs/tags/v1.2/install.ps1",
-        "refs/tags/v1.2",
-        "",
-    ),
+    ("https://raw.githubusercontent.com/Example/project/refs/heads/feature/x/chaos-engine/install.ps1", "refs/heads/feature/x", "chaos-engine", ),
+    ("https://raw.githubusercontent.com/Example/project/feature/x/chaos-engine/install.sh", "feature/x", "chaos-engine", ),
+    ("https://raw.githubusercontent.com/Example/project/main/chaos-engine/install.sh", "main", "chaos-engine", ),
+    ("https://raw.githubusercontent.com/Example/chaos-engine/refs/heads/team/a/b/install.sh", "refs/heads/team/a/b", "", ),
+    ("https://raw.githubusercontent.com/Example/chaos-engine/refs/tags/v1.2/install.ps1", "refs/tags/v1.2", "", ),
 )
 
 
 def _expected_resolution(url: str, ref: str, prefix: str) -> str:
     repository = "/".join(url.split("/")[3:5])
     bootstrap = f"{prefix}/bootstrap.py" if prefix else "bootstrap.py"
-    return (
-        f"{repository}|{ref}|{prefix}|"
-        f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}"
-    )
+    return (f"{repository}|{ref}|{prefix}|" f"https://raw.githubusercontent.com/{repository}/{ref}/{bootstrap}")
 
 
 class ChaosEngineInstallWrapperTest(unittest.TestCase):
     def test_python_grammar_extracts_nested_fork_and_root_urls(self):
         nested = parse_raw_url(USER_WINDOWS_COMMAND)
         self.assertEqual(
-            {
-                "repository": "ShaftHQ/chaosengine-harness",
-                "ref": "main",
-                "prefix": "",
-                "script": "install.ps1",
-                "bootstrap_url": (
-                    "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/"
-                    "main/bootstrap.py"
-                ),
-            },
+            {"repository": "ShaftHQ/chaosengine-harness", "ref": "main", "prefix": "", "script": "install.ps1", "bootstrap_url": ("https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/" "main/bootstrap.py"), },
             nested,
         )
-        self.assertEqual(
-            "Other/SHAFT_ENGINE",
-            parse_raw_url(FORK_WINDOWS_COMMAND)["repository"],
-        )
+        self.assertEqual("Other/SHAFT_ENGINE", parse_raw_url(FORK_WINDOWS_COMMAND)["repository"], )
         root = parse_raw_url(ROOT_WINDOWS_COMMAND)
         self.assertEqual("Example/chaos-engine", root["repository"])
         self.assertEqual("", root["prefix"])
-        self.assertEqual(
-            "https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py",
-            root["bootstrap_url"],
-        )
-        self.assertIsNone(
-            parse_raw_url(
-                'irm "https://raw.githubusercontent.com/owner/repository/main/'
-                'chaos-engine/install.ps1" | iex'
-            )
-        )
+        self.assertEqual("https://raw.githubusercontent.com/Example/chaos-engine/main/bootstrap.py", root["bootstrap_url"], )
+        self.assertIsNone(parse_raw_url('irm "https://raw.githubusercontent.com/owner/repository/main/' 'chaos-engine/install.ps1" | iex'))
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_wrappers_contain_the_raw_url_grammar_and_reject_the_placeholder.
 
@@ -169,15 +96,8 @@ class ChaosEngineInstallWrapperTest(unittest.TestCase):
         self.assertIn("CHAOS_ENGINE_REPOSITORY", powershell)
         self.assertIn("CHAOS_ENGINE_REPOSITORY", shell)
         self.assertRegex(powershell, r"ConvertFrom-ChaosEngineRawUrl")
-        self.assertNotRegex(
-            powershell,
-            r"if \(\[string\]::IsNullOrWhiteSpace\(\$repository\)\) \{\s*"
-            r'throw "Set CHAOS_ENGINE_REPOSITORY',
-        )
-        self.assertNotIn(
-            'fail "Set CHAOS_ENGINE_REPOSITORY to the upstream owner/repository',
-            shell,
-        )
+        self.assertNotRegex(powershell, r"if \(\[string\]::IsNullOrWhiteSpace\(\$repository\)\) \{\s*" r'throw "Set CHAOS_ENGINE_REPOSITORY', )
+        self.assertNotIn('fail "Set CHAOS_ENGINE_REPOSITORY to the upstream owner/repository', shell, )
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_documented_one_liners_put_owner_repository_in_the_url.
 
@@ -257,19 +177,11 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
             handle.write(script)
             driver = handle.name
         try:
-            completed = subprocess.run(
-                [pwsh, "-NoProfile", "-File", driver, str(POWERSHELL)],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            completed = subprocess.run([pwsh, "-NoProfile", "-File", driver, str(POWERSHELL)], check=False, capture_output=True, text=True, )
         finally:
             Path(driver).unlink(missing_ok=True)
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
-        self.assertEqual(
-            ["ShaftHQ/chaosengine-harness|main|"],
-            [line.strip() for line in completed.stdout.splitlines() if line.strip()],
-        )
+        self.assertEqual(["ShaftHQ/chaosengine-harness|main|"], [line.strip() for line in completed.stdout.splitlines() if line.strip()], )
 
     def test_powershell_irm_pipeline_uses_url_not_leftover_env(self):
         pwsh = shutil.which("pwsh") or shutil.which("powershell")
@@ -282,18 +194,9 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
             "$url = 'https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1'; "
             f"Get-Content -Raw -LiteralPath '{script_path}' | iex"
         )
-        completed = subprocess.run(
-            [pwsh, "-NoProfile", "-Command", command],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        completed = subprocess.run([pwsh, "-NoProfile", "-Command", command], check=False, capture_output=True, text=True, )
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
-        self.assertIn(
-            "ShaftHQ/chaosengine-harness|main|remote|"
-            "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
-            completed.stdout,
-        )
+        self.assertIn("ShaftHQ/chaosengine-harness|main|remote|" "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py", completed.stdout, )
         self.assertNotIn("Evil/Repo", completed.stdout)
 
     def test_powershell_iex_python_probe_past_psscriptroot(self):
@@ -302,19 +205,10 @@ Write-Output ($parsed.Repository + '|' + $parsed.Ref + '|' + $parsed.Prefix)
             self.skipTest("pwsh is not on PATH")
         with tempfile.TemporaryDirectory() as td:
             script_path = str(POWERSHELL).replace("'", "''")
-            completed = subprocess.run(
-                [pwsh, "-NoProfile", "-Command", f"$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY='1'; Get-Content -Raw -LiteralPath '{script_path}' | iex"],
-                check=False,
-                capture_output=True,
-                text=True,
-                cwd=td,
-            )
+            completed = subprocess.run([pwsh, "-NoProfile", "-Command", f"$env:CHAOS_ENGINE_PYTHON_PROBE_ONLY='1'; Get-Content -Raw -LiteralPath '{script_path}' | iex"], check=False, capture_output=True, text=True, cwd=td, )
             self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
             self.assertNotIn("Join-Path", completed.stdout + completed.stderr)
-            self.assertTrue(
-                "python" in completed.stdout or "py.exe" in completed.stdout,
-                completed.stdout,
-            )
+            self.assertTrue("python" in completed.stdout or "py.exe" in completed.stdout, completed.stdout, )
 
     def test_powershell_header_helper_reads_http_response_headers(self):
         pwsh = shutil.which("pwsh") or shutil.which("powershell")
@@ -333,12 +227,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
             handle.write(script)
             driver = handle.name
         try:
-            completed = subprocess.run(
-                [pwsh, "-NoProfile", "-File", driver, str(POWERSHELL)],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            completed = subprocess.run([pwsh, "-NoProfile", "-File", driver, str(POWERSHELL)], check=False, capture_output=True, text=True, )
         finally:
             Path(driver).unlink(missing_ok=True)
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
@@ -355,22 +244,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
             skill = Path(temporary) / "skills" / "chaos-engine" / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.write_text("# ChaosEngine\n", encoding="utf-8")
-            completed = subprocess.run(
-                [
-                    pwsh,
-                    "-NoProfile",
-                    "-File",
-                    str(wrapper),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                env={
-                    **os.environ,
-                    "CHAOS_ENGINE_RESOLVE_ONLY": "1",
-                    "CHAOS_ENGINE_REPOSITORY": "Example/Project",
-                },
-            )
+            completed = subprocess.run([pwsh, "-NoProfile", "-File", str(wrapper), ], check=False, capture_output=True, text=True, env={**os.environ, "CHAOS_ENGINE_RESOLVE_ONLY": "1", "CHAOS_ENGINE_REPOSITORY": "Example/Project", }, )
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertIn("Example/Project|main|local|", completed.stdout)
 
@@ -383,22 +257,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
             wrapper = Path(temporary) / "install.ps1"
             wrapper.write_text(POWERSHELL.read_text(encoding="utf-8"), encoding="utf-8")
             (Path(temporary) / "bootstrap.py").write_text("marker = 1\n", encoding="utf-8")
-            completed = subprocess.run(
-                [
-                    pwsh,
-                    "-NoProfile",
-                    "-File",
-                    str(wrapper),
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                env={
-                    **os.environ,
-                    "CHAOS_ENGINE_RESOLVE_ONLY": "1",
-                    "CHAOS_ENGINE_REPOSITORY": "Example/Project",
-                },
-            )
+            completed = subprocess.run([pwsh, "-NoProfile", "-File", str(wrapper), ], check=False, capture_output=True, text=True, env={**os.environ, "CHAOS_ENGINE_RESOLVE_ONLY": "1", "CHAOS_ENGINE_REPOSITORY": "Example/Project", }, )
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
         self.assertIn("Example/Project|main|remote|", completed.stdout)
         self.assertNotIn("|local|", completed.stdout)
@@ -422,24 +281,9 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
                 self.skipTest(f"{shell} cannot read {SHELL}")
         url = "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh"
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
-            completed = subprocess.run(
-                [
-                    shell,
-                    "-c",
-                    "CHAOS_ENGINE_RESOLVE_ONLY=1 CHAOS_ENGINE_REPOSITORY=Evil/Repo "
-                    + f"'{script}' '{url}'",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                cwd=temporary,
-            )
+            completed = subprocess.run([shell, "-c", "CHAOS_ENGINE_RESOLVE_ONLY=1 CHAOS_ENGINE_REPOSITORY=Evil/Repo " + f"'{script}' '{url}'", ], check=False, capture_output=True, text=True, cwd=temporary, )
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
-        self.assertEqual(
-            "ShaftHQ/chaosengine-harness|main||"
-            + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
-            completed.stdout.strip().splitlines()[-1],
-        )
+        self.assertEqual("ShaftHQ/chaosengine-harness|main||" + "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py", completed.stdout.strip().splitlines()[-1], )
 
     def test_python_grammar_keeps_refs_that_contain_slashes(self):
         """#6495: refs/heads/feature/x must not truncate to refs/heads/feature."""
@@ -452,10 +296,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
         shell = shutil.which("sh") or shutil.which("bash")
         if shell is None or os.name == "nt":
             self.skipTest("POSIX sh is not available")
-        environment = {
-            key: value for key, value in os.environ.items()
-            if key not in {"CHAOS_ENGINE_BRANCH", "CHAOS_ENGINE_INSTALL_URL"}
-        }
+        environment = {key: value for key, value in os.environ.items() if key not in {"CHAOS_ENGINE_BRANCH", "CHAOS_ENGINE_INSTALL_URL"}}
         environment["CHAOS_ENGINE_RESOLVE_ONLY"] = "1"
         for url, ref, prefix in SLASH_REF_CASES:
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
@@ -468,11 +309,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
                     env=environment,
                 )
             self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
-            self.assertEqual(
-                _expected_resolution(url, ref, prefix),
-                completed.stdout.strip().splitlines()[-1],
-                url,
-            )
+            self.assertEqual(_expected_resolution(url, ref, prefix), completed.stdout.strip().splitlines()[-1], url, )
 
     def test_powershell_parser_resolves_refs_that_contain_slashes(self):
         """#6495: the ps1 wrapper keeps the whole ref, like the sh wrapper."""
@@ -504,40 +341,23 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
         finally:
             Path(driver).unlink(missing_ok=True)
         self.assertEqual(0, completed.returncode, completed.stderr + completed.stdout)
-        self.assertEqual(
-            [_expected_resolution(url, ref, prefix) for url, ref, prefix in SLASH_REF_CASES],
-            [line.strip() for line in completed.stdout.splitlines() if line.strip()],
-        )
+        self.assertEqual([_expected_resolution(url, ref, prefix) for url, ref, prefix in SLASH_REF_CASES], [line.strip() for line in completed.stdout.splitlines() if line.strip()], )
 
     def test_remaining_wrapper_strings_use_explicit_concatenation(self):
         """#5233: adjacent literals in POSIX_ONE_LINER or the positional-url test go red."""
         source = Path(__file__).read_text(encoding="utf-8")
-        self.assertTrue(
-            has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"),
-            "detector must catch adjacent literals",
-        )
+        self.assertTrue(has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"), "detector must catch adjacent literals", )
         self.assertFalse(has_implicit_string_concat("X = (\n    'a'\n    + 'b'\n)\n"))
         self.assertFalse(has_implicit_string_concat("X = 'ab'\n"))
         posix = source_segment_for_assignment(source, "POSIX_ONE_LINER")
-        positional = source_segment_for_function(
-            source, "test_shell_wrapper_uses_positional_url_over_env"
-        )
-        self.assertFalse(
-            has_implicit_string_concat(posix),
-            "POSIX_ONE_LINER must use explicit + or one line",
-        )
-        self.assertFalse(
-            has_implicit_string_concat(positional),
-            "test_shell_wrapper_uses_positional_url_over_env must use explicit + or one line",
-        )
+        positional = source_segment_for_function(source, "test_shell_wrapper_uses_positional_url_over_env")
+        self.assertFalse(has_implicit_string_concat(posix), "POSIX_ONE_LINER must use explicit + or one line", )
+        self.assertFalse(has_implicit_string_concat(positional), "test_shell_wrapper_uses_positional_url_over_env must use explicit + or one line", )
 
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: do not leave a one-word `The` paragraph."""
         document = install_doc(ROOT).read_text(encoding="utf-8")
-        self.assertIn(
-            "into the adopter payload. The installer also merges receipt-bound LF attributes",
-            document,
-        )
+        self.assertIn("into the adopter payload. The installer also merges receipt-bound LF attributes", document, )
         self.assertNotRegex(document, r"The\s*\n\s*\n\s*installer also merges")
 
     def test_posix_leftover_bootstrap_is_not_copied_without_source_tree_skill(self):
@@ -554,18 +374,13 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
             self.skipTest("sh is not on PATH")
         if shutil.which("python3") is None and shutil.which("python") is None:
             self.skipTest("python3 is required")
-        url = (
-            "https://raw.githubusercontent.com/Example/Project/main/"
-            "chaos-engine/install.sh"
-        )
+        url = ("https://raw.githubusercontent.com/Example/Project/main/" "chaos-engine/install.sh")
         leftover = 'raise SystemExit("LEFTOVER_BOOTSTRAP")\n'
         fetched = 'raise SystemExit("FETCHED_BOOTSTRAP")\n'
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             root = Path(temporary)
             wrapper = root / "install.sh"
-            wrapper.write_bytes(
-                SHELL.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-            )
+            wrapper.write_bytes(SHELL.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
             (root / "bootstrap.py").write_bytes(leftover.encode("utf-8"))
             if source_tree:
                 skill = root / "skills" / "chaos-engine" / "SKILL.md"
@@ -592,28 +407,14 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
                     )
                 ),
             )
-            write_posix_stub(
-                bindir / "wget",
-                "\n".join(
-                    (
-                        "#!/bin/sh",
-                        'echo "wget must not run in leftover-bootstrap tests" >&2',
-                        "exit 1",
-                    )
-                ),
-            )
+            write_posix_stub(bindir / "wget", "\n".join(("#!/bin/sh", 'echo "wget must not run in leftover-bootstrap tests" >&2', "exit 1", )), )
             project = root / "project"
             project.mkdir()
             script = shell_visible_path(shell, wrapper)
             unix_bin = shell_visible_path(shell, bindir)
             unix_project = shell_visible_path(shell, project)
             completed = subprocess.run(  # nosec B603 - local bash plus repo wrapper
-                [
-                    shell,
-                    "-c",
-                    f"PATH='{unix_bin}':\"$PATH\" && cd '{unix_project}' && "
-                    f"sh '{script}' '{url}'",
-                ],
+                [shell, "-c", f"PATH='{unix_bin}':\"$PATH\" && cd '{unix_project}' && " f"sh '{script}' '{url}'", ],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -634,15 +435,7 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
         if shutil.which("python3") is None and shutil.which("python") is None:
             self.skipTest("python3 is required")
         url = "https://raw.githubusercontent.com/Example/Project/main/install.sh"
-        shim = "\n".join(
-            (
-                "import runpy",
-                "from pathlib import Path",
-                'target = Path(__file__).resolve().parent / "installer/bootstrap.py"',
-                'runpy.run_path(str(target), run_name="__main__")',
-                "",
-            )
-        )
+        shim = "\n".join(("import runpy", "from pathlib import Path", 'target = Path(__file__).resolve().parent / "installer/bootstrap.py"', 'runpy.run_path(str(target), run_name="__main__")', "", ))
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             root = Path(temporary)
             wrapper = root / "install.sh"
@@ -676,31 +469,13 @@ Write-Output (Get-ChaosEngineHeader $message.Headers 'X-Missing')
                     )
                 ),
             )
-            write_posix_stub(
-                bindir / "wget",
-                "\n".join(
-                    (
-                        "#!/bin/sh",
-                        'echo "wget must not run" >&2',
-                        "exit 1",
-                    )
-                ),
-            )
+            write_posix_stub(bindir / "wget", "\n".join(("#!/bin/sh", 'echo "wget must not run" >&2', "exit 1", )), )
             project = root / "project"
             project.mkdir()
             script = shell_visible_path(shell, wrapper)
             unix_bin = shell_visible_path(shell, bindir)
             unix_project = shell_visible_path(shell, project)
-            completed = subprocess.run(
-                [
-                    shell,
-                    "-c",
-                    f"PATH='{unix_bin}':\"$PATH\" && cd '{unix_project}' && sh '{script}' '{url}'",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            completed = subprocess.run([shell, "-c", f"PATH='{unix_bin}':\"$PATH\" && cd '{unix_project}' && sh '{script}' '{url}'", ], check=False, capture_output=True, text=True, )
             output = completed.stdout + completed.stderr
             self.assertIn("SIBLING_BOOTSTRAP", output)
             requested = log.read_text(encoding="utf-8").splitlines()
@@ -724,14 +499,7 @@ def has_implicit_string_concat(source: str) -> bool:
             pending = True
         elif tok.type == tokenize.OP and tok.string == "+":
             pending = False
-        elif tok.type in (
-            tokenize.NL,
-            tokenize.NEWLINE,
-            tokenize.INDENT,
-            tokenize.DEDENT,
-            tokenize.COMMENT,
-            tokenize.ENCODING,
-        ):
+        elif tok.type in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT, tokenize.ENCODING, ):
             continue
         else:
             pending = False
@@ -776,12 +544,7 @@ def shell_visible_path(shell: str, path: Path) -> str:
     wsl = "/mnt/" + script[0].lower() + script[2:]
     git_bash = "/" + script[0].lower() + script[2:]
     probe = subprocess.run(  # nosec B603 - local bash path probe, no user input
-        [
-            shell,
-            "-c",
-            f"test -e '{wsl}' && echo wsl || test -e '{git_bash}' && echo git "
-            f"|| test -e '{script}' && echo win || echo missing",
-        ],
+        [shell, "-c", f"test -e '{wsl}' && echo wsl || test -e '{git_bash}' && echo git " f"|| test -e '{script}' && echo win || echo missing", ],
         check=False,
         capture_output=True,
         text=True,
@@ -800,9 +563,7 @@ OPENER_COMMITS = [(COMMIT_ONE, "one")]
 
 
 def _load_bootstrap():
-    specification = importlib.util.spec_from_file_location(
-        "issue_527_bootstrap", installer_entry(ROOT, "bootstrap.py")
-    )
+    specification = importlib.util.spec_from_file_location("issue_527_bootstrap", installer_entry(ROOT, "bootstrap.py"))
     if specification is None or specification.loader is None:
         raise RuntimeError("bootstrap test module could not be loaded")
     module = importlib.util.module_from_spec(specification)
@@ -811,27 +572,13 @@ def _load_bootstrap():
 
 
 def _make_opener(commits):
-    from tests.scripts.test_chaos_engine_bootstrap import (
-        Response,
-        blob_tree_entry,
-        pack_payload,
-        source_payload,
-    )
+    from tests.scripts.test_chaos_engine_bootstrap import (Response, blob_tree_entry, pack_payload, source_payload, )
 
     calls = []
     commit, marker = commits[0]
     payload = source_payload(marker)
     packs = pack_payload()
-    tree_body = json.dumps(
-        {
-            "tree": [
-                blob_tree_entry(f"chaos-engine/{relative}", content)
-                for relative, content in payload.items()
-            ]
-            + [blob_tree_entry(path, content) for path, content in packs.items()],
-            "truncated": False,
-        }
-    ).encode()
+    tree_body = json.dumps({"tree": [blob_tree_entry(f"chaos-engine/{relative}", content) for relative, content in payload.items()] + [blob_tree_entry(path, content) for path, content in packs.items()], "truncated": False, }).encode()
     commit_body = json.dumps({"sha": commit}).encode()
 
     def open_url(request, timeout=0):
@@ -882,13 +629,7 @@ class EmptyDirectoryResolveTest(unittest.TestCase):
             ce_dir.mkdir()
             open_offline = mock.Mock(side_effect=OSError("offline"))
             with self.assertRaises(RuntimeError):
-                module.install_latest(
-                    project,
-                    repository="ShaftHQ/SHAFT_ENGINE",
-                    branch="main",
-                    skip_tools=True,
-                    opener=open_offline,
-                )
+                module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_offline, )
 
     def test_existing_install_py_defers_on_resolve_failure(self):
         module = _load_bootstrap()
@@ -898,23 +639,11 @@ class EmptyDirectoryResolveTest(unittest.TestCase):
             ce_dir = project / ".chaos-engine"
             ce_dir.mkdir()
             open_one, _ = _make_opener(OPENER_COMMITS)
-            result = module.install_latest(
-                project,
-                repository="ShaftHQ/SHAFT_ENGINE",
-                branch="main",
-                skip_tools=True,
-                opener=open_one,
-            )
+            result = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_one, )
             self.assertEqual(COMMIT_ONE, result["commit"])
             self.assertTrue((ce_dir / "install.py").is_file())
             open_offline = mock.Mock(side_effect=OSError("offline"))
-            deferred = module.install_latest(
-                project,
-                repository="ShaftHQ/SHAFT_ENGINE",
-                branch="main",
-                skip_tools=True,
-                opener=open_offline,
-            )
+            deferred = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_offline, )
             self.assertEqual("upgrade-skipped", deferred["status"])
 
     def test_backup_dir_defers_on_resolve_failure(self):
@@ -925,13 +654,7 @@ class EmptyDirectoryResolveTest(unittest.TestCase):
             backup_dir = project / ".chaos-engine.backup"
             backup_dir.mkdir()
             open_offline = mock.Mock(side_effect=OSError("offline"))
-            deferred = module.install_latest(
-                project,
-                repository="ShaftHQ/SHAFT_ENGINE",
-                branch="main",
-                skip_tools=True,
-                opener=open_offline,
-            )
+            deferred = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_offline, )
             self.assertEqual("upgrade-skipped", deferred["status"])
 
 
@@ -946,10 +669,7 @@ class IexBomTest(unittest.TestCase):
     def test_iex_bom_prefix_fails(self):
         pwsh = None
         for candidate in ("pwsh", "powershell"):
-            found = subprocess.run(
-                [candidate, "--version"],
-                capture_output=True,
-            )
+            found = subprocess.run([candidate, "--version"], capture_output=True, )
             if found.returncode == 0:
                 pwsh = candidate
                 break
@@ -960,23 +680,12 @@ class IexBomTest(unittest.TestCase):
         lines = clean_content.splitlines()
         # Include the full param() block (Lifecycle/Component grew past the
         # old lines[:51] cut and left a trailing comma → false ParserError).
-        close = next(
-            (i for i, line in enumerate(lines) if line.strip() == ")" and i > 0),
-            51,
-        )
+        close = next((i for i, line in enumerate(lines) if line.strip() == ")" and i > 0), 51, )
         snippet = "\n".join(lines[: close + 1]) + "\nreturn\n"
         bom_snippet = "\ufeff" + snippet
-        result_clean = subprocess.run(
-            [pwsh, "-NoProfile", "-Command", snippet],
-            capture_output=True,
-            timeout=30,
-        )
+        result_clean = subprocess.run([pwsh, "-NoProfile", "-Command", snippet], capture_output=True, timeout=30, )
         self.assertEqual(result_clean.returncode, 0, f"Clean version failed: {result_clean.stderr.decode()}")
-        result_bom = subprocess.run(
-            [pwsh, "-NoProfile", "-Command", bom_snippet],
-            capture_output=True,
-            timeout=30,
-        )
+        result_bom = subprocess.run([pwsh, "-NoProfile", "-Command", bom_snippet], capture_output=True, timeout=30, )
         self.assertNotEqual(result_bom.returncode, 0)
         stderr = result_bom.stderr.decode(errors="replace")
         self.assertIn("Unexpected attribute", stderr)

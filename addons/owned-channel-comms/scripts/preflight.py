@@ -135,11 +135,15 @@ def validate_voice_profile(
         if has_we and has_i:
             findings.append("voice-profile-pronoun-mismatch: mixed 'I' and 'we' in draft")
 
-    # Banned claims check
+    # Banned claims & Voice Card banned_words hard check (#710)
     banned = profile.get("banned_claims", [])
     for claim in banned:
         if claim.lower() in (draft_text or "").lower():
             findings.append(f"voice-profile-banned-claim: '{claim}' found in draft")
+    for word in profile.get("banned_words", []):
+        phrase = str(word).strip()
+        if phrase and re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", draft_text or "", re.IGNORECASE):
+            findings.append(f"voice-profile-banned-word: '{phrase}' found in draft")
 
     return findings
 
@@ -160,10 +164,12 @@ def preflight_post(
     """
     findings: list[dict] = []
 
-    # 1. Voice profile mismatch
+    # 1. Voice profile mismatch + banned_words hard block
     vp_findings = validate_voice_profile(voice_profile, channel=channel, draft_text=text)
     for f in vp_findings:
-        if "voice-profile-mismatch" in f or "voice-profile-invalid-kind" in f:
+        if "voice-profile-banned-word" in f:
+            findings.append({"code": "banned-word", "detail": f})
+        elif "voice-profile-mismatch" in f or "voice-profile-invalid-kind" in f:
             findings.append({"code": "voice-profile-mismatch", "detail": f})
 
     # 2. Platform length cap

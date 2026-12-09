@@ -27,10 +27,7 @@ def load(name: str):
     return module
 
 
-INIT_GENERATED = (
-    "wing: proj\nrooms:\n- name: general\n  description: Files that don't fit other rooms\n"
-    "  keywords: []\n"
-)
+INIT_GENERATED = ("wing: proj\nrooms:\n- name: general\n  description: Files that don't fit other rooms\n" "  keywords: []\n")
 
 
 class OwnedExcludesTest(unittest.TestCase):
@@ -50,8 +47,7 @@ class OwnedExcludesTest(unittest.TestCase):
         # .gitignore-only matcher does not read (#7246 measured 5,464 backup and
         # 4,117 host-receipt drawers in one consumer palace).
         owned = self.dependencies.MEMPALACE_OWNED_EXCLUDES
-        for pattern in (".chaos-engine.backup/**", ".chaos-engine.backup.*/**",
-                        ".chaos-engine-*.json", ".chaos-engine.*"):
+        for pattern in (".chaos-engine.backup/**", ".chaos-engine.backup.*/**", ".chaos-engine-*.json", ".chaos-engine.*"):
             self.assertIn(pattern, owned)
 
     def test_installer_created_config_gets_valid_owned_excludes(self):
@@ -81,10 +77,7 @@ class OwnedExcludesTest(unittest.TestCase):
         module = self.dependencies
         specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
         commands = {"mempalace": "/tools/mempalace", "uv": "/tools/uv", "npm": "/tools/npm"}
-        local = {
-            name: {"healthy": True, "version": "1.0", "detail": "passed"}
-            for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
-        }
+        local = {name: {"healthy": True, "version": "1.0", "detail": "passed"} for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")}
 
         def run(argv, **kwargs):
             if on_run:
@@ -92,13 +85,9 @@ class OwnedExcludesTest(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         stderr = io.StringIO()
-        with mock.patch.object(
-            module, "discover_account_commands", side_effect=((local, commands), (local, commands))
-        ), mock.patch.object(
+        with mock.patch.object(module, "discover_account_commands", side_effect=((local, commands), (local, commands))), mock.patch.object(
             module, "resolve_account_actions", return_value={n: {"action": "reused"} for n in local}
-        ), mock.patch.object(
-            module, "project_setup_plan", return_value=[command]
-        ), mock.patch.object(
+        ), mock.patch.object(module, "project_setup_plan", return_value=[command]), mock.patch.object(
             module, "_run_transient_mempalace_mine", side_effect=lambda c, p, **k: run(c)
         ), contextlib.redirect_stderr(stderr):
             module.install_account_dependencies(project, specification, runner=run, allow_root=True)
@@ -108,10 +97,7 @@ class OwnedExcludesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             init = self.dependencies.mempalace_project_cli("/tools/mempalace", "init", project)
-            self._install(
-                project, init,
-                on_run=lambda argv: (project / "mempalace.yaml").write_text(INIT_GENERATED, encoding="utf-8"),
-            )
+            self._install(project, init, on_run=lambda argv: (project / "mempalace.yaml").write_text(INIT_GENERATED, encoding="utf-8"), )
             self.assertEqual([], self.dependencies.missing_owned_mempalace_excludes(project))
 
     def test_user_config_merges_owned_excludes_on_mine(self):
@@ -129,12 +115,7 @@ class OwnedExcludesTest(unittest.TestCase):
         """Placeholders only: user private path stays; owned gaps fill (#7465)."""
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            config = (
-                INIT_GENERATED
-                + "exclude_patterns:\n"
-                + "  - 'user-private-placeholder/**'\n"
-                + "  - mempalace.yaml\n"
-            )
+            config = (INIT_GENERATED + "exclude_patterns:\n" + "  - 'user-private-placeholder/**'\n" + "  - mempalace.yaml\n")
             (project / "mempalace.yaml").write_text(config, encoding="utf-8")
             self.assertTrue(self.dependencies.apply_owned_mempalace_excludes(project))
             updated = (project / "mempalace.yaml").read_text(encoding="utf-8")
@@ -154,10 +135,7 @@ class OwnedExcludesTest(unittest.TestCase):
         overlay = load("overlay_match")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / "mempalace.yaml").write_text(
-                INIT_GENERATED + "exclude_patterns:\n  - 'user-only-placeholder/**'\n",
-                encoding="utf-8",
-            )
+            (project / "mempalace.yaml").write_text(INIT_GENERATED + "exclude_patterns:\n  - 'user-only-placeholder/**'\n", encoding="utf-8", )
             result = {"status": "healthy", "components": {}}
             overlay.apply_mempalace_owned_excludes_doctor(result, project)
             row = result["components"]["mempalace-owned-excludes"]
@@ -170,13 +148,7 @@ class OwnedExcludesTest(unittest.TestCase):
         """#7465 orchestrator: unquoted owned entries must count as present (no quoted dupes)."""
         hosts = load("hosts")
         # Unquoted forms of two owned patterns plus a user placeholder.
-        before = (
-            INIT_GENERATED
-            + "exclude_patterns:\n"
-            + "  - mempalace.yaml\n"
-            + "  - .memory/**\n"
-            + "  - user-private-placeholder/**\n"
-        ).encode()
+        before = (INIT_GENERATED + "exclude_patterns:\n" + "  - mempalace.yaml\n" + "  - .memory/**\n" + "  - user-private-placeholder/**\n").encode()
         after = hosts.merge_owned_mempalace_excludes_bytes(before)
         text = after.decode()
         self.assertEqual(1, text.count("mempalace.yaml"))
@@ -184,10 +156,7 @@ class OwnedExcludesTest(unittest.TestCase):
         self.assertIn("user-private-placeholder/**", text)
         # Every owned pattern present exactly once as a list item.
         for pattern in hosts.MEMPALACE_OWNED_EXCLUDES:
-            matches = [
-                line for line in text.splitlines()
-                if line.lstrip().startswith("-") and pattern in line
-            ]
+            matches = [line for line in text.splitlines() if line.lstrip().startswith("-") and pattern in line]
             self.assertEqual(1, len(matches), pattern)
 
     def test_removed_owned_exclude_is_re_added_by_design(self):
@@ -197,9 +166,7 @@ class OwnedExcludesTest(unittest.TestCase):
             # Full owned list minus one harness path.
             owned = list(self.dependencies.MEMPALACE_OWNED_EXCLUDES)
             kept = [p for p in owned if p != ".chaos-engine/**"]
-            body = INIT_GENERATED + "exclude_patterns:\n" + "".join(
-                f"  - '{p}'\n" for p in kept
-            )
+            body = INIT_GENERATED + "exclude_patterns:\n" + "".join(f"  - '{p}'\n" for p in kept)
             (project / "mempalace.yaml").write_text(body, encoding="utf-8")
             self.assertIn(".chaos-engine/**", self.dependencies.missing_owned_mempalace_excludes(project))
             self.assertTrue(self.dependencies.apply_owned_mempalace_excludes(project))
@@ -211,13 +178,8 @@ class OwnedExcludesTest(unittest.TestCase):
         """#7436: user-owned yaml still gets harness excludes before mine."""
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / "mempalace.yaml").write_text(
-                INIT_GENERATED + "exclude_patterns:\n  - 'custom-only/**'\n",
-                encoding="utf-8",
-            )
-            mode, _reason = self.dependencies.mempalace_mine_decision(
-                project, command=["mempalace", "mine", "."]
-            )
+            (project / "mempalace.yaml").write_text(INIT_GENERATED + "exclude_patterns:\n  - 'custom-only/**'\n", encoding="utf-8", )
+            mode, _reason = self.dependencies.mempalace_mine_decision(project, command=["mempalace", "mine", "."])
             text = (project / "mempalace.yaml").read_text(encoding="utf-8")
             self.assertIn(".chaos-engine/**", text)
             self.assertIn("custom-only/**", text)

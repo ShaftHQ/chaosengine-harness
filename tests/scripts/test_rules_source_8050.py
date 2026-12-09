@@ -60,9 +60,7 @@ class RulesSourceTests(unittest.TestCase):
 
     def test_user_text_outside_the_marker_is_preserved(self):
         before = b"Project tests use pytest.\n"
-        merged = self.hosts.merge_instruction(
-            before, self.hosts.instruction_block(), relative="AGENTS.md",
-        ).decode("utf-8")
+        merged = self.hosts.merge_instruction(before, self.hosts.instruction_block(), relative="AGENTS.md", ).decode("utf-8")
         self.assertIn("Project tests use pytest.", merged)
         self.assertIn("Before every task", merged)
         self.assertLess(merged.index(self.hosts.START), merged.index("Project tests use pytest."))
@@ -70,9 +68,7 @@ class RulesSourceTests(unittest.TestCase):
     def test_closest_agents_file_wins_and_nested_files_are_not_written(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "AGENTS.md").write_text(
-                "Build: make root\n" + self.hosts.instruction_block(), encoding="utf-8",
-            )
+            (root / "AGENTS.md").write_text("Build: make root\n" + self.hosts.instruction_block(), encoding="utf-8", )
             package = root / "packages" / "app"
             package.mkdir(parents=True)
             nested = package / "AGENTS.md"
@@ -106,10 +102,7 @@ class RulesSourceTests(unittest.TestCase):
         try:
             agents.write_bytes(mutated)
             self.assertIn("AGENTS.md: policy sentence drifted", self.rules.policy_drift())
-            self.assertIn(
-                "AGENTS.md: policy sentence drifted",
-                self.hosts.competing_policy_errors(ROOT),
-            )
+            self.assertIn("AGENTS.md: policy sentence drifted", self.hosts.competing_policy_errors(ROOT), )
         finally:
             agents.write_bytes(original)
         self.assertEqual([], self.rules.policy_drift())

@@ -42,17 +42,9 @@ MODES = ("tty", "log", "ci", "json", "quiet")
 WIDTHS = (50, 80, 120)
 CURSOR_UP = re.compile(r"\x1b\[\d+F")
 ANSI = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)?)")
-LONG_DETAIL = (
-    "the installer is fetching a very long dependency list with several "
-    "package names and versions "
-) * 4
+LONG_DETAIL = ("the installer is fetching a very long dependency list with several " "package names and versions ") * 4
 
-SNAPSHOT_CASES = (
-    ("tty", 80, False, False, "success"),
-    ("tty", 80, True, True, "success"),
-    ("tty", 80, False, False, "failure"),
-    ("tty", 80, True, True, "failure"),
-)
+SNAPSHOT_CASES = (("tty", 80, False, False, "success"), ("tty", 80, True, True, "success"), ("tty", 80, False, False, "failure"), ("tty", 80, True, True, "failure"), )
 
 
 def load_bootstrap():
@@ -114,16 +106,7 @@ def project_for(name: str) -> Path:
 
 
 def environment(width: int, mode: str, no_color: bool, ascii_mode: bool) -> dict[str, str]:
-    env = {
-        "PATH": str(EMPTY_PATH),
-        "HOME": "/tmp/ce-golden-home",
-        "TERM": "xterm-256color",
-        "COLUMNS": str(width),
-        "LINES": "40",
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "PYTHONIOENCODING": "utf-8",
-    }
+    env = {"PATH": str(EMPTY_PATH), "HOME": "/tmp/ce-golden-home", "TERM": "xterm-256color", "COLUMNS": str(width), "LINES": "40", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "PYTHONIOENCODING": "utf-8", }
     if no_color:
         env["NO_COLOR"] = "1"
     if ascii_mode:
@@ -182,25 +165,10 @@ def _play(stream, project: Path, outcome: str) -> None:
     if outcome == "failure":
         reporter.fail("Command failed: download timed out")
         reporter.close()
-        BOOTSTRAP.emit_install_failure(
-            "CE-INSTALL-FAILED",
-            RuntimeError("Command failed: download timed out"),
-            "ShaftHQ/chaosengine-harness",
-            reporter=reporter,
-            project=project,
-        )
+        BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError("Command failed: download timed out"), "ShaftHQ/chaosengine-harness", reporter=reporter, project=project, )
         return
     reporter.complete("Download source", remaining=())
-    reporter.success(
-        project,
-        {
-            "status": "healthy",
-            "commit": COMMIT,
-            "components": {"core": {"status": "healthy", "taskImpact": "required"}},
-        },
-        {"grok": {"status": "activated"}},
-        repository="ShaftHQ/chaosengine-harness",
-    )
+    reporter.success(project, {"status": "healthy", "commit": COMMIT, "components": {"core": {"status": "healthy", "taskImpact": "required"}}, }, {"grok": {"status": "activated"}}, repository="ShaftHQ/chaosengine-harness", )
 
 
 def _prepare_slave(fd: int, width: int) -> None:
@@ -278,9 +246,7 @@ def render(mode: str, width: int, no_color: bool, ascii_mode: bool, outcome: str
     Path("/tmp/ce-golden-home").mkdir(parents=True, exist_ok=True)
 
     def drive(stream) -> None:
-        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch(
-            "threading.Thread", _SilentThread
-        ), unittest.mock.patch.object(
+        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch("threading.Thread", _SilentThread), unittest.mock.patch.object(
             BOOTSTRAP.InstallReporter, "_enable_windows_vt", return_value=True
         ):
             _play(stream, project, outcome)
@@ -298,14 +264,7 @@ def _capture_pipe(drive) -> str:
     return stream.getvalue()
 
 
-CASES = tuple(
-    (mode, width, no_color, ascii_mode, outcome)
-    for mode in MODES
-    for width in WIDTHS
-    for no_color in (False, True)
-    for ascii_mode in (False, True)
-    for outcome in ("success", "failure")
-)
+CASES = tuple((mode, width, no_color, ascii_mode, outcome) for mode in MODES for width in WIDTHS for no_color in (False, True) for ascii_mode in (False, True) for outcome in ("success", "failure"))
 
 
 @pytest.mark.parametrize(
@@ -357,9 +316,7 @@ def test_wrapped_output_stays_within_terminal_width(width):
     env = environment(width, "tty", True, False)
 
     def drive(stream) -> None:
-        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch(
-            "threading.Thread", _SilentThread
-        ):
+        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch("threading.Thread", _SilentThread):
             reporter = BOOTSTRAP.InstallReporter(stream=stream, clock=_Clock())
             reporter.announce(PROJECT_ROOT, "ShaftHQ/chaosengine-harness", "main")
             reporter.start("Download source", remaining=(), detail=LONG_DETAIL)
@@ -408,9 +365,7 @@ def test_plain_tty_matches_pty_capture():
     env = environment(80, "tty", False, False)
 
     def drive(stream) -> None:
-        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch(
-            "threading.Thread", _SilentThread
-        ):
+        with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch("threading.Thread", _SilentThread):
             _play(stream, project, "success")
 
     assert normalize(capture_plain(drive), project) == plain
@@ -431,9 +386,7 @@ def test_plan_prints_bare_tool_names_on_stderr():
 
     Captured probe output stays on the trace the helper returns (#131).
     """
-    spec = importlib.util.spec_from_file_location(
-        "ce_prerequisites_snapshots", runtime_root(ROOT) / "prerequisites.py"
-    )
+    spec = importlib.util.spec_from_file_location("ce_prerequisites_snapshots", runtime_root(ROOT) / "prerequisites.py")
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None
     spec.loader.exec_module(module)
@@ -441,18 +394,10 @@ def test_plan_prints_bare_tool_names_on_stderr():
         project = Path(tmp)
         git_dir = project / ".git"
         git_dir.mkdir()
-        (git_dir / "config").write_text(
-            '[remote "origin"]\n\turl = https://github.com/ShaftHQ/chaosengine-harness.git\n',
-            encoding="utf-8",
-        )
+        (git_dir / "config").write_text('[remote "origin"]\n\turl = https://github.com/ShaftHQ/chaosengine-harness.git\n', encoding="utf-8", )
         stderr = io.StringIO()
         with unittest.mock.patch("sys.stderr", stderr):
-            rows = module.plan(
-                project,
-                windows=False,
-                current_mode="report",
-                cache_file=project / "cache.json",
-            )
+            rows = module.plan(project, windows=False, current_mode="report", cache_file=project / "cache.json", )
     bare = [line.strip() for line in stderr.getvalue().splitlines()]
     assert "git" not in bare and "gh" not in bare and "node" not in bare
     assert {"git", "gh", "node"} <= {row["tool"] for row in rows}

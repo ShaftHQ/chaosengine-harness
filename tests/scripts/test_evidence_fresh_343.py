@@ -25,38 +25,18 @@ def _plan(steps: list[dict]) -> dict:
         "goal": "",
         "explanation": "",
         "revision": 1,
-        "approval": {
-            "required": False,
-            "state": "approved",
-            "revision": 1,
-            "by": "owner",
-            "at": "",
-            "ref": "",
-            "comments": [],
-        },
+        "approval": {"required": False, "state": "approved", "revision": 1, "by": "owner", "at": "", "ref": "", "comments": [], },
         "steps": steps,
         "walkthrough": "walked",
     }
 
 
 def _done(evidence: list[dict], note: str = "") -> dict:
-    return {
-        "id": "s1",
-        "title": "Prove",
-        "status": "done",
-        "verify": [{"kind": "test", "spec": "pytest"}],
-        "evidence": evidence,
-        "note": note,
-    }
+    return {"id": "s1", "title": "Prove", "status": "done", "verify": [{"kind": "test", "spec": "pytest"}], "evidence": evidence, "note": note, }
 
 
 def _obs(tmp: Path, evidence: list[dict], *, note: str = "", task_start: float | None = 0) -> dict:
-    body = {
-        "proof_required": False,
-        "project_root": str(tmp),
-        "evidence_dir": str(tmp / "evidence"),
-        "plan": _plan([_done(evidence, note)]),
-    }
+    body = {"proof_required": False, "project_root": str(tmp), "evidence_dir": str(tmp / "evidence"), "plan": _plan([_done(evidence, note)]), }
     if task_start is not None:
         body["task_start"] = task_start
     return body
@@ -169,20 +149,14 @@ def test_ledger_start_sha_mismatch_and_nondict(tmp_path: Path, monkeypatch):
     bad = _plan([_done([mismatched])])
     bad["task"] = "fresh-task"
     plan_model.save(bad)
-    digest = plan_gate.evidence_findings(
-        {"project_root": str(tmp_path), "task": "fresh-task", "plan": bad}
-    )
+    digest = plan_gate.evidence_findings({"project_root": str(tmp_path), "task": "fresh-task", "plan": bad})
     assert any("sha" in line for line in digest)
     assert plan_gate.gate("fresh-task") == 1
 
     bare = _plan([_done(["command:run.log"])])  # type: ignore[arg-type]
-    nondict = plan_gate.evidence_findings(
-        {"project_root": str(tmp_path), "plan": bare, "task_start": 1}
-    )
+    nondict = plan_gate.evidence_findings({"project_root": str(tmp_path), "plan": bare, "task_start": 1})
     assert any("no evidence" in line for line in nondict)
-    pre = pre_done_review.mechanical_problems(
-        {"project_root": str(tmp_path), "plan": bare, "task_start": 1}
-    )
+    pre = pre_done_review.mechanical_problems({"project_root": str(tmp_path), "plan": bare, "task_start": 1})
     assert any("no evidence" in line for line in pre)
 
 

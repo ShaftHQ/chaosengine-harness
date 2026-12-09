@@ -31,31 +31,13 @@ def _load(name: str, relative: str):
 class BrainBridgeTest(unittest.TestCase):
     def test_anchor_supersede_and_explain(self) -> None:
         bridge = _load("ce_brain_bridge", "brain_bridge.py")
-        self.assertEqual(
-            "harness/runtime/stores_parts/00.py::resolve_palace",
-            bridge.canonical_anchor("harness\\runtime\\stores_parts\\00.py", "resolve_palace"),
-        )
+        self.assertEqual("harness/runtime/stores_parts/00.py::resolve_palace", bridge.canonical_anchor("harness\\runtime\\stores_parts\\00.py", "resolve_palace"), )
         project = Path(tempfile.mkdtemp())
         database = project / "knowledge_graph.sqlite3"
         with mock.patch.object(bridge, "_database", return_value=database):
-            first = bridge.kg_record(
-                project,
-                subject="src/a.py::Old",
-                predicate="chose",
-                obj="sqlite",
-                wing="chaosengine-harness",
-                room="retrieve",
-            )
+            first = bridge.kg_record(project, subject="src/a.py::Old", predicate="chose", obj="sqlite", wing="chaosengine-harness", room="retrieve", )
             self.assertTrue(first["ok"])
-            second = bridge.kg_record(
-                project,
-                subject="src/a.py::Old",
-                predicate="chose",
-                obj="hybrid",
-                wing="chaosengine-harness",
-                room="retrieve",
-                supersedes="src/a.py::Old",
-            )
+            second = bridge.kg_record(project, subject="src/a.py::Old", predicate="chose", obj="hybrid", wing="chaosengine-harness", room="retrieve", supersedes="src/a.py::Old", )
             self.assertTrue(second["ok"])
             live = bridge.kg_query(project, "src/a.py::Old")
             self.assertEqual(["hybrid"], [row["object"] for row in live["triples"]])
@@ -90,37 +72,13 @@ class BrainBridgeTest(unittest.TestCase):
         project = Path(tempfile.mkdtemp())
         graph = project / "graphify-out"
         graph.mkdir()
-        (graph / "graph.json").write_text(
-            json.dumps({"nodes": [{"source_file": "src/app.py", "id": "App"}]}),
-            encoding="utf-8",
-        )
-        reason = gate.file_read_block_reason(
-            project=project,
-            event_name="PreToolUse",
-            tool_name="Grep",
-            tool_input={"pattern": "resolve_palace"},
-            commands=(),
-            session_id="brain-nudge",
-        )
+        (graph / "graph.json").write_text(json.dumps({"nodes": [{"source_file": "src/app.py", "id": "App"}]}), encoding="utf-8", )
+        reason = gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Grep", tool_input={"pattern": "resolve_palace"}, commands=(), session_id="brain-nudge", )
         self.assertIsNotNone(reason)
         self.assertIn('retrieve "resolve_palace"', reason)
-        again = gate.file_read_block_reason(
-            project=project,
-            event_name="PreToolUse",
-            tool_name="Grep",
-            tool_input={"pattern": "resolve_palace"},
-            commands=(),
-            session_id="brain-nudge",
-        )
+        again = gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Grep", tool_input={"pattern": "resolve_palace"}, commands=(), session_id="brain-nudge", )
         self.assertIsNone(again)
-        narrow = gate.file_read_block_reason(
-            project=project,
-            event_name="PreToolUse",
-            tool_name="Grep",
-            tool_input={"pattern": "resolve_palace", "path": "src/app.py"},
-            commands=(),
-            session_id="brain-narrow",
-        )
+        narrow = gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Grep", tool_input={"pattern": "resolve_palace", "path": "src/app.py"}, commands=(), session_id="brain-narrow", )
         self.assertIsNone(narrow)
 
 

@@ -93,10 +93,7 @@ class GitHooksWindows562Test(unittest.TestCase):
         )
 
     def test_rendered_hooks_keep_lf_and_drop_colon_pattern(self) -> None:
-        expected = {
-            "pre-commit": '"$PY" "$(dirname "$0")/secret_guard.py" --staged || exit 1',
-            "pre-push": '"$PY" "$(dirname "$0")/secret_guard.py" --push || exit 1',
-        }
+        expected = {"pre-commit": '"$PY" "$(dirname "$0")/secret_guard.py" --staged || exit 1', "pre-push": '"$PY" "$(dirname "$0")/secret_guard.py" --push || exit 1', }
         for name, invocation in expected.items():
             text = self.git_hooks.hook_text(name)
             self.assertNotIn("\r", text)
@@ -126,22 +123,13 @@ class GitHooksWindows562Test(unittest.TestCase):
     def test_present_python_keeps_secret_guard_arguments(self) -> None:
         repo = self._repo()
         guard = repo / "secret_guard.py"
-        guard.write_text(
-            "import sys\nprint(' '.join(sys.argv[1:]))\nraise SystemExit(0)\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        guard.write_text("import sys\nprint(' '.join(sys.argv[1:]))\nraise SystemExit(0)\n", encoding="utf-8", newline="\n", )
         expected = {"pre-commit": "--staged", "pre-push": "--push"}
         for name, flag in expected.items():
             hook = self._write(repo, name, self.git_hooks.hook_text(name))
             for windir in (None, r"C:\Windows"):
                 with self.subTest(hook=name, windir=windir):
-                    result = self._run(
-                        repo,
-                        hook,
-                        self._env(repo, windir=windir),
-                        stdin="refs/heads/topic\n",
-                    )
+                    result = self._run(repo, hook, self._env(repo, windir=windir), stdin="refs/heads/topic\n", )
                     output = result.stdout + result.stderr
                     self.assertEqual(0, result.returncode, msg=output)
                     self.assertIn(flag, result.stdout)

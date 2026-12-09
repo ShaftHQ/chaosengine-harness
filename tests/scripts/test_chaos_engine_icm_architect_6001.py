@@ -54,28 +54,18 @@ class IcmArchitectHostsTests(unittest.TestCase):
 
     def test_companion_constants(self):
         self.assertIn(self.hosts.ICM_ARCHITECT_PLUGIN_NAME, self.hosts.COMPANION_PLUGIN_NAMES)
-        self.assertIn(
-            self.hosts.ICM_ARCHITECT_PLUGIN_NAME,
-            self.hosts.ADVISORY_COMPANION_PLUGIN_NAMES,
-        )
-        self.assertNotIn(
-            self.hosts.ICM_ARCHITECT_PLUGIN_NAME,
-            self.hosts.INTENSITY_COMPANION_PLUGIN_NAMES,
-        )
+        self.assertIn(self.hosts.ICM_ARCHITECT_PLUGIN_NAME, self.hosts.ADVISORY_COMPANION_PLUGIN_NAMES, )
+        self.assertNotIn(self.hosts.ICM_ARCHITECT_PLUGIN_NAME, self.hosts.INTENSITY_COMPANION_PLUGIN_NAMES, )
 
     def test_rematerialize_icm_architect(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            result = self.hosts.rematerialize_companions(
-                project, names=(self.hosts.ICM_ARCHITECT_PLUGIN_NAME,)
-            )
+            result = self.hosts.rematerialize_companions(project, names=(self.hosts.ICM_ARCHITECT_PLUGIN_NAME,))
             self.assertEqual(result["status"], "healthy")
             skill = project / "plugins/icm-architect/skills/icm-architect/SKILL.md"
             self.assertTrue(skill.is_file())
             self.assertTrue((project / "plugins/icm-architect/UPSTREAM.md").is_file())
-            self.assertTrue(
-                (project / "plugins/icm-architect/.claude-plugin/plugin.json").is_file()
-            )
+            self.assertTrue((project / "plugins/icm-architect/.claude-plugin/plugin.json").is_file())
 
 
 class IcmArchitectInstallTests(unittest.TestCase):
@@ -88,11 +78,7 @@ class IcmArchitectInstallTests(unittest.TestCase):
         options = self.install.normalize_bundle_options({"icm-architect": False})
         self.assertFalse(options["icm-architect"])
         parser = self.install.parser()
-        install = next(
-            action.choices["install"]
-            for action in parser._actions
-            if getattr(action, "choices", None) and "install" in action.choices
-        )
+        install = next(action.choices["install"] for action in parser._actions if getattr(action, "choices", None) and "install" in action.choices)
         flags = {opt for action in install._actions for opt in action.option_strings}
         self.assertIn("--without-icm-architect", flags)
 

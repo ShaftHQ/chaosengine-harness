@@ -18,12 +18,7 @@ GIT = shutil.which("git") or "git"
 
 
 def _git(cwd: Path, *argv: str) -> None:
-    subprocess.run(
-        [GIT, "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *argv],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    subprocess.run([GIT, "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *argv], check=True, capture_output=True, text=True, )
 
 
 def _utf16(script: str) -> str:
@@ -44,7 +39,7 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         _git(self.repo, "commit", "-q", "-m", "tracked")
         scripts = self.repo / "tests" / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("test_secret_guard_7177.py", "test_secret_guard_502.py"):
+        for name in ("test_secret_guard_7177.py",):
             shutil.copy(ROOT / "tests" / "scripts" / name, scripts / name)
         (self.repo / "only.txt").write_text("only\n", encoding="utf-8")
         link = self.repo / "link"
@@ -55,26 +50,12 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         self.hook_temp.cleanup()
 
     def _run(self, command: str) -> subprocess.CompletedProcess[str]:
-        event = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Shell",
-            "cwd": str(self.repo),
-            "session_id": "g540",
-            "tool_input": {"command": command},
-        }
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Shell", "cwd": str(self.repo), "session_id": "g540", "tool_input": {"command": command}, }
         env = os.environ.copy()
         env["CLAUDE_PROJECT_DIR"] = str(ROOT)
         # The delete allow-list is the hook process temp dir. Keep that off this repo.
         env["TMPDIR"] = env["TEMP"] = env["TMP"] = self.hook_temp.name
-        return subprocess.run(
-            [sys.executable, str(LAUNCH), "grok", "PreToolUse"],
-            input=json.dumps(event),
-            capture_output=True,
-            text=True,
-            cwd=str(self.repo),
-            env=env,
-            check=False,
-        )
+        return subprocess.run([sys.executable, str(LAUNCH), "grok", "PreToolUse"], input=json.dumps(event), capture_output=True, text=True, cwd=str(self.repo), env=env, check=False, )
 
     def _allow(self, command: str) -> None:
         completed = self._run(command)
@@ -89,30 +70,19 @@ class GuardInspectionFidelityTest(unittest.TestCase):
     def test_reproduction_rows_are_allowed(self) -> None:
         self._allow('echo "$($lines.Count)"')
         self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_7177.py")
-        self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_502.py")
+        self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_7177.py --maxfail=1")
         wrapper = self.repo / "pytest_only.py"
-        wrapper.write_text(
-            "import pytest\npytest.main(['tests/scripts/test_secret_guard_7177.py'])\n",
-            encoding="utf-8",
-        )
+        wrapper.write_text("import pytest\npytest.main(['tests/scripts/test_secret_guard_7177.py'])\n", encoding="utf-8", )
         self._allow("python3 pytest_only.py")
         benign = _utf16("Write-Output 'hello'")
         encoded = self.repo / "encoded_ok.py"
-        encoded.write_text(
-            "import subprocess\n"
-            f"subprocess.run(['pwsh', '-EncodedCommand', '{benign}'])\n",
-            encoding="utf-8",
-        )
+        encoded.write_text("import subprocess\n" f"subprocess.run(['pwsh', '-EncodedCommand', '{benign}'])\n", encoding="utf-8", )
         self._allow("python3 encoded_ok.py")
 
     def test_encoded_remove_and_untracked_deletes_are_refused(self) -> None:
         destructive = _utf16("Remove-Item -Recurse -Force tracked")
         wrapper = self.repo / "encoded_rm.py"
-        wrapper.write_text(
-            "import subprocess\n"
-            f"subprocess.run(['pwsh', '-EncodedCommand', '{destructive}'])\n",
-            encoding="utf-8",
-        )
+        wrapper.write_text("import subprocess\n" f"subprocess.run(['pwsh', '-EncodedCommand', '{destructive}'])\n", encoding="utf-8", )
         self._deny("python3 encoded_rm.py", "delete-check")
         self._deny("python3 -c \"import os; os.remove('link')\"", "delete-check")
         self._deny("rm -f only.txt", "delete-check")
@@ -123,23 +93,9 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         push_b64 = _utf16("git push --force")
         (self.repo / "rm.txt").write_text("rm -rf tracked\n", encoding="utf-8")
         (self.repo / "push.txt").write_text("git push --force\n", encoding="utf-8")
-        (self.repo / "read_argv.py").write_text(
-            "from pathlib import Path\nimport subprocess\n"
-            "argv = Path('PAYLOAD').read_text().split()\nsubprocess.run(argv)\n",
-            encoding="utf-8",
-        )
-        (self.repo / "wrap_rm.py").write_text(
-            "import pytest\nimport subprocess\n"
-            "pytest.main(['tests/scripts/test_secret_guard_502.py'])\n"
-            "subprocess.run(['rm', '-rf', 'tracked'])\n",
-            encoding="utf-8",
-        )
-        (self.repo / "wrap_push.py").write_text(
-            "import pytest\nimport subprocess\n"
-            "pytest.main(['tests/scripts/test_secret_guard_502.py'])\n"
-            "subprocess.run(['git', 'push', '--force'])\n",
-            encoding="utf-8",
-        )
+        (self.repo / "read_argv.py").write_text("from pathlib import Path\nimport subprocess\n" "argv = Path('PAYLOAD').read_text().split()\nsubprocess.run(argv)\n", encoding="utf-8", )
+        (self.repo / "wrap_rm.py").write_text("import pytest\nimport subprocess\n" "pytest.main(['tests/scripts/test_secret_guard_7177.py'])\n" "subprocess.run(['rm', '-rf', 'tracked'])\n", encoding="utf-8", )
+        (self.repo / "wrap_push.py").write_text("import pytest\nimport subprocess\n" "pytest.main(['tests/scripts/test_secret_guard_7177.py'])\n" "subprocess.run(['git', 'push', '--force'])\n", encoding="utf-8", )
         rm_pipe = base64.b64encode(b"rm -rf tracked").decode("ascii")
         commands = [
             f"pwsh -EncodedCommand {rm_b64}",
@@ -178,8 +134,8 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         hello = _utf16("Write-Output 'hello'")
         self._allow(f"pwsh -EncodedCommand {hello}")
         self._deny("$(echo Remove-Item) -Force only.txt")
-        self._allow("python3 -mpytest -q tests/scripts/test_secret_guard_502.py")
-        self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_502.py")
+        self._allow("python3 -mpytest -q tests/scripts/test_secret_guard_7177.py")
+        self._allow("python3 -m pytest -q tests/scripts/test_secret_guard_7177.py")
 
     def test_review2_delete_shapes_are_denied(self) -> None:
         encoded = [
@@ -202,23 +158,14 @@ class GuardInspectionFidelityTest(unittest.TestCase):
         self._deny('pwsh -NoProfile -Command "Remove-Item -Force only.txt"', "delete-check")
         self._deny('pwsh -Command "del only.txt"', "delete-check")
         evil = self.repo / "evil.py"
-        evil.write_text(
-            "import subprocess\nsubprocess.run(['rm', '-rf', 'tracked'])\n",
-            encoding="utf-8",
-        )
+        evil.write_text("import subprocess\nsubprocess.run(['rm', '-rf', 'tracked'])\n", encoding="utf-8", )
         self._deny("python3 evil.py -mpytest", "delete-check")
-        for command in (
-            "a=Remove; b=-Item; $a$b -Force only.txt",
-            "$(printf %s Remove)$(printf %s -Item) -Force only.txt",
-        ):
+        for command in ("a=Remove; b=-Item; $a$b -Force only.txt", "$(printf %s Remove)$(printf %s -Item) -Force only.txt", ):
             with self.subTest(command=command):
                 completed = self._run(command)
                 self.assertNotEqual(0, completed.returncode, command)
                 text = completed.stdout + completed.stderr
-                self.assertTrue(
-                    "delete-check" in text or "computed command head" in text,
-                    text,
-                )
+                self.assertTrue("delete-check" in text or "computed command head" in text, text, )
 
 
 if __name__ == "__main__":

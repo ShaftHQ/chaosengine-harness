@@ -22,15 +22,7 @@ def _load():
 
 
 def _body(text: str) -> dict:
-    return {
-        "pr": {
-            "body": text,
-            "labels": [{"name": "bug"}],
-            "files": [],
-        },
-        "checks": [],
-        "human": True,
-    }
+    return {"pr": {"body": text, "labels": [{"name": "bug"}], "files": [], }, "checks": [], "human": True, }
 
 
 def _linked(rows: list[tuple[str, str, str]]) -> str:

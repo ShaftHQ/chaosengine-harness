@@ -16,10 +16,7 @@ import harness_reachability as reach  # noqa: E402
 
 BASE = "skills/technical-presentations"
 SKILL = f"{BASE}/SKILL.md"
-CARDS = [
-    f"{BASE}/references/{name}.md"
-    for name in ("plan", "slide", "technical", "teach", "review", "sources")
-]
+CARDS = [f"{BASE}/references/{name}.md" for name in ("plan", "slide", "technical", "teach", "review", "sources")]
 ROUTER = skills_root(ROOT) / "chaos-engine/SKILL.md"
 HOST_CONTEXTS = {
     "claude": ["docs/guides/tools/claude.md"],
@@ -67,10 +64,7 @@ class TechnicalPresentationsParityTest(unittest.TestCase):
                 self.assertEqual([], [path for path in expected if path not in reached])
 
     def test_one_source_no_host_copies(self) -> None:
-        copies = [
-            path for path in ROOT.glob("**/technical-presentations/SKILL.md")
-            if ".chaos-engine" not in path.parts and ".git" not in path.parts
-        ]
+        copies = [path for path in ROOT.glob("**/technical-presentations/SKILL.md") if ".chaos-engine" not in path.parts and ".git" not in path.parts]
         self.assertEqual([skills_root(ROOT) / "technical-presentations" / "SKILL.md"], copies)
 
     def test_parity_row_covers_every_host(self) -> None:
@@ -80,10 +74,7 @@ class TechnicalPresentationsParityTest(unittest.TestCase):
 
     def test_on_demand_only_never_in_the_always_loaded_router(self) -> None:
         self.assertNotIn("technical-presentations", ROUTER.read_text(encoding="utf-8"))
-        self.assertIn(
-            "../skills/technical-presentations/SKILL.md",
-            _text("references/level-1-catalog.md"),
-        )
+        self.assertIn("../skills/technical-presentations/SKILL.md", _text("references/level-1-catalog.md"), )
 
     def test_skill_opens_with_both_retrieves(self) -> None:
         body = _text(SKILL).split("## Card index", 1)[0]

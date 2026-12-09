@@ -38,59 +38,29 @@ class Issue545OrchestratorBudgetTest(unittest.TestCase):
         read = {"file_path": "harness/runtime/context_budget.py"}
         for _ in range(24):
             self.budget.product_read_post_note(session, "Read", read, execution_mode="orchestrated")
-        warned = self.budget.product_read_post_note(
-            session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated"
-        )
+        warned = self.budget.product_read_post_note(session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated")
         self.assertIn("25", warned)
         self.assertIn("dispatch a scoped writer or consultant", warned.casefold())
-        early = self.budget.product_read_block_reason(
-            session, "Read", read, execution_mode="orchestrated"
-        )
+        early = self.budget.product_read_block_reason(session, "Read", read, execution_mode="orchestrated")
         self.assertIsNone(early)
         for _ in range(24):
-            self.budget.product_read_post_note(
-                session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated"
-            )
-        denied = self.budget.product_read_block_reason(
-            session, "Read", read, execution_mode="orchestrated"
-        )
+            self.budget.product_read_post_note(session, "Grep", {"pattern": "budget"}, execution_mode="orchestrated")
+        denied = self.budget.product_read_block_reason(session, "Read", read, execution_mode="orchestrated")
         self.assertIsNotNone(denied)
         self.assertIn("50", denied or "")
-        self.assertIsNone(
-            self.budget.product_read_block_reason(session, "Read", read, execution_mode="single")
-        )
-        retrieve = {
-            "command": "python3 harness/tool.py retrieve --store graphify",
-        }
-        self.assertIsNone(
-            self.budget.product_read_block_reason(
-                session, "Shell", retrieve, execution_mode="orchestrated"
-            )
-        )
-        self.assertEqual(
-            "",
-            self.budget.product_read_post_note(
-                session, "Shell", retrieve, execution_mode="orchestrated"
-            ),
-        )
-        self.budget.product_read_post_note(
-            session, "Task", {"prompt": "writer"}, execution_mode="orchestrated"
-        )
-        self.assertIsNone(
-            self.budget.product_read_block_reason(
-                session, "Read", read, execution_mode="orchestrated"
-            )
-        )
+        self.assertIsNone(self.budget.product_read_block_reason(session, "Read", read, execution_mode="single"))
+        retrieve = {"command": "python3 harness/tool.py retrieve --store graphify", }
+        self.assertIsNone(self.budget.product_read_block_reason(session, "Shell", retrieve, execution_mode="orchestrated"))
+        self.assertEqual("", self.budget.product_read_post_note(session, "Shell", retrieve, execution_mode="orchestrated"), )
+        self.budget.product_read_post_note(session, "Task", {"prompt": "writer"}, execution_mode="orchestrated")
+        self.assertIsNone(self.budget.product_read_block_reason(session, "Read", read, execution_mode="orchestrated"))
 
     def test_session_memory_card_lists_at_most_five_titles(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             topics = Path(temporary) / ".memory" / "topics"
             topics.mkdir(parents=True)
             for index in range(1, 9):
-                (topics / f"{index:02d}-topic.md").write_text(
-                    f"# Topic {index}\nbody that must stay off the card\n",
-                    encoding="utf-8",
-                )
+                (topics / f"{index:02d}-topic.md").write_text(f"# Topic {index}\nbody that must stay off the card\n", encoding="utf-8", )
             card = self.budget.session_memory_card(Path(temporary))
         self.assertLessEqual(int(card["listed"]), 5)
         self.assertEqual(5, len(card["titles"]))
@@ -100,9 +70,7 @@ class Issue545OrchestratorBudgetTest(unittest.TestCase):
         self.assertNotIn("body that must stay off the card", card["text"])
 
     def test_consultant_decision_rejects_a_decision_that_omits_covering_tests(self) -> None:
-        omitted = self.budget.consultant_decision_rejection(
-            "treat a prior install as core_install_py only"
-        )
+        omitted = self.budget.consultant_decision_rejection("treat a prior install as core_install_py only")
         self.assertIsNotNone(omitted)
         self.assertIn("omitted covering tests", omitted or "")
         with tempfile.TemporaryDirectory() as temporary:
@@ -111,16 +79,9 @@ class Issue545OrchestratorBudgetTest(unittest.TestCase):
             tests.mkdir(parents=True)
             covering = tests / "test_chaos_engine_bootstrap.py"
             covering.write_text("def test_rollback():\n    return 1\n", encoding="utf-8")
-            named = (
-                "Decision: narrow the prior-install check.\n"
-                "Covering tests: tests/scripts/test_chaos_engine_bootstrap.py\n"
-                "Expected: rollback still fails when only core_install_py is present.\n"
-            )
+            named = ("Decision: narrow the prior-install check.\n" "Covering tests: tests/scripts/test_chaos_engine_bootstrap.py\n" "Expected: rollback still fails when only core_install_py is present.\n")
             self.assertIsNone(self.budget.consultant_decision_rejection(named, root))
-            missing = named.replace(
-                "tests/scripts/test_chaos_engine_bootstrap.py",
-                "tests/scripts/test_missing_rollback.py",
-            )
+            missing = named.replace("tests/scripts/test_chaos_engine_bootstrap.py", "tests/scripts/test_missing_rollback.py", )
             rejected = self.budget.consultant_decision_rejection(missing, root)
         self.assertIsNotNone(rejected)
         self.assertIn("missing covering test", rejected or "")
@@ -133,27 +94,14 @@ class Issue545OrchestratorBudgetTest(unittest.TestCase):
             skill = root / "harness" / "skills" / "demo"
             skill.mkdir(parents=True)
             skill_file = skill / "SKILL.md"
-            skill_file.write_text(
-                "See [consult first](references/consult-first.md).\n",
-                encoding="utf-8",
-            )
-            failed = subprocess.run(
-                [sys.executable, str(DEAD_REFERENCE), str(root)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            skill_file.write_text("See [consult first](references/consult-first.md).\n", encoding="utf-8", )
+            failed = subprocess.run([sys.executable, str(DEAD_REFERENCE), str(root)], capture_output=True, text=True, check=False, )
             self.assertNotEqual(0, failed.returncode)
             self.assertIn("references/consult-first.md", failed.stderr)
             target = skill / "references" / "consult-first.md"
             target.parent.mkdir(parents=True)
             target.write_text("# Consult first\n", encoding="utf-8")
-            passed = subprocess.run(
-                [sys.executable, str(DEAD_REFERENCE), str(root)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            passed = subprocess.run([sys.executable, str(DEAD_REFERENCE), str(root)], capture_output=True, text=True, check=False, )
         self.assertEqual(0, passed.returncode, passed.stderr)
 
 

@@ -25,26 +25,57 @@ SOURCE = ROOT
 def _ignore_checkout(directory, names):
     skipped = set(shutil.ignore_patterns("__pycache__", "*.pyc")(directory, names))
     if Path(directory).resolve() == SOURCE.resolve():
-        skipped.update(name for name in names if name.startswith("tmp"))
-        skipped.update({".agents", ".grok", ".git"} & set(names))
+        skipped.update(name for name in names if name.startswith(("tmp", ".chaos-engine")))
+        skipped.update({".agents", ".grok", ".git", "graphify-out", "tests", "docs", "addons", "scripts"} & set(names))
     return skipped
 
 
+_CACHED_SOURCE: Path | None = None
+
+
 def _copy_checkout(destination: Path) -> None:
+    if _CACHED_SOURCE is not None and _CACHED_SOURCE.is_dir():
+        shutil.copytree(_CACHED_SOURCE, destination)
+        return
     try:
         shutil.copytree(SOURCE, destination, ignore=_ignore_checkout)
     except shutil.Error as error:
         rows = error.args[0] if error.args else []
-        if not rows or any(
-            not (
-                isinstance(row, tuple)
-                and len(row) >= 3
-                and Path(str(row[0])).name.startswith("tmp")
-                and "No such file or directory" in str(row[2])
-            )
-            for row in rows
-        ):
+        if not rows or any(not (isinstance(row, tuple) and len(row) >= 3 and Path(str(row[0])).name.startswith("tmp") and "No such file or directory" in str(row[2])) for row in rows):
             raise
+
+
+_HERMETIC_HOST_CLIS = frozenset({"claude", "codex", "cursor", "opencode", "grok", "copilot", "gemini", "antigravity", "memory", "mempalace", "graphify", "code", "uv"})
+_ORIG_SHUTIL_WHICH = shutil.which
+_HERMETIC_HOME_DIR: tempfile.TemporaryDirectory[str] | None = None
+_HERMETIC_ENV_PATCH = None
+_HERMETIC_WHICH_PATCH = None
+
+
+def setUpModule() -> None:  # noqa: N802 - unittest hook for hermetic #714 isolation.
+    global _HERMETIC_HOME_DIR, _HERMETIC_ENV_PATCH, _HERMETIC_WHICH_PATCH, _CACHED_SOURCE
+    import os
+
+    _HERMETIC_HOME_DIR = tempfile.TemporaryDirectory()
+    home = Path(_HERMETIC_HOME_DIR.name)
+    cached = Path(_HERMETIC_HOME_DIR.name) / "_src_template"
+    shutil.copytree(SOURCE, cached, ignore=_ignore_checkout)
+    _CACHED_SOURCE = cached
+    _HERMETIC_ENV_PATCH = mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "XDG_DATA_HOME": str(home / ".local" / "share"), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local" / "state"), "LOCALAPPDATA": str(home / "AppData" / "Local")})
+    _HERMETIC_ENV_PATCH.start()
+    _HERMETIC_WHICH_PATCH = mock.patch("shutil.which", side_effect=lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_SHUTIL_WHICH(cmd, *a, **kw))
+    _HERMETIC_WHICH_PATCH.start()
+
+
+def tearDownModule() -> None:  # noqa: N802 - unittest hook cleanup.
+    global _CACHED_SOURCE
+    _CACHED_SOURCE = None
+    if _HERMETIC_WHICH_PATCH is not None:
+        _HERMETIC_WHICH_PATCH.stop()
+    if _HERMETIC_ENV_PATCH is not None:
+        _HERMETIC_ENV_PATCH.stop()
+    if _HERMETIC_HOME_DIR is not None:
+        _HERMETIC_HOME_DIR.cleanup()
 
 
 def load(path: Path, name: str):
@@ -53,6 +84,10 @@ def load(path: Path, name: str):
         raise AssertionError(f"failed to load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if path == INSTALL:
+        module.receipt_shim_hosts = lambda *_a, **_kw: ()
+        if hasattr(module, "shutil"):
+            module.shutil.which = lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_SHUTIL_WHICH(cmd, *a, **kw)
     return module
 
 
@@ -69,27 +104,10 @@ class AccountDependencyController:
         receipt = {
             "schemaVersion": 2,
             "scope": "user",
-            "components": {
-                name: {"status": "healthy", "action": "reused"}
-                for name in (
-                    "uv",
-                    "python",
-                    "node",
-                    "java",
-                    "mempalace",
-                    "graphify",
-                    "memory",
-                    "context7",
-                )
-            },
-            "commands": {
-                name: str(Path(sys.executable).resolve())
-                for name in ("python3", "node", "memory-mcp", "mempalace-mcp")
-            },
+            "components": {name: {"status": "healthy", "action": "reused"} for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7", )},
+            "commands": {name: str(Path(sys.executable).resolve()) for name in ("python3", "node", "memory-mcp", "mempalace-mcp")},
         }
-        project.joinpath(".chaos-engine-dependencies.json").write_text(
-            json.dumps(receipt), encoding="utf-8"
-        )
+        project.joinpath(".chaos-engine-dependencies.json").write_text(json.dumps(receipt), encoding="utf-8")
         return receipt
 
 
@@ -106,11 +124,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 def restore_snapshot(self, project, saved):
                     raise ValueError("ChaosEngine host snapshot is invalid")
 
-            install._restore_captured_host_snapshot(
-                project,
-                Controller(),
-                {"raw": raw, "receipt": {"phase": "installed"}, "images": {"AGENTS.md": b""}},
-            )
+            install._restore_captured_host_snapshot(project, Controller(), {"raw": raw, "receipt": {"phase": "installed"}, "images": {"AGENTS.md": b""}}, )
             self.assertEqual((project / ".chaos-engine-hosts.json").read_bytes(), raw)
 
 
@@ -126,9 +140,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 def restore_snapshot(self, project, saved):
                     calls.append(saved)
 
-            install._restore_captured_host_snapshot(
-                project, Controller(), {"raw": raw, "receipt": {"phase": "installed"}}
-            )
+            install._restore_captured_host_snapshot(project, Controller(), {"raw": raw, "receipt": {"phase": "installed"}})
             self.assertEqual((project / ".chaos-engine-hosts.json").read_bytes(), raw)
             self.assertEqual(calls, [])
 
@@ -138,10 +150,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
         install = load(INSTALL, "chaos_engine_install_6127_prior_image")
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / ".chaos-engine-hosts.json"
-            path.write_text(
-                json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "a" * 40}),
-                encoding="utf-8",
-            )
+            path.write_text(json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "a" * 40}), encoding="utf-8", )
             image = install._prior_host_receipt_image(path)
         self.assertIsInstance(image, dict)
         self.assertIsInstance(image["raw"], bytes)
@@ -153,115 +162,54 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             project = Path(temporary)
             core = project / ".chaos-engine"
             core.mkdir()
-            (project / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}),
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "phase": "installed",
-                        "coreCommit": "a" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-dependencies.json").write_text(json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}), encoding="utf-8", )
+            (project / ".chaos-engine-hosts.json").write_text(json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "a" * 40, }), encoding="utf-8", )
             (project / f".chaos-engine-hosts.active-{'c' * 64}").write_bytes(b"")
-            manifest = {
-                "source": {"commit": "b" * 40},
-                "distribution": {"id": "repository", "policySha256": "0" * 64},
-            }
-            with mock.patch.object(
-                install, "try_verify_install", return_value=manifest
-            ), mock.patch.object(
+            manifest = {"source": {"commit": "b" * 40}, "distribution": {"id": "repository", "policySha256": "0" * 64}, }
+            with mock.patch.object(install, "try_verify_install", return_value=manifest), mock.patch.object(
                 install, "peek_host_token", return_value="c" * 64
-            ), mock.patch.object(
-                install, "load_installed_controller"
-            ) as loaded:
+            ), mock.patch.object(install, "load_installed_controller") as loaded:
                 self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
                 self.assertTrue(install.wiped_runtime_recovery_needed(project))
                 moved = install.quarantine_orphaned_host_receipt(project)
             loaded.assert_not_called()
             self.assertIsNotNone(moved)
             self.assertFalse((project / ".chaos-engine-hosts.json").exists())
-            self.assertFalse(
-                (project / f".chaos-engine-hosts.active-{'c' * 64}").exists()
-            )
-            self.assertTrue(
-                (project / ".chaos-engine-state" / "orphaned-hosts-receipt.json").exists()
-            )
+            self.assertFalse((project / f".chaos-engine-hosts.active-{'c' * 64}").exists())
+            self.assertTrue((project / ".chaos-engine-state" / "orphaned-hosts-receipt.json").exists())
 
     def test_token_mismatch_with_deps_quarantines_without_receipt_commit_check(self):
         install = load(INSTALL, "chaos_engine_install_5633_token")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine").mkdir()
-            (project / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}),
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "phase": "installed",
-                        "coreCommit": "b" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-dependencies.json").write_text(json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}), encoding="utf-8", )
+            (project / ".chaos-engine-hosts.json").write_text(json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "b" * 40, }), encoding="utf-8", )
             (project / f".chaos-engine-hosts.active-{'d' * 64}").write_bytes(b"")
-            manifest = {
-                "source": {"commit": "b" * 40},
-                "distribution": {"id": "repository", "policySha256": "0" * 64},
-            }
-            with mock.patch.object(
-                install, "try_verify_install", return_value=manifest
-            ), mock.patch.object(
+            manifest = {"source": {"commit": "b" * 40}, "distribution": {"id": "repository", "policySha256": "0" * 64}, }
+            with mock.patch.object(install, "try_verify_install", return_value=manifest), mock.patch.object(
                 install, "peek_host_token", return_value="c" * 64
             ):
                 self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
                 moved = install.quarantine_orphaned_host_receipt(project)
             self.assertIsNotNone(moved)
-            self.assertFalse(
-                (project / f".chaos-engine-hosts.active-{'d' * 64}").exists()
-            )
+            self.assertFalse((project / f".chaos-engine-hosts.active-{'d' * 64}").exists())
 
     def test_healthy_matching_deps_core_not_quarantined(self):
         install = load(INSTALL, "chaos_engine_install_5633_healthy")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine").mkdir()
-            (project / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}),
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "phase": "installed",
-                        "coreCommit": "b" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-dependencies.json").write_text(json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}), encoding="utf-8", )
+            (project / ".chaos-engine-hosts.json").write_text(json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "b" * 40, }), encoding="utf-8", )
             token = "c" * 64
             (project / f".chaos-engine-hosts.active-{token}").write_bytes(b"")
-            manifest = {
-                "source": {"commit": "b" * 40},
-                "distribution": {"id": "repository", "policySha256": "0" * 64},
-            }
+            manifest = {"source": {"commit": "b" * 40}, "distribution": {"id": "repository", "policySha256": "0" * 64}, }
             healthy = mock.Mock(return_value={"status": "healthy"})
             controller = SimpleNamespace(verify=healthy)
-            with mock.patch.object(
-                install, "try_verify_install", return_value=manifest
-            ), mock.patch.object(
+            with mock.patch.object(install, "try_verify_install", return_value=manifest), mock.patch.object(
                 install, "peek_host_token", return_value=token
-            ), mock.patch.object(
-                install, "load_installed_controller", return_value=controller
-            ):
+            ), mock.patch.object(install, "load_installed_controller", return_value=controller):
                 self.assertFalse(install.upgrade_host_receipt_drift_needed(project))
                 self.assertIsNone(install.quarantine_orphaned_host_receipt(project))
             self.assertTrue((project / ".chaos-engine-hosts.json").exists())
@@ -272,41 +220,20 @@ class HostAdapterDrift5633Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine").mkdir()
-            (project / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}),
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine-hosts.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "phase": "installed",
-                        "coreCommit": "b" * 40,
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-dependencies.json").write_text(json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}), encoding="utf-8", )
+            (project / ".chaos-engine-hosts.json").write_text(json.dumps({"schemaVersion": 1, "phase": "installed", "coreCommit": "b" * 40, }), encoding="utf-8", )
             token = "c" * 64
             (project / f".chaos-engine-hosts.active-{token}").write_bytes(b"")
-            manifest = {
-                "source": {"commit": "b" * 40},
-                "distribution": {"id": "repository", "policySha256": "0" * 64},
-            }
+            manifest = {"source": {"commit": "b" * 40}, "distribution": {"id": "repository", "policySha256": "0" * 64}, }
 
             def boom(project_arg, core_commit=None):
                 del project_arg, core_commit
-                raise ValueError(
-                    f"ChaosEngine host adapter drift detected: {project / 'x'}"
-                )
+                raise ValueError(f"ChaosEngine host adapter drift detected: {project / 'x'}")
 
             controller = SimpleNamespace(verify=boom)
-            with mock.patch.object(
-                install, "try_verify_install", return_value=manifest
-            ), mock.patch.object(
+            with mock.patch.object(install, "try_verify_install", return_value=manifest), mock.patch.object(
                 install, "peek_host_token", return_value=token
-            ), mock.patch.object(
-                install, "load_installed_controller", return_value=controller
-            ):
+            ), mock.patch.object(install, "load_installed_controller", return_value=controller):
                 self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
                 moved = install.quarantine_orphaned_host_receipt(project)
             self.assertIsNotNone(moved)
@@ -326,15 +253,11 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             mcp_path = project / ".mcp.json"
-            before_mcp = (
-                mcp_path.read_text(encoding="utf-8") if mcp_path.is_file() else "{}\n"
-            )
+            before_mcp = (mcp_path.read_text(encoding="utf-8") if mcp_path.is_file() else "{}\n")
             payload = json.loads(before_mcp) if before_mcp.strip() else {}
             if not isinstance(payload, dict):
                 payload = {}
@@ -342,17 +265,10 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             if not isinstance(servers, dict):
                 servers = {}
                 payload["mcpServers"] = servers
-            servers["user-foreign-5633"] = {
-                "command": "keep-me",
-                "args": ["--foreign"],
-            }
-            mcp_path.write_text(
-                json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            servers["user-foreign-5633"] = {"command": "keep-me", "args": ["--foreign"], }
+            mcp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             # Rebind once so receipt after images include the foreign MCP server.
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 repaired = install.repair_component(project, "hosts")
             self.assertEqual("repaired", repaired["status"])
 
@@ -360,15 +276,11 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             self.assertTrue(marketplace.is_file())
             drifted = json.loads(marketplace.read_text(encoding="utf-8"))
             drifted["name"] = "drifted-by-git-restore-5633"
-            marketplace.write_text(
-                json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            marketplace.write_text(json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
             self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
             # Pre-heal repair path used to fail closed; must succeed now.
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 result = install.repair_component(project, "hosts")
             self.assertEqual("repaired", result["status"])
             self.assertEqual("rebind", result["action"])
@@ -376,10 +288,7 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             self.assertTrue((project / ".chaos-engine-hosts.json").exists())
             healed_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
             self.assertIn("user-foreign-5633", healed_mcp.get("mcpServers", {}))
-            self.assertEqual(
-                "keep-me",
-                healed_mcp["mcpServers"]["user-foreign-5633"]["command"],
-            )
+            self.assertEqual("keep-me", healed_mcp["mcpServers"]["user-foreign-5633"]["command"], )
 
     def test_reinstall_heals_drift_without_manual_quarantine(self):
         install = load(INSTALL, "chaos_engine_install_5633_reinstall")
@@ -394,28 +303,20 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             marketplace = project / ".claude-plugin" / "marketplace.json"
             drifted = json.loads(marketplace.read_text(encoding="utf-8"))
             drifted["name"] = "drifted-upgrade-5633"
-            marketplace.write_text(
-                json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            marketplace.write_text(json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "2" * 40)
 
             self.assertFalse(install.upgrade_host_receipt_drift_needed(project))
-            receipt = json.loads(
-                (project / ".chaos-engine-hosts.json").read_text(encoding="utf-8")
-            )
+            receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
             self.assertEqual("2" * 40, receipt.get("coreCommit"))
 
     def test_rematerialize_preflight_drift_self_heals_without_fail_close(self):
@@ -432,45 +333,29 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             mcp_path = project / ".mcp.json"
             payload = json.loads(mcp_path.read_text(encoding="utf-8"))
-            payload.setdefault("mcpServers", {})["user-foreign-5685"] = {
-                "command": "keep-me",
-                "args": ["--foreign"],
-            }
-            mcp_path.write_text(
-                json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            payload.setdefault("mcpServers", {})["user-foreign-5685"] = {"command": "keep-me", "args": ["--foreign"], }
+            mcp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             marketplace = project / ".claude-plugin" / "marketplace.json"
             drifted = json.loads(marketplace.read_text(encoding="utf-8"))
             drifted["name"] = "drifted-provision-5685"
-            marketplace.write_text(
-                json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            marketplace.write_text(json.dumps(drifted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             self.assertTrue((project / ".chaos-engine-hosts.json").is_file())
             self.assertTrue((project / ".chaos-engine").is_dir())
 
-            with mock.patch.object(
-                install, "upgrade_host_receipt_drift_needed", return_value=False
-            ), mock.patch.object(
+            with mock.patch.object(install, "upgrade_host_receipt_drift_needed", return_value=False), mock.patch.object(
                 install, "load_dependency_controller", side_effect=account_loader
             ):
                 install.install_with_dependencies(project, source, "2" * 40)
 
-            receipt = json.loads(
-                (project / ".chaos-engine-hosts.json").read_text(encoding="utf-8")
-            )
+            receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
             self.assertEqual("2" * 40, receipt.get("coreCommit"))
             healed_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
-            self.assertEqual(
-                "keep-me",
-                healed_mcp["mcpServers"]["user-foreign-5685"]["command"],
-            )
+            self.assertEqual("keep-me", healed_mcp["mcpServers"]["user-foreign-5685"]["command"], )
             self.assertTrue((project / ".chaos-engine").is_dir())
 
     def test_preflight_snapshot_invalid_self_heals_on_upgrade_bind(self):
@@ -481,26 +366,13 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             project = root / "project"
             project.mkdir()
             source = root / "chaos-engine-source"
-
-            def _ignore_runtime(_directory, names):
-                return {
-                    name
-                    for name in names
-                    if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"}
-                    or name.startswith(".chaos-engine")
-                    or name.startswith("tmp")
-                    or name.endswith(".pyc")
-                }
-
-            shutil.copytree(SOURCE, source, ignore=_ignore_runtime)
+            _copy_checkout(source)
             load_controller = install.load_dependency_controller
 
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             real_load = install.load_installed_controller
@@ -513,38 +385,24 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 original = controller.install
 
                 def install_with_one_invalid_snapshot(*args, **kwargs):
-                    if (
-                        not raised["done"]
-                        and kwargs.get("core_commit") == "2" * 40
-                        and "upgrade_snapshot" in kwargs
-                    ):
+                    if (not raised["done"] and kwargs.get("core_commit") == "2" * 40 and "upgrade_snapshot" in kwargs):
                         raised["done"] = True
-                        raise ValueError(
-                            "ChaosEngine host preflight snapshot is invalid"
-                        )
+                        raise ValueError("ChaosEngine host preflight snapshot is invalid")
                     return original(*args, **kwargs)
 
                 controller.install = install_with_one_invalid_snapshot
                 return controller
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ), mock.patch.object(
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader), mock.patch.object(
                 install, "load_installed_controller", side_effect=load_hosts
             ):
                 install.install_with_dependencies(project, source, "2" * 40)
 
             self.assertTrue(raised["done"])
-            receipt = json.loads(
-                (project / ".chaos-engine-hosts.json").read_text(encoding="utf-8")
-            )
+            receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
             self.assertEqual("2" * 40, receipt.get("coreCommit"))
             self.assertTrue((project / ".chaos-engine").is_dir())
-            self.assertTrue(
-                install._is_healable_host_drift(
-                    ValueError("ChaosEngine host preflight snapshot is invalid")
-                )
-            )
+            self.assertTrue(install._is_healable_host_drift(ValueError("ChaosEngine host preflight snapshot is invalid")))
 
     def test_live_bind_drift_rebind_keeps_exact_prior_receipt(self):
         """#6126: quarantine+rebind must keep upgrade_snapshot for a real rollback."""
@@ -554,25 +412,13 @@ class HostAdapterDrift5633Test(unittest.TestCase):
             project = root / "project"
             project.mkdir()
             source = root / "chaos-engine-source"
-            def _ignore_runtime(_directory, names):
-                return {
-                    name
-                    for name in names
-                    if name in {"__pycache__", "graphify-out", ".agents", ".grok", ".git"}
-                    or name.startswith(".chaos-engine")
-                    or name.startswith("tmp")
-                    or name.endswith(".pyc")
-                }
-
-            shutil.copytree(SOURCE, source, ignore=_ignore_runtime)
+            _copy_checkout(source)
             load_controller = install.load_dependency_controller
 
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             real_load = install.load_installed_controller
@@ -585,39 +431,27 @@ class HostAdapterDrift5633Test(unittest.TestCase):
                 original = controller.install
 
                 def install_with_one_drift(*args, **kwargs):
-                    if (
-                        not raised["done"]
-                        and kwargs.get("core_commit") == "2" * 40
-                        and "upgrade_snapshot" in kwargs
-                    ):
+                    if (not raised["done"] and kwargs.get("core_commit") == "2" * 40 and "upgrade_snapshot" in kwargs):
                         raised["done"] = True
-                        raise ValueError(
-                            "ChaosEngine host adapter drift detected: .claude/settings.json"
-                        )
+                        raise ValueError("ChaosEngine host adapter drift detected: .claude/settings.json")
                     return original(*args, **kwargs)
 
                 controller.install = install_with_one_drift
                 return controller
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ), mock.patch.object(
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader), mock.patch.object(
                 install, "load_installed_controller", side_effect=load_hosts
             ):
                 install.install_with_dependencies(project, source, "2" * 40)
 
             self.assertTrue(raised["done"])
-            receipt = json.loads(
-                (project / ".chaos-engine-hosts.json").read_text(encoding="utf-8")
-            )
+            receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
             self.assertEqual("2" * 40, receipt.get("coreCommit"))
             self.assertIsInstance(receipt.get("rollbackPreviousReceipt"), str)
             self.assertTrue(receipt["rollbackPreviousReceipt"])
             manifest = install.verify_install(project / ".chaos-engine")
             self.assertEqual("2" * 40, manifest["source"]["commit"])
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.rollback(project)
             restored = install.verify_install(project / ".chaos-engine")
             self.assertEqual("1" * 40, restored["source"]["commit"])
@@ -631,15 +465,7 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             core = project / ".chaos-engine"
             core.mkdir()
             (core / "manifest.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "source": {"commit": "b" * 40, "kind": "local"},
-                        "distribution": {"id": "portable", "policySha256": "0" * 64},
-                        "files": {},
-                        "hostToken": "c" * 64,
-                    }
-                ),
+                json.dumps({"schemaVersion": 1, "source": {"commit": "b" * 40, "kind": "local"}, "distribution": {"id": "portable", "policySha256": "0" * 64}, "files": {}, "hostToken": "c" * 64, }),
                 encoding="utf-8",
             )
             journal_dir = project / ".chaos-engine-account-rollback"
@@ -652,10 +478,7 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
                         "priorCommit": "b" * 40,
                         "priorHostReceipt": None,
                         "priorAccountReceipt": None,
-                        "priorMempalaceState": {
-                            "before": {"exists": False, "files": {}},
-                            "after": {"exists": False, "files": {}},
-                        },
+                        "priorMempalaceState": {"before": {"exists": False, "files": {}}, "after": {"exists": False, "files": {}}, },
                         "integritySha256": "0" * 64,
                     }
                 ),
@@ -667,21 +490,11 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
                 "priorCommit": "b" * 40,
                 "priorHostReceipt": None,
                 "priorAccountReceipt": None,
-                "priorMempalaceState": {
-                    "before": {"exists": False, "files": {}},
-                    "after": {"exists": False, "files": {}},
-                },
+                "priorMempalaceState": {"before": {"exists": False, "files": {}}, "after": {"exists": False, "files": {}}, },
             }
-            with mock.patch.object(
-                install, "read_account_rollback_journal", return_value=pending
-            ), mock.patch.object(
+            with mock.patch.object(install, "read_account_rollback_journal", return_value=pending), mock.patch.object(
                 install, "remove_account_rollback_journal"
-            ) as removed, mock.patch.object(
-                install, "try_verify_install", return_value={
-                    "source": {"commit": "b" * 40},
-                    "distribution": {"id": "portable", "policySha256": "0" * 64},
-                }
-            ):
+            ) as removed, mock.patch.object(install, "try_verify_install", return_value={"source": {"commit": "b" * 40}, "distribution": {"id": "portable", "policySha256": "0" * 64}, }):
                 install.recover_account_rollback_journal(project)
             removed.assert_called_once_with(project)
 
@@ -698,9 +511,7 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             def account_loader(installed_root: Path):
                 return AccountDependencyController(load_controller(installed_root))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ):
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader):
                 install.install_with_dependencies(project, source, "1" * 40)
 
             # Simulate #5631 keep-core + lost hosts receipt + stale account journal.
@@ -714,9 +525,7 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             (journal_dir / "journal.json").write_text("{}", encoding="utf-8")
             self.assertTrue(install.orphan_core_without_hosts_receipt(project))
 
-            with mock.patch.object(
-                install, "load_dependency_controller", side_effect=account_loader
-            ), mock.patch.object(
+            with mock.patch.object(install, "load_dependency_controller", side_effect=account_loader), mock.patch.object(
                 install,
                 "read_account_rollback_journal",
                 return_value={
@@ -724,19 +533,14 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
                     "priorCommit": "1" * 40,
                     "priorHostReceipt": None,
                     "priorAccountReceipt": None,
-                    "priorMempalaceState": {
-                        "before": {"exists": False, "files": {}},
-                        "after": {"exists": False, "files": {}},
-                    },
+                    "priorMempalaceState": {"before": {"exists": False, "files": {}}, "after": {"exists": False, "files": {}}, },
                 },
             ):
                 result = install.repair_component(project, "hosts")
             self.assertEqual("repaired", result["status"])
             self.assertTrue((project / ".chaos-engine-hosts.json").is_file())
             self.assertFalse(install.orphan_core_without_hosts_receipt(project))
-            receipt = json.loads(
-                (project / ".chaos-engine-hosts.json").read_text(encoding="utf-8")
-            )
+            receipt = json.loads((project / ".chaos-engine-hosts.json").read_text(encoding="utf-8"))
             self.assertEqual("installed", receipt.get("phase"))
             self.assertEqual("1" * 40, receipt.get("coreCommit"))
 
@@ -749,7 +553,9 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             project.mkdir()
             source = root / "chaos-engine-source"
             _copy_checkout(source)
-            install.install_with_dependencies(project, source, "1" * 40)
+            load_controller = install.load_dependency_controller
+            with mock.patch.object(install, "load_dependency_controller", side_effect=lambda root_p: AccountDependencyController(load_controller(root_p))):
+                install.install_with_dependencies(project, source, "1" * 40)
             # Newly created anchors live under .chaos-engine-state/hosts.active-*
             state_anchors = list((project / ".chaos-engine-state").glob("hosts.active-*"))
             self.assertEqual(1, len(state_anchors))
@@ -765,7 +571,8 @@ class OrphanCoreMissingHosts5636Test(unittest.TestCase):
             state_anchors[0].unlink()
             self.assertTrue(install.upgrade_host_receipt_drift_needed(project))
             self.assertTrue(install._is_healable_host_drift(ValueError("ChaosEngine host anchor is missing")))
-            result = install.repair_component(project, "hosts")
+            with mock.patch.object(install, "load_dependency_controller", side_effect=lambda root_p: AccountDependencyController(load_controller(root_p))):
+                result = install.repair_component(project, "hosts")
             self.assertEqual("repaired", result["status"])
             self.assertEqual(1, len(list((project / ".chaos-engine-state").glob("hosts.active-*"))))
             repaired_mcp = json.loads(mcp_path.read_text(encoding="utf-8"))

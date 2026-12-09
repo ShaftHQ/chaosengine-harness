@@ -38,30 +38,14 @@ class EnvUnavailable368(unittest.TestCase):
         self.guard.reflection = self.reflection
         self.session = "session-368"
 
-    def _record(
-        self,
-        command: str,
-        exit_code: int,
-        stderr: str,
-        observation: str,
-        errno: int | None = None,
-    ) -> str:
+    def _record(self, command: str, exit_code: int, stderr: str, observation: str, errno: int | None = None, ) -> str:
         response: dict = {"exit_code": exit_code, "stderr": stderr, "status": "failed"}
         if errno is not None:
             response["errno"] = errno
-        event = {
-            "hook_event_name": "PostToolUseFailure",
-            "tool_name": "Bash",
-            "session_id": self.session,
-            "tool_use_id": observation,
-            "tool_input": {"command": command},
-            "tool_response": response,
-        }
+        event = {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "session_id": self.session, "tool_use_id": observation, "tool_input": {"command": command}, "tool_response": response, }
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            self.guard._record_failed_result(
-                event, "PostToolUseFailure", (command,), "Bash", self.session
-            )
+            self.guard._record_failed_result(event, "PostToolUseFailure", (command,), "Bash", self.session)
         return buffer.getvalue()
 
     def test_exit_127_fixture_is_unchecked_and_skips_counters(self) -> None:
@@ -73,11 +57,7 @@ class EnvUnavailable368(unittest.TestCase):
             check=False,
         )
         self.assertEqual(127, shell_missing.returncode)
-        tool = self.reflection.classify_env_unavailable(
-            exit_code=127,
-            stderr=shell_missing.stderr,
-            command="definitely-missing-tool-368",
-        )
+        tool = self.reflection.classify_env_unavailable(exit_code=127, stderr=shell_missing.stderr, command="definitely-missing-tool-368", )
         self.assertEqual("definitely-missing-tool-368", tool)
 
         self._record("pytest tests/scripts/test_env_unavailable_368.py", 1, "AssertionError", "real-1")
@@ -86,9 +66,7 @@ class EnvUnavailable368(unittest.TestCase):
         stdout = self._record("ffmpeg -i clip.mp4", 127, "ffmpeg: command not found", "miss-1")
         self.assertEqual(before, self.reflection.attempted_failure_count(self.session))
         self.assertIsNone(self.reflection.pending_checkpoint(self.session))
-        rows = [
-            item for item in self.reflection.entries(self.session) if item.get("kind") == "task-failure"
-        ]
+        rows = [item for item in self.reflection.entries(self.session) if item.get("kind") == "task-failure"]
         missed = rows[-1]
         self.assertEqual("env-unavailable", missed["failureClass"])
         self.assertIs(False, missed["attempted"])
@@ -100,11 +78,7 @@ class EnvUnavailable368(unittest.TestCase):
         self._record("pytest a.py", 1, "AssertionError: expected 1", "a1")
         self._record("pytest b.py", 139, "Segmentation fault", "a2")
         self._record("pytest c.py", 1, "failed", "a3")
-        classes = [
-            item.get("failureClass")
-            for item in self.reflection.entries(self.session)
-            if item.get("kind") == "task-failure"
-        ]
+        classes = [item.get("failureClass") for item in self.reflection.entries(self.session) if item.get("kind") == "task-failure"]
         self.assertNotIn("env-unavailable", classes)
         self.assertEqual(3, self.reflection.attempted_failure_count(self.session))
         checkpoint = self.reflection.pending_checkpoint(self.session)
@@ -120,24 +94,13 @@ class EnvUnavailable368(unittest.TestCase):
             )
         except FileNotFoundError as error:
             self.assertEqual(2, error.errno)
-        self.assertEqual(
-            "yt-dlp",
-            self.reflection.classify_env_unavailable(
-                exit_code=None, stderr="", errno_name="ENOENT", command="yt-dlp --version"
-            ),
-        )
-        failure_class, tool = self.guard.classify_result_failure(
-            {"exitCode": None, "stderr": "sh: 1: ffmpeg: not found"},
-            ("ffmpeg -version",),
-        )
+        self.assertEqual("yt-dlp", self.reflection.classify_env_unavailable(exit_code=None, stderr="", errno_name="ENOENT", command="yt-dlp --version"), )
+        failure_class, tool = self.guard.classify_result_failure({"exitCode": None, "stderr": "sh: 1: ffmpeg: not found"}, ("ffmpeg -version",), )
         self.assertEqual("env-unavailable", failure_class)
         self.assertEqual("ffmpeg", tool)
 
     def test_three_missing_records_note_the_owner(self) -> None:
-        notes = [
-            self._record("ffmpeg -i in.mp4", 127, "ffmpeg: command not found", f"m{index}")
-            for index in range(3)
-        ]
+        notes = [self._record("ffmpeg -i in.mp4", 127, "ffmpeg: command not found", f"m{index}") for index in range(3)]
         self.assertIsNone(self.reflection.pending_checkpoint(self.session))
         self.assertEqual("", "".join(notes[:2]))
         payload = json.loads(notes[2])

@@ -22,12 +22,7 @@ def _load(name: str, relative: str):
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, )
 
 
 def _repo(path: Path) -> str:
@@ -66,12 +61,7 @@ def test_gitignored_file_hidden_from_porcelain_is_not_evidence(tmp_path: Path):
     _git(repo, "commit", "-m", "ignore secret")
     sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
     (repo / "secret.log").write_text("hidden\n", encoding="utf-8")
-    hidden = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    hidden = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], check=True, capture_output=True, text=True, )
     assert "secret.log" not in hidden.stdout
     evidence = _load("clean_evidence_455_ignored", "runtime/clean_evidence.py")
     refused = evidence.accept_pass(repo, commit=sha)

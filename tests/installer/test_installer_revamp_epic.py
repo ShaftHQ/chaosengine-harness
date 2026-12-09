@@ -31,11 +31,7 @@ class InstallerRevampEpicTests(unittest.TestCase):
         self.assertIn('CHAOS_ENGINE_INSTALL_SCOPE', INST)
 
     def test_auto_repair_allowlist_expanded_and_visible_only_when_unhealthy(self):
-        for name in (
-            "hooks", "core", "mcps", "skills", "roles", "tools",
-            "maven-tools-mcp", "memory", "graphify", "mempalace",
-            "retrieval-config", "mcp-bindings", "secret-guard",
-        ):
+        for name in ("hooks", "core", "mcps", "skills", "roles", "tools", "maven-tools-mcp", "memory", "graphify", "mempalace", "retrieval-config", "mcp-bindings", "secret-guard", ):
             self.assertIn(f'"{name}"', BOOT)
         self.assertIn("_mapped_repair_name", BOOT)
         self.assertIn("REPAIRABLE_COMPONENTS", BOOT)

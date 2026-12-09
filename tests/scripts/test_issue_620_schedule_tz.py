@@ -23,12 +23,7 @@ def _load():
 
 def test_mismatch_over_60s_fails():
     mod = _load()
-    result = mod.validate_schedule(
-        local_time="2099-06-15T14:30:00",
-        local_zone="America/New_York",
-        scheduler_zone="Europe/London",
-        scheduler_entry="2099-06-15T14:30:00",
-    )
+    result = mod.validate_schedule(local_time="2099-06-15T14:30:00", local_zone="America/New_York", scheduler_zone="Europe/London", scheduler_entry="2099-06-15T14:30:00", )
     assert result["status"] == "FAIL"
     assert any(f["code"] == "timezone-mismatch" for f in result["findings"])
     assert result["scheduled_utc"]
@@ -36,24 +31,14 @@ def test_mismatch_over_60s_fails():
 
 def test_past_fails():
     mod = _load()
-    result = mod.validate_schedule(
-        local_time="2020-01-01T00:00:00",
-        local_zone="UTC",
-        scheduler_zone="UTC",
-        scheduler_entry="2020-01-01T00:00:00",
-    )
+    result = mod.validate_schedule(local_time="2020-01-01T00:00:00", local_zone="UTC", scheduler_zone="UTC", scheduler_entry="2020-01-01T00:00:00", )
     assert result["status"] == "FAIL"
     assert any(f["code"] == "scheduled-in-past" for f in result["findings"])
 
 
 def test_missing_scheduler_zone_fails():
     mod = _load()
-    result = mod.validate_schedule(
-        local_time="2099-06-15T14:30:00",
-        local_zone="America/New_York",
-        scheduler_zone="",
-        scheduler_entry="2099-06-15T18:30:00",
-    )
+    result = mod.validate_schedule(local_time="2099-06-15T14:30:00", local_zone="America/New_York", scheduler_zone="", scheduler_entry="2099-06-15T18:30:00", )
     assert result["status"] == "FAIL"
     assert any(f["code"] == "scheduler-zone-missing" for f in result["findings"])
     assert result["scheduled_utc"] is None
@@ -61,12 +46,7 @@ def test_missing_scheduler_zone_fails():
 
 def test_happy_pass_exposes_utc_and_owner_zone():
     mod = _load()
-    result = mod.validate_schedule(
-        local_time="2099-06-15T14:30:00",
-        local_zone="America/New_York",
-        scheduler_zone="UTC",
-        scheduler_entry="2099-06-15T18:30:00",
-    )
+    result = mod.validate_schedule(local_time="2099-06-15T14:30:00", local_zone="America/New_York", scheduler_zone="UTC", scheduler_entry="2099-06-15T18:30:00", )
     assert result["status"] == "PASS"
     assert result["findings"] == []
     assert result["scheduled_utc"]
