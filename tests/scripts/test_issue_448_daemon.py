@@ -50,11 +50,10 @@ def test_missing_worker_falls_back_to_cold_start(tmp_path: Path) -> None:
 
 def test_worker_round_trip_median_is_under_3ms(tmp_path: Path) -> None:
     path = tmp_path / "hook.sock"
-    thread = threading.Thread(target=serve, args=(path,), daemon=True)
+    ready = threading.Event()
+    thread = threading.Thread(target=serve, args=(path,), kwargs={"ready_event": ready}, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 2
-    while not path.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
+    assert ready.wait(timeout=2.0)
     assert path.exists()
     assert ask(path, "warmup") == "warmup"
     samples = []
