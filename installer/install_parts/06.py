@@ -455,40 +455,33 @@ def _contract_blockers(project: Path) -> list[str] | None:
     return _EscalatingNames(_escalating_contract_rows(document))
 
 
-def _rebind_contract_drift(project: Path) -> dict[str, object]:
+def _rebind_contract_drift(project: Path) -> None:
     """Rebind host, policy, and stale Graphify receipts when upgrade drift is the cause."""
-    info: dict[str, object] = {}
     repaired_hosts = False
     if upgrade_host_receipt_drift_needed(project):
         repair_component(project, "hosts")
         repaired_hosts = True
-    try:
-        doctor = _doctor_result(project)
-        names = _EscalatingNames(_escalating_contract_rows(doctor))
-    except (OSError, RuntimeError, ValueError) as exc:
-        info["initialDoctorError"] = f"{type(exc).__name__}: {exc}"
-        return info
-    info["initialNames"] = list(names)
+    names = _contract_blockers(project)
     if not names:
-        return info
+        return
+    repaired_any = False
     if "policy-overlay" in names:
         _repair_policy_overlay(project, subprocess.run)
+        repaired_any = True
     if "hosts" in names and not repaired_hosts:
         repair_component(project, "hosts")
-    if "graphify" in names:
-        refreshed = _refresh_shared_store(project, "graphify")
-        info["graphifyRefresh"] = refreshed
-        if refreshed == "current":
+        repaired_any = True
+    if repaired_any:
+        names = _contract_blockers(project)
+    if names and "graphify" in names:
+        if _refresh_shared_store(project, "graphify") == "current":
             after = _contract_blockers(project)
-            info["afterRefreshNames"] = list(after) if after is not None else None
             if not after or "graphify" not in after:
-                return info
+                return
         try:
-            repaired = repair_component(project, "graphify")
-            info["graphifyRepair"] = repaired.get("status") if isinstance(repaired, dict) else type(repaired).__name__
+            repair_component(project, "graphify")
         except (OSError, RuntimeError, ValueError) as error:
-            info["graphifyRepairError"] = f"{type(error).__name__}: {error}"
-    return info
+            print(f"upgrade graphify repair warning: {error}", file=sys.stderr)
 
 
 def _annotate_install_contract(project: Path, result: object) -> object:
@@ -549,7 +542,7 @@ def _run_guided_upgrade(args: argparse.Namespace) -> dict[str, object]:
         _strip_retired_mcp(project)
     _repair_graphify_extra_after_upgrade(project)
     migrate_legacy_paths(project)
-    rebind_info = _rebind_contract_drift(project)
+    _rebind_contract_drift(project)
     payload: dict[str, object] = {"status": "installed", "root": str(target), "commit": commit}
     if getattr(args, "_user_scope_also", False):
         user = _install_user_scope(args)
@@ -558,8 +551,6 @@ def _run_guided_upgrade(args: argparse.Namespace) -> dict[str, object]:
     # ValueError/OSError from doctor is None: the upgrade stays installed and
     # prints no needs-repair rows. Needs-repair is only a non-empty name list.
     if names:
-        if "graphify" in names and isinstance(rebind_info, dict) and rebind_info:
-            print(f"upgrade rebind trace: {json.dumps(rebind_info, sort_keys=True)}", file=sys.stderr)
         return _needs_repair_payload(payload, names)
     return payload
 

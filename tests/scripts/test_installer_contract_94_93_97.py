@@ -183,6 +183,33 @@ class UpgradeRebindTest(unittest.TestCase):
         self.assertEqual("graphify", repair_mock.call_args.args[1])
         self.assertEqual("installed", result.get("status"))
 
+    def test_host_rebind_exposes_graphify_drift_then_repairs_both(self):
+        installer = _installer()
+        state = {"blocked": ("hosts",)}
+
+        def doctor(_project):
+            return _doctor(state["blocked"])
+
+        def repair(_project, component):
+            if component == "hosts":
+                state["blocked"] = ("graphify",)
+            elif component == "graphify":
+                state["blocked"] = ()
+            return {"status": "repaired", "component": component}
+
+        repair_mock = mock.Mock(side_effect=repair)
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self._upgrade(
+                installer,
+                Path(temporary),
+                upgrade_host_receipt_drift_needed=mock.Mock(return_value=False),
+                repair_component=repair_mock,
+                _repair_policy_overlay=mock.Mock(),
+                _doctor_result=mock.Mock(side_effect=doctor),
+            )
+        self.assertEqual(["hosts", "graphify"], [call.args[1] for call in repair_mock.call_args_list])
+        self.assertEqual("installed", result.get("status"))
+
 
 class EscalatingDoctorContractTest(unittest.TestCase):
     """Escalating doctor rows fail install, upgrade, and verify closed."""
