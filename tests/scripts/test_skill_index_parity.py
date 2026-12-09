@@ -432,6 +432,39 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
             self.assertNotIn(banned, text, rel)
             self.assertIn("single", text.casefold(), rel)
 
+    def test_all_l2_skill_references_indexed_and_searchable(self):
+        # #696 Wave 1: all L2 skills/*/references/*.md cards indexed at 0 listing-char cost.
+        payload = index()
+        refs = payload.get("references") or []
+        on_disk = {
+            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
+            for path in skills_root(SOURCE).glob("*/references/**/*.md")
+        }
+        indexed_paths = {ref["path"] for ref in refs}
+        self.assertEqual(set(), on_disk - indexed_paths)
+        for ref in refs:
+            self.assertEqual("skill-reference", ref["kind"])
+            self.assertTrue(ref["parent_skill"])
+            self.assertTrue(ref["title"])
+            self.assertTrue(isinstance(ref["keywords"], list))
+        tool = load_module("ce_tool_l2_search", harness_root(SOURCE) / "tool.py")
+        for query, expected_path in (
+            ("selenium bidi", "skills/web-e2e-automation/references/selenium-bidi.md"),
+            ("testng", "skills/test-engineering/references/testng.md"),
+            ("allure reporting", "skills/test-engineering/references/allure-reporting.md"),
+            ("browserstack", "skills/test-env-setup/references/browserstack.md"),
+            ("playwright cli", "skills/web-e2e-automation/references/playwright.md"),
+            ("k6 soak spike load", "skills/non-functional-testing/references/performance-and-load.md"),
+            ("wcag axe-core contrast", "skills/non-functional-testing/references/accessibility-wcag.md"),
+            ("toxiproxy circuit breaker", "skills/non-functional-testing/references/chaos-and-fault-injection.md"),
+            ("schemathesis zap fuzzing", "skills/security-audit/references/dast-and-fuzzing.md"),
+            ("pact can-i-deploy dlq", "skills/api-integration-testing/references/consumer-contracts-and-async.md"),
+            ("object mother savepoint rollback", "skills/test-engineering/references/test-data-builders-and-seeding.md"),
+            ("feature flags migrations", "skills/ci-cd/references/feature-flags-and-migrations.md"),
+        ):
+            hits = tool.search_local_tools(query, limit=5, root=SOURCE)
+            self.assertIn(expected_path, [h.get("path") for h in hits], query)
+
 
 if __name__ == "__main__":
     unittest.main()

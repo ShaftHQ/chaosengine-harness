@@ -4872,7 +4872,7 @@ class ChaosEngineHostsTest(unittest.TestCase):
             original = Path.unlink
 
             def interrupt(path, *args, **kwargs):
-                if path.name.startswith(module.REMOVING_ANCHOR_PREFIX):
+                if path.name.startswith((module.REMOVING_ANCHOR_PREFIX, module.STATE_REMOVING_ANCHOR_PREFIX)):
                     raise OSError("anchor cleanup failed")
                 return original(path, *args, **kwargs)
 

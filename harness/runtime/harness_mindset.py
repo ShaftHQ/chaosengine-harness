@@ -399,10 +399,16 @@ def _live_host_names(project: Path) -> set[str]:
         return names
     for path in project.iterdir():
         name = path.name
-        if name == ".chaos-engine-hosts.json" or name.startswith(".chaos-engine-hosts.active-"):
+        if name == ".chaos-engine-hosts.json" or name.startswith(
+            (".chaos-engine-hosts.active-", ".chaos-engine-hosts.removing-")
+        ):
             names.add(name)
-        elif name.startswith(".chaos-engine-hosts.removing-"):
-            names.add(name)
+    state = project / ".chaos-engine-state"
+    if state.is_dir() and not state.is_symlink():
+        for path in state.iterdir():
+            name = path.name
+            if name.startswith("hosts.active-") or name.startswith("hosts.removing-"):
+                names.add(f".chaos-engine-{name}")
     return names
 
 

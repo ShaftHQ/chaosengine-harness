@@ -541,6 +541,36 @@ class RetrieveRouterTest(unittest.TestCase):
         self.assertEqual("gotcha", receipt["route"]["reason"])
         self.assertEqual("two-store-on-miss", receipt["policy"])
 
+    def test_offline_local_lexical_bm25_fallback_for_l2_and_wiki(self):
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            wiki_rule = project / ".chaos-engine-user" / "wiki" / "rules" / "pricing.md"
+            wiki_rule.parent.mkdir(parents=True, exist_ok=True)
+            wiki_rule.write_text("# Tiered Enterprise Pricing Rule\nDiscount caps at 25 percent.\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {"CHAOS_ENGINE_MEMPALACE": "", "CHAOS_ENGINE_GRAPHIFY_OUT": "", "CHAOS_ENGINE_MEMORY": ""},
+            ):
+                for query, expected_substr in (
+                    ("selenium bidi", "selenium-bidi.md"),
+                    ("testng parallel", "testng.md"),
+                    ("tiered enterprise pricing", "pricing.md"),
+                    ("wcag contrast axe", "accessibility-wcag.md"),
+                    ("toxiproxy fault injection", "chaos-and-fault-injection.md"),
+                    ("pact consumer async", "consumer-contracts-and-async.md"),
+                ):
+                    t0 = time.perf_counter()
+                    receipt = self.retrieve.retrieve(query, project=project, account=False)
+                    elapsed_ms = (time.perf_counter() - t0) * 1000
+                    self.assertEqual("used", receipt["status"], query)
+                    self.assertEqual("local-index", receipt["store"], query)
+                    self.assertTrue(receipt.get("degraded_external"), query)
+                    top3 = [str(h.get("path") or "") for h in (receipt.get("hits") or [])[:3]]
+                    self.assertTrue(any(expected_substr in p for p in top3), (query, top3))
+                    self.assertLess(elapsed_ms, 80.0, query)
+
 
 def _store_calls(calls: list[list[str]]) -> list[list[str]]:
     return [call for call in calls if _store_name(call)]

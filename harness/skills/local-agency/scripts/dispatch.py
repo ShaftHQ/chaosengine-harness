@@ -1276,41 +1276,21 @@ def _supervise(argv: list[str]) -> int:
     return 0
 
 
+def _load_proc_utils():
+    runtime_dir = SCRIPT_DIR.parents[2] / "runtime"
+    if str(runtime_dir) not in sys.path:
+        sys.path.insert(0, str(runtime_dir))
+    import proc_utils
+
+    return proc_utils
+
+
 def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    return _load_proc_utils().pid_alive(pid)
 
 
 def _stop_pid(pid: int) -> None:
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
-        return
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except OSError:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            return
-    time.sleep(0.1)
-    if not _pid_alive(pid):
-        return
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except OSError:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            return
+    _load_proc_utils().terminate_process(pid, tree=True, timeout=0.1)
 
 
 def _progress(state: Path, worktree: Path) -> tuple[int, str]:

@@ -2,25 +2,29 @@
 
 Source of truth: [router](../../harness/skills/chaos-engine/SKILL.md#check-and-deliver), [overview](../guides/overview.md).
 
-Work defaults to **single mode**: an autonomous solo engineer plans, researches, implements on a fresh branch from `origin/main`, pushes regularly, opens one **Draft PR**, runs one **fresh-context adversarial review** beside CI, fixes findings, and promotes to **Ready for Review** once checks pass. A pending check is never done. Multi-agent orchestration is opt-in (`--orchestrated`, `CHAOS_ENGINE_EXECUTION_MODE=orchestrated`, or `[execution] mode = "orchestrated"`).
+Work defaults to **single mode**: one autonomous engineer hydrates requirements, checks the Business KB, implements bottom-up waves on a fresh branch from `origin/main`, verifies all local test and budget gates, opens a **Draft PR**, triggers one **fresh-context adversarial review** in parallel with CI, fixes every finding, and marks the PR **Ready for Review**.
 
 ![5-Layer Portable Hook Pipeline](../assets/chaosengine-hook-pipeline.svg)
 
 ```mermaid
 flowchart LR
     accTitle: Delivery loop
-    accDescr: A task moves from research and planning through solo branch implementation, Draft PR, fresh-context adversarial review, and a learning record.
-    Research[Research & Recall] --> Plan[Plan & Fresh Branch]
-    Plan --> Implement[Solo Implement & Push]
-    Implement --> Verify[Verify Budgets & Shards]
-    Verify --> Review[Draft PR & Adversarial Review]
-    Review --> Learn[Ready & Learn]
+    accDescr: A task moves from intake and research through solo branch waves, Draft PR, fresh-context adversarial review, and ready merge.
+    Intake[Intake & Retrieve] --> Plan[Seed ce-plan & Fresh Branch]
+    Plan --> Wave[Solo Bottom-Up Waves + Push]
+    Wave --> Gates[Pre-Done, Lint & Shards]
+    Gates --> DraftPR[Draft PR + Adversarial Review]
+    DraftPR --> Ready[Fix Findings -> Ready PR]
 ```
 
-Hook hosts enforce the 5-layer pipeline from `SessionStart` through `PreToolUse`, `PostToolUse`, and `Stop`. Hookless hosts run `tool.py entry` and record the same signed session receipts.
+## Enforcement across hosts
+
+- **Hooked hosts (Claude, Cursor, Gemini, Copilot CLI, OpenCode, etc.):** Run `launch.py` / `launch.js` at `SessionStart`, `PreToolUse`, `PostToolUse`, and `Stop`, optionally routed through a local < 5 ms `hook_daemon.py` worker.
+- **Hookless hosts:** Run `tool.py entry` on session start and `tool.py pre-done --gate` before claiming done, producing identical receipts without drift.
+- **Business KB & walkthroughs:** Product domain edits update the vault/KB (`tool.py kb build-kb && tool.py vault lint`), and user-facing web UI flows can generate synced video + `.vtt`/`.srt` + Markdown guides via `tool.py guide-video`.
 
 ## Next steps
 
 - [How ChaosEngine thinks](how-chaosengine-thinks.md)
-- [Architecture & Trust Boundaries](../guides/architecture.md)
+- [Architecture & trust boundaries](../guides/architecture.md)
 - [Choose a workflow](../how-to/choose-a-workflow.md)

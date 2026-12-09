@@ -1,25 +1,24 @@
 # End-to-End Multi-Layer Forensic Pipeline Auditing
 
-Load when a failure appears intermittent, environment-specific, or "fixed at the symptom" yet keeps recurring downstream. Never stop at the first failing line or stack frame.
+Load when a failure appears intermittent, environment-specific, or recurring downstream. Trace all five layers before patching.
 
 ## 1. Trace All Five Layers Before Patching
 
-Walk the request or event across all five boundaries in order:
-
 | Layer | What Can Break Silently | Audit Question |
 | --- | --- | --- |
-| 1. Config & registration | Unmatched globs, stale matchers, wrong precedence, OS quote stripping | Does the host/tool even invoke the entrypoint for every variant? |
-| 2. Entry & fast-path | Early-exit caches, missing env/cwd fallback, symlinked worktrees | Does fast-path skip required setup or read stale state? |
-| 3. Normalization & adapters | Tool-name folding, OS path separators (`\` vs `/`), CLI flag forms (`--k=v` vs `--k v`) | Are all equivalent inputs canonicalized once? |
-| 4. Guard / business logic | Order-of-checks inversion, catch-22 self-blocks, wrong TTL/epoch scoping | Does rule A block the recovery command for rule B? |
-| 5. CLI / UI presentation | Tight character banners, JSON-vs-text stdout/stderr, log truncation | Can the caller actually read the full actionable command? |
+| 1. Config & registration | Unmatched globs, stale matchers, wrong precedence | Does the host invoke the entrypoint for every variant? |
+| 2. Entry & fast-path | Early-exit caches, missing env/cwd fallback, worktrees | Does fast-path skip setup or read stale state? |
+| 3. Normalization | Tool-name folding, `\` vs `/`, `--k=v` vs `--k v` | Are equivalent inputs canonicalized once? |
+| 4. Guard / logic | Check-order inversion, catch-22 self-blocks, wrong TTL | Does rule A block the recovery command for rule B? |
+| 5. CLI / UI presentation | Tight character banners, JSON-vs-text, log clipping | Can the caller read the full actionable command? |
 
-## 2. Explicit Catch-22 & State-Root Checks
+## 2. Catch-22, Parity & TUI Lifecycle Checks
 
-- **Self-blocking gates (catch-22):** verify the gate parses and permits its own recovery/receipt/ack command across POSIX shells (`&&`, `;`), PowerShell (`Set-Location`), `cmd.exe`, and `py -3`/python launchers while rejecting chained arbitrary commands.
-- **State-root drift:** confirm state paths resolve consistently when executed from subdirectories, nested symlinks, or linked `git worktree` checkouts (`git-common-dir` vs `cwd`).
-- **Presentation & truncation limits:** verify error banners and JSON outputs keep all required flags within host UI truncation windows (e.g., first 200-240 characters).
+- **Self-blocking gates:** verify the gate permits its own recovery/receipt/ack across POSIX (`&&`, `;`), PowerShell, `cmd.exe`, and `py -3`/python while denying chained arbitrary commands.
+- **State-root & L2 parity:** verify linked `git worktree` roots (`git-common-dir`), 100% L2 `references/*.md` coverage in `harness-index.json`, and 1:1 `launch.js` == `launch.py` payload parity.
+- **TUI lifecycle:** verify Alternate Screen Buffer (`\033[?1049h`/`l`), cursor restore, `term_lines - 1` row clamping, `SIGWINCH` redraw, `SIGHUP`/`SIGBREAK` cleanup, and explicit `ce-plan` reopen.
+- **Presentation limits:** keep required error flags within first 200-240 chars of truncated host outputs.
 
 ## 3. Escalation Rule
 
-If two localized patches fail on the same pipeline, halt localized edits, map every caller/callee edge across all 5 layers, write a single regression test reproducing the full cross-layer flow, and fix the architectural seam.
+After two failed localized patches, halt edits, map every caller/callee edge, write one end-to-end regression test, and fix the architectural seam.

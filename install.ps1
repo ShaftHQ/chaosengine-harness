@@ -217,6 +217,9 @@ function Test-ChaosEngineStorePython([string]$Path) {
         if ($name -match '(^|/)windowsapps/python(3(\.\d+)?)?\.exe$') {
             return $true
         }
+        if ($null -ne $item -and $name -like "*microsoft/windowsapps*" -and (-not $item.PSIsContainer) -and $item.Length -eq 0) {
+            return $true
+        }
         if ((-not $isWindowsHost) -and (-not [string]::IsNullOrWhiteSpace($helper)) -and (Test-Path -LiteralPath $helper) -and (Test-Path -LiteralPath $checker)) {
             & $checker -c @'
 import sys

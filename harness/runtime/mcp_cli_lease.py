@@ -17,6 +17,7 @@ import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from runtime import proc_utils
 from runtime.mcp_cli_config import load_merged_servers
 from runtime.mcp_cli_transport import open_client
 
@@ -233,10 +234,7 @@ def stop_lease(project: Path, name: str) -> bool:
         except Exception:
             pid = lease.get("pid")
             if isinstance(pid, int):
-                try:
-                    os.kill(pid, 15)
-                except OSError:
-                    pass
+                proc_utils.terminate_process(pid, tree=False, timeout=0.5)
         stopped = True
     return stopped
 

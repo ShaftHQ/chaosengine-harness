@@ -1,29 +1,33 @@
 # Troubleshooting
 
-## Windows Smart App Control and WDAC
+Quick fixes for installer, Windows app-control, terminal plan pane, and offline retrieval issues.
 
-Windows 11 Smart App Control (SAC) and App Control / WDAC policies can block an
-unsigned Python child process even when the interpreter itself launches. The
-installer reports this as `CE-OS-APP-CONTROL-BLOCKED` and keeps the probe
-evidence (`exitCode`, `executable`, `argv`, redacted `stderrTail`) in
-`.chaos-engine-state/install-trace.json`, `doctor-failure.json`, and
-`failure-report.txt`.
+## Reopen a closed or missing plan window (`ce-plan`)
 
-Do not loop on `repair --component`. Install a signed python.org CPython 3.14,
-set `UV_PYTHON_PREFERENCE=only-system`, then rerun the same install one-liner:
+If you close the live Plan TUI window with `[X]` or detach over SSH, force-reopen it anytime without disturbing running tasks:
 
-```powershell
-# Windows PowerShell
-$env:UV_PYTHON_PREFERENCE = "only-system"
-py -3.14 -m pip --version
+```bash
+ce-plan                                   # User-bin shortcut installed on Linux/macOS/Windows
+python3 .chaos-engine/tool.py plan open   # Explicit CLI form (falls back to inline TTY watch on SSH)
 ```
 
-### Release checklist: SAC needs a manual VM check
+Live pane heartbeats expire automatically within 12 seconds (and validate live PIDs cross-OS via Win32/POSIX probes), so closed windows never leave stuck sentinel locks. Use `--no-alt-screen` if you explicitly want scrollback captured into your terminal buffer.
 
-GitHub `windows-latest` runners do not enforce Smart App Control. The CI job
-runs `tests/scripts/test_issue_471_windows_sac.py` to cover space-in-path
-projects and a simulated exit-4551 App Control probe, but that is not a real
-SAC VM. Before shipping a release, a maintainer must verify the installer on a
-real Windows 11 machine with Smart App Control enabled (or an enforcing WDAC
-policy) and confirm either a signed system Python succeeds or the run stops
-immediately with `CE-OS-APP-CONTROL-BLOCKED` and the signed-Python fix-next.
+## Self-healing host receipt or anchor drift
+
+If an interrupted upgrade leaves missing `.chaos-engine-state/hosts.active-*` anchors or CRLF adapter hash mismatches (`CE-INSTALL-FAILED`), re-run repair or upgrade:
+
+```bash
+python3 .chaos-engine/tool.py upgrade --yes
+```
+
+Drifting host receipts are quarantined cleanly while preserving existing user MCP server entries.
+
+## Linux `noexec /tmp` or corporate proxy TLS errors
+
+- **`Permission denied` running extracted helpers from `/tmp`:** `install.sh` automatically relocates temporary binaries to `${XDG_CACHE_HOME:-$HOME/.cache}/chaos-engine/tmp`. Verify `TMPDIR` points to an executable filesystem.
+- **Custom root CAs:** Export `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, and `HTTPS_PROXY` before running `install.sh` / `install.ps1`; the installer forwards them to child Python and `uv` processes.
+
+## Windows Smart App Control and WDAC (`CE-OS-APP-CONTROL-BLOCKED`)
+
+Windows 11 Smart App Control (SAC) and App Control / WDAC policies can block unsigned Python child processes even when the interpreter launches. The installer reports `CE-OS-APP-CONTROL-BLOCKED` with full probe evidence in `.chaos-engine-state/install-trace.json`, `doctor-failure.json`, and `failure-report.txt`. Do **not** loop on `repair --component`: install signed python.org CPython 3.14, set `$env:UV_PYTHON_PREFERENCE = "only-system"`, and verify `py -3.14 -m pip --version` before rerunning `install.ps1`. Note that GitHub `windows-latest` runners do not enforce SAC, so release sign-off requires a manual check on a real Windows 11 host.

@@ -49,7 +49,10 @@ BUNDLE_CAP = 9500
 # Policy: generated installer/bootstrap.py counts in the tracked census; step SIZE_CAP
 # only in clean 256 KiB increments with justification after dead code/test pruning.
 # 2026-12-08 issue #690: ratcheted SIZE_CAP down to measured census + ~64 KiB buffer.
-SIZE_CAP = 15 * 1024 * 1024 + 332 * 1024
+# 2026-12-08 mega PR (#692, #696, #700, #695, #698, #699, #694): Measured census 16239879 B
+# after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB over
+# the #690 332 KiB cap (+324 KiB above _BASELINE_SIZE_CAP) covers Wave 1-7 features and Diataxis docs.
+SIZE_CAP = 15 * 1024 * 1024 + 588 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {
@@ -885,6 +888,29 @@ def _git_untracked(root: Path) -> list[str]:
     return [relative for relative in paths if not relative.startswith(_HOST_PREFIXES)]
 
 
+def unencoded_file_io(root: Path) -> list[str]:
+    """AST check: .read_text() / .write_text() in harness/ and installer/ must set encoding=."""
+    root = Path(root)
+    flagged: list[str] = []
+    for sub in ("harness", "installer"):
+        base = root / sub
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            try:
+                tree = ast.parse(_read(path), filename=str(path))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    if node.func.attr in ("read_text", "write_text"):
+                        if not any(kw.arg == "encoding" for kw in node.keywords):
+                            flagged.append(f"{_relative(root, path)}:{node.lineno}:{node.func.attr}")
+    return flagged
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=None)
@@ -925,6 +951,7 @@ def main(argv: list[str] | None = None) -> int:
         ("purity_failures", purity_failures),
         ("dead_modules", dead_modules),
         ("prose_pin_files", prose_pin_files),
+        ("unencoded_file_io", unencoded_file_io),
     ):
         for failure in check(root):
             exit_code = 1

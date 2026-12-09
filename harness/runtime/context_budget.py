@@ -391,7 +391,12 @@ def product_read_state_path(session_id: str) -> Path:
     key = hashlib.sha256(str(session_id or "").strip().encode("utf-8")).hexdigest()[:32]
     base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
     if not base or not os.path.isabs(base):
-        base = os.environ.get("TEMP", ".") if os.name == "nt" else "/tmp"
+        if os.name == "nt":
+            local = os.environ.get("LOCALAPPDATA", "").strip()
+            base = str(Path(local) / "Temp") if local else str(Path.cwd())
+        else:
+            # Avoid importing tempfile on hot hook allow path (#552: tempfile imports shutil).
+            base = str(Path("/", "tmp"))
     return Path(base) / "agent-session-ledger" / f"{key}.product-reads.json"
 
 

@@ -2113,7 +2113,9 @@ class InstallerUxTests(unittest.TestCase):
         }
         stdout = io.StringIO()
         with tempfile.TemporaryDirectory() as project:
-            with unittest.mock.patch.object(
+            with unittest.mock.patch.dict(
+                os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
+            ), unittest.mock.patch.object(
                 INSTALL, "status_json", return_value=healthy
             ), unittest.mock.patch.object(
                 INSTALL.sys, "stdout", stdout
@@ -2161,7 +2163,9 @@ class InstallerUxTests(unittest.TestCase):
             try:
                 stdout = io.StringIO()
                 stderr = io.StringIO()
-                with unittest.mock.patch.object(
+                with unittest.mock.patch.dict(
+                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
+                ), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=healthy
                 ), unittest.mock.patch.object(
                     INSTALL.sys, "stdout", stdout
@@ -2179,7 +2183,9 @@ class InstallerUxTests(unittest.TestCase):
                 self.assertEqual("", stderr.getvalue())
 
                 stdout = io.StringIO()
-                with unittest.mock.patch.object(
+                with unittest.mock.patch.dict(
+                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
+                ), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=broken
                 ), unittest.mock.patch.object(
                     INSTALL.sys, "stdout", stdout
@@ -2194,7 +2200,9 @@ class InstallerUxTests(unittest.TestCase):
                 self.assertIn("[error] hooks", failing)
 
                 stdout = io.StringIO()
-                with unittest.mock.patch.object(
+                with unittest.mock.patch.dict(
+                    os.environ, {"XDG_DATA_HOME": project, "CHAOS_ENGINE_USER_DIR": project}
+                ), unittest.mock.patch.object(
                     INSTALL, "status_json", return_value=healthy
                 ), unittest.mock.patch.object(
                     INSTALL.sys, "stdout", stdout

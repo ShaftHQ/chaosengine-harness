@@ -255,3 +255,52 @@ def test_tool_py_plan_new_dispatches(tmp_path, monkeypatch):
     )
     assert help_run.returncode == 0
     assert "tool.py plan approve" in help_run.stdout
+
+
+def test_watch_alt_screen_and_reopen_ce_plan_recovery(tmp_path, monkeypatch):
+    import io
+    from runtime import plan_pane
+
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    markdown = tmp_path / "in.md"
+    _write(markdown, "- [ ] Active work item\n")
+    assert plan_cli.main(["new", "alt-test", "--from-md", str(markdown)]) == 0
+    buf = io.StringIO()
+    monkeypatch.setattr(plan_cli.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((96, 18)))
+    rc = plan_cli.watch_task(
+        "alt-test",
+        is_tty=True,
+        caps=plan_cli.plan_render.fixed_caps(unicode=True, width=96, tty=True, color=""),
+        out=buf,
+        sleep=lambda _d: None,
+        max_loops=1,
+        project=tmp_path,
+    )
+    assert rc == 0
+    out = buf.getvalue()
+    assert out.startswith("\033[?1049h\033[?25l")
+    assert out.endswith("\033[?25h\033[?1049l")
+    assert "\033[2J" not in out
+    assert "\033[?2026h\033[H" in out
+
+    # Explicit reopen clears dead sentinel and bypasses _is_ide() suppression.
+    sentinel = plan_pane.sentinel_path(tmp_path)
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.write_text(json.dumps({"key": "desktop::test", "pid": 999999, "heartbeatAt": 1.0}), encoding="utf-8")
+    popped: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.subprocess, "Popen", lambda argv, **_k: popped.append(list(argv)))
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda n: "/usr/bin/xfce4-terminal" if n == "xfce4-terminal" else None)
+    monkeypatch.setattr(plan_pane.proc_utils, "pid_alive", lambda _pid: False)
+    res = plan_pane.reopen_watch_pane(
+        tmp_path,
+        env={"DISPLAY": ":0", "VSCODE_PID": "1234", "CHAOS_ENGINE_PLAN_PANE_MODE": "window"},
+    )
+    assert res == "launched"
+    assert popped and "--hide-scrollbar" in popped[0] and "--hide-menubar" in popped[0]
+
+    # ce-plan shims install cleanly for POSIX and Windows.
+    posix_shims = plan_pane.install_ce_plan_shim(tmp_path / "bin-posix", is_windows=False)
+    assert (tmp_path / "bin-posix" / "ce-plan") in posix_shims
+    win_shims = plan_pane.install_ce_plan_shim(tmp_path / "bin-win", is_windows=True)
+    assert (tmp_path / "bin-win" / "ce-plan.cmd") in win_shims
+    assert (tmp_path / "bin-win" / "ce-plan.ps1") in win_shims

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -79,12 +80,75 @@ def check_listing_budget(root: Path = ROOT) -> list[str]:
     return findings
 
 
+_MD_LINK = re.compile(r"\[[^\]]+\]\(([^)#\s]+)")
+
+
+def check_l2_index_and_links(root: Path = ROOT) -> list[str]:
+    """Verify every L2 skill reference card is indexed and skill links resolve."""
+    findings: list[str] = []
+    hroot = harness_root(root)
+    idx_path = hroot / "manifests" / "harness-index.json"
+    if not idx_path.is_file():
+        idx_path = root / "manifests" / "harness-index.json"
+    if idx_path.is_file():
+        try:
+            payload = json.loads(idx_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = {}
+        indexed_refs = {
+            str(item.get("path") or "")
+            for item in (payload.get("references") or [])
+            if isinstance(item, dict)
+        }
+        sroot = skills_root(root)
+        if sroot.is_dir():
+            for md in sorted(sroot.glob("*/references/**/*.md")):
+                rel = f"skills/{md.relative_to(sroot).as_posix()}"
+                if rel not in indexed_refs:
+                    findings.append(f"unindexed L2 skill reference: {rel}")
+    sroot = skills_root(root)
+    if sroot.is_dir():
+        for md in sorted(sroot.rglob("*.md")):
+            rel = md.relative_to(root).as_posix()
+            for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+                for target in _MD_LINK.findall(line):
+                    if "://" in target or target.startswith("mailto:") or "{" in target or "}" in target:
+                        continue
+                    if not (md.parent / target).exists():
+                        findings.append(f"broken skill link: {rel}:{lineno}:{target}")
+    return findings
+
+
+def check_docs_sync_and_links(root: Path = ROOT) -> list[str]:
+    """Verify non-archival docs have zero broken relative links and cover flagship CLI commands."""
+    findings: list[str] = []
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        for md in sorted(docs_dir.rglob("*.md")):
+            if "research" in md.parts or "evidence" in md.parts:
+                continue
+            rel = md.relative_to(root).as_posix()
+            for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+                for target in _MD_LINK.findall(line):
+                    if "://" in target or target.startswith(("mailto:", "#")) or any(c in target for c in "<>{}"):
+                        continue
+                    if not (md.parent / target).exists():
+                        findings.append(f"broken doc link: {rel}:{lineno}:{target}")
+        readme = docs_dir / "README.md"
+        if readme.is_file():
+            readme_text = readme.read_text(encoding="utf-8")
+            for cmd in ("tool.py intake", "tool.py kb", "tool.py guide-video", "ce-plan"):
+                if cmd not in readme_text:
+                    findings.append(f"docs/README.md missing documented CLI entrypoint: {cmd}")
+    return findings
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args != ["--check"]:
         print("usage: python3 scripts/ci/validate_skills.py --check", file=sys.stderr)
         return 2
-    findings = check_listing_budget()
+    findings = [*check_listing_budget(), *check_l2_index_and_links(), *check_docs_sync_and_links()]
     for item in findings:
         print(item, file=sys.stderr)
     return 1 if findings else 0

@@ -990,7 +990,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "vault", "lessons", "issues", "local-runtime", "routing", "prompt"}))
+    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "vault", "kb", "intake", "guide-video", "lessons", "issues", "local-runtime", "routing", "prompt"}))
     render_fn = _load_help_renderer()
     return render_fn(names)
 
@@ -1234,6 +1234,23 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
             documents.append(
                 {"name": entry.get("name"), "path": entry.get("path"), "source": "harness-index", "text": text}
             )
+        for ref in payload.get("references") or []:
+            if not isinstance(ref, dict):
+                continue
+            keywords = " ".join(str(k) for k in (ref.get("keywords") or []))
+            text = " ".join(
+                str(ref.get(key) or "") for key in ("title", "parent_skill", "path", "kind")
+            ) + " " + keywords
+            documents.append(
+                {
+                    "name": ref.get("title") or ref.get("path"),
+                    "path": ref.get("path"),
+                    "parent_skill": ref.get("parent_skill"),
+                    "kind": ref.get("kind") or "skill-reference",
+                    "source": "harness-index",
+                    "text": text,
+                }
+            )
     catalog = _hroot / "references" / "level-1-catalog.md"
     if not catalog.is_file():
         catalog = project / ".chaos-engine" / "references" / "level-1-catalog.md"
@@ -1469,6 +1486,9 @@ SCRIPT_TOOLS = {
     "test-report": "test_report.py",
     "surefire-watch": "packs/java/maven_tools.py",
     "vault": "domain_vault.py",
+    "kb": "domain_vault.py",
+    "intake": "intake.py",
+    "guide-video": "guide_video.py",
 }
 
 
@@ -1522,12 +1542,11 @@ def upstream_issues_text(installed_root: Path) -> str:
 
 def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int | None:
     if tool in {"issues", "upstream-issues"}:
-        usage = "usage: tool.py issues\n"
         if arguments and arguments[0] in {"--help", "-h"}:
-            print(usage, end="")
+            print("usage: tool.py issues")
             return 0
         if arguments:
-            print(usage, file=sys.stderr)
+            print("usage: tool.py issues", file=sys.stderr)
             return 2
         print(upstream_issues_text(installed_root), end="")
         return 0
@@ -1549,20 +1568,18 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         if path is None:
             print("architect_escalation.py missing from installed core", file=sys.stderr)
             return 1
-        module = _runpy(path, "_chaos_engine_architect_escalation")
-        return int(module["main"](arguments, installed_root=installed_root))
+        return int(_runpy(path, "_chaos_engine_architect_escalation")["main"](arguments, installed_root=installed_root))
     if tool == "entry":
         from runtime.brain_cli import entry_command
         return entry_command(installed_root, arguments, _runpy, runtime_module, _load_stores, _entry_cli, entry_output)
     if tool == "env-memory":
         return env_memory_command(installed_root, arguments)
     if tool == "maintain":
-        usage = "usage: tool.py maintain\n"
         if arguments and arguments[0] in HELP_FLAGS:
-            print(usage, end="")
+            print("usage: tool.py maintain")
             return 0
         if arguments:
-            print(usage, end="", file=sys.stderr)
+            print("usage: tool.py maintain", file=sys.stderr)
             return 2
         return maintain(installed_root)
     if tool == "upgrade":
@@ -1584,18 +1601,15 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return 0
     if tool in SCRIPT_TOOLS:
         return script_tool(installed_root, tool, arguments)
-    if tool == "verify-turn":
-        module = _runpy(runtime_module(installed_root, "verify_turn.py"), "_chaos_engine_verify_turn")
-        return int(module["main"](arguments))
+    if tool in {"verify-turn", "explore", "retrieve", "mcp"}:
+        mod_name = {"verify-turn": "verify_turn.py", "explore": "explore.py", "retrieve": "retrieve.py", "mcp": "mcp_cli.py"}[tool]
+        path = runtime_module(installed_root, mod_name)
+        if not path.is_file():
+            print(f"{mod_name} missing from installed core", file=sys.stderr)
+            return 1
+        return int(_runpy(path, f"_chaos_engine_{mod_name[:-3]}")["main"](arguments))
     if tool == "stores":
         return stores_command(installed_root, arguments)
-    if tool == "explore":
-        path = runtime_module(installed_root, "explore.py")
-        if not path.is_file():
-            print("explore.py missing from installed core", file=sys.stderr)
-            return 1
-        module = _runpy(path, "_chaos_engine_explore")
-        return int(module["main"](arguments))
     if tool == "lessons":
         path = runtime_module(installed_root, "org_lessons.py")
         if not path.is_file():
@@ -1603,23 +1617,10 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
             return 1
         module = _runpy(path, "_chaos_engine_org_lessons")
         return int(module["main"](arguments, project=shared_project_root(_resolve_invocation_project(installed_root)[0])))
-    if tool == "retrieve":
-        path = runtime_module(installed_root, "retrieve.py")
-        if not path.is_file():
-            print("retrieve.py missing from installed core", file=sys.stderr)
-            return 1
-        spec_mod = _runpy(path, "_chaos_engine_retrieve")
-        return int(spec_mod["main"](arguments))
     if tool == "local-runtime":
         runtime_module_path = Path(__file__).resolve().parent / "runtime" / "harness_index.py"
         fn = _runpy(runtime_module_path, "_chaos_engine_lr_dispatch")["local_runtime_dispatch"]
         return fn(arguments)
-    if tool == "mcp":
-        path = runtime_module(installed_root, "mcp_cli.py")
-        if not path.is_file():
-            print("mcp_cli.py missing from installed core", file=sys.stderr)
-            return 1
-        return int(_runpy(path, "_chaos_engine_mcp_cli")["main"](arguments))
     return None
 
 

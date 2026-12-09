@@ -1240,6 +1240,19 @@ def installed_host_token(project: Path) -> str | None:
     return token
 
 
+def _anchor_prefix_match(name: str) -> tuple[str, bool] | None:
+    """Return ``(token, is_active)`` for legacy root or ``.chaos-engine-state`` host anchors."""
+    for prefix, is_active in (
+        (ACTIVE_ANCHOR_PREFIX, True),
+        (REMOVING_ANCHOR_PREFIX, False),
+        (STATE_ACTIVE_ANCHOR_PREFIX, True),
+        (STATE_REMOVING_ANCHOR_PREFIX, False),
+    ):
+        if name.startswith(prefix):
+            return name[len(prefix) :], is_active
+    return None
+
+
 def host_anchor_paths(project: Path, *, allow_unbound: bool = True) -> list[Path]:
     legacy = project / ANCHOR_NAME
     validate_path(project, legacy)
@@ -1249,24 +1262,33 @@ def host_anchor_paths(project: Path, *, allow_unbound: bool = True) -> list[Path
     expected_token = installed_host_token(project)
     if not project.is_dir():
         return found
-    for path in project.iterdir():
-        token = None
-        for prefix in (ACTIVE_ANCHOR_PREFIX, REMOVING_ANCHOR_PREFIX):
-            if path.name.startswith(prefix):
-                token = path.name[len(prefix) :]
-                break
-        if token is None:
-            continue
-        validate_path(project, path)
-        if not ANCHOR_TOKEN.fullmatch(token) or read_file(project, path) != b"":
-            raise ValueError(f"ChaosEngine host anchor collision: {path}")
-        if (
-            path.name.startswith(ACTIVE_ANCHOR_PREFIX)
-            and not allow_unbound
-            and (expected_token is None or token != expected_token)
-        ):
-            raise ValueError(f"ChaosEngine host anchor collision: {path}")
-        found.append(path)
+    scan_dirs: list[tuple[Path, tuple[str, ...]]] = [
+        (project, (ACTIVE_ANCHOR_PREFIX, REMOVING_ANCHOR_PREFIX)),
+    ]
+    state_dir = project / STATE_ANCHOR_DIR
+    if state_dir.is_dir() and not is_link_or_reparse(state_dir):
+        scan_dirs.append((state_dir, (STATE_ACTIVE_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX)))
+    for base, prefixes in scan_dirs:
+        for path in base.iterdir():
+            token = None
+            is_active = False
+            for idx, prefix in enumerate(prefixes):
+                if path.name.startswith(prefix):
+                    token = path.name[len(prefix) :]
+                    is_active = idx == 0
+                    break
+            if token is None:
+                continue
+            validate_path(project, path)
+            if not ANCHOR_TOKEN.fullmatch(token) or read_file(project, path) != b"":
+                raise ValueError(f"ChaosEngine host anchor collision: {path}")
+            if (
+                is_active
+                and not allow_unbound
+                and (expected_token is None or token != expected_token)
+            ):
+                raise ValueError(f"ChaosEngine host anchor collision: {path}")
+            found.append(path)
     if len(found) > 1:
         raise ValueError("ChaosEngine host anchor collision")
     return found
@@ -1281,7 +1303,10 @@ def host_anchor_path(project: Path, *, create: bool = False) -> Path:
     token = installed_host_token(project)
     if token is None:
         token = secrets.token_hex(32)
-    path = project / f"{ACTIVE_ANCHOR_PREFIX}{token}"
+    state_dir = project / STATE_ANCHOR_DIR
+    validate_path(project, state_dir)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / f"{STATE_ACTIVE_ANCHOR_PREFIX}{token}"
     validate_path(project, path)
     try:
         descriptor = os.open(
@@ -1297,23 +1322,26 @@ def host_anchor_path(project: Path, *, create: bool = False) -> Path:
 
 def host_anchor(project: Path, *, create: bool = False) -> bytes:
     path = host_anchor_path(project, create=create)
-    for prefix in (ACTIVE_ANCHOR_PREFIX, REMOVING_ANCHOR_PREFIX):
-        if path.name.startswith(prefix):
-            return bytes.fromhex(path.name[len(prefix) :])
+    match = _anchor_prefix_match(path.name)
+    if match is not None:
+        return bytes.fromhex(match[0])
     raise ValueError("ChaosEngine host anchor is invalid")
 
 
 def anchor_token(path: Path) -> str:
-    for prefix in (ACTIVE_ANCHOR_PREFIX, REMOVING_ANCHOR_PREFIX):
-        if path.name.startswith(prefix):
-            token = path.name[len(prefix) :]
-            if ANCHOR_TOKEN.fullmatch(token):
-                return token
+    match = _anchor_prefix_match(path.name)
+    if match is not None and ANCHOR_TOKEN.fullmatch(match[0]):
+        return match[0]
     raise ValueError("ChaosEngine host anchor is invalid")
 
 
 def move_anchor(project: Path, source: Path, prefix: str) -> Path:
-    destination = project / f"{prefix}{anchor_token(source)}"
+    token = anchor_token(source)
+    if source.parent.name == STATE_ANCHOR_DIR:
+        mapped = STATE_REMOVING_ANCHOR_PREFIX if prefix in (REMOVING_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX) else STATE_ACTIVE_ANCHOR_PREFIX
+        destination = source.parent / f"{mapped}{token}"
+    else:
+        destination = project / f"{prefix}{token}"
     validate_path(project, destination)
     if destination.exists() or is_link_or_reparse(destination):
         raise ValueError(f"ChaosEngine host anchor collision: {destination}")
