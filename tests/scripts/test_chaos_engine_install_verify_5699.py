@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,33 @@ from runtime.repo_layout import ensure_import_path, installer_entry, runtime_roo
 ensure_import_path(ROOT)
 SOURCE = ROOT
 TEST_COMMIT = "1" * 40
+_HERMETIC_HOST_CLIS = frozenset({"claude", "codex", "cursor", "opencode", "grok", "copilot", "gemini", "antigravity", "memory", "mempalace", "graphify", "code", "uv"})
+_ORIG_WHICH = shutil.which
+_HERMETIC_TMP: tempfile.TemporaryDirectory[str] | None = None
+_HERMETIC_ENV = None
+_HERMETIC_WHICH = None
+
+
+def setUpModule() -> None:  # noqa: N802 - isolate host CLIs & home in eval runner (#714).
+    global _HERMETIC_TMP, _HERMETIC_ENV, _HERMETIC_WHICH
+    _HERMETIC_TMP = tempfile.TemporaryDirectory()
+    home = Path(_HERMETIC_TMP.name)
+    _HERMETIC_ENV = mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "XDG_DATA_HOME": str(home / ".local" / "share"), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local" / "state"), "LOCALAPPDATA": str(home / "AppData" / "Local")})
+    _HERMETIC_ENV.start()
+    _HERMETIC_WHICH = mock.patch("shutil.which", side_effect=lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_WHICH(cmd, *a, **kw))
+    _HERMETIC_WHICH.start()
+    INSTALL.receipt_shim_hosts = lambda *_a, **_kw: ()
+    if hasattr(INSTALL, "shutil"):
+        INSTALL.shutil.which = lambda cmd, *a, **kw: None if cmd in _HERMETIC_HOST_CLIS else _ORIG_WHICH(cmd, *a, **kw)
+
+
+def tearDownModule() -> None:  # noqa: N802
+    if _HERMETIC_WHICH is not None:
+        _HERMETIC_WHICH.stop()
+    if _HERMETIC_ENV is not None:
+        _HERMETIC_ENV.stop()
+    if _HERMETIC_TMP is not None:
+        _HERMETIC_TMP.cleanup()
 
 
 def load(path: Path, name: str):
@@ -175,7 +203,7 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "consumer"
             project.mkdir()
-            INSTALL.install_with_dependencies(project, SOURCE, TEST_COMMIT, provisioner=lambda *_a, **_k: None)
+            self._install_portable(project)
             hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
             orig = INSTALL.load_installed_controller
             with mock.patch.object(hosts, "retrieval_runtime_status", return_value={"status": "healthy"}), \
