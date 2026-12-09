@@ -46,7 +46,7 @@
       "id": "cap-host-parity-matrix",
       "set": "capability",
       "area": "hooks",
-      "module": "tests.scripts.test_chaos_engine_host_parity_matrix",
+      "module": "tests.scripts.test_chaos_engine_host_parity_5698",
       "k": 1,
       "runner": "unittest"
     },
