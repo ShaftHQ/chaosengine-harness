@@ -45,11 +45,11 @@ def _task_isolation_section() -> str:
     return text.split("## Task isolation", 1)[1].split("\n## Cleanup scopes", 1)[0]
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
 from runtime.repo_layout import skills_root, installer_entry  # noqa: E402
-from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
+from tests.scripts.overlay_in_temp import lazy_session_overlay  # noqa: E402
 from tests.scripts.ce_host_files import installed_overlay_text  # noqa: E402  (#6197)
 
 BRAND_ASSETS = CORE / "docs" / "brand"
-OVERLAY = session_overlay(ROOT)
+OVERLAY = lazy_session_overlay(ROOT)
 REPOSITORY_ADAPTER = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 COMPATIBILITY_ALIAS = OVERLAY / ".agents/skills/chaos-engine/SKILL.md"
 SHAFT_PACK = ROOT / "shaft-skills/ce-pack"

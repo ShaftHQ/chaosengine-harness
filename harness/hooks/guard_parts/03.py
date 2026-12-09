@@ -319,12 +319,33 @@ def _tool_call_id(event: dict) -> str:
     return _safe_call_token(str(value).strip())
 
 
+def _user_paths_g03():
+    import importlib.util
+
+    for parent_idx in (1, 2):
+        parents = Path(__file__).resolve().parents
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_g03", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod
+    return None
+
+
+def _workspace_state_g03(root: Path) -> Path:
+    up = _user_paths_g03()
+    return up.workspace_state_dir(root) if up is not None else Path(root) / ".chaos-engine-state"
+
+
 def _denial_record_path(event: dict) -> Path | None:
     session = _safe_call_token(_scope_session(event))
     if not session:
         return None
     cwd = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
-    return cwd / ".chaos-engine-state" / "sessions" / f"{session}.denied-calls"
+    return _workspace_state_g03(cwd) / "sessions" / f"{session}.denied-calls"
 
 
 def _remember_pretool_denial(event: dict, event_name: str) -> None:
@@ -796,15 +817,21 @@ def _opencode_entry_order_reminder(project: Path) -> str:
         if (cand / ".chaos-engine" / "tool.py").is_file():
             ce_root = cand / ".chaos-engine"
             break
-    if ce_root is None:
+    up = _user_paths_g03() if ce_root is None else None
+    if ce_root is not None:
+        stamp_path = ce_root / "runtime" / "entry-stamp"
+        cli = ".chaos-engine/tool.py"
+    elif up is not None and up.is_user_scoped_workspace(project):
+        stamp_path = up.entry_stamp_path(up.active_user_payload_dir() or (up.data_dir() / "current"), project)
+        cli = up.tool_cli_for_root(project=project)
+    else:
         return ""
     import time as _time
 
     msg = (
-        "Order: run python3 .chaos-engine/tool.py entry --full before "
+        f"Order: run python3 {cli} entry --full before "
         "tool.py retrieve / resume / checkpoint (40-min load stamp)."
     )
-    stamp_path = ce_root / "runtime" / "entry-stamp"
     try:
         parts = stamp_path.read_text(encoding="utf-8").strip().split(" ", 2)
         if len(parts) < 2:
@@ -1057,11 +1084,11 @@ def _plan_repo_root(cwd_path: Path) -> Path:
 
 @contextlib.contextmanager
 def _scoped_tasks_dir(cwd_path: Path):
-    """Point CHAOS_ENGINE_TASKS_DIR at repo-local .chaos-engine-state/tasks when unset and populated."""
+    """Point CHAOS_ENGINE_TASKS_DIR at externalized/repo tasks dir when unset and populated."""
     if os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
         yield
         return
-    local_tasks = _plan_repo_root(cwd_path) / ".chaos-engine-state" / "tasks"
+    local_tasks = _workspace_state_g03(_plan_repo_root(cwd_path)) / "tasks"
     has_local = False
     try:
         has_local = local_tasks.is_dir() and any(
@@ -1084,7 +1111,7 @@ def _has_candidate_plan(cwd_path: Path) -> bool:
     if os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip():
         return True
     root = _plan_repo_root(cwd_path)
-    checklist = root / ".chaos-engine-state" / "active-checklist.txt"
+    checklist = _workspace_state_g03(root) / "active-checklist.txt"
     with contextlib.suppress(OSError):
         if checklist.stat().st_size > 0:
             return True
@@ -1132,7 +1159,7 @@ def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
         return
     root = _plan_repo_root(cwd_path)
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", session_id.strip())[:80] or "session"
-    marker = root / ".chaos-engine-state" / "sessions" / f"{safe}.plan-cleared"
+    marker = _workspace_state_g03(root) / "sessions" / f"{safe}.plan-cleared"
     if marker.is_file():
         return
     autoseed = _plan_autoseed_api()
@@ -1341,7 +1368,7 @@ def _owner_gate_ends_open_pr(event: dict, session_id: str) -> bool:
     if not artifact or module is None:
         return False
     root = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
-    state = root / ".chaos-engine-state" / "owner-gate.json"
+    state = _workspace_state_g03(root) / "owner-gate.json"
     try:
         decision = module.apply_owner_gate(
             state,
@@ -1805,7 +1832,7 @@ def _emit_notes(
 
             stop_root = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
             safe = _safe_call_token(session_id or "default") or "default"
-            digest_path = stop_root / ".chaos-engine-state" / "sessions" / f"{safe}.stop-digest"
+            digest_path = _workspace_state_g03(stop_root) / "sessions" / f"{safe}.stop-digest"
             digest = hashlib.sha256(combined.encode("utf-8")).hexdigest()
             try:
                 if digest_path.is_file() and digest_path.read_text(encoding="utf-8").strip() == digest:

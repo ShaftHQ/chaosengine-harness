@@ -471,7 +471,7 @@ def impact_edit_block_reason(
         return None
     if _scratch_edit(project, tool_input):
         return None
-    sink = project / ".chaos-engine-state" / "research-receipt.md"
+    sink = _workspace_state_rj(project) / "research-receipt.md"
     try:
         text = sink.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
@@ -504,7 +504,7 @@ def record_instruction_only_impact_line(project: Path, host: str, status: str = 
     else:
         reason = status.strip() or "no-hits"
         line = f"retrieve: skipped({reason})"
-    sink = project / ".chaos-engine-state" / "research-receipt.md"
+    sink = _workspace_state_rj(project) / "research-receipt.md"
     sink.parent.mkdir(parents=True, exist_ok=True)
     try:
         existing = sink.read_text(encoding="utf-8")

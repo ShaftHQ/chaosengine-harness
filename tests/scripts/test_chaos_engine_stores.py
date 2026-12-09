@@ -1428,6 +1428,10 @@ class StoreHardeningTest(unittest.TestCase):
         first = self.stores.project_content_revision(root)
         (root / "plugins" / "x" / "a.txt").write_text("changed\n", encoding="utf-8")
         self.assertEqual(first, self.stores.project_content_revision(root))
+        (root / "AGENTS.md").write_text("<!-- updated by Activate clients -->\n", encoding="utf-8")
+        (root / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        (root / "GEMINI.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        self.assertEqual(first, self.stores.project_content_revision(root))
 
     def test_refresh_prunes_drawers_with_sqlite(self):
         calls = []

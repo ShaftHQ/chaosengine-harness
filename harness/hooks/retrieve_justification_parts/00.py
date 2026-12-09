@@ -233,6 +233,15 @@ def project_root(start: Path | None = None) -> Path:
             candidate / "chaos-engine" / "install.py"
         ).is_file():
             return candidate
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
+        env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+        if env_project:
+            cand = Path(env_project).expanduser().resolve()
+            if cand.is_dir():
+                return cand
+        for candidate in (here, *here.parents):
+            if (candidate / ".git").exists():
+                return candidate
     return here
 
 
@@ -311,7 +320,7 @@ def project_index_state(project: Path) -> str:
             state = "ok"
             break
     record = _load_payload(project)
-    if record or (Path(project) / RECEIPT_NAME).parent.is_dir() or state == NO_PROJECT_INDEX:
+    if record or receipt_path(project).parent.is_dir() or state == NO_PROJECT_INDEX:
         record["indexState"] = {"stamp": stamp, "state": state}
         record.setdefault("schemaVersion", 1)
         _write_payload(project, record)
@@ -372,8 +381,24 @@ def extract_citations(text: str) -> list[str]:
     return unique[:CITATION_LIMIT]
 
 
+def _workspace_state_rj(project: Path) -> Path:
+    import importlib.util
+
+    for parent_idx in (1, 2):
+        parents = Path(__file__).resolve().parents
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_rj", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod.workspace_state_dir(Path(project))
+    return Path(project) / ".chaos-engine-state"
+
+
 def receipt_path(project: Path) -> Path:
-    return Path(project) / RECEIPT_NAME
+    return _workspace_state_rj(project) / "retrieve-justification.json"
 
 
 def load_citations(project: Path) -> list[str]:

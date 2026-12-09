@@ -9,8 +9,10 @@ not empty or the real ``config.toml`` bytes change.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +23,19 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 import pytest
+
+if sys.pycache_prefix is None and not sys.dont_write_bytecode:
+    _tmp_pyc = Path(tempfile.gettempdir())
+    _shm_pyc = Path("/dev/shm")
+    if os.name != "nt" and _shm_pyc.is_dir() and os.access(_shm_pyc, os.W_OK | os.X_OK):
+        try:
+            if shutil.disk_usage(_shm_pyc).free >= 2 * 1024 * 1024 * 1024:
+                _tmp_pyc = _shm_pyc
+        except OSError:
+            pass
+    sys.pycache_prefix = str(_tmp_pyc / f"ce-pyc-{os.getuid() if hasattr(os, 'getuid') else 'user'}")
+
+from tests.support.fast_harness import select_fast_temp_and_pycache
 
 _STATE: dict[str, object] = {}
 
@@ -147,6 +162,9 @@ def _isolate_temp_imports():
 
 
 def pytest_configure(config):
+    if sys.pycache_prefix is None and not sys.dont_write_bytecode:
+        fast_env = select_fast_temp_and_pycache()
+        sys.pycache_prefix = fast_env["PYTHONPYCACHEPREFIX"]
     worker = getattr(config, "workerinput", None)
     worker_id = None
     if isinstance(worker, dict):
@@ -154,17 +172,26 @@ def pytest_configure(config):
     real = _real_grok_home()
     updated = grok_sandbox_env(dict(os.environ), worker_id=worker_id, real_home=real)
     os.environ.update(updated)
-    if worker is None and "real" not in _STATE:
-        _STATE.update(
-            real=real,
-            log=Path(updated["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"]),
-            before=_read(real / "config.toml"),
-        )
+    if worker is None:
+        if not os.environ.get("CE_OVERLAY_SESSION_ID"):
+            os.environ["CE_OVERLAY_SESSION_ID"] = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        if "real" not in _STATE:
+            _STATE.update(
+                real=real,
+                log=Path(updated["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"]),
+                before=_read(real / "config.toml"),
+                overlay_session_id=os.environ.get("CE_OVERLAY_SESSION_ID", ""),
+            )
 
 
 def pytest_sessionfinish(session, exitstatus):
     if hasattr(session.config, "workerinput") or "real" not in _STATE:
         return
+    overlay_sid = str(_STATE.get("overlay_session_id") or "")
+    if overlay_sid:
+        safe_id = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in overlay_sid)[:48]
+        for stale in Path(tempfile.gettempdir()).glob(f"ce-shared-overlay-{safe_id}-*"):
+            shutil.rmtree(stale, ignore_errors=True)
     log = _STATE["log"]
     hits = _read(log) or b""  # type: ignore[arg-type]
     real_config = _STATE["real"] / "config.toml"  # type: ignore[operator]

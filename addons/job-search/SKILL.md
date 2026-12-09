@@ -8,9 +8,9 @@ license: MIT
 
 Find roles, choose a channel, draft one application. Send/share: [outbound-send.md](../../harness/references/work-github-playbook.md#outbound-send).
 
-**Applicant profile (private):** identity, education, experience, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority, excluded regions, currency, tracker paths stay in a **private per-user store**. Never copy them into this skill tree.
+**Applicant profile (private):** identity, education, experience, form defaults, cover-letter priorities, title exclusions, base country, remote rule, seniority, excluded regions, currency, tracker paths stay in a **private per-user store**. Keep out of this skill tree.
 
-Evidence: [RETRO-job-search.md](references/RETRO-job-search.md) (attach full markdown on reflection PRs — [reflection](references/reflection.md)).
+Evidence: [RETRO-job-search.md](references/RETRO-job-search.md) ([reflection](references/reflection.md)).
 
 Before search/draft:
 
@@ -27,7 +27,7 @@ Record `retrieve: used|skipped(<reason>)`.
 | Work | Load |
 | --- | --- |
 | Find openings | [Search process](references/channels.md#search-process), [browser](references/browser.md), [approval-gate](references/approval-gate.md), [tracker](references/tracker.md), [gate](references/gate.md), [lessons](references/lessons.md) |
-| Draft / apply | [apply-steps](references/apply-steps.md), [research](references/research.md), [template](references/template.md), [gate](references/gate.md) |
+| Draft / apply | [apply-steps](references/apply-steps.md), [ats-scorecard](references/ats-scorecard.md), [research](references/research.md), [template](references/template.md), [gate](references/gate.md) |
 
 ## Channels
 

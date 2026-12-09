@@ -575,7 +575,7 @@ select_chaos_engine_python() {
       ;;
   esac
   # Self-discover user-space managed Python 3.14+ even when --no-modify-path was used.
-  _ce_data="${XDG_DATA_HOME:-${HOME:-}/.local/share}/chaos-engine"
+  _ce_data="${CHAOS_ENGINE_USER_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/chaos-engine}"
   _ce_state="${CHAOS_ENGINE_STATE_DIR:-${XDG_STATE_HOME:-${HOME:-}/.local/state}/chaos-engine}"
   for _ptr in "${PWD}/.chaos-engine-state/hook-python" "${_ce_state}/hook-python" "${HOME:-}/.local/state/chaos-engine/hook-python"; do
     if [ -f "$_ptr" ] && [ ! -L "$_ptr" ]; then
@@ -1125,11 +1125,30 @@ if [ "${CHAOS_ENGINE_PYTHON_PROBE_ONLY:-}" = 1 ]; then
 fi
 case "${1:-}" in
   verify|uninstall|restore-edits|rollback|repair|doctor)
+    if [ -f "${project}/.chaos-engine/install.py" ]; then
+      if [ -z "$python" ]; then
+        fail "Python 3.14+ is required for $1. fix-next: install Python 3.14 or rerun the one-liner once so it can provision Python."
+      fi
+      if [ -n "$python_launcher" ]; then
+        exec "$python" -3 "${project}/.chaos-engine/install.py" "$@"
+      fi
+      exec "$python" "${project}/.chaos-engine/install.py" "$@"
+    fi
+    _user_shim=""
+    for _cand in \
+      "${CHAOS_ENGINE_USER_DIR:-}/bin/chaosengine-harness" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/bin/chaosengine-harness" \
+      "$HOME/Library/Application Support/chaos-engine/bin/chaosengine-harness"; do
+      if [ -n "${_cand#/bin/chaosengine-harness}" ] && [ -x "$_cand" ]; then
+        _user_shim=$_cand
+        break
+      fi
+    done
+    if [ -n "$_user_shim" ]; then
+      exec "$_user_shim" "$@"
+    fi
     if [ -z "$python" ]; then
       fail "Python 3.14+ is required for $1. fix-next: install Python 3.14 or rerun the one-liner once so it can provision Python."
-    fi
-    if [ -n "$python_launcher" ]; then
-      exec "$python" -3 "${project}/.chaos-engine/install.py" "$@"
     fi
     exec "$python" "${project}/.chaos-engine/install.py" "$@"
     ;;
@@ -1192,12 +1211,12 @@ if [ -z "$python" ]; then
   managed_uv="$work/uv-${uv_target}/uv"
   clear_quarantine "$managed_uv"
   [ -x "$managed_uv" ] || fail "uv archive is missing its executable"
-  shim_dir="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/bin"
+  shim_dir="${CHAOS_ENGINE_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine}/bin"
   run_or_stage0 mkdir -p "$shim_dir"
   run_or_stage0 cp "$managed_uv" "$shim_dir/uv"
   run_or_stage0 chmod +x "$shim_dir/uv"
   managed_uv="$shim_dir/uv"
-  run_or_stage0 export UV_PYTHON_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/python"
+  run_or_stage0 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${CHAOS_ENGINE_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine}/python}"
   # set -e exits before fail() when uv itself returns non-zero.
   "$managed_uv" python install 3.14 --no-progress || {
     status=$?
@@ -1219,12 +1238,14 @@ if [ -z "$python" ]; then
     snapshot_project_bytes
     snapshot_rollback_bytes
   fi
-  run_or_stage0 mkdir -p "${project}/.chaos-engine-state"
-  printf '%s\n' "$interp" > "${project}/.chaos-engine-state/hook-python" || {
-    status=$?
-    note_stage0
-    exit "$status"
-  }
+  if [ -d "${project}/.chaos-engine" ]; then
+    run_or_stage0 mkdir -p "${project}/.chaos-engine-state"
+    printf '%s\n' "$interp" > "${project}/.chaos-engine-state/hook-python" || {
+      status=$?
+      note_stage0
+      exit "$status"
+    }
+  fi
   user_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/chaos-engine"
   run_or_stage0 mkdir -p "$user_state_dir"
   printf '%s\n' "$interp" > "${user_state_dir}/hook-python" || {
@@ -1366,6 +1387,16 @@ set -e
 if [ "$status" -ne 0 ]; then
   cause=""
   trace="${project}/.chaos-engine-state/install-trace.json"
+  if [ ! -f "$trace" ]; then
+    for _tc in \
+      "${CHAOS_ENGINE_STATE_DIR:-}/install-trace.json" \
+      "${XDG_STATE_HOME:-$HOME/.local/state}/chaos-engine/install-trace.json"; do
+      if [ -n "${_tc#/install-trace.json}" ] && [ -f "$_tc" ]; then
+        trace=$_tc
+        break
+      fi
+    done
+  fi
   if [ -f "$trace" ]; then
     # Same interpreter that ran bootstrap. A host with only uv-managed Python
     # has no python3 on PATH, and a Windows Store stub named python3 is not it.

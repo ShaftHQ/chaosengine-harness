@@ -130,3 +130,95 @@ class Issue621SelfHealTests(unittest.TestCase):
         self.assertIn("hosts", text)
         self.assertIn("receipt missing", text)
         self.assertIn("CE-INSTALL-FAILED", BOOT.install_failure_code(error) if hasattr(BOOT, "install_failure_code") else "CE-INSTALL-FAILED")
+
+    def test_722_final_doctor_unhealthy_clears_verify_checkmark_and_self_heals_graphify(self):
+        """#722: degraded graphify triggers self-heal; persistent final unhealthy clears [✓] Verify installation."""
+        installer = mock.Mock()
+        installer.doctor_with_dependencies.return_value = _doctor("healthy")
+        installer.repair_component.return_value = {"status": "repaired"}
+        installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"clients": {}}
+        degraded_graphify = {
+            "status": "recovery-required",
+            "commit": "b" * 40,
+            "components": {
+                "core": {"status": "healthy", "taskImpact": "required"},
+                "graphify": {"status": "degraded", "taskImpact": "required-when-indexed", "detail": "stale"},
+            },
+            "escalatingChecks": [
+                {"name": "graphify", "status": "degraded", "reason": "stale", "fixNext": "refresh"}
+            ],
+        }
+        self.assertTrue(BOOT._required_install_unhealthy(degraded_graphify))
+
+        stream = io.StringIO()
+        reporter = BOOT.InstallReporter(stream=stream)
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with mock.patch.object(
+                BOOT,
+                "final_install_doctor",
+                side_effect=[degraded_graphify, _doctor("healthy")],
+            ):
+                result = BOOT._verify_and_activate(
+                    project,
+                    repository="ShaftHQ/chaosengine-harness",
+                    commit="b" * 40,
+                    target=project / ".chaos-engine",
+                    installer=installer,
+                    reporter=reporter,
+                    remaining=lambda _name: ("Optimize existing setup",),
+                    confirm=lambda _name: None,
+                    interactive=False,
+                    prior_install=True,
+                    terminal_context=None,
+                )
+        self.assertEqual("installed", result["status"])
+        installer.repair_component.assert_called_with(project, "graphify")
+
+        stream2 = io.StringIO()
+        reporter2 = BOOT.InstallReporter(stream=stream2)
+        with tempfile.TemporaryDirectory() as tmp:
+            project2 = Path(tmp)
+            with mock.patch.object(BOOT, "final_install_doctor", return_value=degraded_graphify):
+                with self.assertRaises(BOOT.InstallHealthError):
+                    BOOT._verify_and_activate(
+                        project2,
+                        repository="ShaftHQ/chaosengine-harness",
+                        commit="b" * 40,
+                        target=project2 / ".chaos-engine",
+                        installer=installer,
+                        reporter=reporter2,
+                        remaining=lambda _name: ("Optimize existing setup",),
+                        confirm=lambda _name: None,
+                        interactive=False,
+                        prior_install=True,
+                        terminal_context=None,
+                    )
+        self.assertNotIn("Verify installation", reporter2.completed_operations)
+        self.assertEqual("Verify installation", reporter2.failed_operation)
+
+    def test_722_fit_visible_preserves_ansi_and_failure_panel_aligns_tree(self):
+        row = "\x1b[2mProject   \x1b[0m /very/long/path/to/some/nested/workspace"
+        for width in (32, 48, 52):
+            truncated = BOOT._fit_visible(row, width, unicode=True)
+            self.assertIn("\x1b[2mProject   \x1b[0m", truncated)
+            self.assertNotIn("[2mProject", BOOT.strip_ansi_and_controls(truncated))
+            self.assertLessEqual(len(BOOT.strip_ansi_and_controls(truncated)), width)
+        panel = BOOT.format_install_failure_panel(
+            step_index=6,
+            step_total=6,
+            step_name="Verify installation",
+            cause="Doctor recovery-required",
+            repository="ShaftHQ/chaosengine-harness",
+            issue_url="https://github.com/ShaftHQ/chaosengine-harness/issues/new",
+            prompt="fix",
+            project=Path("/tmp/demo"),
+            copied=False,
+            unicode=True,
+            color=True,
+            hyperlinks=False,
+            cause_on_checklist=False,
+            intensity=False,
+        )
+        self.assertIn("\n  └─ Doctor recovery-required\n", panel)
+        self.assertTrue(panel.endswith("\x1b[0m\n"))

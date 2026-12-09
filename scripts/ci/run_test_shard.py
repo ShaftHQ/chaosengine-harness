@@ -10,14 +10,48 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
+import os
 import re
+import shutil
 import subprocess  # nosec B404 - fixed pytest argv, no shell.
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRA_TESTS = Path("harness/skills/local-agency/scripts/tests")
 QUARANTINE = Path("tests/scripts/quarantine.txt")
+SHARD_TIMINGS_PATH = Path("scripts/ci/shard_timings.json")
+_TIMINGS_CACHE: dict[Path, dict[str, float]] = {}
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+try:
+    from tests.support.fast_harness import parse_junit_durations, select_fast_temp_and_pycache
+except ImportError:
+    parse_junit_durations = None  # type: ignore[assignment]
+
+    def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
+        base = Path(tempfile.gettempdir())
+        shm = Path("/dev/shm")
+        if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+            try:
+                if shutil.disk_usage(shm).free >= min_free_bytes:
+                    base = shm
+            except OSError:
+                pass
+        uid_tag = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
+        tmp_root = base / f"ce-pytest-{uid_tag}"
+        pyc_root = base / f"ce-pyc-{uid_tag}"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        pyc_root.mkdir(parents=True, exist_ok=True)
+        return {
+            "TMPDIR": str(tmp_root),
+            "TEMP": str(tmp_root),
+            "TMP": str(tmp_root),
+            "PYTHONPYCACHEPREFIX": str(pyc_root),
+        }
 
 
 def quarantine_files(root: Path) -> set[Path]:
@@ -48,8 +82,36 @@ def discover_files(root: Path = ROOT) -> list[Path]:
     return sorted(found)
 
 
+def _load_shard_timings(root: Path = ROOT) -> dict[str, float]:
+    resolved = root.resolve()
+    cached = _TIMINGS_CACHE.get(resolved)
+    if cached is not None:
+        return cached
+    timings_file = resolved / SHARD_TIMINGS_PATH
+    loaded: dict[str, float] = {}
+    if timings_file.is_file():
+        try:
+            raw = json.loads(timings_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for key, val in raw.items():
+                    if isinstance(key, str) and isinstance(val, (int, float)) and val >= 0:
+                        loaded[key.replace("\\", "/")] = float(val)
+        except (OSError, json.JSONDecodeError):
+            loaded = {}
+    _TIMINGS_CACHE[resolved] = loaded
+    return loaded
+
+
 def file_weight(path: Path) -> int:
-    """Size plus process/fixture surcharge so heavy suites spread evenly across shards."""
+    """Recorded JUnit duration (ms) when available, else static size + process/fixture surcharge."""
+    timings = _load_shard_timings(ROOT)
+    if timings:
+        try:
+            rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
+            if rel in timings:
+                return max(1, int(round(timings[rel] * 1000)))
+        except (OSError, ValueError):
+            pass
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
         size = path.stat().st_size
@@ -58,7 +120,8 @@ def file_weight(path: Path) -> int:
     return (
         size
         + 2048 * text.count("subprocess")
-        + 1024 * text.count("_play(")
+        + 1536 * text.count("install(")
+        + 1024 * text.count("exec_module")
         + 512 * text.count("TemporaryDirectory")
         + 512 * text.count("parametrize")
     )
@@ -116,12 +179,37 @@ def verify_no_stranded_tests(root: Path, total: int) -> list[str]:
     return problems
 
 
-def _pytest_cmd(files: list[Path], extra: list[str]) -> list[str]:
+def _child_pytest_env() -> dict[str, str]:
+    """Configure out-of-tree tmpfs TMPDIR + PYTHONPYCACHEPREFIX for fast bytecode caching."""
+    env = os.environ.copy()
+    env.update(select_fast_temp_and_pycache())
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
+    return env
+
+
+def _pytest_cmd(files: list[Path], extra: list[str], *, junitxml: Path | None = None) -> list[str]:
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     if importlib.util.find_spec("xdist") is not None:
         argv.extend(["-n", "auto", "--dist", "worksteal"])
+    if junitxml is not None:
+        argv.append(f"--junitxml={junitxml}")
     argv.extend([*extra, *[p.as_posix() for p in files]])
     return argv
+
+
+def core_shared_changed(changed_paths: list[str]) -> bool:
+    """True when a shared core test/installer file changed that warrants running full shards."""
+    for raw in changed_paths:
+        rel = raw.replace("\\", "/").strip().removeprefix("./")
+        if not rel:
+            continue
+        if rel.startswith("installer/install_parts/") or rel in {
+            "harness/runtime/common.py",
+            "tests/conftest.py",
+            "tests/support/fast_harness.py",
+        }:
+            return True
+    return False
 
 
 def affected_shards(root: Path, changed_paths: list[str], total: int = 6) -> dict[int, list[Path]]:
@@ -166,15 +254,28 @@ def affected_shards(root: Path, changed_paths: list[str], total: int = 6) -> dic
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shard", type=int, help="1-based shard index to run (omit to run all shards 1..total)")
+    parser.add_argument("--shard", type=int, help="1-based shard index to run (omit to run all tests)")
     parser.add_argument("--total", type=int, default=6)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--verify-partition", action="store_true")
     parser.add_argument("--verify-no-stranded-tests", action="store_true")
     parser.add_argument("--list", action="store_true", help="print shard files, do not run")
-    parser.add_argument("--affected", nargs="*", default=None, help="list or run only shards affected by changed paths")
+    parser.add_argument("--local-all", action="store_true", help="run all discovered test files in a single xdist sweep")
+    parser.add_argument("--junitxml", type=Path, default=None, help="optional JUnit XML output path")
+    parser.add_argument("--write-timings", nargs="*", default=None, help="aggregate JUnit XML reports into scripts/ci/shard_timings.json")
+    parser.add_argument("--affected", nargs="*", default=None, help="list or run tests affected by changed paths")
     parser.add_argument("--extra", nargs="*", default=[], help="extra pytest args")
     args = parser.parse_args(argv)
+    if args.write_timings is not None:
+        if parse_junit_durations is None:
+            print("parse_junit_durations unavailable", file=sys.stderr)
+            return 1
+        durations = parse_junit_durations([Path(p) for p in args.write_timings])
+        out = args.root / SHARD_TIMINGS_PATH
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(durations, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"wrote {len(durations)} file durations to {out}")
+        return 0
     if args.verify_no_stranded_tests:
         problems = verify_no_stranded_tests(args.root, args.total)
         for problem in problems:
@@ -185,26 +286,71 @@ def main(argv: list[str] | None = None) -> int:
         for problem in problems:
             print(problem)
         return 1 if problems else 0
+    child_env = _child_pytest_env()
     if args.affected is not None:
-        shards_map = affected_shards(args.root, list(args.affected), total=args.total)
+        changed = list(args.affected)
+        shards_map = affected_shards(args.root, changed, total=args.total)
         if args.list:
             for s, paths in sorted(shards_map.items()):
                 print(f"shard {s}/{args.total}: {', '.join(p.relative_to(args.root).as_posix() for p in paths)}")
             return 0
-        for s in sorted(shards_map):
-            files = shard_files(args.root, s, args.total)
-            print(f"running affected shard {s}/{args.total} ({len(files)} files)")
-            rc = subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
-            if rc != 0:
-                return rc
-        return 0
+        if core_shared_changed(changed):
+            if args.local_all or not os.environ.get("CI"):
+                all_files = discover_files(args.root)
+                print(f"core shared path changed; running all {len(all_files)} file(s) locally")
+                return subprocess.run(
+                    _pytest_cmd(all_files, args.extra, junitxml=args.junitxml),
+                    cwd=args.root,
+                    env=child_env,
+                    check=False,
+                ).returncode  # nosec B603
+            for s in sorted(shards_map):
+                files = shard_files(args.root, s, args.total)
+                print(f"running affected shard {s}/{args.total} ({len(files)} files)")
+                rc = subprocess.run(
+                    _pytest_cmd(files, args.extra, junitxml=args.junitxml),
+                    cwd=args.root,
+                    env=child_env,
+                    check=False,
+                ).returncode  # nosec B603
+                if rc != 0:
+                    return rc
+            return 0
+        hits = sorted({p for paths in shards_map.values() for p in paths})
+        if not hits:
+            print("no affected test files matched")
+            return 0
+        print(f"running {len(hits)} affected test file(s)")
+        return subprocess.run(
+            _pytest_cmd(hits, args.extra, junitxml=args.junitxml),
+            cwd=args.root,
+            env=child_env,
+            check=False,
+        ).returncode  # nosec B603
+    if args.local_all or (args.shard is None and not args.list and not os.environ.get("CI")):
+        all_files = discover_files(args.root)
+        if not all_files:
+            print("no test files discovered")
+            return 0
+        print(f"running {len(all_files)} file(s) in single local sweep")
+        return subprocess.run(
+            _pytest_cmd(all_files, args.extra, junitxml=args.junitxml),
+            cwd=args.root,
+            env=child_env,
+            check=False,
+        ).returncode  # nosec B603
     if args.shard is None and not args.list:
         for s in range(1, args.total + 1):
             files = shard_files(args.root, s, args.total)
             if not files:
                 continue
             print(f"shard {s}/{args.total}: running {len(files)} file(s)")
-            rc = subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
+            rc = subprocess.run(
+                _pytest_cmd(files, args.extra, junitxml=args.junitxml),
+                cwd=args.root,
+                env=child_env,
+                check=False,
+            ).returncode  # nosec B603
             if rc != 0:
                 return rc
         return 0
@@ -216,7 +362,12 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         print(f"shard {shard}/{args.total}: no files")
         return 0
-    return subprocess.run(_pytest_cmd(files, args.extra), cwd=args.root, check=False).returncode  # nosec B603
+    return subprocess.run(
+        _pytest_cmd(files, args.extra, junitxml=args.junitxml),
+        cwd=args.root,
+        env=child_env,
+        check=False,
+    ).returncode  # nosec B603
 
 
 if __name__ == "__main__":

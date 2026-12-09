@@ -290,10 +290,11 @@ function Get-ChaosEnginePython {
         if ($LASTEXITCODE -eq 0 -and ([string]$nonce).Trim() -eq "CEPY") { return @($found.Source) }
     }
     # Self-discover user-space managed Python 3.14+ even when --no-modify-path was used.
-    $pointers = @(
-        (Join-Path (Get-Location).Path ".chaos-engine-state\hook-python"),
-        (Join-Path $env:USERPROFILE ".local\state\chaos-engine\hook-python")
-    )
+    $ceUserHome = if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
+    $pointers = @((Join-Path (Get-Location).Path ".chaos-engine-state\hook-python"))
+    if (-not [string]::IsNullOrWhiteSpace($ceUserHome)) {
+        $pointers += (Join-Path $ceUserHome ".local\state\chaos-engine\hook-python")
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_STATE_DIR)) {
         $pointers = @((Join-Path $env:CHAOS_ENGINE_STATE_DIR "hook-python")) + $pointers
     }
@@ -329,12 +330,17 @@ function Get-ChaosEnginePython {
 }
 
 function Install-ChaosEngineUv([string]$Work) {
-    foreach ($candidate in @(
-        (Get-Command uv.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
-        (Join-Path $env:USERPROFILE ".local\bin\uv.exe"),
-        (Join-Path $env:LOCALAPPDATA "chaos-engine\bin\uv.exe"),
-        (Join-Path $env:LOCALAPPDATA "ce\bin\uv.exe")
-    )) {
+    $ceLocalApp = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+    $ceUserHome = if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
+    $uvCandidates = New-Object System.Collections.Generic.List[string]
+    $uvOnPath = Get-Command uv.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if (-not [string]::IsNullOrWhiteSpace($uvOnPath)) { $uvCandidates.Add($uvOnPath) }
+    if (-not [string]::IsNullOrWhiteSpace($ceUserHome)) { $uvCandidates.Add((Join-Path $ceUserHome ".local\bin\uv.exe")) }
+    if (-not [string]::IsNullOrWhiteSpace($ceLocalApp)) {
+        $uvCandidates.Add((Join-Path $ceLocalApp "chaos-engine\bin\uv.exe"))
+        $uvCandidates.Add((Join-Path $ceLocalApp "ce\bin\uv.exe"))
+    }
+    foreach ($candidate in $uvCandidates) {
         if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
             return $candidate
         }
@@ -365,7 +371,8 @@ function Install-ChaosEngineUv([string]$Work) {
     $uv = Join-Path $Work "uv.exe"
     if (-not (Test-Path -LiteralPath $uv -PathType Leaf)) { throw "uv archive is missing its executable" }
     Unblock-File -LiteralPath $uv -ErrorAction SilentlyContinue
-    $binDir = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    if ([string]::IsNullOrWhiteSpace($ceLocalApp)) { throw "LOCALAPPDATA is unset; cannot persist uv.exe" }
+    $binDir = Join-Path $ceLocalApp "chaos-engine\bin"
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
     $persistedUv = Join-Path $binDir "uv.exe"
     Copy-Item -LiteralPath $uv -Destination $persistedUv -Force
@@ -432,14 +439,16 @@ function Get-ChaosEngineSignedPython {
             $candidates.Add([string]$found.Source)
         }
     }
+    $ceLocalApp = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+    $ceUserHome = if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
     $roots = @(
         [Environment]::GetFolderPath("ProgramFiles"),
-        [Environment]::GetFolderPath("ProgramFilesX86"),
-        [System.IO.Path]::Combine($env:LOCALAPPDATA, "Programs"),
-        $env:USERPROFILE
+        [Environment]::GetFolderPath("ProgramFilesX86")
     )
-    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        $candidates.Add((Join-Path $env:LOCALAPPDATA "chaos-engine\python\signed-3.14\tools\python.exe"))
+    if (-not [string]::IsNullOrWhiteSpace($ceLocalApp)) { $roots += [System.IO.Path]::Combine($ceLocalApp, "Programs") }
+    if (-not [string]::IsNullOrWhiteSpace($ceUserHome)) { $roots += $ceUserHome }
+    if (-not [string]::IsNullOrWhiteSpace($ceLocalApp)) {
+        $candidates.Add((Join-Path $ceLocalApp "chaos-engine\python\signed-3.14\tools\python.exe"))
     }
     foreach ($root in $roots) {
         if ([string]::IsNullOrWhiteSpace($root)) { continue }
@@ -460,7 +469,9 @@ function Get-ChaosEngineSignedPython {
 }
 
 function Install-ChaosEngineSignedNugetPython {
-    $dest = Join-Path $env:LOCALAPPDATA "chaos-engine\python\signed-3.14"
+    $ceLocalApp = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+    if ([string]::IsNullOrWhiteSpace($ceLocalApp)) { return $null }
+    $dest = Join-Path $ceLocalApp "chaos-engine\python\signed-3.14"
     $exe = Join-Path $dest "tools\python.exe"
     if (Test-ChaosEngineSignedPython $exe) { return $exe }
     try {
@@ -541,14 +552,26 @@ os.execv(interpreter, [interpreter, *user])
 
 function Write-ChaosEngineHookPythonPointer([string]$Interpreter) {
     if ([string]::IsNullOrWhiteSpace($Interpreter)) { return }
-    foreach ($d in @((Join-Path $project ".chaos-engine-state"), (Join-Path $env:LOCALAPPDATA "chaos-engine\state"), (Join-Path $env:USERPROFILE ".local\state\chaos-engine"))) {
+    $targets = @()
+    if (Test-Path -LiteralPath (Join-Path $project ".chaos-engine")) {
+        $targets += (Join-Path $project ".chaos-engine-state")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $targets += (Join-Path $env:LOCALAPPDATA "chaos-engine\state")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+        $targets += (Join-Path $env:USERPROFILE ".local\state\chaos-engine")
+    }
+    foreach ($d in $targets) {
         if (-not [string]::IsNullOrWhiteSpace($d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Write-ChaosEngineUtf8 (Join-Path $d "hook-python") $Interpreter }
     }
 }
 
 function Install-ChaosEngineManagedPython([string]$Uv) {
     if (Test-ChaosEngineSmartAppControl) { return }
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "chaos-engine\python"
+    $ceLocalApp = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
+    if ([string]::IsNullOrWhiteSpace($ceLocalApp)) { throw "LOCALAPPDATA is unset; cannot install managed Python" }
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $ceLocalApp "chaos-engine\python"
     if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) {
         $pyVer = "3.14"
         & $Uv python install 3.14 --no-progress
@@ -559,12 +582,12 @@ function Install-ChaosEngineManagedPython([string]$Uv) {
     if ($LASTEXITCODE -ne 0) { throw "uv-managed Python installation failed" }
     $interpreter = ((& $Uv python find $pyVer) | Out-String).Trim()
     if ([string]::IsNullOrWhiteSpace($interpreter)) {
-        $legacy = Join-Path $env:LOCALAPPDATA "ce\py"
+        $legacy = Join-Path $ceLocalApp "ce\py"
         if (Test-Path -LiteralPath $legacy) { $interpreter = ((& $Uv python find $pyVer --python-preference only-managed) | Out-String).Trim() }
     }
     if ([string]::IsNullOrWhiteSpace($interpreter)) { throw "uv-managed Python was installed but not found" }
-    $shimDir = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
-    $legacyBin = Join-Path $env:LOCALAPPDATA "ce\bin"
+    $shimDir = Join-Path $ceLocalApp "chaos-engine\bin"
+    $legacyBin = Join-Path $ceLocalApp "ce\bin"
     if ((-not (Test-Path -LiteralPath $shimDir)) -and (Test-Path -LiteralPath $legacyBin)) { $shimDir = $legacyBin }
     Install-ChaosEnginePyShim $interpreter $shimDir
     if ($env:Path -notlike "*${shimDir}*") { $env:Path = "$shimDir;" + $env:Path }
@@ -1245,10 +1268,26 @@ try {
         }
     }
     if (-not [string]::IsNullOrWhiteSpace($Lifecycle)) {
+        $installer = Join-Path $project ".chaos-engine\install.py"
+        if (-not (Test-Path -LiteralPath $installer)) {
+            $userRoots = @()
+            if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_USER_DIR)) { $userRoots += $env:CHAOS_ENGINE_USER_DIR }
+            if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $userRoots += (Join-Path $env:LOCALAPPDATA "chaos-engine") }
+            foreach ($ur in $userRoots) {
+                $userShim = Join-Path $ur "bin\chaosengine-harness.cmd"
+                if (Test-Path -LiteralPath $userShim) {
+                    $lifeArgs = @($Lifecycle, "--project", $project)
+                    if (-not [string]::IsNullOrWhiteSpace($Component)) {
+                        $lifeArgs += @("--component", $Component)
+                    }
+                    & $userShim @lifeArgs
+                    exit $LASTEXITCODE
+                }
+            }
+        }
         if ($null -eq $python) {
             throw "Python 3.14+ is required for $Lifecycle. fix-next: install Python 3.14 or rerun the one-liner once so it can provision Python."
         }
-        $installer = Join-Path $project ".chaos-engine\install.py"
         $lifeArgs = @($Lifecycle, "--project", $project)
         if (-not [string]::IsNullOrWhiteSpace($Component)) {
             $lifeArgs += @("--component", $Component)
@@ -1407,8 +1446,11 @@ try {
     & $invoke[0] @($invoke[1..($invoke.Length - 1)])
     if ($LASTEXITCODE -ne 0) {
         $cause = $null
-        $trace = Join-Path $project ".chaos-engine-state\install-trace.json"
-        if (Test-Path -LiteralPath $trace) {
+        $traceCandidates = @((Join-Path $project ".chaos-engine-state\install-trace.json"))
+        if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_STATE_DIR)) { $traceCandidates += (Join-Path $env:CHAOS_ENGINE_STATE_DIR "install-trace.json") }
+        if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $traceCandidates += (Join-Path $env:LOCALAPPDATA "chaos-engine\state\install-trace.json") }
+        $trace = ($traceCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)
+        if ($trace) {
             try {
                 $payload = Get-Content -LiteralPath $trace -Raw | ConvertFrom-Json
                 $cause = [string]$payload.result.cause

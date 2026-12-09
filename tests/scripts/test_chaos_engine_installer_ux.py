@@ -263,7 +263,7 @@ class InstallerUxTests(unittest.TestCase):
         stacked = BOOTSTRAP.brand_lines(width=50, color=False, unicode=True)
         narrow = BOOTSTRAP.brand_lines(width=30, color=False, unicode=True, repository="ShaftHQ/chaosengine-harness", ref="main", sha="0123456789abcdef0123456789abcdef01234567", )
         for index, (glyphs, _mask) in enumerate(BOOTSTRAP.BRAND_MARK_WIDE):
-            self.assertTrue(wide[index].startswith(glyphs), wide[index])
+            self.assertTrue(wide[index].startswith("  " + glyphs), wide[index])
         for index, (glyphs, _mask) in enumerate(BOOTSTRAP.BRAND_MARK_STACK):
             self.assertEqual(glyphs, stacked[index])
         self.assertEqual(1, len(narrow))
@@ -289,11 +289,11 @@ class InstallerUxTests(unittest.TestCase):
         self.assertNotIn("\x1b", plain)
         beside = BOOTSTRAP.brand_lines(width=120, color=False, unicode=True, header=["Project demo", "Source origin"], )
         gap = " " * BOOTSTRAP.mark_clear_space(BOOTSTRAP.BRAND_MARK_WIDE)
-        self.assertIn(gap + "Project demo", beside[1])
+        self.assertIn(gap + "Project demo", beside[4])
         self.assertEqual(BOOTSTRAP.mark_clear_space(BOOTSTRAP.BRAND_MARK_WIDE), gap.count(" "))
 
     def test_wide_header_omits_chaos_engine_wordmark(self):
-        """The version sits on row 0. The frame does not print CHAOS ENGINE."""
+        """The version sits vertically centered beside the 9x15 mark. The frame does not print CHAOS ENGINE."""
         version = (BOOTSTRAP._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
         scans = [glyphs.rstrip() for glyphs, _mask in BOOTSTRAP.BRAND_WORDMARK_WIDE]
         self.assertTrue(scans and all(scans))
@@ -304,10 +304,10 @@ class InstallerUxTests(unittest.TestCase):
             self.assertNotIn("CHAOS ENGINE", blob)
             self.assertIn(version, blob)
         wide = BOOTSTRAP.brand_lines(width=80, color=False, unicode=True, header=["Project demo", "Source origin"], )
-        self.assertIn("ChaosEngine " + version, wide[0])
-        self.assertIn("Project demo", wide[1])
-        self.assertNotEqual("", wide[0].strip())
-        self.assertNotEqual("", wide[1].strip())
+        self.assertIn("ChaosEngine " + version, wide[3])
+        self.assertIn("Project demo", wide[4])
+        self.assertNotEqual("", wide[3].strip())
+        self.assertNotEqual("", wide[4].strip())
         for width in (32, 63):
             stacked = BOOTSTRAP.brand_lines(width=width, color=False, unicode=True)
             self.assertNotIn("CHAOS ENGINE", "\n".join(stacked))
@@ -333,7 +333,7 @@ class InstallerUxTests(unittest.TestCase):
             self.assertEqual(version, BOOTSTRAP.product_version())
         self.assertIn(version, BOOTSTRAP.identity_line(version=version))
         wide = BOOTSTRAP.brand_lines(width=120, color=False, unicode=True)
-        self.assertIn(version, wide[0])
+        self.assertIn(version, "\n".join(wide))
 
     def test_download_progress_uses_measured_bytes_and_rolling_rate(self):
         class Tty(io.StringIO):
@@ -2017,7 +2017,8 @@ class InstallerVisualLanguage6325Tests(unittest.TestCase):
         plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", final)
         plain = re.sub(r"\x1b\[\?[0-9;]*[hl]", "", plain)
         glyph = BOOTSTRAP.BRAND_MARK_WIDE[0][0]
-        self.assertTrue(plain.lstrip("\n").startswith(glyph), plain[:240])
+        self.assertIn(glyph, plain)
+        self.assertTrue(plain.lstrip().startswith(glyph.lstrip()), plain[:240])
         self.assertIn(version, plain)
         self.assertIn("Project", plain)
         self.assertIn("Installed in", plain)

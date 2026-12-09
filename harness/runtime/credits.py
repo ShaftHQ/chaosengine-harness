@@ -10,7 +10,19 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_REPO = "ShaftHQ/chaosengine-harness"
-KNOWN_BOT_LOGINS = frozenset({"github-actions", "dependabot", "renovate", "copilot-swe-agent", "codecov", "coderabbitai"})
+KNOWN_BOT_LOGINS = frozenset({
+    "github-actions",
+    "dependabot",
+    "renovate",
+    "copilot-swe-agent",
+    "codecov",
+    "coderabbitai",
+    "cursoragent",
+    "claude",
+    "anthropic",
+    "actions-user",
+})
+_DUPLICATE_SUFFIX_RE = ("-qa", "-dev", "-work", "-alt", "-test", "-bot")
 
 
 def noreply_email(login: str, user_id: int | str) -> str:
@@ -32,9 +44,95 @@ def load_contributor_aliases(root: Path) -> dict[str, Any]:
     p = root / ".github/contributor-aliases.json"
     try:
         doc = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-        return doc if isinstance(doc, dict) else {"issueAliases": {}, "userOverrides": {}}
+        if isinstance(doc, dict):
+            doc.setdefault("accountMerges", {})
+            doc.setdefault("issueAliases", {})
+            doc.setdefault("userOverrides", {})
+            return doc
+        return {"accountMerges": {}, "issueAliases": {}, "userOverrides": {}}
     except (OSError, UnicodeError, json.JSONDecodeError):
-        return {"issueAliases": {}, "userOverrides": {}}
+        return {"accountMerges": {}, "issueAliases": {}, "userOverrides": {}}
+
+
+def resolve_account_merge(login: str, aliases: dict[str, Any]) -> str:
+    """Resolve secondary/duplicate GitHub logins through ``accountMerges`` (case-insensitive)."""
+    merges_raw = aliases.get("accountMerges") or {}
+    if not isinstance(merges_raw, dict):
+        return login.strip()
+    folded: dict[str, str] = {}
+    for key, value in merges_raw.items():
+        if isinstance(value, dict):
+            target = str(value.get("canonicalLogin") or "").strip()
+        else:
+            target = str(value or "").strip()
+        if str(key).strip() and target:
+            folded[str(key).strip().casefold()] = target
+    current = login.strip()
+    seen: set[str] = set()
+    while current and current.casefold() not in seen:
+        seen.add(current.casefold())
+        nxt = folded.get(current.casefold())
+        if not nxt or nxt.casefold() == current.casefold():
+            if nxt:
+                current = nxt
+            break
+        current = nxt
+    return current
+
+
+def override_for_login(login: str, overrides: dict[str, Any]) -> dict[str, Any]:
+    """Case-insensitive lookup inside ``userOverrides``."""
+    if not isinstance(overrides, dict):
+        return {}
+    if login in overrides and isinstance(overrides[login], dict):
+        return overrides[login]
+    target = login.casefold()
+    for k, v in overrides.items():
+        if str(k).strip().casefold() == target and isinstance(v, dict):
+            return v
+    return {}
+
+
+def detect_duplicate_accounts(records: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """Heuristic detection of unmerged duplicate contributor accounts (-QA/-dev/stem/name)."""
+    by_folded: dict[str, dict[str, Any]] = {}
+    for row in records:
+        login = str(row.get("login") or "").strip()
+        if login and not is_bot_account(login):
+            by_folded.setdefault(login.casefold(), row)
+    suspects: list[tuple[str, str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    def _stem(s: str) -> str:
+        cur = s
+        for suffix in _DUPLICATE_SUFFIX_RE:
+            if cur.endswith(suffix):
+                cur = cur[: -len(suffix)]
+                break
+        return cur.rstrip("0123456789-_")
+
+    items = sorted(by_folded.items())
+    for folded, row in items:
+        login = str(row.get("login") or "").strip()
+        stem_digits = _stem(folded)
+        for other_folded, other_row in items:
+            if other_folded == folded:
+                continue
+            other_login = str(other_row.get("login") or "").strip()
+            other_stem = _stem(other_folded)
+            reason = ""
+            if stem_digits and stem_digits == other_stem:
+                reason = "handle-stem-match"
+            else:
+                n1 = str(row.get("name") or "").strip().casefold()
+                n2 = str(other_row.get("name") or "").strip().casefold()
+                if n1 and n1 == n2 and n1 not in {folded, other_folded}:
+                    reason = "display-name-match"
+            if reason:
+                pair = tuple(sorted((login, other_login), key=str.casefold))
+                if pair not in seen_pairs:
+                    seen_pairs.add(pair)
+                    suspects.append((pair[0], pair[1], reason))
+    return suspects
 
 
 def _decode_json_stream(text: str) -> Any:
@@ -100,11 +198,16 @@ def collect_issue_credits(
     deadline = time.monotonic() + max(0.5, float(timeout_seconds))
 
     def rec(login: str, role: str, issue: int, uid: Any = None, name: str = "", ut: str = "") -> None:
-        cl = login.strip()
+        raw_cl = login.strip()
+        if not raw_cl or is_bot_account(raw_cl, ut):
+            return
+        cl = resolve_account_merge(raw_cl, aliases)
         if not cl or is_bot_account(cl, ut):
             return
-        e = by_login.setdefault(cl.casefold(), {"login": cl, "id": uid, "name": name, "issues": set(), "roles": set()})
-        e["id"], e["name"] = e["id"] or uid, e["name"] or name
+        merged_from_other = cl.casefold() != raw_cl.casefold()
+        e = by_login.setdefault(cl.casefold(), {"login": cl, "id": uid if not merged_from_other else None, "name": name if not merged_from_other else "", "issues": set(), "roles": set()})
+        if not merged_from_other:
+            e["id"], e["name"] = e["id"] or uid, e["name"] or name
         e["issues"].add(issue)
         e["roles"].add(role)
 
@@ -183,7 +286,7 @@ def collect_issue_credits(
     contributors = []
     for k in sorted(by_login):
         raw = by_login[k]
-        o = ov.get(raw["login"]) or {}
+        o = override_for_login(raw["login"], ov)
         uid, name = o.get("id") or raw["id"], str(o.get("name") or raw["name"] or "").strip()
         if (not uid or not name) and not offline_only and time.monotonic() < deadline:
             ck = raw["login"].casefold()

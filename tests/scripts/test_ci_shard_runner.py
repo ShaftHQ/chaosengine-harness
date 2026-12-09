@@ -93,6 +93,50 @@ class CiShardRunnerTest(unittest.TestCase):
             all_hits = {p for paths in mapped.values() for p in paths}
             self.assertEqual({hook_test}, all_hits)
 
+    def test_fast_harness_helpers_and_core_shared_changed(self):
+        from tests.support.fast_harness import (
+            LazyOverlayProxy,
+            invoke_cli_inproc,
+            parse_junit_durations,
+            select_fast_temp_and_pycache,
+        )
+
+        fast_env = select_fast_temp_and_pycache(min_free_bytes=1)
+        self.assertTrue(Path(fast_env["TMPDIR"]).is_dir())
+        self.assertTrue(Path(fast_env["PYTHONPYCACHEPREFIX"]).is_dir())
+
+        built_calls = 0
+
+        def builder():
+            nonlocal built_calls
+            built_calls += 1
+            return Path(fast_env["TMPDIR"])
+
+        proxy = LazyOverlayProxy(builder)
+        sub = proxy / "nested" / "file.txt"
+        self.assertEqual(0, built_calls)
+        _ = str(sub)
+        self.assertEqual(1, built_calls)
+
+        def fake_main(argv):
+            print("ok:" + ",".join(argv))
+            return 0
+
+        rc, out, err = invoke_cli_inproc(fake_main, ["a", "b"])
+        self.assertEqual((0, "ok:a,b\n", ""), (rc, out, err))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "junit.xml"
+            xml.write_text(
+                '<testsuite><testcase classname="tests.scripts.test_alpha" file="tests/scripts/test_alpha.py" time="1.25"/></testsuite>\n',
+                encoding="utf-8",
+            )
+            self.assertEqual({"tests/scripts/test_alpha.py": 1.25}, parse_junit_durations([xml]))
+
+        self.assertTrue(self.runner.core_shared_changed(["installer/install_parts/00.py"]))
+        self.assertFalse(self.runner.core_shared_changed(["harness/hooks/entry_gate.py"]))
+        self.assertNotIn("PYTHONDONTWRITEBYTECODE", self.runner._child_pytest_env())
+
 
 if __name__ == "__main__":
     unittest.main()

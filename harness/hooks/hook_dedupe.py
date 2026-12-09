@@ -14,6 +14,17 @@ _TOOL_EVENTS = frozenset({"PreToolUse", "PostToolUse"})
 _START_EVENTS = frozenset({"SessionStart", "SubagentStart", "UserPromptSubmit"})
 
 
+def _dedupe_path(project: Path) -> Path:
+    helper = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
+    if helper.is_file():
+        spec = importlib.util.spec_from_file_location("ce_user_paths_hook_dedupe", helper)
+        if spec is not None and spec.loader is not None:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.workspace_state_dir(Path(project)) / "hook-dedupe.json"
+    return Path(project) / ".chaos-engine-state" / "hook-dedupe.json"
+
+
 def _write(path: Path, payload: dict) -> None:
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
     spec = importlib.util.spec_from_file_location("ce_atomic_io_hook_dedupe", helper)
@@ -57,7 +68,7 @@ def already_emitted(
         return False
     if event_name not in _TOOL_EVENTS and event_name not in _START_EVENTS:
         return False
-    path = Path(project) / ".chaos-engine-state" / "hook-dedupe.json"
+    path = _dedupe_path(Path(project))
     now = time.time()
     try:
         rows: list[dict] = []

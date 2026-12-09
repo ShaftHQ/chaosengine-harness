@@ -87,12 +87,28 @@ def folder_key(session_id: str) -> str:
     return hashlib.sha256(session_id.strip().encode("utf-8")).hexdigest()[:32]
 
 
+def _user_paths_scratch():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("ce_user_paths_scratch", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def relative_folder(session_id: str) -> str:
     return f".chaos-engine-state/session-scratch/{folder_key(session_id)}"
 
 
 def folder(project: Path, session_id: str) -> Path:
-    return Path(project) / relative_folder(session_id)
+    up = _user_paths_scratch()
+    state = up.workspace_state_dir(Path(project)) if up is not None else Path(project) / ".chaos-engine-state"
+    return state / "session-scratch" / folder_key(session_id)
 
 
 def scrub(value: object) -> str:
@@ -151,7 +167,9 @@ def ensure(project: Path, session_id: str, *, publish: bool = True) -> bool:
     if not howto.is_file():
         howto.write_text(_howto(session_id), encoding="utf-8")
     if publish:
-        _publish_rule(project, session_id)
+        up = _user_paths_scratch()
+        if up is None or not up.is_user_scoped_workspace(Path(project)):
+            _publish_rule(project, session_id)
     return created
 
 
@@ -500,7 +518,9 @@ def prevention_section(notes: list[dict], tracked: dict[str, str] | None = None)
 
 
 def _latest_prevention_path(project: Path) -> Path:
-    return Path(project) / ".chaos-engine-state" / "session-scratch" / "latest-prevention.md"
+    up = _user_paths_scratch()
+    state = up.workspace_state_dir(Path(project)) if up is not None else Path(project) / ".chaos-engine-state"
+    return state / "session-scratch" / "latest-prevention.md"
 
 
 def _publish_latest_prevention(project: Path, section: str) -> None:

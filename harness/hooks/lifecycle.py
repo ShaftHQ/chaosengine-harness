@@ -273,6 +273,9 @@ def stopped_companion_names(text: str) -> frozenset[str]:
 
 def _state_root() -> Path:
     """Resolve the workspace root so hooks run from `.agents/` never write inside `.agents/`."""
+    env_proj = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+    if env_proj:
+        return Path(env_proj).expanduser()
     try:
         cwd = Path.cwd()
     except OSError:
@@ -282,9 +285,22 @@ def _state_root() -> Path:
     return cwd
 
 
+def _workspace_state_lc(root: Path) -> Path:
+    import importlib.util as _ilu
+
+    path = _overlay_module("user_paths.py")
+    if path.is_file():
+        spec = _ilu.spec_from_file_location("ce_user_paths_lc", path)
+        if spec is not None and spec.loader is not None:
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.workspace_state_dir(Path(root))
+    return Path(root) / ".chaos-engine-state"
+
+
 def _companion_opt_out_path(session_id: str) -> Path:
     safe = "".join(character for character in str(session_id) if character.isalnum() or character in "-_")[:80]
-    return _state_root() / ".chaos-engine-state" / "companion-opt-out" / (safe or "session")
+    return _workspace_state_lc(_state_root()) / "companion-opt-out" / (safe or "session")
 
 
 def record_companion_opt_out(session_id: str, text: str) -> frozenset[str]:
@@ -376,7 +392,7 @@ def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> Non
             if project is not None
             else (installed.parent if installed.name == ".chaos-engine" else _state_root())
         )
-        state_path = Path(root) / ".chaos-engine-state" / "active-pillars.json"
+        state_path = _workspace_state_lc(Path(root)) / "active-pillars.json"
         with contextlib.suppress(OSError):
             state_path.parent.mkdir(parents=True, exist_ok=True)
             state_path.write_text(
@@ -394,7 +410,20 @@ def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> Non
                 + "\n",
                 encoding="utf-8",
             )
-    if installed.name != ".chaos-engine" or not tool_path.is_file():
+    if not tool_path.is_file():
+        return
+    is_payload = installed.name == ".chaos-engine"
+    if not is_payload:
+        up_path = _overlay_module("user_paths.py")
+        if up_path.is_file():
+            import importlib.util as _ilu
+
+            spec = _ilu.spec_from_file_location("ce_user_paths_stamp_lc", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                is_payload = bool(mod.is_user_payload_root(installed))
+    if not is_payload:
         return
     import importlib.util
 
@@ -616,7 +645,7 @@ def _core_commit_drift_line() -> str:
 def _brain_map_card(project: Path | None) -> str:
     """Precomputed brain map plus a three-line cheat sheet. No subprocess."""
     root = project if project is not None else Path.cwd()
-    path = Path(root) / ".chaos-engine-state" / "brain-map.md"
+    path = _workspace_state_lc(Path(root)) / "brain-map.md"
     try:
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
@@ -845,7 +874,11 @@ def _dedupe_module():
 
 def resolve_project_root(start: Path | str | None = None) -> Path:
     """Resolve the project root, walking up out of `.chaos-engine` or `.chaos-engine-state`."""
-    raw_path = Path(start) if start is not None and str(start).strip() else Path.cwd()
+    if start is not None and str(start).strip():
+        raw_path = Path(start)
+    else:
+        env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+        raw_path = Path(env_project).expanduser() if env_project else Path.cwd()
     try:
         current = raw_path.resolve()
     except OSError:

@@ -1,5 +1,8 @@
 {
   "schemaVersion": 1,
+  "accountMerges": {
+    "OmarElsheikh-QA": "OmarElsheikh1"
+  },
   "issueAliases": {
     "697": [
       {
@@ -10,5 +13,66 @@
       }
     ]
   },
-  "userOverrides": {}
+  "userOverrides": {
+    "Abdelrahman984": {
+      "id": 136010526,
+      "name": "Abdelrahman"
+    },
+    "AfnanElnomrosy": {
+      "id": 11061082,
+      "name": "Afnan"
+    },
+    "Khaled-Ayoub": {
+      "id": 127501715,
+      "name": "Khaled Ayoub"
+    },
+    "Mahmoud-monged": {
+      "id": 64565504,
+      "name": "Mahmoud Monged"
+    },
+    "MohabMohie": {
+      "id": 19201898,
+      "name": "Mohab Mohie"
+    },
+    "NoranNossair": {
+      "id": 37493950,
+      "name": "NoranNossair"
+    },
+    "OmarElsheikh1": {
+      "id": 115443056,
+      "name": "Omar Elsheikh"
+    },
+    "OmnyaSamir": {
+      "id": 101575083,
+      "name": "OmnyaSamir"
+    },
+    "ShaimaaElshafae": {
+      "id": 49618996,
+      "name": "Shaimaa Elshafae"
+    },
+    "amfarid": {
+      "id": 7779628,
+      "name": "Ahmed Farid"
+    },
+    "hala-samir": {
+      "id": 44646788,
+      "name": "Hala Samir"
+    },
+    "hmor3sy": {
+      "id": 25565119,
+      "name": "hmor3sy"
+    },
+    "muhammadatef-web": {
+      "id": 57808343,
+      "name": "muhammadatef-web"
+    },
+    "myoussef87": {
+      "id": 40772346,
+      "name": "Mohamed Salah"
+    },
+    "roy-tong": {
+      "id": 196586291,
+      "name": "Roy Tong"
+    }
+  }
 }

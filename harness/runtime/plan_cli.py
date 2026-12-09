@@ -181,7 +181,7 @@ def latest_active_task(*, root: Path | None = None) -> str | None:
             if plan_model.plan_path(bound).is_file():
                 return bound
             if root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
-                local = Path(root) / ".chaos-engine-state" / "tasks" / f"{bound}.plan.json"
+                local = plan_model._state_dir_for(Path(root)) / "tasks" / f"{bound}.plan.json"
                 if local.is_file():
                     return bound
         return None
@@ -362,10 +362,11 @@ def watch_task(
                 except (OSError, plan_model.PlanError):
                     plan = None
                 if plan is None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
-                    local_path = root / ".chaos-engine-state" / "tasks" / f"{current}.plan.json"
+                    tasks_dir = plan_model._state_dir_for(root) / "tasks"
+                    local_path = tasks_dir / f"{current}.plan.json"
                     if local_path.is_file():
                         prev_tasks = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
-                        os.environ["CHAOS_ENGINE_TASKS_DIR"] = (root / ".chaos-engine-state" / "tasks").as_posix()
+                        os.environ["CHAOS_ENGINE_TASKS_DIR"] = tasks_dir.as_posix()
                         try:
                             plan = plan_model.load(current)
                         except (OSError, plan_model.PlanError):

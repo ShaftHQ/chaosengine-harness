@@ -458,6 +458,8 @@ def main() -> int:
             "Existing .chaos-engine/ detected; keeping project scope. Use --migrate-to-user to switch.",
             file=sys.stderr,
         )
+        if not getattr(args, "json", False) and not getattr(args, "quiet", False):
+            print("", file=sys.stderr)
     elif migrate:
         scope = "user"
         scope_source = "cli"
@@ -477,6 +479,8 @@ def main() -> int:
             "Replace mode keeps project scope; pass --scope user only for merge installs.",
             file=sys.stderr,
         )
+        if not getattr(args, "json", False) and not getattr(args, "quiet", False):
+            print("", file=sys.stderr)
     if mode == "replace" and scope == "user":
         print("CE_MODE_SCOPE_CONFLICT", file=sys.stderr)
         return 2
@@ -589,10 +593,10 @@ def main() -> int:
     if want_json:
         print(json.dumps(result, sort_keys=True))
     elif isinstance(result,dict)and result.get("scope")=="user"and result.get("status")=="installed"and not quiet_mode and not getattr(reporter,"summary_printed",False):
-        shim=result.get("shim")or"chaosengine-harness"
         print("Next:",file=sys.stderr)
-        print(f"  1. Run `{shim}` from data/bin/chaosengine-harness.",file=sys.stderr)
-        print("  2. This folder has .chaos-engine/. The project install wins over the user layer."if result.get("coexistence")=="project-wins"else"  2. Open a host and invoke `/chaos-engine`.",file=sys.stderr)
+        print(f"  1. {PLAIN_NEXT_HOST_LINE}",file=sys.stderr)
+        if result.get("coexistence")=="project-wins":
+            print("  2. This folder has .chaos-engine/. The project install wins over the user layer.",file=sys.stderr)
     elif not quiet_mode and not getattr(reporter, "summary_printed", False):
         detected_hosts = detect_install_hosts()
         any_agent = any(found for _host, _label, found in detected_hosts) or bool(
