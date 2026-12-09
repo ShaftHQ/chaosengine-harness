@@ -27,9 +27,9 @@ def _module_text(path: Path) -> str:
 
 
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from tests.scripts.overlay_in_temp import session_overlay  # noqa: E402
+from tests.scripts.overlay_in_temp import lazy_session_overlay  # noqa: E402
 
-OVERLAY = session_overlay(ROOT)
+OVERLAY = lazy_session_overlay(ROOT)
 CANONICAL = skills_root(ROOT) / "chaos-engine/SKILL.md"
 # #6217: the lean router (#6176/#6177) moved the catalog and companion rules out
 # of SKILL.md into the generated catalog and the router contract.

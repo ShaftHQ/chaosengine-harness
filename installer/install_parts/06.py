@@ -1616,8 +1616,8 @@ def _stale_checkout_version_drift(
             if installed_version not in {shown_text, expected}:
                 return None
     else:
-        # Distinguish an unfetched remote commit (allowed) from a local commit
-        # whose VERSION file is missing or unreadable (fail closed).
+        # Distinguish an unfetched or rewritten non-ancestor commit (allowed)
+        # from a local ancestor commit whose VERSION file is missing or unreadable (fail closed).
         try:
             exists = subprocess.run(  # nosec B603
                 [git, "-C", str(resolved), "cat-file", "-e", f"{manifest_commit}^{{commit}}"],
@@ -1626,9 +1626,16 @@ def _stale_checkout_version_drift(
                 check=False,
                 timeout=15,
             )
+            anc = subprocess.run(  # nosec B603
+                [git, "-C", str(resolved), "merge-base", "--is-ancestor", manifest_commit, head_sha],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
         except (OSError, subprocess.TimeoutExpired):
             return None
-        if exists.returncode == 0:
+        if exists.returncode == 0 and anc.returncode == 0:
             return None
     return {
         "status": "healthy",

@@ -663,15 +663,58 @@ def identity_line(*, version: str, repository: str = "", ref: str = "", sha: str
     return text
 
 
-def _fit_visible(line: str, width: int, *, unicode: bool) -> str:
-    visible = strip_controls(line)
-    if len(visible) <= width:
-        return line
-    if "\x1b[" in line:
-        line = visible
+_ANSI_CSI_OSC_RE = re.compile(
+    r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+)
+
+
+def strip_ansi_and_controls(text: str) -> str:
+    """Strip ANSI CSI/OSC sequences and non-printable C0/C1 control characters."""
+    clean = _ANSI_CSI_OSC_RE.sub("", text)
+    return "".join(ch for ch in clean if ch >= " " or ch in "\t\n")
+
+
+def _truncate_ansi_cells(text: str, width: int, *, unicode: bool) -> str:
+    """Truncate ``text`` to ``width`` visible cells while preserving CSI/OSC spans."""
+    if width <= 0:
+        return ""
+    plain = strip_ansi_and_controls(text)
+    if len(plain) <= width:
+        return text
     suffix = "…" if unicode else "..."
+    if len(suffix) > width:
+        return suffix[:width]
     keep = max(0, width - len(suffix))
-    return line[:keep] + suffix
+    out: list[str] = []
+    vis_count = 0
+    open_sgr = False
+    pos = 0
+    length = len(text)
+    while pos < length:
+        match = _ANSI_CSI_OSC_RE.match(text, pos)
+        if match is not None:
+            token = match.group(0)
+            out.append(token)
+            if token.startswith("\x1b[") and token.endswith("m"):
+                open_sgr = token not in {"\x1b[0m", "\x1b[m"}
+            pos = match.end()
+            continue
+        ch = text[pos]
+        pos += 1
+        if ch < " " and ch not in "\t\n":
+            continue
+        if vis_count >= keep:
+            break
+        out.append(ch)
+        vis_count += 1
+    if open_sgr:
+        out.append("\x1b[0m")
+    out.append(suffix)
+    return "".join(out)
+
+
+def _fit_visible(line: str, width: int, *, unicode: bool) -> str:
+    return _truncate_ansi_cells(line, width, unicode=unicode)
 
 
 def brand_lines(
@@ -713,17 +756,20 @@ def brand_lines(
     if header:
         rights.extend(header)
     clear = mark_clear_space(table)
-    if width >= 64 and mark_width + clear < width:
+    gutter = "  "
+    if width >= 64 and len(gutter) + mark_width + clear < width:
         gap = " " * clear
-        budget = width - mark_width - clear
+        budget = width - len(gutter) - mark_width - clear
+        top_pad = max(0, (len(mark) - len(rights)) // 2)
         lines = []
         for index, left in enumerate(mark):
-            if index < len(rights):
-                lines.append(left + gap + _fit_visible(rights[index], budget, unicode=True))
+            right_index = index - top_pad
+            if 0 <= right_index < len(rights):
+                lines.append(gutter + left + gap + _fit_visible(rights[right_index], budget, unicode=True))
             else:
-                lines.append(left)
-        for extra in rights[len(mark):]:
-            lines.append(" " * mark_width + gap + _fit_visible(extra, budget, unicode=True))
+                lines.append(gutter + left)
+        for extra in rights[len(mark) - top_pad:]:
+            lines.append(" " * (len(gutter) + mark_width) + gap + _fit_visible(extra, budget, unicode=True))
         return lines
     lines = [*mark, word, *(header or [])]
     return [_fit_visible(line, width, unicode=True) for line in lines]
@@ -733,14 +779,14 @@ def _component_blocks_health(value: object) -> bool:
     if not isinstance(value, dict):
         return False
     status = value.get("status")
-    if status == "healthy":
+    if status in {"healthy", "compatible-legacy", "sync-advisory"}:
         return False
-    # Memory default-branch desync is advisory for required mcps during install verify (#5630).
-    if status in {"compatible-legacy", "degraded", "sync-advisory"}:
+    impact = value.get("taskImpact")
+    if impact == "optional" and status in {"absent", "degraded", "skipped"}:
         return False
-    if value.get("taskImpact") == "optional" and status == "absent":
-        return False
-    return value.get("taskImpact") == "required"
+    if status == "degraded":
+        return value.get("severity") == "error" or value.get("escalates") is True
+    return impact == "required"
 
 
 def observed_blocking_components(components: object) -> tuple[tuple[str, str], ...]:
@@ -786,11 +832,25 @@ def observed_blocking_component_details(components: object) -> tuple[tuple[str, 
 
 
 def _required_install_unhealthy(doctor: dict[str, object]) -> bool:
-    components = doctor.get("components")
-    if isinstance(components, dict) and any(
-        _component_blocks_health(value) for value in components.values()
+    if not isinstance(doctor, dict):
+        return False
+    escalating = doctor.get("escalatingChecks")
+    if isinstance(escalating, list) and any(
+        isinstance(item, dict) and item.get("name") for item in escalating
     ):
         return True
+    components = doctor.get("components")
+    if isinstance(components, dict):
+        if any(_component_blocks_health(value) for value in components.values()):
+            return True
+        if doctor.get("status") in {"recovery-required", "broken", "failed", "invalid"}:
+            for value in components.values():
+                if (
+                    isinstance(value, dict)
+                    and value.get("taskImpact") == "required-when-indexed"
+                    and value.get("status") in {"degraded", "recovery-required", "broken", "failed", "invalid"}
+                ):
+                    return True
     for key in ("kernel", "hosts", "dependencies"):
         item = doctor.get(key)
         if isinstance(item, dict) and item.get("status") not in {None, "healthy", "absent"}:
@@ -882,16 +942,8 @@ _RAIL_INDENT = "      "
 
 
 def fit_visible_cells(text: str, width: int, *, unicode: bool) -> str:
-    """Truncate to ``width`` visible cells. ANSI sequences do not count."""
-    if width <= 0:
-        return ""
-    plain = _ANSI_VISIBLE.sub("", text)
-    if len(plain) <= width:
-        return text
-    suffix = "…" if unicode else "..."
-    if len(suffix) > width:
-        return suffix[:width]
-    return plain[: width - len(suffix)] + suffix
+    """Truncate to ``width`` visible cells while preserving ANSI CSI/OSC sequences."""
+    return _truncate_ansi_cells(text, width, unicode=unicode)
 
 
 def _shutdown_live_reporters() -> None:

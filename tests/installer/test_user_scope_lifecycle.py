@@ -132,10 +132,16 @@ def test_fresh_user_scope(bootstrap,tmp_path):
  life,c=Life(),_Cell(tmp_path)
  with life.isolated(bootstrap,c)as env:
   code,o,e=life.run(bootstrap,_argv(c.p,"--scope","user"),commit=A,source=ROOT)
- assert code==0,e
- r=_json_result(o)
- assert r["status"]=="installed"
- assert r["scope"]=="user"
+  assert code==0,e
+  r=_json_result(o)
+  assert r["status"]=="installed"
+  assert r["scope"]=="user"
+  assert list(c.p.iterdir())==[]
+  plain_argv=[a for a in _argv(c.p,"--scope","user")if a!="--json"]
+  code_p,o_p,e_p=life.run(bootstrap,plain_argv,commit=A,source=ROOT)
+ assert code_p==0,e_p
+ assert"Global (user"in e_p and"Open your AI coding host in this folder"in e_p
+ assert"bin/chaosengine-harness"not in e_p
  assert list(c.p.iterdir())==[]
  rc,ln,shim=c.d/"user-receipt.json",c.d/"current/launch.py",_shim(c.d)
  assert rc.is_file()
@@ -286,10 +292,10 @@ def test_issue_655_user_only_skills_doctor_gates_and_stores_cwd(bootstrap,instal
   (repo/".chaos-engine/skills/explore").mkdir(parents=True)
   (repo/".chaos-engine/skills/explore/SKILL.md").write_text("# local\n",encoding=U)
   assert user_layer.resolve_user_skill("explore",project=repo,data=c.d)==repo/".chaos-engine/skills/explore/SKILL.md"
-  # Cross-OS user data dir resolution
-  monkeypatch.delenv("CHAOS_ENGINE_USER_DIR",raising=False)
-  launch_mod=_load("ce_launch_655",ROOT/"harness/hooks/launch.py")
-  monkeypatch.setattr(sys,"platform","win32");monkeypatch.setenv("LOCALAPPDATA",str(tmp_path/"local"))
-  assert launch_mod._user_data_dir()==tmp_path/"local/chaos-engine"
-  monkeypatch.setattr(sys,"platform","darwin");monkeypatch.setenv("CHAOS_ENGINE_USER_HOME",str(tmp_path/"mac"))
-  assert launch_mod._user_data_dir()==tmp_path/"mac/Library/Application Support/chaos-engine"
+ # Cross-OS user data dir resolution (outside life.isolated so monkeypatch does not leak env)
+ monkeypatch.delenv("CHAOS_ENGINE_USER_DIR",raising=False)
+ launch_mod=_load("ce_launch_655",ROOT/"harness/hooks/launch.py")
+ monkeypatch.setattr(sys,"platform","win32");monkeypatch.setenv("LOCALAPPDATA",str(tmp_path/"local"))
+ assert launch_mod._user_data_dir()==tmp_path/"local/chaos-engine"
+ monkeypatch.setattr(sys,"platform","darwin");monkeypatch.setenv("CHAOS_ENGINE_USER_HOME",str(tmp_path/"mac"))
+ assert launch_mod._user_data_dir()==tmp_path/"mac/Library/Application Support/chaos-engine"

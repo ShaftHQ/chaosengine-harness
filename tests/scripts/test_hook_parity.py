@@ -1332,14 +1332,21 @@ class HookPathIssueTests(unittest.TestCase):
             hooks.mkdir(parents=True)
             (hooks / "launch.py").write_text("print('ok')\n", encoding="utf-8")
             previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
+            previous_pyc = os.environ.get("PYTHONPYCACHEPREFIX")
             os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+            os.environ.pop("PYTHONPYCACHEPREFIX", None)
+            prev_prefix = getattr(sys, "pycache_prefix", None)
+            sys.pycache_prefix = None
             try:
                 warning = self.install.precompile_hook_bytecode(project)
             finally:
+                sys.pycache_prefix = prev_prefix
                 if previous is None:
                     os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
                 else:
                     os.environ["PYTHONDONTWRITEBYTECODE"] = previous
+                if previous_pyc is not None:
+                    os.environ["PYTHONPYCACHEPREFIX"] = previous_pyc
             self.assertEqual("", warning)
             self.assertTrue(list(hooks.rglob("*.pyc")))
             manifest = json.loads(

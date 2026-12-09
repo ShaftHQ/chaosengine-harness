@@ -333,7 +333,11 @@ _USER_HOOK_FILES = (
 _USER_SKILL_DIRS = (
     Path(".claude/skills/chaos-engine-user"),
     Path(".agents/skills/chaos-engine-user"),
+    Path(".cursor/skills/chaos-engine-user"),
+    Path(".copilot/skills/chaos-engine-user"),
     Path(".grok/skills/chaos-engine-user"),
+    Path(".gemini/skills/chaos-engine-user"),
+    Path(".config/opencode/skills/chaos-engine-user"),
     Path(".gemini/config/skills/chaos-engine-user"),
 )
 
@@ -387,19 +391,29 @@ def _project_skill_active(project: Path) -> bool:
 
 
 def _prune_duplicate_user_skills(project: Path, home: Path, *, dry_run: bool) -> list[str]:
+    try:
+        from runtime.user_layer import is_ce_owned_user_skill
+    except ImportError:
+        try:
+            from user_layer import is_ce_owned_user_skill  # type: ignore[no-redef]
+        except ImportError:
+            is_ce_owned_user_skill = None  # type: ignore[assignment]
+
     fixed: list[str] = []
-    if _project_skill_active(project):
-        for relative in _USER_SKILL_DIRS:
-            path = home / relative
-            if path.is_dir() and not path.is_symlink():
-                fixed.append(f"skill-user:{relative.as_posix()}")
-                if not dry_run:
-                    shutil.rmtree(path)
-        return fixed
     for relative in _USER_SKILL_DIRS:
         user_named = home / relative
+        if user_named.is_dir() and not user_named.is_symlink():
+            fixed.append(f"skill-user:{relative.as_posix()}")
+            if not dry_run:
+                shutil.rmtree(user_named)
         project_named = user_named.with_name("chaos-engine")
-        if user_named.is_dir() and project_named.is_dir() and not project_named.is_symlink():
+        if (
+            not _project_skill_active(project)
+            and user_named.is_dir()
+            and project_named.is_dir()
+            and not project_named.is_symlink()
+            and not (is_ce_owned_user_skill is not None and is_ce_owned_user_skill(project_named))
+        ):
             fixed.append(f"skill-user:{project_named.relative_to(home).as_posix()}")
             if not dry_run:
                 shutil.rmtree(project_named)

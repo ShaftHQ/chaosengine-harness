@@ -39,4 +39,5 @@
 
   1. Report upstream: https://github.com/ShaftHQ/chaosengine-harness/issues/new?template=chaos-engine-installer.yml
      .chaos-engine-state/failure-report.txt
-  2. Fix locally with your agent | paste .chaos-engine-state/agent-prompt.md (pass --copy-prompt to print inline)
+  2. Fix locally with your agent | paste .chaos-engine-state/agent-prompt.md
+     (pass --copy-prompt to print inline)

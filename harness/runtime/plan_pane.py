@@ -147,7 +147,7 @@ def _pid_alive(pid: object) -> bool:
 
 
 def sentinel_path(project: _Path) -> _Path:
-    return _Path(project) / ".chaos-engine-state" / "plan-pane.json"
+    return user_paths.workspace_state_dir(_Path(project)) / "plan-pane.json"
 
 
 def _read(path: _Path) -> dict:
@@ -276,12 +276,17 @@ def _quoted(cmd: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in cmd)
 
 
-def _run(argv: list[str]) -> str:
-    subprocess.run(argv, timeout=2, check=False)
+def _run(argv: list[str], *, cwd: str | None = None) -> str:
+    kwargs: dict[str, object] = {"timeout": 2, "check": False}
+    if cwd is not None:
+        kwargs["cwd"] = cwd
+    subprocess.run(argv, **kwargs)
     return "launched"
 
 
-def _popen(argv: list[str], **kwargs: object) -> str:
+def _popen(argv: list[str], *, cwd: str | None = None, **kwargs: object) -> str:
+    if cwd is not None:
+        kwargs["cwd"] = cwd
     subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
@@ -293,20 +298,21 @@ def _popen(argv: list[str], **kwargs: object) -> str:
     return "launched"
 
 
-def _spawn_native(cmd: list[str], env: Mapping[str, str]) -> str:
+def _spawn_native(cmd: list[str], env: Mapping[str, str], *, cwd: str | None = None) -> str:
     quoted = _quoted(cmd)
     if env.get("TMUX") and shutil.which("tmux"):
-        return _run(["tmux", "split-window", "-h", "-l", "36", "-d", quoted])
+        return _run(["tmux", "split-window", "-h", "-l", "36", "-d", quoted], cwd=cwd)
     if env.get("ZELLIJ") and shutil.which("zellij"):
-        return _run(["zellij", "action", "new-pane", "--direction", "right", "--", *cmd])
+        return _run(["zellij", "action", "new-pane", "--direction", "right", "--", *cmd], cwd=cwd)
     if env.get("KITTY_WINDOW_ID") and shutil.which("kitty"):
-        return _run(["kitty", "@", "launch", "--type=window", "--location=vsplit", "--keep-focus", *cmd])
+        return _run(["kitty", "@", "launch", "--type=window", "--location=vsplit", "--keep-focus", *cmd], cwd=cwd)
     if env.get("WEZTERM_PANE") and shutil.which("wezterm"):
-        return _run(["wezterm", "cli", "split-pane", "--right", "--percent", "30", "--", *cmd])
+        return _run(["wezterm", "cli", "split-pane", "--right", "--percent", "30", "--", *cmd], cwd=cwd)
     if _windows() and env.get("WT_SESSION") and shutil.which("wt"):
         flags = 0x00000008 | 0x08000000  # DETACHED_PROCESS | CREATE_NO_WINDOW
         return _popen(
             ["wt", "-w", "0", "sp", "-V", "-s", "0.32", "--title", "ChaosEngine Plan", *cmd],
+            cwd=cwd,
             creationflags=flags,
         )
     return ""
@@ -331,6 +337,7 @@ def _spawn_desktop(
     *,
     explicit_user: bool = False,
     geometry: tuple[int, int] | None = None,
+    cwd: str | None = None,
 ) -> str:
     if not explicit_user and _is_ide(env):
         return ""
@@ -340,10 +347,12 @@ def _spawn_desktop(
         if shutil.which("wt"):
             return _popen(
                 ["wt", "--size", f"{cols},{rows}", "--title", "ChaosEngine Plan", *cmd],
+                cwd=cwd,
                 creationflags=0x00000010,  # CREATE_NEW_CONSOLE
             )
         return _popen(
             ["cmd", "/c", "start", "ChaosEngine Plan", *cmd],
+            cwd=cwd,
             creationflags=0x00000010,  # CREATE_NEW_CONSOLE
         )
     if sys.platform == "darwin":
@@ -354,7 +363,7 @@ def _spawn_desktop(
             script = f'tell application "iTerm2" to create window with default profile command "{escaped}"'
         else:
             script = f'tell application "Terminal" to do script "{escaped}"'
-        return _popen(["osascript", "-e", script])
+        return _popen(["osascript", "-e", script], cwd=cwd)
     if not _desktop_surface(env):
         return ""
     candidates = (
@@ -370,7 +379,7 @@ def _spawn_desktop(
     )
     for name, argv in candidates:
         if shutil.which(name):
-            return _popen(argv)
+            return _popen(argv, cwd=cwd)
     return ""
 
 
@@ -382,14 +391,15 @@ def _spawn(
     mode: str = "auto",
     explicit_user: bool = False,
     geometry: tuple[int, int] | None = None,
+    cwd: str | None = None,
 ) -> str:
     try:
         if mode != "window":
-            result = _spawn_native(cmd, env)
+            result = _spawn_native(cmd, env, cwd=cwd)
             if result:
                 return result
         if mode in {"auto", "window"}:
-            result = _spawn_desktop(cmd, env, explicit_user=explicit_user, geometry=geometry)
+            result = _spawn_desktop(cmd, env, explicit_user=explicit_user, geometry=geometry, cwd=cwd)
             if result:
                 return result
     except Exception:
@@ -398,13 +408,31 @@ def _spawn(
 
 
 def _tool_entry_for_project(root: _Path) -> _Path:
-    installed = root / ".chaos-engine" / "tool.py"
-    if installed.is_file():
-        return installed
-    repo_tool = root / "harness" / "tool.py"
-    if repo_tool.is_file():
-        return repo_tool
-    return installed
+    """Resolve tool.py across project overlay, harness source tree, or global user-scope forwarder."""
+    resolved = _Path(root).resolve()
+    for cand in (resolved, *resolved.parents):
+        installed = cand / ".chaos-engine" / "tool.py"
+        if installed.is_file():
+            return installed
+        repo_tool = cand / "harness" / "tool.py"
+        if repo_tool.is_file():
+            return repo_tool
+    try:
+        data = user_paths.data_dir()
+        current_tool = data / "current" / "tool.py"
+        if current_tool.is_file():
+            return current_tool
+        receipt_path = data / "user-receipt.json"
+        if receipt_path.is_file():
+            try:
+                commit = str(json.loads(receipt_path.read_text(encoding="utf-8")).get("commit") or "").strip()
+                if commit and (data / "payload" / commit / "tool.py").is_file():
+                    return data / "payload" / commit / "tool.py"
+            except (OSError, ValueError):
+                pass
+    except (NotImplementedError, OSError, RuntimeError):
+        pass
+    return resolved / ".chaos-engine" / "tool.py"
 
 
 def maybe_launch_watch_pane(
@@ -438,7 +466,15 @@ def maybe_launch_watch_pane(
             key or "local",
         ]
         geometry = _estimate_geometry(root)
-        result = _spawn(cmd, current, key=key, mode=mode, explicit_user=explicit_user, geometry=geometry)
+        result = _spawn(
+            cmd,
+            current,
+            key=key,
+            mode=mode,
+            explicit_user=explicit_user,
+            geometry=geometry,
+            cwd=str(root),
+        )
         if result != "launched":
             _clear_lock(sentinel, key)
         return result
@@ -479,6 +515,7 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
     if win:
         cmd_path = target_dir / "ce-plan.cmd"
         ps1_path = target_dir / "ce-plan.ps1"
+        user_tool = str(user_paths.data_dir() / "current" / "tool.py")
         cmd_body = (
             "@echo off\r\n"
             "setlocal\r\n"
@@ -490,7 +527,11 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
             "if exist \"%_d%\\.chaos-engine\\tool.py\" (%_py% \"%_d%\\.chaos-engine\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
             "if exist \"%_d%\\harness\\tool.py\" (%_py% \"%_d%\\harness\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
             "for %%I in (\"%_d%\\..\") do set \"_p=%%~fI\"\r\n"
-            "if /i \"%_p%\"==\"%_d%\" (echo ChaosEngine tool.py not found from %CD% 1>&2 & exit /b 1)\r\n"
+            "if /i \"%_p%\"==\"%_d%\" (\r\n"
+            f"  if exist \"{user_tool}\" (%_py% \"{user_tool}\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "  if exist \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" (%_py% \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "  echo ChaosEngine tool.py not found from %CD% 1>&2 & exit /b 1\r\n"
+            ")\r\n"
             "set \"_d=%_p%\"\r\n"
             "goto loop\r\n"
         )
@@ -506,7 +547,11 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
             "    if (Test-Path -LiteralPath $cand -PathType Leaf) { & $py @pyArgs $cand plan open @args; exit $LASTEXITCODE }\n"
             "  }\n"
             "  $p = Split-Path -Parent $d\n"
-            "  if (-not $p -or $p -eq $d) { [Console]::Error.WriteLine('ChaosEngine tool.py not found'); exit 1 }\n"
+            "  if (-not $p -or $p -eq $d) {\n"
+            f"    $userTool = if ($env:CHAOS_ENGINE_USER_DIR) {{ Join-Path $env:CHAOS_ENGINE_USER_DIR 'current\\tool.py' }} elseif ($env:LOCALAPPDATA) {{ Join-Path $env:LOCALAPPDATA 'chaos-engine\\current\\tool.py' }} else {{ '{user_tool}' }}\n"
+            "    if (Test-Path -LiteralPath $userTool -PathType Leaf) { & $py @pyArgs $userTool plan open @args; exit $LASTEXITCODE }\n"
+            "    [Console]::Error.WriteLine('ChaosEngine tool.py not found'); exit 1\n"
+            "  }\n"
             "  $d = $p\n"
             "}\n"
         )
@@ -522,7 +567,13 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
             "  if [ -f \"$d/.chaos-engine/tool.py\" ]; then exec python3 \"$d/.chaos-engine/tool.py\" plan open \"$@\"; fi\n"
             "  if [ -f \"$d/harness/tool.py\" ]; then exec python3 \"$d/harness/tool.py\" plan open \"$@\"; fi\n"
             "  p=$(dirname \"$d\")\n"
-            "  [ \"$p\" = \"$d\" ] && { echo 'ChaosEngine tool.py not found' >&2; exit 1; }\n"
+            "  if [ \"$p\" = \"$d\" ]; then\n"
+            "    USER_DIR=${CHAOS_ENGINE_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine}\n"
+            "    if [ -f \"$USER_DIR/current/tool.py\" ]; then exec python3 \"$USER_DIR/current/tool.py\" plan open \"$@\"; fi\n"
+            "    MAC_DIR=\"$HOME/Library/Application Support/chaos-engine\"\n"
+            "    if [ -f \"$MAC_DIR/current/tool.py\" ]; then exec python3 \"$MAC_DIR/current/tool.py\" plan open \"$@\"; fi\n"
+            "    echo 'ChaosEngine tool.py not found' >&2; exit 1\n"
+            "  fi\n"
             "  d=\"$p\"\n"
             "done\n"
         )

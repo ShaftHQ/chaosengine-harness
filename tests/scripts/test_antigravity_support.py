@@ -350,7 +350,8 @@ class AntigravitySupportTests(unittest.TestCase):
             self.assertIn("chaos-engine-user", parsed)
             self.assertIn("PreToolUse", parsed["chaos-engine-user"])
             self.assertIn("SessionStart", parsed["chaos-engine-user"])
-            self.assertTrue((home / ".gemini" / "config" / "skills" / "chaos-engine-user" / "SKILL.md").is_file())
+            self.assertTrue((home / ".gemini" / "config" / "skills" / "chaos-engine" / "SKILL.md").is_file())
+            self.assertFalse((home / ".gemini" / "config" / "skills" / "chaos-engine-user").exists())
             with mock.patch.dict(os.environ, env, clear=True):
                 self.user_layer.uninstall_user_layer(home)
             self.assertFalse(user_hooks.exists())

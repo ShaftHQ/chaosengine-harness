@@ -9,7 +9,15 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "harness"))
-from runtime.credits import DEFAULT_REPO, gh_json, is_bot_account, load_contributor_aliases  # noqa: E402
+from runtime.credits import (  # noqa: E402
+    DEFAULT_REPO,
+    detect_duplicate_accounts,
+    gh_json,
+    is_bot_account,
+    load_contributor_aliases,
+    override_for_login,
+    resolve_account_merge,
+)
 
 
 def _paginated_rows(endpoint: str) -> list[dict[str, Any]]:
@@ -25,11 +33,21 @@ def build_contributors_markdown(repo: str, root: Path = ROOT) -> str:
     people: dict[str, dict[str, Any]] = {}
 
     def rec(lg: str, num: int, role: str, uid: Any = None, nm: str = "", ut: str = "") -> None:
-        cl = lg.strip()
+        raw_cl = lg.strip()
+        if not raw_cl or is_bot_account(raw_cl, ut):
+            return
+        cl = resolve_account_merge(raw_cl, al)
         if not cl or is_bot_account(cl, ut):
             return
-        e = people.setdefault(cl.casefold(), {"login": cl, "id": uid, "name": nm, "opened": set(), "commented": set(), "credited": set()})
-        e["name"], e["id"] = e["name"] or nm, e["id"] or uid
+        merged = cl.casefold() != raw_cl.casefold()
+        e = people.setdefault(
+            cl.casefold(),
+            {"login": cl, "id": None if merged else uid, "name": "" if merged else nm, "opened": set(), "commented": set(), "credited": set()},
+        )
+        if not merged:
+            e["name"], e["id"] = e["name"] or nm, e["id"] or uid
+        else:
+            e["credited"].add(num)
         e[role].add(num)
 
     for n, issue in issues.items():
@@ -46,7 +64,9 @@ def build_contributors_markdown(repo: str, root: Path = ROOT) -> str:
                 if isinstance(a, dict) and a.get("login"):
                     rec(str(a["login"]), int(ns), "credited", a.get("id"), str(a.get("name") or ""))
     for e in people.values():
-        e["name"] = str((ov.get(e["login"]) or {}).get("name") or e["name"] or "").strip()
+        ov_entry = override_for_login(e["login"], ov)
+        e["name"] = str(ov_entry.get("name") or e["name"] or "").strip()
+        e["id"] = e["id"] or ov_entry.get("id")
         if not e["name"]:
             try:
                 p = gh_json(["api", f"users/{e['login']}"])
@@ -69,7 +89,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check", action="store_true")
     a = p.parse_args(argv)
     if a.check:
-        return 0 if a.output.is_file() and "| GitHub Handle |" in a.output.read_text(encoding="utf-8") else 1
+        if not a.output.is_file():
+            return 1
+        body = a.output.read_text(encoding="utf-8")
+        if "| GitHub Handle |" not in body:
+            return 1
+        merges = (load_contributor_aliases(ROOT).get("accountMerges") or {})
+        for old_login in merges:
+            if f"@{old_login}" in body:
+                return 1
+        rows = [{"login": m, "name": m} for m in __import__("re").findall(r"@([A-Za-z0-9-]+)\]\(", body)]
+        if detect_duplicate_accounts(rows):
+            return 1
+        return 0
     out = build_contributors_markdown(a.repo, ROOT)
     if a.write:
         a.output.write_text(out, encoding="utf-8")

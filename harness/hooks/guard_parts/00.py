@@ -310,8 +310,30 @@ def activate_owner_finish_goal_from_prompt(event: dict) -> Path | None:
     return ledger.write_owner_finish_goal(cwd, active=True, source="/goal")
 
 
+def _workspace_state_g00(cwd: Path) -> Path:
+    import importlib.util
+    import sys
+
+    for mod_name in ("_ce_user_paths_g00", "_ce_user_paths_g03", "harness.runtime.user_paths", "runtime.user_paths"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "workspace_state_dir"):
+            return mod.workspace_state_dir(Path(cwd))
+    parents = Path(__file__).resolve().parents
+    for parent_idx in (1, 2):
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_g00", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules["_ce_user_paths_g00"] = mod
+                    spec.loader.exec_module(mod)
+                    return mod.workspace_state_dir(Path(cwd))
+    return Path(cwd) / ".chaos-engine-state"
+
+
 def _out_of_scope_state_path(cwd: Path) -> Path:
-    return cwd / ".chaos-engine-state" / _OUT_OF_SCOPE_STATE
+    return _workspace_state_g00(cwd) / _OUT_OF_SCOPE_STATE
 
 
 def remember_out_of_scope_pull_request(

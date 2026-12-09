@@ -114,26 +114,33 @@ def python_cli() -> str:
     return "py -3" if os.name == "nt" else "python3"
 
 
-def entry_retrieve() -> str:
-    return (
-        f"Run `{python_cli()} .chaos-engine/tool.py retrieve --store graphify|mempalace "
-        '"<q>"` before the first broad search; record `retrieve: used` or '
-        "`skipped(<reason>)`.\n"
-    )
+def _up_attr(attr: str, *args, default=None):
+    try:
+        p = Path(__file__).resolve().parent / "runtime" / "user_paths.py"
+        return getattr(_load_runtime_file("user_paths.py"), attr)(*args) if p.is_file() else default
+    except (NotImplementedError, OSError):
+        return default
+
+def _tool_cli(root: Path | None = None) -> str:
+    return ".chaos-engine/tool.py" if root is None or root.name == ".chaos-engine" else _up_attr("tool_cli_for_root", root, default=".chaos-engine/tool.py")
+
+def _stamp_path(root: Path) -> Path:
+    return root / "runtime" / "entry-stamp" if root.name == ".chaos-engine" else _up_attr("entry_stamp_path", root, default=root / "runtime" / "entry-stamp")
+
+def _has_stamp_gate(root: Path) -> bool:
+    return True if root.name == ".chaos-engine" else bool(_up_attr("is_user_payload_root", root, default=False))
 
 
-def retrieve_refusal() -> str:
-    return (
-        f"run `{python_cli()} .chaos-engine/tool.py retrieve --store graphify|mempalace "
-        '"<q>"` first'
-    )
+def entry_retrieve(installed_root: Path | None = None) -> str:
+    return f'Run `{python_cli()} {_tool_cli(installed_root)} retrieve --store graphify|mempalace "<q>"` before the first broad search; record `retrieve: used` or `skipped(<reason>)`.\n'
 
 
-def entry_full_hint(digest: str) -> str:
-    return (
-        f"ChaosEngine entry unchanged ({digest}); new conversation, context summary, or cards not in context: "
-        f"run `{python_cli()} .chaos-engine/tool.py entry --full`.\n"
-    )
+def retrieve_refusal(installed_root: Path | None = None) -> str:
+    return f'run `{python_cli()} {_tool_cli(installed_root)} retrieve --store graphify|mempalace "<q>"` first'
+
+
+def entry_full_hint(digest: str, installed_root: Path | None = None) -> str:
+    return f"ChaosEngine entry unchanged ({digest}); new conversation, context summary, or cards not in context: run `{python_cli()} {_tool_cli(installed_root)} entry --full`.\n"
 
 
 def _style_sections(text: str) -> dict[str, str]:
@@ -209,13 +216,13 @@ def _context_budget_module(installed_root: Path):
 def entry_bundle(installed_root: Path, opt_out: str = "", *, full: bool = False) -> str:
     """#6377: one startup bundle for bots that auto-load nothing (Grok Bot, GPTs)."""
     mod = _context_budget_module(installed_root)
-    project = installed_root.parent if installed_root.name in {".chaos-engine", "chaos-engine", "harness"} else Path.cwd()
+    project = _resolve_invocation_project(installed_root)[0]
     budget_info = mod.detect_context_budget(project) if mod is not None else {
         "enabled": False,
         "line": "context-budget: off (unknown window; set CHAOS_ENGINE_CONTEXT_WINDOW)",
     }
     if budget_info.get("enabled") and mod is not None:
-        return mod.small_entry_bundle(installed_root, budget_info, entry_retrieve())
+        return mod.small_entry_bundle(installed_root, budget_info, entry_retrieve(installed_root))
     parts = []
     companions = False
     for relative in entry_files(opt_out):
@@ -248,7 +255,7 @@ def entry_bundle(installed_root: Path, opt_out: str = "", *, full: bool = False)
             parts.extend(footer_lines)
             return "\n".join(parts)
     parts.extend(footer_lines)
-    parts.append(entry_retrieve())
+    parts.append(entry_retrieve(installed_root))
     return "\n".join(parts)
 
 
@@ -271,7 +278,7 @@ def entry_identity_line(installed_root: Path) -> str:
         spec.loader.exec_module(module)
     except Exception:  # nosec B110 - entry must not crash
         return ""
-    project = installed_root.parent if installed_root.name == ".chaos-engine" else installed_root
+    project = _resolve_invocation_project(installed_root)[0]
     warn = module.entry_identity_warning(project)
     return (warn + "\n") if warn else ""
 
@@ -358,7 +365,7 @@ def _entry_unfinished_fast(project: Path) -> str:
 
 def entry_unfinished(installed_root: Path) -> str:
     """#8065 R3: unfinished task checkpoints for this project, newest first ('' when none)."""
-    project = installed_root.parent if installed_root.name == ".chaos-engine" else Path.cwd()
+    project = _resolve_invocation_project(installed_root)[0] if _has_stamp_gate(installed_root) else Path.cwd()
     return _entry_unfinished_fast(project)
 
 
@@ -381,9 +388,7 @@ def _load_wake_pack(installed_root: Path):
 def _env_memory_project(installed_root: Path) -> Path:
     if installed_root.name in {".chaos-engine", "chaos-engine"}:
         return installed_root.parent
-    if installed_root.resolve() == Path(__file__).resolve().parent:
-        return Path.cwd()
-    return installed_root
+    return _resolve_invocation_project(installed_root)[0]
 
 
 def _claude_project_key(root: str) -> str:
@@ -579,19 +584,18 @@ def _memory_save_main(arguments: list[str]) -> int | None:
 
 def _entry_output(installed_root: Path, full: bool = False, opt_out: str = "") -> str:
     bundle = entry_bundle(installed_root, opt_out, full=full)
-    if installed_root.name != ".chaos-engine":
+    if not _has_stamp_gate(installed_root):
         return bundle
     import hashlib
 
     digest = hashlib.sha256(bundle.encode("utf-8")).hexdigest()[:12]
-    stamp = installed_root / "runtime" / "entry-stamp"
     try:
-        unchanged = stamp.read_text(encoding="utf-8").split(" ", 1)[0].strip() == digest
+        unchanged = _stamp_path(installed_root).read_text(encoding="utf-8").split(" ", 1)[0].strip() == digest
     except OSError:
         unchanged = False
     identity = entry_identity_line(installed_root)
     if unchanged and not full:
-        return identity + entry_full_hint(digest)
+        return identity + entry_full_hint(digest, installed_root)
     write_entry_stamp(installed_root, opt_out, digest)
     return identity + bundle
 
@@ -602,17 +606,17 @@ def write_entry_stamp(installed_root: Path, opt_out: str = "", digest: str = "")
 
     if not digest:
         digest = hashlib.sha256(entry_bundle(installed_root, opt_out).encode("utf-8")).hexdigest()[:12]
-    stamp = installed_root / "runtime" / "entry-stamp"
+    stamp = _stamp_path(installed_root)
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(f"{digest} {int(time.time())} {opt_out}".rstrip() + "\n", encoding="utf-8")
     except OSError:
-        pass  # read-only installs simply print the bundle every time
+        pass
 
 
 def entry_stamp_time(installed_root: Path) -> int:
     try:
-        return int((installed_root / "runtime" / "entry-stamp").read_text(encoding="utf-8").split(" ", 2)[1])
+        return int(_stamp_path(installed_root).read_text(encoding="utf-8").split(" ", 2)[1])
     except (OSError, ValueError, IndexError):
         return 0
 
@@ -622,17 +626,15 @@ RETRIEVE_REFUSAL = retrieve_refusal()
 
 def retrieve_owed(installed_root: Path, arguments: list[str]) -> bool:
     """Bot twin of the CLI Stop retrieve gate: a work step needs a retrieve since the last load."""
-    if installed_root.name != ".chaos-engine" or len(arguments) < 2:
-        return False
-    if arguments[1] in {"done", "--budget"} or "--start" in arguments or "--budget" in arguments:
+    if not _has_stamp_gate(installed_root) or len(arguments) < 2 or arguments[1] in {"done", "--budget"} or "--start" in arguments or "--budget" in arguments:
         return False
     gate = installed_root / "hooks" / "retrieve_justification.py"
     if not gate.is_file():
-        return False  # partial core: doctor reports it; the CLI Stop gate is absent there too
+        return False
     spec = importlib.util.spec_from_file_location("_chaos_engine_justification", gate)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return not module.retrieved_since(installed_root.parent, entry_stamp_time(installed_root))
+    return not module.retrieved_since(_resolve_invocation_project(installed_root)[0], entry_stamp_time(installed_root))
 
 
 LOAD_STAMP_MAX_AGE = 40 * 60
@@ -642,30 +644,29 @@ LOAD_STAMP_REFUSAL = "run entry --full"
 
 def load_stamp_fresh(installed_root: Path, now: float | None = None) -> bool:
     """Load-stamp gate: the cards were printed by `entry --full` (or a changed bundle) under 40 min ago."""
-    if installed_root.name != ".chaos-engine":
+    if not _has_stamp_gate(installed_root):
         return True
     try:
-        digest, stamped, *phrase = (installed_root / "runtime" / "entry-stamp").read_text(encoding="utf-8").split(" ", 2)
+        digest, stamped, *phrase = _stamp_path(installed_root).read_text(encoding="utf-8").split(" ", 2)
         age = (time.time() if now is None else now) - int(stamped)
     except (OSError, ValueError):
         return False
-    current = hashlib.sha256(entry_bundle(installed_root, " ".join(phrase).strip()).encode("utf-8")).hexdigest()[:12]
-    return 0 <= age <= LOAD_STAMP_MAX_AGE and digest == current
+    return 0 <= age <= LOAD_STAMP_MAX_AGE and digest == hashlib.sha256(entry_bundle(installed_root, " ".join(phrase).strip()).encode("utf-8")).hexdigest()[:12]
 
 
 def load_stamp_refusal(installed_root: Path, tool: str) -> str:
     """#7207: say why the stamp is stale and list every step, in order."""
     try:
-        digest, stamped, *phrase = (installed_root / "runtime" / "entry-stamp").read_text(encoding="utf-8").split(" ", 2)
+        digest, stamped, *phrase = _stamp_path(installed_root).read_text(encoding="utf-8").split(" ", 2)
         current = hashlib.sha256(entry_bundle(installed_root, " ".join(phrase).strip()).encode("utf-8")).hexdigest()[:12]
         why = "bundle changed after entry (reinstall?)" if digest != current else "stamp older than 40 min"
     except (OSError, ValueError):
         why = "no entry stamp"
-    steps = ["install/repair if doctor is not pass", "`tool.py entry --full`"]
+    steps = ["install/repair if doctor is not pass", f"`{_tool_cli(installed_root)} entry --full`"]
     if tool == "checkpoint":
-        steps += [retrieve_refusal().removesuffix(" first"), "`tool.py checkpoint <task> <step> --start --spec PATH`"]
+        steps += [retrieve_refusal(installed_root).removesuffix(" first"), f"`{_tool_cli(installed_root)} checkpoint <task> <step> --start --spec PATH`"]
     else:
-        steps += [f"`tool.py {tool} <task>`"]
+        steps += [f"`{_tool_cli(installed_root)} {tool} <task>`"]
     return f"{LOAD_STAMP_REFUSAL} ({why}). Order: " + "; then ".join(steps)
 
 
@@ -947,10 +948,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
         prefix = flag + "="
         return flag in arguments or any(item.startswith(prefix) for item in arguments)
 
-    resolved = installed_root.resolve()
-    project = shared_project_root(
-        resolved.parent if resolved.name in {".chaos-engine", "chaos-engine"} else resolved
-    )
+    project = shared_project_root(_resolve_invocation_project(installed_root, arguments)[0])
     bootstrap = installed_root / "bootstrap.py"
     if not bootstrap.is_file():
         bootstrap = project / ".chaos-engine" / "bootstrap.py"
@@ -1019,7 +1017,7 @@ def _record_store_output(installed_root: Path, store: str, text: str) -> None:
     module = _runpy(path, "chaos_engine_retrieve_justification")
     fn = module.get("record_citations")
     if callable(fn):
-        fn(shared_project_root(installed_root.resolve().parent), store, text)
+        fn(shared_project_root(_resolve_invocation_project(installed_root)[0]), store, text)
 
 
 def _git_executable() -> str:
@@ -1497,7 +1495,7 @@ def script_tool(installed_root: Path, tool: str, arguments: list[str]) -> int:
         print(load_stamp_refusal(installed_root, tool), file=sys.stderr)
         return 2
     if tool == "checkpoint" and retrieve_owed(installed_root, arguments):
-        print(retrieve_refusal(), file=sys.stderr)
+        print(retrieve_refusal(installed_root), file=sys.stderr)
         return 2
     relative = SCRIPT_TOOLS[tool]
     if "/" in relative:

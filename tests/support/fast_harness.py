@@ -1,0 +1,214 @@
+"""Fast test-harness helpers (#724): tmpfs cache, lazy overlay proxy, JUnit LPT, in-proc CLI."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
+    """Use /dev/shm tmpfs when >= 2 GiB free (else system temp) for TMPDIR and PYTHONPYCACHEPREFIX.
+
+    Eliminates the -B exec_module penalty on large modules while keeping
+    scripts/ci/check_repo_hygiene.py banned_tracked == 0 inside the repo checkout.
+    """
+    base = Path(tempfile.gettempdir())
+    shm = Path("/dev/shm")
+    if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+        try:
+            if shutil.disk_usage(shm).free >= min_free_bytes:
+                base = shm
+        except OSError:
+            pass
+    uid_tag = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
+    tmp_root = base / f"ce-pytest-{uid_tag}"
+    pyc_root = base / f"ce-pyc-{uid_tag}"
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    pyc_root.mkdir(parents=True, exist_ok=True)
+    return {
+        "TMPDIR": str(tmp_root),
+        "TEMP": str(tmp_root),
+        "TMP": str(tmp_root),
+        "PYTHONPYCACHEPREFIX": str(pyc_root),
+    }
+
+
+@contextlib.contextmanager
+def atomic_file_lock(lock_path: Path, *, timeout_s: float = 120.0):
+    """Cross-platform exclusive lock on ``lock_path`` (flock on POSIX, lockfile on Windows)."""
+    lock_path = Path(lock_path)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        import fcntl
+
+        with lock_path.open("a+", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return
+    deadline = time.monotonic() + timeout_s
+    fd: int | None = None
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"timed out waiting for lock {lock_path}")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+        lock_path.unlink(missing_ok=True)
+
+
+class _LazyOverlaySubpath:
+    """Deferred subpath beneath a LazyOverlayProxy so `/` at import time stays zero-cost."""
+
+    def __init__(self, root_proxy: LazyOverlayProxy, parts: tuple[str, ...]) -> None:
+        object.__setattr__(self, "_root_proxy", root_proxy)
+        object.__setattr__(self, "_parts", parts)
+
+    def _resolve(self) -> Path:
+        base = object.__getattribute__(self, "_root_proxy")._get()
+        for part in object.__getattribute__(self, "_parts"):
+            base = base / part
+        return base
+
+    def __truediv__(self, other) -> _LazyOverlaySubpath:
+        parts = object.__getattribute__(self, "_parts")
+        return _LazyOverlaySubpath(
+            object.__getattribute__(self, "_root_proxy"),
+            (*parts, os.fspath(other)),
+        )
+
+    def __fspath__(self) -> str:
+        return os.fspath(self._resolve())
+
+    def __str__(self) -> str:
+        return str(self._resolve())
+
+    def __repr__(self) -> str:
+        parts = "/".join(object.__getattribute__(self, "_parts"))
+        return f"_LazyOverlaySubpath({parts!r})"
+
+    def __eq__(self, other) -> bool:
+        return self._resolve() == other
+
+    def __hash__(self) -> int:
+        return hash(self._resolve())
+
+    def __getattr__(self, name: str):
+        return getattr(self._resolve(), name)
+
+
+class LazyOverlayProxy:
+    """Lazily materializes session_overlay(root) on first actual Path access."""
+
+    def __init__(self, builder) -> None:
+        object.__setattr__(self, "_builder", builder)
+        object.__setattr__(self, "_resolved", None)
+
+    def _get(self) -> Path:
+        resolved = object.__getattribute__(self, "_resolved")
+        if resolved is None:
+            resolved = Path(object.__getattribute__(self, "_builder")())
+            object.__setattr__(self, "_resolved", resolved)
+        return resolved
+
+    def __truediv__(self, other) -> _LazyOverlaySubpath:
+        return _LazyOverlaySubpath(self, (os.fspath(other),))
+
+    def __fspath__(self) -> str:
+        return os.fspath(self._get())
+
+    def __str__(self) -> str:
+        return str(self._get())
+
+    def __repr__(self) -> str:
+        resolved = object.__getattribute__(self, "_resolved")
+        return f"LazyOverlayProxy({resolved!r})"
+
+    def __eq__(self, other) -> bool:
+        return self._get() == other
+
+    def __hash__(self) -> int:
+        return hash(self._get())
+
+    def __getattr__(self, name: str):
+        return getattr(self._get(), name)
+
+
+def invoke_cli_inproc(
+    main_fn,
+    argv: list[str],
+    *,
+    stdin_text: str = "",
+    env_overrides: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    """In-process CLI/hook invoker avoiding 40-80ms Python subprocess spawns for contract tests."""
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    in_buf = io.StringIO(stdin_text)
+    old_stdin = sys.stdin
+    old_env = os.environ.copy()
+    rc = 0
+    try:
+        if env_overrides:
+            os.environ.update(env_overrides)
+        sys.stdin = in_buf
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            try:
+                res = main_fn(argv)
+                rc = int(res) if isinstance(res, int) else 0
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else (1 if exc.code else 0)
+    finally:
+        sys.stdin = old_stdin
+        os.environ.clear()
+        os.environ.update(old_env)
+    return rc, out_buf.getvalue(), err_buf.getvalue()
+
+
+def parse_junit_durations(xml_paths: list[Path]) -> dict[str, float]:
+    """Aggregate recorded per-file pytest durations (seconds) from JUnit XML reports for LPT sharding."""
+    totals: dict[str, float] = {}
+    for xml_path in xml_paths:
+        if not xml_path.is_file():
+            continue
+        try:
+            tree = ET.parse(xml_path)
+        except ET.ParseError:
+            continue
+        for case in tree.getroot().iter("testcase"):
+            file_attr = (case.attrib.get("file") or "").replace("\\", "/").strip()
+            if not file_attr:
+                classname = case.attrib.get("classname") or ""
+                if classname.startswith("tests."):
+                    file_attr = classname.replace(".", "/") + ".py"
+            if not file_attr:
+                continue
+            try:
+                sec = float(case.attrib.get("time") or 0.0)
+            except ValueError:
+                sec = 0.0
+            totals[file_attr] = totals.get(file_attr, 0.0) + max(0.0, sec)
+    return totals
+
+
+def shared_overlay_root(origin: Path, session_id: str) -> Path:
+    """Deterministic shared overlay base directory for a pytest/xdist session."""
+    digest = hashlib.sha256(str(origin.resolve()).encode("utf-8")).hexdigest()[:10]
+    safe_id = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in session_id)[:48]
+    return Path(tempfile.gettempdir()) / f"ce-shared-overlay-{safe_id}-{digest}"
