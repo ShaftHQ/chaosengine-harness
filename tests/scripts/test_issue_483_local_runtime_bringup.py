@@ -610,3 +610,53 @@ class LocalRuntimeKV495Test(unittest.TestCase):
         src = probe.read_text(encoding="utf-8")
         self.assertNotIn("/slots", src)
         self.assertNotIn("POST", src)
+
+    def test_issue_712_gpu_session_guard_crash_restore_thermal_and_spaces(self):
+        import importlib.util, json, tempfile, threading
+
+        guard_path = skills_root(_ROOT) / "local-runtimes" / "scripts" / "gpu_session_guard.py"
+        spec = importlib.util.spec_from_file_location("gpu_session_guard_712", guard_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(["systemctl", "--user", "stop", "my llm"], mod._service_argv("stop", "my llm", "linux"))
+        self.assertEqual(["sc.exe", "start", "my llm"], mod._service_argv("start", "my llm", "win32"))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "dir with spaces"
+            root.mkdir()
+            lease = root / ".gpu-lease.json"
+            actions = []
+            tel_ev = threading.Event()
+            tel_calls = [{"vram_free_mib": 512.0, "temp_c": 85.0}, {"vram_free_mib": 4096.0, "temp_c": 65.0}]
+            idx = {"i": 0}
+
+            def probe_tel():
+                res = tel_calls[min(idx["i"], len(tel_calls) - 1)]
+                idx["i"] += 1
+                tel_ev.set()
+                return res
+
+            def fake_workload(cmd):
+                self.assertEqual(["tool with spaces", "--arg"], cmd)
+                tel_ev.wait(timeout=2.0)
+                raise RuntimeError("simulated crash")
+
+            with self.assertRaises(RuntimeError):
+                mod.run_guarded_session(
+                    ["tool with spaces", "--arg"],
+                    lease_path=lease,
+                    service_name="local llm",
+                    sample_interval=0.01,
+                    service_runner=lambda act, name: (actions.append((act, name)), 0)[1],
+                    telemetry_probe=probe_tel,
+                    health_probe=lambda _url: True,
+                    workload_runner=fake_workload,
+                )
+            self.assertEqual([("stop", "local llm"), ("start", "local llm")], actions)
+            self.assertFalse(lease.exists())
+            self.assertTrue((root / "ROLLBACK.md").is_file())
+            log_text = (root / "service_downtime.log").read_text(encoding="utf-8")
+            self.assertIn("crashed:RuntimeError", log_text)
+            row = json.loads(log_text.strip().splitlines()[-1])
+            self.assertTrue(row["health_ok"])
