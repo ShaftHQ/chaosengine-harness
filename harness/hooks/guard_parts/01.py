@@ -71,14 +71,8 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
     installer_diff = _diff_touches_installer(snapshot) or _diff_files_incomplete(snapshot)
     reclaimed_checks: list[tuple[Mapping, str]] = []
     for check in checks:
-        if isinstance(check, Mapping) and check.get("isRequired") is False:
-            outside = _check_conclusion(check) in _OUTSIDE_REQUIRED_CONCLUSIONS
-            # A non-required installer-contract cell still blocks an installer diff
-            # or a PR whose changed-file list could not be proven complete.
-            # Skip and neutral stay outside the set on every diff.
-            binds = installer_diff and _is_installer_contract_check(check)
-            if outside or (required_present and not binds):
-                continue
+        if _skippable_nonrequired(check, required_present, installer_diff):
+            continue
         reason = _check_block_reason(check)
         if reason:
             if isinstance(check, Mapping) and _confirmed_runner_reclaim_cancel(check):
@@ -106,11 +100,24 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
     return ""
 
 
+def _skippable_nonrequired(check: object, required_present: bool, installer_diff: bool) -> bool:
+    if not isinstance(check, Mapping) or check.get("isRequired") is not False:
+        return False
+    outside = _check_conclusion(check) in _OUTSIDE_REQUIRED_CONCLUSIONS
+    binds = installer_diff and _is_installer_contract_check(check)
+    return outside or (required_present and not binds)
+
+
 def _snapshot_has_confirmed_reclaim(snapshot: Mapping) -> bool:
     checks = snapshot.get("checks")
-    if not isinstance(checks, list):
+    if not isinstance(checks, list) or not checks:
         return False
-    return any(isinstance(c, Mapping) and _confirmed_runner_reclaim_cancel(c) for c in checks)
+    required_present = any(isinstance(c, Mapping) and c.get("isRequired") is True for c in checks)
+    installer_diff = _diff_touches_installer(snapshot) or _diff_files_incomplete(snapshot)
+    return any(
+        not _skippable_nonrequired(c, required_present, installer_diff) and _confirmed_runner_reclaim_cancel(c)
+        for c in checks
+    )
 
 
 def _gh_json(args: list[str]) -> tuple[object | None, str]:
@@ -398,6 +405,8 @@ def live_merge_probe(
         if view_files:
             files_complete = len(view_files) < 100
     return {
+        "number": int(number),
+        "url": str(payload.get("url") or "").strip(),
         "checks": checks,
         "unresolved": unresolved,
         "hasNextPage": page.get("hasNextPage") is True,
