@@ -423,6 +423,68 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
             hits = tool.search_local_tools(query, limit=5, root=SOURCE)
             self.assertIn(expected_path, [h.get("path") for h in hits], query)
 
+    def test_issue_710_perspectives_skill_sync_and_l2_playbooks(self):
+        refs = {r["path"] for r in (index().get("references") or [])}
+        for rel in (
+            "skills/product-discovery/references/advisory-panel.md",
+            "skills/architecture/references/forensic-epic-audit.md",
+            "skills/subagent-orchestration/references/mega-pr-wave-synthesis.md",
+            "skills/work-item/references/backlog-grooming-and-direct-filing.md",
+            "skills/verification-loop/references/ci-triage-and-runner-quotas.md",
+            "skills/self-improve/references/cross-agent-skill-sync.md",
+        ):
+            self.assertIn(rel, refs, rel)
+
+        sys.path.insert(0, str(harness_root(SOURCE)))
+        from runtime import perspectives, skill_sync  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            panel = perspectives.evaluate_perspectives("Migrate billing queue to async worker", project=proj)
+            md = perspectives.render_markdown(panel)
+            self.assertTrue(md.startswith("## Executive Summary\nVote:"))
+            self.assertIn("Consensus:", md)
+            self.assertIn("Key condition:", md)
+            self.assertTrue(panel["fault_lines"])
+            self.assertIsNone(panel["unanimous_blind_spot"])
+
+            # Unanimous case triggers blind-spot warning; custom config & trivial short-circuit work
+            unan = perspectives.evaluate_perspectives("Rename internal var", project=proj)
+            self.assertIsNotNone(unan["unanimous_blind_spot"])
+            short = perspectives.evaluate_perspectives("Rename internal var", project=proj, trivial=True)
+            self.assertTrue(short["short_circuited"])
+            with self.assertRaises(ValueError):
+                perspectives.evaluate_perspectives("Bad", project=proj, positions={"Operator": "it depends"})
+
+            (proj / ".chaos-engine-user").mkdir()
+            (proj / ".chaos-engine-user" / "advisory-panel.json").write_text(json.dumps({"advisors": [{"name": "Operator", "position": "no"}]}), encoding="utf-8")
+            cust = perspectives.evaluate_perspectives("Rename internal var", project=proj)
+            self.assertEqual("no", next(r["position"] for r in cust["positions"] if r["advisor"] == "Operator"))
+
+            # skill-sync privacy block (exit 2) for workspace paths, client denylist PII, bad slug, non-commercial license
+            bad_import = Path(td) / "bad_import"
+            (bad_import / "Bad_Slug").mkdir(parents=True)
+            (bad_import / "Bad_Slug" / "SKILL.md").write_text("---\nname: Bad_Slug\nlicense: CC-BY-NC-4.0\n---\nRead /workspace/secret\n", encoding="utf-8")
+            rc_bad, rep_bad = skill_sync.run_skill_sync(root=SOURCE, import_from=bad_import, verify_privacy=True, dry_run=True, denylist=("AcmeClient",))
+            self.assertEqual(2, rc_bad)
+            joined = "\n".join(rep_bad["violations"])
+            self.assertIn("machine-path", joined)
+            self.assertIn("invalid-skill-slug", joined)
+            self.assertIn("non-commercial-license", joined)
+
+            # Dedupe against existing skill & export clean skills with --verify-privacy
+            dup_import = Path(td) / "dup_import"
+            (dup_import / "architect").mkdir(parents=True)
+            (dup_import / "architect" / "SKILL.md").write_text("---\nname: architect\nlicense: MIT\n---\nClean skill\n", encoding="utf-8")
+            (dup_import / "new-helper").mkdir(parents=True)
+            (dup_import / "new-helper" / "SKILL.md").write_text("---\nname: new-helper\nlicense: MIT\n---\nClean skill\n", encoding="utf-8")
+            export_dir = Path(td) / "export_pack"
+            rc_ok, rep_ok = skill_sync.run_skill_sync(root=SOURCE, import_from=dup_import, export_to=export_dir, verify_privacy=True, dry_run=True)
+            self.assertEqual(0, rc_ok, rep_ok)
+            self.assertIn("architect", rep_ok["already_covered"])
+            self.assertIn("new-helper", rep_ok["imported"])
+            self.assertIn("chaos-engine", rep_ok["exported"])
+
 
 if __name__ == "__main__":
     unittest.main()

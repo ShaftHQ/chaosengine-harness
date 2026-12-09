@@ -20,7 +20,7 @@ Open or rewrite a work item without vendoring Spec Kit or `.specify/`. One GitHu
 | Spec template & K1–K8 | TL;DR <= 5 lines; brief <= 150 lines; SHA permalinks | [spec template](../../references/lean-agile.md#spec-template), [spec-and-explore.md](references/spec-and-explore.md) |
 | Speaker & Decisions | Message id + quote for owner; `use-case:` on lessons REQ | [spec-and-explore.md](references/spec-and-explore.md) |
 | Required Spec Kit headings | Scenarios, Edge Cases, FR, SC, Assumptions/Out of scope | [spec-and-explore.md](references/spec-and-explore.md) |
-| Backlog grooming & non-binding specs | Code-grounded full-body edits; challenge plans vs code | [backlog-grooming-and-specs.md](references/backlog-grooming-and-specs.md) |
+| Backlog grooming & non-binding specs | Code-grounded full-body edits; challenge plans vs code | [backlog-grooming-and-specs.md](references/backlog-grooming-and-specs.md), [backlog-grooming-and-direct-filing.md](references/backlog-grooming-and-direct-filing.md) |
 
 ## Core gates
 
