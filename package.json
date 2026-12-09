@@ -1,6 +1,6 @@
 {
   "name": "chaosengine-harness",
-  "version": "1.20261209.1",
+  "version": "1.20261209.2",
   "private": true,
   "description": "Optional local wrapper around the ChaosEngine Python installer. Not published.",
   "bin": {

@@ -1,6 +1,6 @@
 # ChaosEngine agent reference
 
-Version 1.20261209.1.
+Version 1.20261209.2.
 
 ## Settings
 

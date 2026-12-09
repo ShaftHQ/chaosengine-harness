@@ -116,35 +116,68 @@ def collect_issue_credits(
                 rec(str(a["login"]), str(a.get("role") or "reporter"), n, a.get("id"), str(a.get("name") or ""))
 
     if not offline_only and nums and time.monotonic() < deadline:
-        valid_issues: set[int] = set()
-        try:
-            issues_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
-            for row in _iter_rows(issues_raw):
-                num = row.get("number")
-                if not isinstance(num, int) or num not in target_set or "pull_request" in row:
-                    continue
-                valid_issues.add(num)
-                u = row.get("user")
-                if isinstance(u, dict):
-                    rec(str(u.get("login") or ""), "opener", num, u.get("id"), "", str(u.get("type") or ""))
-        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-            valid_issues = set()
-        if valid_issues and time.monotonic() < deadline:
+        gql_ok = False
+        if runner is None and "/" in repo:
+            owner, name = repo.split("/", 1)
             try:
-                comments_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues/comments?per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
-                for row in _iter_rows(comments_raw):
-                    issue_url = str(row.get("issue_url") or "")
-                    tail = issue_url.rsplit("/", 1)[-1]
-                    if not tail.isdigit():
+                for i in range(0, len(nums), 25):
+                    if time.monotonic() >= deadline:
+                        break
+                    chunk = nums[i:i + 25]
+                    fields = " ".join(
+                        f'i{n}: issue(number: {n}) {{ number author {{ login __typename ... on User {{ databaseId name }} }} comments(first: 100) {{ nodes {{ author {{ login __typename ... on User {{ databaseId name }} }} }} }} }}'
+                        for n in chunk
+                    )
+                    query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }} }}"
+                    gdata = gh_json(["api", "graphql", "-f", f"query={query}"], timeout=min(10.0, max(1.0, deadline - time.monotonic())))
+                    gql_ok = True
+                    rep_node = ((gdata or {}).get("data") or {}).get("repository") or {}
+                    for n in chunk:
+                        iss = rep_node.get(f"i{n}")
+                        if not isinstance(iss, dict):
+                            continue
+                        au = iss.get("author")
+                        if isinstance(au, dict):
+                            ut = "Bot" if str(au.get("__typename") or "") == "Bot" else "User"
+                            rec(str(au.get("login") or ""), "opener", n, au.get("databaseId"), str(au.get("name") or ""), ut)
+                        for cm in ((iss.get("comments") or {}).get("nodes") or []):
+                            cu = cm.get("author") if isinstance(cm, dict) else None
+                            if isinstance(cu, dict):
+                                ut = "Bot" if str(cu.get("__typename") or "") == "Bot" else "User"
+                                rec(str(cu.get("login") or ""), "commenter", n, cu.get("databaseId"), str(cu.get("name") or ""), ut)
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                gql_ok = False
+
+        if not gql_ok and time.monotonic() < deadline:
+            valid_issues: set[int] = set()
+            try:
+                issues_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
+                for row in _iter_rows(issues_raw):
+                    num = row.get("number")
+                    if not isinstance(num, int) or num not in target_set or "pull_request" in row:
                         continue
-                    num = int(tail)
-                    if num not in valid_issues:
-                        continue
+                    valid_issues.add(num)
                     u = row.get("user")
                     if isinstance(u, dict):
-                        rec(str(u.get("login") or ""), "commenter", num, u.get("id"), "", str(u.get("type") or ""))
+                        rec(str(u.get("login") or ""), "opener", num, u.get("id"), "", str(u.get("type") or ""))
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-                pass
+                valid_issues = set()
+            if valid_issues and time.monotonic() < deadline:
+                try:
+                    comments_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues/comments?per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
+                    for row in _iter_rows(comments_raw):
+                        issue_url = str(row.get("issue_url") or "")
+                        tail = issue_url.rsplit("/", 1)[-1]
+                        if not tail.isdigit():
+                            continue
+                        num = int(tail)
+                        if num not in valid_issues:
+                            continue
+                        u = row.get("user")
+                        if isinstance(u, dict):
+                            rec(str(u.get("login") or ""), "commenter", num, u.get("id"), "", str(u.get("type") or ""))
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                    pass
 
     user_cache: dict[str, dict[str, Any]] = {}
     contributors = []

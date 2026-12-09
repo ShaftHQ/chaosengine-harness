@@ -1,11 +1,10 @@
 # Contributors
 
-Every human contributor who opened, commented on, or reported an issue in `ShaftHQ/chaosengine-harness`.
-Generated via `python3 scripts/maint/sync_issue_contributors.py --write`.
+Human contributors across issues in `ShaftHQ/chaosengine-harness` (`python3 scripts/maint/sync_issue_contributors.py --write`).
 
 | GitHub Handle | Name | Opened | Commented | Aliases |
 |---|---|---:|---:|---:|
-| [@MohabMohie](https://github.com/MohabMohie) | Mohab Mohie | 496 issues (#10..#712) | 254 issues (#10..#681) | — |
+| [@MohabMohie](https://github.com/MohabMohie) | Mohab Mohie | 504 issues (#10..#721) | 256 issues (#10..#720) | — |
 | [@AfnanElnomrosy](https://github.com/AfnanElnomrosy) | Afnan | 19 issues (#166..#662) | #657 | — |
 | [@OmarElsheikh1](https://github.com/OmarElsheikh1) | Omar Elsheikh | #125, #214, #256, #340, #605 | #125, #697 | #697 |
 | [@Abdelrahman984](https://github.com/Abdelrahman984) | Abdelrahman | #636, #639, #669, #701 | #627, #639, #655 | — |
