@@ -116,5 +116,55 @@ def test_bot_entry_ships_hookless_sync_rules():
         ".chaos-engine/runtime/",
         "--no-verify",
         "execution-workflows.md#commit-identity-h-identity",
+        "tool.py signoff-verify",
     ):
         assert phrase in text, phrase
+
+
+def test_issue_712_git_consolidate_bloat_and_signoff_verify(tmp_path: Path) -> None:
+    import json, subprocess
+    from runtime import git_consolidate, signoff_verify
+
+    # 1. Binary bloat > 1 MiB + secret rejection
+    src = tmp_path / "src_repo"
+    src.mkdir()
+    subprocess.run(["git", "-C", str(src), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(src), "config", "user.name", "T"], check=True)
+    subprocess.run(["git", "-C", str(src), "config", "user.email", "t@example.com"], check=True)
+    (src / "big.bin").write_bytes(b"x" * 1024)
+    (src / "cfg.txt").write_text("AKIA" + "0123456789ABCDEF\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(src), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(src), "commit", "-q", "-m", "seed"], check=True)
+
+    rc_fail, plan = git_consolidate.plan_consolidation([src], target=tmp_path / "mono", max_blob_bytes=512, retire_sources=True, confirm_token="")
+    assert rc_fail == 2
+    assert plan["binary_bloat_quarantine"]
+    assert plan["secret_hits"]
+    assert any("confirm-token" in r for r in plan["reasons"])
+
+    (src / "cfg.txt").unlink()
+    rc_ok, clean_plan = git_consolidate.plan_consolidation([src], target=tmp_path / "mono", max_blob_bytes=2048, retire_sources=True, confirm_token="HUMAN-YES", remote_verified=True)
+    assert rc_ok == 0, clean_plan
+
+    # 2. signoff-verify SHA-256 tamper & self-review gates
+    art = tmp_path / "deck.md"
+    art.write_text("# Deck v1\n", encoding="utf-8")
+    rec = tmp_path / "signoff.json"
+    assert 0 == signoff_verify.main(["--artifact", str(art), "--receipt", str(rec), "--write-template", "--reviewer", "rev-a", "--author", "writer"])
+    rc_pass, rep_pass = signoff_verify.verify_signoff([art], rec)
+    assert rc_pass == 0, rep_pass
+
+    # 1-byte post-review edit invalidates signoff
+    art.write_text("# Deck v2\n", encoding="utf-8")
+    rc_tamper, rep_tamper = signoff_verify.verify_signoff([art], rec)
+    assert rc_tamper == 2
+    assert any("tampered" in e for e in rep_tamper["errors"])
+
+    # Self-review fails even on matching digest
+    art.write_text("# Deck v1\n", encoding="utf-8")
+    rec_doc = json.loads(rec.read_text(encoding="utf-8"))
+    rec_doc["reviewers"] = [{"reviewer": "writer", "status": "PASS"}]
+    rec.write_text(json.dumps(rec_doc), encoding="utf-8")
+    rc_self, rep_self = signoff_verify.verify_signoff([art], rec)
+    assert rc_self == 2
+    assert any("self-review" in e for e in rep_self["errors"])

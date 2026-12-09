@@ -118,6 +118,48 @@ def test_apply_steps_names_three_stops_and_skill_stays_listed() -> None:
     skill = (ADDON / "SKILL.md").read_bytes()
     # Add-on router was already over the 2500-byte note; this change must not grow it.
     assert len(skill) <= 2747
+
+
+def test_issue_712_scan_cv_parse_buckets_and_abstraction(tmp_path: Path) -> None:
+    import importlib.util, xml.etree.ElementTree as ET, zipfile
+
+    spec = importlib.util.spec_from_file_location("scan_cv_712", ADDON / "scripts" / "scan_cv.py")
+    scan_cv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scan_cv)
+
+    abs_proc = subprocess.run([sys.executable, str(ADDON / "scripts" / "check_abstraction.py")], capture_output=True, text=True, check=False)
+    assert abs_proc.returncode == 0, abs_proc.stderr + abs_proc.stdout
+
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    root_el = ET.Element(f"{{{ns}}}document")
+    body_el = ET.SubElement(root_el, f"{{{ns}}}body")
+    ET.SubElement(body_el, f"{{{ns}}}tbl")
+    ET.SubElement(body_el, f"{{{ns}}}tbl")
+    p_el = ET.SubElement(body_el, f"{{{ns}}}p")
+    r_el = ET.SubElement(p_el, f"{{{ns}}}r")
+    t_el = ET.SubElement(r_el, f"{{{ns}}}t")
+    t_el.text = "Built Python APIs serving 50% faster checks."
+    docx = tmp_path / "sample.docx"
+    with zipfile.ZipFile(docx, "w") as zf:
+        zf.writestr("word/document.xml", ET.tostring(root_el, encoding="unicode"))
+
+    pdf = tmp_path / "scramble.pdf"
+    pdf.write_text("BT 1 0 0 1 50 700 Tm (LeftCol) Tj 1 0 0 1 350 750 Tm (RightJump) Tj ET\n", encoding="utf-8")
+    assert any("pdf-multicolumn-scramble" in i for i in scan_cv.extract_document_text(pdf)["parse_issues"])
+
+    prof = {"verified_claims": ["Python backend systems", "Kubernetes cluster migrations", "pytest automation"]}
+    jds = [{"name": "jd1", "keywords": ["Python", "Kubernetes", "Rust"]}]
+    res = scan_cv.score_cv(docx, jds, prof)
+    assert res["status"] == "PASS"
+    assert any("multi-table-layout" in i for i in res["parse_issues"])
+    assert "Python" in res["truthful_matched"]
+    assert "Kubernetes" in res["truthful_missing_from_cv"]
+    assert "Rust" in res["unclaimed_domain_gap"]
+
+    bad_draft = scan_cv.score_cv(docx, jds, prof, draft_text="Expert in Rust systems.", tracker_rows=[{"state": "bad-state", "url": "https://bit.ly/abc"}])
+    assert bad_draft["status"] == "FAIL"
+    assert "Rust" in bad_draft["draft_claim_violations"]
+    assert len(bad_draft["tracker_errors"]) == 2
     budget = json.loads((ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8"))
     description = "Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application."
     assert len(description) < budget["max_skill_listing_chars"]

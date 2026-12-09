@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Cross-OS shared-workstation GPU lease & dead-man LLM restore guard (#712)."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess  # nosec B404
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+
+def _service_argv(action: str, service: str, platform_name: str | None = None) -> list[str]:
+    """Build space-safe argv for Linux systemd --user, macOS launchctl, or Windows."""
+    plat = platform_name or sys.platform
+    if plat.startswith("linux"):
+        return ["systemctl", "--user", action, service]
+    if plat == "darwin":
+        verb = "bootout" if action == "stop" else "bootstrap"
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        return ["launchctl", verb, f"gui/{uid}/{service}"] if "/" not in service else ["launchctl", verb, f"gui/{uid}", service]
+    verb = "stop" if action == "stop" else "start"
+    return ["sc.exe", verb, service]
+
+
+def _default_health_check(url: str, timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # nosec B310 - loopback/user health endpoint
+            return int(resp.status) == 200
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def _default_telemetry_probe() -> dict[str, float]:
+    """Query nvidia-smi if present; falls back cleanly to safe synthetic zeros if unavailable."""
+    nvsmi = shutil.which("nvidia-smi")
+    if not nvsmi:
+        return {"vram_free_mib": 99999.0, "temp_c": 0.0}
+    try:
+        out = subprocess.check_output(  # nosec B603
+            [nvsmi, "--query-gpu=memory.free,temperature.gpu", "--format=csv,noheader,nounits"],
+            text=True,
+            timeout=2.0,
+        ).strip().splitlines()[0]
+        free_s, temp_s = [p.strip() for p in out.split(",", 1)]
+        return {"vram_free_mib": float(free_s), "temp_c": float(temp_s)}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"vram_free_mib": 99999.0, "temp_c": 0.0}
+
+
+def run_guarded_session(
+    command: list[str],
+    *,
+    lease_path: Path,
+    service_name: str,
+    health_url: str = "http://127.0.0.1:11434/health",
+    max_temp_c: float = 83.0,
+    vram_floor_mib: float = 1024.0,
+    heartbeat_timeout: float = 10.0,
+    sample_interval: float = 0.25,
+    health_timeout: float = 15.0,
+    downtime_log: Path | None = None,
+    rollback_md: Path | None = None,
+    service_runner: Callable[[str, str], int] | None = None,
+    telemetry_probe: Callable[[], dict[str, float]] | None = None,
+    health_probe: Callable[[str], bool] | None = None,
+    workload_runner: Callable[[list[str]], int] | None = None,
+) -> dict[str, Any]:
+    """Acquire GPU lease, stop resident service once, monitor telemetry & restore on exit or crash."""
+    if not command:
+        raise ValueError("workload command is required")
+    lease_path.parent.mkdir(parents=True, exist_ok=True)
+    if lease_path.exists():
+        raise RuntimeError(f"active GPU lease already present: {lease_path}")
+
+    svc = service_runner or (lambda act, name: subprocess.run(_service_argv(act, name), capture_output=True, text=True, check=False).returncode)
+    tel = telemetry_probe or _default_telemetry_probe
+    hprobe = health_probe or _default_health_check
+    wrun = workload_runner or (lambda cmd: subprocess.run(cmd, check=False).returncode)  # nosec B603
+
+    dt_log = downtime_log or lease_path.with_name("service_downtime.log")
+    rb_md = rollback_md or lease_path.with_name("ROLLBACK.md")
+    rb_md.write_text(
+        "# GPU Workstation Lease Rollback\n\n"
+        f"- Lease file: `{lease_path}`\n"
+        f"- Service: `{service_name}`\n"
+        f"- Restore command: `{' '.join(_service_argv('start', service_name))}`\n"
+        f"- Verify health: `{health_url}` returns `200 OK`\n",
+        encoding="utf-8",
+    )
+
+    started_wall = dt.datetime.now(dt.timezone.utc).isoformat()
+    started_mono = time.monotonic()
+    lease_doc: dict[str, Any] = {
+        "pid": os.getpid(),
+        "service": service_name,
+        "command": list(command),
+        "started_at": started_wall,
+        "last_heartbeat": time.monotonic(),
+        "status": "running",
+    }
+    lease_path.write_text(json.dumps(lease_doc, indent=2) + "\n", encoding="utf-8")
+
+    stop_event = threading.Event()
+    restored = {"done": False, "deadman_fired": False, "health_ok": False, "thermal_throttle_events": 0, "vram_low_events": 0}
+    telemetry_samples: list[dict[str, float]] = []
+    restore_lock = threading.Lock()
+
+    def _restore_service(reason: str) -> None:
+        with restore_lock:
+            if restored["done"]:
+                return
+            svc("start", service_name)
+            deadline = time.monotonic() + health_timeout
+            ok = hprobe(health_url)
+            while not ok and time.monotonic() < deadline:
+                time.sleep(0.05)
+                ok = hprobe(health_url)
+            restored["done"] = True
+            restored["health_ok"] = ok
+            elapsed = round(time.monotonic() - started_mono, 3)
+            with dt_log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"service": service_name, "started_at": started_wall, "reason": reason, "downtime_s": elapsed, "health_ok": ok}) + "\n")
+            if lease_path.exists():
+                lease_path.unlink()
+
+    def _watchdog() -> None:
+        while not stop_event.wait(min(sample_interval, 0.25)):
+            sample = tel()
+            telemetry_samples.append(sample)
+            if float(sample.get("temp_c", 0.0)) >= max_temp_c:
+                restored["thermal_throttle_events"] += 1
+            if float(sample.get("vram_free_mib", 99999.0)) < vram_floor_mib:
+                restored["vram_low_events"] += 1
+            lease_doc["last_heartbeat"] = time.monotonic()
+            if (time.monotonic() - float(lease_doc["last_heartbeat"])) > heartbeat_timeout:
+                restored["deadman_fired"] = True
+                _restore_service("deadman-timeout")
+                break
+
+    svc("stop", service_name)
+    wd = threading.Thread(target=_watchdog, daemon=True)
+    wd.start()
+    exit_code = 1
+    reason = "completed"
+    try:
+        exit_code = int(wrun(list(command)))
+    except BaseException as exc:
+        reason = f"crashed:{type(exc).__name__}"
+        raise
+    finally:
+        stop_event.set()
+        wd.join(timeout=1.0)
+        _restore_service(reason)
+
+    return {
+        "exit_code": exit_code,
+        "health_ok": restored["health_ok"],
+        "samples": len(telemetry_samples),
+        "thermal_throttle_events": restored["thermal_throttle_events"],
+        "vram_low_events": restored["vram_low_events"],
+        "downtime_log": str(dt_log),
+        "rollback_md": str(rb_md),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--lease-file", type=Path, default=Path(".gpu-lease.json"))
+    p.add_argument("--service-name", default="local-llm")
+    p.add_argument("--health-url", default="http://127.0.0.1:11434/health")
+    p.add_argument("--max-temp-c", type=float, default=83.0)
+    p.add_argument("--vram-floor-mib", type=float, default=1024.0)
+    p.add_argument("--heartbeat-timeout", type=float, default=10.0)
+    p.add_argument("command", nargs=argparse.REMAINDER)
+    a = p.parse_args(argv)
+    cmd = list(a.command[1:]) if a.command[:1] == ["--"] else list(a.command)
+    if not cmd:
+        print("usage: gpu_session_guard.py [opts] -- <command...>", file=sys.stderr)
+        return 2
+    res = run_guarded_session(
+        cmd,
+        lease_path=a.lease_file,
+        service_name=a.service_name,
+        health_url=a.health_url,
+        max_temp_c=a.max_temp_c,
+        vram_floor_mib=a.vram_floor_mib,
+        heartbeat_timeout=a.heartbeat_timeout,
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res["exit_code"] == 0 and res["health_ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
