@@ -76,9 +76,7 @@ class SourceCheckoutTest(unittest.TestCase):
             sys.stdout = io.StringIO()
             sys.stderr = io.StringIO()
             try:
-                result = self.tool_mod._dispatch_core(
-                    ROOT, "issues", argv
-                )
+                result = self.tool_mod._dispatch_core(ROOT, "issues", argv)
                 code = int(result) if result is not None else -1
             except SystemExit as exc:
                 code = exc.code if exc.code is not None else -1
@@ -145,9 +143,7 @@ class InstalledConsumerCheckoutTest(unittest.TestCase):
                 sys.stdout = io.StringIO()
                 sys.stderr = io.StringIO()
                 try:
-                    result = self.tool_mod._dispatch_core(
-                        installed_root, "issues", argv
-                    )
+                    result = self.tool_mod._dispatch_core(installed_root, "issues", argv)
                     code = int(result) if result is not None else -1
                 except SystemExit as exc:
                     code = exc.code if exc.code is not None else -1

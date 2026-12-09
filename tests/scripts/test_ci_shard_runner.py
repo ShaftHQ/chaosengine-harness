@@ -34,18 +34,13 @@ class CiShardRunnerTest(unittest.TestCase):
 
     def test_partition_is_deterministic(self):
         files = self.runner.discover_files(ROOT)
-        self.assertEqual(
-            self.runner.partition(files, 4),
-            self.runner.partition(list(reversed(files)), 4),
-        )
+        self.assertEqual(self.runner.partition(files, 4), self.runner.partition(list(reversed(files)), 4), )
 
     def test_heaviest_files_spread_across_shards(self):
         files = self.runner.discover_files(ROOT)
         heaviest = sorted(files, key=lambda p: -self.runner.file_weight(p))[:4]
         shards = self.runner.partition(files, 4)
-        homes = {
-            next(i for i, shard in enumerate(shards) if path in shard) for path in heaviest
-        }
+        homes = {next(i for i, shard in enumerate(shards) if path in shard) for path in heaviest}
         self.assertEqual({0, 1, 2, 3}, homes)
 
     def test_shard_files_are_one_based_and_disjoint(self):
@@ -56,18 +51,12 @@ class CiShardRunnerTest(unittest.TestCase):
                 self.assertFalse(picked[left] & picked[right])
 
     def test_verify_partition_cli_exits_zero(self):
-        done = subprocess.run(
-            [sys.executable, str(RUNNER), "--verify-partition", "--total", "6"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
-        )
+        done = subprocess.run([sys.executable, str(RUNNER), "--verify-partition", "--total", "6"], cwd=ROOT, capture_output=True, text=True, check=False, )
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("shard 6/6:", done.stdout)
 
     def test_verify_no_stranded_tests_cli_exits_zero(self):
-        done = subprocess.run(
-            [sys.executable, str(RUNNER), "--verify-no-stranded-tests", "--total", "6"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
-        )
+        done = subprocess.run([sys.executable, str(RUNNER), "--verify-no-stranded-tests", "--total", "6"], cwd=ROOT, capture_output=True, text=True, check=False, )
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("zero stranded tests:", done.stdout)
         with tempfile.TemporaryDirectory() as tmp:

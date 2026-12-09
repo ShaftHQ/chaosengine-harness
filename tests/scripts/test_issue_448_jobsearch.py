@@ -14,9 +14,5 @@ def test_job_search_has_one_skill_md() -> None:
 
 
 def test_check_abstraction_is_not_duplicated() -> None:
-    checkers = sorted(
-        path.relative_to(ADDON).as_posix()
-        for path in ADDON.rglob("*")
-        if path.is_file() and path.suffix == ".py" and "check_abstraction" in path.name and "__pycache__" not in path.parts
-    )
+    checkers = sorted(path.relative_to(ADDON).as_posix() for path in ADDON.rglob("*") if path.is_file() and path.suffix == ".py" and "check_abstraction" in path.name and "__pycache__" not in path.parts)
     assert checkers == ["scripts/check_abstraction.py"]

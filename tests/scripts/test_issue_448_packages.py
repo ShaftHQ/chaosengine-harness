@@ -10,17 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import ensure_import_path, hooks_root, installer_entry, runtime_root  # noqa: E402
 ensure_import_path(ROOT)
-LOADERS = (
-    "install.py",
-    "runtime/stores.py",
-    "runtime/dependencies.py",
-    "runtime/retrieve.py",
-    "runtime/delete_guard.py",
-    "runtime/hosts.py",
-    "hooks/kernel.py",
-    "hooks/guard.py",
-    "hooks/retrieve_justification.py",
-)
+LOADERS = ("install.py", "runtime/stores.py", "runtime/dependencies.py", "runtime/retrieve.py", "runtime/delete_guard.py", "runtime/hosts.py", "hooks/kernel.py", "hooks/guard.py", "hooks/retrieve_justification.py", )
 _FORBIDDEN = re.compile(r"\b(?:compile|exec)\s*\(")
 
 
@@ -43,11 +33,5 @@ def test_loaders_do_not_compile_or_exec_parts() -> None:
 
 def test_runtime_packages_import() -> None:
     ensure_import_path(ROOT)
-    for name in (
-        "runtime.stores",
-        "runtime.dependencies",
-        "runtime.retrieve",
-        "runtime.delete_guard",
-        "runtime.hosts",
-    ):
+    for name in ("runtime.stores", "runtime.dependencies", "runtime.retrieve", "runtime.delete_guard", "runtime.hosts", ):
         assert importlib.import_module(name).__file__

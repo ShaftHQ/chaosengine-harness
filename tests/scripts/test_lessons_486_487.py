@@ -31,11 +31,7 @@ def _load(path: Path, name: str):
 class ContractTestGrep486Tests(unittest.TestCase):
     def test_contract_test_grep_targets_finds_always_loaded_and_removed_ref_tests(self):
         tip = _load(skills_root(ROOT) / "local-agency/scripts/tip_preflight.py", "ce_tip_486")
-        hits = tip.contract_test_grep_targets(
-            ROOT,
-            ["skills/chaos-engine/SKILL.md"],
-            removed_paths=["references/delivery-cycle.md"],
-        )
+        hits = tip.contract_test_grep_targets(ROOT, ["skills/chaos-engine/SKILL.md"], removed_paths=["references/delivery-cycle.md"], )
         self.assertIn("skills/chaos-engine/SKILL.md", hits)
         self.assertTrue(len(hits["skills/chaos-engine/SKILL.md"]) >= 1)
         self.assertIn("references/delivery-cycle.md", hits)
@@ -43,10 +39,7 @@ class ContractTestGrep486Tests(unittest.TestCase):
 
     def test_pre_done_gate_requires_contract_tests_for_always_loaded_or_ref_edits(self):
         pre_done = _load(runtime_root(ROOT) / "pre_done_review.py", "ce_pre_done_486")
-        obs = {
-            "proofs": [{"id": "unit", "ran": True}],
-            "edited_always_loaded_or_refs": ["skills/chaos-engine/SKILL.md"],
-        }
+        obs = {"proofs": [{"id": "unit", "ran": True}], "edited_always_loaded_or_refs": ["skills/chaos-engine/SKILL.md"], }
         findings = pre_done.mechanical_problems(obs)
         self.assertTrue(any("#486" in item for item in findings))
         obs["contract_tests_run"] = True
@@ -64,22 +57,10 @@ class ComponentOptOut487Tests(unittest.TestCase):
             project = Path(tmp) / "proj"
             project.mkdir()
             (project / ".chaos-engine-state").mkdir()
-            (project / ".chaos-engine-state" / "bundle-options.json").write_text(
-                json.dumps({"enabled": {"memory": True, "mempalace": False, "graphify": True}}),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-state" / "bundle-options.json").write_text(json.dumps({"enabled": {"memory": True, "mempalace": False, "graphify": True}}), encoding="utf-8", )
             # Account receipt intentionally omits mempalace executables; sibling graphify/memory present.
-            local = {
-                name: {"healthy": True, "status": "healthy", "version": "1.0", "detail": "passed"}
-                for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")
-            }
-            commands = {
-                "uv": "/tools/uv",
-                "npm": "/tools/npm",
-                "graphify": "/tools/graphify",
-                "memory": "/tools/memory",
-                "memory-mcp": "/tools/memory-mcp",
-            }
+            local = {name: {"healthy": True, "status": "healthy", "version": "1.0", "detail": "passed"} for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7")}
+            commands = {"uv": "/tools/uv", "npm": "/tools/npm", "graphify": "/tools/graphify", "memory": "/tools/memory", "memory-mcp": "/tools/memory-mcp", }
             seen_plans: list[dict] = []
 
             def fake_plan(_proj, cmds):
@@ -93,13 +74,7 @@ class ComponentOptOut487Tests(unittest.TestCase):
                  mock.patch.object(deps, "project_setup_plan", side_effect=fake_plan), \
                  mock.patch.object(deps, "_run_project_setup_command") as run_cmd, \
                  mock.patch.object(deps, "write_account_receipt", return_value={"ok": True}):
-                deps.install_account_dependencies(
-                    project,
-                    spec,
-                    runner=lambda *_a, **_k: None,
-                    allow_root=True,
-                    disabled_components=("mempalace",),
-                )
+                deps.install_account_dependencies(project, spec, runner=lambda *_a, **_k: None, allow_root=True, disabled_components=("mempalace",), )
             self.assertEqual(1, len(seen_plans))
             self.assertNotIn("mempalace", seen_plans[0])
             self.assertIn("graphify", seen_plans[0])
@@ -107,22 +82,14 @@ class ComponentOptOut487Tests(unittest.TestCase):
             run_cmd.assert_called_once()
 
             # Host MCP rendering succeeds without mempalace executable in commands.
-            mcp_bytes = hosts.json_content(
-                None,
-                account_commands=commands,
-                with_mcp=True,
-                project=project,
-            )
+            mcp_bytes = hosts.json_content(None, account_commands=commands, with_mcp=True, project=project, )
             mcp_doc = json.loads(mcp_bytes.decode("utf-8"))
             servers = mcp_doc.get("mcpServers", {})
             self.assertIn("chaosengine-memory", servers)
             self.assertNotIn("chaosengine-mempalace", servers)
 
             # Doctor treats intentionally opted-out mempalace cleanly without blocking sibling health.
-            fix_next = inst.component_fix_next(
-                "mempalace",
-                {"status": "absent", "taskImpact": "required", "intentionalSkip": True},
-            )
+            fix_next = inst.component_fix_next("mempalace", {"status": "absent", "taskImpact": "required", "intentionalSkip": True}, )
             self.assertIsNone(fix_next)
 
 

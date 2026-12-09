@@ -24,14 +24,7 @@ def _load(name: str, relative: str):
 
 
 def _read(gate, project: Path, command: str, session_id):
-    return gate.file_read_block_reason(
-        project=project,
-        event_name="PreToolUse",
-        tool_name="Bash",
-        tool_input={"command": command},
-        commands=(command,),
-        session_id=session_id,
-    )
+    return gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Bash", tool_input={"command": command}, commands=(command,), session_id=session_id, )
 
 
 class RetrieveSoftNudgeTest(unittest.TestCase):
@@ -40,10 +33,7 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
         self.project = Path(self.tmp.name)
         (self.project / "a.py").write_text("a\n", encoding="utf-8")
         (self.project / "b.py").write_text("b\n", encoding="utf-8")
-        self.gate = _load(
-            "ce_issue_623_retrieve",
-            "harness/hooks/retrieve_justification.py",
-        )
+        self.gate = _load("ce_issue_623_retrieve", "harness/hooks/retrieve_justification.py", )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -62,12 +52,7 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
 
     def test_benign_shell_never_blocks(self):
         with mock.patch.object(self.gate, "project_index_state", return_value="ok"):
-            for command in (
-                "git diff HEAD | head -n 80",
-                "pkill -f llama-server",
-                "ps aux | grep qwen",
-                "git log -n 5",
-            ):
+            for command in ("git diff HEAD | head -n 80", "pkill -f llama-server", "ps aux | grep qwen", "git log -n 5", ):
                 with self.subTest(command=command):
                     self.assertIsNone(_read(self.gate, self.project, command, "benign"))
 
@@ -80,9 +65,7 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
         home = self.project / "home"
         home.mkdir()
         command = f"rm -rf {repo}"
-        with mock.patch.object(delete, "DEFAULT_ALLOW", ()), mock.patch.dict(
-            os.environ, {"HOME": str(home), "XDG_STATE_HOME": str(home / "state")}
-        ):
+        with mock.patch.object(delete, "DEFAULT_ALLOW", ()), mock.patch.dict(os.environ, {"HOME": str(home), "XDG_STATE_HOME": str(home / "state")}):
             first = delete.block_reason(command, self.project, self.project)
             second = delete.block_reason(command, self.project, self.project)
         self.assertIn("Delete guard", first)

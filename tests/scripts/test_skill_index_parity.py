@@ -65,10 +65,7 @@ class SkillIndexParityTest(unittest.TestCase):
         payload = index()
         self.assertEqual(1, payload["schemaVersion"])
         self.assertEqual(parity_hosts(), payload["hosts"])
-        self.assertEqual(
-            {"claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity"},
-            set(payload["hookHosts"]),
-        )
+        self.assertEqual({"claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity"}, set(payload["hookHosts"]), )
         self.assertIn(".chaos-engine/", payload["harnessRoots"])
         for entry in payload["entries"]:
             with self.subTest(entry=entry.get("name")):
@@ -80,14 +77,8 @@ class SkillIndexParityTest(unittest.TestCase):
 
     def test_every_skill_file_is_indexed(self):
         indexed = {entry["path"] for entry in index()["entries"]}
-        on_disk = {
-            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
-            for path in skills_root(SOURCE).glob("*/SKILL.md")
-        }
-        on_disk |= {
-            f"vendor/{path.relative_to(vendor_root(SOURCE)).as_posix()}"
-            for path in vendor_root(SOURCE).glob("*/skills/*/SKILL.md")
-        }
+        on_disk = {f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}" for path in skills_root(SOURCE).glob("*/SKILL.md")}
+        on_disk |= {f"vendor/{path.relative_to(vendor_root(SOURCE)).as_posix()}" for path in vendor_root(SOURCE).glob("*/skills/*/SKILL.md")}
         self.assertEqual(set(), on_disk - indexed)
 
     def test_descriptions_are_bounded_say_when_and_are_distinct(self):
@@ -117,10 +108,7 @@ class SkillIndexParityTest(unittest.TestCase):
                 self.assertLess(len(path.read_bytes()), cap - NEAR_CAP_BYTES)
 
     def test_one_local_runtime_skill(self):
-        runtime = [
-            entry for entry in index()["entries"]
-            if entry.get("family") == "local-runtime" and entry["kind"] == "portable"
-        ]
+        runtime = [entry for entry in index()["entries"] if entry.get("family") == "local-runtime" and entry["kind"] == "portable"]
         self.assertEqual(["local-runtimes"], [entry["name"] for entry in runtime])
 
     def test_gap_mechanisms_are_documented(self):
@@ -170,10 +158,7 @@ class SkillIndexParityTest(unittest.TestCase):
         table = module.render_route_table(payload)
         skill = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         route = (skills_root(SOURCE) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
-        descriptions = [
-            entry["description"]
-            for entry in payload["entries"]
-        ]
+        descriptions = [entry["description"] for entry in payload["entries"]]
         self.assertGreater(len(descriptions), 10)
         self.assertLess(len(table), sum(len(item) for item in descriptions))
         self.assertIn(table, route)
@@ -198,12 +183,7 @@ class SkillIndexParityTest(unittest.TestCase):
             gate = load_module("ce_index_gate", project / ".chaos-engine/hooks/retrieve_justification.py")
             for entry in index()["entries"]:
                 with self.subTest(entry=entry["name"]):
-                    self.assertIsNone(
-                        gate.file_read_block_reason(
-                            project=project, event_name="PreToolUse", tool_name="Read",
-                            tool_input={"file_path": f".chaos-engine/{entry['path']}"}, commands=(),
-                        )
-                    )
+                    self.assertIsNone(gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Read", tool_input={"file_path": f".chaos-engine/{entry['path']}"}, commands=(), ))
 
     def test_validate_skills_lints_real_skill_roots(self):
         validator = load_module("ce_validate_skills", ROOT / "scripts/ci/validate_skills.py")
@@ -213,24 +193,11 @@ class SkillIndexParityTest(unittest.TestCase):
 
     def test_untangle_lesson_rejects_test_deletion(self):
         text = (references_root(SOURCE) / "work-github-playbook.md").read_text(encoding="utf-8")
-        for phrase in (
-            "Do not remove tests",
-            "Hidden links",
-            "Needless links",
-            "Surplus",
-            "Do not untangle a whole repository",
-            "never weaken, delete, or rewrite a test to reach green",
-            "remove tests that would not catch a real bug",
-        ):
+        for phrase in ("Do not remove tests", "Hidden links", "Needless links", "Surplus", "Do not untangle a whole repository", "never weaken, delete, or rewrite a test to reach green", "remove tests that would not catch a real bug", ):
             self.assertIn(phrase, text)
 
 
-_GENERATED_SNAPSHOTS = (
-    manifest_path(SOURCE, "harness-index.json"),
-    references_root(SOURCE) / "catalog.md",
-    skills_root(SOURCE) / "chaos-engine/SKILL.md",
-    ROOT / "scripts/ci/agent_guidance_budget.json",
-)
+_GENERATED_SNAPSHOTS = (manifest_path(SOURCE, "harness-index.json"), references_root(SOURCE) / "catalog.md", skills_root(SOURCE) / "chaos-engine/SKILL.md", ROOT / "scripts/ci/agent_guidance_budget.json", )
 
 
 def _snapshot_generated() -> dict[Path, bytes]:
@@ -252,10 +219,7 @@ def _write_skill(root: Path, relative: str, name: str, description: str) -> None
 def _write_listing_budget(root: Path, ceiling: int, hosts: dict[str, list[str]]) -> Path:
     path = root / "scripts/ci/agent_guidance_budget.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"max_skill_listing_chars": ceiling, "host_skill_metadata_globs": hosts}),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps({"max_skill_listing_chars": ceiling, "host_skill_metadata_globs": hosts}), encoding="utf-8", )
     return path
 
 
@@ -333,10 +297,7 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         module = load_module("ce_harness_index_listing", runtime_root(SOURCE) / "harness_index.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            hosts = {
-                "codex": ["pack/codex/*/SKILL.md"],
-                "claude": ["pack/claude/*/SKILL.md"],
-            }
+            hosts = {"codex": ["pack/codex/*/SKILL.md"], "claude": ["pack/claude/*/SKILL.md"], }
             budget_path = _write_listing_budget(root, 5, hosts)
             _write_skill(root, "pack/codex/alpha/SKILL.md", "alpha", "use when the codex pack is selected")
             _write_skill(root, "pack/claude/beta/SKILL.md", "beta", "use when the claude pack is selected")
@@ -436,10 +397,7 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         # #696 Wave 1: all L2 skills/*/references/*.md cards indexed at 0 listing-char cost.
         payload = index()
         refs = payload.get("references") or []
-        on_disk = {
-            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
-            for path in skills_root(SOURCE).glob("*/references/**/*.md")
-        }
+        on_disk = {f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}" for path in skills_root(SOURCE).glob("*/references/**/*.md")}
         indexed_paths = {ref["path"] for ref in refs}
         self.assertEqual(set(), on_disk - indexed_paths)
         for ref in refs:

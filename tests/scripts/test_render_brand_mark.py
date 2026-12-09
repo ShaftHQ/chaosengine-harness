@@ -22,22 +22,8 @@ _FORBIDDEN_QUADRANTS = set("▗▟▞▝▛▜▙▌▐▖▘▚")
 
 # Points in the symbol's user space. Empty points sit in negative space of the
 # lockup. Ink points sit on the C, the spine, the three gates, and the core.
-_INK = {
-    "c armour": (400.0, 180.0),
-    "core": (548.0, 486.0),
-    "spine": (640.0, 200.0),
-    "upper gate": (800.0, 250.0),
-    "middle gate": (780.0, 460.0),
-    "lower gate": (800.0, 760.0),
-}
-_GAPS = {
-    (9, 15): {
-        "aperture": (360.0, 500.0),
-        "upper gate clear of the middle gate": (780.0, 390.0),
-        "middle gates clear of each other": (760.0, 524.0),
-        "lower gate clear of the bottom gate": (760.0, 660.0),
-    },
-}
+_INK = {"c armour": (400.0, 180.0), "core": (548.0, 486.0), "spine": (640.0, 200.0), "upper gate": (800.0, 250.0), "middle gate": (780.0, 460.0), "lower gate": (800.0, 760.0), }
+_GAPS = {(9, 15): {"aperture": (360.0, 500.0), "upper gate clear of the middle gate": (780.0, 390.0), "middle gates clear of each other": (760.0, 524.0), "lower gate clear of the bottom gate": (760.0, 660.0), }, }
 
 
 def load(name: str, path: Path):
@@ -73,17 +59,7 @@ def _letterbox(layers, rows: int, cols: int):
     scale = min(box_w / ink_w, box_h / ink_h)
     drawn_w = ink_w * scale
     drawn_h = ink_h * scale
-    return {
-        "left": left,
-        "top": top,
-        "pad_x": (box_w - drawn_w) / 2.0,
-        "pad_y": (box_h - drawn_h) / 2.0,
-        "scale": scale,
-        "x_step": box_w / cols,
-        "y_step": box_h / (rows * 2),
-        "box_w": box_w,
-        "box_h": box_h,
-    }
+    return {"left": left, "top": top, "pad_x": (box_w - drawn_w) / 2.0, "pad_y": (box_h - drawn_h) / 2.0, "scale": scale, "x_step": box_w / cols, "y_step": box_h / (rows * 2), "box_w": box_w, "box_h": box_h, }
 
 
 def _pixel(box, x: float, y: float) -> tuple[int, int]:
@@ -126,10 +102,7 @@ def _centers(table, layers, rows: int, cols: int):
 
 def test_thin_armour_sample_does_not_count_as_coverage() -> None:
     """One or two armour samples must not light a half-block. A solid core must."""
-    layers = [
-        ("armour", _rect(0.02, 0.02, 0.12, 0.70)),
-        ("core", _rect(1.0, 0.0, 2.0, 2.0)),
-    ]
+    layers = [("armour", _rect(0.02, 0.02, 0.12, 0.70)), ("core", _rect(1.0, 0.0, 2.0, 2.0)), ]
     glyphs, mask = MARK.raster(layers, 1, 2)[0]
     assert glyphs[0] == " "
     assert mask[0] == " "
@@ -160,10 +133,7 @@ def test_wide_and_stack_keep_the_aperture_and_the_gate_gaps() -> None:
 
 def test_red_core_never_bleeds_into_armour() -> None:
     """A tie paints only the core subpixels. Armour never keeps a core subpixel."""
-    tied = [
-        ("armour", _rect(0.0, 0.0, 1.0, 1.0)),
-        ("core", _rect(0.0, 1.0, 1.0, 2.0)),
-    ]
+    tied = [("armour", _rect(0.0, 0.0, 1.0, 1.0)), ("core", _rect(0.0, 1.0, 1.0, 2.0)), ]
     glyph, mask = MARK.raster(tied, 1, 1)[0]
     bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyph)
     assert mask == "c"
@@ -171,10 +141,7 @@ def test_red_core_never_bleeds_into_armour() -> None:
     assert bits & 0x1 == 0
 
     # The right cell keeps a solid core so the scan's core check still has one.
-    armour_wins = [
-        ("armour", _rect(0.0, 0.0, 1.0, 2.0)),
-        ("core", _rect(0.0, 0.0, 1.0, 0.4) + _rect(1.0, 0.0, 2.0, 2.0)),
-    ]
+    armour_wins = [("armour", _rect(0.0, 0.0, 1.0, 2.0)), ("core", _rect(0.0, 0.0, 1.0, 0.4) + _rect(1.0, 0.0, 2.0, 2.0)), ]
     row = MARK.raster(armour_wins, 1, 2)
     glyph, mask = row[0]
     bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyph[0])

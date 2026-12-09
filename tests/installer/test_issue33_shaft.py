@@ -65,11 +65,7 @@ def _files(tag: str) -> dict[str, bytes]:
     files["shaft-upgrader/run.sh"] = b"nope\n"
     files["scripts/install_shaft_agentic_tools.py"] = b"nope\n"
     files["post-install.json"] = b"{}\n"
-    assert sum(
-        1
-        for path in files
-        if (path.startswith("shaft-") or path.startswith("references/")) and not path.startswith("shaft-upgrader/")
-    ) == 119
+    assert sum(1 for path in files if (path.startswith("shaft-") or path.startswith("references/")) and not path.startswith("shaft-upgrader/")) == 119
     return files
 
 
@@ -91,28 +87,14 @@ def _index_trees(boot, files: dict[str, bytes]) -> tuple[str, dict[str, dict], d
         for name, child in sorted(grouped.items()):
             sha = directory(child)
             entries.append(("40000", name, sha, "tree"))
-        body = [
-            ("100644" if kind == "blob" else "40000", name, sha)
-            for _mode, name, sha, kind in entries
-        ]
+        body = [("100644" if kind == "blob" else "40000", name, sha) for _mode, name, sha, kind in entries]
         tree_sha = boot.git_tree_sha1(body)
-        trees[tree_sha] = {
-            "sha": tree_sha,
-            "truncated": False,
-            "tree": [
-                {"path": name, "mode": "100644" if kind == "blob" else "040000", "type": kind, "sha": sha}
-                for _mode, name, sha, kind in entries
-            ],
-        }
+        trees[tree_sha] = {"sha": tree_sha, "truncated": False, "tree": [{"path": name, "mode": "100644" if kind == "blob" else "040000", "type": kind, "sha": sha} for _mode, name, sha, kind in entries], }
         return tree_sha
 
     skills = directory(files)
     root_sha = boot.git_tree_sha1([("40000", "shaft-skills", skills)])
-    trees[root_sha] = {
-        "sha": root_sha,
-        "truncated": False,
-        "tree": [{"path": "shaft-skills", "mode": "040000", "type": "tree", "sha": skills}],
-    }
+    trees[root_sha] = {"sha": root_sha, "truncated": False, "tree": [{"path": "shaft-skills", "mode": "040000", "type": "tree", "sha": skills}], }
     return root_sha, trees, blobs
 
 
@@ -249,10 +231,7 @@ def test_maven_gradle_parent_and_caps(tmp_path, monkeypatch):
         parent = tmp_path / "parent"
         child = parent / "child"
         child.mkdir(parents=True)
-        (parent / "pom.xml").write_text(
-            "<project><properties><shaft.version>10.4.20261108</shaft.version></properties></project>",
-            encoding="utf-8",
-        )
+        (parent / "pom.xml").write_text("<project><properties><shaft.version>10.4.20261108</shaft.version></properties></project>", encoding="utf-8", )
         (child / "pom.xml").write_text(
             """<project>
               <parent><relativePath>..</relativePath></parent>
@@ -295,34 +274,22 @@ def test_maven_gradle_parent_and_caps(tmp_path, monkeypatch):
         assert not any(path.name == "pom.xml" and path.parent.name == "m59" for path, _text in read)
         commented = tmp_path / "comment"
         commented.mkdir()
-        (commented / "pom.xml").write_text(
-            "<!-- <dependency><groupId>io.github.shafthq</groupId><artifactId>SHAFT_ENGINE</artifactId><version>10.4.20261112</version></dependency> -->",
-            encoding="utf-8",
-        )
+        (commented / "pom.xml").write_text("<!-- <dependency><groupId>io.github.shafthq</groupId><artifactId>SHAFT_ENGINE</artifactId><version>10.4.20261112</version></dependency> -->", encoding="utf-8", )
         (commented / "src").mkdir()
         (commented / "src" / "App.java").write_text("import com.shaft.tools;\n", encoding="utf-8")
         assert detect.detect(commented)["kind"] == "none"
         gradle = tmp_path / "gradle"
         gradle.mkdir()
-        (gradle / "build.gradle.kts").write_text(
-            'dependencies { testImplementation("io.github.shafthq:SHAFT_ENGINE:10.4.20261108") }\n',
-            encoding="utf-8",
-        )
+        (gradle / "build.gradle.kts").write_text('dependencies { testImplementation("io.github.shafthq:SHAFT_ENGINE:10.4.20261108") }\n', encoding="utf-8", )
         assert detect.detect(gradle)["version"] == OLD
         catalog = tmp_path / "catalog"
         (catalog / "gradle").mkdir(parents=True)
-        (catalog / "gradle" / "libs.versions.toml").write_text(
-            '[versions]\nshaft = "10.4.20261108"\n[libraries]\nshaft = { module = "io.github.shafthq:SHAFT_ENGINE", version.ref = "shaft" }\n',
-            encoding="utf-8",
-        )
+        (catalog / "gradle" / "libs.versions.toml").write_text('[versions]\nshaft = "10.4.20261108"\n[libraries]\nshaft = { module = "io.github.shafthq:SHAFT_ENGINE", version.ref = "shaft" }\n', encoding="utf-8", )
         assert detect.detect(catalog)["version"] == OLD
         mixed = tmp_path / "mixed"
         mixed.mkdir()
         (mixed / "pom.xml").write_text(_pom("${missing.prop}"), encoding="utf-8")
-        (mixed / "build.gradle").write_text(
-            'implementation "io.github.shafthq:SHAFT_ENGINE:10.4.20261112"\n',
-            encoding="utf-8",
-        )
+        (mixed / "build.gradle").write_text('implementation "io.github.shafthq:SHAFT_ENGINE:10.4.20261112"\n', encoding="utf-8", )
         assert detect.detect(mixed)["version"] == NEW
         plain = tmp_path / "plain"
         plain.mkdir()
@@ -456,10 +423,7 @@ def test_dry_run_line_opt_out_doctor_and_failures(tmp_path, monkeypatch, capsys)
         previous.mkdir(parents=True)
         (previous / "SKILL.md").write_bytes(b"edited skill\n")
         (previous.parent / "addon.json").write_text("{}", encoding="utf-8")
-        (previous.parent / "receipt.json").write_text(
-            json.dumps({"files": {"shaft-cli/SKILL.md": boot.payload_sha256(b"original\n")}}) + "\n",
-            encoding="utf-8",
-        )
+        (previous.parent / "receipt.json").write_text(json.dumps({"files": {"shaft-cli/SKILL.md": boot.payload_sha256(b"original\n")}}) + "\n", encoding="utf-8", )
         sync.prepare(user, tmp_path / "gone-source", boot.urllib.request.urlopen)
         kept = list((user / ".chaos-engine-state" / "kept-edits").rglob("SKILL.md"))
         assert kept and kept[0].read_bytes() == b"edited skill\n"
@@ -537,17 +501,7 @@ def test_install_sh_pins_skills_and_leaves_host_skill_dirs(tmp_path, monkeypatch
         }
     )
     try:
-        completed = subprocess.run(
-            [posix_bash(), str(ROOT / "install.sh"), "--scope", "project"],
-            cwd=project,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=240,
-            check=False,
-        )
+        completed = subprocess.run([posix_bash(), str(ROOT / "install.sh"), "--scope", "project"], cwd=project, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240, check=False, )
         assert completed.returncode == 0, completed.stderr[-2000:]
         receipt = json.loads((project / ".chaos-engine" / "addons" / "shaft-engine-users" / "receipt.json").read_text(encoding="utf-8"))
         assert receipt["tag"] == NEW
@@ -576,10 +530,7 @@ def test_harness_fixture_origin_does_not_capture_shaft_downloads(monkeypatch):
     token_fn = lambda: ("shaft-test-token", "test")
     monkeypatch.setattr(sync.bootstrap, "github_request_token", token_fn)
     monkeypatch.setitem(sync.bootstrap._read_url_bytes.__globals__, "github_request_token", token_fn)
-    url = (
-        "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/"
-        "10.4.20261108/shaft-skills/ce-addons/shaft-engine-users/addon.json"
-    )
+    url = ("https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/" "10.4.20261108/shaft-skills/ce-addons/shaft-engine-users/addon.json")
     with pytest.raises(urllib.error.URLError):
         sync._read(opener, url)
     assert seen == [url]
@@ -587,13 +538,7 @@ def test_harness_fixture_origin_does_not_capture_shaft_downloads(monkeypatch):
 
 
 _ABSENT = object()
-_MISSING_SKILLS = {
-    "warning": (
-        "SHAFT skills are not installed. "
-        "Run the installer or pass --with-shaft-engine-users."
-    ),
-    "fixNext": "fix-next: rerun the installer or pass --with-shaft-engine-users",
-}
+_MISSING_SKILLS = {"warning": ("SHAFT skills are not installed. " "Run the installer or pass --with-shaft-engine-users."), "fixNext": "fix-next: rerun the installer or pass --with-shaft-engine-users", }
 
 
 class DoctorNoteTests(unittest.TestCase):
@@ -610,40 +555,25 @@ class DoctorNoteTests(unittest.TestCase):
         if kind == "empty":
             return project
         if kind == "plain":
-            (project / "pom.xml").write_text(
-                "<project><artifactId>app</artifactId></project>\n",
-                encoding="utf-8",
-            )
+            (project / "pom.xml").write_text("<project><artifactId>app</artifactId></project>\n", encoding="utf-8", )
         elif kind == "core":
-            (project / "pom.xml").write_text(
-                "<project><artifactId>shaft-parent</artifactId></project>\n",
-                encoding="utf-8",
-            )
+            (project / "pom.xml").write_text("<project><artifactId>shaft-parent</artifactId></project>\n", encoding="utf-8", )
         else:
             (project / "pom.xml").write_text(_pom(version or NEW), encoding="utf-8")
             if tag is not _ABSENT:
                 receipt = project / ".chaos-engine" / "addons" / "shaft-engine-users"
                 receipt.mkdir(parents=True)
-                (receipt / "receipt.json").write_text(
-                    json.dumps({"tag": tag}) + "\n",
-                    encoding="utf-8",
-                )
+                (receipt / "receipt.json").write_text(json.dumps({"tag": tag}) + "\n", encoding="utf-8", )
         if denied:
             state = project / ".chaos-engine-state"
             state.mkdir(parents=True)
-            (state / "addon-denials.json").write_text(
-                json.dumps({"denied": ["shaft-engine-users"]}) + "\n",
-                encoding="utf-8",
-            )
+            (state / "addon-denials.json").write_text(json.dumps({"denied": ["shaft-engine-users"]}) + "\n", encoding="utf-8", )
         return project
 
     def test_missing_skills_warn_to_install(self):
         self.assertEqual(_MISSING_SKILLS, self.sync.doctor_note(self._project()))
         self.assertEqual(_MISSING_SKILLS, self.sync.doctor_note(self._project(tag="")))
-        self.assertEqual(
-            _MISSING_SKILLS,
-            self.sync.doctor_note(self._project(version="1.0-SNAPSHOT")),
-        )
+        self.assertEqual(_MISSING_SKILLS, self.sync.doctor_note(self._project(version="1.0-SNAPSHOT")), )
 
     def test_denied_and_kind_none_stay_silent(self):
         self.assertIsNone(self.sync.doctor_note(self._project(denied=True)))
@@ -657,14 +587,8 @@ class DoctorNoteTests(unittest.TestCase):
         project = self._project(version=NEW, tag=OLD)
         note = self.sync.doctor_note(project)
         self.assertEqual(self.sync.detect.doctor_note(project), note)
-        self.assertEqual(
-            f"SHAFT project version {NEW} differs from installed skills {OLD}",
-            note["warning"],
-        )
-        self.assertEqual(
-            "fix-next: rerun the install one-liner or pass --shaft-skills-version " + NEW,
-            note["fixNext"],
-        )
+        self.assertEqual(f"SHAFT project version {NEW} differs from installed skills {OLD}", note["warning"], )
+        self.assertEqual("fix-next: rerun the install one-liner or pass --shaft-skills-version " + NEW, note["fixNext"], )
         denied = self._project(version=NEW, tag=OLD, denied=True)
         denied_note = self.sync.doctor_note(denied)
         self.assertEqual(self.sync.detect.doctor_note(denied), denied_note)
@@ -692,12 +616,7 @@ class DoctorNoteTests(unittest.TestCase):
 
             env = {"CHAOS_ENGINE_USER_HOME": str(home), "CHAOS_ENGINE_SHAFT_AUTO_TOOLS": "1"}
             # Non-SHAFT project stays strictly zero-touch.
-            self.assertEqual(
-                "absent",
-                self.sync.provision_agentic_tools(
-                    plain, lambda *a, **k: None, runner=fake_runner, environ=env
-                )["status"],
-            )
+            self.assertEqual("absent", self.sync.provision_agentic_tools(plain, lambda *a, **k: None, runner=fake_runner, environ=env)["status"], )
             self.assertIsNone(self.sync.detect.doctor_readiness(plain, environ=env))
             self.assertEqual([], calls)
 
@@ -708,9 +627,7 @@ class DoctorNoteTests(unittest.TestCase):
             (shaft_proj / ".claude").mkdir()
             receipt_dir = shaft_proj / ".chaos-engine" / "addons" / "shaft-engine-users"
             receipt_dir.mkdir(parents=True)
-            (receipt_dir / "receipt.json").write_text(
-                json.dumps({"tag": NEW, "commit": "a" * 40}) + "\n", encoding="utf-8"
-            )
+            (receipt_dir / "receipt.json").write_text(json.dumps({"tag": NEW, "commit": "a" * 40}) + "\n", encoding="utf-8")
             seen_urls: list[str] = []
             script_bytes = b"print('ok')\n"
             script_blob = self.sync.bootstrap.git_blob_sha1(script_bytes)
@@ -721,32 +638,14 @@ class DoctorNoteTests(unittest.TestCase):
                 url = req.full_url if hasattr(req, "full_url") else str(req)
                 seen_urls.append(url)
                 if url.endswith(f"/git/trees/{'a' * 40}"):
-                    return io.BytesIO(
-                        json.dumps({"tree": [{"path": "scripts", "type": "tree", "sha": scripts_sha}]}).encode()
-                    )
+                    return io.BytesIO(json.dumps({"tree": [{"path": "scripts", "type": "tree", "sha": scripts_sha}]}).encode())
                 if url.endswith(f"/git/trees/{scripts_sha}"):
-                    return io.BytesIO(
-                        json.dumps({"tree": [{"path": "mcp", "type": "tree", "sha": mcp_sha}]}).encode()
-                    )
+                    return io.BytesIO(json.dumps({"tree": [{"path": "mcp", "type": "tree", "sha": mcp_sha}]}).encode())
                 if url.endswith(f"/git/trees/{mcp_sha}"):
-                    return io.BytesIO(
-                        json.dumps(
-                            {
-                                "tree": [
-                                    {
-                                        "path": "install_shaft_agentic_tools.py",
-                                        "type": "blob",
-                                        "sha": script_blob,
-                                    }
-                                ]
-                            }
-                        ).encode()
-                    )
+                    return io.BytesIO(json.dumps({"tree": [{"path": "install_shaft_agentic_tools.py", "type": "blob", "sha": script_blob, }]}).encode())
                 return io.BytesIO(script_bytes)
 
-            res1 = self.sync.provision_agentic_tools(
-                shaft_proj, fake_opener, runner=fake_runner, environ=env
-            )
+            res1 = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=env)
             self.assertEqual("installed", res1["status"])
             self.assertEqual(1, len(calls))
             self.assertIn("--install-shaft-cli", calls[0])
@@ -757,9 +656,7 @@ class DoctorNoteTests(unittest.TestCase):
             self.assertTrue(any("install_shaft_agentic_tools.py" in u for u in seen_urls))
 
             # Explicit clients override .claude presence; mismatching blob fails closed; unpinned ref never floats main.
-            res_codex = self.sync.provision_agentic_tools(
-                shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",)
-            )
+            res_codex = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",))
             self.assertEqual("installed", res_codex["status"])
             self.assertEqual("codex", res_codex["client"])
             self.assertIn("codex", calls[1])
@@ -770,9 +667,7 @@ class DoctorNoteTests(unittest.TestCase):
                     return io.BytesIO(b"print('tampered')\n")
                 return fake_opener(req, timeout=timeout)
 
-            res_bad = self.sync.provision_agentic_tools(
-                shaft_proj, bad_blob_opener, runner=fake_runner, environ=env
-            )
+            res_bad = self.sync.provision_agentic_tools(shaft_proj, bad_blob_opener, runner=fake_runner, environ=env)
             self.assertEqual("failed", res_bad["status"])
             self.assertEqual("blob-hash-mismatch", res_bad["error"])
             self.assertEqual(2, len(calls))
@@ -781,15 +676,7 @@ class DoctorNoteTests(unittest.TestCase):
             unpinned_proj.mkdir()
             (unpinned_proj / "pom.xml").write_text(_pom("1.0-SNAPSHOT"), encoding="utf-8")
             unpinned_urls: list[str] = []
-            res_unpinned = self.sync.provision_agentic_tools(
-                unpinned_proj,
-                lambda req, timeout=60: unpinned_urls.append(
-                    req.full_url if hasattr(req, "full_url") else str(req)
-                )
-                or io.BytesIO(b""),
-                runner=fake_runner,
-                environ=env,
-            )
+            res_unpinned = self.sync.provision_agentic_tools(unpinned_proj, lambda req, timeout=60: unpinned_urls.append(req.full_url if hasattr(req, "full_url") else str(req)) or io.BytesIO(b""), runner=fake_runner, environ=env, )
             self.assertEqual("skipped", res_unpinned["status"])
             self.assertEqual("unpinned", res_unpinned["reason"])
             self.assertEqual([], unpinned_urls)
@@ -810,9 +697,7 @@ class DoctorNoteTests(unittest.TestCase):
                     return io.BytesIO(json.dumps({"object": {"type": "commit", "sha": "a" * 40}}).encode())
                 return fake_opener(req, timeout=timeout)
 
-            res_tag = self.sync.provision_agentic_tools(
-                tag_only_proj, tag_opener, runner=fake_runner, environ=env
-            )
+            res_tag = self.sync.provision_agentic_tools(tag_only_proj, tag_opener, runner=fake_runner, environ=env)
             self.assertEqual("installed", res_tag["status"])
             self.assertEqual(3, len(calls))
 
@@ -822,9 +707,7 @@ class DoctorNoteTests(unittest.TestCase):
                     return io.BytesIO(json.dumps({"tree": []}).encode())
                 return fake_opener(req, timeout=timeout)
 
-            res_missing_blob = self.sync.provision_agentic_tools(
-                shaft_proj, missing_blob_opener, runner=fake_runner, environ=env
-            )
+            res_missing_blob = self.sync.provision_agentic_tools(shaft_proj, missing_blob_opener, runner=fake_runner, environ=env)
             self.assertEqual("failed", res_missing_blob["status"])
             self.assertEqual("missing-blob-sha", res_missing_blob["error"])
             self.assertEqual(3, len(calls))
@@ -832,24 +715,15 @@ class DoctorNoteTests(unittest.TestCase):
             # Non-TTY stdin without CHAOS_ENGINE_SHAFT_AUTO_TOOLS=1 skips safely without runner.
             non_tty_env = {"CHAOS_ENGINE_USER_HOME": str(home)}
             with mock.patch.object(self.sync.sys, "stdin", io.StringIO("")):
-                res_non_tty = self.sync.provision_agentic_tools(
-                    shaft_proj, fake_opener, runner=fake_runner, environ=non_tty_env
-                )
+                res_non_tty = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=non_tty_env)
             self.assertEqual("skipped", res_non_tty["status"])
             self.assertEqual("ci", res_non_tty["reason"])
             self.assertEqual(3, len(calls))
 
             # Opt-outs & offline honor skips (including CHAOS_ENGINE_SHAFT_AUTO_TOOLS=0).
-            for flag_env in (
-                {**env, "CHAOS_ENGINE_SHAFT_AUTO_TOOLS": "0"},
-                {**env, "CHAOS_ENGINE_NO_AUTO_ADDONS": "1"},
-                {**env, "CHAOS_ENGINE_SKIP_TOOLS": "1"},
-                {**env, "CHAOS_ENGINE_OFFLINE": "1"},
-            ):
+            for flag_env in ({**env, "CHAOS_ENGINE_SHAFT_AUTO_TOOLS": "0"}, {**env, "CHAOS_ENGINE_NO_AUTO_ADDONS": "1"}, {**env, "CHAOS_ENGINE_SKIP_TOOLS": "1"}, {**env, "CHAOS_ENGINE_OFFLINE": "1"}, ):
                 with self.subTest(env=flag_env):
-                    out = self.sync.provision_agentic_tools(
-                        shaft_proj, fake_opener, runner=fake_runner, environ=flag_env
-                    )
+                    out = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=flag_env)
                     self.assertIn(out["status"], {"opt-out", "skipped"})
             self.assertEqual(3, len(calls))
 
@@ -861,27 +735,13 @@ class DoctorNoteTests(unittest.TestCase):
             mcp_jar.write_bytes(b"jar")
             cli_jar.write_bytes(b"jar")
             (data_root / "install-receipt.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "version": NEW,
-                        "client": "claude",
-                        "components": {
-                            "shaft-mcp": {"path": str(mcp_jar), "client": "claude"},
-                            "shaft-cli": {"path": str(cli_jar)},
-                        },
-                    }
-                ),
+                json.dumps({"schemaVersion": 1, "version": NEW, "client": "claude", "components": {"shaft-mcp": {"path": str(mcp_jar), "client": "claude"}, "shaft-cli": {"path": str(cli_jar)}, }, }),
                 encoding="utf-8",
             )
-            res2 = self.sync.provision_agentic_tools(
-                shaft_proj, fake_opener, runner=fake_runner, environ=env
-            )
+            res2 = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=env)
             self.assertEqual("unchanged", res2["status"])
             self.assertEqual(3, len(calls))
-            res_codex2 = self.sync.provision_agentic_tools(
-                shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",)
-            )
+            res_codex2 = self.sync.provision_agentic_tools(shaft_proj, fake_opener, runner=fake_runner, environ=env, clients=("codex",))
             self.assertEqual("installed", res_codex2["status"])
             self.assertEqual(4, len(calls))
             ready = self.sync.detect.doctor_readiness(shaft_proj, environ=env)
@@ -895,12 +755,8 @@ class DoctorNoteTests(unittest.TestCase):
             denied_proj.mkdir()
             (denied_proj / "pom.xml").write_text(_pom(NEW), encoding="utf-8")
             (denied_proj / ".chaos-engine-state").mkdir()
-            (denied_proj / ".chaos-engine-state" / "addon-denials.json").write_text(
-                json.dumps({"denied": ["shaft-engine-users"]}) + "\n", encoding="utf-8"
-            )
-            denied_ready = self.sync.detect.doctor_readiness(
-                denied_proj, environ={"CHAOS_ENGINE_USER_HOME": str(base / "empty-home"), "PATH": ""}
-            )
+            (denied_proj / ".chaos-engine-state" / "addon-denials.json").write_text(json.dumps({"denied": ["shaft-engine-users"]}) + "\n", encoding="utf-8")
+            denied_ready = self.sync.detect.doctor_readiness(denied_proj, environ={"CHAOS_ENGINE_USER_HOME": str(base / "empty-home"), "PATH": ""})
             assert denied_ready is not None
             self.assertEqual("opt-out", denied_ready["shaft-skills"]["status"])
             self.assertEqual("opt-out", denied_ready["shaft-cli"]["status"])
@@ -916,19 +772,14 @@ class DoctorNoteTests(unittest.TestCase):
             skill_dir = addons / "shaft-engine-users" / "shaft-developer"
             refs = skill_dir / "references"
             refs.mkdir(parents=True)
-            (skill_dir / "SKILL.md").write_text(
-                "---\nname: shaft-developer\ndescription: SHAFT dev\n---\nSee [ok](references/ok.md)\n",
-                encoding="utf-8",
-            )
+            (skill_dir / "SKILL.md").write_text("---\nname: shaft-developer\ndescription: SHAFT dev\n---\nSee [ok](references/ok.md)\n", encoding="utf-8", )
             (refs / "ok.md").write_text("# OK\n", encoding="utf-8")
             clean = self.sync.validate_synced_skills(addons)
             self.assertTrue(clean["ok"], clean)
 
             bad = addons / "shaft-engine-users" / "shaft-bad"
             bad.mkdir(parents=True)
-            (bad / "SKILL.md").write_text(
-                "# Missing frontmatter\nSee [broken](references/missing.md)\n", encoding="utf-8"
-            )
+            (bad / "SKILL.md").write_text("# Missing frontmatter\nSee [broken](references/missing.md)\n", encoding="utf-8")
             (refs / "big.md").write_text("x" * 17000 + "\nmust not publish `shaft-mcp` into CE\n", encoding="utf-8")
             findings = self.sync.validate_synced_skills(addons)
             self.assertFalse(findings["ok"])

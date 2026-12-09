@@ -22,49 +22,15 @@ def _script(project: Path, args: list[str], env: dict[str, str]) -> subprocess.C
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     if os.name == "nt":
-        command = [
-            "powershell",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(ROOT / "install.ps1"),
-            *args,
-        ]
+        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"), *args, ]
     else:
         command = [posix_bash(), str(ROOT / "install.sh"), *args]
     # Default install.scope is user (#595); bootstrap installs need project
     # overlay. Lifecycle subcommands (doctor/rollback/…) reject --scope.
-    subcommands = {
-        "install",
-        "repair",
-        "status",
-        "doctor",
-        "rollback",
-        "uninstall",
-        "addons",
-        "explain",
-        "bundle",
-        "cache",
-        "init",
-        "upgrade",
-        "verify",
-        "restore-edits",
-        "config",
-        "restore",
-        "instructions",
-    }
+    subcommands = {"install", "repair", "status", "doctor", "rollback", "uninstall", "addons", "explain", "bundle", "cache", "init", "upgrade", "verify", "restore-edits", "config", "restore", "instructions", }
     if "--scope" not in args and not (args and args[0] in subcommands):
         command.extend(["--scope", "project"])
-    return subprocess.run(
-        command,
-        cwd=project,
-        env=env,
-        capture_output=True,
-        encoding="utf-8",
-        timeout=300,
-        check=False,
-    )
+    return subprocess.run(command, cwd=project, env=env, capture_output=True, encoding="utf-8", timeout=300, check=False, )
 
 
 def _env(cache: Path, source: Path) -> dict[str, str]:
@@ -85,12 +51,7 @@ def _env(cache: Path, source: Path) -> dict[str, str]:
 
 def _stage_source(tmp_path: Path) -> Path:
     destination = tmp_path / "source"
-    shutil.copytree(
-        ROOT,
-        destination,
-        ignore=shutil.ignore_patterns(".git", "__pycache__", ".chaos-engine-state", ".pytest_cache"),
-        symlinks=True,
-    )
+    shutil.copytree(ROOT, destination, ignore=shutil.ignore_patterns(".git", "__pycache__", ".chaos-engine-state", ".pytest_cache"), symlinks=True, )
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=destination, check=True)
     subprocess.run(["git", "config", "user.email", "overlay@example.invalid"], cwd=destination, check=True)
     subprocess.run(["git", "config", "user.name", "Overlay"], cwd=destination, check=True)
@@ -102,9 +63,7 @@ def _stage_source(tmp_path: Path) -> Path:
 def _commit(source: Path, message: str) -> str:
     subprocess.run(["git", "add", "-A"], cwd=source, check=True)
     subprocess.run(["git", "commit", "-qm", message], cwd=source, check=True)
-    return subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True
-    ).stdout.strip()
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True).stdout.strip()
 
 
 def _manifest(root: Path) -> list[tuple[str, str, str]]:
@@ -148,13 +107,7 @@ def _check_sha(root: Path, checksum_file: Path) -> None:
             digest, relative = line.split("  ", 1)
             assert hashlib.sha256((root / relative).read_bytes()).hexdigest() == digest
         return
-    completed = subprocess.run(
-        ["sha256sum", "-c", str(checksum_file)],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = subprocess.run(["sha256sum", "-c", str(checksum_file)], cwd=root, capture_output=True, text=True, check=False, )
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
@@ -179,10 +132,7 @@ def test_org_hub_config_and_lessons_survive_lifecycle(tmp_path: Path):
     lessons = overlay / "org-lessons" / "myorg" / "lessons"
     lessons.mkdir(parents=True)
     lesson = lessons / "ol-0123abcd.md"
-    lesson.write_text(
-        "---\nschema: 1\nid: \"ol-0123abcd\"\n---\nSynced org lesson body.\n",
-        encoding="utf-8",
-    )
+    lesson.write_text("---\nschema: 1\nid: \"ol-0123abcd\"\n---\nSynced org lesson body.\n", encoding="utf-8", )
     pack = overlay / "org-lessons" / "myorg" / "PACK.json"
     pack.write_text('{"schema": 1, "packVersion": "1", "harnessMinVersion": "0.0.0", "active": [], "retired": []}\n', encoding="utf-8")
     baseline = _manifest(overlay)
@@ -230,10 +180,7 @@ def test_user_overlay_survives_lifecycle(tmp_path: Path):
     overlay.mkdir()
     (overlay / "README.md").write_bytes(b"prefilled\n")
     (overlay / "instructions").mkdir()
-    (overlay / "instructions" / "local.md").write_text(
-        "marker: overlay-rule-465\nkeep this instruction\n",
-        encoding="utf-8",
-    )
+    (overlay / "instructions" / "local.md").write_text("marker: overlay-rule-465\nkeep this instruction\n", encoding="utf-8", )
     checksum = tmp_path / "overlay.sha256"
     _write_sha(overlay, checksum)
     installed = _script(project, ["--hosts", "grok"], env)
@@ -270,14 +217,7 @@ def test_user_overlay_survives_lifecycle(tmp_path: Path):
     relative = "skills/chaos-engine/SKILL.md"
     assert manifest["files"][relative] == hashlib.sha256(skill.read_bytes()).hexdigest()
     assert _manifest(overlay) == baseline
-    entry = subprocess.run(
-        [sys.executable, str(project / ".chaos-engine" / "tool.py"), "entry", "--project", str(project)],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    entry = subprocess.run([sys.executable, str(project / ".chaos-engine" / "tool.py"), "entry", "--project", str(project)], cwd=project, env=env, capture_output=True, text=True, check=False, )
     assert "marker: overlay-rule-465" in entry.stdout
     assert "keep this instruction" not in entry.stdout
     rolled = _script(project, ["rollback"], env)

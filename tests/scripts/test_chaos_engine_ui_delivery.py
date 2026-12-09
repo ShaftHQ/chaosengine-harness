@@ -240,22 +240,11 @@ def agnix_staged_markdown() -> list[Path]:
 
 class AgnixBarePlaceholderTest(unittest.TestCase):
     def test_detector_flags_the_placeholders_that_failed_pinned_agnix(self):
-        before = (
-            "- wrap it in `<div\n"
-            '  role="region" aria-labelledby="<caption or heading id>">` with\n'
-            '- write "PR CI green does not cover <surface>" here\n'
-        )
-        self.assertEqual(
-            [(2, "<caption or heading id>"), (3, "<surface>")],
-            bare_unclosed_tags(before),
-        )
+        before = ("- wrap it in `<div\n" '  role="region" aria-labelledby="<caption or heading id>">` with\n' '- write "PR CI green does not cover <surface>" here\n')
+        self.assertEqual([(2, "<caption or heading id>"), (3, "<surface>")], bare_unclosed_tags(before), )
 
     def test_detector_ignores_code_spans_fences_and_closed_tags(self):
-        clean = (
-            "Use `<surface>` and `<div role=\"region\">`.\n"
-            "```\n<raw placeholder>\n```\n"
-            "<details><summary>x</summary></details>\n"
-        )
+        clean = ("Use `<surface>` and `<div role=\"region\">`.\n" "```\n<raw placeholder>\n```\n" "<details><summary>x</summary></details>\n")
         self.assertEqual([], bare_unclosed_tags(clean))
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_agnix_staged_markdown_has_no_bare_placeholders.
@@ -316,12 +305,7 @@ class GuideVideoFlowTests(unittest.TestCase):
                     # 2. Full run with mock fallback driver + script override + redaction check
                     out_full = root / "out-full"
                     edited_script = out_script / "narration-script.json"
-                    res = guide_video.run_flow(
-                        flow_file,
-                        out_dir=out_full,
-                        script_path=edited_script,
-                        driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"),
-                    )
+                    res = guide_video.run_flow(flow_file, out_dir=out_full, script_path=edited_script, driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"), )
                     self.assertEqual("ok", res["status"])
                     self.assertEqual(2, res["steps_completed"])
                     self.assertIn("-16", " ".join(res["mux_command"]))
@@ -358,11 +342,7 @@ class GuideVideoFlowTests(unittest.TestCase):
                         encoding="utf-8",
                     )
                     out_fail = root / "out-fail"
-                    fail_res = guide_video.run_flow(
-                        bad_flow,
-                        out_dir=out_fail,
-                        driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"),
-                    )
+                    fail_res = guide_video.run_flow(bad_flow, out_dir=out_fail, driver=guide_video._http_fallback_driver(f"http://127.0.0.1:{port}"), )
                     self.assertEqual("failed", fail_res["status"])
                     self.assertEqual("s3", fail_res["failed_step"])
                     self.assertEqual(2, fail_res["completed_steps"])

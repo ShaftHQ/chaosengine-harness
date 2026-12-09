@@ -34,11 +34,7 @@ class MergedPrPush371(unittest.TestCase):
                 raise state
             return state
 
-        return self.guard.merged_pr_push_reason(
-            (command,),
-            lookup=lookup,
-            head_branch="feature",
-        )
+        return self.guard.merged_pr_push_reason((command,), lookup=lookup, head_branch="feature", )
 
     def test_merged_and_closed_deny_with_new_pr_instruction(self) -> None:
         for state in ("MERGED", "CLOSED"):

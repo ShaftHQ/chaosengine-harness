@@ -22,9 +22,7 @@ from runtime.repo_layout import manifest_path, runtime_root  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location(
-        "ce_tools_install_442", runtime_root(ROOT) / "dependencies.py"
-    )
+    spec = importlib.util.spec_from_file_location("ce_tools_install_442", runtime_root(ROOT) / "dependencies.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("unable to load dependencies")
     module = importlib.util.module_from_spec(spec)
@@ -115,17 +113,7 @@ class ToolsInstallError442Test(unittest.TestCase):
             project = Path(temporary)
             generation = project / "generation"
             with self.assertRaisesRegex(RuntimeError, "install command failed") as raised:
-                module._install_candidate_payload(
-                    project,
-                    generation,
-                    project / "transaction",
-                    self.specification,
-                    "a" * 64,
-                    "generation",
-                    runner,
-                    lambda: None,
-                    datetime.now(timezone.utc),
-                )
+                module._install_candidate_payload(project, generation, project / "transaction", self.specification, "a" * 64, "generation", runner, lambda: None, datetime.now(timezone.utc), )
         message = str(raised.exception)
         self.assertIn("install command failed", message)
         self.assertIn("exit code 2", message)

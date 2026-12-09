@@ -63,9 +63,6 @@ def test_gap_without_executable_or_expected_is_refused():
     result = sdlc_flows.conflict_check(proposed, [])
     assert result["drafts"] == []
     assert "missing-executable-or-expected" in result["reasons"]
-    ready = sdlc_flows.conflict_check(
-        [{"behavior": "new gap", "path": "tests/test_new.py", "steps": ["Open the form"], "expected": "The form is shown"}],
-        [],
-    )
+    ready = sdlc_flows.conflict_check([{"behavior": "new gap", "path": "tests/test_new.py", "steps": ["Open the form"], "expected": "The form is shown"}], [], )
     assert ready["ok"] is True
     assert ready["drafts"]

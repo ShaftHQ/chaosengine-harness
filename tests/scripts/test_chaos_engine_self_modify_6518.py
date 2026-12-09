@@ -31,14 +31,7 @@ def suite_report(*, task_passed: bool, suite_passed: bool, required: float) -> d
         "passed": suite_passed and task_passed,
         "pass_at_k": held,
         "threshold_pass_at_k": required,
-        "results": [
-            {
-                "id": "reg-self-modify-6518",
-                "module": "tests.scripts.test_chaos_engine_self_modify_6518",
-                "passed": task_passed,
-                "pass_at_k": task_score,
-            }
-        ],
+        "results": [{"id": "reg-self-modify-6518", "module": "tests.scripts.test_chaos_engine_self_modify_6518", "passed": task_passed, "pass_at_k": task_score, }],
     }
 
 
@@ -80,10 +73,7 @@ class SelfModifyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.mod.apply_candidate(first["id"], project=project, eval_manifest=pathlib.Path(manifest))
             passed = pathlib.Path(tmp) / "passed.json"
-            passed.write_text(
-                json.dumps(suite_report(task_passed=True, suite_passed=True, required=self.required)),
-                encoding="utf-8",
-            )
+            passed.write_text(json.dumps(suite_report(task_passed=True, suite_passed=True, required=self.required)), encoding="utf-8", )
             self._cli(["score", "--id", first["id"], "--report", str(passed), "--eval-manifest", manifest, *base])
             self._cli(["score", "--id", second["id"], "--report", str(passed), "--eval-manifest", manifest, *base])
             applied = self._cli(["apply", "--id", first["id"], "--eval-manifest", manifest, *base])

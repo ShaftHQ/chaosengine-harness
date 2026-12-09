@@ -57,27 +57,8 @@ class GenAISpansTest(unittest.TestCase):
             closed = pathlib.Path(tmp) / "closed.json"
             closed.write_text('{"tasks": []}\n', encoding="utf-8")
             with self.assertRaises(ValueError):
-                self.mod.emit_span(
-                    self.mod.INVOKE_AGENT,
-                    "local",
-                    agent="runner",
-                    project=project,
-                    eval_manifest=closed,
-                )
-            agent = self._cli(
-                [
-                    "emit",
-                    "--operation",
-                    self.mod.INVOKE_AGENT,
-                    "--provider",
-                    "local",
-                    "--agent",
-                    "runner",
-                    "--eval-manifest",
-                    manifest,
-                    *base,
-                ]
-            )
+                self.mod.emit_span(self.mod.INVOKE_AGENT, "local", agent="runner", project=project, eval_manifest=closed, )
+            agent = self._cli(["emit", "--operation", self.mod.INVOKE_AGENT, "--provider", "local", "--agent", "runner", "--eval-manifest", manifest, *base, ])
             self.assertEqual(agent["kind"], self.mod.SPAN_KIND)
             self.assertEqual(agent["name"], f"{self.mod.INVOKE_AGENT} runner")
             self.assertEqual(agent["attributes"][self.mod.ATTR_OPERATION], self.mod.INVOKE_AGENT)
@@ -85,29 +66,8 @@ class GenAISpansTest(unittest.TestCase):
             self.assertEqual(len(agent["traceId"]), 32)
             self.assertEqual(len(agent["spanId"]), 16)
             with self.assertRaises(ValueError):
-                self.mod.emit_span(
-                    self.mod.EXECUTE_TOOL,
-                    "local",
-                    tool="suite",
-                    project=project,
-                    eval_manifest=pathlib.Path(manifest),
-                )
-            tool = self._cli(
-                [
-                    "emit",
-                    "--operation",
-                    self.mod.EXECUTE_TOOL,
-                    "--provider",
-                    "local",
-                    "--tool",
-                    "suite",
-                    "--parent",
-                    agent["spanId"],
-                    "--eval-manifest",
-                    manifest,
-                    *base,
-                ]
-            )
+                self.mod.emit_span(self.mod.EXECUTE_TOOL, "local", tool="suite", project=project, eval_manifest=pathlib.Path(manifest), )
+            tool = self._cli(["emit", "--operation", self.mod.EXECUTE_TOOL, "--provider", "local", "--tool", "suite", "--parent", agent["spanId"], "--eval-manifest", manifest, *base, ])
             self.assertEqual(tool["parentSpanId"], agent["spanId"])
             self.assertEqual(tool["name"], f"{self.mod.EXECUTE_TOOL} suite")
             self.assertEqual(tool["attributes"][self.mod.ATTR_TOOL], "suite")
@@ -121,10 +81,4 @@ class GenAISpansTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             with self.assertRaises(ValueError):
-                self.mod.emit_span(
-                    self.mod.INVOKE_AGENT,
-                    "api_key.abcdefghijklmnop",
-                    agent="runner",
-                    project=project,
-                    eval_manifest=ROOT / "evals/harness-suite/manifest.json",
-                )
+                self.mod.emit_span(self.mod.INVOKE_AGENT, "api_key.abcdefghijklmnop", agent="runner", project=project, eval_manifest=ROOT / "evals/harness-suite/manifest.json", )

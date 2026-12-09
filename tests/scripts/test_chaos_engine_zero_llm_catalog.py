@@ -42,25 +42,14 @@ class ZeroLlmCatalogTests(unittest.TestCase):
         self.assertIn("check_javadoc_param_arity.py", text)
 
     def test_format_fix_next_only_emits_component_lines(self):
-        document = {
-            "components": {
-                "core": {
-                    "status": "recovery-required",
-                    "taskImpact": "required",
-                    "code": "CE_CORE_MISSING",
-                },
-                "memory": {"status": "healthy", "taskImpact": "advisory"},
-            }
-        }
+        document = {"components": {"core": {"status": "recovery-required", "taskImpact": "required", "code": "CE_CORE_MISSING", }, "memory": {"status": "healthy", "taskImpact": "advisory"}, }}
         rendered = self.install.format_fix_next_only(document)
         self.assertIn("core:", rendered)
         self.assertNotIn("memory:", rendered)
         self.assertNotIn("ChaosEngine doctor:", rendered)
 
     def test_fix_next_only_rejects_json_combo(self):
-        args = self.install.parser().parse_args(
-            ["doctor", "--project", ".", "--json", "--fix-next-only"]
-        )
+        args = self.install.parser().parse_args(["doctor", "--project", ".", "--json", "--fix-next-only"])
         with self.assertRaises(ValueError):
             self.install.validate_install_options(args)
 

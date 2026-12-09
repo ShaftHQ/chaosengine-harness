@@ -10,11 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWNED_HOOKS = (
-    ROOT / "harness/hooks/delegation_gate.py",
-    ROOT / "harness/hooks/read_dedupe.py",
-    ROOT / "harness/hooks/continuation_gate.py",
-)
+OWNED_HOOKS = (ROOT / "harness/hooks/delegation_gate.py", ROOT / "harness/hooks/read_dedupe.py", ROOT / "harness/hooks/continuation_gate.py", )
 
 
 def _load(name: str, path: Path):
@@ -37,14 +33,8 @@ class AuditRemediationTests(unittest.TestCase):
         module = _load("check_undefined_names", ROOT / "scripts/ci/check_undefined_names.py")
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
-            (directory / "a.py").write_text(
-                '"""a"""\n\nfrom __future__ import annotations\n\nX = 1\n',
-                encoding="utf-8",
-            )
-            (directory / "b.py").write_text(
-                '"""b"""\n\nfrom __future__ import annotations\n\nY = X + 1\n',
-                encoding="utf-8",
-            )
+            (directory / "a.py").write_text('"""a"""\n\nfrom __future__ import annotations\n\nX = 1\n', encoding="utf-8", )
+            (directory / "b.py").write_text('"""b"""\n\nfrom __future__ import annotations\n\nY = X + 1\n', encoding="utf-8", )
             source = module._join_parts(sorted(directory.glob("*.py")))
         self.assertEqual(source.count("from __future__ import"), 1)
         self.assertTrue(source.lstrip().startswith("from __future__ import"))
@@ -90,17 +80,9 @@ class AuditRemediationTests(unittest.TestCase):
                 if not isinstance(node, ast.Call):
                     continue
                 func = node.func
-                if not (
-                    isinstance(func, ast.Attribute)
-                    and func.attr == "run"
-                    and isinstance(func.value, ast.Name)
-                    and func.value.id == "subprocess"
-                ):
+                if not (isinstance(func, ast.Attribute) and func.attr == "run" and isinstance(func.value, ast.Name) and func.value.id == "subprocess"):
                     continue
-                self.assertTrue(
-                    any(keyword.arg == "timeout" for keyword in node.keywords),
-                    f"{path.name}:{node.lineno} missing timeout",
-                )
+                self.assertTrue(any(keyword.arg == "timeout" for keyword in node.keywords), f"{path.name}:{node.lineno} missing timeout", )
 
     def test_workflow_index_and_topics_fit(self) -> None:
         index = ROOT / "harness/references/execution-workflows.md"

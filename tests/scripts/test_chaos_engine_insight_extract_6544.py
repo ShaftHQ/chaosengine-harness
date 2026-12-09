@@ -24,12 +24,8 @@ def load(path: pathlib.Path, name: str):
 class InsightExtractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.insights = load(
-            runtime_root(ROOT) / "insight_extract.py", "ce_insight_6544"
-        )
-        cls.heuristics = load(
-            runtime_root(ROOT) / "heuristics.py", "ce_heuristics_6544"
-        )
+        cls.insights = load(runtime_root(ROOT) / "insight_extract.py", "ce_insight_6544")
+        cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_heuristics_6544")
 
     def _project(self, tmp: str) -> pathlib.Path:
         project = pathlib.Path(tmp)
@@ -49,78 +45,40 @@ class InsightExtractTest(unittest.TestCase):
     def test_pair_requires_both_outcomes(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            self.insights.record_experience(
-                "gate-reg", "failure", "Forgot to register new test module", project=project
-            )
+            self.insights.record_experience("gate-reg", "failure", "Forgot to register new test module", project=project)
             with self.assertRaises(ValueError):
-                self.insights.record_pair_insight(
-                    "gate-reg",
-                    "Register new harness tests with the PR gate",
-                    project=project,
-                )
-            self.insights.record_experience(
-                "gate-reg", "success", "Registered test then pushed", project=project
-            )
-            item = self.insights.record_pair_insight(
-                "gate-reg",
-                "Register new harness tests with the PR gate",
-                project=project,
-            )
+                self.insights.record_pair_insight("gate-reg", "Register new harness tests with the PR gate", project=project, )
+            self.insights.record_experience("gate-reg", "success", "Registered test then pushed", project=project)
+            item = self.insights.record_pair_insight("gate-reg", "Register new harness tests with the PR gate", project=project, )
             self.assertEqual(item["importance"], 2)
             self.assertEqual(item["kind"], "pair")
 
     def test_operators_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            added = self.insights.apply_operator(
-                "ADD", text="Prefer event wake over CI poll", project=project
-            )
+            added = self.insights.apply_operator("ADD", text="Prefer event wake over CI poll", project=project)
             self.assertEqual(added["importance"], 2)
-            up = self.insights.apply_operator(
-                "UPVOTE", insight_id=added["id"], project=project
-            )
+            up = self.insights.apply_operator("UPVOTE", insight_id=added["id"], project=project)
             self.assertEqual(up["importance"], 3)
-            edited = self.insights.apply_operator(
-                "EDIT",
-                insight_id=added["id"],
-                text="Prefer event wake; never LLM-poll CI",
-                project=project,
-            )
+            edited = self.insights.apply_operator("EDIT", insight_id=added["id"], text="Prefer event wake; never LLM-poll CI", project=project, )
             self.assertEqual(edited["importance"], 4)
             self.assertIn("never LLM-poll", edited["text"])
             # Downvote down to removal.
             for expected in (3, 2, 1):
-                left = self.insights.apply_operator(
-                    "DOWNVOTE", insight_id=added["id"], project=project
-                )
+                left = self.insights.apply_operator("DOWNVOTE", insight_id=added["id"], project=project)
                 self.assertEqual(left["importance"], expected)
-            gone = self.insights.apply_operator(
-                "DOWNVOTE", insight_id=added["id"], project=project
-            )
+            gone = self.insights.apply_operator("DOWNVOTE", insight_id=added["id"], project=project)
             self.assertIsNone(gone)
             with self.assertRaises(ValueError):
-                self.insights.apply_operator(
-                    "UPVOTE", insight_id=added["id"], project=project
-                )
+                self.insights.apply_operator("UPVOTE", insight_id=added["id"], project=project)
 
     def test_failure_distill_and_retrieve_rank(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            self.insights.record_experience(
-                "install-slow",
-                "failure",
-                "Healthy rerun still redownloaded deps",
-                project=project,
-            )
-            low = self.insights.distill_failure(
-                "install-slow",
-                "Skip Provision when account deps already healthy",
-                project=project,
-            )
+            self.insights.record_experience("install-slow", "failure", "Healthy rerun still redownloaded deps", project=project, )
+            low = self.insights.distill_failure("install-slow", "Skip Provision when account deps already healthy", project=project, )
             time.sleep(0.01)
-            high = self.insights.apply_operator(
-                "ADD", text="Reuse healthy tooling when registry is down", project=project
-            )
+            high = self.insights.apply_operator("ADD", text="Reuse healthy tooling when registry is down", project=project)
             self.insights.apply_operator("UPVOTE", insight_id=high["id"], project=project)
             self.insights.apply_operator("UPVOTE", insight_id=high["id"], project=project)
             top = self.insights.retrieve_top(2, project)
@@ -130,11 +88,7 @@ class InsightExtractTest(unittest.TestCase):
     def test_promote_to_playbook(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            insight = self.insights.apply_operator(
-                "ADD",
-                text="Claim issues before starting SHAFT work",
-                project=project,
-            )
+            insight = self.insights.apply_operator("ADD", text="Claim issues before starting SHAFT work", project=project, )
             heuristic = self.insights.promote_to_playbook(insight["id"], project=project)
             self.assertEqual(heuristic["text"], insight["text"])
             self.assertEqual(heuristic["source"], "insight-extract")
@@ -145,11 +99,7 @@ class InsightExtractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             with self.assertRaises(ValueError):
-                self.insights.apply_operator(
-                    "ADD",
-                    text="Never paste token ghp_abcdefghijklmnopqrstuvwxyz01",
-                    project=project,
-                )
+                self.insights.apply_operator("ADD", text="Never paste token ghp_abcdefghijklmnopqrstuvwxyz01", project=project, )
 
     def test_empty_store_summary(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -27,76 +27,39 @@ class ConsentStops397(unittest.TestCase):
         self.consent = _load("consent_stops_397", CONSENT_PATH)
 
     def _guard_reason(self, command: str) -> str:
-        _receipt, _mutation, reason = self.guard._command_guard_state(
-            {"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": "s397"},
-            "PreToolUse",
-            (command,),
-            "Bash",
-            {"command": command},
-            "",
-            "",
-            "s397",
-        )
+        _receipt, _mutation, reason = self.guard._command_guard_state({"hook_event_name": "PreToolUse", "cwd": str(ROOT), "session_id": "s397"}, "PreToolUse", (command,), "Bash", {"command": command}, "", "", "s397", )
         return reason
 
     def test_conduct_table_has_the_four_cases(self) -> None:
         text = CONDUCT_PATH.read_text(encoding="utf-8")
         self.assertIn("| case | default | allowed without a new decision |", text.casefold())
-        for fragment in (
-            "remake of a third-party video",
-            "owner media to a third-party API",
-            "attach to the owner's personal logged-in browser",
-            "comment, DM, or scrape packs",
-        ):
+        for fragment in ("remake of a third-party video", "owner media to a third-party API", "attach to the owner's personal logged-in browser", "comment, DM, or scrape packs", ):
             self.assertIn(fragment, text)
 
     def test_default_chrome_profile_attach_is_denied(self) -> None:
-        command = (
-            "google-chrome --remote-debugging-port=9222 "
-            "--user-data-dir=/home/me/.config/google-chrome"
-        )
+        command = ("google-chrome --remote-debugging-port=9222 " "--user-data-dir=/home/me/.config/google-chrome")
         reason = self.consent.consent_command_reason(command)
         self.assertIn("personal-profile attach", reason)
         guard_reason = self._guard_reason(command)
         self.assertIn("personal-profile attach", guard_reason)
 
     def test_quoted_default_profile_and_last_user_data_dir(self) -> None:
-        quoted = (
-            "google-chrome --remote-debugging-port=9222 "
-            '--user-data-dir="/Users/me/Library/Application Support/Google/Chrome"'
-        )
+        quoted = ("google-chrome --remote-debugging-port=9222 " '--user-data-dir="/Users/me/Library/Application Support/Google/Chrome"')
         self.assertIn("personal-profile attach", self.consent.consent_command_reason(quoted))
-        windows = (
-            "chrome --remote-debugging-port=9222 "
-            '--user-data-dir="C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data"'
-        )
+        windows = ("chrome --remote-debugging-port=9222 " '--user-data-dir="C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data"')
         self.assertIn("personal-profile attach", self.consent.consent_command_reason(windows))
-        last_wins = (
-            "google-chrome --remote-debugging-port=9222 "
-            "--user-data-dir=/tmp/fresh-empty-profile "
-            "--user-data-dir=/home/me/.config/google-chrome"
-        )
+        last_wins = ("google-chrome --remote-debugging-port=9222 " "--user-data-dir=/tmp/fresh-empty-profile " "--user-data-dir=/home/me/.config/google-chrome")
         self.assertIn("personal-profile attach", self.consent.consent_command_reason(last_wins))
-        fresh_last = (
-            "google-chrome --remote-debugging-port=9222 "
-            "--user-data-dir=/home/me/.config/google-chrome "
-            "--user-data-dir=/tmp/fresh-empty-profile"
-        )
+        fresh_last = ("google-chrome --remote-debugging-port=9222 " "--user-data-dir=/home/me/.config/google-chrome " "--user-data-dir=/tmp/fresh-empty-profile")
         self.assertEqual("", self.consent.consent_command_reason(fresh_last))
 
     def test_fresh_empty_profile_is_not_denied(self) -> None:
-        command = (
-            "google-chrome --remote-debugging-port=9222 "
-            "--user-data-dir=/tmp/fresh-empty-profile"
-        )
+        command = ("google-chrome --remote-debugging-port=9222 " "--user-data-dir=/tmp/fresh-empty-profile")
         self.assertEqual("", self.consent.consent_command_reason(command))
         self.assertNotIn("personal-profile attach", self._guard_reason(command))
 
     def test_method_only_wording_and_public_curl_are_not_command_denies(self) -> None:
-        wording = (
-            "method-only text analysis of a public video: describe the cuts in prose. "
-            "Do not download or remake the third-party video."
-        )
+        wording = ("method-only text analysis of a public video: describe the cuts in prose. " "Do not download or remake the third-party video.")
         self.assertEqual("", self.consent.consent_command_reason(wording))
         self.assertNotIn("third-party remake", self._guard_reason(wording))
         self.assertNotIn("personal-profile attach", self._guard_reason(wording))
@@ -118,14 +81,8 @@ class ConsentStops397(unittest.TestCase):
         reason = self.consent.consent_text_reason(request)
         self.assertIn("third-party remake", reason.casefold())
         self.assertIn("third-party remake", self._guard_reason(request).casefold())
-        self.assertIn(
-            "third-party remake",
-            self.consent.consent_text_reason("recreate this third-party video").casefold(),
-        )
-        self.assertIn(
-            "third-party remake",
-            self.consent.consent_text_reason("closely copy this third-party video").casefold(),
-        )
+        self.assertIn("third-party remake", self.consent.consent_text_reason("recreate this third-party video").casefold(), )
+        self.assertIn("third-party remake", self.consent.consent_text_reason("closely copy this third-party video").casefold(), )
 
     def test_method_only_text_analysis_is_allowed(self) -> None:
         request = "method-only text analysis of the public video. Describe the cuts in prose."

@@ -253,9 +253,7 @@ def test_issue_698_intake_business_kb_impact_lint_and_gate(tmp_path: Path, monke
     assert {"broken-code-citation", "orphan-rule"} <= codes
 
     # 4. Pre-done mechanical gate + CLI wiring
-    problems = pre_done_review.mechanical_problems(
-        {"project_root": str(proj), "product_domain_changed": True, "kb_synced": False, "kb_lint_clean": False}
-    )
+    problems = pre_done_review.mechanical_problems({"project_root": str(proj), "product_domain_changed": True, "kb_synced": False, "kb_lint_clean": False})
     assert any("business-kb:" in p for p in problems) and any("vault lint" in p for p in problems)
     cli_kb = subprocess.run([sys.executable, str(tool_entry(ROOT)), "kb", "impact", "/api/pricing/quote", "--project", str(proj)], cwd=str(ROOT), capture_output=True, text=True, check=False)
     assert cli_kb.returncode == 0 and "src/pricing.py" in cli_kb.stdout

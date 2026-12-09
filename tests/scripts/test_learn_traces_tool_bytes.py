@@ -32,15 +32,7 @@ class LearnTracesToolBytesTest(unittest.TestCase):
         cls.learn = _load()
 
     def test_stamp_records_utf8_bytes_on_the_tool_result(self):
-        rows = [
-            {
-                "type": "user",
-                "message": {
-                    "role": "user",
-                    "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "abcdé"}],
-                },
-            }
-        ]
+        rows = [{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "abcdé"}], }, }]
         sizes = self.learn.stamp_tool_result_bytes(rows)
         self.assertEqual([6], sizes)
         self.assertEqual(6, rows[0]["message"]["content"][0]["resultBytes"])
@@ -53,21 +45,8 @@ class LearnTracesToolBytesTest(unittest.TestCase):
             (session / "s.jsonl").write_text(
                 "\n".join(
                     [
-                        json.dumps(
-                            {
-                                "type": "user",
-                                "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]},
-                            }
-                        ),
-                        json.dumps(
-                            {
-                                "type": "user",
-                                "message": {
-                                    "role": "user",
-                                    "content": [{"type": "tool_result", "content": "xy"}],
-                                },
-                            }
-                        ),
+                        json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]}, }),
+                        json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "xy"}], }, }),
                     ]
                 )
                 + "\n",
@@ -83,35 +62,10 @@ class LearnTracesToolBytesTest(unittest.TestCase):
 
     def test_share_uses_uncached_tokens_and_pipe_turns(self):
         rows = [
-            {
-                "type": "user",
-                "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]},
-            },
-            {
-                "type": "assistant",
-                "message": {
-                    "id": "a1",
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": "ok"}],
-                    "usage": {"input_tokens": 100, "cache_read_input_tokens": 0},
-                },
-            },
-            {
-                "type": "user",
-                "message": {
-                    "role": "user",
-                    "content": [{"type": "tool_result", "content": "abcd"}],
-                },
-            },
-            {
-                "type": "assistant",
-                "message": {
-                    "id": "a2",
-                    "role": "assistant",
-                    "content": [{"type": "tool_use", "id": "t", "name": "rg", "input": {}}],
-                    "usage": {"input_tokens": 25, "cache_read_input_tokens": 100},
-                },
-            },
+            {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}, },
+            {"type": "assistant", "message": {"id": "a1", "role": "assistant", "content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 100, "cache_read_input_tokens": 0}, }, },
+            {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "abcd"}], }, },
+            {"type": "assistant", "message": {"id": "a2", "role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "rg", "input": {}}], "usage": {"input_tokens": 25, "cache_read_input_tokens": 100}, }, },
         ]
         scored = self.learn.score_claude_rows(rows)
         self.assertEqual(4, scored["tool_result_bytes"])
@@ -125,19 +79,14 @@ class LearnTracesToolBytesTest(unittest.TestCase):
         self.assertEqual("drop", report["decision"])
 
     def test_missing_sizes_and_usage_do_not_invent_a_share(self):
-        report = self.learn._pressure_report(
-            self.learn._empty_pressure(), grok_tool_result_bytes=0, grok_tool_results=0
-        )
+        report = self.learn._pressure_report(self.learn._empty_pressure(), grok_tool_result_bytes=0, grok_tool_results=0)
         self.assertIsNone(report["intermediate_share"])
         self.assertIsNone(report["pipe_share"])
         self.assertEqual("incomplete", report["decision"])
         self.assertIsNone(report["grok_token_share"])
 
     def test_markdown_transcript_shares_are_exact(self):
-        text = (
-            "## User\n\ngo\n\n## Assistant\n\nlook\n\n## Tools\n\n- Read: alpha\n\n"
-            "## Assistant\n\nnext\n\n## Tools\n\n- Read: beta\n"
-        )
+        text = ("## User\n\ngo\n\n## Assistant\n\nlook\n\n## Tools\n\n- Read: alpha\n\n" "## Assistant\n\nnext\n\n## Tools\n\n- Read: beta\n")
         scored = self.learn.score_markdown_transcript(text)
         self.assertEqual(2, scored["tool_sections"])
         self.assertEqual(1, scored["chained_tool_sections"])
@@ -150,10 +99,7 @@ class LearnTracesToolBytesTest(unittest.TestCase):
     def test_harness_ab_step0_is_zero_llm_over_fifteen_transcripts(self):
         with tempfile.TemporaryDirectory() as temporary:
             raw = Path(temporary)
-            transcript = (
-                "## Assistant\n\nlook\n\n## Tools\n\n- Read: alpha\n\n"
-                "## Assistant\n\nnext\n\n## Tools\n\n- Read: beta\n"
-            )
+            transcript = ("## Assistant\n\nlook\n\n## Tools\n\n- Read: alpha\n\n" "## Assistant\n\nnext\n\n## Tools\n\n- Read: beta\n")
             for index in range(15):
                 path = raw / f"arm{index}" / "01" / "transcript.md"
                 path.parent.mkdir(parents=True)

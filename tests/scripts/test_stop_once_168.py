@@ -87,14 +87,7 @@ class StopOnceTest(unittest.TestCase):
                     else:
                         os.environ[key] = value
             first = _run({"hook_event_name": "Stop", "session_id": "terminal-once"}, environment)
-            second = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "session_id": "terminal-once",
-                    "stop_hook_active": False,
-                },
-                environment,
-            )
+            second = _run({"hook_event_name": "Stop", "session_id": "terminal-once", "stop_hook_active": False, }, environment, )
         self.assertEqual("block", json.loads(first.stdout).get("decision"), first.stdout)
         self.assertIn("Terminal reflection required", first.stdout)
         self.assertNotIn("Terminal reflection required", second.stdout)
@@ -129,14 +122,7 @@ class StopOnceTest(unittest.TestCase):
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
-            paid = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "session_id": "terminal-short",
-                    "last_assistant_message": note,
-                },
-                environment,
-            )
+            paid = _run({"hook_event_name": "Stop", "session_id": "terminal-short", "last_assistant_message": note, }, environment, )
             later = _run({"hook_event_name": "Stop", "session_id": "terminal-short"}, environment)
         self.assertNotEqual("block", json.loads(paid.stdout or "{}").get("decision"), paid.stdout)
         self.assertNotIn("Terminal reflection required", paid.stdout)
@@ -149,67 +135,17 @@ class StopOnceTest(unittest.TestCase):
             tool = project / ".chaos-engine" / "tool.py"
             tool.parent.mkdir(parents=True)
             tool.write_text(HIDDEN, encoding="utf-8")
-            _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Grep",
-                    "cwd": str(project),
-                    "session_id": "retrieve-once",
-                    "tool_input": {"pattern": "class", "glob": "*.java"},
-                },
-                environment,
-            )
-            first = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "cwd": str(project),
-                    "session_id": "retrieve-once",
-                    "stop_hook_active": False,
-                },
-                environment,
-            )
-            second = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "cwd": str(project),
-                    "session_id": "retrieve-once",
-                    "stop_hook_active": False,
-                },
-                environment,
-            )
-            _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Grep",
-                    "cwd": str(project),
-                    "session_id": "retrieve-blocked",
-                    "tool_input": {"pattern": "class", "glob": "*.java"},
-                },
-                environment,
-            )
+            _run({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": str(project), "session_id": "retrieve-once", "tool_input": {"pattern": "class", "glob": "*.java"}, }, environment, )
+            first = _run({"hook_event_name": "Stop", "cwd": str(project), "session_id": "retrieve-once", "stop_hook_active": False, }, environment, )
+            second = _run({"hook_event_name": "Stop", "cwd": str(project), "session_id": "retrieve-once", "stop_hook_active": False, }, environment, )
+            _run({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": str(project), "session_id": "retrieve-blocked", "tool_input": {"pattern": "class", "glob": "*.java"}, }, environment, )
             allowed = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(project),
-                    "session_id": "retrieve-blocked",
-                    "tool_input": {
-                        "command": 'python3 .chaos-engine/tool.py retrieve --store graphify "q"',
-                    },
-                },
+                {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(project), "session_id": "retrieve-blocked", "tool_input": {"command": 'python3 .chaos-engine/tool.py retrieve --store graphify "q"', }, },
                 environment,
             )
             justify = _load("ce_justify_once", JUSTIFICATION)
             justify.note_retrieve_blocked(project, "retrieve-blocked")
-            after_deny = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "cwd": str(project),
-                    "session_id": "retrieve-blocked",
-                    "stop_hook_active": False,
-                },
-                environment,
-            )
+            after_deny = _run({"hook_event_name": "Stop", "cwd": str(project), "session_id": "retrieve-blocked", "stop_hook_active": False, }, environment, )
         self.assertIn("tool.py retrieve --store graphify", first.stdout)
         self.assertEqual(2, first.returncode, first.stdout + first.stderr)
         self.assertNotIn("tool.py retrieve", second.stdout)
@@ -241,36 +177,9 @@ class StopOnceTest(unittest.TestCase):
                 tool.write_text(HIDDEN, encoding="utf-8")
                 if first_project is None:
                     first_project = project
-                _run(
-                    {
-                        "hook_event_name": "PreToolUse",
-                        "tool_name": "Grep",
-                        "cwd": str(project),
-                        "session_id": "shared-session",
-                        "tool_input": {"pattern": "class", "glob": "*.java"},
-                    },
-                    environment,
-                )
-                stops.append(
-                    _run(
-                        {
-                            "hook_event_name": "Stop",
-                            "cwd": str(project),
-                            "session_id": "shared-session",
-                            "stop_hook_active": False,
-                        },
-                        environment,
-                    )
-                )
-            again = _run(
-                {
-                    "hook_event_name": "Stop",
-                    "cwd": str(first_project),
-                    "session_id": "shared-session",
-                    "stop_hook_active": False,
-                },
-                environment,
-            )
+                _run({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": str(project), "session_id": "shared-session", "tool_input": {"pattern": "class", "glob": "*.java"}, }, environment, )
+                stops.append(_run({"hook_event_name": "Stop", "cwd": str(project), "session_id": "shared-session", "stop_hook_active": False, }, environment, ))
+            again = _run({"hook_event_name": "Stop", "cwd": str(first_project), "session_id": "shared-session", "stop_hook_active": False, }, environment, )
         self.assertIn("tool.py retrieve --store graphify", stops[0].stdout)
         self.assertIn("tool.py retrieve --store graphify", stops[1].stdout)
         self.assertNotIn("tool.py retrieve", again.stdout)
@@ -302,52 +211,15 @@ class StopOnceTest(unittest.TestCase):
                 (source, 'python3 ./tool.py retrieve --store graphify "q"'),
             )
             for cwd, command in allowed:
-                result = _run(
-                    {
-                        "hook_event_name": "PreToolUse",
-                        "tool_name": "Bash",
-                        "cwd": str(cwd),
-                        "session_id": "tool-allow",
-                        "tool_input": {"command": command},
-                    },
-                    environment,
-                )
+                result = _run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "session_id": "tool-allow", "tool_input": {"command": command}, }, environment, )
                 self.assertEqual(0, result.returncode, command + result.stdout + result.stderr)
                 self.assertNotIn("destructive broad scope", result.stdout, command)
-            denied = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(child),
-                    "session_id": "tool-deny",
-                    "tool_input": {"command": 'python3 evil/tool.py retrieve "test"'},
-                },
-                environment,
-            )
+            denied = _run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(child), "session_id": "tool-deny", "tool_input": {"command": 'python3 evil/tool.py retrieve "test"'}, }, environment, )
             compound = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(child),
-                    "session_id": "tool-compound",
-                    "tool_input": {
-                        "command": "python3 .chaos-engine/tool.py retrieve && git reset --hard HEAD",
-                    },
-                },
+                {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(child), "session_id": "tool-compound", "tool_input": {"command": "python3 .chaos-engine/tool.py retrieve && git reset --hard HEAD", }, },
                 environment,
             )
-            removed = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(child),
-                    "session_id": "tool-rm",
-                    "tool_input": {
-                        "command": "python3 .chaos-engine/tool.py retrieve && rm -rf /",
-                    },
-                },
-                environment,
-            )
+            removed = _run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(child), "session_id": "tool-rm", "tool_input": {"command": "python3 .chaos-engine/tool.py retrieve && rm -rf /", }, }, environment, )
         self.assertEqual("block", json.loads(denied.stdout).get("decision"), denied.stdout)
         self.assertIn("branch=uninspected", denied.stdout)
         self.assertIn("fragment=", denied.stdout)
@@ -371,53 +243,16 @@ class StopOnceTest(unittest.TestCase):
             target = project / "src" / "Scratch.java"
             target.parent.mkdir(parents=True)
             target.write_text("class Scratch {}\n", encoding="utf-8")
-            allowed = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(project),
-                    "session_id": "edit-retrieve",
-                    "tool_input": {"command": command},
-                },
-                environment,
-            )
+            allowed = _run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(project), "session_id": "edit-retrieve", "tool_input": {"command": command}, }, environment, )
             justify = _load("ce_justify_179", JUSTIFICATION)
             bare = Path(temporary) / "bare"
             bare.mkdir()
             (bare / "src").mkdir()
             (bare / "src" / "Scratch.java").write_text("class Scratch {}\n", encoding="utf-8")
-            before = justify.impact_edit_block_reason(
-                project=bare,
-                event_name="PreToolUse",
-                tool_name="Edit",
-                session_id="edit-retrieve",
-                tool_input={"file_path": "src/Scratch.java"},
-            )
-            justify.record_store_outcome(
-                project,
-                "graphify",
-                "skipped",
-                "impact of this edit",
-                "",
-                "no-rare-token",
-            )
-            after = justify.impact_edit_block_reason(
-                project=project,
-                event_name="PreToolUse",
-                tool_name="Edit",
-                session_id="edit-retrieve",
-                tool_input={"file_path": "src/Scratch.java"},
-            )
-            broader = _run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "cwd": str(project),
-                    "session_id": "edit-broader",
-                    "tool_input": {"command": command + " && git reset --hard HEAD"},
-                },
-                environment,
-            )
+            before = justify.impact_edit_block_reason(project=bare, event_name="PreToolUse", tool_name="Edit", session_id="edit-retrieve", tool_input={"file_path": "src/Scratch.java"}, )
+            justify.record_store_outcome(project, "graphify", "skipped", "impact of this edit", "", "no-rare-token", )
+            after = justify.impact_edit_block_reason(project=project, event_name="PreToolUse", tool_name="Edit", session_id="edit-retrieve", tool_input={"file_path": "src/Scratch.java"}, )
+            broader = _run({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(project), "session_id": "edit-broader", "tool_input": {"command": command + " && git reset --hard HEAD"}, }, environment, )
         self.assertIn(command, justify.IMPACT_EDIT_BLOCK)
         self.assertEqual(0, allowed.returncode, allowed.stdout + allowed.stderr)
         self.assertNotIn("ChaosEngine rejected destructive broad scope.", allowed.stdout)

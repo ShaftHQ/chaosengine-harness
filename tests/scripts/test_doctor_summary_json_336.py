@@ -42,17 +42,8 @@ class DoctorSummaryJsonAgreementTest(unittest.TestCase):
         self._temporary = tempfile.TemporaryDirectory()
         self.project = Path(self._temporary.name) / "adopter"
         self.project.mkdir()
-        for args in (
-            ("init", "-q"),
-            ("config", "user.email", "336@example.invalid"),
-            ("config", "user.name", "Doctor 336"),
-        ):
-            subprocess.run(
-                ["git", "-C", str(self.project), *args],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+        for args in (("init", "-q"), ("config", "user.email", "336@example.invalid"), ("config", "user.name", "Doctor 336"), ):
+            subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True, text=True, )
         self.hooks = self.project / "chaos-engine-hooks"
         self.hooks.mkdir()
 
@@ -60,12 +51,7 @@ class DoctorSummaryJsonAgreementTest(unittest.TestCase):
         self._temporary.cleanup()
 
     def _wire_hooks(self) -> None:
-        subprocess.run(
-            ["git", "-C", str(self.project), "config", "core.hooksPath", str(self.hooks)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        subprocess.run(["git", "-C", str(self.project), "config", "core.hooksPath", str(self.hooks)], check=True, capture_output=True, text=True, )
 
     def _views(self):
         healthy = {
@@ -79,15 +65,9 @@ class DoctorSummaryJsonAgreementTest(unittest.TestCase):
             "hosts": {"status": "healthy"},
         }
         with (
-            mock.patch.object(
-                self.install, "doctor_with_dependencies", return_value=healthy
-            ),
-            mock.patch.object(
-                self.install, "validate_diagnostic_json", side_effect=lambda document: document
-            ),
-            mock.patch.object(
-                self.install, "installed_project", return_value=self.project
-            ),
+            mock.patch.object(self.install, "doctor_with_dependencies", return_value=healthy),
+            mock.patch.object(self.install, "validate_diagnostic_json", side_effect=lambda document: document),
+            mock.patch.object(self.install, "installed_project", return_value=self.project),
         ):
             document = self.install.status_json(self.project, active_probes=True)
             summary = self.install.format_agent_summary(document)
@@ -114,12 +94,7 @@ class DoctorSummaryJsonAgreementTest(unittest.TestCase):
                 "token": "raw-credential",
                 "authorization": {"password": "raw-credential", "user": "kept-name"},
                 "tokens": ["raw-credential"],
-                "secret-guard": {
-                    "status": "recovery-required",
-                    "taskImpact": "required",
-                    "detail": "drift",
-                    "token": "raw-credential",
-                },
+                "secret-guard": {"status": "recovery-required", "taskImpact": "required", "detail": "drift", "token": "raw-credential", },
             },
             self.project,
         )

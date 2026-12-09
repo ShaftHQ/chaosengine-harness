@@ -31,13 +31,7 @@ def _page(numbers: list[int], *, has_next: bool, cursor: str | None) -> dict:
                     "subIssues": {
                         "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
                         "nodes": [
-                            {
-                                "number": number,
-                                "title": f"Issue {number}",
-                                "url": f"https://github.com/ShaftHQ/SHAFT_ENGINE/issues/{number}",
-                                "state": "OPEN",
-                                "repository": {"nameWithOwner": "ShaftHQ/SHAFT_ENGINE"},
-                            }
+                            {"number": number, "title": f"Issue {number}", "url": f"https://github.com/ShaftHQ/SHAFT_ENGINE/issues/{number}", "state": "OPEN", "repository": {"nameWithOwner": "ShaftHQ/SHAFT_ENGINE"}, }
                             for number in numbers
                         ],
                     },
@@ -49,11 +43,7 @@ def _page(numbers: list[int], *, has_next: bool, cursor: str | None) -> dict:
 
 def test_epic_target_is_the_transferred_harness_issue():
     roadmap = _load()
-    assert (roadmap.EPIC_OWNER, roadmap.EPIC_REPO, roadmap.EPIC_NUMBER) == (
-        "ShaftHQ",
-        "chaosengine-harness",
-        41,
-    )
+    assert (roadmap.EPIC_OWNER, roadmap.EPIC_REPO, roadmap.EPIC_NUMBER) == ("ShaftHQ", "chaosengine-harness", 41, )
 
 
 def test_pagination_requests_the_next_page_when_the_first_is_full(monkeypatch):

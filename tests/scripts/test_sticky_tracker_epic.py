@@ -20,23 +20,13 @@ import plan_render  # noqa: E402
 
 
 def _env(**extra: str) -> dict[str, str]:
-    base = {
-        "TERM": "xterm",
-        "CHAOS_ENGINE_STICKY_CHECKLIST": "1",
-        "CHAOS_ENGINE_PLAN_AUTO_PANE": "1",
-    }
+    base = {"TERM": "xterm", "CHAOS_ENGINE_STICKY_CHECKLIST": "1", "CHAOS_ENGINE_PLAN_AUTO_PANE": "1", }
     base.update(extra)
     return base
 
 
 def _plan() -> dict:
-    return {
-        "explanation": "Ship pane",
-        "steps": [
-            {"id": "a", "title": "open", "status": "done"},
-            {"id": "b", "title": "watch", "status": "in_progress", "activeText": "watching"},
-        ],
-    }
+    return {"explanation": "Ship pane", "steps": [{"id": "a", "title": "open", "status": "done"}, {"id": "b", "title": "watch", "status": "in_progress", "activeText": "watching"}, ], }
 
 
 def test_watch_latest_owns_sentinel_then_clears(tmp_path, monkeypatch):
@@ -46,16 +36,7 @@ def test_watch_latest_owns_sentinel_then_clears(tmp_path, monkeypatch):
         seen.update(plan_pane.read_sentinel(tmp_path))
 
     monkeypatch.setattr(plan_cli.plan_model, "load", lambda _task: None)
-    code = plan_cli.watch_task(
-        "",
-        latest=True,
-        sentinel_key="alpha",
-        project=tmp_path,
-        max_loops=1,
-        sleep=lambda _seconds: None,
-        on_wait=on_wait,
-        out=sys.stdout,
-    )
+    code = plan_cli.watch_task("", latest=True, sentinel_key="alpha", project=tmp_path, max_loops=1, sleep=lambda _seconds: None, on_wait=on_wait, out=sys.stdout, )
     assert code == 0
     assert seen["key"] == "alpha"
     assert seen["pid"] == os.getpid()
@@ -79,12 +60,7 @@ def test_native_and_desktop_backends(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: calls.append(list(argv)) or None)
     monkeypatch.setattr(plan_pane, "_popen", lambda argv, **_k: calls.append(list(argv)) or "launched")
 
-    cases = (
-        ({"TMUX": "1", "TMUX_PANE": "%1"}, "tmux"),
-        ({"ZELLIJ": "1", "ZELLIJ_SESSION_NAME": "main"}, "zellij"),
-        ({"KITTY_WINDOW_ID": "9"}, "kitty"),
-        ({"WEZTERM_PANE": "1"}, "wezterm"),
-    )
+    cases = (({"TMUX": "1", "TMUX_PANE": "%1"}, "tmux"), ({"ZELLIJ": "1", "ZELLIJ_SESSION_NAME": "main"}, "zellij"), ({"KITTY_WINDOW_ID": "9"}, "kitty"), ({"WEZTERM_PANE": "1"}, "wezterm"), )
     for extra, binary in cases:
         calls.clear()
         root = tmp_path / binary
@@ -111,30 +87,18 @@ def test_pane_mode_split_window_off_and_ide(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_pane, "_popen", lambda argv, **_k: popped.append(list(argv)) or "launched")
     monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: None)
 
-    split = plan_pane.maybe_launch_watch_pane(
-        tmp_path / "split",
-        env=_env(DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="split-only"),
-    )
+    split = plan_pane.maybe_launch_watch_pane(tmp_path / "split", env=_env(DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="split-only"), )
     assert split == "no-multiplexer"
     assert popped == []
 
-    window = plan_pane.maybe_launch_watch_pane(
-        tmp_path / "win",
-        env=_env(TMUX="1", TMUX_PANE="%1", DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="window"),
-    )
+    window = plan_pane.maybe_launch_watch_pane(tmp_path / "win", env=_env(TMUX="1", TMUX_PANE="%1", DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="window"), )
     assert window == "launched"
     assert popped[0][0] == "gnome-terminal"
 
-    off = plan_pane.maybe_launch_watch_pane(
-        tmp_path / "off",
-        env=_env(CHAOS_ENGINE_PLAN_PANE_MODE="off"),
-    )
+    off = plan_pane.maybe_launch_watch_pane(tmp_path / "off", env=_env(CHAOS_ENGINE_PLAN_PANE_MODE="off"), )
     assert off == "disabled"
 
-    ide = plan_pane.maybe_launch_watch_pane(
-        tmp_path / "ide",
-        env=_env(DISPLAY=":1", TERM_PROGRAM="vscode"),
-    )
+    ide = plan_pane.maybe_launch_watch_pane(tmp_path / "ide", env=_env(DISPLAY=":1", TERM_PROGRAM="vscode"), )
     assert ide == "no-multiplexer"
 
     headless = plan_pane.maybe_launch_watch_pane(tmp_path / "head", env=_env())
@@ -206,12 +170,7 @@ def test_render_tui_rich_ansi_and_no_color(monkeypatch):
         "explanation": "Short summary",
         "steps": [
             {"id": "s1", "title": "Completed setup step", "status": "done"},
-            {
-                "id": "s2",
-                "title": "Implement extremely verbose step title that definitely overflows narrow pane boxes cleanly",
-                "status": "in_progress",
-                "activeText": "Running unit suite now",
-            },
+            {"id": "s2", "title": "Implement extremely verbose step title that definitely overflows narrow pane boxes cleanly", "status": "in_progress", "activeText": "Running unit suite now", },
             {"id": "s3", "title": "Failing step", "status": "failed", "note": "boom assertion failed"},
         ],
     }

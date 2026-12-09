@@ -30,21 +30,7 @@ INSTALL = _load_install()
 
 
 def _git(repo: Path, *args: str) -> str:
-    completed = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "user.name=Test User",
-            *args,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    completed = subprocess.run(["git", "-C", str(repo), "-c", "user.email=test@example.com", "-c", "user.name=Test User", *args, ], check=True, capture_output=True, text=True, )
     return completed.stdout.strip()
 
 
@@ -79,20 +65,8 @@ class _AccountDependencyController:
         return getattr(self._delegate, name)
 
     def install_account_dependencies(self, project: Path, _specification, **_kwargs):
-        receipt = {
-            "schemaVersion": 2,
-            "scope": "user",
-            "components": {},
-            "commands": {
-                "memory-mcp": sys.executable,
-                "mempalace-mcp": sys.executable,
-                "node": sys.executable,
-                "python3": sys.executable,
-            },
-        }
-        (Path(project) / ".chaos-engine-dependencies.json").write_text(
-            json.dumps(receipt, indent=2) + "\n", encoding="utf-8"
-        )
+        receipt = {"schemaVersion": 2, "scope": "user", "components": {}, "commands": {"memory-mcp": sys.executable, "mempalace-mcp": sys.executable, "node": sys.executable, "python3": sys.executable, }, }
+        (Path(project) / ".chaos-engine-dependencies.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         return receipt
 
 
@@ -242,17 +216,11 @@ class RollbackPluginReconciliation241Test(unittest.TestCase):
         def load_account_dep(installed_root):
             return _AccountDependencyController(real_dep_loader(installed_root))
 
-        with mock.patch.object(
-            INSTALL, "load_dependency_controller", side_effect=load_account_dep
-        ), mock.patch.object(INSTALL.shutil, "which", return_value=None):
-            INSTALL.install_with_dependencies(
-                project, ROOT, "1" * 40, with_maven_tools=False
-            )
+        with mock.patch.object(INSTALL, "load_dependency_controller", side_effect=load_account_dep), mock.patch.object(INSTALL.shutil, "which", return_value=None):
+            INSTALL.install_with_dependencies(project, ROOT, "1" * 40, with_maven_tools=False)
             base_hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
             _base_receipt, base_raw = base_hosts.read_receipt(project)
-            INSTALL.install_with_dependencies(
-                project, ROOT, "2" * 40, with_maven_tools=False
-            )
+            INSTALL.install_with_dependencies(project, ROOT, "2" * 40, with_maven_tools=False)
         return base_raw
 
     def test_account_rollback_reconciles_stale_client_plugins(self):
@@ -271,19 +239,8 @@ class RollbackPluginReconciliation241Test(unittest.TestCase):
             def load_ctrl(installed_root, name):
                 controller = real_ctrl_loader(installed_root, name)
                 if name == "hosts":
-                    commit = json.loads(
-                        (Path(installed_root) / "manifest.json").read_text(encoding="utf-8")
-                    )["source"]["commit"]
-                    controller.detected_plugin_status = mock.Mock(
-                        return_value={
-                            "claude": {
-                                "status": "absent",
-                                "marketplace": "healthy",
-                                "plugin": "stale",
-                                "plugins": {"chaos-engine": "stale"},
-                            }
-                        }
-                    )
+                    commit = json.loads((Path(installed_root) / "manifest.json").read_text(encoding="utf-8"))["source"]["commit"]
+                    controller.detected_plugin_status = mock.Mock(return_value={"claude": {"status": "absent", "marketplace": "healthy", "plugin": "stale", "plugins": {"chaos-engine": "stale"}, }})
 
                     def _activate(proj):
                         activations.append((commit, Path(proj)))
@@ -292,9 +249,7 @@ class RollbackPluginReconciliation241Test(unittest.TestCase):
                     controller.activate_detected_plugins = mock.Mock(side_effect=_activate)
                 return controller
 
-            with mock.patch.object(
-                INSTALL, "load_dependency_controller", side_effect=load_account_dep
-            ), mock.patch.object(
+            with mock.patch.object(INSTALL, "load_dependency_controller", side_effect=load_account_dep), mock.patch.object(
                 INSTALL, "load_installed_controller", side_effect=load_ctrl
             ):
                 restored = INSTALL.rollback(project)
@@ -319,24 +274,13 @@ class RollbackPluginReconciliation241Test(unittest.TestCase):
             def load_ctrl(installed_root, name):
                 controller = real_ctrl_loader(installed_root, name)
                 if name == "hosts":
-                    controller.detected_plugin_status = mock.Mock(
-                        return_value={
-                            "claude": {
-                                "status": "absent",
-                                "marketplace": "absent",
-                                "plugin": "absent",
-                                "plugins": {"chaos-engine": "absent"},
-                            }
-                        }
-                    )
+                    controller.detected_plugin_status = mock.Mock(return_value={"claude": {"status": "absent", "marketplace": "absent", "plugin": "absent", "plugins": {"chaos-engine": "absent"}, }})
                     activate_mock = mock.Mock(return_value={})
                     controller.activate_detected_plugins = activate_mock
                     activations.append(activate_mock)
                 return controller
 
-            with mock.patch.object(
-                INSTALL, "load_dependency_controller", side_effect=load_account_dep
-            ), mock.patch.object(
+            with mock.patch.object(INSTALL, "load_dependency_controller", side_effect=load_account_dep), mock.patch.object(
                 INSTALL, "load_installed_controller", side_effect=load_ctrl
             ):
                 INSTALL.rollback(project)
@@ -364,21 +308,13 @@ class RollbackPluginReconciliation241Test(unittest.TestCase):
                         controller = real_ctrl_loader(installed_root, name)
                         if name == "hosts":
                             if failure_mode == "detect":
-                                controller.detected_plugin_status = mock.Mock(
-                                    side_effect=OSError("probe failed")
-                                )
+                                controller.detected_plugin_status = mock.Mock(side_effect=OSError("probe failed"))
                             else:
-                                controller.detected_plugin_status = mock.Mock(
-                                    return_value={"claude": {"plugin": "stale"}}
-                                )
-                                controller.activate_detected_plugins = mock.Mock(
-                                    side_effect=RuntimeError("claude cli failed")
-                                )
+                                controller.detected_plugin_status = mock.Mock(return_value={"claude": {"plugin": "stale"}})
+                                controller.activate_detected_plugins = mock.Mock(side_effect=RuntimeError("claude cli failed"))
                         return controller
 
-                    with mock.patch.object(
-                        INSTALL, "load_dependency_controller", side_effect=load_account_dep
-                    ), mock.patch.object(
+                    with mock.patch.object(INSTALL, "load_dependency_controller", side_effect=load_account_dep), mock.patch.object(
                         INSTALL, "load_installed_controller", side_effect=load_ctrl
                     ):
                         restored = INSTALL.rollback(project)

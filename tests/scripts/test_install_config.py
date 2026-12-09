@@ -46,11 +46,7 @@ class FlagParityTests(unittest.TestCase):
     def test_parsers_differ_only_by_repository(self):
         bootstrap = _flags(BOOTSTRAP.parser())
         install_parser = INSTALL.parser()
-        install = next(
-            action.choices["install"]
-            for action in install_parser._actions
-            if getattr(action, "choices", None) and "install" in action.choices
-        )
+        install = next(action.choices["install"] for action in install_parser._actions if getattr(action, "choices", None) and "install" in action.choices)
         self.assertEqual(bootstrap - _flags(install), {"--repository"})
         self.assertIn("--project", bootstrap)
         self.assertIn("--project", _flags(install))
@@ -65,22 +61,14 @@ class FlagParityTests(unittest.TestCase):
         self.assertIsNone(getattr(args, "scope", None))
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            resolved = CONFIG.resolve_config(
-                project,
-                args=args,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(project / "absent")},
-            )
+            resolved = CONFIG.resolve_config(project, args=args, environ={"CHAOS_ENGINE_CONFIG_HOME": str(project / "absent")}, )
         self.assertEqual(resolved.sources["source.channel"], "default")
         self.assertEqual(resolved.sources["install.scope"], "default")
         self.assertEqual(resolved.sources["mcp.maven_tools.mode"], "default")
 
     def test_without_icm_architect_reaches_the_bundle(self):
         install_parser = INSTALL.parser()
-        install = next(
-            action.choices["install"]
-            for action in install_parser._actions
-            if getattr(action, "choices", None) and "install" in action.choices
-        )
+        install = next(action.choices["install"] for action in install_parser._actions if getattr(action, "choices", None) and "install" in action.choices)
         args = install.parse_args(["--without-icm-architect"])
         bundle = INSTALL.bundle_from_install_args(args)
         self.assertFalse(bundle["icm-architect"])
@@ -90,9 +78,7 @@ class FlagParityTests(unittest.TestCase):
             target = Path(temporary) / "bootstrap.py"
             target.write_bytes((installer_entry(ROOT, "bootstrap.py")).read_bytes())
             copied = load(target, "copied_bootstrap_config")
-            args = copied.parser().parse_args(
-                ["--repository", "ShaftHQ/chaosengine-harness", "--without-icm-architect"]
-            )
+            args = copied.parser().parse_args(["--repository", "ShaftHQ/chaosengine-harness", "--without-icm-architect"])
         self.assertTrue(args.without_icm_architect)
 
     def test_upgrade_persists_a_configured_component_opt_out(self):
@@ -100,10 +86,7 @@ class FlagParityTests(unittest.TestCase):
             root = Path(temporary)
             project = root / "project"
             project.mkdir()
-            (project / ".chaos-engine.toml").write_text(
-                "schema = 1\n[components]\nmempalace = false\n",
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine.toml").write_text("schema = 1\n[components]\nmempalace = false\n", encoding="utf-8", )
             INSTALL.write_bundle_options(project, {"mempalace": True})
             args = argparse.Namespace(
                 project=project,
@@ -132,9 +115,7 @@ class FlagParityTests(unittest.TestCase):
             ):
                 result = INSTALL._run_guided_upgrade(args)
             self.assertEqual("installed", result["status"])
-            document = json.loads(
-                (project / ".chaos-engine-state" / "bundle-options.json").read_text(encoding="utf-8")
-            )
+            document = json.loads((project / ".chaos-engine-state" / "bundle-options.json").read_text(encoding="utf-8"))
             self.assertIs(False, document["enabled"]["mempalace"])
 
 
@@ -146,32 +127,16 @@ class PrecedenceTests(unittest.TestCase):
             project = root / "project"
             home.mkdir()
             project.mkdir()
-            (home / "config.toml").write_text(
-                'schema = 1\nhosts.enabled = ["claude"]\n',
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine.toml").write_text(
-                'schema = 1\nhosts.enabled = ["codex"]\n',
-                encoding="utf-8",
-            )
-            (project / ".chaos-engine.local.toml").write_text(
-                'schema = 1\nhosts.enabled = ["grok"]\n',
-                encoding="utf-8",
-            )
-            environ = {
-                "CHAOS_ENGINE_CONFIG_HOME": str(home),
-                "CHAOS_ENGINE_HOST": "gemini",
-            }
+            (home / "config.toml").write_text('schema = 1\nhosts.enabled = ["claude"]\n', encoding="utf-8", )
+            (project / ".chaos-engine.toml").write_text('schema = 1\nhosts.enabled = ["codex"]\n', encoding="utf-8", )
+            (project / ".chaos-engine.local.toml").write_text('schema = 1\nhosts.enabled = ["grok"]\n', encoding="utf-8", )
+            environ = {"CHAOS_ENGINE_CONFIG_HOME": str(home), "CHAOS_ENGINE_HOST": "gemini", }
             resolved = CONFIG.resolve_config(project, environ=environ)
             self.assertEqual(resolved.values["hosts.enabled"], ("gemini",))
             self.assertTrue(str(resolved.sources["hosts.enabled"]).startswith("env:"))
             parser = BOOTSTRAP.parser()
             args = parser.parse_args(["--repository", "ShaftHQ/chaosengine-harness", "--hosts", "cursor"])
-            flagged = CONFIG.resolve_config(
-                project,
-                args=args,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            flagged = CONFIG.resolve_config(project, args=args, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             self.assertEqual(flagged.values["hosts.enabled"], ("cursor",))
             self.assertEqual(flagged.sources["hosts.enabled"], "cli")
             both = CONFIG.resolve_config(project, args=args, environ=environ)
@@ -179,13 +144,7 @@ class PrecedenceTests(unittest.TestCase):
             self.assertEqual(both.sources["hosts.enabled"], "cli")
 
     def test_copied_bootstrap_flag_beats_env(self):
-        module_keys = (
-            "ce_user_paths",
-            "ce_install_options",
-            "ce_install_config",
-            "runtime.user_paths",
-            "runtime.install_options",
-        )
+        module_keys = ("ce_user_paths", "ce_install_options", "ce_install_config", "runtime.user_paths", "runtime.install_options", )
         saved_modules = {k: sys.modules[k] for k in module_keys if k in sys.modules}
         try:
             with tempfile.TemporaryDirectory() as temporary:
@@ -195,29 +154,13 @@ class PrecedenceTests(unittest.TestCase):
                 copied = load(target, "copied_bootstrap_flag_beats_env")
                 project = root / "project"
                 project.mkdir()
-                args = copied.parser().parse_args(
-                    [
-                        "--repository",
-                        "ShaftHQ/chaosengine-harness",
-                        "--project",
-                        str(project),
-                        "--hosts",
-                        "cursor",
-                    ]
-                )
+                args = copied.parser().parse_args(["--repository", "ShaftHQ/chaosengine-harness", "--project", str(project), "--hosts", "cursor", ])
                 previous = sys.modules.get("ce_install_config")
                 for name in module_keys:
                     sys.modules.pop(name, None)
                 _options, config = copied._load_install_catalog()
                 self.assertIsNot(config, previous)
-                resolved = config.resolve_config(
-                    project,
-                    args=args,
-                    environ={
-                        "CHAOS_ENGINE_HOST": "gemini",
-                        "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"),
-                    },
-                )
+                resolved = config.resolve_config(project, args=args, environ={"CHAOS_ENGINE_HOST": "gemini", "CHAOS_ENGINE_CONFIG_HOME": str(root / "absent"), }, )
             self.assertEqual(resolved.values["hosts.enabled"], ("cursor",))
             self.assertEqual(resolved.sources["hosts.enabled"], "cli")
         finally:
@@ -247,14 +190,8 @@ class PrecedenceTests(unittest.TestCase):
             path.write_text("schema = 1\n", encoding="utf-8")
             home = project / "home"
             home.mkdir()
-            (home / "config.toml").write_text(
-                "schema = 1\n[network]\nuse_gh_token = false\n",
-                encoding="utf-8",
-            )
-            resolved = CONFIG.resolve_config(
-                project,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            (home / "config.toml").write_text("schema = 1\n[network]\nuse_gh_token = false\n", encoding="utf-8", )
+            resolved = CONFIG.resolve_config(project, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             self.assertFalse(resolved.values["network.use_gh_token"])
             self.assertEqual("user", resolved.sources["network.use_gh_token"])
 
@@ -273,16 +210,8 @@ class PrecedenceTests(unittest.TestCase):
             root = Path(temporary)
             project = root / "project"
             project.mkdir()
-            (project / ".chaos-engine.toml").write_text(
-                'schema = 1\nhosts.enabled = ["claude"]\n',
-                encoding="utf-8",
-            )
-            show = argparse.Namespace(
-                config_command="show",
-                project=project,
-                config_path=None,
-                json=True,
-            )
+            (project / ".chaos-engine.toml").write_text('schema = 1\nhosts.enabled = ["claude"]\n', encoding="utf-8", )
+            show = argparse.Namespace(config_command="show", project=project, config_path=None, json=True, )
             stdout = io.StringIO()
             with redirect_stdout(stdout):
                 self.assertEqual(0, CONFIG.run_config_command(show))
@@ -292,13 +221,7 @@ class PrecedenceTests(unittest.TestCase):
             self.assertEqual("project", hosts["source"])
             bad = project / "broken.toml"
             bad.write_text("schema = [\n", encoding="utf-8")
-            validate = argparse.Namespace(
-                config_command="validate",
-                project=project,
-                config_path=None,
-                json=False,
-                file=bad,
-            )
+            validate = argparse.Namespace(config_command="validate", project=project, config_path=None, json=False, file=bad, )
             stderr = io.StringIO()
             with redirect_stderr(stderr):
                 self.assertEqual(1, CONFIG.run_config_command(validate))
@@ -307,10 +230,7 @@ class PrecedenceTests(unittest.TestCase):
     def test_cli_only_key_in_a_file_warns_and_is_ignored(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / ".chaos-engine.toml").write_text(
-                "schema = 1\ndry_run = true\n",
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine.toml").write_text("schema = 1\ndry_run = true\n", encoding="utf-8", )
             resolved = CONFIG.resolve_config(project, environ={})
         self.assertEqual("default", resolved.sources["dry_run"])
         self.assertFalse(resolved.values["dry_run"])
@@ -371,28 +291,14 @@ class PrecedenceTests(unittest.TestCase):
             home = root / "home"
             project.mkdir()
             home.mkdir()
-            (project / ".chaos-engine.toml").write_text(
-                'schema = 1\n[install]\nscope = "user"\n',
-                encoding="utf-8",
-            )
-            blocked = CONFIG.resolve_config(
-                project,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            (project / ".chaos-engine.toml").write_text('schema = 1\n[install]\nscope = "user"\n', encoding="utf-8", )
+            blocked = CONFIG.resolve_config(project, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             # Project files cannot set install.scope; the catalog default stays.
             self.assertEqual("user", blocked.values["install.scope"])
             self.assertEqual("default", blocked.sources["install.scope"])
-            self.assertTrue(
-                any("install.scope" in item and " in project;" in item for item in blocked.warnings)
-            )
-            (home / "config.toml").write_text(
-                'schema = 1\n[install]\nscope = "project"\n',
-                encoding="utf-8",
-            )
-            allowed = CONFIG.resolve_config(
-                project,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            self.assertTrue(any("install.scope" in item and " in project;" in item for item in blocked.warnings))
+            (home / "config.toml").write_text('schema = 1\n[install]\nscope = "project"\n', encoding="utf-8", )
+            allowed = CONFIG.resolve_config(project, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             self.assertEqual("project", allowed.values["install.scope"])
             self.assertEqual("user", allowed.sources["install.scope"])
 
@@ -406,38 +312,23 @@ class PrecedenceTests(unittest.TestCase):
             project.mkdir()
             user = home / "config.toml"
             CONFIG.config_set(user, row.key, self._raw(row, 0))
-            user_resolved = CONFIG.resolve_config(
-                project,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            user_resolved = CONFIG.resolve_config(project, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             if "U" in letters:
                 self.assertEqual("user", user_resolved.sources[row.key])
             else:
                 self.assertNotEqual("user", user_resolved.sources[row.key])
-                self.assertTrue(
-                    any(row.key in item and " in user;" in item for item in user_resolved.warnings),
-                    user_resolved.warnings,
-                )
+                self.assertTrue(any(row.key in item and " in user;" in item for item in user_resolved.warnings), user_resolved.warnings, )
             project_file = project / ".chaos-engine.toml"
             CONFIG.config_set(project_file, row.key, self._raw(row, 1))
-            project_resolved = CONFIG.resolve_config(
-                project,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            project_resolved = CONFIG.resolve_config(project, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             if "P" in letters:
                 self.assertEqual("project", project_resolved.sources[row.key])
             else:
                 self.assertNotEqual("project", project_resolved.sources[row.key])
-                self.assertTrue(
-                    any(row.key in item and " in project;" in item for item in project_resolved.warnings),
-                    project_resolved.warnings,
-                )
+                self.assertTrue(any(row.key in item and " in project;" in item for item in project_resolved.warnings), project_resolved.warnings, )
             if row.env:
                 env_name = row.env[0]
-                environ = {
-                    "CHAOS_ENGINE_CONFIG_HOME": str(home),
-                    env_name: self._env_raw(row),
-                }
+                environ = {"CHAOS_ENGINE_CONFIG_HOME": str(home), env_name: self._env_raw(row), }
                 env_resolved = CONFIG.resolve_config(project, environ=environ)
                 self.assertTrue(env_resolved.sources[row.key].startswith("env:"))
             if not row.flags:
@@ -447,11 +338,7 @@ class PrecedenceTests(unittest.TestCase):
             if row.action not in {"store_true", "secret_guard_off"}:
                 argv.append(self._raw(row, 0))
             args = BOOTSTRAP.parser().parse_args(argv)
-            flagged = CONFIG.resolve_config(
-                project,
-                args=args,
-                environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)},
-            )
+            flagged = CONFIG.resolve_config(project, args=args, environ={"CHAOS_ENGINE_CONFIG_HOME": str(home)}, )
             self.assertEqual("cli", flagged.sources[row.key])
 
 

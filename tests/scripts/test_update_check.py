@@ -32,45 +32,27 @@ class UpdateCheckTests(unittest.TestCase):
         target = self._version_file("0.4.20261115.5")
         before = target.read_bytes()
         applied: list[str] = []
-        status = session_start_update_check(
-            fetcher=lambda: "v0.4.20261115.5",
-            version_file=target,
-            confirm=True,
-            apply=applied.append,
-        )
+        status = session_start_update_check(fetcher=lambda: "v0.4.20261115.5", version_file=target, confirm=True, apply=applied.append, )
         self.assertEqual("up-to-date", status)
         self.assertEqual(before, target.read_bytes())
         self.assertEqual([], applied)
 
     def test_older_remote_is_up_to_date(self):
-        status = session_start_update_check(
-            fetcher=lambda: "0.4.20261114.1",
-            installed="0.4.20261115.5",
-        )
+        status = session_start_update_check(fetcher=lambda: "0.4.20261114.1", installed="0.4.20261115.5", )
         self.assertEqual("up-to-date", status)
 
     def test_newer_release_without_confirmation_does_not_apply(self):
         target = self._version_file("0.4.20261115.5")
         before = target.read_bytes()
         applied: list[str] = []
-        status = session_start_update_check(
-            fetcher=lambda: "0.4.20261116.1",
-            version_file=target,
-            confirm=False,
-            apply=applied.append,
-        )
+        status = session_start_update_check(fetcher=lambda: "0.4.20261116.1", version_file=target, confirm=False, apply=applied.append, )
         self.assertEqual("update available: 0.4.20261116.1", status)
         self.assertEqual(before, target.read_bytes())
         self.assertEqual([], applied)
 
     def test_confirmation_calls_apply_once(self):
         applied: list[str] = []
-        status = session_start_update_check(
-            fetcher=lambda: "v0.4.20261116.1",
-            installed="0.4.20261115.5",
-            confirm=True,
-            apply=applied.append,
-        )
+        status = session_start_update_check(fetcher=lambda: "v0.4.20261116.1", installed="0.4.20261115.5", confirm=True, apply=applied.append, )
         self.assertEqual("update confirmed: v0.4.20261116.1", status)
         self.assertEqual(["v0.4.20261116.1"], applied)
 
@@ -79,11 +61,7 @@ class UpdateCheckTests(unittest.TestCase):
             root = Path(temporary)
             marker = root / "VERSION"
             marker.write_text("1.0.0\n", encoding="utf-8")
-            payload = {
-                "version": "1.1.0",
-                "root": str(root),
-                "files": {"VERSION": "1.1.0\n", "../outside": "no\n"},
-            }
+            payload = {"version": "1.1.0", "root": str(root), "files": {"VERSION": "1.1.0\n", "../outside": "no\n"}, }
             reported = session_start_update_check(lambda: payload, "1.0.0", False)
             self.assertEqual("update available: 1.1.0", reported)
             self.assertEqual("1.0.0\n", marker.read_text(encoding="utf-8"))
@@ -99,12 +77,7 @@ class UpdateCheckTests(unittest.TestCase):
         def broken() -> str:
             raise OSError("network down")
 
-        status = session_start_update_check(
-            fetcher=broken,
-            version_file=target,
-            confirm=True,
-            apply=lambda _version: None,
-        )
+        status = session_start_update_check(fetcher=broken, version_file=target, confirm=True, apply=lambda _version: None, )
         self.assertEqual("update check failed", status)
         self.assertEqual(before, target.read_bytes())
 
@@ -120,12 +93,7 @@ class UpdateCheckTests(unittest.TestCase):
     def test_session_start_reports_a_newer_release_without_changing_files(self):
         version_path = ROOT / "VERSION"
         before = version_path.read_text(encoding="utf-8")
-        environment = {
-            **os.environ,
-            "CHAOS_ENGINE_RELEASE_VERSION": "9.9.9",
-            "CHAOS_ENGINE_STORE_REFRESH": "0",
-            "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
-        }
+        environment = {**os.environ, "CHAOS_ENGINE_RELEASE_VERSION": "9.9.9", "CHAOS_ENGINE_STORE_REFRESH": "0", "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT), }
         environment.pop("CHAOS_ENGINE_APPLY_UPDATE", None)
         result = subprocess.run(  # nosec B603 - fixed interpreter and hook.
             [sys.executable, str(hooks_root(ROOT) / "guard.py")],

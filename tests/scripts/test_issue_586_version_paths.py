@@ -10,10 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-_FAILURE = (
-    "ce-version-bump: harness paths changed without VERSION; "
-    "bump VERSION or add <!-- chaos-engine:no-version-bump --> / label ce-no-version-bump"
-)
+_FAILURE = ("ce-version-bump: harness paths changed without VERSION; " "bump VERSION or add <!-- chaos-engine:no-version-bump --> / label ce-no-version-bump")
 
 
 class VersionPathRuleTest(unittest.TestCase):
@@ -46,10 +43,7 @@ class VersionPathRuleTest(unittest.TestCase):
     def test_tests_and_docs_only_pass(self) -> None:
         from scripts.ci.overlay_pre_push import ce_version_bump_failures
 
-        hits = ce_version_bump_failures(
-            ROOT,
-            ["tests/scripts/test_issue_586_version_paths.py", "docs/guides/overview.md", "tests", "docs"],
-        )
+        hits = ce_version_bump_failures(ROOT, ["tests/scripts/test_issue_586_version_paths.py", "docs/guides/overview.md", "tests", "docs"], )
         self.assertEqual([], hits)
 
     def test_mixed_docs_and_harness_fails(self) -> None:

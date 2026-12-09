@@ -17,18 +17,7 @@ mp = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = mp
 _spec.loader.exec_module(mp)
 
-GROK_WITH_GITHUB = (
-    'model = "fast"\n'
-    "\n"
-    "[mcp_servers.github]\n"
-    'command = "github-mcp"\n'
-    "\n"
-    "[mcp_servers.other]\n"
-    'command = "other"\n'
-    "\n"
-    "[[marketplace.sources]]\n"
-    'name = "example"\n'
-)
+GROK_WITH_GITHUB = ('model = "fast"\n' "\n" "[mcp_servers.github]\n" 'command = "github-mcp"\n' "\n" "[mcp_servers.other]\n" 'command = "other"\n' "\n" "[[marketplace.sources]]\n" 'name = "example"\n')
 
 
 def _home(tmp_path: Path, monkeypatch) -> Path:

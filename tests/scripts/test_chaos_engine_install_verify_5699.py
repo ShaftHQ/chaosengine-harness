@@ -45,27 +45,10 @@ class AccountDependencyController:
         receipt = {
             "schemaVersion": 2,
             "scope": "user",
-            "components": {
-                name: {"status": "healthy", "action": "reused"}
-                for name in (
-                    "uv",
-                    "python",
-                    "node",
-                    "java",
-                    "mempalace",
-                    "graphify",
-                    "memory",
-                    "context7",
-                )
-            },
-            "commands": {
-                name: str(Path(sys.executable).resolve())
-                for name in ("python3", "node", "memory-mcp", "mempalace-mcp")
-            },
+            "components": {name: {"status": "healthy", "action": "reused"} for name in ("uv", "python", "node", "java", "mempalace", "graphify", "memory", "context7", )},
+            "commands": {name: str(Path(sys.executable).resolve()) for name in ("python3", "node", "memory-mcp", "mempalace-mcp")},
         }
-        project.joinpath(".chaos-engine-dependencies.json").write_text(
-            json.dumps(receipt), encoding="utf-8"
-        )
+        project.joinpath(".chaos-engine-dependencies.json").write_text(json.dumps(receipt), encoding="utf-8")
         return receipt
 
 
@@ -76,18 +59,10 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
         def load_account_controller(installed_root):
             return AccountDependencyController(load_controller(installed_root))
 
-        with mock.patch.object(
-            INSTALL, "load_dependency_controller", side_effect=load_account_controller
-        ):
+        with mock.patch.object(INSTALL, "load_dependency_controller", side_effect=load_account_controller):
             INSTALL.install_with_dependencies(project, SOURCE, TEST_COMMIT)
 
-    def _doctor_with_probes(
-        self,
-        project: Path,
-        *,
-        hook_healthy: bool,
-        home: Path | None = None,
-    ) -> dict:
+    def _doctor_with_probes(self, project: Path, *, hook_healthy: bool, home: Path | None = None, ) -> dict:
         hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
         original_load = INSTALL.load_installed_controller
         env = {**os.environ}
@@ -95,31 +70,15 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             env["HOME"] = str(home)
             env["USERPROFILE"] = str(home)
             env["XDG_CONFIG_HOME"] = str(home / ".config")
-            for key in (
-                "CLAUDE_CONFIG",
-                "CODEX_HOME",
-                "GROK_HOME",
-                "GEMINI_HOME",
-                "COPILOT_HOME",
-            ):
+            for key in ("CLAUDE_CONFIG", "CODEX_HOME", "GROK_HOME", "GEMINI_HOME", "COPILOT_HOME", ):
                 env.pop(key, None)
-        with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(
-            hosts, "retrieval_runtime_status", return_value={"status": "healthy"}
-        ), mock.patch.object(
+        with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(hosts, "retrieval_runtime_status", return_value={"status": "healthy"}), mock.patch.object(
             hosts,
             "mcp_runtime_status",
             return_value={"status": "healthy"},
-        ), mock.patch.object(
-            hosts, "hook_runtime_healthy", return_value=hook_healthy
-        ), mock.patch.object(
+        ), mock.patch.object(hosts, "hook_runtime_healthy", return_value=hook_healthy), mock.patch.object(
             hosts, "grok_runtime_status", return_value={"status": "not-detected"}
-        ), mock.patch.object(
-            INSTALL,
-            "load_installed_controller",
-            side_effect=lambda root, name: (
-                hosts if name == "hosts" else original_load(root, name)
-            ),
-        ):
+        ), mock.patch.object(INSTALL, "load_installed_controller", side_effect=lambda root, name: (hosts if name == "hosts" else original_load(root, name)), ):
             return INSTALL.doctor_with_dependencies(project, verify_clients=False)
 
     def test_portable_verify_ignores_user_mcp_aliases_and_nonowned_hook_probe(self):
@@ -131,29 +90,14 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             home.mkdir()
             self._install_portable(project)
 
-            (home / ".claude.json").write_text(
-                json.dumps(
-                    {
-                        "mcpServers": {
-                            "github": {"command": "npx"},
-                            "github-gh": {"command": "npx"},
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (home / ".claude.json").write_text(json.dumps({"mcpServers": {"github": {"command": "npx"}, "github-gh": {"command": "npx"}, }}), encoding="utf-8", )
 
-            doctor = self._doctor_with_probes(
-                project, hook_healthy=False, home=home
-            )
+            doctor = self._doctor_with_probes(project, hook_healthy=False, home=home)
             hooks = doctor["components"]["hooks"]
             mcps = doctor["components"]["mcps"]
             self.assertEqual("healthy", hooks["status"])
             self.assertEqual("healthy", mcps["status"])
-            self.assertEqual(
-                "sync-advisory",
-                hooks.get("hostEnvironment", {}).get("status"),
-            )
+            self.assertEqual("sync-advisory", hooks.get("hostEnvironment", {}).get("status"), )
             self.assertNotEqual("recovery-required", mcps.get("status"))
             self.assertFalse(BOOTSTRAP._required_install_unhealthy(doctor))
             rendered = INSTALL.format_health_report(doctor, kind="doctor")
@@ -169,10 +113,7 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             "kernel": {"status": "healthy"},
             "hosts": {"status": "healthy"},
             "dependencies": {"status": "healthy"},
-            "components": {
-                "hooks": {"status": "absent", "taskImpact": "required"},
-                "mcps": {"status": "healthy", "taskImpact": "required"},
-            },
+            "components": {"hooks": {"status": "absent", "taskImpact": "required"}, "mcps": {"status": "healthy", "taskImpact": "required"}, },
         }
         missing_mcp = {
             "status": "recovery-required",
@@ -180,10 +121,7 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             "kernel": {"status": "healthy"},
             "hosts": {"status": "healthy"},
             "dependencies": {"status": "healthy"},
-            "components": {
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-                "mcps": {"status": "absent", "taskImpact": "required"},
-            },
+            "components": {"hooks": {"status": "healthy", "taskImpact": "required"}, "mcps": {"status": "absent", "taskImpact": "required"}, },
         }
         self.assertTrue(BOOTSTRAP._required_install_unhealthy(missing_hook))
         self.assertTrue(BOOTSTRAP._required_install_unhealthy(missing_mcp))
@@ -191,26 +129,10 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
     def test_project_level_github_mcp_is_left_unchanged_and_does_not_fail_doctor(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / ".mcp.json").write_text(
-                json.dumps(
-                    {
-                        "mcpServers": {
-                            "github": {"command": "npx"},
-                            "github-gh": {"command": "npx"},
-                            "maven-tools-mcp": {"command": "java"},
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".mcp.json").write_text(json.dumps({"mcpServers": {"github": {"command": "npx"}, "github-gh": {"command": "npx"}, "maven-tools-mcp": {"command": "java"}, }}), encoding="utf-8", )
             self.assertIsNone(POLICY.project_mcp_policy_error(project))
 
-            doctor = {
-                "status": "healthy",
-                "components": {
-                    "mcps": {"status": "healthy", "taskImpact": "required"},
-                },
-            }
+            doctor = {"status": "healthy", "components": {"mcps": {"status": "healthy", "taskImpact": "required"}, }, }
             INSTALL.apply_mcp_policy_doctor(doctor, doctor["components"], project, POLICY)
             mcps = doctor["components"]["mcps"]
             self.assertEqual("healthy", mcps["status"])
@@ -230,37 +152,14 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             original_load = INSTALL.load_installed_controller
             env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
             env["XDG_CONFIG_HOME"] = str(home / ".config")
-            for key in (
-                "CLAUDE_CONFIG",
-                "CODEX_HOME",
-                "GROK_HOME",
-                "GEMINI_HOME",
-                "COPILOT_HOME",
-            ):
+            for key in ("CLAUDE_CONFIG", "CODEX_HOME", "GROK_HOME", "GEMINI_HOME", "COPILOT_HOME", ):
                 env.pop(key, None)
-            advisory = {
-                "status": "sync-advisory",
-                "detail": (
-                    "Run `grok inspect --json` from the project. If projectTrusted "
-                    "is false, review the project then run `/hooks-trust`; reload "
-                    "hooks and rerun doctor."
-                ),
-            }
-            with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(
-                hosts, "retrieval_runtime_status", return_value={"status": "healthy"}
-            ), mock.patch.object(
+            advisory = {"status": "sync-advisory", "detail": ("Run `grok inspect --json` from the project. If projectTrusted " "is false, review the project then run `/hooks-trust`; reload " "hooks and rerun doctor."), }
+            with mock.patch.dict(os.environ, env, clear=False), mock.patch.object(hosts, "retrieval_runtime_status", return_value={"status": "healthy"}), mock.patch.object(
                 hosts, "mcp_runtime_status", return_value={"status": "healthy"}
-            ), mock.patch.object(
-                hosts, "hook_runtime_healthy", return_value=True
-            ), mock.patch.object(
+            ), mock.patch.object(hosts, "hook_runtime_healthy", return_value=True), mock.patch.object(
                 hosts, "grok_runtime_status", return_value=advisory
-            ), mock.patch.object(
-                INSTALL,
-                "load_installed_controller",
-                side_effect=lambda root, name: (
-                    hosts if name == "hosts" else original_load(root, name)
-                ),
-            ):
+            ), mock.patch.object(INSTALL, "load_installed_controller", side_effect=lambda root, name: (hosts if name == "hosts" else original_load(root, name)), ):
                 doctor = INSTALL.doctor_with_dependencies(project, verify_clients=False)
             self.assertEqual("healthy", doctor["status"])
             self.assertEqual("healthy", doctor["hosts"]["status"])
@@ -270,6 +169,26 @@ class InstallVerifyHealth5699Tests(unittest.TestCase):
             self.assertEqual("grok-hooks-probe", host_env.get("detail"))
             self.assertIn("/hooks-trust", str(host_env.get("fixNext") or ""))
             self.assertFalse(BOOTSTRAP._required_install_unhealthy(doctor))
+
+    def test_5703_installer_python_fallback_prevents_managed_python_missing(self):
+        self.assertEqual(Path(sys.executable).resolve(), INSTALL.resolve_managed_python(None, None, windows=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "consumer"
+            project.mkdir()
+            INSTALL.install_with_dependencies(project, SOURCE, TEST_COMMIT, provisioner=lambda *_a, **_k: None)
+            hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
+            orig = INSTALL.load_installed_controller
+            with mock.patch.object(hosts, "retrieval_runtime_status", return_value={"status": "healthy"}), \
+                    mock.patch.object(hosts, "mcp_runtime_status", return_value={"status": "healthy"}) as mcp_probe, \
+                    mock.patch.object(hosts, "hook_runtime_healthy", return_value=True) as hook_probe, \
+                    mock.patch.object(INSTALL, "load_installed_controller", side_effect=lambda r, n: hosts if n == "hosts" else orig(r, n)):
+                res = INSTALL.doctor_with_dependencies(project, verify_clients=False)
+            for key, probe in (("hooks", hook_probe), ("mcps", mcp_probe)):
+                row = res["components"][key]
+                self.assertNotEqual("managed-python-missing", row.get("detail"))
+                self.assertNotEqual("recovery-required", row.get("status"))
+                self.assertFalse(BOOTSTRAP._component_blocks_health(row))
+                self.assertEqual(str(Path(sys.executable).resolve()), str(probe.call_args.args[1]))
 
 
 if __name__ == "__main__":

@@ -65,14 +65,7 @@ def _isolated_env(tmp: Path) -> dict[str, str]:
 
 
 def _entry(*args: str, env: dict[str, str]) -> str:
-    completed = subprocess.run(
-        [sys.executable, str(tool_entry(ROOT)), "entry", *args],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry", *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False, )
     assert completed.returncode == 0, completed.stderr
     return completed.stdout
 
@@ -102,23 +95,11 @@ def _seed(project: Path) -> None:
 
 def _hook(env: dict[str, str], project: Path, event: dict) -> subprocess.CompletedProcess[str]:
     payload = {"cwd": str(project), **event}
-    return subprocess.run(
-        [sys.executable, str(HOOK)],
-        input=json.dumps(payload),
-        text=True,
-        capture_output=True,
-        cwd=project,
-        env=env,
-        check=False,
-    )
+    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True, capture_output=True, cwd=project, env=env, check=False, )
 
 
 def _prompt(env: dict[str, str], project: Path, prompt: str, session: str) -> subprocess.CompletedProcess[str]:
-    return _hook(
-        env,
-        project,
-        {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": session},
-    )
+    return _hook(env, project, {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": session}, )
 
 
 def _rendered(completed: subprocess.CompletedProcess[str]) -> str:
@@ -139,9 +120,7 @@ def _rendered(completed: subprocess.CompletedProcess[str]) -> str:
 def _entry_gate():
     module = getattr(_entry_gate, "mod", None)
     if module is None:
-        spec = importlib.util.spec_from_file_location(
-            "ce_entry_stamp_448", hooks_root(ROOT) / "entry_gate.py"
-        )
+        spec = importlib.util.spec_from_file_location("ce_entry_stamp_448", hooks_root(ROOT) / "entry_gate.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _entry_gate.mod = module
@@ -154,16 +133,7 @@ def _stamp_entry(project: Path, session: str) -> None:
 
 def _tool(env: dict[str, str], project: Path, tool: str, session: str) -> subprocess.CompletedProcess[str]:
     _stamp_entry(project, session)
-    return _hook(
-        env,
-        project,
-        {
-            "hook_event_name": "PreToolUse",
-            "tool_name": tool,
-            "session_id": session,
-            "tool_input": {"file_path": "billing.py", "content": "x = 1\n"},
-        },
-    )
+    return _hook(env, project, {"hook_event_name": "PreToolUse", "tool_name": tool, "session_id": session, "tool_input": {"file_path": "billing.py", "content": "x = 1\n"}, }, )
 
 
 def _approve(env: dict[str, str], session: str) -> None:
@@ -195,11 +165,7 @@ def test_always_loaded_sum_routes_and_self_accept(tmp_path: Path) -> None:
     assert "not a target" in budget["note"]
     assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
     skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
-    block = re.search(
-        r"<!-- HARNESS-ROUTES:START -->(.*)<!-- HARNESS-ROUTES:END -->",
-        skill,
-        re.S,
-    )
+    block = re.search(r"<!-- HARNESS-ROUTES:START -->(.*)<!-- HARNESS-ROUTES:END -->", skill, re.S, )
     assert block is not None
     body = block.group(1)
     for target in ROUTES:
@@ -343,10 +309,7 @@ def test_tier1_scoped_prompt_is_logged_and_does_not_block(tmp_path: Path) -> Non
     project.mkdir()
     _seed(project)
     session = "tier1-session"
-    prompt = (
-        "rename the load function in `runtime/plan_model.py` and `runtime/stores.py`, "
-        "acceptance is `tests/scripts/test_issue_448_phase1.py` exits 0"
-    )
+    prompt = ("rename the load function in `runtime/plan_model.py` and `runtime/stores.py`, " "acceptance is `tests/scripts/test_issue_448_phase1.py` exits 0")
     first = _prompt(env, project, prompt, session)
     second = _prompt(env, project, prompt, session)
     assert first.returncode == 0, first.stderr
@@ -357,13 +320,7 @@ def test_tier1_scoped_prompt_is_logged_and_does_not_block(tmp_path: Path) -> Non
     assert write.returncode == 0, write.stdout + write.stderr
     assert "Architect intake" not in write.stderr
     tree = project / ".chaos-engine-state" / "architect-intake"
-    lines = [
-        line
-        for path in tree.rglob("*")
-        if path.is_file()
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if "tier1" in line
-    ]
+    lines = [line for path in tree.rglob("*") if path.is_file() for line in path.read_text(encoding="utf-8").splitlines() if "tier1" in line]
     assert len(lines) == 1
 
 

@@ -26,12 +26,7 @@ from runtime.repo_layout import hooks_root  # noqa: E402
 
 
 def _run_user_prompt(project: Path, session_id: str) -> subprocess.CompletedProcess[str]:
-    payload = json.dumps({
-        "hook_event_name": "UserPromptSubmit",
-        "prompt": "hello",
-        "session_id": session_id,
-        "cwd": str(project),
-    })
+    payload = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hello", "session_id": session_id, "cwd": str(project), })
     return subprocess.run(
         [sys.executable, str(hooks_root(ROOT) / "guard.py")],
         input=payload,
@@ -88,15 +83,7 @@ class InstalledOverlayStampTests(unittest.TestCase):
             ce_dir = project / ".chaos-engine"
             shutil.copytree(self.overlay, ce_dir, dirs_exist_ok=True)
             env = os.environ.copy()
-            result = subprocess.run(
-                [sys.executable, str(ce_dir / "tool.py"), "resume", "t1581-repro"],
-                cwd=project,
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-                timeout=30,
-            )
+            result = subprocess.run([sys.executable, str(ce_dir / "tool.py"), "resume", "t1581-repro"], cwd=project, capture_output=True, text=True, env=env, check=False, timeout=30, )
             self.assertEqual(2, result.returncode, result.stderr)
             combined = result.stderr + result.stdout
             self.assertIn("run entry --full", combined)
@@ -109,26 +96,10 @@ class InstalledOverlayStampTests(unittest.TestCase):
             shutil.copytree(self.overlay, ce_dir, dirs_exist_ok=True)
             env = os.environ.copy()
             # Run entry --full to create the stamp.
-            entry_result = subprocess.run(
-                [sys.executable, str(ce_dir / "tool.py"), "entry", "--full"],
-                cwd=project,
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-                timeout=30,
-            )
+            entry_result = subprocess.run([sys.executable, str(ce_dir / "tool.py"), "entry", "--full"], cwd=project, capture_output=True, text=True, env=env, check=False, timeout=30, )
             self.assertEqual(0, entry_result.returncode, entry_result.stderr)
             # Now resume should NOT be stamp-blocked (exits 6 = no ledger).
-            result = subprocess.run(
-                [sys.executable, str(ce_dir / "tool.py"), "resume", "t1581-repro"],
-                cwd=project,
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-                timeout=30,
-            )
+            result = subprocess.run([sys.executable, str(ce_dir / "tool.py"), "resume", "t1581-repro"], cwd=project, capture_output=True, text=True, env=env, check=False, timeout=30, )
             self.assertNotEqual(2, result.returncode)
             self.assertNotIn("run entry --full", result.stderr + result.stdout)
 

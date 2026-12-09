@@ -55,12 +55,7 @@ class Issue602TicketsTest(unittest.TestCase):
         body = self.pack.harness_issue_body("bug open", FIELDS)
         self.assertIn("## Evidence pack", body)
         self.assertEqual([], self.pack.pack_errors(body))
-        for name in (
-            "Tip SHA",
-            "PR/issue URLs",
-            "CI run/job URLs",
-            "Representative log excerpt",
-        ):
+        for name in ("Tip SHA", "PR/issue URLs", "CI run/job URLs", "Representative log excerpt", ):
             self.assertIn(name, body)
 
     def test_stop_start_become_awaiting_approval_drafts(self):
@@ -83,12 +78,40 @@ class Issue602TicketsTest(unittest.TestCase):
         self.assertTrue(all("## Skill embed" in row["body"] for row in drafts))
 
     def test_procedure_names_the_default(self):
-        text = (ROOT / "harness/skills/self-improve/references/session-procedure.md").read_text(
-            encoding="utf-8"
-        )
+        text = (ROOT / "harness/skills/self-improve/references/session-procedure.md").read_text(encoding="utf-8")
         self.assertIn("awaiting approval:", text)
         self.assertIn("ticket_evidence.py", text)
         skill = (ROOT / "harness/skills/self-improve/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Evidence pack", skill)
         work = (ROOT / "harness/skills/work-item/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Evidence pack", work)
+
+    def test_474_org_hub_consent_matrix_for_learning_session(self):
+        import json
+        import os
+        import tempfile
+        from unittest import mock
+        import runtime.org_lessons as org_lessons
+        from runtime import learning_session
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_path = Path(td)
+            (tmp_path / ".chaos-engine-user").mkdir()
+            notes = [{"track": "project", "lesson": "A verified project-track insight about testing discipline.", "instruction": "x"}]
+            self.assertEqual([], org_lessons.draft_from_learning_session(tmp_path, notes, consent_path=tmp_path / "none.json"))
+            consent = tmp_path / "org-hub-consent.json"
+            consent.write_text(json.dumps({"decision": "deny"}), encoding="utf-8")
+            self.assertEqual([], org_lessons.draft_from_learning_session(tmp_path, notes, consent_path=consent))
+            consent.write_text(json.dumps({"decision": "allow"}), encoding="utf-8")
+            created = org_lessons.draft_from_learning_session(tmp_path, notes, consent_path=consent, max_drafts=3)
+            self.assertTrue(1 <= len(created) <= 3)
+            self.assertTrue(list((tmp_path / ".chaos-engine-state" / "org-hub" / "outbox").glob("*.md")))
+            self.assertFalse((tmp_path / ".chaos-engine-state" / "org-hub" / "cache").exists())
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_HOME": str(tmp_path / "home"), "CHAOS_ENGINE_CONFIG_HOME": str(tmp_path / "home" / ".config")}):
+                prev = Path.cwd()
+                os.chdir(tmp_path)
+                try:
+                    receipt = learning_session.finalize("s", disposition="issues-first", extract_heuristics=False)
+                finally:
+                    os.chdir(prev)
+            self.assertIs(False, receipt["draftPrs"])

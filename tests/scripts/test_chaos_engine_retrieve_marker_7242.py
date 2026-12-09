@@ -10,12 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import tool_entry  # noqa: E402
 CE = ROOT
-STUB = (
-    "from pathlib import Path\n"
-    "def retrieved_since(project, since):\n"
-    "    marker = Path(project) / 'retrieved'\n"
-    "    return marker.is_file() and float(marker.read_text()) >= since\n"
-)
+STUB = ("from pathlib import Path\n" "def retrieved_since(project, since):\n" "    marker = Path(project) / 'retrieved'\n" "    return marker.is_file() and float(marker.read_text()) >= since\n")
 
 
 def load(path: Path, name: str):

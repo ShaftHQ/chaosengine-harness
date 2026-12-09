@@ -77,49 +77,31 @@ class PortableOperatorCommandTest(unittest.TestCase):
     def test_git_fix_next_is_two_lines_without_ampersand_or_upstream_splat(self):
         with mock.patch.object(self.tool, "default_branch_name", return_value="trunk"):
             text = self.tool.sync_fix_next(Path("."))
-        self.assertEqual(
-            "git fetch origin trunk\ngit merge --ff-only origin/trunk",
-            text,
-        )
+        self.assertEqual("git fetch origin trunk\ngit merge --ff-only origin/trunk", text, )
         self.assertNotIn("&&", text)
         self.assertNotIn("@{", text)
-        echoed = self.hosts._desync_fix_next(
-            "fix-next: git fetch origin dev && git merge --ff-only origin/dev\n",
-            "",
-            None,
-        )
+        echoed = self.hosts._desync_fix_next("fix-next: git fetch origin dev && git merge --ff-only origin/dev\n", "", None, )
         self.assertEqual("git fetch origin dev\ngit merge --ff-only origin/dev", echoed)
         self.assertNotIn("&&", echoed)
         self.assertNotIn("@{", echoed)
-        kept = self.hosts._desync_fix_next(
-            "fix-next: git fetch origin dev\ngit merge --ff-only origin/dev\n",
-            "",
-            None,
-        )
+        kept = self.hosts._desync_fix_next("fix-next: git fetch origin dev\ngit merge --ff-only origin/dev\n", "", None, )
         self.assertEqual("git fetch origin dev\ngit merge --ff-only origin/dev", kept)
         self.assertNotIn("&&", self.hosts.DESYNC_FIX_NEXT_FALLBACK)
         self.assertNotIn("@{", self.hosts.DESYNC_FIX_NEXT_FALLBACK)
         with tempfile.TemporaryDirectory() as temporary:
             named = self.hosts._desync_fix_next("no fix-next here", "", Path(temporary))
-        self.assertEqual(
-            "git fetch origin main\ngit merge --ff-only origin/main",
-            named,
-        )
+        self.assertEqual("git fetch origin main\ngit merge --ff-only origin/main", named, )
         self.assertNotIn("&&", named)
 
     def test_powershell_adopt_uses_the_interpreter_probe(self):
-        command = self.hosts.chaos_guard_locator_command(
-            windows=True, host="copilot", event="userPromptSubmitted"
-        )
+        command = self.hosts.chaos_guard_locator_command(windows=True, host="copilot", event="userPromptSubmitted")
         self.assertNotIn("python3 $s adopt", command)
         self.assertIn("u @($s,'adopt')", command)
         self.assertIn("'python3','py','python'", command)
         self.assertIn("& $c -3 @p", command)
         self.assertLessEqual(len(command), self.hosts.HOOK_COMMAND_MAX_CHARS)
         self.assertIsNone(self.hosts.powershell_hook_parse_error(command))
-        unix = self.hosts.chaos_guard_locator_command(
-            windows=False, host="copilot", event="Stop"
-        )
+        unix = self.hosts.chaos_guard_locator_command(windows=False, host="copilot", event="Stop")
         self.assertNotIn("function u(", unix)
         self.assertLessEqual(len(unix), self.hosts.HOOK_COMMAND_MAX_CHARS)
 
@@ -127,27 +109,13 @@ class PortableOperatorCommandTest(unittest.TestCase):
         text = (ROOT / "install.sh").read_text(encoding="utf-8")
         start = text.index("_chaos_engine_jdk_home_under()")
         end = text.index("\nassert_maven_tools_jdk_preflight()")
-        script = (
-            "uname() { printf '%s\\n' \"$FAKE_UNAME\"; }\n"
-            + text[start:end]
-            + "\nfind_chaos_engine_managed_jdk_home\n"
-        )
+        script = ("uname() { printf '%s\\n' \"$FAKE_UNAME\"; }\n" + text[start:end] + "\nfind_chaos_engine_managed_jdk_home\n")
 
         def lookup(home: Path, uname_s: str, xdg: Path | None = None):
-            env = {
-                "HOME": str(home),
-                "PATH": os.environ.get("PATH", "/usr/bin"),
-                "FAKE_UNAME": uname_s,
-            }
+            env = {"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin"), "FAKE_UNAME": uname_s, }
             if xdg is not None:
                 env["XDG_DATA_HOME"] = str(xdg)
-            return subprocess.run(
-                ["sh", "-c", script],
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-            )
+            return subprocess.run(["sh", "-c", script], capture_output=True, text=True, env=env, check=False, )
 
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary) / "home"
@@ -188,10 +156,7 @@ class PortableOperatorCommandTest(unittest.TestCase):
         start = powershell.index("function Get-ChaosEngineManagedJdkHome")
         end = powershell.index("function Assert-ChaosEngineMavenToolsJdkPreflight")
         body = powershell[start:end]
-        self.assertIn(
-            'Join-Path $env:USERPROFILE ".local\\share\\chaos-engine\\java"',
-            body,
-        )
+        self.assertIn('Join-Path $env:USERPROFILE ".local\\share\\chaos-engine\\java"', body, )
         self.assertIn('Join-Path $env:LOCALAPPDATA "chaos-engine\\java"', body)
 
 

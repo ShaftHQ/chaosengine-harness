@@ -98,11 +98,7 @@ class TemurinFourComponentBuildTest(TestCase):
         expected = spec["runtimes"]["temurin"]["artifacts"]["linux-x64"]["url"]
         with mock.patch.object(module.platform, "machine", return_value="x86_64"):
             self.assertEqual(expected, module._temurin_url(pinned, "linux"))
-            self.assertEqual(
-                "https://github.com/adoptium/temurin25-binaries/releases/download/"
-                "jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz",
-                module._temurin_url("25.0.5+8", "linux"),
-            )
+            self.assertEqual("https://github.com/adoptium/temurin25-binaries/releases/download/" "jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz", module._temurin_url("25.0.5+8", "linux"), )
         with self.assertRaises(ValueError):
             module._temurin_url("25+2", "linux")
 
@@ -111,39 +107,19 @@ class TemurinFourComponentBuildTest(TestCase):
         contract = {"probe": ["java", "-version"]}
 
         def runner(_command, **_kwargs):
-            return SimpleNamespace(
-                returncode=0,
-                stdout='openjdk version "25.0.5.1+2"\n',
-                stderr="",
-            )
+            return SimpleNamespace(returncode=0, stdout='openjdk version "25.0.5.1+2"\n', stderr="", )
 
-        probed = module.probe_account_dependency(
-            "java", "/usr/bin/java", contract, runner=runner
-        )
+        probed = module.probe_account_dependency("java", "/usr/bin/java", contract, runner=runner)
         self.assertEqual("25.0.5.1+2", probed["version"])
 
         def older(_command, **_kwargs):
-            return SimpleNamespace(
-                returncode=0,
-                stdout='openjdk version "25.0.5+8"\n',
-                stderr="",
-            )
+            return SimpleNamespace(returncode=0, stdout='openjdk version "25.0.5+8"\n', stderr="", )
 
-        self.assertEqual(
-            "25.0.5+8",
-            module.probe_account_dependency(
-                "java", "/usr/bin/java", contract, runner=older
-            )["version"],
-        )
+        self.assertEqual("25.0.5+8", module.probe_account_dependency("java", "/usr/bin/java", contract, runner=older)["version"], )
 
     def test_stable_channel_accepts_a_four_component_ga(self):
         module = load()
-        payload = {
-            "versions": [
-                {"major": 25, "semver": "25.0.5+8"},
-                {"major": 25, "semver": "25.0.5.1+2"},
-            ]
-        }
+        payload = {"versions": [{"major": 25, "semver": "25.0.5+8"}, {"major": 25, "semver": "25.0.5.1+2"}, ]}
 
         class Response:
             def __enter__(self):
@@ -155,14 +131,4 @@ class TemurinFourComponentBuildTest(TestCase):
             def read(self, _size):
                 return json.dumps(payload).encode()
 
-        self.assertEqual(
-            "25.0.5.1+2",
-            module.resolve_stable_version(
-                "java",
-                {
-                    "minimumVersion": "25.0.0",
-                    "stableChannel": "https://example.invalid/java",
-                },
-                opener=lambda *_args, **_kwargs: Response(),
-            ),
-        )
+        self.assertEqual("25.0.5.1+2", module.resolve_stable_version("java", {"minimumVersion": "25.0.0", "stableChannel": "https://example.invalid/java", }, opener=lambda *_args, **_kwargs: Response(), ), )

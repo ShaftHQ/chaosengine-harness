@@ -20,10 +20,7 @@ from urllib.parse import unquote, urlparse
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
-from tests.scripts.test_chaos_engine_install_wrappers import (
-    has_implicit_string_concat,
-    source_segment_for_function,
-)
+from tests.scripts.test_chaos_engine_install_wrappers import (has_implicit_string_concat, source_segment_for_function, )
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,13 +49,7 @@ def git_blob_sha1_bytes(content: bytes) -> str:
 
 def blob_tree_entry(path: str, content: bytes, *, mode: str = "100644") -> dict:
     """GitHub-style tree blob with oid so download_source can verify content."""
-    return {
-        "path": path,
-        "mode": mode,
-        "type": "blob",
-        "size": len(content),
-        "sha": git_blob_sha1_bytes(content),
-    }
+    return {"path": path, "mode": mode, "type": "blob", "size": len(content), "sha": git_blob_sha1_bytes(content), }
 
 
 # Fixture cache: CI run 41452086871 showed each Download source at 80–139s
@@ -106,21 +97,10 @@ _SOURCE_PAYLOAD_SKIP_ROOTS = frozenset(
 def _tracked_rel_paths(root: Path) -> list[str] | None:
     env = {k: v for k, v in os.environ.items() if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"}}
     try:
-        top = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
+        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True, env=env, )
         if Path(top.stdout.strip()).resolve() != root.resolve():
             return None
-        listed = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
-            capture_output=True,
-            check=True,
-            env=env,
-        )
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True, env=env, )
     except (OSError, subprocess.CalledProcessError):
         return None
     return [item.decode("utf-8", "surrogateescape").replace("\\", "/") for item in listed.stdout.split(b"\0") if item]
@@ -189,11 +169,7 @@ def pack_payload() -> dict[str, bytes]:
     cached = _PACK_PAYLOAD_CACHE.get("")
     if cached is not None:
         return cached
-    payload = {
-        path.relative_to(ROOT).as_posix(): path.read_bytes()
-        for path in ROOT.glob("*/ce-pack/**/*")
-        if path.is_file() and "__pycache__" not in path.parts
-    }
+    payload = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in ROOT.glob("*/ce-pack/**/*") if path.is_file() and "__pycache__" not in path.parts}
     _PACK_PAYLOAD_CACHE[""] = payload
     return payload
 
@@ -209,9 +185,7 @@ class Response(io.BytesIO):
 class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_python_below_floor_exits_with_clear_message(self):
         # #6410 / #707: entry points and wrappers share the 3.14 floor.
-        install_spec = importlib.util.spec_from_file_location(
-            "chaos_engine_install_floor", installer_root(ROOT) / "install.py"
-        )
+        install_spec = importlib.util.spec_from_file_location("chaos_engine_install_floor", installer_root(ROOT) / "install.py")
         installer = importlib.util.module_from_spec(install_spec)
         install_spec.loader.exec_module(installer)
         for module in (load(), installer):
@@ -225,26 +199,16 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_exact_commit_source_does_not_require_revision_lookup(self):
         bootstrap = load()
         opener = mock.Mock(side_effect=AssertionError("network lookup was attempted"))
-        self.assertEqual(
-            (COMMIT_ONE, COMMIT_ONE),
-            bootstrap.resolve_latest("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, opener),
-        )
+        self.assertEqual((COMMIT_ONE, COMMIT_ONE), bootstrap.resolve_latest("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, opener), )
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_documented_command_contains_the_bounded_initial_fetch_contract.
 
     def test_documented_posix_one_liner_uses_explicit_concatenation(self):
         """#5253: adjacent literals in the documented POSIX one-liner go red."""
         source = Path(__file__).read_text(encoding="utf-8")
-        snippet = source_segment_for_function(
-            source, "test_documented_posix_one_liner_uses_explicit_concatenation"
-        )
-        posix_command = (
-            'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"'
-            + " | bash"
-        )
-        windows_command = (
-            'irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex'
-        )
+        snippet = source_segment_for_function(source, "test_documented_posix_one_liner_uses_explicit_concatenation")
+        posix_command = ('curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh"' + " | bash")
+        windows_command = ('irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1" | iex')
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         install = install_doc(ROOT).read_text(encoding="utf-8")
         self.assertIn(posix_command, readme)
@@ -261,15 +225,9 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         self.assertIn("--project", shell)
         self.assertIn("for ($attempt = 0; $attempt -lt 4; $attempt++)", powershell)
         self.assertIn("curl -fsSL --retry 3", shell)
-        self.assertTrue(
-            has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"),
-            "detector must catch adjacent literals",
-        )
+        self.assertTrue(has_implicit_string_concat("X = (\n    'a'\n    'b'\n)\n"), "detector must catch adjacent literals", )
         self.assertFalse(has_implicit_string_concat("X = (\n    'a'\n    + 'b'\n)\n"))
-        self.assertFalse(
-            has_implicit_string_concat(snippet),
-            "documented POSIX one-liner must use explicit + or one line",
-        )
+        self.assertFalse(has_implicit_string_concat(snippet), "documented POSIX one-liner must use explicit + or one line", )
 
     def test_posix_copy_gate_calls_source_tree_helper_after_resolve_only(self):
         """#5232: a helper definition alone must not keep leftover-copy CI green."""
@@ -282,30 +240,17 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_install_md_joins_the_installer_lf_attributes_sentence(self):
         """#5234: origin omit-list and LF-attributes stay one paragraph."""
         document = install_doc(ROOT).read_text(encoding="utf-8")
-        self.assertIn(
-            "into the adopter payload. The installer also merges receipt-bound LF attributes",
-            document,
-        )
+        self.assertIn("into the adopter payload. The installer also merges receipt-bound LF attributes", document, )
         self.assertNotRegex(document, r"The\s*\n\s*\n\s*installer also merges")
 
     def test_read_response_retries_a_transient_http_failure(self):
         module = load()
-        transient = urllib.error.HTTPError(
-            "https://example.invalid/bootstrap.py",
-            503,
-            "Service Unavailable",
-            {},
-            None,
-        )
+        transient = urllib.error.HTTPError("https://example.invalid/bootstrap.py", 503, "Service Unavailable", {}, None, )
         opener = mock.Mock(side_effect=(transient, Response(b"ready")))
         sleeper = mock.Mock()
 
         try:
-            value = module.read_response(
-                opener,
-                "https://example.invalid/bootstrap.py",
-                sleeper=sleeper,
-            )
+            value = module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
         except RuntimeError:
             value = b""
 
@@ -316,20 +261,10 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_read_response_closes_a_transient_http_error(self):
         module = load()
         body = io.BytesIO(b"temporary response")
-        transient = urllib.error.HTTPError(
-            "https://example.invalid/bootstrap.py",
-            503,
-            "Service Unavailable",
-            {},
-            body,
-        )
+        transient = urllib.error.HTTPError("https://example.invalid/bootstrap.py", 503, "Service Unavailable", {}, body, )
         opener = mock.Mock(side_effect=(transient, Response(b"ready")))
 
-        module.read_response(
-            opener,
-            "https://example.invalid/bootstrap.py",
-            sleeper=mock.Mock(),
-        )
+        module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=mock.Mock(), )
 
         self.assertTrue(body.closed)
 
@@ -339,11 +274,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         sleeper = mock.Mock()
 
         try:
-            value = module.read_response(
-                opener,
-                "https://example.invalid/bootstrap.py",
-                sleeper=sleeper,
-            )
+            value = module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
         except RuntimeError:
             value = b""
 
@@ -353,99 +284,47 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_read_response_exhausts_bounded_transient_retries(self):
         module = load()
-        failures = tuple(
-            urllib.error.HTTPError(
-                "https://example.invalid/bootstrap.py",
-                503,
-                "Service Unavailable",
-                {},
-                None,
-            )
-            for _ in range(module.MAX_READ_ATTEMPTS)
-        )
+        failures = tuple(urllib.error.HTTPError("https://example.invalid/bootstrap.py", 503, "Service Unavailable", {}, None, ) for _ in range(module.MAX_READ_ATTEMPTS))
         opener = mock.Mock(side_effect=failures)
         sleeper = mock.Mock()
 
         with self.assertRaisesRegex(RuntimeError, "resolve latest ChaosEngine"):
-            module.read_response(
-                opener,
-                "https://example.invalid/bootstrap.py",
-                sleeper=sleeper,
-            )
+            module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
 
         self.assertEqual(module.MAX_READ_ATTEMPTS, opener.call_count)
-        self.assertEqual(
-            [
-                mock.call(module.RETRY_BASE_SECONDS),
-                mock.call(module.RETRY_BASE_SECONDS * 2),
-                mock.call(module.RETRY_BASE_SECONDS * 4),
-            ],
-            sleeper.call_args_list,
-        )
+        self.assertEqual([mock.call(module.RETRY_BASE_SECONDS), mock.call(module.RETRY_BASE_SECONDS * 2), mock.call(module.RETRY_BASE_SECONDS * 4), ], sleeper.call_args_list, )
 
     def test_read_response_does_not_retry_a_permanent_http_failure(self):
         module = load()
-        opener = mock.Mock(
-            side_effect=urllib.error.HTTPError(
-                "https://example.invalid/missing.py",
-                404,
-                "Not Found",
-                {},
-                None,
-            )
-        )
+        opener = mock.Mock(side_effect=urllib.error.HTTPError("https://example.invalid/missing.py", 404, "Not Found", {}, None, ))
         sleeper = mock.Mock()
 
         with self.assertRaisesRegex(RuntimeError, "resolve latest ChaosEngine"):
-            module.read_response(
-                opener,
-                "https://example.invalid/missing.py",
-                sleeper=sleeper,
-            )
+            module.read_response(opener, "https://example.invalid/missing.py", sleeper=sleeper, )
 
         opener.assert_called_once()
         sleeper.assert_not_called()
 
     def test_read_response_honors_bounded_retry_after(self):
         module = load()
-        transient = urllib.error.HTTPError(
-            "https://example.invalid/bootstrap.py",
-            429,
-            "Too Many Requests",
-            {"Retry-After": "7"},
-            None,
-        )
+        transient = urllib.error.HTTPError("https://example.invalid/bootstrap.py", 429, "Too Many Requests", {"Retry-After": "7"}, None, )
         opener = mock.Mock(side_effect=(transient, Response(b"ready")))
         sleeper = mock.Mock()
 
-        value = module.read_response(
-            opener,
-            "https://example.invalid/bootstrap.py",
-            sleeper=sleeper,
-        )
+        value = module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
 
         self.assertEqual(b"ready", value)
         sleeper.assert_called_once_with(7.0)
 
     def test_read_response_honors_http_date_retry_after(self):
         module = load()
-        transient = urllib.error.HTTPError(
-            "https://example.invalid/bootstrap.py",
-            429,
-            "Too Many Requests",
-            {"Retry-After": "Thu, 01 Jan 1970 00:00:05 GMT"},
-            None,
-        )
+        transient = urllib.error.HTTPError("https://example.invalid/bootstrap.py", 429, "Too Many Requests", {"Retry-After": "Thu, 01 Jan 1970 00:00:05 GMT"}, None, )
         opener = mock.Mock(side_effect=(transient, Response(b"ready")))
         sleeper = mock.Mock()
 
         with mock.patch.object(module.time, "time", return_value=0):
             try:
-                value = module.read_response(
-                    opener,
-                    "https://example.invalid/bootstrap.py",
-                    sleeper=sleeper,
-                )
+                value = module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
             except RuntimeError:
                 value = b""
 
@@ -454,22 +333,12 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_read_response_retries_a_rate_limit_signaled_403(self):
         module = load()
-        rate_limited = urllib.error.HTTPError(
-            "https://example.invalid/bootstrap.py",
-            403,
-            "Forbidden",
-            {"Retry-After": "5"},
-            None,
-        )
+        rate_limited = urllib.error.HTTPError("https://example.invalid/bootstrap.py", 403, "Forbidden", {"Retry-After": "5"}, None, )
         opener = mock.Mock(side_effect=(rate_limited, Response(b"ready")))
         sleeper = mock.Mock()
 
         try:
-            value = module.read_response(
-                opener,
-                "https://example.invalid/bootstrap.py",
-                sleeper=sleeper,
-            )
+            value = module.read_response(opener, "https://example.invalid/bootstrap.py", sleeper=sleeper, )
         except RuntimeError:
             value = b""
 
@@ -486,34 +355,15 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             opener, _ = self.opener([(COMMIT_ONE, "full")])
             installer = mock.Mock()
             installer.install_with_dependencies.return_value = project / ".chaos-engine"
-            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-                "createdPlugins": ["codex"]
-            }
-            installer.doctor_with_dependencies.return_value = {
-                "status": "healthy",
-                "components": {},
-                "kernel": {"status": "healthy"},
-                "hosts": {"status": "healthy"},
-                "dependencies": {"status": "healthy"},
-            }
+            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"createdPlugins": ["codex"]}
+            installer.doctor_with_dependencies.return_value = {"status": "healthy", "components": {}, "kernel": {"status": "healthy"}, "hosts": {"status": "healthy"}, "dependencies": {"status": "healthy"}, }
 
             with mock.patch.object(module, "load_installer", return_value=installer):
-                result = module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                )
+                result = module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
-            installer.load_installed_controller.assert_called_once_with(
-                project / ".chaos-engine", "hosts"
-            )
-            installer.load_installed_controller.return_value.activate_detected_plugins.assert_called_once_with(
-                project.resolve()
-            )
-            installer.doctor_with_dependencies.assert_called_once_with(
-                project.resolve(), verify_clients=False
-            )
+            installer.load_installed_controller.assert_called_once_with(project / ".chaos-engine", "hosts")
+            installer.load_installed_controller.return_value.activate_detected_plugins.assert_called_once_with(project.resolve())
+            installer.doctor_with_dependencies.assert_called_once_with(project.resolve(), verify_clients=False)
             self.assertEqual("healthy", result["doctor"]["status"])
 
     def test_healthy_install_completes_activate_before_verify(self):
@@ -524,35 +374,16 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             opener, _ = self.opener([(COMMIT_ONE, "full")])
             installer = mock.Mock()
             installer.install_with_dependencies.return_value = project / ".chaos-engine"
-            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-                "createdPlugins": ["codex"]
-            }
-            installer.doctor_with_dependencies.return_value = {
-                "status": "healthy",
-                "components": {"core": {"status": "healthy"}},
-                "kernel": {"status": "healthy"},
-                "hosts": {"status": "healthy"},
-                "dependencies": {"status": "healthy"},
-            }
+            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"createdPlugins": ["codex"]}
+            installer.doctor_with_dependencies.return_value = {"status": "healthy", "components": {"core": {"status": "healthy"}}, "kernel": {"status": "healthy"}, "hosts": {"status": "healthy"}, "dependencies": {"status": "healthy"}, }
             stream = io.StringIO()
             reporter = module.InstallReporter(stream=stream)
             with mock.patch.object(module, "load_installer", return_value=installer):
-                module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                    reporter=reporter,
-                )
+                module.install_latest(project, repository="Example/Project", branch="main", opener=opener, reporter=reporter, )
             self.assertIn("Verify installation", reporter.completed_operations)
             self.assertNotIn("Verify installation", reporter._in_flight)
-            self.assertLess(
-                reporter.completed_operations.index("Activate clients"),
-                reporter.completed_operations.index("Verify installation"),
-            )
-            self.assertTrue(
-                any("PASS Verify installation" in line for _t, line in reporter.traces)
-            )
+            self.assertLess(reporter.completed_operations.index("Activate clients"), reporter.completed_operations.index("Verify installation"), )
+            self.assertTrue(any("PASS Verify installation" in line for _t, line in reporter.traces))
 
     def test_root_pom_xml_enables_maven_tools_without_flag(self):
         module = load()
@@ -563,30 +394,12 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             opener, _ = self.opener([(COMMIT_ONE, "full")])
             installer = mock.Mock()
             installer.install_with_dependencies.return_value = project / ".chaos-engine"
-            installer.doctor_with_dependencies.return_value = {
-                "status": "healthy",
-                "components": {},
-                "kernel": {"status": "healthy"},
-                "hosts": {"status": "healthy"},
-                "dependencies": {"status": "healthy"},
-            }
-            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-                "createdPlugins": []
-            }
+            installer.doctor_with_dependencies.return_value = {"status": "healthy", "components": {}, "kernel": {"status": "healthy"}, "hosts": {"status": "healthy"}, "dependencies": {"status": "healthy"}, }
+            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"createdPlugins": []}
             with mock.patch.object(module, "load_installer", return_value=installer):
-                module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                )
-            self.assertTrue(
-                installer.install_with_dependencies.call_args.kwargs["with_maven_tools"]
-            )
-            self.assertEqual(
-                "native",
-                installer.install_with_dependencies.call_args.kwargs["maven_tools_mode"],
-            )
+                module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
+            self.assertTrue(installer.install_with_dependencies.call_args.kwargs["with_maven_tools"])
+            self.assertEqual("native", installer.install_with_dependencies.call_args.kwargs["maven_tools_mode"], )
 
     def test_advisory_memory_probe_does_not_fail_verify(self):
         module = load()
@@ -598,24 +411,14 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             installer.install_with_dependencies.return_value = project / ".chaos-engine"
             installer.doctor_with_dependencies.return_value = {
                 "status": "recovery-required",
-                "components": {
-                    "memory": {"status": "recovery-required", "taskImpact": "advisory"},
-                    "retrieval-config": {"status": "healthy", "taskImpact": "required"},
-                },
+                "components": {"memory": {"status": "recovery-required", "taskImpact": "advisory"}, "retrieval-config": {"status": "healthy", "taskImpact": "required"}, },
                 "kernel": {"status": "healthy"},
                 "hosts": {"status": "healthy"},
                 "dependencies": {"status": "healthy"},
             }
-            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-                "createdPlugins": []
-            }
+            installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"createdPlugins": []}
             with mock.patch.object(module, "load_installer", return_value=installer):
-                result = module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                )
+                result = module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
             self.assertEqual("recovery-required", result["doctor"]["status"])
             installer.uninstall_with_dependencies.assert_not_called()
 
@@ -631,25 +434,12 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             host.activate_detected_plugins.return_value = {"createdPlugins": ["codex"]}
             installer.doctor_with_dependencies.side_effect = RuntimeError("probe failed")
             # Implicit client signals select completion targets and skip this call.
-            quiet_clients = {
-                "CHAOS_ENGINE_HOST": "",
-                "CLAUDE_CODE_ENTRYPOINT": "",
-                "CLAUDE_PLUGIN_ROOT": "",
-                "CODEX_HOME": "",
-                "GROK_HOOK_EVENT": "",
-                "CURSOR_AGENT": "",
-                "CURSOR_CONVERSATION_ID": "",
-            }
+            quiet_clients = {"CHAOS_ENGINE_HOST": "", "CLAUDE_CODE_ENTRYPOINT": "", "CLAUDE_PLUGIN_ROOT": "", "CODEX_HOME": "", "GROK_HOOK_EVENT": "", "CURSOR_AGENT": "", "CURSOR_CONVERSATION_ID": "", }
 
             with mock.patch.dict(os.environ, quiet_clients, clear=False):
                 with mock.patch.object(module, "load_installer", return_value=installer):
                     with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                        module.install_latest(
-                            project,
-                            repository="Example/Project",
-                            branch="main",
-                            opener=opener,
-                        )
+                        module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
             host.activate_detected_plugins.assert_called_once_with(project)
             installer.uninstall_with_dependencies.assert_not_called()
@@ -668,12 +458,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
             with mock.patch.object(module, "load_installer", return_value=installer):
                 with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                    module.install_latest(
-                        project,
-                        repository="Example/Project",
-                        branch="main",
-                        opener=opener,
-                    )
+                    module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
             installer.uninstall_with_dependencies.assert_not_called()
             installer.rollback.assert_not_called()
@@ -692,12 +477,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
             with mock.patch.object(module, "load_installer", return_value=installer):
                 with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                    module.install_latest(
-                        project,
-                        repository="Example/Project",
-                        branch="main",
-                        opener=opener,
-                    )
+                    module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
             installer.rollback.assert_called_once_with(project.resolve())
             installer.uninstall_with_dependencies.assert_not_called()
@@ -714,11 +494,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             installer.install_with_dependencies.return_value = project / ".chaos-engine"
             installer.doctor_with_dependencies.return_value = {
                 "commit": COMMIT_TWO,
-                "components": {
-                    "hooks": {
-                        "status": "recovery-required", "taskImpact": "required"
-                    }
-                },
+                "components": {"hooks": {"status": "recovery-required", "taskImpact": "required"}},
                 "kernel": {"status": "healthy"},
                 "hosts": {"status": "healthy"},
                 "dependencies": {"status": "healthy"},
@@ -726,18 +502,10 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
             with mock.patch.object(module, "load_installer", return_value=installer):
                 with self.assertRaises(module.InstallHealthError) as raised:
-                    module.install_latest(
-                        project,
-                        repository="Example/Project",
-                        branch="main",
-                        opener=opener,
-                    )
+                    module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
             self.assertEqual(COMMIT_TWO, raised.exception.observed_upgrade_commit)
-            self.assertEqual(
-                (("hooks", "recovery-required"),),
-                raised.exception.observed_upgrade_components,
-            )
+            self.assertEqual((("hooks", "recovery-required"),), raised.exception.observed_upgrade_components, )
             installer.rollback.assert_called_once_with(project.resolve())
 
     def test_failed_doctor_without_exact_prior_keeps_health_error(self):
@@ -754,12 +522,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             installer.account_rollback_has_exact_prior_host_receipt.return_value = False
             installer.doctor_with_dependencies.return_value = {
                 "commit": COMMIT_TWO,
-                "components": {
-                    "hooks": {
-                        "status": "recovery-required",
-                        "taskImpact": "required",
-                    }
-                },
+                "components": {"hooks": {"status": "recovery-required", "taskImpact": "required", }},
                 "kernel": {"status": "healthy"},
                 "hosts": {"status": "healthy"},
                 "dependencies": {"status": "healthy"},
@@ -767,12 +530,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
             with mock.patch.object(module, "load_installer", return_value=installer):
                 with self.assertRaises(module.InstallHealthError) as raised:
-                    module.install_latest(
-                        project,
-                        repository="Example/Project",
-                        branch="main",
-                        opener=opener,
-                    )
+                    module.install_latest(project, repository="Example/Project", branch="main", opener=opener, )
 
             self.assertIn("hooks", str(raised.exception))
             self.assertNotIn("no exact prior host receipt", str(raised.exception))
@@ -785,18 +543,9 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             (project / ".chaos-engine-hosts.json").write_text("{}", encoding="utf-8")
             stderr = io.StringIO()
             with mock.patch.object(module.sys, "stderr", stderr):
-                module.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    ValueError(
-                        "ChaosEngine host receipt is installed but .chaos-engine core is missing"
-                    ),
-                    "Example/Project",
-                    project=project,
-                )
+                module.emit_install_failure("CE-INSTALL-FAILED", ValueError("ChaosEngine host receipt is installed but .chaos-engine core is missing"), "Example/Project", project=project, )
             text = stderr.getvalue()
-            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
-                encoding="utf-8"
-            )
+            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8")
             self.assertIn("Installation failed", text)
             self.assertIn("Fix locally with your agent", text)
             self.assertIn("issues/new?", text)
@@ -806,18 +555,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_upgrade_health_failure_issue_query_includes_sha_and_safe_components(self):
         module = load()
-        error = module.InstallHealthError(
-            "Verify installation",
-            {
-                "commit": COMMIT_TWO,
-                "components": {
-                    "hooks": {
-                        "status": "recovery-required", "taskImpact": "required",
-                        "detail": "hook-runtime-exit",
-                    }
-                },
-            },
-        )
+        error = module.InstallHealthError("Verify installation", {"commit": COMMIT_TWO, "components": {"hooks": {"status": "recovery-required", "taskImpact": "required", "detail": "hook-runtime-exit", }}, }, )
         error.observed_upgrade_commit = COMMIT_TWO
         error.observed_upgrade_components = (("hooks", "recovery-required"),)
         error.observed_upgrade_component_details = (("hooks", "hook-runtime-exit"),)
@@ -827,16 +565,11 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
         self.assertIn(f"observed_commit={COMMIT_TWO}", stderr.getvalue())
         self.assertIn("candidate_components=hooks%3Arecovery-required", stderr.getvalue())
-        self.assertIn(
-            "candidate_component_details=hooks%3Ahook-runtime-exit", stderr.getvalue()
-        )
+        self.assertIn("candidate_component_details=hooks%3Ahook-runtime-exit", stderr.getvalue())
 
     def test_cancel_after_successful_core_install_keeps_last_verified_generation(self):
         module = load()
-        cases = (
-            KeyboardInterrupt(),
-            module.InstallCancelled("ChaosEngine installation cancelled before Activate clients"),
-        )
+        cases = (KeyboardInterrupt(), module.InstallCancelled("ChaosEngine installation cancelled before Activate clients"), )
         for interrupt in cases:
             with self.subTest(error=type(interrupt).__name__):
                 with tempfile.TemporaryDirectory() as temporary:
@@ -898,10 +631,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                     mock.patch.object(module.sys, "argv", argv), \
                     mock.patch.object(module.sys, "stdout", io.StringIO()):
                 self.assertEqual(0, module.main())
-            self.assertEqual(
-                {"repository": "Harness/Source", "branch": "main"},
-                json.loads((project / module.INSTALL_SOURCE_RECORD).read_text(encoding="utf-8")),
-            )
+            self.assertEqual({"repository": "Harness/Source", "branch": "main"}, json.loads((project / module.INSTALL_SOURCE_RECORD).read_text(encoding="utf-8")), )
 
     def opener(self, commits: list[tuple[str, str]]):
         calls: list[str] = []
@@ -911,16 +641,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
         commit, marker = commits[0]
         payload = source_payload(marker)
         packs = pack_payload()
-        tree_body = json.dumps(
-            {
-                "tree": [
-                    blob_tree_entry(f"chaos-engine/{relative}", content)
-                    for relative, content in payload.items()
-                ]
-                + [blob_tree_entry(path, content) for path, content in packs.items()],
-                "truncated": False,
-            }
-        ).encode()
+        tree_body = json.dumps({"tree": [blob_tree_entry(f"chaos-engine/{relative}", content) for relative, content in payload.items()] + [blob_tree_entry(path, content) for path, content in packs.items()], "truncated": False, }).encode()
         commit_body = json.dumps({"sha": commit}).encode()
 
         def open_url(request, timeout=0):
@@ -949,25 +670,12 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             builds.append(marker)
             return real(marker)
 
-        with mock.patch(
-            "tests.scripts.test_chaos_engine_bootstrap.source_payload",
-            side_effect=counting,
-        ):
+        with mock.patch("tests.scripts.test_chaos_engine_bootstrap.source_payload", side_effect=counting, ):
             open_url, _calls = self.opener([(COMMIT_ONE, "full")])
-            tree_req = SimpleNamespace(
-                full_url=(
-                    f"https://api.github.com/repos/ShaftHQ/SHAFT_ENGINE/git/trees/"
-                    f"{COMMIT_ONE}?recursive=1"
-                )
-            )
+            tree_req = SimpleNamespace(full_url=(f"https://api.github.com/repos/ShaftHQ/SHAFT_ENGINE/git/trees/" f"{COMMIT_ONE}?recursive=1"))
             open_url(tree_req)
             for _ in range(20):
-                blob_req = SimpleNamespace(
-                    full_url=(
-                        f"https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/"
-                        f"{COMMIT_ONE}/chaos-engine/bootstrap-marker.txt"
-                    )
-                )
+                blob_req = SimpleNamespace(full_url=(f"https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/" f"{COMMIT_ONE}/chaos-engine/bootstrap-marker.txt"))
                 body = open_url(blob_req)
                 self.assertEqual(b"full", body.getvalue())
         self.assertEqual(["full"], builds)
@@ -980,50 +688,23 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             project.mkdir()
             open_one, calls = self.opener([(COMMIT_ONE, "one")])
 
-            first = module.install_latest(
-                project,
-                repository="ShaftHQ/SHAFT_ENGINE",
-                branch="main",
-                skip_tools=True,
-                opener=open_one,
-            )
+            first = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_one, )
 
             self.assertEqual(COMMIT_ONE, first["commit"])
             manifest = json.loads((project / ".chaos-engine/manifest.json").read_text(encoding="utf-8"))
             payload = (Path(__file__).resolve().parents[2] / "VERSION").read_text(encoding="utf-8").strip()
-            self.assertEqual(
-                {
-                    "kind": "git-digest",
-                    "repositorySha256": mock.ANY,
-                    "branchSha256": mock.ANY,
-                    "commit": COMMIT_ONE,
-                    "version": payload,
-                },
-                manifest["source"],
-            )
+            self.assertEqual({"kind": "git-digest", "repositorySha256": mock.ANY, "branchSha256": mock.ANY, "commit": COMMIT_ONE, "version": payload, }, manifest["source"], )
             self.assertEqual("portable", manifest["distribution"]["id"])
             self.assertNotIn("shaft", (project / ".chaos-engine/manifest.json").read_text().casefold())
             self.assertTrue(any("api.github.com/repos/ShaftHQ/SHAFT_ENGINE/commits/main" in call for call in calls))
 
             open_two, _ = self.opener([(COMMIT_TWO, "two")])
-            updated = module.install_latest(
-                project,
-                repository="ShaftHQ/SHAFT_ENGINE",
-                branch="main",
-                skip_tools=True,
-                opener=open_two,
-            )
+            updated = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=open_two, )
             self.assertEqual(COMMIT_TWO, updated["commit"])
 
             before = (project / ".chaos-engine/manifest.json").read_bytes()
             with mock.patch.object(module.time, "sleep"):
-                deferred = module.install_latest(
-                    project,
-                    repository="ShaftHQ/SHAFT_ENGINE",
-                    branch="main",
-                    skip_tools=True,
-                    opener=mock.Mock(side_effect=OSError("offline")),
-                )
+                deferred = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=mock.Mock(side_effect=OSError("offline")), )
             self.assertEqual("upgrade-skipped", deferred["status"])
             self.assertEqual("CE-UPGRADE-DEFERRED", deferred["error"])
             self.assertEqual(COMMIT_TWO, deferred["commit"])
@@ -1032,9 +713,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_public_default_path_installs_healthy_hosts_and_local_tools(self):
         module = load()
-        dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency", runtime_root(ROOT) / "dependencies.py"
-        )
+        dependency = importlib.util.spec_from_file_location("bootstrap_dependency", runtime_root(ROOT) / "dependencies.py")
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
         dependency_module = importlib.util.module_from_spec(dependency)
@@ -1058,13 +737,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                 return dependency_module.repair(runtime, specification, runner=runner)
 
             with mock.patch.dict(os.environ, {data_variable: str(data_root)}, clear=False):
-                result = module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                    provisioner=provisioner,
-                )
+                result = module.install_latest(project, repository="Example/Project", branch="main", opener=opener, provisioner=provisioner, )
 
                 installed = module.load_installer(project / ".chaos-engine")
                 status = installed.status_with_dependencies(project)
@@ -1072,54 +745,24 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             self.assertEqual("healthy", status["status"])
             self.assertEqual("healthy", status["hosts"]["status"])
             self.assertEqual("healthy", status["dependencies"]["status"])
-            self.assertEqual(
-                {
-                    "core",
-                    "skills",
-                    "playbooks",
-                    "hooks",
-                    "plugins",
-                    "roles",
-                    "mcps",
-                    "tools",
-                    "memory",
-                    "mempalace",
-                    "graphify",
-                    "maven-tools-mcp",
-                    "retrieval-config",
-                    "projection-policy",
-                },
-                set(status["components"]),
-            )
+            self.assertEqual({"core", "skills", "playbooks", "hooks", "plugins", "roles", "mcps", "tools", "memory", "mempalace", "graphify", "maven-tools-mcp", "retrieval-config", "projection-policy", }, set(status["components"]), )
             removed = "de" + "ja"
             self.assertNotIn(removed, status["components"])
             self.assertEqual("absent", status["components"]["maven-tools-mcp"]["status"])
             self.assertEqual("optional", status["components"]["maven-tools-mcp"]["taskImpact"])
             self.assertEqual("empty", status["components"]["mempalace"]["status"])
-            self.assertTrue(all(
-                component["status"] == "healthy"
-                for name, component in status["components"].items()
-                if name not in {"maven-tools-mcp", "mempalace"}
-            ))
+            self.assertTrue(all(component["status"] == "healthy" for name, component in status["components"].items() if name not in {"maven-tools-mcp", "mempalace"}))
             self.assertTrue(project.joinpath(".agents/skills/chaos-engine/SKILL.md").is_file())
             self.assertTrue(project.joinpath(".mcp.json").is_file())
 
             same, _ = self.opener([(COMMIT_ONE, "full")])
             with mock.patch.dict(os.environ, {data_variable: str(data_root)}, clear=False):
-                repeated = module.install_latest(
-                    project,
-                    repository="example/project",
-                    branch="main",
-                    opener=same,
-                    provisioner=provisioner,
-                )
+                repeated = module.install_latest(project, repository="example/project", branch="main", opener=same, provisioner=provisioner, )
             self.assertEqual(COMMIT_ONE, repeated["commit"])
 
     def test_public_bootstrap_upgrade_repairs_missing_mempalace(self):
         module = load()
-        dependency = importlib.util.spec_from_file_location(
-            "bootstrap_dependency_upgrade", runtime_root(ROOT) / "dependencies.py"
-        )
+        dependency = importlib.util.spec_from_file_location("bootstrap_dependency_upgrade", runtime_root(ROOT) / "dependencies.py")
         if dependency is None or dependency.loader is None:
             raise RuntimeError("dependency test module could not be loaded")
         dependency_module = importlib.util.module_from_spec(dependency)
@@ -1140,37 +783,17 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                 return dependency_module.repair(runtime, specification, runner=runner)
 
             initial, _ = self.opener([(COMMIT_ONE, "fresh")])
-            module.install_latest(
-                project,
-                repository="Example/Project",
-                branch="main",
-                opener=initial,
-                provisioner=provisioner,
-                distribution="repository",
-            )
-            mempalace = Path(
-                dependency_module.executable(
-                    project / ".chaos-engine-runtime/bin", "mempalace"
-                )
-            )
+            module.install_latest(project, repository="Example/Project", branch="main", opener=initial, provisioner=provisioner, distribution="repository", )
+            mempalace = Path(dependency_module.executable(project / ".chaos-engine-runtime/bin", "mempalace"))
             mempalace.unlink()
 
             upgrade, _ = self.opener([(COMMIT_TWO, "upgrade")])
-            result = module.install_latest(
-                project,
-                repository="Example/Project",
-                branch="main",
-                opener=upgrade,
-                provisioner=provisioner,
-                distribution="repository",
-            )
+            result = module.install_latest(project, repository="Example/Project", branch="main", opener=upgrade, provisioner=provisioner, distribution="repository", )
 
             self.assertEqual(COMMIT_TWO, result["commit"])
             self.assertTrue(mempalace.is_file())
             installed = module.load_installer(project / ".chaos-engine")
-            self.assertEqual(
-                "healthy", installed.status_with_dependencies(project)["dependencies"]["status"]
-            )
+            self.assertEqual("healthy", installed.status_with_dependencies(project)["dependencies"]["status"])
 
     def test_existing_local_install_adopts_git_provenance_through_staged_update(self):
         module = load()
@@ -1179,27 +802,15 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             project.mkdir()
             installer = module.load_installer(ROOT)
             installer.install(project, ROOT, COMMIT_ONE)
-            before = json.loads(
-                (project / ".chaos-engine/manifest.json").read_text(encoding="utf-8")
-            )
+            before = json.loads((project / ".chaos-engine/manifest.json").read_text(encoding="utf-8"))
             self.assertEqual("local", before["source"]["kind"])
             opener, _ = self.opener([(COMMIT_ONE, "")])
 
-            result = module.install_latest(
-                project,
-                repository="Example/Project",
-                branch="main",
-                skip_tools=True,
-                opener=opener,
-            )
+            result = module.install_latest(project, repository="Example/Project", branch="main", skip_tools=True, opener=opener, )
 
             self.assertEqual(COMMIT_ONE, result["commit"])
-            current = json.loads(
-                (project / ".chaos-engine/manifest.json").read_text(encoding="utf-8")
-            )
-            backup = json.loads(
-                (project / ".chaos-engine.backup/manifest.json").read_text(encoding="utf-8")
-            )
+            current = json.loads((project / ".chaos-engine/manifest.json").read_text(encoding="utf-8"))
+            backup = json.loads((project / ".chaos-engine.backup/manifest.json").read_text(encoding="utf-8"))
             self.assertEqual("git-digest", current["source"]["kind"])
             self.assertNotIn("repository", current["source"])
             self.assertEqual(before, backup)
@@ -1216,13 +827,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             opener, _ = self.opener([(COMMIT_ONE, "")])
 
             with self.assertRaisesRegex(RuntimeError, "offline"):
-                module.install_latest(
-                    project,
-                    repository="Example/Project",
-                    branch="main",
-                    opener=opener,
-                    provisioner=lambda *_args: (_ for _ in ()).throw(RuntimeError("offline")),
-                )
+                module.install_latest(project, repository="Example/Project", branch="main", opener=opener, provisioner=lambda *_args: (_ for _ in ()).throw(RuntimeError("offline")), )
 
             self.assertEqual(before, manifest_path.read_bytes())
 
@@ -1236,35 +841,20 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                     subprocess.run(  # nosec B603 B607 - fixed local Git fixture command.
                         ["git", "init", "--quiet"], cwd=project, check=True
                     )
-                    remote = (
-                        "https://github.com/example/project.git"
-                        if kind == "github"
-                        else "https://git.example/project.git"
-                    )
+                    remote = ("https://github.com/example/project.git" if kind == "github" else "https://git.example/project.git")
                     subprocess.run(  # nosec B603 B607 - fixed local Git fixture command.
                         ["git", "remote", "add", "origin", remote], cwd=project, check=True
                     )
                 opener, _ = self.opener([(COMMIT_ONE, kind)])
 
-                result = module.install_latest(
-                    project,
-                    repository="ShaftHQ/SHAFT_ENGINE",
-                    branch="main",
-                    skip_tools=True,
-                    opener=opener,
-                )
+                result = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=opener, )
 
                 self.assertEqual(COMMIT_ONE, result["commit"])
                 self.assertTrue((project / ".chaos-engine/skills/chaos-engine/SKILL.md").is_file())
 
     def test_omitted_branch_uses_the_configured_upstream_default(self):
         module = load()
-        responses = iter(
-            (
-                Response(json.dumps({"default_branch": "trunk"}).encode()),
-                Response(json.dumps({"sha": COMMIT_ONE}).encode()),
-            )
-        )
+        responses = iter((Response(json.dumps({"default_branch": "trunk"}).encode()), Response(json.dumps({"sha": COMMIT_ONE}).encode()), ))
         calls: list[str] = []
 
         def opener(request, **_kwargs):
@@ -1301,29 +891,14 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_repository_accepts_the_full_github_url_form(self):
         """#6230 (Refs): the documented URL form resolves to owner/name before any request."""
         module = load()
-        for value in (
-            "ShaftHQ/SHAFT_ENGINE",
-            "https://github.com/ShaftHQ/SHAFT_ENGINE",
-            "https://github.com/ShaftHQ/SHAFT_ENGINE.git",
-            "https://github.com/ShaftHQ/SHAFT_ENGINE/",
-        ):
+        for value in ("ShaftHQ/SHAFT_ENGINE", "https://github.com/ShaftHQ/SHAFT_ENGINE", "https://github.com/ShaftHQ/SHAFT_ENGINE.git", "https://github.com/ShaftHQ/SHAFT_ENGINE/", ):
             with self.subTest(value=value):
                 self.assertEqual("ShaftHQ/SHAFT_ENGINE", module.normalize_repository(value))
-                arguments = module.parser().parse_args(
-                    ["--project", ".", "--repository", value, "--branch", "main"]
-                )
+                arguments = module.parser().parse_args(["--project", ".", "--repository", value, "--branch", "main"])
                 self.assertEqual("ShaftHQ/SHAFT_ENGINE", arguments.repository)
                 opener = mock.Mock(side_effect=AssertionError("network lookup was attempted"))
-                self.assertEqual(
-                    (COMMIT_ONE, COMMIT_ONE), module.resolve_latest(value, COMMIT_ONE, opener)
-                )
-        for value in (
-            "http://github.com/ShaftHQ/SHAFT_ENGINE",
-            "https://gitlab.com/ShaftHQ/SHAFT_ENGINE",
-            "https://github.com/ShaftHQ",
-            "https://github.com/ShaftHQ/SHAFT_ENGINE/tree/main",
-            "https://github.com/../SHAFT_ENGINE",
-        ):
+                self.assertEqual((COMMIT_ONE, COMMIT_ONE), module.resolve_latest(value, COMMIT_ONE, opener))
+        for value in ("http://github.com/ShaftHQ/SHAFT_ENGINE", "https://gitlab.com/ShaftHQ/SHAFT_ENGINE", "https://github.com/ShaftHQ", "https://github.com/ShaftHQ/SHAFT_ENGINE/tree/main", "https://github.com/../SHAFT_ENGINE", ):
             with self.subTest(rejected=value):
                 with self.assertRaisesRegex(ValueError, "owner/repository"):
                     module.resolve_latest(value, "main", opener=mock.Mock())
@@ -1331,79 +906,38 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
     def test_manifest_owner_rejects_unresolvable_git_provenance(self):
         module = load()
         installer = module.load_installer(ROOT)
-        invalid = (
-            {"kind": "git", "repository": "owner/..", "branch": "main", "commit": COMMIT_ONE},
-            {"kind": "git", "repository": "not a repo", "branch": "../main", "commit": COMMIT_ONE},
-        )
+        invalid = ({"kind": "git", "repository": "owner/..", "branch": "main", "commit": COMMIT_ONE}, {"kind": "git", "repository": "not a repo", "branch": "../main", "commit": COMMIT_ONE}, )
         for source_record in invalid:
             with self.subTest(source_record=source_record), tempfile.TemporaryDirectory() as temporary:
                 project = Path(temporary)
                 with self.assertRaisesRegex(ValueError, "source record"):
-                    installer.install(
-                        project,
-                        ROOT,
-                        COMMIT_ONE,
-                        source_record=source_record,
-                    )
+                    installer.install(project, ROOT, COMMIT_ONE, source_record=source_record, )
                 self.assertFalse((project / ".chaos-engine").exists())
 
     def test_git_invalid_branches_are_rejected_by_bootstrap_and_manifest_owner(self):
         module = load()
         installer = module.load_installer(ROOT)
-        for branch in (
-            "/main",
-            "main/",
-            "main//child",
-            "main.",
-            "main.lock",
-            "HEAD",
-            "main\x7fhidden",
-        ):
+        for branch in ("/main", "main/", "main//child", "main.", "main.lock", "HEAD", "main\x7fhidden", ):
             with self.subTest(branch=branch), tempfile.TemporaryDirectory() as temporary:
                 opener = mock.Mock()
                 with self.assertRaisesRegex(ValueError, "branch is invalid"):
                     module.resolve_latest("example/project", branch, opener=opener)
                 opener.assert_not_called()
                 with self.assertRaisesRegex(ValueError, "source record"):
-                    installer.install(
-                        Path(temporary),
-                        ROOT,
-                        COMMIT_ONE,
-                        source_record={
-                            "kind": "git",
-                            "repository": "example/project",
-                            "branch": branch,
-                            "commit": COMMIT_ONE,
-                        },
-                    )
+                    installer.install(Path(temporary), ROOT, COMMIT_ONE, source_record={"kind": "git", "repository": "example/project", "branch": branch, "commit": COMMIT_ONE, }, )
 
         opener = mock.Mock(return_value=Response(json.dumps({"sha": COMMIT_ONE}).encode()))
         self.assertEqual((COMMIT_ONE, "@"), module.resolve_latest("example/project", "@", opener=opener))
 
     def test_source_tree_escape_truncation_and_unexpected_layout_are_rejected(self):
         module = load()
-        cases = (
-            ({"tree": [{"path": "chaos-engine/../escape.txt"}], "truncated": False}, "unsafe"),
-            ({"tree": [{"path": "unexpected/file.txt"}], "truncated": False}, "layout"),
-            ({"tree": [], "truncated": True}, "incomplete"),
-        )
+        cases = (({"tree": [{"path": "chaos-engine/../escape.txt"}], "truncated": False}, "unsafe"), ({"tree": [{"path": "unexpected/file.txt"}], "truncated": False}, "layout"), ({"tree": [], "truncated": True}, "incomplete"), )
         for tree, message in cases:
             with self.subTest(message=message), tempfile.TemporaryDirectory() as temporary:
-                responses = iter(
-                    (
-                        Response(json.dumps({"sha": COMMIT_ONE}).encode()),
-                        Response(json.dumps(tree).encode()),
-                    )
-                )
+                responses = iter((Response(json.dumps({"sha": COMMIT_ONE}).encode()), Response(json.dumps(tree).encode()), ))
 
                 with self.assertRaisesRegex(ValueError, message):
-                    module.install_latest(
-                        Path(temporary),
-                        repository="ShaftHQ/SHAFT_ENGINE",
-                        branch="main",
-                        skip_tools=True,
-                        opener=lambda *_args, **_kwargs: next(responses),
-                    )
+                    module.install_latest(Path(temporary), repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=lambda *_args, **_kwargs: next(responses), )
 
                 self.assertFalse((Path(temporary) / ".chaos-engine").exists())
 
@@ -1447,27 +981,13 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             self.assertFalse((source / "assets/brand/symbol-light.svg").exists())
             self.assertFalse((source / "docs/research.md").exists())
             self.assertFalse((source / "docs/standalone.md").exists())
-            self.assertFalse(
-                any(
-                    "symbol-light.svg" in url
-                    or url.endswith("docs/research.md")
-                    or url.endswith("docs/standalone.md")
-                    for url in requested
-                    if "git/trees" not in url
-                )
-            )
+            self.assertFalse(any("symbol-light.svg" in url or url.endswith("docs/research.md") or url.endswith("docs/standalone.md") for url in requested if "git/trees" not in url))
 
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_download_source_keeps_git_executable_bit(self):
         """A portable install must keep 100755 harness scripts runnable."""
         module = load()
-        tree = {
-            "truncated": False,
-            "tree": [
-                blob_tree_entry("chaos-engine/skills/chaos-engine/SKILL.md", b"skill"),
-                blob_tree_entry("chaos-engine/install.sh", b"#!", mode="100755"),
-            ],
-        }
+        tree = {"truncated": False, "tree": [blob_tree_entry("chaos-engine/skills/chaos-engine/SKILL.md", b"skill"), blob_tree_entry("chaos-engine/install.sh", b"#!", mode="100755"), ], }
 
         def opener(request, timeout=0):
             del timeout
@@ -1488,16 +1008,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
 
     def test_download_source_fetches_selected_blobs_in_parallel(self):
         module = load()
-        tree = {
-            "truncated": False,
-            "tree": [
-                blob_tree_entry(f"chaos-engine/file-{index}.txt", b"data")
-                for index in range(6)
-            ]
-            + [
-                blob_tree_entry("chaos-engine/skills/chaos-engine/SKILL.md", b"skill")
-            ],
-        }
+        tree = {"truncated": False, "tree": [blob_tree_entry(f"chaos-engine/file-{index}.txt", b"data") for index in range(6)] + [blob_tree_entry("chaos-engine/skills/chaos-engine/SKILL.md", b"skill")], }
         lock = threading.Lock()
         in_flight = 0
         peak = 0
@@ -1522,9 +1033,7 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
             cache = Path(temporary) / "blob-cache"
             cache.mkdir()
             with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
-                source = module.download_source(
-                    "owner/repo", COMMIT_ONE, Path(temporary), opener=opener
-                )
+                source = module.download_source("owner/repo", COMMIT_ONE, Path(temporary), opener=opener)
             self.assertTrue((source / "skills/chaos-engine/SKILL.md").is_file())
             self.assertTrue((source / "file-0.txt").is_file())
             self.assertGreater(peak, 1)
@@ -1549,12 +1058,7 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
 
     def gh(self, stdout=None, *, returncode=0, error=None):
         which = mock.patch.object(self.module.shutil, "which", return_value="/usr/bin/gh")
-        run = mock.patch.object(
-            self.module.subprocess,
-            "run",
-            side_effect=error,
-            return_value=subprocess.CompletedProcess(["gh"], returncode, stdout or "", ""),
-        )
+        run = mock.patch.object(self.module.subprocess, "run", side_effect=error, return_value=subprocess.CompletedProcess(["gh"], returncode, stdout or "", ""), )
         return which, run
 
     def authorization(self, url=API):
@@ -1604,17 +1108,12 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
 
     def rate_limited(self, code=403):
         reset = int(time.time()) + 1800
-        return urllib.error.HTTPError(
-            self.API, code, "rate limit exceeded",
-            {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}, None,
-        ), reset
+        return urllib.error.HTTPError(self.API, code, "rate limit exceeded", {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}, None, ), reset
 
     def test_anonymous_rate_limit_names_the_exact_fix_and_reset_time(self):
         error, reset = self.rate_limited()
         opener = mock.Mock(side_effect=error)
-        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(
-            RuntimeError
-        ) as raised:
+        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(RuntimeError) as raised:
             self.module.read_response(opener, self.API, sleeper=mock.Mock())
         message = str(raised.exception)
         self.assertIn("rate limit", message)
@@ -1632,9 +1131,7 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GH_TOKEN": self.FIXTURE_VALUE}), self.assertRaises(RuntimeError) as raised:
             self.module.read_response(opener, self.API, sleeper=mock.Mock())
         with mock.patch("sys.stderr", stderr):
-            self.module.emit_install_failure(
-                self.module.classify_install_error(raised.exception), raised.exception, "ShaftHQ/SHAFT_ENGINE"
-            )
+            self.module.emit_install_failure(self.module.classify_install_error(raised.exception), raised.exception, "ShaftHQ/SHAFT_ENGINE")
         output = stderr.getvalue()
         self.assertIn("Installation failed", output)
         self.assertIn("Fix locally with your agent", output)
@@ -1645,20 +1142,14 @@ class GitHubAuthAndRateLimitTest(unittest.TestCase):
 
     def test_forbidden_without_rate_limit_headers_keeps_the_generic_error(self):
         forbidden = urllib.error.HTTPError(self.API, 403, "Forbidden", {}, None)
-        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(
-            RuntimeError
-        ) as raised:
+        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(RuntimeError) as raised:
             self.module.read_response(mock.Mock(side_effect=forbidden), self.API, sleeper=mock.Mock())
-        self.assertEqual(
-            "unable to resolve latest ChaosEngine from the configured upstream", str(raised.exception)
-        )
+        self.assertEqual("unable to resolve latest ChaosEngine from the configured upstream", str(raised.exception))
 
     def test_rate_limit_reason_without_headers_names_status_and_safe_path(self):
         url = self.API + "?access_token=should-not-leak"
         limited = urllib.error.HTTPError(url, 403, "rate limit exceeded", {}, None)
-        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(
-            RuntimeError
-        ) as raised:
+        with mock.patch.object(self.module.shutil, "which", return_value=None), self.assertRaises(RuntimeError) as raised:
             self.module.read_response(mock.Mock(side_effect=limited), url, sleeper=mock.Mock())
         message = str(raised.exception)
         self.assertIn("403", message)
@@ -1700,9 +1191,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
 
     def test_summary_counts_components_the_way_doctor_does(self):
         module = load()
-        installer_spec = importlib.util.spec_from_file_location(
-            "ce_install_6493", installer_root(ROOT) / "install.py"
-        )
+        installer_spec = importlib.util.spec_from_file_location("ce_install_6493", installer_root(ROOT) / "install.py")
         installer = importlib.util.module_from_spec(installer_spec)
         installer_spec.loader.exec_module(installer)
 
@@ -1733,12 +1222,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / ".chaos-engine"
             target.mkdir()
-            (target / "install.py").write_text(
-                "def doctor_with_dependencies(project, **options):\n"
-                + f"    return {{'status': 'healthy', 'components': {self.DOCTOR['components']!r}, "
-                + "'options': options}\n",
-                encoding="utf-8",
-            )
+            (target / "install.py").write_text("def doctor_with_dependencies(project, **options):\n" + f"    return {{'status': 'healthy', 'components': {self.DOCTOR['components']!r}, " + "'options': options}\n", encoding="utf-8", )
             fallback = {"status": "healthy", "components": {"core": {"status": "healthy"}}}
 
             document = module.final_install_doctor(target, Path(temporary), fallback)
@@ -1757,11 +1241,7 @@ class InstallSummaryMatchesDoctorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / ".chaos-engine"
             target.mkdir()
-            (target / "install.py").write_text(
-                "def doctor_with_dependencies(project, **options):\n"
-                + f"    return {{'components': {self.DOCTOR['components']!r}, 'options': options}}\n",
-                encoding="utf-8",
-            )
+            (target / "install.py").write_text("def doctor_with_dependencies(project, **options):\n" + f"    return {{'components': {self.DOCTOR['components']!r}, 'options': options}}\n", encoding="utf-8", )
             gate = module.verify_gate_doctor(downloaded, target, Path(temporary))
             summary = module.final_install_doctor(target, Path(temporary), {})
             fallback = module.verify_gate_doctor(downloaded, Path(temporary) / "absent", Path(temporary))
@@ -1798,9 +1278,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
     def _core(self, project: Path, commit: str = COMMIT_ONE) -> dict[str, bytes]:
         core = project / ".chaos-engine"
         core.mkdir()
-        (core / "manifest.json").write_text(
-            json.dumps({"source": {"commit": commit}}) + "\n", encoding="utf-8"
-        )
+        (core / "manifest.json").write_text(json.dumps({"source": {"commit": commit}}) + "\n", encoding="utf-8")
         (core / "install.py").write_text(
             "def doctor_with_dependencies(project, verify_clients=True, probe_retrieve=False):\n"
             f"    return {{'status': 'healthy', 'commit': {commit!r}, "
@@ -1808,19 +1286,11 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             encoding="utf-8",
         )
         (core / "marker.txt").write_text("keep\n", encoding="utf-8")
-        return {
-            path.relative_to(core).as_posix(): path.read_bytes()
-            for path in core.rglob("*")
-            if path.is_file()
-        }
+        return {path.relative_to(core).as_posix(): path.read_bytes() for path in core.rglob("*") if path.is_file()}
 
     def _snapshot(self, project: Path) -> dict[str, bytes]:
         core = project / ".chaos-engine"
-        return {
-            path.relative_to(core).as_posix(): path.read_bytes()
-            for path in core.rglob("*")
-            if path.is_file()
-        }
+        return {path.relative_to(core).as_posix(): path.read_bytes() for path in core.rglob("*") if path.is_file()}
 
     def _opener_504_after_resolve(self, commit: str = COMMIT_ONE):
         def open_url(request, timeout=0):
@@ -1839,17 +1309,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             before = self._core(project, COMMIT_ONE)
             stream = io.StringIO()
             reporter = module.InstallReporter(stream=stream)
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ):
-                result = module.install_latest(
-                    project,
-                    repository="ShaftHQ/SHAFT_ENGINE",
-                    branch="main",
-                    skip_tools=True,
-                    opener=self._opener_504_after_resolve(),
-                    reporter=reporter,
-                )
+            with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None):
+                result = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=self._opener_504_after_resolve(), reporter=reporter, )
             self.assertEqual(before, self._snapshot(project))
             self.assertFalse((project / ".chaos-engine.backup").exists())
             self.assertEqual("upgrade-skipped", result["status"])
@@ -1878,29 +1339,16 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             before = self._core(project, COMMIT_ONE)
             stderr = io.StringIO()
             stdout = io.StringIO()
-            argv = [
-                "bootstrap.py",
-                "--project",
-                str(project),
-                "--repository",
-                "ShaftHQ/SHAFT_ENGINE",
-                "--branch",
-                "main",
-                "--skip-tools",
-            ]
+            argv = ["bootstrap.py", "--project", str(project), "--repository", "ShaftHQ/SHAFT_ENGINE", "--branch", "main", "--skip-tools", ]
             real_install_latest = module.install_latest
 
             def install_latest_with_opener(*args, **kwargs):
                 kwargs.setdefault("opener", self._opener_504_after_resolve())
                 return real_install_latest(*args, **kwargs)
 
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ), mock.patch.object(
+            with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), mock.patch.object(
                 module, "install_latest", install_latest_with_opener
-            ), mock.patch.object(module.sys, "argv", argv), mock.patch.object(
-                module.sys, "stderr", stderr
-            ), mock.patch.object(module.sys, "stdout", stdout):
+            ), mock.patch.object(module.sys, "argv", argv), mock.patch.object(module.sys, "stderr", stderr), mock.patch.object(module.sys, "stdout", stdout):
                 self.assertEqual(0, module.main())
             self.assertEqual(before, self._snapshot(project))
             payload = json.loads(stdout.getvalue())
@@ -1916,29 +1364,16 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             project = Path(temporary)
             stderr = io.StringIO()
             stdout = io.StringIO()
-            argv = [
-                "bootstrap.py",
-                "--project",
-                str(project),
-                "--repository",
-                "ShaftHQ/SHAFT_ENGINE",
-                "--branch",
-                "main",
-                "--skip-tools",
-            ]
+            argv = ["bootstrap.py", "--project", str(project), "--repository", "ShaftHQ/SHAFT_ENGINE", "--branch", "main", "--skip-tools", ]
             real_install_latest = module.install_latest
 
             def install_latest_with_opener(*args, **kwargs):
                 kwargs.setdefault("opener", self._opener_504_after_resolve())
                 return real_install_latest(*args, **kwargs)
 
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ), mock.patch.object(
+            with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), mock.patch.object(
                 module, "install_latest", install_latest_with_opener
-            ), mock.patch.object(module.sys, "argv", argv), mock.patch.object(
-                module.sys, "stderr", stderr
-            ), mock.patch.object(module.sys, "stdout", stdout):
+            ), mock.patch.object(module.sys, "argv", argv), mock.patch.object(module.sys, "stderr", stderr), mock.patch.object(module.sys, "stdout", stdout):
                 self.assertEqual(1, module.main())
             self.assertFalse((project / ".chaos-engine").exists())
             self.assertIn("Installation failed", stderr.getvalue())
@@ -1960,13 +1395,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
 
     def test_source_directory_tree_sha_matches_git(self):
         module = load()
-        sha = module.source_directory_tree_sha(
-            {
-                "VERSION": (b"1\n", False),
-                "sub/a.txt": (b"hello", False),
-                "install.sh": (b"#!/bin/sh\n", True),
-            }
-        )
+        sha = module.source_directory_tree_sha({"VERSION": (b"1\n", False), "sub/a.txt": (b"hello", False), "install.sh": (b"#!/bin/sh\n", True), })
         self.assertEqual("54ecb56f2a2fb2a1d28f3df421a695781f788330", sha)
 
     def test_download_requests_chaos_engine_subtree_not_whole_repo(self):
@@ -2021,15 +1450,10 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary)
-            source = module.download_source(
-                "ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener
-            )
+            source = module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener)
             self.assertEqual(skill, (source / "skills/chaos-engine/SKILL.md").read_bytes())
             self.assertEqual(profile, (destination / "shaft-skills/ce-pack/profile.json").read_bytes())
-            self.assertEqual(
-                addon,
-                (destination / "shaft-skills/ce-addons/shaft-engine-users/addon.json").read_bytes(),
-            )
+            self.assertEqual(addon, (destination / "shaft-skills/ce-addons/shaft-engine-users/addon.json").read_bytes(), )
             self.assertFalse((destination / "shaft-engine").exists())
             self.assertFalse((destination / "shaft-skills/README.md").exists())
         self.assertTrue(any(url.endswith(f"/git/trees/{COMMIT_ONE}") for url in urls))
@@ -2048,18 +1472,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
         entry = blob_tree_entry("chaos-engine/skills/chaos-engine/SKILL.md", skill)
         tree = {"truncated": False, "tree": [entry]}
         prefix = f"SHAFT_ENGINE-{COMMIT_ONE}"
-        good = _gzip_tarball(
-            {
-                f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": skill,
-                f"{prefix}/shaft-engine/pom.xml": b"<project/>",
-            }
-        )
-        bad = _gzip_tarball(
-            {
-                f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": b"not-the-tree",
-                f"{prefix}/shaft-engine/pom.xml": b"<project/>",
-            }
-        )
+        good = _gzip_tarball({f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": skill, f"{prefix}/shaft-engine/pom.xml": b"<project/>", })
+        bad = _gzip_tarball({f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": b"not-the-tree", f"{prefix}/shaft-engine/pom.xml": b"<project/>", })
 
         def opener(archive: bytes):
             def open_url(request, timeout=0):
@@ -2078,12 +1492,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             cache = Path(temporary) / "cache-good"
             with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
                 with mock.patch.object(module.time, "sleep"):
-                    source = module.download_source(
-                        "ShaftHQ/SHAFT_ENGINE",
-                        COMMIT_ONE,
-                        destination,
-                        opener=opener(good),
-                    )
+                    source = module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener(good), )
             self.assertEqual(skill, (source / "skills/chaos-engine/SKILL.md").read_bytes())
             self.assertFalse((destination / "shaft-engine").exists())
             self.assertFalse((destination / "outside.txt").exists())
@@ -2093,15 +1502,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             # tarball integrity checks (#594/#595 download cache).
             cache = Path(temporary) / "cache-bad"
             with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CACHE_DIR": str(cache)}):
-                with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                    module, "resolve_local_clone", return_value=None
-                ), self.assertRaisesRegex(ValueError, "does not match"):
-                    module.download_source(
-                        "ShaftHQ/SHAFT_ENGINE",
-                        COMMIT_ONE,
-                        Path(temporary),
-                        opener=opener(bad),
-                    )
+                with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), self.assertRaisesRegex(ValueError, "does not match"):
+                    module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, Path(temporary), opener=opener(bad), )
 
     def _tree_sha_tarball_opener(self, module, archive: bytes, *, core_files, pack_files, addon_files):
         core_sha = module.source_directory_tree_sha(core_files)
@@ -2117,17 +1519,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
                 {"path": "shaft-engine", "mode": "040000", "type": "tree", "sha": engine},
             ],
         }
-        skills_listing = {
-            "truncated": False,
-            "tree": [
-                {"path": "ce-pack", "mode": "040000", "type": "tree", "sha": pack_sha},
-                {"path": "ce-addons", "mode": "040000", "type": "tree", "sha": addon_sha},
-            ],
-        }
-        engine_listing = {
-            "truncated": False,
-            "tree": [{"path": "pom.xml", "mode": "100644", "type": "blob", "sha": "9" * 40, "size": 3}],
-        }
+        skills_listing = {"truncated": False, "tree": [{"path": "ce-pack", "mode": "040000", "type": "tree", "sha": pack_sha}, {"path": "ce-addons", "mode": "040000", "type": "tree", "sha": addon_sha}, ], }
+        engine_listing = {"truncated": False, "tree": [{"path": "pom.xml", "mode": "100644", "type": "blob", "sha": "9" * 40, "size": 3}], }
 
         def open_url(request, timeout=0):
             del timeout
@@ -2167,28 +1560,19 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
         opener = self._tree_sha_tarball_opener(
             module,
             archive,
-            core_files={
-                "skills/chaos-engine/SKILL.md": (skill, False),
-                "install.py": (install_py, False),
-                "docs/research.md": (research, False),
-            },
+            core_files={"skills/chaos-engine/SKILL.md": (skill, False), "install.py": (install_py, False), "docs/research.md": (research, False), },
             pack_files={"profile.json": (profile, False)},
             addon_files={"shaft-engine-users/addon.json": (addon, False)},
         )
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary)
             with mock.patch.object(module.time, "sleep"):
-                source = module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener
-                )
+                source = module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener)
             self.assertEqual(skill, (source / "skills/chaos-engine/SKILL.md").read_bytes())
             self.assertEqual(install_py, (source / "install.py").read_bytes())
             self.assertFalse((source / "docs/research.md").exists())
             self.assertEqual(profile, (destination / "shaft-skills/ce-pack/profile.json").read_bytes())
-            self.assertEqual(
-                addon,
-                (destination / "shaft-skills/ce-addons/shaft-engine-users/addon.json").read_bytes(),
-            )
+            self.assertEqual(addon, (destination / "shaft-skills/ce-addons/shaft-engine-users/addon.json").read_bytes(), )
             self.assertFalse((destination / "shaft-engine").exists())
             self.assertFalse((destination / "other").exists())
 
@@ -2199,10 +1583,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
         profile = b'{"name":"shaft-skills"}\n'
         addon = b'{"name":"shaft-engine-users"}\n'
         prefix = f"SHAFT_ENGINE-{COMMIT_ONE}"
-        good_core = {
-            "skills/chaos-engine/SKILL.md": (skill, False),
-            "install.py": (install_py, False),
-        }
+        good_core = {"skills/chaos-engine/SKILL.md": (skill, False), "install.py": (install_py, False), }
         pack_files = {"profile.json": (profile, False)}
         addon_files = {"shaft-engine-users/addon.json": (addon, False)}
 
@@ -2216,26 +1597,13 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
                 }
             )
 
-        cases = (
-            archive_with(b"TAMPERED-INSTALL", profile),
-            archive_with(install_py, b"TAMPERED-PACK"),
-        )
+        cases = (archive_with(b"TAMPERED-INSTALL", profile), archive_with(install_py, b"TAMPERED-PACK"), )
         for archive in cases:
-            opener = self._tree_sha_tarball_opener(
-                module,
-                archive,
-                core_files=good_core,
-                pack_files=pack_files,
-                addon_files=addon_files,
-            )
+            opener = self._tree_sha_tarball_opener(module, archive, core_files=good_core, pack_files=pack_files, addon_files=addon_files, )
             with tempfile.TemporaryDirectory() as temporary:
                 destination = Path(temporary)
-                with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                    module, "resolve_local_clone", return_value=None
-                ), self.assertRaisesRegex(ValueError, "does not match"):
-                    module.download_source(
-                        "ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener
-                    )
+                with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), self.assertRaisesRegex(ValueError, "does not match"):
+                    module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener)
                 self.assertFalse(list(destination.rglob("install.py")))
                 self.assertFalse(list(destination.rglob("profile.json")))
                 self.assertFalse(list(destination.rglob("SKILL.md")))
@@ -2243,12 +1611,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
     def test_tarball_rejected_when_tree_listing_504s(self):
         module = load()
         prefix = f"SHAFT_ENGINE-{COMMIT_ONE}"
-        archive = _gzip_tarball(
-            {
-                f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": b"plausible-skill",
-                f"{prefix}/chaos-engine/install.py": b"TAMPERED-INSTALL",
-            }
-        )
+        archive = _gzip_tarball({f"{prefix}/chaos-engine/skills/chaos-engine/SKILL.md": b"plausible-skill", f"{prefix}/chaos-engine/install.py": b"TAMPERED-INSTALL", })
 
         def opener(request, timeout=0):
             del timeout
@@ -2261,12 +1624,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary)
-            with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                module, "resolve_local_clone", return_value=None
-            ), self.assertRaisesRegex(RuntimeError, "unable to download"):
-                module.download_source(
-                    "ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener
-                )
+            with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), self.assertRaisesRegex(RuntimeError, "unable to download"):
+                module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener)
             self.assertFalse(list(destination.rglob("install.py")))
             self.assertFalse(list(destination.rglob("SKILL.md")))
             self.assertFalse((destination / "chaos-engine").exists())
@@ -2278,12 +1637,7 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
         install_py = b"print('ok')\n"
         profile = b'{"name":"shaft-skills"}\n'
         addon = b'{"name":"shaft-engine-users"}\n'
-        core_sha = module.source_directory_tree_sha(
-            {
-                "skills/chaos-engine/SKILL.md": (skill, False),
-                "install.py": (install_py, False),
-            }
-        )
+        core_sha = module.source_directory_tree_sha({"skills/chaos-engine/SKILL.md": (skill, False), "install.py": (install_py, False), })
         agents = "a" * 40
         skills = "c" * 40
         prefix = f"SHAFT_ENGINE-{COMMIT_ONE}"
@@ -2303,17 +1657,8 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
                 {"path": "shaft-skills", "mode": "040000", "type": "tree", "sha": skills},
             ],
         }
-        agents_listing = {
-            "truncated": False,
-            "tree": [{"path": "README.md", "mode": "100644", "type": "blob", "sha": "f" * 40, "size": 1}],
-        }
-        skills_listing = {
-            "truncated": False,
-            "tree": [
-                {"path": "ce-pack", "mode": "040000", "type": "tree", "sha": "d" * 40},
-                {"path": "ce-addons", "mode": "040000", "type": "tree", "sha": "e" * 40},
-            ],
-        }
+        agents_listing = {"truncated": False, "tree": [{"path": "README.md", "mode": "100644", "type": "blob", "sha": "f" * 40, "size": 1}], }
+        skills_listing = {"truncated": False, "tree": [{"path": "ce-pack", "mode": "040000", "type": "tree", "sha": "d" * 40}, {"path": "ce-addons", "mode": "040000", "type": "tree", "sha": "e" * 40}, ], }
 
         def opener(fail: str):
             def open_url(request, timeout=0):
@@ -2341,47 +1686,24 @@ class InstallerPhase0DownloadTest(unittest.TestCase):
             with self.subTest(fail=fail):
                 with tempfile.TemporaryDirectory() as temporary:
                     destination = Path(temporary)
-                    with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                        module, "resolve_local_clone", return_value=None
-                    ), self.assertRaisesRegex(RuntimeError, "unable to download"):
-                        module.download_source(
-                            "ShaftHQ/SHAFT_ENGINE",
-                            COMMIT_ONE,
-                            destination,
-                            opener=opener(fail),
-                        )
+                    with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), self.assertRaisesRegex(RuntimeError, "unable to download"):
+                        module.download_source("ShaftHQ/SHAFT_ENGINE", COMMIT_ONE, destination, opener=opener(fail), )
                     self.assertFalse(list(destination.rglob("SKILL.md")))
                     self.assertFalse(list(destination.rglob("profile.json")))
                     self.assertFalse(list(destination.rglob("addon.json")))
 
                 with tempfile.TemporaryDirectory() as temporary:
                     project = Path(temporary)
-                    with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                        module, "resolve_local_clone", return_value=None
-                    ), self.assertRaisesRegex(RuntimeError, r"unable to download"):
-                        module.install_latest(
-                            project,
-                            repository="ShaftHQ/SHAFT_ENGINE",
-                            branch="main",
-                            skip_tools=True,
-                            opener=opener(fail),
-                        )
+                    with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None), self.assertRaisesRegex(RuntimeError, r"unable to download"):
+                        module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=opener(fail), )
                     self.assertFalse((project / ".chaos-engine").exists())
                     self.assertFalse((project / "shaft-skills").exists())
 
                 with tempfile.TemporaryDirectory() as temporary:
                     project = Path(temporary)
                     before = self._core(project, COMMIT_ONE)
-                    with mock.patch.object(module.time, "sleep"), mock.patch.object(
-                        module, "resolve_local_clone", return_value=None
-                    ):
-                        result = module.install_latest(
-                            project,
-                            repository="ShaftHQ/SHAFT_ENGINE",
-                            branch="main",
-                            skip_tools=True,
-                            opener=opener(fail),
-                        )
+                    with mock.patch.object(module.time, "sleep"), mock.patch.object(module, "resolve_local_clone", return_value=None):
+                        result = module.install_latest(project, repository="ShaftHQ/SHAFT_ENGINE", branch="main", skip_tools=True, opener=opener(fail), )
                     self.assertEqual(before, self._snapshot(project))
                     self.assertFalse((project / ".chaos-engine.backup").exists())
                     self.assertEqual("upgrade-skipped", result["status"])
@@ -2420,11 +1742,7 @@ class Issue657BootstrapOrderAndUxTests(unittest.TestCase):
         order: list[str] = []
         installer = mock.MagicMock()
         installer.repair_component.side_effect = lambda _project, target: order.append(f"repair:{target}")
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
-            module,
-            "_run_optimize_existing",
-            side_effect=lambda _project, **_kwargs: order.append("heal"),
-        ):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(module, "_run_optimize_existing", side_effect=lambda _project, **_kwargs: order.append("heal"), ):
             module._one_shot_repair(Path(temporary), installer, ["plugins"])
         self.assertEqual(["heal", "repair:plugins"], order)
 
@@ -2435,19 +1753,11 @@ class Issue657BootstrapOrderAndUxTests(unittest.TestCase):
         reporter = module.InstallReporter(stream=stream)
         installer = mock.MagicMock()
         installer.load_installed_controller.return_value = mock.MagicMock()
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
-            module,
-            "_run_optimize_existing",
-            side_effect=lambda _project, **kwargs: order.append(f"optimize:{kwargs.get('phase')}"),
-        ), mock.patch.object(
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(module, "_run_optimize_existing", side_effect=lambda _project, **kwargs: order.append(f"optimize:{kwargs.get('phase')}"), ), mock.patch.object(
             module,
             "_activate_resolved_clients",
             side_effect=lambda *_a, **_k: order.append("activate") or {"clients": {}},
-        ), mock.patch.object(
-            module,
-            "verify_gate_doctor",
-            return_value={"status": "healthy", "components": {}},
-        ), mock.patch.object(
+        ), mock.patch.object(module, "verify_gate_doctor", return_value={"status": "healthy", "components": {}}, ), mock.patch.object(
             module,
             "final_install_doctor",
             return_value={"status": "healthy", "components": {}},
@@ -2475,20 +1785,8 @@ class Issue657BootstrapOrderAndUxTests(unittest.TestCase):
         module = load()
         stream = io.StringIO()
         reporter = module.InstallReporter(stream=stream)
-        reporter.failure_cause = (
-            "Doctor recovery-required (18/19) — 1 blocking check(s) failed\n"
-            "! plugins: Detected client marketplace/plugin activation is unhealthy."
-        )
-        doctor = {
-            "status": "recovery-required",
-            "components": {
-                "plugins": {
-                    "status": "recovery-required",
-                    "taskImpact": "required",
-                    "detail": "Detected client marketplace/plugin activation is unhealthy.",
-                }
-            },
-        }
+        reporter.failure_cause = ("Doctor recovery-required (18/19) — 1 blocking check(s) failed\n" "! plugins: Detected client marketplace/plugin activation is unhealthy.")
+        doctor = {"status": "recovery-required", "components": {"plugins": {"status": "recovery-required", "taskImpact": "required", "detail": "Detected client marketplace/plugin activation is unhealthy.", }}, }
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             module.emit_install_failure(
@@ -2508,14 +1806,41 @@ class Issue657BootstrapOrderAndUxTests(unittest.TestCase):
         install_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(install_mod)
         host_ctrl = mock.MagicMock()
-        host_ctrl.detected_plugin_status.return_value = {
-            "claude": {"status": "absent", "marketplace": "absent", "plugin": "absent", "plugins": {}}
-        }
+        host_ctrl.detected_plugin_status.return_value = {"claude": {"status": "absent", "marketplace": "absent", "plugin": "absent", "plugins": {}}}
         res = {"status": "healthy", "components": {"plugins": {"status": "healthy"}}}
         install_mod.apply_plugin_client_health(res, Path("."), host_ctrl)
         detail = res["components"]["plugins"]["detail"]
         self.assertIn("repair --component plugins", detail)
         self.assertNotIn("repair --project . --component plugins", detail)
+
+
+def test_committed_bootstrap_matches_part_bytes_448() -> None:
+    from runtime.repo_layout import installer_entry
+
+    builder = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("issue_448_build_bootstrap", ROOT / "scripts" / "ci" / "build_bootstrap.py"))
+    spec.loader.exec_module(builder)
+    before = (installer_entry(ROOT, "bootstrap.py")).read_bytes()
+    completed = subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / "ci" / "build_bootstrap.py"), "--check"], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert (installer_entry(ROOT, "bootstrap.py")).read_bytes() == before and before == builder.bundle_bytes()
+    assert builder.MARKER.encode("utf-8") in before
+    assert subprocess.check_output(["git", "ls-files", "*.pyc"], cwd=ROOT, text=True) == ""
+
+
+def test_generator_rejects_a_hand_edit_448(tmp_path: Path, monkeypatch) -> None:
+    builder = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("issue_448_build_bootstrap_edit", ROOT / "scripts" / "ci" / "build_bootstrap.py"))
+    spec.loader.exec_module(builder)
+    parts = tmp_path / "bootstrap_parts"
+    parts.mkdir()
+    (parts / "00.py").write_text("#!/usr/bin/env python3\nprint(1)\n", encoding="utf-8")
+    target = tmp_path / "bootstrap.py"
+    monkeypatch.setattr(builder, "PARTS", parts)
+    monkeypatch.setattr(builder, "TARGET", target)
+    assert builder.main([]) == 0
+    written = target.read_bytes()
+    assert written == builder.bundle_bytes() and b"print(1)\n" in written and builder.MARKER.encode("utf-8") in written
+    target.write_bytes(written + b"# edited\n")
+    assert builder.main(["--check"]) == 1 and target.read_bytes() == written + b"# edited\n"
 
 
 if __name__ == "__main__":

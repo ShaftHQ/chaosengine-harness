@@ -53,24 +53,7 @@ def _brief(root: Path, body: str) -> Path:
 
 
 def _record(root: Path, brief: Path, *extra: str) -> dict:
-    code = GATE.main(
-        [
-            "record",
-            "--rung",
-            "paid",
-            "--effort",
-            "low",
-            "--free",
-            "too-complex",
-            "--why",
-            "bounded writer",
-            "--brief",
-            str(brief),
-            "--root",
-            str(root),
-            *extra,
-        ]
-    )
+    code = GATE.main(["record", "--rung", "paid", "--effort", "low", "--free", "too-complex", "--why", "bounded writer", "--brief", str(brief), "--root", str(root), *extra, ])
     assert code == 0
     return json.loads(GATE.receipt_path(root).read_text(encoding="utf-8"))
 
@@ -82,12 +65,7 @@ def _step(task, step_id):
 
 
 def _prompt(extra=""):
-    return (
-        "Implement the parser. You are a micro-worker. "
-        "ce_load: required. "
-        "Before the edit, run: python3 .chaos-engine/tool.py entry --worker. "
-        + extra
-    )
+    return ("Implement the parser. You are a micro-worker. " "ce_load: required. " "Before the edit, run: python3 .chaos-engine/tool.py entry --worker. " + extra)
 
 
 def test_receipt_records_low_then_escalation(tmp_path, monkeypatch):
@@ -109,20 +87,10 @@ def test_gate_blocks_unnecessary_top_tier_only(tmp_path, monkeypatch):
     root = _iso(tmp_path, monkeypatch, "mega-p-audit")
     brief = _brief(root, FLAGS)
     _record(root, brief, "--writer-tier", "high", "--escalation-reason", "initial-low")
-    denied = GATE.writer_block(
-        "Task",
-        {"subagent_type": "worker", "model": "high", "description": "parser", "prompt": _prompt()},
-        (),
-        root,
-    )
+    denied = GATE.writer_block("Task", {"subagent_type": "worker", "model": "high", "description": "parser", "prompt": _prompt()}, (), root, )
     assert denied and "unnecessary top-tier" in denied
     _record(root, brief, "--complex-scope")
-    allowed = GATE.writer_block(
-        "Task",
-        {"subagent_type": "worker", "model": "high", "description": "parser", "prompt": _prompt()},
-        (),
-        root,
-    )
+    allowed = GATE.writer_block("Task", {"subagent_type": "worker", "model": "high", "description": "parser", "prompt": _prompt()}, (), root, )
     assert allowed is None
 
 
@@ -133,12 +101,7 @@ def test_dispatch_seeds_and_stop_marks_done_or_failed(tmp_path, monkeypatch):
     step = _step("mega-p-seed", receipt["plan_step"])
     assert step["status"] == "in_progress"
     assert step["activeText"] == f"writer/{brief.name}"
-    GATE.writer_block(
-        "Task",
-        {"subagent_type": "worker", "description": "parser", "prompt": _prompt()},
-        (),
-        root,
-    )
+    GATE.writer_block("Task", {"subagent_type": "worker", "description": "parser", "prompt": _prompt()}, (), root, )
     step = _step("mega-p-seed", receipt["plan_step"])
     assert step["status"] == "in_progress"
     assert step["activeText"]
@@ -154,12 +117,7 @@ def test_micro_worker_companion_flags(tmp_path, monkeypatch):
     root = _iso(tmp_path, monkeypatch, "mega-p-flags")
     missing = _brief(root, "")
     _record(root, missing)
-    allowed = GATE.writer_block(
-        "Task",
-        {"subagent_type": "worker", "description": "parser", "prompt": _prompt()},
-        (),
-        root,
-    )
+    allowed = GATE.writer_block("Task", {"subagent_type": "worker", "description": "parser", "prompt": _prompt()}, (), root, )
     assert allowed is None
     stamped = missing.read_text(encoding="utf-8").casefold()
     assert "caveman=ultra" in stamped
@@ -167,10 +125,5 @@ def test_micro_worker_companion_flags(tmp_path, monkeypatch):
     assert "radio silence" in stamped
     opted_out = _brief(root, "stop caveman\n")
     _record(root, opted_out)
-    denied = GATE.writer_block(
-        "Task",
-        {"subagent_type": "worker", "description": "parser", "prompt": _prompt()},
-        (),
-        root,
-    )
+    denied = GATE.writer_block("Task", {"subagent_type": "worker", "description": "parser", "prompt": _prompt()}, (), root, )
     assert denied and "caveman=ultra" in denied

@@ -57,9 +57,7 @@ class PolicyOverlayForwardingShimTest(unittest.TestCase):
             project = Path(temporary)
             plant_shim(project)
             plant_overlay(project, "portable router\n")
-            mismatches = self.overlay.policy_hash_mismatches(
-                project / "chaos-engine", project / ".chaos-engine"
-            )
+            mismatches = self.overlay.policy_hash_mismatches(project / "chaos-engine", project / ".chaos-engine")
             self.assertIn("skills/chaos-engine/SKILL.md", mismatches)
             result = {"status": "healthy", "components": {}}
             self.overlay.apply_policy_hash_doctor(result, project)
@@ -81,9 +79,7 @@ class PolicyOverlayForwardingShimTest(unittest.TestCase):
             result = {"status": "healthy", "components": {}}
             self.overlay.apply_policy_hash_doctor(result, project)
             self.assertEqual("recovery-required", result["status"])
-            self.assertEqual(
-                "recovery-required", result["components"]["policy-overlay"]["status"]
-            )
+            self.assertEqual("recovery-required", result["components"]["policy-overlay"]["status"])
             self.assertEqual("policy hash drift", result["components"]["policy-overlay"]["reason"])
 
     def test_shim_repair_does_not_ask_for_the_one_liner(self):

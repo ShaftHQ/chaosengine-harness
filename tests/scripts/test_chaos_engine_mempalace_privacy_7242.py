@@ -34,8 +34,7 @@ class MempalacePrivacyTests(unittest.TestCase):
         palace.mkdir()
         connection = sqlite3.connect(palace / "sqlite_exact.sqlite3")
         connection.execute("create table documents (id text, document text)")
-        connection.executemany("insert into documents values (?, ?)",
-                               [(f"d{i}", text) for i, text in enumerate(documents)])
+        connection.executemany("insert into documents values (?, ?)", [(f"d{i}", text) for i, text in enumerate(documents)])
         connection.commit()
         connection.close()
         return palace
@@ -75,8 +74,7 @@ class MempalacePrivacyTests(unittest.TestCase):
         self.assertNotIn("secret.person", out.getvalue())
 
     def test_fresh_install_without_a_palace_is_none(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(
-                os.environ, {"CHAOS_ENGINE_MEMPALACE": str(Path(tmp) / "absent")}):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": str(Path(tmp) / "absent")}):
             self.assertEqual("none", self.privacy.status(Path(tmp))[0])
 
     def test_doctor_row_is_opt_in_and_reports_counts(self):
@@ -94,8 +92,7 @@ class MempalacePrivacyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".chaos-engine-state").mkdir()
-            (root / ".chaos-engine-state/privacy-terms.txt").write_text(
-                "\n".join(f"Person{i}" for i in range(1000)), encoding="utf-8")
+            (root / ".chaos-engine-state/privacy-terms.txt").write_text("\n".join(f"Person{i}" for i in range(1000)), encoding="utf-8")
             compiled = self.privacy.patterns(root)
             self.assertEqual({"email", "money", "terms"}, set(compiled))
             self.assertTrue(compiled["terms"].search("met person999 today"))

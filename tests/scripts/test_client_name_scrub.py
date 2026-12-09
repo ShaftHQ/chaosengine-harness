@@ -35,10 +35,7 @@ class LoadDenylistTest(unittest.TestCase):
             path = root / client_name_scrub.STATE_REL
             path.parent.mkdir(parents=True)
             path.write_text(f"# comment\n{PLACEHOLDER}\n\n", encoding="utf-8")
-            self.assertEqual(
-                (PLACEHOLDER,),
-                client_name_scrub.load_denylist(root, environ={}),
-            )
+            self.assertEqual((PLACEHOLDER,), client_name_scrub.load_denylist(root, environ={}), )
 
 
 class ScrubSurfacesTest(unittest.TestCase):
@@ -56,26 +53,12 @@ class ScrubSurfacesTest(unittest.TestCase):
         )
 
     def test_branch_match_fails_closed(self) -> None:
-        failures = client_name_scrub.client_name_scrub_failures(
-            ROOT,
-            denylist=(PLACEHOLDER,),
-            branch=f"ChaosEngine/{PLACEHOLDER.lower()}-harness",
-            commit_messages=[],
-            pr_body="",
-            diff_added_text="",
-        )
+        failures = client_name_scrub.client_name_scrub_failures(ROOT, denylist=(PLACEHOLDER,), branch=f"ChaosEngine/{PLACEHOLDER.lower()}-harness", commit_messages=[], pr_body="", diff_added_text="", )
         self.assertTrue(failures)
         self.assertIn("branch name", failures[0])
 
     def test_commit_message_match_fails_closed(self) -> None:
-        failures = client_name_scrub.client_name_scrub_failures(
-            ROOT,
-            denylist=(PLACEHOLDER,),
-            branch="ChaosEngine/mobile-retro-harness",
-            commit_messages=[f"feat(harness): {PLACEHOLDER} lessons"],
-            pr_body="",
-            diff_added_text="",
-        )
+        failures = client_name_scrub.client_name_scrub_failures(ROOT, denylist=(PLACEHOLDER,), branch="ChaosEngine/mobile-retro-harness", commit_messages=[f"feat(harness): {PLACEHOLDER} lessons"], pr_body="", diff_added_text="", )
         self.assertTrue(any("commit message" in f for f in failures))
 
     def test_pr_body_match_fails_closed(self) -> None:
@@ -101,31 +84,13 @@ class ScrubSurfacesTest(unittest.TestCase):
         self.assertEqual([], failures)
 
     def test_diff_added_lines_match_fails_closed(self) -> None:
-        diff = (
-            "diff --git a/x.py b/x.py\n"
-            "--- a/x.py\n"
-            "+++ b/x.py\n"
-            f"- old\n+ buildName(\"{PLACEHOLDER} Android\")\n"
-        )
-        failures = client_name_scrub.client_name_scrub_failures(
-            ROOT,
-            denylist=(PLACEHOLDER,),
-            branch="ChaosEngine/scrub-main-client-literals",
-            commit_messages=[],
-            pr_body="",
-            diff_added_text=client_name_scrub.added_lines_from_diff(diff),
-        )
+        diff = ("diff --git a/x.py b/x.py\n" "--- a/x.py\n" "+++ b/x.py\n" f"- old\n+ buildName(\"{PLACEHOLDER} Android\")\n")
+        failures = client_name_scrub.client_name_scrub_failures(ROOT, denylist=(PLACEHOLDER,), branch="ChaosEngine/scrub-main-client-literals", commit_messages=[], pr_body="", diff_added_text=client_name_scrub.added_lines_from_diff(diff), )
         self.assertTrue(any("PR diff added lines" in f for f in failures), failures)
 
     def test_diff_removal_only_does_not_fail(self) -> None:
         """Scrub PRs delete markers on '-' lines; those must not trip the gate."""
-        diff = (
-            "diff --git a/x.py b/x.py\n"
-            "--- a/x.py\n"
-            "+++ b/x.py\n"
-            f"- buildName(\"{PLACEHOLDER} Android\")\n"
-            "+ buildName(\"Acme Android\")\n"
-        )
+        diff = ("diff --git a/x.py b/x.py\n" "--- a/x.py\n" "+++ b/x.py\n" f"- buildName(\"{PLACEHOLDER} Android\")\n" "+ buildName(\"Acme Android\")\n")
         failures = client_name_scrub.client_name_scrub_failures(
             ROOT,
             denylist=(PLACEHOLDER,),
@@ -163,35 +128,20 @@ class LessonAndWiringTest(unittest.TestCase):
                 self.generic_visit(node)
 
         Visitor().visit(tree)
-        self.assertIn(
-            "client_name_scrub_failures",
-            calls,
-            "removing client_name_scrub_failures wiring from overlay_pre_push must fail this test",
-        )
+        self.assertIn("client_name_scrub_failures", calls, "removing client_name_scrub_failures wiring from overlay_pre_push must fail this test", )
 
     def test_overlay_helper_skips_when_unconfigured(self) -> None:
         from scripts.ci import overlay_pre_push  # SHAFT_ENGINE module; this test is quarantined here
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             # Sparse fixture: no denylist file, empty environ via explicit denylist
-            self.assertEqual(
-                [],
-                overlay_pre_push.client_name_scrub_failures(root, environ={}),
-            )
+            self.assertEqual([], overlay_pre_push.client_name_scrub_failures(root, environ={}), )
 
     def test_overlay_loads_helper_from_runtime_layout(self) -> None:
         from scripts.ci import overlay_pre_push
 
-        helper = (
-            "def client_name_scrub_failures(root, environ=None, **kwargs):\n"
-            "    return ['runtime-helper']\n"
-        )
-        layouts = (
-            Path(".chaos-engine") / "runtime" / "client_name_scrub.py",
-            Path("harness") / "runtime" / "client_name_scrub.py",
-            Path("chaos-engine") / "runtime" / "client_name_scrub.py",
-            Path("runtime") / "client_name_scrub.py",
-        )
+        helper = ("def client_name_scrub_failures(root, environ=None, **kwargs):\n" "    return ['runtime-helper']\n")
+        layouts = (Path(".chaos-engine") / "runtime" / "client_name_scrub.py", Path("harness") / "runtime" / "client_name_scrub.py", Path("chaos-engine") / "runtime" / "client_name_scrub.py", Path("runtime") / "client_name_scrub.py", )
         for relative in layouts:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)

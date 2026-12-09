@@ -30,12 +30,7 @@ def load_controller():
 
 
 def _actions():
-    return {
-        "uv": {"action": "reused"},
-        "python": {"action": "installed", "resolvedVersion": "3.14.10"},
-        "node": {"action": "reused"},
-        "java": {"action": "reused"},
-    }
+    return {"uv": {"action": "reused"}, "python": {"action": "installed", "resolvedVersion": "3.14.10"}, "node": {"action": "reused"}, "java": {"action": "reused"}, }
 
 
 def _specification():
@@ -49,19 +44,9 @@ class UvSystemPythonTest(unittest.TestCase):
     def _install(self, module, *, runner, environ=None):
         actions = _actions()
         prerequisite_actions = {name: str(record["action"]) for name, record in actions.items()}
-        healthy = {
-            name: {"healthy": True, "status": "healthy"}
-            for name in ("uv", "python", "node", "java")
-        }
+        healthy = {name: {"healthy": True, "status": "healthy"} for name in ("uv", "python", "node", "java")}
         commands = {"uv": r"C:\uv\uv.exe", "python3": SIGNED}
-        patches = [
-            mock.patch.object(
-                module,
-                "discover_account_commands",
-                return_value=(healthy, dict(commands)),
-            ),
-            mock.patch.object(module, "resolve_account_launcher", side_effect=lambda command, **_k: command),
-        ]
+        patches = [mock.patch.object(module, "discover_account_commands", return_value=(healthy, dict(commands)), ), mock.patch.object(module, "resolve_account_launcher", side_effect=lambda command, **_k: command), ]
         if environ is not None:
             patches.append(mock.patch.dict(os.environ, environ, clear=False))
         stack = contextlib.ExitStack()
@@ -111,11 +96,7 @@ class UvSystemPythonTest(unittest.TestCase):
 
         with mock.patch.object(module, "windows_app_control_enforced", return_value=False), \
                 mock.patch.object(module, "find_signed_system_python", return_value=SIGNED):
-            actions, _local, commands = self._install(
-                module,
-                runner=runner,
-                environ={"UV_PYTHON_PREFERENCE": "only-system"},
-            )
+            actions, _local, commands = self._install(module, runner=runner, environ={"UV_PYTHON_PREFERENCE": "only-system"}, )
         self.assertEqual([], calls)
         self.assertEqual("reused", actions["python"]["action"])
         self.assertEqual(SIGNED, commands["python3"])
@@ -137,22 +118,11 @@ class UvSystemPythonTest(unittest.TestCase):
         module = self.module
 
         def runner(argv, **kwargs):
-            raise module._AccountCommandError(
-                "dependency command failed: uv: os error 4551",
-                stderr="An Application Control policy has blocked this file. (os error 4551)",
-                stdout="",
-            )
+            raise module._AccountCommandError("dependency command failed: uv: os error 4551", stderr="An Application Control policy has blocked this file. (os error 4551)", stdout="", )
 
         with mock.patch.object(module, "windows_app_control_enforced", return_value=False), \
                 mock.patch.object(module, "find_signed_system_python", return_value=SIGNED), \
-                mock.patch.object(
-                    module,
-                    "plan_downloadable_python",
-                    return_value=(
-                        "installed",
-                        [["uv", "python", "install", "3.14.10", "--no-progress"]],
-                    ),
-                ):
+                mock.patch.object(module, "plan_downloadable_python", return_value=("installed", [["uv", "python", "install", "3.14.10", "--no-progress"]], ), ):
             actions, _local, commands = self._install(module, runner=runner)
         self.assertEqual("reused", actions["python"]["action"])
         self.assertEqual(SIGNED, actions["python"]["executable"])
@@ -164,22 +134,11 @@ class UvSystemPythonTest(unittest.TestCase):
         module = self.module
 
         def runner(argv, **kwargs):
-            raise module._AccountCommandError(
-                "dependency command failed: uv: os error 4551",
-                stderr="os error 4551",
-                stdout="",
-            )
+            raise module._AccountCommandError("dependency command failed: uv: os error 4551", stderr="os error 4551", stdout="", )
 
         with mock.patch.object(module, "windows_app_control_enforced", return_value=False), \
                 mock.patch.object(module, "find_signed_system_python", return_value=None), \
-                mock.patch.object(
-                    module,
-                    "plan_downloadable_python",
-                    return_value=(
-                        "installed",
-                        [["uv", "python", "install", "3.14.10", "--no-progress"]],
-                    ),
-                ):
+                mock.patch.object(module, "plan_downloadable_python", return_value=("installed", [["uv", "python", "install", "3.14.10", "--no-progress"]], ), ):
             with self.assertRaises(module._AccountCommandError):
                 self._install(module, runner=runner)
 

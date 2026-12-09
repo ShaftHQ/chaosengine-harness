@@ -37,36 +37,9 @@ SURFACE_PATHS = {
     "cursor": ".cursor/hooks.json",
     "antigravity": ".agents/hooks.json",
 }
-HOOK_HOSTS = (
-    "claude",
-    "codex",
-    "copilot",
-    "gemini",
-    "grok",
-    "opencode",
-    "cursor",
-    "antigravity",
-)
-SELF_ENFORCED = (
-    "entry --full",
-    "retrieve",
-    "delete-check",
-    "ethics-check",
-    "pre-done",
-    "dod",
-    "checkpoint",
-    "resume",
-    "maintain",
-)
-CORE_HOOKS = (
-    "hooks/guard.py",
-    "hooks/kernel.py",
-    "hooks/_part_loader.py",
-    "hooks/launch.js",
-    "hooks/launch.py",
-    "hooks/lifecycle.py",
-    "hooks/reflection.py",
-)
+HOOK_HOSTS = ("claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity", )
+SELF_ENFORCED = ("entry --full", "retrieve", "delete-check", "ethics-check", "pre-done", "dod", "checkpoint", "resume", "maintain", )
+CORE_HOOKS = ("hooks/guard.py", "hooks/kernel.py", "hooks/_part_loader.py", "hooks/launch.js", "hooks/launch.py", "hooks/lifecycle.py", "hooks/reflection.py", )
 
 
 def load(name: str, path: Path):
@@ -91,9 +64,7 @@ class ReleaseCommitTests(unittest.TestCase):
         cls.version = (cls.bootstrap._local_git_version(ROOT) or (ROOT / "VERSION").read_text(encoding="utf-8").strip())  # #475
 
     def test_health_report_prints_release_after_full_commit(self):
-        rendered = self.install.format_health_report(
-            {"kind": "doctor", "status": "healthy", "commit": SHA}
-        )
+        rendered = self.install.format_health_report({"kind": "doctor", "status": "healthy", "commit": SHA})
         lines = rendered.splitlines()
         self.assertEqual(f"commit: {SHA}", lines[1])
         self.assertEqual(f"release: {self.version}", lines[2])
@@ -103,9 +74,7 @@ class ReleaseCommitTests(unittest.TestCase):
     def test_source_behind_names_release_and_full_shas(self):
         project = Path("/tmp/ce-224-project")
         with mock.patch.object(self.install, "installed_commit_of", return_value=SHA), \
-                mock.patch.object(
-                    self.install, "detect_project_chaos_engine_source", return_value=None
-                ):
+                mock.patch.object(self.install, "detect_project_chaos_engine_source", return_value=None):
             lonely = " ".join(self.install.source_behind_advisory(project))
         self.assertIn(f"release: {self.version}", lonely)
         self.assertIn(f"commit: {SHA}", lonely)
@@ -113,9 +82,7 @@ class ReleaseCommitTests(unittest.TestCase):
 
         source = Path("/tmp/ce-224-source")
         with mock.patch.object(self.install, "installed_commit_of", return_value=SHA), \
-                mock.patch.object(
-                    self.install, "detect_project_chaos_engine_source", return_value=source
-                ), mock.patch.object(self.install, "detect_full_commit", return_value=HEAD):
+                mock.patch.object(self.install, "detect_project_chaos_engine_source", return_value=source), mock.patch.object(self.install, "detect_full_commit", return_value=HEAD):
             behind = " ".join(self.install.source_behind_advisory(project))
         self.assertIn(self.version, behind)
         self.assertIn(SHA, behind)
@@ -124,31 +91,19 @@ class ReleaseCommitTests(unittest.TestCase):
         self.assertNotRegex(behind, rf"commit: {SHA[:12]}(?:\s|\()")
 
         with mock.patch.object(self.install, "installed_commit_of", return_value=SHA), \
-                mock.patch.object(
-                    self.install, "detect_project_chaos_engine_source", return_value=source
-                ), mock.patch.object(self.install, "detect_full_commit", return_value=SHA):
+                mock.patch.object(self.install, "detect_project_chaos_engine_source", return_value=source), mock.patch.object(self.install, "detect_full_commit", return_value=SHA):
             matched = " ".join(self.install.source_behind_advisory(project))
         self.assertIn(f"release: {self.version}", matched)
         self.assertIn(f"commit: {SHA}", matched)
         self.assertIn("matches source HEAD", matched)
 
     def test_agent_summary_uses_one_release_commit_line_inside_the_budget(self):
-        document = {
-            "status": "healthy",
-            "policySha256": "ab" * 32,
-            "components": {"core": {"status": "healthy"}},
-        }
-        with mock.patch.object(
-            self.install, "source_behind_advisory", return_value=("commit:", SHA[:12])
-        ):
+        document = {"status": "healthy", "policySha256": "ab" * 32, "components": {"core": {"status": "healthy"}}, }
+        with mock.patch.object(self.install, "source_behind_advisory", return_value=("commit:", SHA[:12])):
             # The implementation must replace a 12-hex advisory, not pass it through.
             rendered = self.install.format_agent_summary(document)
         # Drive the real formatter with a full advisory the new helper returns.
-        with mock.patch.object(
-            self.install,
-            "source_behind_advisory",
-            return_value=("release:", self.version, "commit:", SHA),
-        ):
+        with mock.patch.object(self.install, "source_behind_advisory", return_value=("release:", self.version, "commit:", SHA), ):
             rendered = self.install.format_agent_summary(document)
         self.assertLessEqual(len(rendered.splitlines()), self.install.AGENT_SUMMARY_MAX_LINES)
         self.assertIn(f"release: {self.version} commit: {SHA}", rendered)
@@ -158,9 +113,7 @@ class ReleaseCommitTests(unittest.TestCase):
         stream = io.StringIO()
         environment = {"COLUMNS": "30", "NO_COLOR": "1", "TERM": "dumb", "PATH": "/usr/bin"}
         with mock.patch.dict(os.environ, environment, clear=True):
-            reporter = self.bootstrap.InstallReporter(
-                stream=stream, clock=lambda: 1.0, environ=environment
-            )
+            reporter = self.bootstrap.InstallReporter(stream=stream, clock=lambda: 1.0, environ=environment)
             reporter.note_commit(SHA)
             row = reporter._aligned_live_row("Commit", reporter.commit_label or "")
             truncated = reporter._truncate(row)
@@ -171,9 +124,7 @@ class ReleaseCommitTests(unittest.TestCase):
         self.assertIn(SHA, truncated)
         self.assertTrue(self.bootstrap.line_may_exceed_width(row))
         self.assertIn(SHA, stream.getvalue())
-        identity = self.bootstrap.identity_line(
-            version=self.version, repository="ShaftHQ/chaosengine-harness", ref="main", sha=SHA
-        )
+        identity = self.bootstrap.identity_line(version=self.version, repository="ShaftHQ/chaosengine-harness", ref="main", sha=SHA)
         self.assertIn(f"({SHA[:12]})", identity)
         self.assertNotIn(SHA, identity)
 
@@ -181,11 +132,7 @@ class ReleaseCommitTests(unittest.TestCase):
         document = {
             "status": "healthy",
             "commit": "a" * 40,
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-                "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"},
-            },
+            "components": {"core": {"status": "healthy", "taskImpact": "required"}, "hooks": {"status": "healthy", "taskImpact": "required"}, "maven-tools-mcp": {"status": "absent", "taskImpact": "optional"}, },
         }
         rendered = self.install.format_health_report(document)
         self.assertLessEqual(len(rendered.splitlines()), 4)
@@ -246,14 +193,8 @@ class GitHuskTests(unittest.TestCase):
             result = {
                 "status": "healthy",
                 "components": {
-                    "graphify": {
-                        "status": "degraded",
-                        "fixNext": "python3 .chaos-engine/install.py repair --project . --component graphify",
-                    },
-                    "mempalace": {
-                        "status": "healthy",
-                        "fixNext": "python3 .chaos-engine/install.py repair --project . --component mempalace",
-                    },
+                    "graphify": {"status": "degraded", "fixNext": "python3 .chaos-engine/install.py repair --project . --component graphify", },
+                    "mempalace": {"status": "healthy", "fixNext": "python3 .chaos-engine/install.py repair --project . --component mempalace", },
                 },
             }
             self.install.apply_git_husk_doctor(result, project)
@@ -357,10 +298,7 @@ class GitHuskTests(unittest.TestCase):
             env = os.environ.copy()
             env["CHAOS_ENGINE_GRAPHIFY_OUT"] = str(graph)
             env["CHAOS_ENGINE_STORE_REGISTRY"] = str(registry)
-            for label, extra in (
-                ("missing-objects-and-refs", ()),
-                ("missing-refs", ("objects",)),
-            ):
+            for label, extra in (("missing-objects-and-refs", ()), ("missing-refs", ("objects",)), ):
                 with self.subTest(label=label):
                     nested = parent / label
                     nested.mkdir()
@@ -373,9 +311,7 @@ class GitHuskTests(unittest.TestCase):
                     with mock.patch.dict(os.environ, env, clear=True):
                         self.assertTrue(self.stores._has_commit(nested))
                         row = self.stores.graphify_doctor_row(nested)
-                        result = self.stores.refresh(
-                            nested, runner=lambda command, cwd: calls.append(command) or 0
-                        )
+                        result = self.stores.refresh(nested, runner=lambda command, cwd: calls.append(command) or 0)
                     self.assertIsNotNone(row)
                     self.assertEqual("absent", row["status"])
                     self.assertIn("references/box-durability.md", str(row["fixNext"]))
@@ -401,9 +337,7 @@ class GitHuskTests(unittest.TestCase):
             worktree_git = parent / ".git" / "worktrees" / "manual"
             worktree_git.mkdir(parents=True)
             (worktree_git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
-            (manual / ".git").write_text(
-                "gitdir: ../parent/.git/worktrees/manual\n", encoding="utf-8"
-            )
+            (manual / ".git").write_text("gitdir: ../parent/.git/worktrees/manual\n", encoding="utf-8")
             self.assertFalse(self.stores._git_metadata_husk(manual))
 
     def test_submodule_shaped_husk_does_not_climb_to_the_parent_git_dir(self):
@@ -423,9 +357,7 @@ class GitHuskTests(unittest.TestCase):
             (module / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
             child = parent / "child"
             child.mkdir()
-            (child / ".git").write_text(
-                "gitdir: ../.git/modules/child\n", encoding="utf-8"
-            )
+            (child / ".git").write_text("gitdir: ../.git/modules/child\n", encoding="utf-8")
             (child / ".chaos-engine").mkdir()
 
             self.assertTrue(self.stores._git_metadata_husk(child))
@@ -436,17 +368,13 @@ class GitHuskTests(unittest.TestCase):
             self.assertNotEqual((parent / ".git").resolve(), Path(owned).resolve())
 
             calls: list[list[str]] = []
-            refreshed = self.stores.refresh(
-                child, runner=lambda command, cwd: calls.append(list(command)) or 0
-            )
+            refreshed = self.stores.refresh(child, runner=lambda command, cwd: calls.append(list(command)) or 0)
             self.assertEqual(0, refreshed)
             self.assertEqual([], calls)
 
             manifest = {"source": {"commit": "a" * 40}}
             with mock.patch.object(self.install, "verify_install", return_value=manifest), \
-                    mock.patch.object(
-                        self.install, "load_installed_controller", return_value=mock.Mock()
-                    ), \
+                    mock.patch.object(self.install, "load_installed_controller", return_value=mock.Mock()), \
                     mock.patch.object(self.install, "_install_store_schedule") as schedule:
                 graphify = self.install.repair_component(child, "graphify")
                 mempalace = self.install.repair_component(child, "mempalace")
@@ -520,15 +448,7 @@ class CompletionHookTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
 
-        for relative in (
-            "skills/chaos-engine/SKILL.md",
-            "vendor/caveman/PIN.json",
-            "vendor/ponytail/PIN.json",
-            "vendor/icm-architect/PIN.json",
-            "skills/self-improve/SKILL.md",
-            "references/work-github-playbook.md",
-            "manifest.json",
-        ):
+        for relative in ("skills/chaos-engine/SKILL.md", "vendor/caveman/PIN.json", "vendor/ponytail/PIN.json", "vendor/icm-architect/PIN.json", "skills/self-improve/SKILL.md", "references/work-github-playbook.md", "manifest.json", ):
             touch(target / relative, "#\n")
         for relative in (
             ".agents/skills/chaos-engine/SKILL.md",
@@ -568,9 +488,7 @@ class CompletionHookTests(unittest.TestCase):
                 mock.patch.object(self.install, "_attach_l84_l92_doctor_findings"), \
                 mock.patch.object(self.install, "_apply_shared_store_doctor"), \
                 mock.patch.object(self.install, "read_bundle_options", return_value={}):
-            self.install.attach_component_status(
-                result, project, target, "healthy", controller, inspect_retrieval_state=False,
-            )
+            self.install.attach_component_status(result, project, target, "healthy", controller, inspect_retrieval_state=False, )
         return result
 
     def test_unattended_install_expects_every_hook_surface(self):
@@ -583,10 +501,7 @@ class CompletionHookTests(unittest.TestCase):
         self.assertEqual("degraded", hooks["status"])
         self.assertEqual("advisory", hooks["taskImpact"])
         self.assertEqual("healthy", result["status"])
-        self.assertEqual(
-            [SURFACE_PATHS[host] for host in HOOK_HOSTS],
-            list(hooks["hookHostsMissing"]),
-        )
+        self.assertEqual([SURFACE_PATHS[host] for host in HOOK_HOSTS], list(hooks["hookHostsMissing"]), )
         self.assertIn("repair --project . --component hooks", str(hooks["fixNext"]))
 
     def test_selected_hook_host_ignores_unselected_receipts(self):
@@ -674,18 +589,7 @@ class CompletionHookTests(unittest.TestCase):
             "policySha256": "cd" * 32,
             "components": {
                 "core": {"status": "healthy"},
-                "hooks": {
-                    "status": "sync-advisory",
-                    "taskImpact": "advisory",
-                    "instructionOnly": [
-                        {
-                            "host": "grok-bot",
-                            "gap": "GAP-GROKBOT-HOOKS",
-                            "residualRisk": "GAP-BOT-ENTRY",
-                            "selfEnforced": list(SELF_ENFORCED),
-                        }
-                    ],
-                },
+                "hooks": {"status": "sync-advisory", "taskImpact": "advisory", "instructionOnly": [{"host": "grok-bot", "gap": "GAP-GROKBOT-HOOKS", "residualRisk": "GAP-BOT-ENTRY", "selfEnforced": list(SELF_ENFORCED), }], },
             },
         }
         rendered = self.install.format_agent_summary(document)
@@ -732,14 +636,7 @@ class CompletionHookTests(unittest.TestCase):
             "learningMetrics": {},
             "ceBrief": {},
             "officialSelfHeal": {},
-            "escalatingChecks": [
-                {
-                    "name": "hosts",
-                    "status": "recovery-required",
-                    "reason": "drift",
-                    "fixNext": "repair",
-                }
-            ],
+            "escalatingChecks": [{"name": "hosts", "status": "recovery-required", "reason": "drift", "fixNext": "repair", }],
         }
         validated = self.install.validate_diagnostic_json(document)
         self.assertEqual(1, len(validated["escalatingChecks"]))

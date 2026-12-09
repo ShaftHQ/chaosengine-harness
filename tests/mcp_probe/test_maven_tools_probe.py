@@ -66,25 +66,12 @@ def _tools_line(names: set[str], *, log: bool = False) -> list[str]:
     tools = [{"name": name} for name in sorted(names)]
     listed = json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": tools}})
     prefix = ["2026-10-23T08:43:45.800Z DEBUG startup log"] if log else []
-    return [
-        *prefix,
-        json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {"name": "maven-tools-mcp"}}}),
-        '{"jsonrpc":"2.0","method":"notifications/message","params":{}}',
-        listed,
-    ]
+    return [*prefix, json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {"name": "maven-tools-mcp"}}}), '{"jsonrpc":"2.0","method":"notifications/message","params":{}}', listed, ]
 
 
 def _call_lines() -> list[str]:
-    ok = {
-        "jsonrpc": "2.0",
-        "id": 3,
-        "result": {"content": [{"type": "text", "text": "exists"}]},
-    }
-    refused = {
-        "jsonrpc": "2.0",
-        "id": 4,
-        "error": {"code": -32602, "message": "unknown tool"},
-    }
+    ok = {"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "exists"}]}, }
+    refused = {"jsonrpc": "2.0", "id": 4, "error": {"code": -32602, "message": "unknown tool"}, }
     return [json.dumps(ok), json.dumps(refused)]
 
 
@@ -115,13 +102,7 @@ def test_expected_catalog_read_only_call_and_negative_refusal_pass():
     assert probe(Path("/java"), Path("/tools.jar"), popen=lambda *_a, **_k: process) is True
     requests = [json.loads(line) for line in process.stdin.getvalue().splitlines()]
     methods = [item["method"] for item in requests]
-    assert methods == [
-        "initialize",
-        "notifications/initialized",
-        "tools/list",
-        "tools/call",
-        "tools/call",
-    ]
+    assert methods == ["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call", ]
     read_only = requests[3]["params"]
     assert read_only["name"] == "check_version_exists"
     assert read_only["arguments"] == {"dependency": "junit:junit", "version": "4.13.2"}
@@ -130,15 +111,8 @@ def test_expected_catalog_read_only_call_and_negative_refusal_pass():
 
 def test_negative_call_that_succeeds_fails_probe():
     declared = _declared_names()
-    accepted = {
-        "jsonrpc": "2.0",
-        "id": 4,
-        "result": {"content": [{"type": "text", "text": "ran"}]},
-    }
-    lines = _tools_line(declared) + [
-        json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "exists"}]}}),
-        json.dumps(accepted),
-    ]
+    accepted = {"jsonrpc": "2.0", "id": 4, "result": {"content": [{"type": "text", "text": "ran"}]}, }
+    lines = _tools_line(declared) + [json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "exists"}]}}), json.dumps(accepted), ]
     process = _process(lines)
     probe = _probe()
     assert probe(Path("/java"), Path("/tools.jar"), popen=lambda *_a, **_k: process) is False
@@ -147,10 +121,7 @@ def test_negative_call_that_succeeds_fails_probe():
 
 def test_read_only_call_without_content_shape_fails_probe():
     declared = _declared_names()
-    lines = _tools_line(declared) + [
-        json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"ok": True}}),
-        json.dumps({"jsonrpc": "2.0", "id": 4, "error": {"code": -32601, "message": "no"}}),
-    ]
+    lines = _tools_line(declared) + [json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"ok": True}}), json.dumps({"jsonrpc": "2.0", "id": 4, "error": {"code": -32601, "message": "no"}}), ]
     process = _process(lines)
     probe = _probe()
     assert probe(Path("/java"), Path("/tools.jar"), popen=lambda *_a, **_k: process) is False
@@ -195,9 +166,7 @@ def test_resolve_maven_tools_command_sets_no_context7_profile():
     java = Path("/java")
     jar = Path("/tools.jar")
     original = tool.load_host_controller
-    tool.load_host_controller = lambda _root: {
-        "discover_maven_tools_runtime": lambda: (java, jar),
-    }
+    tool.load_host_controller = lambda _root: {"discover_maven_tools_runtime": lambda: (java, jar), }
     try:
         command = tool.resolve_maven_tools_command(Path("/installed"))
     finally:

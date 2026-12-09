@@ -29,13 +29,7 @@ def test_tool_registers_plan_and_state():
     assert tool.SCRIPT_TOOLS["plan"] == "plan_cli.py"
     assert tool.SCRIPT_TOOLS["state"] == "state_bundle.py"
     help_text = tool.tool_help_text()
-    for line in (
-        "tool.py plan new",
-        "tool.py plan show",
-        "tool.py plan approve",
-        "tool.py plan step",
-        "tool.py plan walkthrough",
-    ):
+    for line in ("tool.py plan new", "tool.py plan show", "tool.py plan approve", "tool.py plan step", "tool.py plan walkthrough", ):
         assert line in help_text
 
 
@@ -129,21 +123,7 @@ def test_owner_code_and_approval_block(tmp_path, monkeypatch, capsys):
 def test_done_without_evidence_fails_pre_done(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path))
     source = tmp_path / "plan.json"
-    source.write_text(
-        json.dumps(
-            {
-                "steps": [
-                    {
-                        "id": "s1",
-                        "title": "Check",
-                        "status": "pending",
-                        "verify": [{"kind": "test", "spec": "pytest"}],
-                    }
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
+    source.write_text(json.dumps({"steps": [{"id": "s1", "title": "Check", "status": "pending", "verify": [{"kind": "test", "spec": "pytest"}], }]}), encoding="utf-8", )
     assert plan_cli.main(["new", "bare", "--from", str(source)]) == 0
     assert plan_cli.main(["step", "bare", "s1", "--status", "done"]) == 1
     assert plan_model.load("bare")["steps"][0]["status"] == "pending"
@@ -213,14 +193,7 @@ def test_watch_reports_one_change(tmp_path, monkeypatch, capsys):
         if not sleeps:
             plan_model.on_checkpoint("job", "s1", status="done", now=3)
 
-    code = plan_cli.watch_task(
-        "job",
-        is_tty=False,
-        poll_s=1.0,
-        sleep=lambda delay: sleeps.append(delay),
-        on_wait=on_wait,
-        max_loops=4,
-    )
+    code = plan_cli.watch_task("job", is_tty=False, poll_s=1.0, sleep=lambda delay: sleeps.append(delay), on_wait=on_wait, max_loops=4, )
     assert code == 0
     assert sleeps and sleeps[0] <= 2
     output = capsys.readouterr().out
@@ -234,25 +207,11 @@ def test_tool_py_plan_new_dispatches(tmp_path, monkeypatch):
     _write(markdown, "- [ ] One\n- [x] Two\n")
     env = os.environ.copy()
     env["CHAOS_ENGINE_TASKS_DIR"] = str(tmp_path)
-    completed = subprocess.run(
-        [sys.executable, str(tool_entry(ROOT)), "plan", "new", "via-tool", "--from-md", str(markdown)],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = subprocess.run([sys.executable, str(tool_entry(ROOT)), "plan", "new", "via-tool", "--from-md", str(markdown)], cwd=tmp_path, env=env, capture_output=True, text=True, check=False, )
     assert completed.returncode == 0, completed.stderr
     assert plan_model.load("via-tool")["explanation"] == ""
     assert [step["status"] for step in plan_model.load("via-tool")["steps"]] == ["pending", "done"]
-    help_run = subprocess.run(
-        [sys.executable, str(tool_entry(ROOT)), "plan", "--help"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    help_run = subprocess.run([sys.executable, str(tool_entry(ROOT)), "plan", "--help"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False, )
     assert help_run.returncode == 0
     assert "tool.py plan approve" in help_run.stdout
 
@@ -267,15 +226,7 @@ def test_watch_alt_screen_and_reopen_ce_plan_recovery(tmp_path, monkeypatch):
     assert plan_cli.main(["new", "alt-test", "--from-md", str(markdown)]) == 0
     buf = io.StringIO()
     monkeypatch.setattr(plan_cli.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((96, 18)))
-    rc = plan_cli.watch_task(
-        "alt-test",
-        is_tty=True,
-        caps=plan_cli.plan_render.fixed_caps(unicode=True, width=96, tty=True, color=""),
-        out=buf,
-        sleep=lambda _d: None,
-        max_loops=1,
-        project=tmp_path,
-    )
+    rc = plan_cli.watch_task("alt-test", is_tty=True, caps=plan_cli.plan_render.fixed_caps(unicode=True, width=96, tty=True, color=""), out=buf, sleep=lambda _d: None, max_loops=1, project=tmp_path, )
     assert rc == 0
     out = buf.getvalue()
     assert out.startswith("\033[?1049h\033[?25l")
@@ -291,10 +242,7 @@ def test_watch_alt_screen_and_reopen_ce_plan_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_pane.subprocess, "Popen", lambda argv, **_k: popped.append(list(argv)))
     monkeypatch.setattr(plan_pane.shutil, "which", lambda n: "/usr/bin/xfce4-terminal" if n == "xfce4-terminal" else None)
     monkeypatch.setattr(plan_pane.proc_utils, "pid_alive", lambda _pid: False)
-    res = plan_pane.reopen_watch_pane(
-        tmp_path,
-        env={"DISPLAY": ":0", "VSCODE_PID": "1234", "CHAOS_ENGINE_PLAN_PANE_MODE": "window"},
-    )
+    res = plan_pane.reopen_watch_pane(tmp_path, env={"DISPLAY": ":0", "VSCODE_PID": "1234", "CHAOS_ENGINE_PLAN_PANE_MODE": "window"}, )
     assert res == "launched"
     assert popped and "--hide-scrollbar" in popped[0] and "--hide-menubar" in popped[0]
 

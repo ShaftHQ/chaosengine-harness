@@ -91,48 +91,22 @@ def test_configurable_phrase_list(tmp_path: Path) -> None:
 
 
 def _lint(rows: list[dict]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(LINT)],
-        input=json.dumps(rows),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    return subprocess.run([sys.executable, str(LINT)], input=json.dumps(rows), check=False, capture_output=True, text=True, )
 
 
 def test_same_route_fails() -> None:
-    result = _lint(
-        [
-            {"company": "Sample Co", "role": "Sample Role", "route": "email"},
-            {"company": "Sample Co", "role": "Sample Role", "route": "email"},
-        ]
-    )
+    result = _lint([{"company": "Sample Co", "role": "Sample Role", "route": "email"}, {"company": "Sample Co", "role": "Sample Role", "route": "email"}, ])
     assert result.returncode == 1
 
 
 def test_different_route_without_reapply_fails() -> None:
-    result = _lint(
-        [
-            {"company": "Sample Co", "role": "Sample Role", "route": "email"},
-            {"company": "Sample Co", "role": "Sample Role", "route": "company form"},
-        ]
-    )
+    result = _lint([{"company": "Sample Co", "role": "Sample Role", "route": "email"}, {"company": "Sample Co", "role": "Sample Role", "route": "company form"}, ])
     assert result.returncode == 1
     assert "reapply: owner-requested" in result.stderr
 
 
 def test_different_route_with_owner_reapply_passes() -> None:
-    result = _lint(
-        [
-            {"company": "Sample Co", "role": "Sample Role", "route": "email"},
-            {
-                "company": "Sample Co",
-                "role": "Sample Role",
-                "route": "company form",
-                "reapply": "owner-requested",
-            },
-        ]
-    )
+    result = _lint([{"company": "Sample Co", "role": "Sample Role", "route": "email"}, {"company": "Sample Co", "role": "Sample Role", "route": "company form", "reapply": "owner-requested", }, ])
     assert result.returncode == 0, result.stderr
 
 

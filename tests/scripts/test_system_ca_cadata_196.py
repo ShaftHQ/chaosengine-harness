@@ -22,9 +22,7 @@ KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location(
-        "bootstrap_system_ca_cadata_196", installer_entry(ROOT, "bootstrap.py")
-    )
+    spec = importlib.util.spec_from_file_location("bootstrap_system_ca_cadata_196", installer_entry(ROOT, "bootstrap.py"))
     if spec is None or spec.loader is None:
         raise RuntimeError("bootstrap")
     module = importlib.util.module_from_spec(spec)

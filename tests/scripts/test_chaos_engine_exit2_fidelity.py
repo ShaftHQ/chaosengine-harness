@@ -89,21 +89,10 @@ class Exit2FidelityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.kernel = load_module("ce_kernel_exit2", "hooks/kernel.py")
-        cls.lifecycle = load_module(
-            "ce_lifecycle_exit2", "hooks/lifecycle.py"
-        )
+        cls.lifecycle = load_module("ce_lifecycle_exit2", "hooks/lifecycle.py")
 
     def test_host_capability_declares_blocking_contract(self):
-        expected_honored = {
-            "claude": True,
-            "codex": True,
-            "gemini": True,
-            "grok": True,
-            "copilot": False,
-            "cursor": False,
-            "opencode": False,
-            "antigravity": False,
-        }
+        expected_honored = {"claude": True, "codex": True, "gemini": True, "grok": True, "copilot": False, "cursor": False, "opencode": False, "antigravity": False, }
         expected_mechanism = {
             "claude": "exit_2",
             "codex": "permission_decision",
@@ -114,16 +103,7 @@ class Exit2FidelityTests(unittest.TestCase):
             "opencode": "throw",
             "antigravity": "decision_json",
         }
-        expected_exit = {
-            "claude": 2,
-            "codex": 2,
-            "gemini": 2,
-            "grok": 2,
-            "copilot": 2,
-            "cursor": 2,
-            "opencode": 2,
-            "antigravity": 0,
-        }
+        expected_exit = {"claude": 2, "codex": 2, "gemini": 2, "grok": 2, "copilot": 2, "cursor": 2, "opencode": 2, "antigravity": 0, }
         for host, capability in self.kernel.HOST_CAPABILITIES.items():
             with self.subTest(host=host):
                 self.assertEqual(expected_exit[host], capability.deny_exit_code)
@@ -136,25 +116,12 @@ class Exit2FidelityTests(unittest.TestCase):
 
     def test_protocol_deny_returns_exit_two_with_native_payload(self):
         expected_deny = {
-            "codex": {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": "fixture-deny",
-                }
-            },
+            "codex": {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "fixture-deny", }},
             "claude": {"decision": "block", "reason": "fixture-deny"},
             "gemini": {"decision": "block", "reason": "fixture-deny"},
             "grok": {"decision": "block", "reason": "fixture-deny"},
-            "copilot": {
-                "permissionDecision": "deny",
-                "permissionDecisionReason": "fixture-deny",
-            },
-            "cursor": {
-                "permission": "deny",
-                "user_message": "fixture-deny",
-                "agent_message": "fixture-deny",
-            },
+            "copilot": {"permissionDecision": "deny", "permissionDecisionReason": "fixture-deny", },
+            "cursor": {"permission": "deny", "user_message": "fixture-deny", "agent_message": "fixture-deny", },
             "opencode": {"decision": "block", "reason": "fixture-deny"},
             "antigravity": {"decision": "deny", "reason": "fixture-deny"},
         }
@@ -169,13 +136,7 @@ class Exit2FidelityTests(unittest.TestCase):
                 stderr = io.StringIO()
                 with redirect_stdout(stdout), redirect_stderr(stderr):
                     code = self.lifecycle.run_hook_protocol(
-                        json.dumps(
-                            {
-                                "hook_event_name": "PreToolUse",
-                                "tool_name": "Bash",
-                                "tool_input": {"command": "true"},
-                            }
-                        ),
+                        json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}, }),
                         {"PreToolUse": deny_callback},
                         normalize=self.kernel.normalize_hook_input,
                         host_for_input=lambda _raw, selected=host: selected,
@@ -195,11 +156,7 @@ class Exit2FidelityTests(unittest.TestCase):
         self.assertIn("process_exit2_honored", text)
         self.assertIn("test_chaos_engine_exit2_fidelity.py", text)
         marker = "GAP-EXIT2-SENTENCE:"
-        sentence = next(
-            line[len(marker):].strip()
-            for line in text.splitlines()
-            if line.startswith(marker)
-        )
+        sentence = next(line[len(marker):].strip() for line in text.splitlines() if line.startswith(marker))
         self.assertEqual(sentence, self.kernel._GAP_EXIT2_FALLBACK)
         self.assertEqual(sentence, self.kernel.gap_exit2_sentence())
 
@@ -210,16 +167,7 @@ class Exit2FidelityTests(unittest.TestCase):
             "status": "healthy",
             "commit": "deadbeef",
             "components": {},
-            "kernel": {
-                "status": "healthy",
-                "capabilities": {
-                    host: {
-                        "processExit2Honored": cap.process_exit2_honored,
-                        "blockingGap": cap.blocking_gap,
-                    }
-                    for host, cap in self.kernel.HOST_CAPABILITIES.items()
-                },
-            },
+            "kernel": {"status": "healthy", "capabilities": {host: {"processExit2Honored": cap.process_exit2_honored, "blockingGap": cap.blocking_gap, } for host, cap in self.kernel.HOST_CAPABILITIES.items()}, },
         }
         rendered = install.format_health_report(document)
         self.assertIn("GAP-EXIT2", rendered)
@@ -235,8 +183,7 @@ class Exit2FidelityTests(unittest.TestCase):
         self.assertEqual("unknown", install.exit2_capability(caps["copilot"], which=lambda _: None))
         self.assertEqual("unsupported", install.exit2_capability(caps["cursor"], which=lambda cli: "/usr/bin/" + cli))
         document = {"kernel": {"capabilities": {
-            host: {"processExit2Honored": caps[host].process_exit2_honored, "blockingGap": caps[host].blocking_gap,
-                   "exit2": state}
+            host: {"processExit2Honored": caps[host].process_exit2_honored, "blockingGap": caps[host].blocking_gap, "exit2": state}
             for host, state in (("claude", "verified"), ("cursor", "unsupported"), ("copilot", "unknown"))
         }}}
         lines = install.format_blocking_fidelity_warnings(document)
@@ -245,15 +192,7 @@ class Exit2FidelityTests(unittest.TestCase):
         self.assertTrue(lines[1].startswith("[warning] host/cursor"))
 
     def test_codex_exit2_without_stderr_is_not_a_block(self):
-        stdout = json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": "fixture-deny",
-                }
-            }
-        )
+        stdout = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "fixture-deny", }})
         self.assertFalse(effective_block("codex", 2, stdout, ""))
         self.assertFalse(effective_block("codex", 2, stdout, " \n"))
         self.assertTrue(effective_block("codex", 2, stdout, "fixture-deny"))
@@ -270,13 +209,7 @@ class Exit2FidelityTests(unittest.TestCase):
                 stderr = io.StringIO()
                 with redirect_stdout(stdout), redirect_stderr(stderr):
                     code = self.lifecycle.run_hook_protocol(
-                        json.dumps(
-                            {
-                                "hook_event_name": "PreToolUse",
-                                "tool_name": "Bash",
-                                "tool_input": {"command": "true"},
-                            }
-                        ),
+                        json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}, }),
                         {"PreToolUse": deny_callback},
                         normalize=self.kernel.normalize_hook_input,
                         host_for_input=lambda _raw, selected=host: selected,
@@ -298,11 +231,7 @@ class Exit2FidelityTests(unittest.TestCase):
         previous_event = os.environ.get("CHAOS_ENGINE_HOOK_EVENT")
         os.environ["CHAOS_ENGINE_HOST"] = "codex"
         try:
-            for event, raw, needle in (
-                ("PreToolUse", "", "empty stdin"),
-                ("PreToolUse", "{", "unparseable stdin"),
-                ("BeforeTool", "[]", "unparseable stdin"),
-            ):
+            for event, raw, needle in (("PreToolUse", "", "empty stdin"), ("PreToolUse", "{", "unparseable stdin"), ("BeforeTool", "[]", "unparseable stdin"), ):
                 with self.subTest(event=event, raw=raw):
                     os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
                     stdout = io.StringIO()
@@ -342,12 +271,7 @@ class Exit2FidelityTests(unittest.TestCase):
         stdout = io.StringIO()
         stderr = io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = self.lifecycle.run_hook_protocol(
-                json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"}),
-                {"PreToolUse": boom},
-                host_for_input=lambda _raw: "codex",
-                adapt_output=self.kernel.adapt_hook_output,
-            )
+            code = self.lifecycle.run_hook_protocol(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"}), {"PreToolUse": boom}, host_for_input=lambda _raw: "codex", adapt_output=self.kernel.adapt_hook_output, )
         self.assertEqual(2, code)
         self.assertTrue(stderr.getvalue().strip())
         specific = json.loads(stdout.getvalue())["hookSpecificOutput"]
@@ -369,16 +293,7 @@ class Exit2FidelityTests(unittest.TestCase):
             env["CLAUDE_PROJECT_DIR"] = cwd
         else:
             env.pop("CLAUDE_PROJECT_DIR", None)
-        return subprocess.run(
-            [sys.executable, str(hooks_root(ROOT) / "launch.py"), host, event],
-            input=payload,
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            env=env,
-            check=False,
-            timeout=90,
-        )
+        return subprocess.run([sys.executable, str(hooks_root(ROOT) / "launch.py"), host, event], input=payload, capture_output=True, text=True, cwd=cwd, env=env, check=False, timeout=90, )
 
     def test_launch_missing_guard_deny_writes_stderr(self):
         launch = (hooks_root(ROOT) / "launch.py").read_text(encoding="utf-8")
@@ -393,25 +308,13 @@ class Exit2FidelityTests(unittest.TestCase):
 
     def test_launch_pretool_deny_blocks_every_contract_host(self):
         with tempfile.TemporaryDirectory() as temporary:
-            payload = json.dumps(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Bash",
-                    "tool_input": {"command": "git reset --hard"},
-                    "cwd": temporary,
-                    "session_id": "exit2-contract",
-                    "tool_use_id": "call-exit2",
-                }
-            )
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git reset --hard"}, "cwd": temporary, "session_id": "exit2-contract", "tool_use_id": "call-exit2", })
             for host in CONTRACT_HOSTS:
                 with self.subTest(host=host):
                     completed = self._launch(host, "PreToolUse", payload, temporary, find_guard=True)
                     self.assertEqual(2, completed.returncode, completed.stdout + completed.stderr)
                     self.assertTrue(completed.stderr.strip(), msg=host)
-                    self.assertTrue(
-                        effective_block(host, completed.returncode, completed.stdout, completed.stderr),
-                        msg=f"stdout={completed.stdout!r} stderr={completed.stderr!r}",
-                    )
+                    self.assertTrue(effective_block(host, completed.returncode, completed.stdout, completed.stderr), msg=f"stdout={completed.stdout!r} stderr={completed.stderr!r}", )
                     if host == "codex":
                         specific = _json_object(completed.stdout).get("hookSpecificOutput")
                         self.assertIsInstance(specific, dict)
@@ -424,16 +327,7 @@ class Exit2FidelityTests(unittest.TestCase):
             denied = self._launch(
                 "codex",
                 "PreToolUse",
-                json.dumps(
-                    {
-                        "hook_event_name": "PreToolUse",
-                        "tool_name": "Bash",
-                        "tool_input": {"command": "git reset --hard"},
-                        "cwd": temporary,
-                        "session_id": "deny-not-enforced",
-                        "tool_use_id": "call-denied",
-                    }
-                ),
+                json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git reset --hard"}, "cwd": temporary, "session_id": "deny-not-enforced", "tool_use_id": "call-denied", }),
                 temporary,
                 find_guard=True,
             )
@@ -441,16 +335,7 @@ class Exit2FidelityTests(unittest.TestCase):
             followed = self._launch(
                 "codex",
                 "PostToolUse",
-                json.dumps(
-                    {
-                        "hook_event_name": "PostToolUse",
-                        "tool_name": "Bash",
-                        "tool_input": {"command": "true"},
-                        "cwd": temporary,
-                        "session_id": "deny-not-enforced",
-                        "tool_use_id": "call-denied",
-                    }
-                ),
+                json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "true"}, "cwd": temporary, "session_id": "deny-not-enforced", "tool_use_id": "call-denied", }),
                 temporary,
                 find_guard=True,
             )

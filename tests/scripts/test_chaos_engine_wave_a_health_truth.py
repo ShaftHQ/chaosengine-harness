@@ -45,9 +45,7 @@ class WaveAHealthTruthTests(unittest.TestCase):
         options = self.install.default_bundle_options()
         for name in self.install.DEFAULT_BUNDLE_COMPONENTS:
             self.assertTrue(options[name], name)
-        disabled = self.install.normalize_bundle_options(
-            {"without_ponytail": True, "without_memory": True}
-        )
+        disabled = self.install.normalize_bundle_options({"without_ponytail": True, "without_memory": True})
         self.assertFalse(disabled["memory"])
         self.assertFalse(disabled["ponytail"])
         self.assertTrue(disabled["caveman"])
@@ -55,62 +53,24 @@ class WaveAHealthTruthTests(unittest.TestCase):
     def test_bundle_options_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            written = self.install.write_bundle_options(
-                project, {"ponytail": False, "memory": True}
-            )
+            written = self.install.write_bundle_options(project, {"ponytail": False, "memory": True})
             self.assertTrue(written.is_file())
             loaded = self.install.read_bundle_options(project)
             self.assertFalse(loaded["ponytail"])
             self.assertTrue(loaded["memory"])
 
     def test_status_subset_helper_detects_plugins_false_healthy(self):
-        status_doc = {
-            "components": {
-                "plugins": {"status": "healthy", "taskImpact": "required"},
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-            }
-        }
-        doctor_doc = {
-            "components": {
-                "plugins": {"status": "recovery-required", "taskImpact": "required"},
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-            }
-        }
-        self.assertEqual(
-            ["plugins"],
-            self.install.status_subset_of_doctor(status_doc, doctor_doc),
-        )
-        repaired = {
-            "components": {
-                "plugins": {"status": "recovery-required", "taskImpact": "required"},
-                "hooks": {"status": "healthy", "taskImpact": "required"},
-            }
-        }
+        status_doc = {"components": {"plugins": {"status": "healthy", "taskImpact": "required"}, "hooks": {"status": "healthy", "taskImpact": "required"}, }}
+        doctor_doc = {"components": {"plugins": {"status": "recovery-required", "taskImpact": "required"}, "hooks": {"status": "healthy", "taskImpact": "required"}, }}
+        self.assertEqual(["plugins"], self.install.status_subset_of_doctor(status_doc, doctor_doc), )
+        repaired = {"components": {"plugins": {"status": "recovery-required", "taskImpact": "required"}, "hooks": {"status": "healthy", "taskImpact": "required"}, }}
         self.assertEqual([], self.install.status_subset_of_doctor(repaired, doctor_doc))
 
     def test_apply_plugin_client_health_closes_false_healthy(self):
-        result = {
-            "status": "healthy",
-            "components": {
-                "plugins": {"status": "healthy", "taskImpact": "required"},
-            },
-        }
+        result = {"status": "healthy", "components": {"plugins": {"status": "healthy", "taskImpact": "required"}, }, }
         host = mock.Mock()
-        host.detected_plugin_status.return_value = {
-            "codex": {
-                "status": "absent",
-                "marketplace": "absent",
-                "plugin": "absent",
-                "plugins": {"chaos-engine": "absent"},
-            }
-        }
-        self.install.apply_plugin_client_health(
-            result,
-            Path("."),
-            host,
-            attach_clients=True,
-            attach_activation_proof=True,
-        )
+        host.detected_plugin_status.return_value = {"codex": {"status": "absent", "marketplace": "absent", "plugin": "absent", "plugins": {"chaos-engine": "absent"}, }}
+        self.install.apply_plugin_client_health(result, Path("."), host, attach_clients=True, attach_activation_proof=True, )
         self.assertEqual("recovery-required", result["status"])
         self.assertEqual("recovery-required", result["components"]["plugins"]["status"])
         self.assertIn("codex", result["clients"])
@@ -119,57 +79,23 @@ class WaveAHealthTruthTests(unittest.TestCase):
 
     def test_activation_proof_is_sorted_and_bounded(self):
         proof = self.install.activation_proof_from_clients(
-            {
-                "claude": {
-                    "status": "healthy",
-                    "marketplace": "healthy",
-                    "plugin": "healthy",
-                    "plugins": {"ponytail": "healthy", "chaos-engine": "healthy"},
-                },
-                "codex": {"status": "absent", "marketplace": "absent", "plugin": "absent"},
-            }
+            {"claude": {"status": "healthy", "marketplace": "healthy", "plugin": "healthy", "plugins": {"ponytail": "healthy", "chaos-engine": "healthy"}, }, "codex": {"status": "absent", "marketplace": "absent", "plugin": "absent"}, }
         )
         self.assertEqual(["claude", "codex"], list(proof))
-        self.assertEqual(
-            ["chaos-engine", "ponytail"],
-            list(proof["claude"]["plugins"]),
-        )
+        self.assertEqual(["chaos-engine", "ponytail"], list(proof["claude"]["plugins"]), )
 
     def test_repair_parser_exposes_components_and_without_flags(self):
         parser = self.install.parser()
-        args = parser.parse_args(
-            [
-                "repair",
-                "--project",
-                ".",
-                "--component",
-                "plugins",
-            ]
-        )
+        args = parser.parse_args(["repair", "--project", ".", "--component", "plugins", ])
         self.assertEqual("repair", args.command)
         self.assertEqual("plugins", args.component)
-        install_args = parser.parse_args(
-            [
-                "install",
-                "--project",
-                ".",
-                "--source",
-                ".",
-                "--commit",
-                "a" * 40,
-                "--without-caveman",
-                "--without-memory",
-            ]
-        )
+        install_args = parser.parse_args(["install", "--project", ".", "--source", ".", "--commit", "a" * 40, "--without-caveman", "--without-memory", ])
         self.assertTrue(install_args.without_memory)
         self.assertTrue(install_args.without_caveman)
         self.assertFalse(install_args.without_ponytail)
 
     def test_plugins_fix_next_prefers_repair_command(self):
-        fix = self.install.component_fix_next(
-            "plugins",
-            {"status": "recovery-required", "taskImpact": "required"},
-        )
+        fix = self.install.component_fix_next("plugins", {"status": "recovery-required", "taskImpact": "required"}, )
         self.assertIsNotNone(fix)
         self.assertIn("repair --project . --component plugins", fix)
 

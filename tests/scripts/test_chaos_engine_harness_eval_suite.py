@@ -12,19 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import sys as _sys; from pathlib import Path as _Path; _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # noqa: E402,E702 - self-locating under python3 -I (#7197)
-from scripts.ci.chaos_engine_harness_eval_suite import (
-    evaluate_suite,
-    evaluate_task,
-    flakiness,
-    load_manifest,
-    pass_at_k,
-    pass_pow_k,
-    summarize_usage,
-    validate_manifest,
-    _run_command,
-    _run_pytest,
-    main,
-)
+from scripts.ci.chaos_engine_harness_eval_suite import (evaluate_suite, evaluate_task, flakiness, load_manifest, pass_at_k, pass_pow_k, summarize_usage, validate_manifest, _run_command, _run_pytest, main, )
 
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import references_root  # noqa: E402
@@ -44,9 +32,7 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         self.assertEqual({"capability", "regression"}, sets)
         areas = {row["area"] for row in document["tasks"]}
         self.assertLessEqual({"installer", "doctor", "entry", "hooks", "retrieve"}, areas)
-        regression_issues = {
-            row["source_issue"] for row in document["tasks"] if row["set"] == "regression"
-        }
+        regression_issues = {row["source_issue"] for row in document["tasks"] if row["set"] == "regression"}
         self.assertGreaterEqual(len(regression_issues), 12)
 
     def test_pass_at_k_helper(self):
@@ -71,14 +57,8 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         mixed = summarize_usage([{"cost_usd": None}, {"cost_usd": 2.5}])
         self.assertEqual("cost: unknown (1 of 2 trials unmeasured)", mixed)
         self.assertNotIn("2.5", mixed)
-        self.assertEqual(
-            "cost: 3.500000",
-            summarize_usage([{"cost_usd": 1.5}, {"cost_usd": 2}]),
-        )
-        self.assertEqual(
-            "cost: unknown (2 of 2 trials unmeasured)",
-            summarize_usage([{"cost_usd": None}, {"cost_usd": None}]),
-        )
+        self.assertEqual("cost: 3.500000", summarize_usage([{"cost_usd": 1.5}, {"cost_usd": 2}]), )
+        self.assertEqual("cost: unknown (2 of 2 trials unmeasured)", summarize_usage([{"cost_usd": None}, {"cost_usd": None}]), )
 
     def test_k3_mixed_reports_pass_pow_and_flakiness(self):
         document = load_manifest(MANIFEST)
@@ -91,23 +71,10 @@ class HarnessEvalSuiteTests(unittest.TestCase):
                 "min_capability": 0,
                 "min_regression": 1,
             },
-            "tasks": [
-                {
-                    "id": "reg-mixed",
-                    "set": "regression",
-                    "area": "doctor",
-                    "source_issue": 1,
-                    "k": 3,
-                    "runner": "unittest",
-                    "module": "tests.scripts.test_chaos_engine_ce_brief_eval_fixtures",
-                }
-            ],
+            "tasks": [{"id": "reg-mixed", "set": "regression", "area": "doctor", "source_issue": 1, "k": 3, "runner": "unittest", "module": "tests.scripts.test_chaos_engine_ce_brief_eval_fixtures", }],
         }
         outcomes = [(True, "ok"), (False, "no"), (True, "ok")]
-        with unittest.mock.patch(
-            "scripts.ci.chaos_engine_harness_eval_suite._run_unittest",
-            side_effect=outcomes,
-        ):
+        with unittest.mock.patch("scripts.ci.chaos_engine_harness_eval_suite._run_unittest", side_effect=outcomes, ):
             report = evaluate_suite(tiny, root=ROOT)
         row = report["results"][0]
         self.assertEqual(1.0, row["pass_at_k"])
@@ -122,19 +89,8 @@ class HarnessEvalSuiteTests(unittest.TestCase):
 
     def test_k3_all_pass_and_all_fail(self):
         self.assertEqual((1.0, 1.0, 0.0), (pass_at_k([True, True, True]), pass_pow_k([True, True, True]), flakiness([True, True, True])))
-        task = {
-            "id": "reg-all-fail",
-            "set": "regression",
-            "area": "doctor",
-            "source_issue": 1,
-            "k": 3,
-            "runner": "unittest",
-            "module": "tests.scripts.does_not_run",
-        }
-        with unittest.mock.patch(
-            "scripts.ci.chaos_engine_harness_eval_suite._run_unittest",
-            return_value=(False, "no"),
-        ):
+        task = {"id": "reg-all-fail", "set": "regression", "area": "doctor", "source_issue": 1, "k": 3, "runner": "unittest", "module": "tests.scripts.does_not_run", }
+        with unittest.mock.patch("scripts.ci.chaos_engine_harness_eval_suite._run_unittest", return_value=(False, "no"), ):
             row = evaluate_task(task, root=ROOT, default_k=1, timeout=5)
         self.assertEqual(0.0, row["pass_at_k"])
         self.assertEqual(0.0, row["pass_pow_k"])
@@ -152,34 +108,17 @@ class HarnessEvalSuiteTests(unittest.TestCase):
                 "min_capability": 0,
                 "min_regression": 1,
             },
-            "tasks": [
-                {
-                    "id": "reg-timeout",
-                    "set": "regression",
-                    "area": "doctor",
-                    "source_issue": 1,
-                    "k": 1,
-                    "runner": "unittest",
-                    "module": "tests.scripts.does_not_run",
-                }
-            ],
+            "tasks": [{"id": "reg-timeout", "set": "regression", "area": "doctor", "source_issue": 1, "k": 1, "runner": "unittest", "module": "tests.scripts.does_not_run", }],
         }
 
         def hang(module, *, root, timeout):
-            return _run_command(
-                [sys.executable, "-c", "import time; time.sleep(30)"],
-                root=root,
-                timeout=1,
-            )
+            return _run_command([sys.executable, "-c", "import time; time.sleep(30)"], root=root, timeout=1, )
 
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "manifest.json"
             manifest.write_text(json.dumps(document), encoding="utf-8")
             stdout = io.StringIO()
-            with unittest.mock.patch(
-                "scripts.ci.chaos_engine_harness_eval_suite._run_unittest",
-                side_effect=hang,
-            ):
+            with unittest.mock.patch("scripts.ci.chaos_engine_harness_eval_suite._run_unittest", side_effect=hang, ):
                 with redirect_stdout(stdout):
                     code = main(["--json", "--manifest", str(manifest), "--timeout", "8"])
         self.assertEqual(1, code)
@@ -244,11 +183,7 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         self.assertIn("unknown", report["cost"])
 
     def test_pytest_runner_executes_a_live_module(self):
-        ok, output = _run_pytest(
-            "tests.scripts.test_chaos_engine_ce_brief_eval_fixtures",
-            root=ROOT,
-            timeout=90,
-        )
+        ok, output = _run_pytest("tests.scripts.test_chaos_engine_ce_brief_eval_fixtures", root=ROOT, timeout=90, )
         self.assertTrue(ok, msg=output[-2000:])
 
     def test_validate_rejects_empty_corpus(self):
@@ -278,22 +213,9 @@ class HarnessEvalSuiteTests(unittest.TestCase):
                 "min_capability": 0,
                 "min_regression": 1,
             },
-            "tasks": [
-                {
-                    "id": "reg-fake",
-                    "set": "regression",
-                    "area": "doctor",
-                    "source_issue": 1,
-                    "k": 1,
-                    "runner": "unittest",
-                    "module": "tests.scripts.does_not_exist_module",
-                }
-            ],
+            "tasks": [{"id": "reg-fake", "set": "regression", "area": "doctor", "source_issue": 1, "k": 1, "runner": "unittest", "module": "tests.scripts.does_not_exist_module", }],
         }
-        with unittest.mock.patch(
-            "scripts.ci.chaos_engine_harness_eval_suite._run_unittest",
-            return_value=(False, "boom"),
-        ):
+        with unittest.mock.patch("scripts.ci.chaos_engine_harness_eval_suite._run_unittest", return_value=(False, "boom"), ):
             report = evaluate_suite(tiny, root=ROOT)
         self.assertFalse(report["passed"])
         self.assertEqual(0.0, report["pass_at_k"])

@@ -53,23 +53,8 @@ class ExternalReflectionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             base = ["--project", str(project)]
-            for signal, outcome, summary in (
-                ("tests", "pass", "focused unittest passed"),
-                ("ci", "fail", "pr gate failed on the new module"),
-                ("doctor", "pass", "doctor reported a healthy install"),
-            ):
-                self._cli(
-                    [
-                        "record",
-                        "--signal",
-                        signal,
-                        "--outcome",
-                        outcome,
-                        "--summary",
-                        summary,
-                        *base,
-                    ]
-                )
+            for signal, outcome, summary in (("tests", "pass", "focused unittest passed"), ("ci", "fail", "pr gate failed on the new module"), ("doctor", "pass", "doctor reported a healthy install"), ):
+                self._cli(["record", "--signal", signal, "--outcome", outcome, "--summary", summary, *base, ])
             ranked = self._cli(["retrieve", "--query", "e", *base])
             self.assertEqual(ranked[0]["signal"], "ci")
             self.assertEqual(ranked[0]["outcome"], "fail")
@@ -81,25 +66,9 @@ class ExternalReflectionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             with self.assertRaises(ValueError):
-                self.mod.record_reflection(
-                    "model", "pass", "I believe the change is correct", project=project
-                )
+                self.mod.record_reflection("model", "pass", "I believe the change is correct", project=project)
             with self.assertRaises(SystemExit):
-                self.mod.main(
-                    [
-                        "record",
-                        "--signal",
-                        "self",
-                        "--outcome",
-                        "pass",
-                        "--summary",
-                        "looks good",
-                        "--project",
-                        str(project),
-                    ]
-                )
+                self.mod.main(["record", "--signal", "self", "--outcome", "pass", "--summary", "looks good", "--project", str(project), ])
             with self.assertRaises(ValueError):
-                self.mod.record_reflection(
-                    "tests", "fail", "token=abcdefghijklmnop leaked", project=project
-                )
+                self.mod.record_reflection("tests", "fail", "token=abcdefghijklmnop leaked", project=project)
             self.assertEqual(self.mod.summary(project)["reflectionCount"], 0)

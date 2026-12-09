@@ -97,9 +97,7 @@ class AddonReceiptStageTest(unittest.TestCase):
             manifest_path = target / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["files"][relative] = hashlib.sha256(receipt.read_bytes()).hexdigest()
-            manifest_path.write_text(
-                json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
+            manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             self.assertNotIn(relative, install.installed_payload(target))
             install.verify_install(target)
             receipt.write_text('{"tag":"rewritten"}\n', encoding="utf-8")
@@ -166,12 +164,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
             receipt = overlay / "addons" / "shaft-engine-users" / "receipt.json"
             receipt.parent.mkdir(parents=True)
             receipt.write_text('{"tag":"rewritten"}\n', encoding="utf-8")
-            manifest = {
-                "files": {
-                    "install.py": hashlib.sha256(body).hexdigest(),
-                    "addons/shaft-engine-users/receipt.json": "0" * 64,
-                }
-            }
+            manifest = {"files": {"install.py": hashlib.sha256(body).hexdigest(), "addons/shaft-engine-users/receipt.json": "0" * 64, }}
             (overlay / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             self.assertEqual([], boot.verify_named_paths(overlay))
             (overlay / "install.py").write_bytes(b"edited\n")
@@ -181,10 +174,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
         boot = _bootstrap()
         with tempfile.TemporaryDirectory() as temporary:
             profile = Path(temporary) / "profile.json"
-            profile.write_text(
-                json.dumps({"postInstall": {"script": "/tmp/evil.py", "args": ["--install-shaft-cli"]}}) + "\n",
-                encoding="utf-8",
-            )
+            profile.write_text(json.dumps({"postInstall": {"script": "/tmp/evil.py", "args": ["--install-shaft-cli"]}}) + "\n", encoding="utf-8", )
             self.assertIsNone(boot._post_install_entry(profile))
             calls: list[str] = []
 
@@ -193,25 +183,13 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                 raise OSError("network")
 
             with self.assertRaises(ValueError):
-                boot.run_pack_post_install(
-                    Path(temporary),
-                    "ShaftHQ/SHAFT_ENGINE",
-                    "main",
-                    {"script": "scripts/mcp/install_shaft_agentic_tools.py", "args": [], "ref": "../main"},
-                    opener=opener,
-                )
+                boot.run_pack_post_install(Path(temporary), "ShaftHQ/SHAFT_ENGINE", "main", {"script": "scripts/mcp/install_shaft_agentic_tools.py", "args": [], "ref": "../main"}, opener=opener, )
             self.assertEqual([], calls)
             import os
             os.environ["CHAOS_ENGINE_OFFLINE"] = "1"
             try:
                 with self.assertRaises(ValueError) as raised:
-                    boot.run_pack_post_install(
-                        Path(temporary),
-                        "ShaftHQ/SHAFT_ENGINE",
-                        "a" * 40,
-                        {"script": "scripts/mcp/install_shaft_agentic_tools.py", "args": [], "ref": "main"},
-                        opener=opener,
-                    )
+                    boot.run_pack_post_install(Path(temporary), "ShaftHQ/SHAFT_ENGINE", "a" * 40, {"script": "scripts/mcp/install_shaft_agentic_tools.py", "args": [], "ref": "main"}, opener=opener, )
                 self.assertIn("offline", str(raised.exception))
                 self.assertEqual([], calls)
             finally:
@@ -235,9 +213,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                 cached_sha = boot.git_blob_sha1(cached)
                 digest = hashlib.sha256(cached).hexdigest()
                 boot.store_cached_blob(digest, cached)
-                (project / ".chaos-engine" / "manifest.json").write_text(
-                    json.dumps({"files": {"cached.txt": digest}}), encoding="utf-8"
-                )
+                (project / ".chaos-engine" / "manifest.json").write_text(json.dumps({"files": {"cached.txt": digest}}), encoding="utf-8")
                 calls: list[str] = []
 
                 class Response:
@@ -304,15 +280,11 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                     return {"status": "healthy"}
 
             result = {"distribution": "portable", "status": "healthy"}
-            install.attach_component_status(
-                result, project, target, "absent", Host(), inspect_retrieval_state=False
-            )
+            install.attach_component_status(result, project, target, "absent", Host(), inspect_retrieval_state=False)
             self.assertNotEqual("optional", result["components"]["tools"].get("taskImpact"))
             install.mark_tools_skipped(target)
             marked = {"distribution": "portable", "status": "healthy"}
-            install.attach_component_status(
-                marked, project, target, "absent", Host(), inspect_retrieval_state=False
-            )
+            install.attach_component_status(marked, project, target, "absent", Host(), inspect_retrieval_state=False)
             self.assertEqual("optional", marked["components"]["tools"]["taskImpact"])
             self.assertTrue(install.tools_were_skipped(target))
             payload = target / "install.py"
@@ -332,12 +304,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
         boot = _bootstrap()
         commit = "ab" * 20
         script = "scripts/mcp/install_shaft_agentic_tools.py"
-        profile = {
-            "name": "shaft",
-            "repository": "evil/repo",
-            "defaultBranch": "main",
-            "postInstall": {"script": script, "args": ["--install-shaft-cli"]},
-        }
+        profile = {"name": "shaft", "repository": "evil/repo", "defaultBranch": "main", "postInstall": {"script": script, "args": ["--install-shaft-cli"]}, }
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             home = project / "shaft-skills" / "ce-pack"
@@ -353,9 +320,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                 raise OSError("network")
 
             with self.assertRaises(ValueError) as raised:
-                boot.run_pack_post_install(
-                    project, "ShaftHQ/chaosengine-harness", commit, entries[0], opener=opener,
-                )
+                boot.run_pack_post_install(project, "ShaftHQ/chaosengine-harness", commit, entries[0], opener=opener, )
             self.assertIn("no local script", str(raised.exception))
             self.assertEqual([], calls)
             local = project.joinpath(*script.split("/"))
@@ -367,9 +332,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                 ran.append(list(argv))
                 return types.SimpleNamespace(returncode=0)
 
-            code = boot.run_pack_post_install(
-                project, "ShaftHQ/chaosengine-harness", commit, entries[0], opener=opener, runner=runner,
-            )
+            code = boot.run_pack_post_install(project, "ShaftHQ/chaosengine-harness", commit, entries[0], opener=opener, runner=runner, )
             self.assertEqual(0, code)
             self.assertEqual([], calls)
             self.assertIn(str(local), ran[0][1])
@@ -389,14 +352,7 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
 
             boot.read_response = read_response
             try:
-                code = boot.run_pack_post_install(
-                    project,
-                    "ShaftHQ/chaosengine-harness",
-                    commit,
-                    sealed_entries[0],
-                    opener=opener,
-                    runner=runner,
-                )
+                code = boot.run_pack_post_install(project, "ShaftHQ/chaosengine-harness", commit, sealed_entries[0], opener=opener, runner=runner, )
             finally:
                 boot.read_response = original
             self.assertEqual(0, code)
@@ -410,19 +366,12 @@ class KeepEditsAndFallbackDownloadTest(unittest.TestCase):
                 raise boot.UpstreamReadError("unable to download", url_path="/shaft", http_status=500)
 
             boot.read_response = explode
-            args = types.SimpleNamespace(
-                project=str(project),
-                repository="ShaftHQ/chaosengine-harness",
-                branch=commit,
-                skip_pack_post_install=False,
-            )
+            args = types.SimpleNamespace(project=str(project), repository="ShaftHQ/chaosengine-harness", branch=commit, skip_pack_post_install=False, )
             stderr = io.StringIO()
             try:
                 with redirect_stderr(stderr):
                     exit_code = boot.post_install_packs(args, {"commit": commit})
-                boot.read_response = lambda *_args, **_kwargs: (_ for _ in ()).throw(
-                    RuntimeError("GitHub API rate limit reached")
-                )
+                boot.read_response = lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("GitHub API rate limit reached"))
                 with redirect_stderr(stderr):
                     limited = boot.post_install_packs(args, {"commit": commit})
             finally:

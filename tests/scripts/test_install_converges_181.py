@@ -35,56 +35,37 @@ INSTALL = load_install()
 
 def _account_controller(specification: dict):
     def install_account(project, _specification, **_kwargs):
-        receipt = {
-            "schemaVersion": 2,
-            "scope": "user",
-            "components": {},
-            "commands": {
-                "memory-mcp": sys.executable,
-                "mempalace-mcp": sys.executable,
-                "node": sys.executable,
-                "python3": sys.executable,
-            },
-        }
-        project.joinpath(".chaos-engine-dependencies.json").write_text(
-            json.dumps(receipt), encoding="utf-8"
-        )
+        receipt = {"schemaVersion": 2, "scope": "user", "components": {}, "commands": {"memory-mcp": sys.executable, "mempalace-mcp": sys.executable, "node": sys.executable, "python3": sys.executable, }, }
+        project.joinpath(".chaos-engine-dependencies.json").write_text(json.dumps(receipt), encoding="utf-8")
         return receipt
 
-    return SimpleNamespace(
-        load_specification=lambda _path: specification,
-        install_account_dependencies=install_account,
-    )
+    return SimpleNamespace(load_specification=lambda _path: specification, install_account_dependencies=install_account, )
 
 
 class InstallConverges181Tests(unittest.TestCase):
+    def _install_mocked(self, project: Path, specification: dict, reporter=None):
+        def _refuse(*_a, **_kw):
+            raise AssertionError("install_with_dependencies called activate_detected_plugins under pytest")
+
+        real_load = INSTALL.load_installed_controller
+
+        def _load_ctrl(installed_root, name):
+            ctrl = real_load(installed_root, name)
+            if name == "hosts":
+                ctrl.activate_detected_plugins = _refuse
+            return ctrl
+
+        with mock.patch.object(INSTALL, "load_dependency_controller", return_value=_account_controller(specification)), \
+                mock.patch.object(INSTALL.shutil, "which", return_value=None), \
+                mock.patch.object(INSTALL, "load_installed_controller", side_effect=_load_ctrl):
+            INSTALL.install_with_dependencies(project, ROOT, COMMIT, with_maven_tools=False, reporter=reporter)
+
     def test_selected_completion_keeps_receipt_owned_hooks(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "checkout"
             project.mkdir()
             specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
-
-            def _refuse_plugin_activation(*_args, **_kwargs):
-                raise AssertionError(
-                    "install_with_dependencies called activate_detected_plugins under pytest"
-                )
-
-            real_load = INSTALL.load_installed_controller
-
-            def _load_installed_controller(installed_root, name):
-                controller = real_load(installed_root, name)
-                if name == "hosts":
-                    controller.activate_detected_plugins = _refuse_plugin_activation
-                return controller
-
-            with mock.patch.object(
-                INSTALL, "load_dependency_controller", return_value=_account_controller(specification)
-            ), mock.patch.object(INSTALL.shutil, "which", return_value=None), mock.patch.object(
-                INSTALL, "load_installed_controller", side_effect=_load_installed_controller
-            ):
-                INSTALL.install_with_dependencies(
-                    project, ROOT, COMMIT, with_maven_tools=False
-                )
+            self._install_mocked(project, specification)
             INSTALL.unwire_receipt_shims(project)
             INSTALL.apply_install_host_completion(project, ("cursor",))
             hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
@@ -95,8 +76,7 @@ class InstallConverges181Tests(unittest.TestCase):
             hooks = project / ".agents" / "hooks.json"
             self.assertTrue(hooks.is_file())
             receipt, _raw = hosts.read_receipt(project)
-            wanted = hosts.decode_images(receipt["after"], nullable=True)[".agents/hooks.json"]
-            self.assertEqual(wanted, hooks.read_bytes())
+            self.assertEqual(hosts.decode_images(receipt["after"], nullable=True)[".agents/hooks.json"], hooks.read_bytes())
 
     def test_rebind_clears_windows_shim_path_before_verify(self):
         """#192: quarantine and rebind must leave hosts healthy after a Windows shim rewrite."""
@@ -110,34 +90,7 @@ class InstallConverges181Tests(unittest.TestCase):
             project = Path(temporary) / "checkout"
             project.mkdir()
             specification = json.loads((manifest_path(ROOT, "dependencies.json")).read_text(encoding="utf-8"))
-            real_load = INSTALL.load_installed_controller
-
-            def _load_installed_controller(installed_root, name):
-                controller = real_load(installed_root, name)
-                if name == "hosts":
-                    def _refuse_plugin_activation(*_args, **_kwargs):
-                        raise AssertionError(
-                            "install_with_dependencies called activate_detected_plugins under pytest"
-                        )
-
-                    controller.activate_detected_plugins = _refuse_plugin_activation
-                return controller
-
-            def install(reporter=None):
-                with mock.patch.object(
-                    INSTALL, "load_dependency_controller", return_value=_account_controller(specification)
-                ), mock.patch.object(INSTALL.shutil, "which", return_value=None), mock.patch.object(
-                    INSTALL, "load_installed_controller", side_effect=_load_installed_controller
-                ):
-                    INSTALL.install_with_dependencies(
-                        project,
-                        ROOT,
-                        COMMIT,
-                        with_maven_tools=False,
-                        reporter=reporter,
-                    )
-
-            install()
+            self._install_mocked(project, specification)
             hooks = project / ".agents" / "hooks.json"
             original_hooks = hooks.read_text(encoding="utf-8")
             self.assertIn(launch, original_hooks)
@@ -146,64 +99,36 @@ class InstallConverges181Tests(unittest.TestCase):
 
             mcp_path = project / ".mcp.json"
             payload = json.loads(mcp_path.read_text(encoding="utf-8"))
-            payload.setdefault("mcpServers", {})["user-foreign-192"] = {
-                "command": "keep-me",
-                "args": ["--foreign"],
-            }
+            payload.setdefault("mcpServers", {})["user-foreign-192"] = {"command": "keep-me", "args": ["--foreign"]}
             mcp_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
-            seen = {"hooks": 0}
-            original_write_text = Path.write_text
+            seen, orig_wt = {"hooks": 0}, Path.write_text
 
             def windows_write_text(self, data, encoding=None, errors=None, newline=None):
-                if (
-                    isinstance(data, str)
-                    and self.parent.name == ".agents"
-                    and self.name.startswith("hooks.json")
-                    and launch in data
-                ):
+                if isinstance(data, str) and self.parent.name == ".agents" and self.name.startswith("hooks.json") and launch in data:
                     seen["hooks"] += 1
                     data = data.replace(launch, json_windows)
-                return original_write_text(
-                    self, data, encoding=encoding, errors=errors, newline=newline
-                )
+                return orig_wt(self, data, encoding=encoding, errors=errors, newline=newline)
 
             class _Trace:
-                def __init__(self):
-                    self.lines: list[str] = []
-
-                def trace(self, message):
-                    self.lines.append(str(message))
-
-                def start(self, *_args, **_kwargs):
-                    return None
-
-                def complete(self, *_args, **_kwargs):
-                    return None
+                def __init__(self): self.lines = []
+                def trace(self, msg): self.lines.append(str(msg))
+                def start(self, *_a, **_kw): return None
+                def complete(self, *_a, **_kw): return None
 
             reporter = _Trace()
             with mock.patch.object(Path, "write_text", windows_write_text):
-                install(reporter)
+                self._install_mocked(project, specification, reporter=reporter)
             self.assertGreater(seen["hooks"], 0)
-            self.assertTrue(
-                any(
-                    "quarantined drifted host receipt (upgrade adapter drift)" in line
-                    for line in reporter.lines
-                ),
-                reporter.lines,
-            )
+            self.assertTrue(any("quarantined drifted host receipt (upgrade adapter drift)" in l for l in reporter.lines), reporter.lines)
             self.assertFalse(INSTALL.upgrade_host_receipt_drift_needed(project))
-            hosts = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts")
-            verified = hosts.verify(project, core_commit=COMMIT)
+            verified = INSTALL.load_installed_controller(project / ".chaos-engine", "hosts").verify(project, core_commit=COMMIT)
             self.assertEqual("healthy", verified["status"])
             status = INSTALL.status_with_dependencies(project)
-            hosts_row = status["hosts"]
-            self.assertEqual("healthy", hosts_row["status"])
-            self.assertNotEqual("CE_HOST_ADAPTER_DRIFT", hosts_row.get("code"))
-            component = (status.get("components") or {}).get("hosts") or {}
-            self.assertNotEqual("CE_HOST_ADAPTER_DRIFT", component.get("code"))
-            healed = json.loads(mcp_path.read_text(encoding="utf-8"))
-            self.assertEqual("keep-me", healed["mcpServers"]["user-foreign-192"]["command"])
+            self.assertEqual("healthy", status["hosts"]["status"])
+            self.assertNotEqual("CE_HOST_ADAPTER_DRIFT", status["hosts"].get("code"))
+            self.assertNotEqual("CE_HOST_ADAPTER_DRIFT", ((status.get("components") or {}).get("hosts") or {}).get("code"))
+            self.assertEqual("keep-me", json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]["user-foreign-192"]["command"])
 
     def test_user_visible_commands_use_doctor_python_cli(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -240,66 +165,33 @@ class InstallConverges181Tests(unittest.TestCase):
                 version = INSTALL._ce_version_after_upgrade_finding(project, overlay)
                 self.assertIsNotNone(version)
                 self.assertIn(needle, version["fixNext"])
-                with mock.patch.object(
-                    INSTALL,
-                    "_load_stores_module",
-                    return_value={
-                        "palace_drawer_count": lambda _palace: 0,
-                        "resolve_palace": lambda _project: project,
-                    },
-                ):
+                with mock.patch.object(INSTALL, "_load_stores_module", return_value={"palace_drawer_count": lambda _palace: 0, "resolve_palace": lambda _project: project, }, ):
                     empty_drawers = INSTALL._mempalace_empty_finding(project, {"status": "finished"})
                 self.assertIsNotNone(empty_drawers)
                 self.assertIn(needle, empty_drawers["fixNext"])
                 health: dict = {"components": {"plugins": {}}}
-                INSTALL.apply_plugin_client_health(
-                    health,
-                    project,
-                    SimpleNamespace(
-                        detected_plugin_status=lambda _project: {"codex": {"status": "absent"}}
-                    ),
-                )
+                INSTALL.apply_plugin_client_health(health, project, SimpleNamespace(detected_plugin_status=lambda _project: {"codex": {"status": "absent"}}), )
                 self.assertIn(needle, health["components"]["plugins"]["detail"])
                 with mock.patch.object(INSTALL, "runtime_module", return_value=project / "missing-hosts.py"):
                     INSTALL.apply_companion_and_identity_doctor({"components": {}}, project)
-                handoff = (project / ".chaos-engine-state" / "companion-handoff.md").read_text(
-                    encoding="utf-8"
-                )
+                handoff = (project / ".chaos-engine-state" / "companion-handoff.md").read_text(encoding="utf-8")
                 self.assertIn(needle, handoff)
 
     def test_harness_checkout_doctor_passes_without_repair(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "harness"
             project.mkdir()
-            archive = subprocess.run(
-                ["git", "-C", str(ROOT), "archive", "--format=tar", "HEAD"],
-                check=True,
-                capture_output=True,
-            )
+            archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", "HEAD"], check=True, capture_output=True, )
             subprocess.run(["tar", "-x", "-C", str(project)], check=True, input=archive.stdout)
             subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
-            subprocess.run(
-                [
-                    "git", "-C", str(project),
-                    "-c", "user.email=test@example.com",
-                    "-c", "user.name=Test User",
-                    "add", "-A",
-                ],
-                check=True,
-                capture_output=True,
-            )
+            subprocess.run(["git", "-C", str(project), "-c", "user.email=test@example.com", "-c", "user.name=Test User", "add", "-A", ], check=True, capture_output=True, )
             payload = (project / "VERSION").read_text(encoding="utf-8").strip()
             pin_parts = payload.split(".")
             if len(pin_parts) == 3 and len(pin_parts[1]) == 8 and pin_parts[1].isdigit():
                 day = pin_parts[1]
                 seed_stamp = f"{day[:4]}-{day[4:6]}-{day[6:8]}T12:00:00Z"
             else:
-                stamped = subprocess.run(
-                    ["git", "-C", str(ROOT), "show", "-s", "--format=%cI", "HEAD"],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
+                stamped = subprocess.run(["git", "-C", str(ROOT), "show", "-s", "--format=%cI", "HEAD"], check=True, capture_output=True, text=True, )
                 seed_stamp = stamped.stdout.strip()
             # One commit on the payload pin's UTC day derives an older index than
             # that pin, so L92 stays a checkout-drift advisory. A later HEAD day
@@ -307,17 +199,7 @@ class InstallConverges181Tests(unittest.TestCase):
             seed_env = os.environ.copy()
             seed_env["GIT_AUTHOR_DATE"] = seed_stamp
             seed_env["GIT_COMMITTER_DATE"] = seed_stamp
-            subprocess.run(
-                [
-                    "git", "-C", str(project),
-                    "-c", "user.email=test@example.com",
-                    "-c", "user.name=Test User",
-                    "commit", "-q", "-m", "seed",
-                ],
-                check=True,
-                capture_output=True,
-                env=seed_env,
-            )
+            subprocess.run(["git", "-C", str(project), "-c", "user.email=test@example.com", "-c", "user.name=Test User", "commit", "-q", "-m", "seed", ], check=True, capture_output=True, env=seed_env, )
             home = Path(temporary) / "home"
             data = Path(temporary) / "data"
             bin_dir = Path(temporary) / "bin"
@@ -340,26 +222,11 @@ class InstallConverges181Tests(unittest.TestCase):
             env["USERPROFILE"] = str(home)
             env["XDG_DATA_HOME"] = str(data)
             env["XDG_CONFIG_HOME"] = str(home / ".config")
-            for key in (
-                "CLAUDE_CODE_ENTRYPOINT",
-                "CLAUDE_PLUGIN_ROOT",
-                "CODEX_HOME",
-                "GROK_HOOK_EVENT",
-                "CURSOR_AGENT",
-                "CURSOR_CONVERSATION_ID",
-                "PYTEST_CURRENT_TEST",
-                "PYTEST_XDIST_WORKER",
-            ):
+            for key in ("CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "CODEX_HOME", "GROK_HOOK_EVENT", "CURSOR_AGENT", "CURSOR_CONVERSATION_ID", "PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", ):
                 env.pop(key, None)
             env["CE_FAKE_CLIENT_STATE"] = str(state)
             env["CE_FAKE_MEMORY"] = str(memory)
-            completed = subprocess.run(
-                [sys.executable, "-c", _CHILD, str(project), str(ROOT), COMMIT],
-                check=False,
-                capture_output=True,
-                text=True,
-                env=env,
-            )
+            completed = subprocess.run([sys.executable, "-c", _CHILD, str(project), str(ROOT), COMMIT], check=False, capture_output=True, text=True, env=env, )
             self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
             document = json.loads(completed.stdout)
             self.assertEqual("healthy", document["status"], json.dumps(document, sort_keys=True)[:4000])

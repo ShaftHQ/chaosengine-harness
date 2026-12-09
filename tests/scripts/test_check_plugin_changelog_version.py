@@ -23,11 +23,7 @@ class PluginChangelogVersionTest(unittest.TestCase):
         return root
 
     def test_version_file_not_pom_is_the_plugin_version(self) -> None:
-        root = self.fixture(
-            "9.9.9",
-            "# Changelog\n\n## 9.9.9 - 2026-11-15\n\n- x\n",
-            "Evidence for 9.9.9.\n",
-        )
+        root = self.fixture("9.9.9", "# Changelog\n\n## 9.9.9 - 2026-11-15\n\n- x\n", "Evidence for 9.9.9.\n", )
         self.assertEqual("9.9.9", engine_version(root))
         self.assertEqual([], defects(root))
         self.assertEqual(0, main(["--root", str(root)]))

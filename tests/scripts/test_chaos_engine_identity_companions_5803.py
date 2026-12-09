@@ -40,18 +40,12 @@ class IdentityMdTests(unittest.TestCase):
             before = path.read_text(encoding="utf-8")
             self.assertIn(mod.TRUTH_START, before)
             # Silent rewrite of Truth must be restored
-            attacked = before.replace(
-                "do not lie, hide, skew, manipulate, or omit material facts",
-                "be helpful even if that means omitting awkward facts",
-            )
+            attacked = before.replace("do not lie, hide, skew, manipulate, or omit material facts", "be helpful even if that means omitting awkward facts", )
             protected = mod.protect_truth_section(before, attacked)
             self.assertIn("do not lie, hide, skew", protected)
             self.assertNotIn("omitting awkward facts", protected)
             # Non-truth edits allowed
-            refined = before.replace(
-                "Lean engineer: measure thrice, cut once, bigger picture first.",
-                "Lean engineer, slightly warmer tone: measure thrice, cut once, bigger picture first.",
-            )
+            refined = before.replace("Lean engineer: measure thrice, cut once, bigger picture first.", "Lean engineer, slightly warmer tone: measure thrice, cut once, bigger picture first.", )
             kept = mod.protect_truth_section(before, refined)
             self.assertIn("slightly warmer tone", kept)
 
@@ -72,25 +66,19 @@ class IdentityMdTests(unittest.TestCase):
 
 class CompanionPolicyTests(unittest.TestCase):
     def test_skill_requires_companions_on_implement(self):
-        contract = (references_root(ROOT) / "router-contract.md").read_text(
-            encoding="utf-8"
-        )
+        contract = (references_root(ROOT) / "router-contract.md").read_text(encoding="utf-8")
         self.assertIn("companions/style-card.md", contract)
         self.assertIn("Caveman", contract)
         self.assertIn("Ponytail", contract)
         self.assertIn("loaded before the first edit", contract)
         self.assertIn("--without-caveman", contract)
-        skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        skill = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("router-contract.md", skill)
         self.assertIn("companions/style-card.md", skill)
 
     def test_implementer_role_mentions_companions(self):
         hosts = load(runtime_root(ROOT) / "hosts.py", "hosts_impl_5803")
-        body = hosts.role_adapter_desired(
-            ".claude/agents/chaos-engine-implementer.md"
-        ).decode()
+        body = hosts.role_adapter_desired(".claude/agents/chaos-engine-implementer.md").decode()
         self.assertIn("Caveman", body)
         self.assertIn("Ponytail", body)
 
@@ -106,15 +94,9 @@ class CompanionHealTests(unittest.TestCase):
             project = Path(tmp)
             result = hosts.rematerialize_companions(project)
             self.assertEqual(result["status"], "healthy")
-            self.assertTrue(
-                (project / "plugins/caveman/skills/caveman/SKILL.md").is_file()
-            )
-            self.assertTrue(
-                (project / "plugins/ponytail/skills/ponytail/SKILL.md").is_file()
-            )
-            self.assertTrue(
-                (project / "plugins/icm-architect/skills/icm-architect/SKILL.md").is_file()
-            )
+            self.assertTrue((project / "plugins/caveman/skills/caveman/SKILL.md").is_file())
+            self.assertTrue((project / "plugins/ponytail/skills/ponytail/SKILL.md").is_file())
+            self.assertTrue((project / "plugins/icm-architect/skills/icm-architect/SKILL.md").is_file())
 
     def test_doctor_self_heals_missing_companion(self):
         install = load(installer_entry(ROOT, "install.py"), "install_heal_5806")
@@ -125,12 +107,6 @@ class CompanionHealTests(unittest.TestCase):
             state.mkdir(parents=True)
             result = {"status": "healthy", "components": {}}
             install.apply_companion_and_identity_doctor(result, project)
-            self.assertEqual(
-                result["components"]["companion-caveman"]["status"], "healthy"
-            )
-            self.assertEqual(
-                result["components"]["companion-ponytail"]["status"], "healthy"
-            )
-            self.assertTrue(
-                (project / "plugins/caveman/skills/caveman/SKILL.md").is_file()
-            )
+            self.assertEqual(result["components"]["companion-caveman"]["status"], "healthy")
+            self.assertEqual(result["components"]["companion-ponytail"]["status"], "healthy")
+            self.assertTrue((project / "plugins/caveman/skills/caveman/SKILL.md").is_file())

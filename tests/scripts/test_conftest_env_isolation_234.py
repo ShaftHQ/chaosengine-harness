@@ -25,9 +25,7 @@ class CeUiSyncSpeedTest(unittest.TestCase):
     def test_fast_validator_detects_inline_drift(self):
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "ce_overlay_234", ROOT / "scripts" / "ci" / "overlay_pre_push.py"
-        )
+        spec = importlib.util.spec_from_file_location("ce_overlay_234", ROOT / "scripts" / "ci" / "overlay_pre_push.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as temporary:
@@ -38,10 +36,7 @@ class CeUiSyncSpeedTest(unittest.TestCase):
             source = root / "runtime" / "ce_ui.py"
             source.write_text("VALUE = 1\n", encoding="utf-8")
             bootstrap = root / "bootstrap.py"
-            bootstrap.write_text(
-                "head\n# >>> generated: ce_ui\nVALUE = 0\n# <<< generated: ce_ui\ntail\n",
-                encoding="utf-8",
-            )
+            bootstrap.write_text("head\n# >>> generated: ce_ui\nVALUE = 0\n# <<< generated: ce_ui\ntail\n", encoding="utf-8", )
             started = time.perf_counter()
             failures = module.ce_ui_sync_failures(root)
             self.assertLess(time.perf_counter() - started, 1.0)

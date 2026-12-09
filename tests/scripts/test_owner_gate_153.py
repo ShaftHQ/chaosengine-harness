@@ -28,12 +28,7 @@ class OwnerGateTest(unittest.TestCase):
         self.gate = _load()
 
     def _decide(self, blocker: str, **overrides: object) -> dict:
-        payload = {
-            "blocker": blocker,
-            "session_can_create": False,
-            "only_remaining": True,
-            "already_recorded": "",
-        }
+        payload = {"blocker": blocker, "session_can_create": False, "only_remaining": True, "already_recorded": "", }
         payload.update(overrides)
         return self.gate.decide_owner_gate(**payload)
 
@@ -87,31 +82,17 @@ class OwnerGateTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "owner-gate.json"
-            first = self.gate.apply_owner_gate(
-                path,
-                blocker="rendered proof for Windows Terminal",
-                session_can_create=False,
-                only_remaining=True,
-            )
+            first = self.gate.apply_owner_gate(path, blocker="rendered proof for Windows Terminal", session_can_create=False, only_remaining=True, )
             self.assertTrue(first["record"])
             self.assertTrue(first["end_goal"])
-            second = self.gate.apply_owner_gate(
-                path,
-                blocker="rendered proof for Windows Terminal",
-                session_can_create=False,
-                only_remaining=True,
-            )
+            second = self.gate.apply_owner_gate(path, blocker="rendered proof for Windows Terminal", session_can_create=False, only_remaining=True, )
             self.assertFalse(second["record"])
             self.assertTrue(second["end_goal"])
             self.assertFalse(second["new_work"])
             self.assertEqual("", second["ask"])
 
     def test_delivery_references_point_at_the_gate(self):
-        for relative in (
-            "references/delivery-cycle.md",
-            "references/work-github-playbook.md",
-            "references/bot-entry.md",
-        ):
+        for relative in ("references/delivery-cycle.md", "references/work-github-playbook.md", "references/bot-entry.md", ):
             text = (references_root(ROOT) / relative.split("/", 1)[1]).read_text(encoding="utf-8")
             self.assertIn("blocking: unverifiable", text)
             self.assertIn("runtime/owner_gate.py", text)
@@ -137,19 +118,11 @@ class StopPathTest(unittest.TestCase):
     def _open_pr(self, root: Path) -> None:
         state = root / ".chaos-engine-state"
         state.mkdir(parents=True)
-        (state / "open-pull-request.json").write_text(
-            json.dumps({"active": True, "state": "open", "pullRequest": 157}) + "\n",
-            encoding="utf-8",
-        )
+        (state / "open-pull-request.json").write_text(json.dumps({"active": True, "state": "open", "pullRequest": 157}) + "\n", encoding="utf-8", )
 
     def _stop(self, root: Path, message: str):
         session_id = "owner-gate-" + uuid.uuid4().hex
-        event = {
-            "hook_event_name": "Stop",
-            "cwd": str(root),
-            "session_id": session_id,
-            "last_assistant_message": message,
-        }
+        event = {"hook_event_name": "Stop", "cwd": str(root), "session_id": session_id, "last_assistant_message": message, }
         return self.guard._stop_block(event, "Stop", "", session_id)
 
     def test_a_short_owner_artifact_yields_the_open_pull_request_once(self):
@@ -157,22 +130,12 @@ class StopPathTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self._open_pr(root)
-            reason = self.guard._open_pull_request_reason("unused-session", {
-                "cwd": str(root),
-                "hook_event_name": "Stop",
-            })
-            self.assertTrue(
-                reason.startswith("Delivery is not complete while the pull request is open.")
-            )
+            reason = self.guard._open_pull_request_reason("unused-session", {"cwd": str(root), "hook_event_name": "Stop", })
+            self.assertTrue(reason.startswith("Delivery is not complete while the pull request is open."))
             self.assertIsNone(self._stop(root, message))
             path = root / ".chaos-engine-state" / "owner-gate.json"
             written = path.read_bytes()
-            again = self.gate.apply_owner_gate(
-                path,
-                blocker=message,
-                session_can_create=False,
-                only_remaining=True,
-            )
+            again = self.gate.apply_owner_gate(path, blocker=message, session_can_create=False, only_remaining=True, )
             self.assertEqual("blocking: unverifiable", again["blocking"])
             self.assertFalse(again["record"])
             self.assertIsNone(self._stop(root, message))

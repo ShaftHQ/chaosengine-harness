@@ -47,16 +47,7 @@ class DelegateSessionTokenTests(unittest.TestCase):
             self.assertFalse(copied.is_symlink())
             self.assertEqual(source.read_bytes(), copied.read_bytes())
             kernel = load(session / ".chaos-engine" / "hooks" / "kernel.py", "ce_delegate_kernel_token")
-            event = kernel.normalize_event(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "session_id": "delegate-session-token",
-                    "cwd": str(session),
-                    "tool_name": "read_file",
-                    "tool_input": {"target_file": "VERSION"},
-                },
-                "grok",
-            )
+            event = kernel.normalize_event({"hook_event_name": "PreToolUse", "session_id": "delegate-session-token", "cwd": str(session), "tool_name": "read_file", "tool_input": {"target_file": "VERSION"}, }, "grok", )
             report = kernel.evaluate(event)
         self.assertNotEqual("deny", report.decision)
         rendered = json.dumps(report.to_dict())
@@ -87,10 +78,7 @@ class DelegateSessionTokenTests(unittest.TestCase):
         module = load(runtime_root(ROOT) / "session_token_usage.py", "ce_token_tree_root")
         overlay = Path("/overlay")
         self.assertEqual(module._tree_root(overlay / "session_token_usage.py"), overlay)
-        self.assertEqual(
-            module._tree_root(overlay / "runtime" / "session_token_usage.py"),
-            overlay,
-        )
+        self.assertEqual(module._tree_root(overlay / "runtime" / "session_token_usage.py"), overlay, )
 
 
 if __name__ == "__main__":

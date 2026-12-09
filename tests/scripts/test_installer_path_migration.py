@@ -24,9 +24,7 @@ from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def load_installer():
-    spec = importlib.util.spec_from_file_location(
-        "chaos_engine_installer_path_migration", installer_entry(ROOT, "install.py")
-    )
+    spec = importlib.util.spec_from_file_location("chaos_engine_installer_path_migration", installer_entry(ROOT, "install.py"))
     if spec is None or spec.loader is None:
         raise RuntimeError("install.py could not be loaded")
     module = importlib.util.module_from_spec(spec)
@@ -56,23 +54,13 @@ KEPT_CI = (
     "scripts/ci/agent_harness_parity.json",
 )
 EXCLUDED_DETAILS = ()
-KEPT_DETAILS = (
-    "harness/references/installer-program.md",
-    "harness/references/design-review-video-checklist.md",
-    "harness/references/work-github-playbook.md",
-)
+KEPT_DETAILS = ("harness/references/installer-program.md", "harness/references/design-review-video-checklist.md", "harness/references/work-github-playbook.md", )
 
 
 def _healthy_overlay(project: Path) -> None:
     target = project / ".chaos-engine"
     target.mkdir()
-    manifest = {
-        "schemaVersion": INSTALL.SCHEMA_VERSION,
-        "distribution": {"id": "portable", "policySha256": "0" * 64},
-        "source": {"commit": "a" * 40, "kind": "local"},
-        "files": {},
-        "hostToken": "b" * 64,
-    }
+    manifest = {"schemaVersion": INSTALL.SCHEMA_VERSION, "distribution": {"id": "portable", "policySha256": "0" * 64}, "source": {"commit": "a" * 40, "kind": "local"}, "files": {}, "hostToken": "b" * 64, }
     (target / INSTALL.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -188,9 +176,7 @@ class LegacyPathMigrationTest(unittest.TestCase):
                 mock.patch.object(INSTALL, "_apply_install_config"),
                 mock.patch.object(INSTALL, "_instruction_replace", return_value=None),
                 mock.patch.object(INSTALL, "_guided_pin", return_value=(ROOT, "c" * 40)),
-                mock.patch.object(
-                    INSTALL, "_publish_guided_overlay", return_value=project / ".chaos-engine"
-                ),
+                mock.patch.object(INSTALL, "_publish_guided_overlay", return_value=project / ".chaos-engine"),
                 mock.patch.object(INSTALL, "_strip_retired_mcp"),
                 mock.patch.object(INSTALL, "_rebind_contract_drift"),
                 mock.patch.object(INSTALL, "_contract_blockers", return_value=[]),
@@ -221,10 +207,7 @@ class ConsumerPayloadLeanTest(unittest.TestCase):
         for relative in KEPT_CI + KEPT_DETAILS:
             self.assertFalse(INSTALL.is_origin_only(Path(relative)), relative)
             self.assertTrue((ROOT / relative).is_file(), relative)
-        payload = {
-            path.relative_to(ROOT).as_posix()
-            for path in INSTALL.source_files(ROOT)
-        }
+        payload = {path.relative_to(ROOT).as_posix() for path in INSTALL.source_files(ROOT)}
         for relative in EXCLUDED_CI + EXCLUDED_DETAILS:
             self.assertNotIn(relative, payload)
         for relative in KEPT_CI + KEPT_DETAILS:
@@ -236,22 +219,9 @@ class ConsumerPayloadLeanTest(unittest.TestCase):
 
         link_re = re.compile(r"(?<!!)\[[^]]*\]\(([^)\s#]+)(?:#[^)]*)?\)")
         uri_re = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
-        payload = {
-            path.relative_to(ROOT).as_posix()
-            for path in INSTALL.source_files(ROOT)
-        }
+        payload = {path.relative_to(ROOT).as_posix() for path in INSTALL.source_files(ROOT)}
         origin_doc_prefixes = ("guides/", "docs/")
-        origin_doc_files = {
-            "README.md",
-            "docs/install.md",
-            "CONTRIBUTING.md",
-            "CHANGELOG.md",
-            "ROADMAP.md",
-            "SECURITY.md",
-            "CODE_OF_CONDUCT.md",
-            "references/harness-files.md",
-            "harness/references/harness-files.md",
-        }
+        origin_doc_files = {"README.md", "docs/install.md", "CONTRIBUTING.md", "CHANGELOG.md", "ROADMAP.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "references/harness-files.md", "harness/references/harness-files.md", }
         broken: list[str] = []
         for relative in sorted(payload):
             if not relative.endswith(".md"):

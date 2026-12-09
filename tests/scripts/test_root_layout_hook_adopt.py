@@ -29,9 +29,7 @@ def load(path: Path, name: str):
 
 def _root_overlay_candidate(command: str) -> str:
     """Locator text with the two nested overlay paths removed."""
-    return command.replace(".chaos-engine/worktree_overlay.py", "").replace(
-        "chaos-engine/worktree_overlay.py", ""
-    )
+    return command.replace(".chaos-engine/worktree_overlay.py", "").replace("chaos-engine/worktree_overlay.py", "")
 
 
 class RootLayoutHookAdoptTest(unittest.TestCase):

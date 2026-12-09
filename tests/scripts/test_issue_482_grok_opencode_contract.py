@@ -116,12 +116,7 @@ class TestOpencodeConfigLimits(unittest.TestCase):
 
     def test_context_limit_65536_becomes_60000(self):
         dispatch = _load_dispatch()
-        chosen = {
-            "provider_id": "local",
-            "model": "qwen-coder",
-            "openai_base_url": "http://127.0.0.1:1919/v1",
-            "served_context": 65536,
-        }
+        chosen = {"provider_id": "local", "model": "qwen-coder", "openai_base_url": "http://127.0.0.1:1919/v1", "served_context": 65536, }
         cfg = dispatch.opencode_config(chosen)
         ctx = cfg["provider"]["local"]["models"]["qwen-coder"]["limit"]["context"]
         self.assertLess(ctx, 65536)
@@ -130,24 +125,14 @@ class TestOpencodeConfigLimits(unittest.TestCase):
     def test_context_limit_strictly_less_than_n(self):
         dispatch = _load_dispatch()
         for n in [8192, 16384, 32768, 131072]:
-            chosen = {
-                "provider_id": "local",
-                "model": "qwen-coder",
-                "openai_base_url": "http://127.0.0.1:1919/v1",
-                "served_context": n,
-            }
+            chosen = {"provider_id": "local", "model": "qwen-coder", "openai_base_url": "http://127.0.0.1:1919/v1", "served_context": n, }
             cfg = dispatch.opencode_config(chosen)
             ctx = cfg["provider"]["local"]["models"]["qwen-coder"]["limit"]["context"]
             self.assertLess(ctx, n, f"ctx_limit {ctx} must be < N={n}")
 
     def test_context_limit_small_n(self):
         dispatch = _load_dispatch()
-        chosen = {
-            "provider_id": "local",
-            "model": "qwen-coder",
-            "openai_base_url": "http://127.0.0.1:1919/v1",
-            "served_context": 4096,
-        }
+        chosen = {"provider_id": "local", "model": "qwen-coder", "openai_base_url": "http://127.0.0.1:1919/v1", "served_context": 4096, }
         cfg = dispatch.opencode_config(chosen)
         ctx = cfg["provider"]["local"]["models"]["qwen-coder"]["limit"]["context"]
         self.assertLess(ctx, 4096)
@@ -243,10 +228,7 @@ class TestWorktreeHandoff(unittest.TestCase):
 
             # Original repo stays clean (no new commits in worktree affect it)
             # Worktree dir appears as untracked before cleanup; check committed state is clean
-            status = subprocess.run(
-                ["git", "-C", str(repo_root), "status", "--porcelain"],
-                capture_output=True, text=True,
-            )
+            status = subprocess.run(["git", "-C", str(repo_root), "status", "--porcelain"], capture_output=True, text=True, )
             # The worktree directory will show as ?? until removed
             self.assertIn("?? ce-worktree-", status.stdout)
 
@@ -254,14 +236,8 @@ class TestWorktreeHandoff(unittest.TestCase):
             self.assertFalse(wt.exists())
 
             # After cleanup the worktree dir should be gone; prune any stale entries
-            subprocess.run(
-                ["git", "-C", str(repo_root), "worktree", "prune"],
-                capture_output=True, text=True, timeout=10,
-            )
-            status_after = subprocess.run(
-                ["git", "-C", str(repo_root), "status", "--porcelain"],
-                capture_output=True, text=True,
-            )
+            subprocess.run(["git", "-C", str(repo_root), "worktree", "prune"], capture_output=True, text=True, timeout=10, )
+            status_after = subprocess.run(["git", "-C", str(repo_root), "status", "--porcelain"], capture_output=True, text=True, )
             self.assertEqual(status_after.stdout.strip(), "")
 
 
@@ -290,11 +266,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         def stub_runner(wt):
             (wt / "new.txt").write_text("ok")
             return 0
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=stub_runner, acceptance_cmd="true",
-            report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", agent_runner=stub_runner, acceptance_cmd="true", report_dir=report_dir, )
         self.assertEqual(report["exit_code"], EXIT_PASS := 0)
         self.assertEqual(report["result"], "PASS")
 
@@ -302,11 +274,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         delegate = _load_delegate()
         repo_root = self._make_minimal_repo()
         report_dir = Path(tempfile.mkdtemp())
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            writer_mode="local", loopback_url="http://127.0.0.1:9999/v1",
-            report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", writer_mode="local", loopback_url="http://127.0.0.1:9999/v1", report_dir=report_dir, )
         self.assertEqual(report["exit_code"], EXIT_RUNTIME_DOWN := 10)
         self.assertEqual(report["result"], "RUNTIME_DOWN")
 
@@ -318,11 +286,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         def stub_runner(wt):
             (wt / "new.txt").write_text("ok")
             return 0
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=stub_runner, acceptance_cmd="exit 1",
-            report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", agent_runner=stub_runner, acceptance_cmd="exit 1", report_dir=report_dir, )
         self.assertEqual(report["exit_code"], EXIT_TEST_FAIL := 11)
         self.assertEqual(report["result"], "TEST_FAIL")
 
@@ -331,10 +295,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         repo_root = self._make_minimal_repo()
         report_dir = Path(tempfile.mkdtemp())
         stub_runner = lambda wt: 0
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=stub_runner, report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", agent_runner=stub_runner, report_dir=report_dir, )
         # The stub runner returns 0 but doesn't change files -> NO_CHANGE
         self.assertEqual(report["exit_code"], EXIT_NO_CHANGE := 12)
         self.assertEqual(report["result"], "NO_CHANGE")
@@ -347,11 +308,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
         def scope_stub(wt):
             (wt / "outside.py").write_text("x")
             return 0
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=scope_stub, allowed_files=["allowed.txt"],
-            report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", agent_runner=scope_stub, allowed_files=["allowed.txt"], report_dir=report_dir, )
         self.assertEqual(report["exit_code"], EXIT_SCOPE_VIOLATION := 13)
         self.assertEqual(report["result"], "SCOPE_VIOLATION")
 
@@ -364,11 +321,7 @@ class TestRunDelegateOutcomes(unittest.TestCase):
             threading.Event().wait(0.2)
             return 0
 
-        report = delegate.run_delegate(
-            repo_root=repo_root, brief_text="# test", prompt="do it",
-            agent_runner=slow_stub, agent_timeout=0.05, kill_grace=0.05,
-            report_dir=report_dir,
-        )
+        report = delegate.run_delegate(repo_root=repo_root, brief_text="# test", prompt="do it", agent_runner=slow_stub, agent_timeout=0.05, kill_grace=0.05, report_dir=report_dir, )
         self.assertEqual(report["exit_code"], EXIT_AGENT_TIMEOUT := 14)
         self.assertEqual(report["result"], "AGENT_TIMEOUT")
         # Verify report.json was written
@@ -405,10 +358,7 @@ class TestReviewGate(unittest.TestCase):
             wt = delegate.prepare_worktree(repo_root)
             (wt / "a.txt").write_text("modified\n")
             subprocess.run(["git", "-C", str(wt), "add", "."], check=True, capture_output=True)
-            diff_result = subprocess.run(
-                ["git", "-C", str(wt), "diff", "HEAD"],
-                capture_output=True, text=True,
-            )
+            diff_result = subprocess.run(["git", "-C", str(wt), "diff", "HEAD"], capture_output=True, text=True, )
             delegate.cleanup_worktree(repo_root, wt)
 
             report_dir = Path(tmp) / "reports"
@@ -430,42 +380,30 @@ class TestFallbackLadder(unittest.TestCase):
     def test_local_fail_retry_escalate_cloud(self):
         delegate = _load_delegate()
         # First failure: retry_local
-        action = delegate.next_fallback_action(
-            writer_mode="local", exit_code=1, local_attempts=0,
-        )
+        action = delegate.next_fallback_action(writer_mode="local", exit_code=1, local_attempts=0, )
         self.assertEqual(action["action"], "retry_local")
 
         # Second failure: still retry
-        action = delegate.next_fallback_action(
-            writer_mode="local", exit_code=1, local_attempts=1,
-        )
+        action = delegate.next_fallback_action(writer_mode="local", exit_code=1, local_attempts=1, )
         self.assertEqual(action["action"], "retry_local")
 
         # Third failure (local_attempts >= 2): escalate_cloud
-        action = delegate.next_fallback_action(
-            writer_mode="local", exit_code=1, local_attempts=2, cloud_authorized=True,
-        )
+        action = delegate.next_fallback_action(writer_mode="local", exit_code=1, local_attempts=2, cloud_authorized=True, )
         self.assertEqual(action["action"], "escalate_cloud")
 
     def test_runtime_down_skips_to_escalate_cloud(self):
         delegate = _load_delegate()
-        action = delegate.next_fallback_action(
-            writer_mode="local", exit_code=EXIT_RUNTIME_DOWN, local_attempts=0,
-        )
+        action = delegate.next_fallback_action(writer_mode="local", exit_code=EXIT_RUNTIME_DOWN, local_attempts=0, )
         self.assertEqual(action["action"], "escalate_cloud")
 
     def test_cloud_spend_cap_orchestrator_takeover(self):
         delegate = _load_delegate()
-        action = delegate.next_fallback_action(
-            writer_mode="cloud", exit_code=15, error_class="spend-cap", cloud_attempts=0,
-        )
+        action = delegate.next_fallback_action(writer_mode="cloud", exit_code=15, error_class="spend-cap", cloud_attempts=0, )
         self.assertEqual(action["action"], "orchestrator_takeover")
 
     def test_cloud_rate_limit_retry(self):
         delegate = _load_delegate()
-        action = delegate.next_fallback_action(
-            writer_mode="cloud", exit_code=1, error_class="rate-limit", cloud_attempts=0,
-        )
+        action = delegate.next_fallback_action(writer_mode="cloud", exit_code=1, error_class="rate-limit", cloud_attempts=0, )
         self.assertEqual(action["action"], "retry_cloud")
 
 
@@ -550,10 +488,7 @@ class TestMiniRepoE2E(unittest.TestCase):
 
             # Create a failing test and source file
             (repo_root / "src.py").write_text("def add(a, b):\n    return a - b\n")
-            (repo_root / "test_src.py").write_text(
-                "import unittest\nfrom src import add\nclass T(unittest.TestCase):\n"
-                "    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n"
-            )
+            (repo_root / "test_src.py").write_text("import unittest\nfrom src import add\nclass T(unittest.TestCase):\n" "    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n")
             subprocess.run(["git", "-C", str(repo_root), "add", "."], check=True, capture_output=True)
             subprocess.run(["git", "-C", str(repo_root), "commit", "-m", "init"], check=True, capture_output=True)
 
@@ -563,11 +498,7 @@ class TestMiniRepoE2E(unittest.TestCase):
                 return 0
 
             report_dir = Path(tmp) / "reports"
-            report = delegate.run_delegate(
-                repo_root=repo_root, brief_text="# e2e test", prompt="fix it",
-                agent_runner=fix_stub, acceptance_cmd=f"cd {repo_root} && python3 -m pytest test_src.py -x",
-                report_dir=report_dir,
-            )
+            report = delegate.run_delegate(repo_root=repo_root, brief_text="# e2e test", prompt="fix it", agent_runner=fix_stub, acceptance_cmd=f"cd {repo_root} && python3 -m pytest test_src.py -x", report_dir=report_dir, )
 
             # The stub fixes the file in the worktree, but acceptance runs on repo_root
             # so it will fail. Let's check that changed_files is non-empty and PASS happened.
@@ -604,10 +535,7 @@ class TestGrokTeachingSurfaceAndLiveSkip(unittest.TestCase):
     def test_delegate_md_states_no_grok_config_edit(self):
         content = self._delegate_md().read_text(encoding="utf-8")
         self.assertIn("~/.grok/config.toml", content)
-        self.assertTrue(
-            "do not edit" in content.lower() or "never" in content.lower() or "not" in content.lower(),
-            "must state that ~/.grok/config.toml is not edited",
-        )
+        self.assertTrue("do not edit" in content.lower() or "never" in content.lower() or "not" in content.lower(), "must state that ~/.grok/config.toml is not edited", )
 
     def test_delegate_md_linked_from_skill(self):
         skill_md = skills_root(ROOT) / "local-agency" / "SKILL.md"
@@ -652,10 +580,7 @@ class TestGrokTeachingSurfaceAndLiveSkip(unittest.TestCase):
                 return 0
 
             report_dir = Path(tmp) / "reports"
-            report = delegate.run_delegate(
-                repo_root=repo_root, brief_text="# live test", prompt="noop",
-                agent_runner=noop_stub, report_dir=report_dir,
-            )
+            report = delegate.run_delegate(repo_root=repo_root, brief_text="# live test", prompt="noop", agent_runner=noop_stub, report_dir=report_dir, )
             self.assertIn("exit_code", report)
             self.assertIn("result", report)
 
@@ -687,66 +612,46 @@ class TestBriefCheck(unittest.TestCase):
     """Four tests: missing scope, frozen fixture, oversized read, census-cap edit."""
 
     def _load_dispatch(self):
-        return importlib.util.spec_from_file_location(
-            "ce_dispatch_524", _DISPATCH_PATH
-        ) and importlib.util.module_from_spec(importlib.util.spec_from_file_location("ce_dispatch_524", _DISPATCH_PATH)) or _load_dispatch()
+        return importlib.util.spec_from_file_location("ce_dispatch_524", _DISPATCH_PATH) and importlib.util.module_from_spec(importlib.util.spec_from_file_location("ce_dispatch_524", _DISPATCH_PATH)) or _load_dispatch()
 
     def test_missing_scope_rejected(self):
         """A small-context brief lacking patch scope and frozen_files is rejected."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# do the task\nwrite the code",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="# do the task\nwrite the code", context_budget=60000, )
         self.assertFalse(result["ok"])
         self.assertIn("lacks explicit patch scope", result["reason"])
 
     def test_frozen_fixture_rejected(self):
         """A brief that would overwrite questions.json is rejected."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# update questions\nwrite questions.json with new data",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="# update questions\nwrite questions.json with new data", context_budget=60000, )
         self.assertFalse(result["ok"])
         self.assertIn("frozen fixture", result["reason"])
 
     def test_oversized_read_rejected(self):
         """A brief that would read a file larger than the context budget is rejected."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# analyze code\nread massive_module.py L1-L5000",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="# analyze code\nread massive_module.py L1-L5000", context_budget=60000, )
         self.assertFalse(result["ok"])
         self.assertIn("larger than the stated context budget", result["reason"])
 
     def test_census_cap_edit_rejected(self):
         """A brief that would modify FILE_CAP or LINE_CEILING is rejected."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# update hygiene\nedit FILE_CAP to 2000",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="# update hygiene\nedit FILE_CAP to 2000", context_budget=60000, )
         self.assertFalse(result["ok"])
         self.assertIn("protected constant", result["reason"])
 
     def test_search_only_with_scope_passes(self):
         """A brief that only searches or checks out a scoped file passes."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# inspect code\nsymbol foo_bar\nread utils.py L10-L50",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="# inspect code\nsymbol foo_bar\nread utils.py L10-L50", context_budget=60000, )
         self.assertTrue(result["ok"])
 
     def test_large_context_writer_passes(self):
         """A larger writer (context > 65536) is not blocked by this check."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="# big task\ndo everything",
-            context_budget=131072,
-        )
+        result = dispatch.validate_brief_check(brief_text="# big task\ndo everything", context_budget=131072, )
         self.assertTrue(result["ok"])
 
     def test_brief_file_path_resolved_and_validates_on_content(self):
@@ -756,10 +661,7 @@ class TestBriefCheck(unittest.TestCase):
             f.write("# goal\nsymbol foo_bar\nread utils.py L10-L50\n")
             brief_path = f.name
         try:
-            result = dispatch.validate_brief_check(
-                brief_text=f"Read and follow the brief file {brief_path}. Implement only that step.",
-                context_budget=60000,
-            )
+            result = dispatch.validate_brief_check(brief_text=f"Read and follow the brief file {brief_path}. Implement only that step.", context_budget=60000, )
             self.assertTrue(result["ok"])
         finally:
             os.unlink(brief_path)
@@ -767,10 +669,7 @@ class TestBriefCheck(unittest.TestCase):
     def test_brief_file_not_found_uses_prompt(self):
         """When the named brief file does not exist, validation runs on the prompt text."""
         dispatch = _load_dispatch()
-        result = dispatch.validate_brief_check(
-            brief_text="Read and follow the brief file /tmp/nonexistent-brief-abc.md. Do it.",
-            context_budget=60000,
-        )
+        result = dispatch.validate_brief_check(brief_text="Read and follow the brief file /tmp/nonexistent-brief-abc.md. Do it.", context_budget=60000, )
         self.assertFalse(result["ok"])
         self.assertIn("lacks explicit patch scope", result["reason"])
 
@@ -781,10 +680,7 @@ class TestBriefCheck(unittest.TestCase):
             f.write("# goal\nsymbol foo_bar\ndo not change FILE_CAP\ndo not edit questions.json\n")
             brief_path = f.name
         try:
-            result = dispatch.validate_brief_check(
-                brief_text=f"Read the brief file {brief_path}.",
-                context_budget=60000,
-            )
+            result = dispatch.validate_brief_check(brief_text=f"Read the brief file {brief_path}.", context_budget=60000, )
             self.assertTrue(result["ok"])
         finally:
             os.unlink(brief_path)
@@ -796,10 +692,7 @@ class TestBriefCheck(unittest.TestCase):
             f.write("# goal\nsymbol foo_bar\nchange FILE_CAP to 2000\n")
             brief_path = f.name
         try:
-            result = dispatch.validate_brief_check(
-                brief_text=f"Read the brief file {brief_path}.",
-                context_budget=60000,
-            )
+            result = dispatch.validate_brief_check(brief_text=f"Read the brief file {brief_path}.", context_budget=60000, )
             self.assertFalse(result["ok"])
             self.assertIn("protected constant", result["reason"])
         finally:
@@ -812,10 +705,7 @@ class TestBriefCheck(unittest.TestCase):
             f.write("# goal\nsymbol foo_bar\nedit questions.json with new data\n")
             brief_path = f.name
         try:
-            result = dispatch.validate_brief_check(
-                brief_text=f"Read the brief file {brief_path}.",
-                context_budget=60000,
-            )
+            result = dispatch.validate_brief_check(brief_text=f"Read the brief file {brief_path}.", context_budget=60000, )
             self.assertFalse(result["ok"])
             self.assertIn("frozen fixture", result["reason"])
         finally:
@@ -830,28 +720,19 @@ class TestBriefCheck(unittest.TestCase):
 
     def test_small_context_brief_rejects_whole_file_without_range(self):
         dispatch = _load_dispatch()
-        text = (
-            "FILES tool.py\n"
-            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-            "read whole tool.py\n"
-        )
+        text = ("FILES tool.py\n" "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n" "read whole tool.py\n")
         result = dispatch.validate_small_context_brief(text, 65536)
         self.assertFalse(result["ok"])
         self.assertIn("whole file", result["reason"])
 
     def test_small_context_tokens_are_words(self):
         dispatch = _load_dispatch()
-        result = dispatch.validate_small_context_brief(
-            "read the filesystem while verifying nothing", 65536
-        )
+        result = dispatch.validate_small_context_brief("read the filesystem while verifying nothing", 65536)
         self.assertFalse(result["ok"])
 
     def test_small_context_brief_rejects_long_file_without_range(self):
         dispatch = _load_dispatch()
-        text = (
-            "FILES harness/skills/local-agency/scripts/dispatch.py\n"
-            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-        )
+        text = ("FILES harness/skills/local-agency/scripts/dispatch.py\n" "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n")
         result = dispatch.validate_small_context_brief(text, 65536, root=ROOT)
         self.assertFalse(result["ok"])
         self.assertIn("whole file", result["reason"])
@@ -859,10 +740,7 @@ class TestBriefCheck(unittest.TestCase):
     def test_named_brief_file_is_what_the_small_check_reads(self):
         dispatch = _load_dispatch()
         with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as handle:
-            handle.write(
-                "FILES tool.py:L1-L10\n"
-                "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-            )
+            handle.write("FILES tool.py:L1-L10\n" "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n")
             brief_path = handle.name
         try:
             resolved = dispatch._resolve_brief_file(f"Read the brief file {brief_path}.")
@@ -873,19 +751,9 @@ class TestBriefCheck(unittest.TestCase):
 
     def test_verify_cmd_and_plain_ranges_are_accepted(self):
         dispatch = _load_dispatch()
-        ranged = (
-            "FILES skills/local-agency/scripts/dispatch.py:336-365\n"
-            "verify_cmd python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-        )
-        spaced = (
-            "FILES read skills/local-agency/scripts/dispatch.py L336-L365\n"
-            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-        )
-        short = (
-            "FILES README.md\n"
-            "read whole README.md\n"
-            "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n"
-        )
+        ranged = ("FILES skills/local-agency/scripts/dispatch.py:336-365\n" "verify_cmd python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n")
+        spaced = ("FILES read skills/local-agency/scripts/dispatch.py L336-L365\n" "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n")
+        short = ("FILES README.md\n" "read whole README.md\n" "VERIFY python3 -m unittest tests/scripts/test_issue_482_grok_opencode_contract.py\n")
         for text in (ranged, spaced, short):
             result = dispatch.validate_small_context_brief(text, 65536, root=ROOT)
             self.assertTrue(result["ok"], text)

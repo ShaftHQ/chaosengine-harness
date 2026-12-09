@@ -106,39 +106,17 @@ def test_f7_nine_host_gap_exit2_and_cursor_posttooluse_fail_open():
     assert "fail-open" in cursor.casefold()
     assert "permission" in cursor
     assert "all five hosts" not in matrix
-    for relative in (
-        "docs/guides/tools/cursor.md",
-        "docs/guides/tools/opencode.md",
-        "docs/guides/tools/antigravity.md",
-    ):
+    for relative in ("docs/guides/tools/cursor.md", "docs/guides/tools/opencode.md", "docs/guides/tools/antigravity.md", ):
         text = _read(relative)
-        for command in (
-            "tool.py delete-check",
-            "tool.py pre-done --gate",
-            "tool.py dod",
-            "tool.py ethics-check",
-        ):
+        for command in ("tool.py delete-check", "tool.py pre-done --gate", "tool.py dod", "tool.py ethics-check", ):
             assert command in text, relative
     bot = _read("docs/guides/tools/grok-bot.md")
-    for token in (
-        "entry --full",
-        "retrieve",
-        "delete-check",
-        "ethics-check",
-        "pre-done",
-        "dod",
-        "checkpoint",
-        "resume",
-        "maintain",
-        "GAP-BOT-ENTRY",
-    ):
+    for token in ("entry --full", "retrieve", "delete-check", "ethics-check", "pre-done", "dod", "checkpoint", "resume", "maintain", "GAP-BOT-ENTRY", ):
         assert token in bot
 
 
 def test_f8_implementation_batch_is_not_interrupted_for_consolidated_check():
-    block = _read("references/router-contract.md").split(
-        "4. Implement the full approved scope", 1
-    )[1].split("\n5. ", 1)[0]
+    block = _read("references/router-contract.md").split("4. Implement the full approved scope", 1)[1].split("\n5. ", 1)[0]
     assert "test," not in block
     assert "consolidated Check" in block
     for word in ("review", "commit", "push"):
@@ -164,11 +142,7 @@ def test_f11_job_search_names_the_channel():
 
 
 def test_f12_user_prompt_submit_includes_cursor_and_antigravity():
-    row = next(
-        line
-        for line in _read("references/hook-trigger-map.md").splitlines()
-        if line.startswith("| `UserPromptSubmit` |")
-    )
+    row = next(line for line in _read("references/hook-trigger-map.md").splitlines() if line.startswith("| `UserPromptSubmit` |"))
     assert "Cursor" in row
     assert "Antigravity" in row
     assert "PreInvocation" in row
@@ -180,13 +154,4 @@ def test_hook_hosts_match_the_production_hook_registry():
     from runtime import conformance, harness_index
 
     assert set(harness_index.HOOK_HOSTS) == set(conformance.production_hook_registry())
-    assert set(harness_index.HOOK_HOSTS) == {
-        "claude",
-        "codex",
-        "copilot",
-        "gemini",
-        "grok",
-        "opencode",
-        "cursor",
-        "antigravity",
-    }
+    assert set(harness_index.HOOK_HOSTS) == {"claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity", }

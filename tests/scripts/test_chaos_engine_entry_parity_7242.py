@@ -37,17 +37,10 @@ class EntryParityTests(unittest.TestCase):
 
     def test_fresh_import_pointers_are_exactly_one_import(self):
         for relative in self.hosts.IMPORT_POINTER_FILES:
-            self.assertEqual(
-                b"@AGENTS.md\n",
-                self.hosts.import_pointer_instruction(None, relative=relative),
-                relative,
-            )
+            self.assertEqual(b"@AGENTS.md\n", self.hosts.import_pointer_instruction(None, relative=relative), relative, )
 
     def test_fresh_copilot_file_is_only_the_managed_block(self):
-        merged = self.hosts.merge_instruction(
-            None, self.hosts.copilot_instruction_block(),
-            relative=".github/copilot-instructions.md",
-        ).decode()
+        merged = self.hosts.merge_instruction(None, self.hosts.copilot_instruction_block(), relative=".github/copilot-instructions.md", ).decode()
         self.assertEqual([], outside_block(merged, self.hosts.START, self.hosts.END))
 
     # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_tracked_pointer_files_do_not_restate_policy.

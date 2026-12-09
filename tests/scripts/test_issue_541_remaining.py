@@ -16,10 +16,7 @@ sys.path.insert(0, str(ROOT / "harness"))
 from runtime.repo_layout import hooks_root, runtime_root  # noqa: E402
 
 GUARD = hooks_root(ROOT) / "guard.py"
-NODE = (
-    "tests/scripts/test_chaos_engine_bootstrap.py::ChaosEngineBootstrapTest::"
-    "test_public_default_path_installs_healthy_hosts_and_local_tools"
-)
+NODE = ("tests/scripts/test_chaos_engine_bootstrap.py::ChaosEngineBootstrapTest::" "test_public_default_path_installs_healthy_hosts_and_local_tools")
 TEST_NAME = "test_public_default_path_installs_healthy_hosts_and_local_tools"
 
 
@@ -53,84 +50,29 @@ class Remaining541Test(unittest.TestCase):
         self.assertTrue(self.guard.git_push_command("git -C /tmp/wt541 push"))
         self.assertFalse(self.guard.git_push_command("git -C /tmp/wt541 status"))
         self.assertEqual(self.guard.push_target_branch(command, "local-branch"), "local-branch")
-        self.assertEqual(
-            self.guard.push_target_branch("git -C /tmp/wt541 push origin feature", "local-branch"),
-            "feature",
-        )
-        self.assertEqual(
-            self.guard.push_target_branch("git push origin feature", "local-branch"),
-            "feature",
-        )
+        self.assertEqual(self.guard.push_target_branch("git -C /tmp/wt541 push origin feature", "local-branch"), "feature", )
+        self.assertEqual(self.guard.push_target_branch("git push origin feature", "local-branch"), "feature", )
 
     def test_direct_bootstrap_edit_names_bootstrap_parts(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             _stamp_entry(root, "s541-bundle")
-            reason, _note = self.guard._open_pr_pretool(
-                {
-                    "cwd": str(root),
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Write",
-                    "session_id": "s541-bundle",
-                    "tool_input": {"path": "installer/bootstrap.py"},
-                },
-                "PreToolUse",
-                (),
-            )
+            reason, _note = self.guard._open_pr_pretool({"cwd": str(root), "hook_event_name": "PreToolUse", "tool_name": "Write", "session_id": "s541-bundle", "tool_input": {"path": "installer/bootstrap.py"}, }, "PreToolUse", (), )
             self.assertIn("bootstrap_parts", reason)
             failures = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
             self.assertTrue(any("bootstrap_parts" in item for item in failures))
             _stamp_entry(root, "s541-forwarder")
-            forwarder_reason, _note = self.guard._open_pr_pretool(
-                {
-                    "cwd": str(root),
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "Write",
-                    "session_id": "s541-forwarder",
-                    "tool_input": {"path": "bootstrap.py"},
-                },
-                "PreToolUse",
-                (),
-            )
+            forwarder_reason, _note = self.guard._open_pr_pretool({"cwd": str(root), "hook_event_name": "PreToolUse", "tool_name": "Write", "session_id": "s541-forwarder", "tool_input": {"path": "bootstrap.py"}, }, "PreToolUse", (), )
             self.assertNotIn("bootstrap_parts", forwarder_reason)
             forwarder = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py"])
             self.assertFalse(any("bootstrap_parts" in item for item in forwarder))
-            parts = self.overlay.overlay_pre_push_failures(
-                root, ["installer/bootstrap_parts/05.py"]
-            )
+            parts = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap_parts/05.py"])
             self.assertFalse(any("bootstrap_parts" in item for item in parts))
-        _receipt, _mutation, shell = self.guard._command_guard_state(
-            {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
-            "PreToolUse",
-            ("tee installer/bootstrap.py",),
-            "Bash",
-            {"command": "tee installer/bootstrap.py"},
-            "",
-            "",
-            "s541b",
-        )
+        _receipt, _mutation, shell = self.guard._command_guard_state({"cwd": str(ROOT), "hook_event_name": "PreToolUse"}, "PreToolUse", ("tee installer/bootstrap.py",), "Bash", {"command": "tee installer/bootstrap.py"}, "", "", "s541b", )
         self.assertIn("bootstrap_parts", shell)
-        _receipt, _mutation, forwarder_shell = self.guard._command_guard_state(
-            {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
-            "PreToolUse",
-            ("tee bootstrap.py",),
-            "Bash",
-            {"command": "tee bootstrap.py"},
-            "",
-            "",
-            "s541b2",
-        )
+        _receipt, _mutation, forwarder_shell = self.guard._command_guard_state({"cwd": str(ROOT), "hook_event_name": "PreToolUse"}, "PreToolUse", ("tee bootstrap.py",), "Bash", {"command": "tee bootstrap.py"}, "", "", "s541b2", )
         self.assertNotIn("bootstrap_parts", forwarder_shell)
-        _receipt, _mutation, read = self.guard._command_guard_state(
-            {"cwd": str(ROOT), "hook_event_name": "PreToolUse"},
-            "PreToolUse",
-            ("git diff bootstrap.py",),
-            "Bash",
-            {"command": "git diff bootstrap.py"},
-            "",
-            "",
-            "s541c",
-        )
+        _receipt, _mutation, read = self.guard._command_guard_state({"cwd": str(ROOT), "hook_event_name": "PreToolUse"}, "PreToolUse", ("git diff bootstrap.py",), "Bash", {"command": "git diff bootstrap.py"}, "", "", "s541c", )
         self.assertNotIn("bootstrap_parts", read)
 
     def test_generator_matching_bootstrap_is_not_a_bundle_failure(self) -> None:
@@ -138,20 +80,12 @@ class Remaining541Test(unittest.TestCase):
             root = Path(raw)
             script = root / "scripts" / "ci" / "build_bootstrap.py"
             script.parent.mkdir(parents=True)
-            script.write_text(
-                "def bundle_bytes():\n    return b'generated\\n'\n",
-                encoding="utf-8",
-            )
-            (root / "bootstrap.py").write_text(
-                '"""Root forwarder for installer/bootstrap.py (SHIM_POLICY)."""\n',
-                encoding="utf-8",
-            )
+            script.write_text("def bundle_bytes():\n    return b'generated\\n'\n", encoding="utf-8", )
+            (root / "bootstrap.py").write_text('"""Root forwarder for installer/bootstrap.py (SHIM_POLICY)."""\n', encoding="utf-8", )
             installer = root / "installer"
             installer.mkdir()
             (installer / "bootstrap.py").write_bytes(b"generated\n")
-            matched = self.overlay.overlay_pre_push_failures(
-                root, ["bootstrap.py", "installer/bootstrap.py"]
-            )
+            matched = self.overlay.overlay_pre_push_failures(root, ["bootstrap.py", "installer/bootstrap.py"])
             self.assertFalse(any("bootstrap_parts" in item for item in matched))
             (installer / "bootstrap.py").write_bytes(b"edited\n")
             drifted = self.overlay.overlay_pre_push_failures(root, ["installer/bootstrap.py"])
@@ -167,11 +101,7 @@ class Remaining541Test(unittest.TestCase):
 
     def test_merged_pr_push_reads_the_named_repository(self) -> None:
         def git(repo: Path, *args: str) -> None:
-            subprocess.run(
-                ["git", "-C", str(repo), *args],
-                check=True,
-                capture_output=True,
-            )
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, )
 
         with tempfile.TemporaryDirectory() as raw:
             base = Path(raw)
@@ -181,19 +111,7 @@ class Remaining541Test(unittest.TestCase):
             other.mkdir()
             for repo, branch in ((hook, "merged-head"), (other, "clean-head")):
                 git(repo, "init", "-b", branch)
-                git(
-                    repo,
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "commit",
-                    "--allow-empty",
-                    "-m",
-                    "init",
-                )
+                git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "init", )
             seen: list[str] = []
 
             def inject(branch: str) -> str | None:
@@ -207,16 +125,10 @@ class Remaining541Test(unittest.TestCase):
             previous = Path.cwd()
             try:
                 os.chdir(hook)
-                blocked = self.guard.merged_pr_push_block(
-                    ("git push origin HEAD:refs/heads/feature-b",),
-                    hook,
-                )
+                blocked = self.guard.merged_pr_push_block(("git push origin HEAD:refs/heads/feature-b",), hook, )
                 self.assertIn("merged-head", blocked)
                 self.assertEqual(seen, ["merged-head"])
-                for command in (
-                    f"git -C {other} push origin HEAD:refs/heads/feature-b",
-                    f"git --work-tree {other} push origin HEAD:refs/heads/feature-b",
-                ):
+                for command in (f"git -C {other} push origin HEAD:refs/heads/feature-b", f"git --work-tree {other} push origin HEAD:refs/heads/feature-b", ):
                     seen.clear()
                     allowed = self.guard.merged_pr_push_block((command,), hook)
                     self.assertEqual(allowed, "")
@@ -243,17 +155,7 @@ class Remaining541Test(unittest.TestCase):
             root = Path(raw)
             state = root / ".chaos-engine-state"
             state.mkdir()
-            (state / "known-red.json").write_text(
-                json.dumps(
-                    {
-                        "origin/main": {
-                            "commit": "f92100c",
-                            "tests": [NODE],
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (state / "known-red.json").write_text(json.dumps({"origin/main": {"commit": "f92100c", "tests": [NODE], }}), encoding="utf-8", )
 
             def refuse(*_args, **_kwargs):
                 raise AssertionError("classify must not run pytest or git")
@@ -274,9 +176,7 @@ class Remaining541Test(unittest.TestCase):
             body = "hook_event_name = 'real'\n"
             for name in self.worktree._REQUIRED_DELEGATE_HOOKS:
                 (hooks / name).write_text(body, encoding="utf-8")
-            (primary / ".chaos-engine" / "session_token_usage.py").write_text(
-                "TOKEN = 'primary'\n", encoding="utf-8"
-            )
+            (primary / ".chaos-engine" / "session_token_usage.py").write_text("TOKEN = 'primary'\n", encoding="utf-8")
             session = base / "session"
             session.mkdir()
             self.worktree.ensure_delegate_hooks(primary, session)
@@ -296,18 +196,14 @@ class Remaining541Test(unittest.TestCase):
             body = "hook_event_name = 'real'\n"
             for name in self.worktree._REQUIRED_DELEGATE_HOOKS:
                 (hooks / name).write_text(body, encoding="utf-8")
-            (primary / ".chaos-engine" / "session_token_usage.py").write_text(
-                "TOKEN = 'primary'\n", encoding="utf-8"
-            )
+            (primary / ".chaos-engine" / "session_token_usage.py").write_text("TOKEN = 'primary'\n", encoding="utf-8")
             router = primary / self.worktree.ROUTER
             router.parent.mkdir(parents=True, exist_ok=True)
             router.write_text("router\n", encoding="utf-8")
             session = base / "session"
             session.mkdir()
             self.worktree.ensure_delegate_hooks(primary, session)
-            manifest = json.loads(
-                (session / self.worktree.MANIFEST_REL).read_text(encoding="utf-8")
-            )
+            manifest = json.loads((session / self.worktree.MANIFEST_REL).read_text(encoding="utf-8"))
             files = manifest["files"]
             for relative in self.worktree._HOST_SKILL_POINTERS:
                 destination = session / relative

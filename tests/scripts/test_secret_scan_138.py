@@ -53,23 +53,12 @@ class SecretAssignmentTest(unittest.TestCase):
         self.assertIn("password-in-commit", numbered["hits"])
 
     def test_alphabetic_password_and_token_literals_still_match(self):
-        for line in (
-            "password = letmein\n",
-            "token = supersecret\n",
-            "PASSWORD=supersecret\n",
-            "token = superSecret\n",
-            'password = "letmein"\n',
-        ):
+        for line in ("password = letmein\n", "token = supersecret\n", "PASSWORD=supersecret\n", "token = superSecret\n", 'password = "letmein"\n', ):
             result = self.rules.evaluate_secrets_text(line, kind="commit")
             self.assertIn("password-in-commit", result["hits"], line)
 
     def test_ordinary_identifiers_are_not_secrets(self):
-        for line in (
-            "password = None\n",
-            "password = self\n",
-            "token = response\n",
-            "token = entry\n",
-        ):
+        for line in ("password = None\n", "password = self\n", "token = response\n", "token = entry\n", ):
             result = self.rules.evaluate_secrets_text(line, kind="commit")
             self.assertNotIn("password-in-commit", result["hits"], line)
 
@@ -90,10 +79,7 @@ class RemovedCommitLineTest(unittest.TestCase):
             source.write_text("class Main {}\n", encoding="utf-8")
             _git(root, "add", "src/Main.java")
             _git(root, "commit", "-q", "-m", "init")
-            source.write_text(
-                "class Main {\n    " + CREDENTIAL + ";\n}\n",
-                encoding="utf-8",
-            )
+            source.write_text("class Main {\n    " + CREDENTIAL + ";\n}\n", encoding="utf-8", )
             _git(root, "add", "src/Main.java")
             _git(root, "commit", "-q", "-m", "add secret")
             self.assertIn("password-in-commit", boundary.committed_secret_failures(root))
@@ -110,11 +96,7 @@ if __name__ == "__main__":
 class CredentialFillFalsePositiveTest(unittest.TestCase):
     def test_git_credential_fill_python_parsing_is_allowed(self):
         boundary = _load("operation_boundary")
-        cmd = (
-            "git credential fill\n"
-            "if line.startswith('password='):\n"
-            "    pwd = line.split('=', 1)[1]\n"
-        )
+        cmd = ("git credential fill\n" "if line.startswith('password='):\n" "    pwd = line.split('=', 1)[1]\n")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _git(root, "init", "-q", "-b", "main")
@@ -123,12 +105,7 @@ class CredentialFillFalsePositiveTest(unittest.TestCase):
 
     def test_git_credential_fill_split_field_name_is_allowed(self):
         boundary = _load("operation_boundary")
-        cmd = (
-            "git credential fill\n"
-            "field = 'pass' + 'word='\n"
-            "if line.startswith(field):\n"
-            "    value = line.split('=', 1)[1]\n"
-        )
+        cmd = ("git credential fill\n" "field = 'pass' + 'word='\n" "if line.startswith(field):\n" "    value = line.split('=', 1)[1]\n")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _git(root, "init", "-q", "-b", "main")
@@ -137,10 +114,7 @@ class CredentialFillFalsePositiveTest(unittest.TestCase):
 
     def test_git_credential_fill_with_print_is_still_refused(self):
         boundary = _load("operation_boundary")
-        cmd = (
-            "git credential fill\n"
-            "echo password=hunter2\n"
-        )
+        cmd = ("git credential fill\n" "echo password=hunter2\n")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _git(root, "init", "-q", "-b", "main")
@@ -149,11 +123,7 @@ class CredentialFillFalsePositiveTest(unittest.TestCase):
 
     def test_git_credential_fill_with_real_token_is_still_refused(self):
         boundary = _load("operation_boundary")
-        cmd = (
-            "git credential fill\n"
-            "if line.startswith('password='):\n"
-            "    pwd = 'ghp_1234567890abcdef'\n"
-        )
+        cmd = ("git credential fill\n" "if line.startswith('password='):\n" "    pwd = 'ghp_1234567890abcdef'\n")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _git(root, "init", "-q", "-b", "main")

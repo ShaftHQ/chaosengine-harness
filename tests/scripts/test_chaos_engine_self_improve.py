@@ -67,12 +67,8 @@ class SelfImproveSkillTests(unittest.TestCase):
     def test_retrospective_files_actionable_items_remotely(self):
         skill = SKILL.read_text(encoding="utf-8")
         activation = ACTIVATION.read_text(encoding="utf-8")
-        checkpoints = (
-            references_root(ROOT) / "harness-learn.md"
-        ).read_text(encoding="utf-8")
-        owner = (
-            references_root(ROOT) / "process-owner-scrum-master.md"
-        ).read_text(encoding="utf-8")
+        checkpoints = (references_root(ROOT) / "harness-learn.md").read_text(encoding="utf-8")
+        owner = (references_root(ROOT) / "process-owner-scrum-master.md").read_text(encoding="utf-8")
         for text in (skill, activation, checkpoints, owner):
             flat = " ".join(text.split())
             self.assertIn("configured upstream", flat)
@@ -100,10 +96,7 @@ class SelfImproveSkillTests(unittest.TestCase):
     def test_session_start_locator_is_cheap(self):
         context = self.lifecycle.session_start_context(None, "activation")
         self.assertNotIn("self-improve", context.casefold())
-        self.assertLessEqual(
-            len(context.encode("utf-8")),
-            self.lifecycle.SESSION_START_MAX_BYTES,
-        )
+        self.assertLessEqual(len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES, )
         # Always-on must not dump observation taxonomy bodies.
         self.assertNotIn("siblings_checked", context)
 
@@ -131,9 +124,7 @@ class SelfImproveSkillTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "GitHub issues only"):
                 self.learning.queue_learning(state, harness, "Owner/ExampleRepo")
             self.assertFalse((state / "queue.json").exists())
-            second = self.learning.queue_learning(
-                state, product, "Owner/ExampleRepo", track="product"
-            )
+            second = self.learning.queue_learning(state, product, "Owner/ExampleRepo", track="product")
             self.assertEqual("queued", second["status"])
             document = self.learning.queue_document(state)
             self.assertEqual(1, len(document["items"]))
@@ -142,9 +133,7 @@ class SelfImproveSkillTests(unittest.TestCase):
             self.assertNotIn("password", raw.casefold())
 
     def test_router_skill_points_at_self_improve(self):
-        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("self-improve", router)
 
     def test_activation_forbids_ce_untouched_skip(self):
@@ -153,16 +142,12 @@ class SelfImproveSkillTests(unittest.TestCase):
         self.assertIn("harness parity", activation.casefold())
         self.assertIn("hooks own", activation.casefold())
         self.assertIn("learning session", activation.casefold())
-        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        router = (skills_root(ROOT) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("learning session after every final delivery", router.casefold())
         self.assertNotIn("only on trigger", router.casefold())
         decisions = (references_root(ROOT) / "preserved-decisions.md").read_text(encoding="utf-8")
         self.assertIn("never local queues", decisions.casefold())
-        life = (references_root(ROOT) / "lifecycle-hooks.md").read_text(
-            encoding="utf-8"
-        )
+        life = (references_root(ROOT) / "lifecycle-hooks.md").read_text(encoding="utf-8")
         self.assertIn("gh pr merge", life)
         self.assertIn("learning session after every final delivery", life.casefold())
 
@@ -172,16 +157,9 @@ class SelfImproveSkillTests(unittest.TestCase):
         self.assertFalse(guard.confirmed_delivery_command("gh pr merge 123 --merge --auto"))
         self.assertFalse(guard.confirmed_delivery_command("gh pr merge 123 --auto --merge"))
         self.assertTrue(guard.confirmed_delivery_command("gh pr merge 123 --merge --auto=false"))
-        self.assertTrue(
-            guard.confirmed_delivery_command(
-                "py -3 scripts/agents/chaos_engine_cli.py delivery-status "
-                "--manifest m --receipt-out r"
-            )
-        )
+        self.assertTrue(guard.confirmed_delivery_command("py -3 scripts/agents/chaos_engine_cli.py delivery-status " "--manifest m --receipt-out r"))
         self.assertFalse(guard.confirmed_delivery_command("git push origin HEAD"))
-        self.assertFalse(
-            guard.confirmed_delivery_command("gh pr create --title x --body y")
-        )
+        self.assertFalse(guard.confirmed_delivery_command("gh pr create --title x --body y"))
         source = _module_text(hooks_root(ROOT) / "guard.py")
         self.assertIn("Learning Session after every final delivery", source)
         self.assertNotIn("learning_triggered", source)

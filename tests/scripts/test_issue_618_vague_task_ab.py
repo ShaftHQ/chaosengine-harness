@@ -43,13 +43,7 @@ class VagueTaskAbTests(unittest.TestCase):
     def test_dry_run_csv_matches_schema(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "results.csv"
-            proc = subprocess.run(
-                [sys.executable, str(EXP / "analyze.py"), "--dry-run", "--output", str(dest)],
-                cwd=EXP,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            proc = subprocess.run([sys.executable, str(EXP / "analyze.py"), "--dry-run", "--output", str(dest)], cwd=EXP, check=False, capture_output=True, text=True, )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             with dest.open(encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
@@ -77,13 +71,7 @@ class VagueTaskAbTests(unittest.TestCase):
         self.assertIn("usage_is_incomplete without lower bound", errors)
 
     def test_run_arm_dry_run_caps_match_protocol(self):
-        proc = subprocess.run(
-            [sys.executable, str(EXP / "run_arm.py"), "--arm", "A", "--dry-run"],
-            cwd=EXP,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        proc = subprocess.run([sys.executable, str(EXP / "run_arm.py"), "--arm", "A", "--dry-run"], cwd=EXP, check=False, capture_output=True, text=True, )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = proc.stdout
         self.assertIn("command: ", text)
@@ -109,10 +97,7 @@ class VagueTaskAbTests(unittest.TestCase):
     def test_experiment_report_template_names_durable_evidence(self):
         template = ROOT / ".github" / "ISSUE_TEMPLATE" / "experiment_report.yml"
         text = template.read_text(encoding="utf-8")
-        self.assertIn(
-            "Evidence is a committed path, a release asset, or an issue attachment, never an absolute path on a developer's machine.",
-            text,
-        )
+        self.assertIn("Evidence is a committed path, a release asset, or an issue attachment, never an absolute path on a developer's machine.", text, )
 
 
 if __name__ == "__main__":

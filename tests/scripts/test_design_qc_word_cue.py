@@ -8,9 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_SPEC = importlib.util.spec_from_file_location(
-    "design_qc_wordcue", ROOT / "addons/design-skills/scripts/design_qc.py"
-)
+_SPEC = importlib.util.spec_from_file_location("design_qc_wordcue", ROOT / "addons/design-skills/scripts/design_qc.py")
 design_qc = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = design_qc
 assert _SPEC.loader is not None
@@ -20,10 +18,7 @@ _SPEC.loader.exec_module(design_qc)
 def _line(**overrides: object) -> dict:
     line = {
         "text": "Fluent waits.",
-        "words": [
-            {"text": "Fluent", "start": 0.0, "end": 0.42},
-            {"text": "waits", "start": 0.42, "end": 0.9},
-        ],
+        "words": [{"text": "Fluent", "start": 0.0, "end": 0.42}, {"text": "waits", "start": 0.42, "end": 0.9}, ],
         "picture": "queue holds one job",
         "take": "vo/01-fluent.wav",
         "word": "Fluent",
@@ -96,10 +91,7 @@ def test_shipped_missing_whisper_fails(tmp_path: Path, capsys) -> None:
 
 def test_draft_allows_missing_whisper_and_scratch_take(tmp_path: Path, capsys) -> None:
     path = tmp_path / "timings.json"
-    path.write_text(
-        json.dumps(_data(_line(take="vo/line.scratch.wav"), draft=True)),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(_data(_line(take="vo/line.scratch.wav"), draft=True)), encoding="utf-8", )
     code = design_qc.main(["wordcue", str(path)])
     out = capsys.readouterr().out
     assert code == 0
@@ -118,10 +110,7 @@ def test_shipped_fake_timing_passes_without_running_whisper(tmp_path: Path) -> N
 def _review_line(**overrides: object) -> dict:
     line = {
         "text": "Fluent waits.",
-        "words": [
-            {"text": "Fluent", "start": 0.0, "end": 0.4},
-            {"text": "waits", "start": 0.4, "end": 0.8},
-        ],
+        "words": [{"text": "Fluent", "start": 0.0, "end": 0.4}, {"text": "waits", "start": 0.4, "end": 0.8}, ],
         "word": "Fluent",
         "cue_at": 0.0,
         "cues": ["Fluent"],
@@ -143,10 +132,7 @@ def _good_review(**overrides: object) -> dict:
         "fps": 30,
         "lines": [_review_line()],
         "formats": {"16:9": _aspect(), "9:16": _aspect()},
-        "hero": {
-            "16:9": {"x": 0.3, "y": 0.2, "w": 0.4, "h": 0.4},
-            "9:16": {"x": 0.2, "y": 0.15, "w": 0.6, "h": 0.5},
-        },
+        "hero": {"16:9": {"x": 0.3, "y": 0.2, "w": 0.4, "h": 0.4}, "9:16": {"x": 0.2, "y": 0.15, "w": 0.6, "h": 0.5}, },
         "score_payoff": {"start": 8.0, "end": 10.0, "score_db": -28.0, "vo_db": -16.0},
     }
     payload.update(overrides)
@@ -154,16 +140,7 @@ def _good_review(**overrides: object) -> dict:
 
 
 def _sync(fps: float, cue_at: float, start: float = 1.0) -> dict:
-    return {
-        "fps": fps,
-        "lines": [
-            _review_line(
-                word="Fluent",
-                cue_at=cue_at,
-                words=[{"text": "Fluent", "start": start, "end": start + 0.4}],
-            )
-        ],
-    }
+    return {"fps": fps, "lines": [_review_line(word="Fluent", cue_at=cue_at, words=[{"text": "Fluent", "start": start, "end": start + 0.4}], )], }
 
 
 def test_cue_sync_tolerance_is_three_frames_or_150ms() -> None:
@@ -181,24 +158,11 @@ def test_cue_sync_tolerance_is_three_frames_or_150ms() -> None:
 
 
 def test_retake_retimes_only_the_replaced_line() -> None:
-    other = _review_line(word="Sleep", cues=["Sleep"], take="vo/02-sleep.wav", cue_at=1.0,
-                         words=[{"text": "Sleep", "start": 1.0, "end": 1.4}])
+    other = _review_line(word="Sleep", cues=["Sleep"], take="vo/02-sleep.wav", cue_at=1.0, words=[{"text": "Sleep", "start": 1.0, "end": 1.4}])
     before = [_review_line(), other]
-    moved = _review_line(
-        cue_at=0.5,
-        words=[
-            {"text": "Fluent", "start": 0.5, "end": 0.9},
-            {"text": "waits", "start": 0.9, "end": 1.3},
-        ],
-    )
+    moved = _review_line(cue_at=0.5, words=[{"text": "Fluent", "start": 0.5, "end": 0.9}, {"text": "waits", "start": 0.9, "end": 1.3}, ], )
     assert design_qc.retake_reasons(before, [moved, other], 0, 30) == []
-    stale = _review_line(
-        cue_at=0.0,
-        words=[
-            {"text": "Fluent", "start": 0.5, "end": 0.9},
-            {"text": "waits", "start": 0.9, "end": 1.3},
-        ],
-    )
+    stale = _review_line(cue_at=0.0, words=[{"text": "Fluent", "start": 0.5, "end": 0.9}, {"text": "waits", "start": 0.9, "end": 1.3}, ], )
     assert design_qc.retake_reasons(before, [stale, other], 0, 30) == ["retake-stale-cue"]
     assert design_qc.retake_reasons(before, before, 0, 30) == ["retake-unchanged"]
     drifted = dict(other)
@@ -318,3 +282,32 @@ def test_wordreview_logs_wpm_and_fails_closed(tmp_path: Path, capsys) -> None:
     failed = capsys.readouterr().out
     for reason in ("missing-pace", "missing-cue-sync", "orphaned-cue", "missing-format", "missing-hero", "score-payoff"):
         assert reason in failed
+
+
+def test_d24_card_example_and_wordtiming_gates(tmp_path: Path, capsys) -> None:
+    import re
+
+    card = ROOT / "addons" / "design-skills" / "references" / "word-timed-explainer.md"
+    blocks = re.findall(r"^ *```json\n(.*?)^ *```", card.read_text(encoding="utf-8"), re.S | re.M)
+    assert len(blocks) == 1
+    ex_path = tmp_path / "ex.json"
+    ex_path.write_text(json.dumps(json.loads(blocks[0])), encoding="utf-8")
+    for gate in ("wordtiming", "wordcue", "wordreview"):
+        assert design_qc.main([gate, str(ex_path)]) == 0, gate
+    bad_ex = json.loads(ex_path.read_text(encoding="utf-8"))
+    del bad_ex["hero"]
+    ex_path.write_text(json.dumps(bad_ex), encoding="utf-8")
+    assert design_qc.main(["wordreview", str(ex_path)]) != 0
+
+    wt_path = tmp_path / "wt.json"
+    for raw, reason in (
+        ("", "empty-file"), ("{}", "missing-lines"), (json.dumps({"lines": []}), "missing-lines"),
+        (json.dumps({"lines": [{"text": "Fluent waits.", "words": [], "picture": "queue holds"}]}), "no-words"),
+        (json.dumps({"lines": [{"text": "Fluent waits.", "words": [{"text": "Fluent", "start": 0.0, "end": 0.4}], "picture": ""}]}), "no-picture"),
+        (json.dumps({"lines": [{"text": "  ", "words": [{"text": "Fluent", "start": 0.0, "end": 0.4}], "picture": "queue holds"}]}), "empty-text"),
+        (json.dumps({"lines": [{"text": "Fluent waits.", "words": [{"text": "Fluent", "start": 0.4, "end": 0.4}], "picture": "queue holds"}]}), "end-not-after-start"),
+    ):
+        wt_path.write_text(raw, encoding="utf-8")
+        assert design_qc.main(["wordtiming", str(wt_path)]) != 0 and reason in capsys.readouterr().out
+    wt_path.write_text(json.dumps({"lines": [{"text": "Fluent waits.", "words": [{"text": "Fluent", "start": 0.0, "end": 0.42}, {"text": "waits", "start": 0.42, "end": 0.9}], "picture": "queue holds one job"}, {"text": "Sleep guesses.", "words": [{"text": "Sleep", "start": 1.0, "end": 1.4}], "picture": "clock drifts off the cue"}]}), encoding="utf-8")
+    assert design_qc.main(["wordtiming", str(wt_path)]) == 0 and '"status": "pass"' in capsys.readouterr().out

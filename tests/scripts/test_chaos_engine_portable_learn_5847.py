@@ -14,14 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import references_root, runtime_root  # noqa: E402
 
-_CLEAR_ENV = (
-    "CLAUDE_CONFIG",
-    "CODEX_HOME",
-    "GROK_HOME",
-    "GEMINI_HOME",
-    "COPILOT_HOME",
-    "XDG_CONFIG_HOME",
-)
+_CLEAR_ENV = ("CLAUDE_CONFIG", "CODEX_HOME", "GROK_HOME", "GEMINI_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME", )
 
 
 def load(path: Path, name: str):
@@ -45,23 +38,7 @@ def _cleared_host_homes():
 
 def _write_human_session(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(
-            {
-                "type": "user",
-                "message": {"role": "user", "content": content},
-            }
-        )
-        + "\n"
-        + json.dumps(
-            {
-                "type": "assistant",
-                "message": {"role": "assistant", "content": "ack"},
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": content}, }) + "\n" + json.dumps({"type": "assistant", "message": {"role": "assistant", "content": "ack"}, }) + "\n", encoding="utf-8", )
 
 
 class PortableLearn5847Tests(unittest.TestCase):
@@ -74,14 +51,8 @@ class PortableLearn5847Tests(unittest.TestCase):
             home = Path(temporary)
             out = home / "run"
             claude = home / ".claude" / "projects" / "-demo"
-            _write_human_session(
-                claude / "one.jsonl",
-                "please keep portable learn contract for overlay policy api_key=SECRET999",
-            )
-            _write_human_session(
-                claude / "two.jsonl",
-                "please keep portable learn contract for overlay policy",
-            )
+            _write_human_session(claude / "one.jsonl", "please keep portable learn contract for overlay policy api_key=SECRET999", )
+            _write_human_session(claude / "two.jsonl", "please keep portable learn contract for overlay policy", )
             with _cleared_host_homes():
                 result = self.learn.learn(out, home=home, offline=True)
             self.assertEqual("complete", result["status"])
@@ -115,24 +86,9 @@ class PortableLearn5847Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             run = Path(temporary) / "run"
             run.mkdir()
-            (run / "manifest.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "sessions_kept": 1,
-                        "sessions": [{"id": "s1", "path": "sessions/s1.json"}],
-                        "dropped": {},
-                    }
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+            (run / "manifest.json").write_text(json.dumps({"schemaVersion": 1, "sessions_kept": 1, "sessions": [{"id": "s1", "path": "sessions/s1.json"}], "dropped": {}, }) + "\n", encoding="utf-8", )
             (run / "sessions").mkdir()
-            (run / "sessions" / "s1.json").write_text(
-                json.dumps({"id": "s1", "messages": [{"role": "user", "content": "x"}]})
-                + "\n",
-                encoding="utf-8",
-            )
+            (run / "sessions" / "s1.json").write_text(json.dumps({"id": "s1", "messages": [{"role": "user", "content": "x"}]}) + "\n", encoding="utf-8", )
             verify = run / "verify"
             verify.mkdir()
             (verify / "verdict.json").write_text(
@@ -140,20 +96,8 @@ class PortableLearn5847Tests(unittest.TestCase):
                     {
                         "schemaVersion": 1,
                         "kept": [
-                            {
-                                "id": "bad",
-                                "kind": "overlay-edit",
-                                "target": "~/.grok/skills/learn/SKILL.md",
-                                "summary": "nope",
-                                "evidenceSessions": ["s1"],
-                            },
-                            {
-                                "id": "good",
-                                "kind": "overlay-edit",
-                                "target": "chaos-engine/references/learn-traces.md",
-                                "summary": "ok",
-                                "evidenceSessions": ["s1"],
-                            },
+                            {"id": "bad", "kind": "overlay-edit", "target": "~/.grok/skills/learn/SKILL.md", "summary": "nope", "evidenceSessions": ["s1"], },
+                            {"id": "good", "kind": "overlay-edit", "target": "chaos-engine/references/learn-traces.md", "summary": "ok", "evidenceSessions": ["s1"], },
                         ],
                         "dropped": [],
                         "sessionsCited": ["s1"],
@@ -172,14 +116,9 @@ class PortableLearn5847Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
             out = home / "run"
-            _write_human_session(
-                home / ".claude" / "projects" / "-x" / "s.jsonl",
-                "hello portable learn",
-            )
+            _write_human_session(home / ".claude" / "projects" / "-x" / "s.jsonl", "hello portable learn", )
             with _cleared_host_homes():
-                result = self.learn.learn(
-                    out, home=home, collect_first=True, offline=False
-                )
+                result = self.learn.learn(out, home=home, collect_first=True, offline=False)
             self.assertEqual("awaiting_host_map_reduce_verify", result["status"])
             self.assertTrue((out / "prompts" / "map.md").is_file())
             self.assertFalse((out / "report.md").is_file())
@@ -197,15 +136,9 @@ class PortableLearn5847Tests(unittest.TestCase):
             self.assertTrue((out / "manifest.json").is_file())
 
     def test_docs_forbid_rhai_and_document_portable_learn(self):
-        traces = (references_root(ROOT) / "learn-traces.md").read_text(
-            encoding="utf-8"
-        )
-        harness = (references_root(ROOT) / "harness-learn.md").read_text(
-            encoding="utf-8"
-        )
-        catalog = (references_root(ROOT) / "zero-llm-catalog.md").read_text(
-            encoding="utf-8"
-        )
+        traces = (references_root(ROOT) / "learn-traces.md").read_text(encoding="utf-8")
+        harness = (references_root(ROOT) / "harness-learn.md").read_text(encoding="utf-8")
+        catalog = (references_root(ROOT) / "zero-llm-catalog.md").read_text(encoding="utf-8")
         self.assertIn("learn_traces.py learn", traces)
         self.assertIn("actions.json", traces)
         self.assertIn("Thin host adapters", traces)

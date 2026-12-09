@@ -77,10 +77,7 @@ def test_url_classification_is_12_of_12():
 def test_private_source_needs_auth_and_schema_words_are_not_secrets(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
-    report = explore.add_sources(
-        project,
-        [{"url": "https://jira.example.com/browse/APP-1", "private": True, "id": "jira"}],
-    )
+    report = explore.add_sources(project, [{"url": "https://jira.example.com/browse/APP-1", "private": True, "id": "jira"}], )
     entry = report["sources"][0]
     assert entry["status"] == "needs-auth"
     assert entry["connector"] == "mcp:jira"
@@ -109,14 +106,7 @@ def test_inventory_recall_and_precision_and_sample_rule():
 def test_practice_draft_citations_frontmatter_and_promote_route(tmp_path):
     project = tmp_path / "proj"
     project.mkdir()
-    path = explore.draft_practice_skill(
-        project,
-        "python-practices",
-        rules=[
-            "Prefer pytest. source: https://docs.pytest.org/en/stable/",
-            "Pin the runner in requirements.txt:1",
-        ],
-    )
+    path = explore.draft_practice_skill(project, "python-practices", rules=["Prefer pytest. source: https://docs.pytest.org/en/stable/", "Pin the runner in requirements.txt:1", ], )
     text = path.read_text(encoding="utf-8")
     assert explore.valid_skill_frontmatter(text)
     assert explore.citation_errors(text) == []
@@ -141,11 +131,7 @@ def test_industry_glossary_and_consult_rubric():
         rows = explore.consult(glossary, questions[name])
         assert len(rows) == 10
         assert explore.rubric_score(rows) >= 8
-    assert explore.infer_industry("unrelated", override="banking") == {
-        "industry": "banking",
-        "confidence": 1.0,
-        "override": True,
-    }
+    assert explore.infer_industry("unrelated", override="banking") == {"industry": "banking", "confidence": 1.0, "override": True, }
 
 
 def test_lint_fails_closed_and_openapi_yields_one_entry_per_operation(tmp_path):
@@ -169,10 +155,7 @@ def test_missing_receipt_file_is_not_a_content_edit(tmp_path):
     (core / "skills").mkdir(parents=True)
     target = core / "skills" / "a.md"
     digest = hashlib.sha256(b"kept\n").hexdigest()
-    (core / "manifest.json").write_text(
-        json.dumps({"files": {"skills/a.md": digest}}),
-        encoding="utf-8",
-    )
+    (core / "manifest.json").write_text(json.dumps({"files": {"skills/a.md": digest}}), encoding="utf-8", )
     assert user_overlay.core_edited(project) == []
     target.write_bytes(b"kept\n")
     assert user_overlay.core_edited(project) == []
@@ -192,10 +175,7 @@ def test_doctor_warns_only_when_drift_is_content_edits(tmp_path):
     first.write_bytes(b"same\n")
     second.write_bytes(b"same\n")
     digest = hashlib.sha256(b"same\n").hexdigest()
-    (project / ".chaos-engine" / "manifest.json").write_text(
-        json.dumps({"files": {"skills/a.md": digest, "skills/b.md": digest}}),
-        encoding="utf-8",
-    )
+    (project / ".chaos-engine" / "manifest.json").write_text(json.dumps({"files": {"skills/a.md": digest, "skills/b.md": digest}}), encoding="utf-8", )
     first.write_bytes(b"edited\n")
     assert install.content_edit_only(project) is True
     second.unlink()
@@ -232,16 +212,10 @@ def test_second_sync_writes_zero_bytes_and_one_change_updates_one_document(tmp_p
     assert first["bytes_written"] > 0
     second = explore.sync_openapi(project, document)
     assert second["bytes_written"] == 0
-    before = {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in (user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints").glob("*.md")
-    }
+    before = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints").glob("*.md")}
     document["paths"]["/accounts"]["get"]["summary"] = "renamed"
     third = explore.sync_openapi(project, document)
-    after = {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in (user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints").glob("*.md")
-    }
+    after = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (user_overlay.project_overlay(project) / "knowledge" / "app" / "endpoints").glob("*.md")}
     changed = [name for name in set(before) | set(after) if before.get(name) != after.get(name)]
     assert len(changed) == 1
     assert third["bytes_written"] > 0
@@ -294,22 +268,13 @@ def test_export_refuses_a_private_term_and_hides_internal_docs(tmp_path, monkeyp
     project.mkdir()
     knowledge = user_overlay.project_overlay(project) / "knowledge" / "app"
     knowledge.mkdir(parents=True)
-    (knowledge / "public.md").write_text(
-        "---\nsource_id: a\nlocator: public.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: public\n---\n\nAcmePrivateTerm is here\n",
-        encoding="utf-8",
-    )
-    (knowledge / "secret.md").write_text(
-        "---\nsource_id: b\nlocator: secret.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: internal\n---\n\ninternal-only-marker\n",
-        encoding="utf-8",
-    )
+    (knowledge / "public.md").write_text("---\nsource_id: a\nlocator: public.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: public\n---\n\nAcmePrivateTerm is here\n", encoding="utf-8", )
+    (knowledge / "secret.md").write_text("---\nsource_id: b\nlocator: secret.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: internal\n---\n\ninternal-only-marker\n", encoding="utf-8", )
     monkeypatch.setenv("CHAOS_ENGINE_CLIENT_NAME_DENYLIST", "AcmePrivateTerm")
     code, text = explore.export_public(project)
     assert code == 1
     assert "internal-only-marker" not in text
-    (knowledge / "public.md").write_text(
-        "---\nsource_id: a\nlocator: public.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: public\n---\n\npublic fact\n",
-        encoding="utf-8",
-    )
+    (knowledge / "public.md").write_text("---\nsource_id: a\nlocator: public.md:1\nretrieved_at: 2026-12-01\npinned: p\ntrust: verified\nvisibility: public\n---\n\npublic fact\n", encoding="utf-8", )
     code, text = explore.export_public(project)
     assert code == 0
     assert "public fact" in text
@@ -410,10 +375,7 @@ def test_connector_round_trip_and_non_english_summary():
     assert transport("confluence", "https://confluence.example.com/wiki/1")["text"] == "wiki fact"
     assert calls[0][0] == "jira"
     assert calls[1][0] == "confluence"
-    missing = explore.add_sources(
-        Path("/tmp"),
-        [{"url": "https://www.figma.com/file/abc/App", "private": True}],
-    ) if False else {"sources": [{"status": "needs-auth", "connector": explore.connector_name("figma")}]}
+    missing = explore.add_sources(Path("/tmp"), [{"url": "https://www.figma.com/file/abc/App", "private": True}], ) if False else {"sources": [{"status": "needs-auth", "connector": explore.connector_name("figma")}]}
     assert missing["sources"][0]["status"] == "needs-auth"
     summary = explore.with_summary("نص أصلي", "ar")
     assert summary["text"] == "نص أصلي"

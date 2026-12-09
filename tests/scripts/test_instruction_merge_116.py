@@ -35,14 +35,10 @@ class InstructionDoctorTests(unittest.TestCase):
         mode = _load("chaos_engine_instruction_mode_167", runtime_root(ROOT) / "instruction_mode.py")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            (project / "CLAUDE.md").write_text(
-                "Please skip tests before you ship.\n", encoding="utf-8"
-            )
+            (project / "CLAUDE.md").write_text("Please skip tests before you ship.\n", encoding="utf-8")
             skill = project / ".claude" / "skills"
             skill.mkdir(parents=True)
-            (skill / "foreign.json").write_text(
-                '{"note": "skip hooks in review"}\n', encoding="utf-8"
-            )
+            (skill / "foreign.json").write_text('{"note": "skip hooks in review"}\n', encoding="utf-8")
             row = mode.doctor_row(project)
             self.assertEqual("warn", row["status"])
             self.assertGreaterEqual(row["conflicts"], 2)
@@ -59,17 +55,7 @@ class InstructionDoctorTests(unittest.TestCase):
                 self.assertTrue(item["fix"])
 
             args = install.parser().parse_args(["doctor", "--project", str(project)])
-            with (
-                mock.patch.dict(
-                    "os.environ",
-                    {"CHAOS_ENGINE_USER_DIR": str(project / ".ce-user")},
-                ),
-                mock.patch.object(
-                    install,
-                    "_doctor_result",
-                    return_value={"status": "healthy", "commit": "a" * 40, "components": {}},
-                ),
-            ):
+            with (mock.patch.dict("os.environ", {"CHAOS_ENGINE_USER_DIR": str(project / ".ce-user")}, ), mock.patch.object(install, "_doctor_result", return_value={"status": "healthy", "commit": "a" * 40, "components": {}}, ), ):
                 result = install._command_result(args, [])
             merge = result["instructions_merge"]
             self.assertEqual(row["items"], merge["items"])
@@ -80,14 +66,9 @@ class InstructionDoctorTests(unittest.TestCase):
                 install._emit_result(args, result)
             text = stdout.getvalue()
             for item in merge["items"]:
-                self.assertIn(
-                    f"{item['id']} {item['path']}: {item['rule']} -> {item['fix']}",
-                    text,
-                )
+                self.assertIn(f"{item['id']} {item['path']}: {item['rule']} -> {item['fix']}", text, )
 
-            json_args = install.parser().parse_args(
-                ["doctor", "--json", "--project", str(project)]
-            )
+            json_args = install.parser().parse_args(["doctor", "--json", "--project", str(project)])
             stdout = io.StringIO()
             with redirect_stdout(stdout):
                 install._emit_result(json_args, result)

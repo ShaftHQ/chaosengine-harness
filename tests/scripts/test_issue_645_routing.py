@@ -46,18 +46,7 @@ BRIEF = "\n".join(
 def _record(root: Path, brief: Path, *extra: str) -> tuple[int, str]:
     err = io.StringIO()
     with redirect_stderr(err):
-        code = GATE.main(
-            [
-                "record",
-                "--root",
-                str(root),
-                "--why",
-                "issue 645",
-                "--brief",
-                str(brief),
-                *extra,
-            ]
-        )
+        code = GATE.main(["record", "--root", str(root), "--why", "issue 645", "--brief", str(brief), *extra, ])
     return code, err.getvalue()
 
 
@@ -77,10 +66,7 @@ class TestIssue645Routing(unittest.TestCase):
     def test_two_contract_paths_are_epic_without_a_mark(self) -> None:
         text = "touch harness/hooks/a.py and scripts/ci/b.py"
         self.assertEqual(mr.classify_brief_complexity(text), "epic")
-        self.assertEqual(
-            mr.classify_brief_complexity("no mark", paths=("harness/hooks/a.py", "scripts/ci/b.py")),
-            "epic",
-        )
+        self.assertEqual(mr.classify_brief_complexity("no mark", paths=("harness/hooks/a.py", "scripts/ci/b.py")), "epic", )
 
     def test_one_contract_path_is_scoped_and_free_is_allowed(self) -> None:
         text = "touch harness/hooks/a.py only"
@@ -111,10 +97,7 @@ class TestIssue645Routing(unittest.TestCase):
         self.assertEqual(decision["skip_reason"], "")
 
     def test_post_report_fixer_is_high(self) -> None:
-        self.assertEqual(
-            mr.choose_post_report_fixer_tier(),
-            {"tier": "high", "reason": "follows-adv-or-ci-report"},
-        )
+        self.assertEqual(mr.choose_post_report_fixer_tier(), {"tier": "high", "reason": "follows-adv-or-ci-report"}, )
 
     def test_reviewer_tier_stays_high(self) -> None:
         self.assertEqual(mr.reviewer_or_ci_tier(quota_miss=True), "high")
@@ -122,10 +105,7 @@ class TestIssue645Routing(unittest.TestCase):
 
     def test_choose_writer_tier_default_is_unchanged(self) -> None:
         self.assertEqual(mr.choose_writer_tier(), {"tier": "low", "reason": "initial-low"})
-        self.assertEqual(
-            set(mr.WRITER_TIER_REASONS),
-            {"initial-low", "escalated-after-fail", "complex-scope"},
-        )
+        self.assertEqual(set(mr.WRITER_TIER_REASONS), {"initial-low", "escalated-after-fail", "complex-scope"}, )
         self.assertNotIn("follows-adv-or-ci-report", mr.WRITER_TIER_REASONS)
 
     def test_free_record_of_epic_brief_exits_2(self) -> None:
@@ -134,9 +114,7 @@ class TestIssue645Routing(unittest.TestCase):
             (root / ".git").write_text("gitdir: none\n", encoding="utf-8")
             brief = root / "brief.md"
             brief.write_text(BRIEF + "\ncomplexity: epic\n", encoding="utf-8")
-            code, err = _record(
-                root, brief, "--rung", "free", "--effort", "high", "--free", "selected"
-            )
+            code, err = _record(root, brief, "--rung", "free", "--effort", "high", "--free", "selected")
             self.assertEqual(code, 2)
             self.assertIn("epic-skips-free", err)
 
@@ -146,18 +124,7 @@ class TestIssue645Routing(unittest.TestCase):
             (root / ".git").write_text("gitdir: none\n", encoding="utf-8")
             brief = root / "brief.md"
             brief.write_text(BRIEF + "\ncomplexity: epic\n", encoding="utf-8")
-            code, err = _record(
-                root,
-                brief,
-                "--rung",
-                "paid",
-                "--effort",
-                "low",
-                "--free",
-                "too-complex",
-                "--tier",
-                "cheapest",
-            )
+            code, err = _record(root, brief, "--rung", "paid", "--effort", "low", "--free", "too-complex", "--tier", "cheapest", )
             self.assertEqual(code, 0, err)
             receipt = json.loads(GATE.receipt_path(root).read_text(encoding="utf-8"))
             self.assertEqual(receipt["skip_reason"], "epic-skips-free")
@@ -169,21 +136,7 @@ class TestIssue645Routing(unittest.TestCase):
             (root / ".git").write_text("gitdir: none\n", encoding="utf-8")
             brief = root / "brief.md"
             brief.write_text(BRIEF, encoding="utf-8")
-            code, err = _record(
-                root,
-                brief,
-                "--rung",
-                "paid",
-                "--effort",
-                "low",
-                "--free",
-                "too-complex",
-                "--tier",
-                "cheapest",
-                "--follows-report",
-                "--writer-tier",
-                "low",
-            )
+            code, err = _record(root, brief, "--rung", "paid", "--effort", "low", "--free", "too-complex", "--tier", "cheapest", "--follows-report", "--writer-tier", "low", )
             self.assertEqual(code, 0, err)
             receipt = json.loads(GATE.receipt_path(root).read_text(encoding="utf-8"))
             self.assertEqual(receipt["writer_tier"], "high")
@@ -200,51 +153,18 @@ class TestIssue645Routing(unittest.TestCase):
             self.assertIsNotNone(xhigh)
 
     def test_validate_rejects_low_writer_tier_on_follows_report(self) -> None:
-        problem = GATE.validate(
-            {
-                "rung": "paid",
-                "effort": "low",
-                "free": "too-complex",
-                "why": "fixer",
-                "brief_ok": True,
-                "tier": "cheapest",
-                "follows_report": True,
-                "writer_tier": "low",
-                "escalation_reason": "follows-adv-or-ci-report",
-            }
-        )
+        problem = GATE.validate({"rung": "paid", "effort": "low", "free": "too-complex", "why": "fixer", "brief_ok": True, "tier": "cheapest", "follows_report": True, "writer_tier": "low", "escalation_reason": "follows-adv-or-ci-report", })
         self.assertIsNotNone(problem)
         self.assertIn("writer_tier", problem or "")
 
     def test_validate_rejects_forged_post_report_reason(self) -> None:
-        problem = GATE.validate(
-            {
-                "rung": "paid",
-                "effort": "low",
-                "free": "too-complex",
-                "why": "fixer",
-                "brief_ok": True,
-                "tier": "cheapest",
-                "writer_tier": "high",
-                "escalation_reason": "follows-adv-or-ci-report",
-            }
-        )
+        problem = GATE.validate({"rung": "paid", "effort": "low", "free": "too-complex", "why": "fixer", "brief_ok": True, "tier": "cheapest", "writer_tier": "high", "escalation_reason": "follows-adv-or-ci-report", })
         self.assertIsNotNone(problem)
         self.assertIn("escalation_reason", problem or "")
 
     def test_policy_copies_name_epic_skip_and_post_report_fixer(self) -> None:
-        paragraph_tokens = (
-            "epic-skips-free",
-            "epic-no-second-free",
-            "follows-adv-or-ci-report",
-            "quota miss stays at `high`",
-        )
-        files = (
-            ROOT / "harness/skills/chaos-engine/SKILL.md",
-            ROOT / "harness/references/workflows/02-delegation.md",
-            ROOT / "harness/references/preserved-decisions.md",
-            ROOT / "harness/references/roles.md",
-        )
+        paragraph_tokens = ("epic-skips-free", "epic-no-second-free", "follows-adv-or-ci-report", "quota miss stays at `high`", )
+        files = (ROOT / "harness/skills/chaos-engine/SKILL.md", ROOT / "harness/references/workflows/02-delegation.md", ROOT / "harness/references/preserved-decisions.md", ROOT / "harness/references/roles.md", )
         for path in files:
             text = path.read_text(encoding="utf-8")
             for token in paragraph_tokens:
@@ -268,9 +188,7 @@ class TestIssue645Routing(unittest.TestCase):
             (root / ".git").write_text("gitdir: none\n", encoding="utf-8")
             brief = root / "brief.md"
             brief.write_text(BRIEF, encoding="utf-8")
-            code, err = _record(
-                root, brief, "--rung", "free", "--effort", "high", "--free", "selected"
-            )
+            code, err = _record(root, brief, "--rung", "free", "--effort", "high", "--free", "selected")
             self.assertEqual(code, 0, err)
 
 

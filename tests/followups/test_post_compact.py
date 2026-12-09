@@ -26,25 +26,9 @@ def _kernel():
 
 def _hook(event_name: str) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as temporary:
-        event = {
-            "hook_event_name": event_name,
-            "session_id": "followups-post-compact",
-            "cwd": temporary,
-        }
-        env = {
-            **os.environ,
-            "CHAOS_ENGINE_STORE_REFRESH": "0",
-            "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
-        }
-        return subprocess.run(
-            [sys.executable, str(HOOK)],
-            input=json.dumps(event),
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-            cwd=temporary,
-        )
+        event = {"hook_event_name": event_name, "session_id": "followups-post-compact", "cwd": temporary, }
+        env = {**os.environ, "CHAOS_ENGINE_STORE_REFRESH": "0", "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT), }
+        return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=False, env=env, cwd=temporary, )
 
 
 def _context(result: subprocess.CompletedProcess[str]) -> str:
@@ -75,17 +59,9 @@ def test_instructions_loaded_does_not_append_companion_bodies():
 
 def test_permission_request_keeps_a_deny_and_drops_an_allow():
     kernel = _kernel()
-    denied = kernel.adapt_hook_output(
-        {"decision": "deny", "reason": "blocked"},
-        "PermissionRequest",
-        "claude",
-    )
+    denied = kernel.adapt_hook_output({"decision": "deny", "reason": "blocked"}, "PermissionRequest", "claude", )
     assert denied.get("decision") == "deny"
-    allowed = kernel.adapt_hook_output(
-        {"permissionDecision": "allow", "decision": "allow"},
-        "PermissionRequest",
-        "claude",
-    )
+    allowed = kernel.adapt_hook_output({"permissionDecision": "allow", "decision": "allow"}, "PermissionRequest", "claude", )
     rendered = json.dumps(allowed)
     assert "allow" not in rendered
 
@@ -101,26 +77,15 @@ def test_permission_request_strips_nested_and_paired_allows():
         {"hookSpecificOutput": {"decision": {"behavior": "approve"}, "permissionDecisionReason": "allow it"}},
     )
     for payload in allow_forms:
-        rendered = json.dumps(
-            kernel.adapt_hook_output(payload, "PermissionRequest", "claude")
-        )
+        rendered = json.dumps(kernel.adapt_hook_output(payload, "PermissionRequest", "claude"))
         assert "allow" not in rendered, payload
         assert "approve" not in rendered, payload
         assert "deny" not in rendered, payload
     mixed_forms = (
         {"decision": "deny", "permissionDecision": "allow", "reason": "blocked"},
         {"decision": "deny", "behavior": "allow", "reason": "blocked"},
-        {
-            "decision": "deny",
-            "reason": "blocked",
-            "hookSpecificOutput": {"decision": {"behavior": "allow"}},
-        },
-        {
-            "decision": "deny",
-            "permissionDecision": "allow",
-            "permissionDecisionReason": "allow it",
-            "reason": "blocked",
-        },
+        {"decision": "deny", "reason": "blocked", "hookSpecificOutput": {"decision": {"behavior": "allow"}}, },
+        {"decision": "deny", "permissionDecision": "allow", "permissionDecisionReason": "allow it", "reason": "blocked", },
     )
     for payload in mixed_forms:
         adapted = kernel.adapt_hook_output(payload, "PermissionRequest", "claude")
@@ -132,11 +97,7 @@ def test_permission_request_strips_nested_and_paired_allows():
 
 def test_permission_request_does_not_return_an_allow_decision():
     kernel = _kernel()
-    adapted = kernel.adapt_hook_output(
-        {"permissionDecision": "allow", "decision": "allow"},
-        "PermissionRequest",
-        "claude",
-    )
+    adapted = kernel.adapt_hook_output({"permissionDecision": "allow", "decision": "allow"}, "PermissionRequest", "claude", )
     rendered = json.dumps(adapted)
     assert "allow" not in rendered
     assert "deny" not in rendered

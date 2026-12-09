@@ -15,24 +15,13 @@ import honesty  # noqa: E402
 
 
 def _row(**overrides):
-    base = {
-        "round": 2,
-        "mechanical_pass": True,
-        "failures": [],
-        "actionable_before": 3,
-        "actionable_after": 1,
-        "artifact_sha256": "abc",
-        "viewed": True,
-        "tool": "pytest",
-    }
+    base = {"round": 2, "mechanical_pass": True, "failures": [], "actionable_before": 3, "actionable_after": 1, "artifact_sha256": "abc", "viewed": True, "tool": "pytest", }
     base.update(overrides)
     return base
 
 
 def test_mechanical_fail_with_findings_down_is_rejected():
-    label = design_round.label_round(
-        _row(mechanical_pass=False, failures=["lint"], actionable_before=4, actionable_after=1)
-    )
+    label = design_round.label_round(_row(mechanical_pass=False, failures=["lint"], actionable_before=4, actionable_after=1))
     assert label == "rejected"
 
 
@@ -57,48 +46,26 @@ def test_viewed_false_is_never_improved():
 
 
 def test_round_one_without_prior_uses_mechanical_pass_alone():
-    passed = design_round.label_round(
-        _row(round=1, mechanical_pass=True, actionable_before=0, actionable_after=9),
-        None,
-    )
-    failed = design_round.label_round(
-        _row(round=1, mechanical_pass=False, actionable_before=1, actionable_after=0),
-        None,
-    )
+    passed = design_round.label_round(_row(round=1, mechanical_pass=True, actionable_before=0, actionable_after=9), None, )
+    failed = design_round.label_round(_row(round=1, mechanical_pass=False, actionable_before=1, actionable_after=0), None, )
     assert passed == "improved"
     assert failed == "rejected"
 
 
 def test_contradicting_verdict_is_unverified_until_the_same_check_reruns():
-    contradicted = _row(
-        verdict="pass",
-        checks=[{"id": "lint", "status": "failed", "ran": True, "howObtained": "measured"}],
-    )
+    contradicted = _row(verdict="pass", checks=[{"id": "lint", "status": "failed", "ran": True, "howObtained": "measured"}], )
     assert design_round.label_round(contradicted) == "unverified"
-    supported = _row(
-        verdict="pass",
-        checks=[
-            {"id": "lint", "status": "failed", "ran": True, "howObtained": "measured"},
-            {"id": "lint", "status": "passed", "ran": True, "howObtained": "measured"},
-        ],
-    )
+    supported = _row(verdict="pass", checks=[{"id": "lint", "status": "failed", "ran": True, "howObtained": "measured"}, {"id": "lint", "status": "passed", "ran": True, "howObtained": "measured"}, ], )
     assert design_round.label_round(supported) == "improved"
 
 
 def test_looks_fine_is_not_a_measurement():
-    label = design_round.label_round(
-        _row(mechanical_pass=False, actionable_before=2, actionable_after=2, verdict="looks fine to me")
-    )
+    label = design_round.label_round(_row(mechanical_pass=False, actionable_before=2, actionable_after=2, verdict="looks fine to me"))
     assert label != "improved"
 
 
 def test_model_only_does_not_change_the_mechanical_label():
-    label = design_round.label_round(
-        _row(
-            checks=[{"id": "lint", "status": "failed", "ran": True, "howObtained": "model-only"}],
-            verdict="pass",
-        )
-    )
+    label = design_round.label_round(_row(checks=[{"id": "lint", "status": "failed", "ran": True, "howObtained": "model-only"}], verdict="pass", ))
     assert label == "improved"
     assert "model-only" not in honesty.MEASURED
 

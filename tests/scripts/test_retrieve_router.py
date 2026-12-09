@@ -101,22 +101,8 @@ class RetrieveRouterTest(unittest.TestCase):
         def responder(args, **kwargs):
             calls.append(list(args))
             if len(calls) == 1:
-                return mock.Mock(
-                    returncode=3,
-                    stdout="",
-                    stderr=(
-                        "Ambiguous: 'pick_store' matches 2 nodes in different files.\n"
-                        "  runtime/keep.py\n"
-                        "    id: node-alpha\n"
-                        "  runtime/other.py\n"
-                        "    id: node-beta\n"
-                    ),
-                )
-            return mock.Mock(
-                returncode=0,
-                stdout="NODE pick_store [src=runtime/keep.py loc=L1\n",
-                stderr="",
-            )
+                return mock.Mock(returncode=3, stdout="", stderr=("Ambiguous: 'pick_store' matches 2 nodes in different files.\n" "  runtime/keep.py\n" "    id: node-alpha\n" "  runtime/other.py\n" "    id: node-beta\n"), )
+            return mock.Mock(returncode=0, stdout="NODE pick_store [src=runtime/keep.py loc=L1\n", stderr="", )
 
         receipt = self._run(project, "who calls pick_store", responder)
         store_calls = _store_calls(calls)
@@ -187,11 +173,7 @@ class RetrieveRouterTest(unittest.TestCase):
         project = _project()
 
         def responder(args, **kwargs):
-            return mock.Mock(
-                returncode=0,
-                stdout="missing/nope.py:3:x\nruntime/keep.py:1:def keep\n",
-                stderr="",
-            )
+            return mock.Mock(returncode=0, stdout="missing/nope.py:3:x\nruntime/keep.py:1:def keep\n", stderr="", )
 
         receipt = self._run(project, "has this constraint bitten us", responder)
         self.assertEqual(["runtime/keep.py"], [hit["path"] for hit in receipt["hits"]])
@@ -208,12 +190,7 @@ class RetrieveRouterTest(unittest.TestCase):
         def responder(args, **kwargs):
             return mock.Mock(returncode=0, stdout=body, stderr="")
 
-        groups = [
-            [
-                {"path": f"runtime/f{index}.py", "line": 1, "store": "memory", "route": "gotcha"}
-                for index in range(20)
-            ]
-        ]
+        groups = [[{"path": f"runtime/f{index}.py", "line": 1, "store": "memory", "route": "gotcha"} for index in range(20)]]
         fused = self.retrieve.reciprocal_rank_fusion(groups)
         self.assertEqual(8, len(fused))
         receipt = self._run(project, "has this constraint bitten us", responder)
@@ -224,14 +201,8 @@ class RetrieveRouterTest(unittest.TestCase):
     def test_rrf_ranks_the_shared_hit_first(self):
         fused = self.retrieve.reciprocal_rank_fusion(
             [
-                [
-                    {"path": "a.py", "line": 1, "store": "memory", "route": "gotcha"},
-                    {"path": "b.py", "line": 2, "store": "memory", "route": "gotcha"},
-                ],
-                [
-                    {"path": "b.py", "line": 2, "store": "mempalace", "route": "gotcha"},
-                    {"path": "c.py", "line": 3, "store": "mempalace", "route": "gotcha"},
-                ],
+                [{"path": "a.py", "line": 1, "store": "memory", "route": "gotcha"}, {"path": "b.py", "line": 2, "store": "memory", "route": "gotcha"}, ],
+                [{"path": "b.py", "line": 2, "store": "mempalace", "route": "gotcha"}, {"path": "c.py", "line": 3, "store": "mempalace", "route": "gotcha"}, ],
             ]
         )
         self.assertEqual("b.py", fused[0]["path"])
@@ -280,11 +251,7 @@ class RetrieveRouterTest(unittest.TestCase):
         self.assertEqual("1500", query[query.index("--budget") + 1])
 
     def test_budget_modes_scale_graphify_and_mempalace(self):
-        cases = {
-            "ultra-lean": (800, 4),
-            "balanced": (1500, 8),
-            "deep": (2500, 12),
-        }
+        cases = {"ultra-lean": (800, 4), "balanced": (1500, 8), "deep": (2500, 12), }
         for mode, (budget, results) in cases.items():
             with mock.patch.dict(os.environ, {"CHAOS_ENGINE_TOKEN_BUDGET": mode}):
                 explain = self.retrieve.classify_scope("explain the module")
@@ -300,24 +267,11 @@ class RetrieveRouterTest(unittest.TestCase):
             root = Path(temporary)
             database = root / "sqlite_exact.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute(
-                "create table documents (id integer primary key, collection_id integer, metadata_json text)"
-            )
-            connection.execute(
-                "create virtual table docs_fts using fts5(doc_id, document)"
-            )
-            for doc_id, source in (
-                (1, str(root / "a" / "SKILL.md")),
-                (2, str(root / "b" / "SKILL.md")),
-            ):
-                connection.execute(
-                    "insert into documents (id, collection_id, metadata_json) values (?, 1, ?)",
-                    (doc_id, json.dumps({"source_file": source})),
-                )
-                connection.execute(
-                    "insert into docs_fts (doc_id, document) values (?, ?)",
-                    (str(doc_id), "shared skill text"),
-                )
+            connection.execute("create table documents (id integer primary key, collection_id integer, metadata_json text)")
+            connection.execute("create virtual table docs_fts using fts5(doc_id, document)")
+            for doc_id, source in ((1, str(root / "a" / "SKILL.md")), (2, str(root / "b" / "SKILL.md")), ):
+                connection.execute("insert into documents (id, collection_id, metadata_json) values (?, 1, ?)", (doc_id, json.dumps({"source_file": source})), )
+                connection.execute("insert into docs_fts (doc_id, document) values (?, ?)", (str(doc_id), "shared skill text"), )
             connection.commit()
             connection.close()
             with mock.patch.object(self.retrieve.subprocess, "run", side_effect=AssertionError("cli")):
@@ -332,24 +286,13 @@ class RetrieveRouterTest(unittest.TestCase):
             root = Path(temporary)
             database = root / "sqlite_exact.sqlite3"
             connection = sqlite3.connect(database)
-            connection.execute(
-                "create table documents (id integer primary key, collection_id integer, metadata_json text)"
-            )
+            connection.execute("create table documents (id integer primary key, collection_id integer, metadata_json text)")
             connection.execute("create virtual table docs_fts using fts5(doc_id, document)")
             snapshot = root / ".git" / "chaos-engine" / "store-snapshot" / "runtime" / "stores.py"
-            rows = (
-                (1, str(snapshot)),
-                (2, "/other/checkout/not-here.py"),
-            )
+            rows = ((1, str(snapshot)), (2, "/other/checkout/not-here.py"), )
             for doc_id, source in rows:
-                connection.execute(
-                    "insert into documents (id, collection_id, metadata_json) values (?, 1, ?)",
-                    (doc_id, json.dumps({"source_file": source})),
-                )
-                connection.execute(
-                    "insert into docs_fts (doc_id, document) values (?, ?)",
-                    (str(doc_id), "stores refresh"),
-                )
+                connection.execute("insert into documents (id, collection_id, metadata_json) values (?, 1, ?)", (doc_id, json.dumps({"source_file": source})), )
+                connection.execute("insert into docs_fts (doc_id, document) values (?, ?)", (str(doc_id), "stores refresh"), )
             connection.commit()
             connection.close()
             hits = self.retrieve.fts_source_hits(database, "stores", root)
@@ -367,10 +310,7 @@ class RetrieveRouterTest(unittest.TestCase):
             overview.write_text("the palace stores shared memory\n", encoding="utf-8")
             graph = project / "graphify-out"
             graph.mkdir()
-            (graph / "documentation-pages.json").write_text(
-                json.dumps({"pages": [{"path": "guides/overview.md", "text": "the palace stores shared memory", "headings": ["Palace"]}]}),
-                encoding="utf-8",
-            )
+            (graph / "documentation-pages.json").write_text(json.dumps({"pages": [{"path": "guides/overview.md", "text": "the palace stores shared memory", "headings": ["Palace"]}]}), encoding="utf-8", )
             with mock.patch.object(self.retrieve.subprocess, "run", side_effect=AssertionError("cli")):
                 receipt = self.retrieve.retrieve("how does the palace work", project=project, store="graphify")
         self.assertNotEqual("no-rare-token", receipt.get("reason"))
@@ -426,11 +366,7 @@ class RetrieveRouterTest(unittest.TestCase):
             graph.mkdir()
             (graph / "documentation-pages.json").write_text(json.dumps({"pages": pages}), encoding="utf-8")
             self.assertEqual(["OrderService"], self.retrieve.question_rare_tokens("OrderService?"))
-            with mock.patch.object(
-                self.retrieve.subprocess,
-                "run",
-                return_value=mock.Mock(returncode=0, stdout="No results found\n", stderr=""),
-            ):
+            with mock.patch.object(self.retrieve.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="No results found\n", stderr=""), ):
                 receipt = self.retrieve.retrieve("OrderService?", project=project, store="graphify", account=False)
         self.assertNotEqual("docs", receipt.get("reason"))
         self.assertLessEqual(len(receipt.get("hits") or []), self.retrieve._token_budget()[1])
@@ -549,10 +485,7 @@ class RetrieveRouterTest(unittest.TestCase):
             wiki_rule = project / ".chaos-engine-user" / "wiki" / "rules" / "pricing.md"
             wiki_rule.parent.mkdir(parents=True, exist_ok=True)
             wiki_rule.write_text("# Tiered Enterprise Pricing Rule\nDiscount caps at 25 percent.\n", encoding="utf-8")
-            with mock.patch.dict(
-                os.environ,
-                {"CHAOS_ENGINE_MEMPALACE": "", "CHAOS_ENGINE_GRAPHIFY_OUT": "", "CHAOS_ENGINE_MEMORY": ""},
-            ):
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": "", "CHAOS_ENGINE_GRAPHIFY_OUT": "", "CHAOS_ENGINE_MEMORY": ""}, ):
                 for query, expected_substr in (
                     ("selenium bidi", "selenium-bidi.md"),
                     ("testng parallel", "testng.md"),
@@ -581,6 +514,73 @@ def _store_name(argv: list[str]) -> str:
         if name in argv:
             return name
     return ""
+
+
+class FrozenRetrieveP0Test(unittest.TestCase):
+    """Consolidated P0 retrieve eval: 60 frozen path:line questions and K1/K2/K3 arms."""
+
+    def test_sixty_real_questions_and_k_arms(self):
+        import hashlib
+
+        score = _load("ce_retrieve_router_p0_score", str((EXPERIMENTS_ROOT / "retrieve-router" / "score.py").relative_to(ROOT)))
+        retrieve = score.RETRIEVE
+        payload = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+        questions = payload["questions"]
+        self.assertEqual(60, len(questions))
+        counts: dict[str, int] = {}
+        no_rare = 0
+        seen: set[str] = set()
+        for item in questions:
+            golds = item.get("gold") if isinstance(item.get("gold"), list) else []
+            self.assertTrue(golds and item.get("id") not in seen)
+            seen.add(item["id"])
+            gold = golds[0]
+            rel = str(gold.get("path") or "")
+            expect = str(gold.get("expect") or item.get("expect") or "")
+            self.assertFalse(not rel or rel.startswith(("/", "../")) or ".." in Path(rel).parts or not expect)
+            if rel.startswith("runtime/"):
+                fp = runtime_root(ROOT) / rel.removeprefix("runtime/")
+            elif rel.startswith("references/"):
+                fp = references_root(ROOT) / rel.removeprefix("references/")
+            elif rel == "identity.md":
+                fp = harness_root(ROOT) / "identity.md"
+            else:
+                fp = ROOT / rel
+            self.assertTrue(fp.is_file(), rel)
+            occ, hit, resolved = gold.get("occurrence", 1), 0, None
+            for line in fp.read_text(encoding="utf-8", errors="replace").splitlines():
+                if expect in line:
+                    hit += 1
+                    if hit == occ:
+                        resolved = line
+                        break
+            self.assertIsNotNone(resolved, (rel, expect))
+            counts[item["kind"]] = counts.get(item["kind"], 0) + 1
+            self.assertEqual(item["gold_route"], retrieve.classify_scope(item["question"])["reason"], item["id"])
+            self.assertEqual(bool(item["implicit"]), retrieve.implicit_clue(item["question"], f"{rel} {resolved}"), item["id"])
+            if not retrieve.question_rare_tokens(item["question"]):
+                no_rare += 1
+                self.assertTrue(item["implicit"], item["id"])
+        self.assertEqual({"structural": 20, "history": 15, "gotcha": 10, "conceptual": 15}, counts)
+        self.assertGreaterEqual(no_rare, 10)
+        self.assertEqual(hashlib.sha256(json.dumps(questions, indent=2, sort_keys=True).encode("utf-8")).hexdigest(), payload["frozen_questions_sha256"])
+        before = QUESTIONS.read_bytes()
+        result = score.evaluate()
+        self.assertEqual(before, QUESTIONS.read_bytes())
+        self.assertEqual(60, result["questions"])
+        self.assertGreaterEqual(result["implicit_questions"], 10)
+        recall = result["recall_at_5"]
+        self.assertEqual((0.0, 1.0), (recall["no_retrieve"], recall["oracle"]))
+        for name in ("retrieve_py", "router_v2"):
+            arm = result["arms"][name]
+            self.assertAlmostEqual((arm["recall_at_5"] - recall["no_retrieve"]) / (recall["oracle"] - recall["no_retrieve"]), arm["gap_closed"])
+            self.assertEqual(((arm["recall_at_5"] - arm["implicit_recall_at_5"]) * 100) >= 15, arm["k2_follow_up"])
+            for store in ("memory", "mempalace"):
+                scale = arm["scale"][store]
+                sizes = [scale[f]["bytes"] for f in ("N", "4N", "16N")]
+                self.assertGreaterEqual(sizes[0], sizes[1])
+                self.assertGreaterEqual(sizes[1], sizes[2])
+                self.assertTrue(all(scale[f]["within_budget"] for f in ("N", "4N", "16N")))
 
 
 if __name__ == "__main__":
