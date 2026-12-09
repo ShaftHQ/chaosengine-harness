@@ -456,7 +456,7 @@ def _contract_blockers(project: Path) -> list[str] | None:
 
 
 def _rebind_contract_drift(project: Path) -> None:
-    """Rebind host and policy receipts when that drift is the cause."""
+    """Rebind host, policy, and stale Graphify receipts when upgrade drift is the cause."""
     repaired_hosts = False
     if upgrade_host_receipt_drift_needed(project):
         repair_component(project, "hosts")
@@ -468,6 +468,11 @@ def _rebind_contract_drift(project: Path) -> None:
         _repair_policy_overlay(project, subprocess.run)
     if "hosts" in names and not repaired_hosts:
         repair_component(project, "hosts")
+    if "graphify" in names:
+        try:
+            repair_component(project, "graphify")
+        except (OSError, RuntimeError, ValueError):
+            pass
 
 
 def _annotate_install_contract(project: Path, result: object) -> object:
