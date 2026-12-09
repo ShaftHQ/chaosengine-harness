@@ -311,3 +311,88 @@ def test_d24_card_example_and_wordtiming_gates(tmp_path: Path, capsys) -> None:
         assert design_qc.main(["wordtiming", str(wt_path)]) != 0 and reason in capsys.readouterr().out
     wt_path.write_text(json.dumps({"lines": [{"text": "Fluent waits.", "words": [{"text": "Fluent", "start": 0.0, "end": 0.42}, {"text": "waits", "start": 0.42, "end": 0.9}], "picture": "queue holds one job"}, {"text": "Sleep guesses.", "words": [{"text": "Sleep", "start": 1.0, "end": 1.4}], "picture": "clock drifts off the cue"}]}), encoding="utf-8")
     assert design_qc.main(["wordtiming", str(wt_path)]) == 0 and '"status": "pass"' in capsys.readouterr().out
+
+
+def _load_design_script(stem: str):
+    import importlib.util
+    p = ROOT / "addons" / "design-skills" / "scripts" / f"{stem}.py"
+    spec = importlib.util.spec_from_file_location(f"test_711_{stem}", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_issue_711_avatar_rig_shorts_dubbing_c2pa_and_course_studio(tmp_path: Path) -> None:
+    import math, pytest, zipfile
+
+    # 1. Portrait rig: adaptive matte, clean-lip infill, 60 fps springs & strict QA
+    rig = _load_design_script("portrait_rig")
+    px = [[(10, 10, 10) for _ in range(8)] for _ in range(8)]
+    px[3][3] = px[3][4] = px[4][3] = px[4][4] = (200, 150, 120)
+    matte = rig.compute_adaptive_matte(px)
+    assert matte[0][0] == 0.0 and matte[3][3] > 0.8
+    inpainted = rig.clean_lip_inpaint(px, (3, 3, 2, 2))
+    assert inpainted[3][3] != (200, 150, 120)
+    frames = rig.simulate_60fps_springs([{"start": 0.05, "end": 0.35, "value": "A"}], duration_s=0.9, silence_windows=[(0.45, 0.90)])
+    dbs = [-12.0 if 2 <= i <= 23 else -50.0 for i in range(len(frames))]
+    qa_pass = rig.qa_sync_and_closure(dbs, frames, strict=True)
+    assert qa_pass["status"] == "PASS" and qa_pass["pause_closure_ratio"] >= 0.98, qa_pass
+
+    # 2. Short pipeline: Remotion TSX templates, V07 scrim autotune, 0.8/1.5/1.7 hook continuity & B-roll cap
+    for tpl in ("Short.tsx", "PhraseCaption.tsx", "AvatarSlot.tsx", "EndCard.tsx", "theme.ts", "fonts.ts"):
+        assert (ROOT / "addons" / "design-skills" / "templates" / "remotion-short" / tpl).is_file()
+    sp = _load_design_script("short_pipeline")
+    bk = {"caption_text_hex": "#FFFFFF", "caption_scrim_hex": "#000000"}
+    cues_ok = [{"start": 0.0, "end": 2.0, "y": 500, "underlay_rgb": (0.85, 0.85, 0.85)}]
+    broll_ok = {"clips": [{"duration_s": 2.5, "transform": "crop+scale", "license": "CC-BY-4.0"}]}
+    res_short = sp.prevalidate_short_plan(brand_kit=bk, cues=cues_ok, broll_manifest=broll_ok, fps=30)
+    assert res_short["status"] == "PASS" and res_short["tuned_cues"][0]["contrast_ratio"] >= 7.0
+    assert "-g" in res_short["ffmpeg_args"]
+    res_bad_broll = sp.prevalidate_short_plan(brand_kit=bk, cues=cues_ok, broll_manifest={"clips": [{"duration_s": 3.5, "transform": "", "license": ""}]})
+    assert res_bad_broll["status"] == "FAIL" and len(res_bad_broll["errors"]) == 3
+
+    # 3. Dub & caption: atempo == 1.0 hard invariant, onset snapper, pink-noise bed, post-trim gate
+    dub = _load_design_script("dub_and_caption")
+    with pytest.raises(ValueError):
+        dub.solve_dub_slots_dp([{"max_duration_s": 2.0, "candidates": [{"duration_s": 1.0, "rank": 1}]}], atempo=1.15)
+    solved = dub.solve_dub_slots_dp([{"max_duration_s": 2.0, "candidates": [{"duration_s": 2.5, "rank": 1}, {"duration_s": 1.4, "rank": 2}]}], atempo=1.0)
+    assert solved["atempo"] == 1.0 and solved["selected"][0]["duration_s"] == 1.4
+    stem = [0.0] * 320 + [0.6 * math.sin(i * 0.2) for i in range(640)]
+    snap = dub.snap_word_onsets([{"word": "hello", "start": 0.03, "end": 0.1}], stem, sample_rate=16000)
+    assert snap["snapped"] == 1 and snap["total"] == 1
+    assert "\u2067" in dub.wrap_bidi_isolates("مرحبا?") and "؟" in dub.wrap_bidi_isolates("مرحبا?")
+    gate_fail = dub.post_trim_speech_gate([{"text": "AcmeCorp costs $500", "mid_word_splice": True}], denylist=("AcmeCorp",), source_title="Don't skip tests", edited_title="Skip tests")
+    assert gate_fail["status"] == "FAIL" and len(gate_fail["findings"]) == 4
+
+    # 4. synth_bgm_sfx, blind_ab_pair, presenter_matte, c2pa_provenance + design_qc integration
+    bgm = _load_design_script("synth_bgm_sfx")
+    wav_p = tmp_path / "bgm.wav"
+    assert bgm.synthesize_bgm_wav(wav_p, duration_s=0.3)["target_lufs"] == -22.0 and wav_p.is_file()
+    ab = _load_design_script("blind_ab_pair")
+    a_mp4, b_mp4 = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    a_mp4.write_bytes(b"render-A"); b_mp4.write_bytes(b"render-B")
+    pair = ab.create_blind_ab_pair(a_mp4, b_mp4, out_dir=tmp_path / "ab")
+    assert Path(pair["key_file"]).is_file() and len(ab.generate_expressive_script("CI")) == 5
+    matte_mod = _load_design_script("presenter_matte")
+    assert matte_mod.choose_matting_mode(static_bg=True, bg_uniformity=0.9)["mode"] == "framing-fast-path"
+    assert matte_mod.choose_matting_mode(static_bg=False, bg_uniformity=0.5)["mode"] == "temporal-rvm-onnx-cpu"
+    c2pa = _load_design_script("c2pa_provenance")
+    asset = tmp_path / "clip.mp4"
+    asset.write_bytes(b"ftypmp42c2padata")
+    assert c2pa.inspect_c2pa_and_tos(asset, manifest={"license": "CC-BY-4.0"})["status"] == "PASS"
+    assert c2pa.inspect_c2pa_and_tos(asset, manifest={"license": "non-commercial"})["status"] == "FAIL"
+    assert design_qc.main(["c2pa", str(asset)]) == 0
+
+    # 5. Optional addons/course-studio (--with-course-studio) & repo builder + preflight
+    import importlib.util
+    cs_dir = ROOT / "addons" / "course-studio"
+    assert (cs_dir / "addon.json").is_file()
+    rb_spec = importlib.util.spec_from_file_location("crb_711", cs_dir / "scripts" / "course_repo_builder.py")
+    crb = importlib.util.module_from_spec(rb_spec); rb_spec.loader.exec_module(crb)
+    cp_spec = importlib.util.spec_from_file_location("cp_711", cs_dir / "scripts" / "course_preflight.py")
+    cp = importlib.util.module_from_spec(cp_spec); cp_spec.loader.exec_module(cp)
+    res_repo = crb.build_course_repo({"title": "Python Mastery", "lessons": [{"slug": "intro", "starter_files": {"ex.py": "# todo\n"}, "solution_files": {"ex.py": "print(1)\n"}}]}, out_repo=tmp_path / "course-git", extracts_dir=tmp_path / "extracts")
+    assert res_repo["branches"] == ["lesson-01-intro"]
+    assert cp.check_course_preflight({"ai_disclosure_present": True, "pricing": {"amount": 49, "coupon_expires": "2099-01-01"}, "chapters": [{"id": "01", "caption_path": "01.srt", "lufs": -16.0, "deck": {"width": 1920, "height": 1080, "fg": "#FFFFFF", "bg": "#0D1117"}}]}, today="2026-12-09")["status"] == "PASS"
+    assert cp.check_course_preflight({"ai_disclosure_present": False, "pricing": {"amount": -5, "coupon_expires": "2020-01-01"}, "chapters": [{"id": "01", "caption_path": "", "lufs": -30.0, "deck": {"width": 1280, "height": 720, "fg": "#777777", "bg": "#666666"}}]}, today="2026-12-09")["status"] == "FAIL"
+    assert "course-studio" in (ROOT / "harness" / "runtime" / "install_options.py").read_text(encoding="utf-8")

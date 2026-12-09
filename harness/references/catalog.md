@@ -30,6 +30,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | job-search | Use when searching for a role, choosing the application channel (email, LinkedIn, or ATS), or drafting one application. | `addons/job-search/SKILL.md` | [portable](addons.md) |
 | owned-channel-comms | Use when writing or triaging posts, replies, or inbox threads on owned channels. | `addons/owned-channel-comms/SKILL.md` | [portable](addons.md) |
 | design-skills | Use when a web/image/motion/video task needs one verified design card plus objective QC. | `addons/design-skills/SKILL.md` | [portable](addons.md) |
+| course-studio | Use when building a branch-tested technical course repo, student extracts, or multi-chapter training decks. | `addons/course-studio/SKILL.md` | [portable](addons.md) |
 | docs-hygiene | Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
 | git-cleanup | Use for dirty worktree or stray branch cleanup. Ask first unless unattended. | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
 | ci-cd | Use when PR merge waits are long or CI/CD is being designed, audited, or sped up. | `skills/ci-cd/SKILL.md` | [portable](../skills/ci-cd/SKILL.md) |

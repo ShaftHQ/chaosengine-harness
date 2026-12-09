@@ -24,6 +24,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Context economy | Bound reads/searches; prefer path+excerpt over dumps | [`context-economy.md`](work-github-playbook.md#context-economy) |
 | Context firewall | Research / multi-file explore → isolated subagent; filepath:line distillate only | [`context-firewall.md`](context-firewall.md) |
 | Context rot | Character budget check and keep-only compaction | [`context-rot.md`](harness-learn.md#context-rot-budget-and-compaction) |
+| Course studio | Branch-tested course repo compiler, commercial preflight & 1920x1080 deck coherence | repo-only `../addons/course-studio/SKILL.md` |
 | Data and AI systems | Data pipelines, contracts, and production AI/LLM/agent systems | [`../skills/data-and-ai-systems/SKILL.md`](../skills/data-and-ai-systems/SKILL.md) |
 | Database testing | Schema, migrations, ACID, concurrency, and query-plan checks | [`../skills/database-testing/SKILL.md`](../skills/database-testing/SKILL.md) |
 | Deep research | Plan, parallel research, independent verify, cited report | [`deep-research.md`](deep-research.md) |
