@@ -168,3 +168,8 @@ def test_issue_712_git_consolidate_bloat_and_signoff_verify(tmp_path: Path) -> N
     rc_self, rep_self = signoff_verify.verify_signoff([art], rec)
     assert rc_self == 2
     assert any("self-review" in e for e in rep_self["errors"])
+
+    # Corrupt receipt JSON returns clean failure instead of unhandled exception
+    rec.write_text("{bad json", encoding="utf-8")
+    rc_bad, rep_bad = signoff_verify.verify_signoff([art], rec)
+    assert rc_bad == 2 and "invalid signoff receipt" in str(rep_bad.get("error", ""))

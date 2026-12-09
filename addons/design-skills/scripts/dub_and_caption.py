@@ -19,7 +19,7 @@ ATEMPO_INVARIANT = 1.0
 PINK_NOISE_DBFS = -58.0
 DUB_MASTER_LUFS = -16.0
 DUB_MASTER_TP_DB = -1.5
-_NEGATIONS = ("don't", "do not", "never", "not", "no", "cannot", "can't", "won't", "لا", "مش", "لن", "لم")
+_NEGATION_RE = re.compile(r"(?:\b(?:don't|do not|never|not|no|cannot|can't|won't)\b|(?<!\w)(?:لا|مش|لن|لم)(?!\w))", re.IGNORECASE)
 _ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 _PRICE_RE = re.compile(r"\$[\d,]+(?:\.\d{2})?\b")
 
@@ -177,8 +177,8 @@ def post_trim_speech_gate(
         if win.get("mid_word_splice"):
             findings.append(f"window {idx}: mid-word audio splice detected")
     if source_title and edited_title:
-        src_neg = any(n in source_title.casefold() for n in _NEGATIONS)
-        edt_neg = any(n in edited_title.casefold() for n in _NEGATIONS)
+        src_neg = bool(_NEGATION_RE.search(source_title))
+        edt_neg = bool(_NEGATION_RE.search(edited_title))
         if src_neg != edt_neg:
             findings.append("title-polarity-flip: negation polarity changed across trim/rewrite")
     return {"status": "FAIL" if findings else "PASS", "findings": findings}

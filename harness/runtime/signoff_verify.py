@@ -33,7 +33,12 @@ def verify_signoff(artifacts: list[Path], receipt_path: Path) -> tuple[int, dict
     except FileNotFoundError as exc:
         return 2, {"status": "FAIL", "error": str(exc)}
 
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        return 2, {"status": "FAIL", "error": f"invalid signoff receipt JSON: {exc}"}
+    if not isinstance(receipt, dict):
+        return 2, {"status": "FAIL", "error": "signoff receipt must be a JSON object"}
     errors: list[str] = []
     author = str(receipt.get("author") or "").strip().casefold()
     reviewers = receipt.get("reviewers") or []
@@ -58,15 +63,18 @@ def verify_signoff(artifacts: list[Path], receipt_path: Path) -> tuple[int, dict
     if not isinstance(rec_artifacts, dict) or not rec_artifacts:
         errors.append("receipt missing artifacts SHA-256 map")
     else:
+        matched_all = True
         for path_str, expected_sha in current.items():
-            # Match by full path or basename key for portability across repo/worktree roots
-            matched = rec_artifacts.get(path_str) or rec_artifacts.get(Path(path_str).name)
+            matched = rec_artifacts.get(path_str)
+            if not matched and len(current) == 1:
+                matched = rec_artifacts.get(Path(path_str).name)
             if not matched:
+                matched_all = False
                 errors.append(f"artifact not covered by signoff receipt: {path_str}")
             elif str(matched).lower() != expected_sha.lower():
                 errors.append(f"SHA-256 mismatch (tampered after review): {path_str}")
-    if rec_bundle and rec_bundle.lower() != bundle.lower() and set(rec_artifacts or {}) == set(current):
-        errors.append("bundle_sha256 mismatch")
+        if rec_bundle and matched_all and rec_bundle.lower() != bundle.lower():
+            errors.append("bundle_sha256 mismatch")
 
     code = 2 if errors else 0
     return code, {
