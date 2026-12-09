@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "dependencies": {
     "uv": {
-      "minimumVersion": "0.11.0",
+      "minimumVersion": "0.13.13",
       "executables": [
         "uv",
         "uvx"
@@ -30,7 +30,7 @@
       ]
     },
     "node": {
-      "minimumVersion": "22.0.0",
+      "minimumVersion": "24.0.0",
       "executables": [
         "node",
         "npm",
@@ -56,7 +56,7 @@
       ]
     },
     "mempalace": {
-      "minimumVersion": "3.7.0",
+      "minimumVersion": "3.12.0",
       "executables": [
         "mempalace",
         "mempalace-mcp"
@@ -69,7 +69,7 @@
       ]
     },
     "graphify": {
-      "minimumVersion": "0.9.43",
+      "minimumVersion": "0.9.128",
       "executables": [
         "graphify"
       ],
@@ -94,7 +94,7 @@
       ]
     },
     "context7": {
-      "minimumVersion": "0.1.0",
+      "minimumVersion": "0.13.2",
       "executables": [
         "ctx7"
       ],
@@ -118,7 +118,7 @@
       ]
     },
     "maven-tools-mcp": {
-      "minimumVersion": "3.2.0",
+      "minimumVersion": "3.3.1",
       "executables": [],
       "provider": "upstream-source-jar",
       "stableChannel": "https://api.github.com/repos/arvindand/maven-tools-mcp/releases/latest",
@@ -128,7 +128,7 @@
       ]
     },
     "chrome-devtools-mcp": {
-      "minimumVersion": "1.12.0",
+      "minimumVersion": "1.15.0",
       "executables": [],
       "provider": "npm-npx",
       "stableChannel": "https://registry.npmjs.org/chrome-devtools-mcp/latest",
@@ -169,7 +169,7 @@
       }
     },
     "python": {
-      "version": "3.11",
+      "version": "3.14",
       "provider": "uv-managed"
     },
     "gh": {
@@ -243,7 +243,7 @@
     },
     "maven": {
       "version": "3.10.2",
-      "minimumVersion": "3.9.0",
+      "minimumVersion": "3.10.0",
       "artifacts": {
         "windows-x64": {
           "url": "https://archive.apache.org/dist/maven/maven-3/3.10.2/binaries/apache-maven-3.10.2-bin.zip",

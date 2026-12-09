@@ -1,6 +1,6 @@
 # ChaosEngine agent reference
 
-Version 1.20261206.15.
+Version 1.20261209.1.
 
 ## Settings
 
@@ -167,7 +167,9 @@ Version 1.20261206.15.
 | `CHAOS_ENGINE_SKIP_WORKER_ENTRY` | user | opt-in | `unset` | Set to 1 to skip the comp… | [owner](../../harness/hooks/delegation_gate.py#L1524) |
 | `CHAOS_ENGINE_SMALL_WINDOW_THRESHOLD` | user | value | `256000` | Threshold below which sma… | [owner](../../harness/runtime/context_budget.py#L34) |
 | `CHAOS_ENGINE_SPEC_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L847) |
+| `CHAOS_ENGINE_STORE_MAX_WALL_SECONDS` | user | value | `7200` | Upper wall-clock safety c… | [owner](../../harness/runtime/stores_parts/00.py#L1492) |
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/stores.py#L238) |
+| `CHAOS_ENGINE_STORE_WALL_SECONDS` | user | value | `900` | Base wall-clock budget ex… | [owner](../../harness/runtime/stores_parts/00.py#L1487) |
 | `CHAOS_ENGINE_TASKS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L116) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | value | `balanced` | Selects ultra-lean (alias… | [owner](../../harness/hooks/lifecycle.py#L69) |
 | `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | value | `900` | Seconds allowed for an np… | [owner](../../harness/runtime/dependencies_parts/04.py#L1014) |

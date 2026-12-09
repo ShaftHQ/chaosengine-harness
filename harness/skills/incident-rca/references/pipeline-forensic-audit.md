@@ -16,7 +16,8 @@ Load when a failure appears intermittent, environment-specific, or recurring dow
 
 - **Self-blocking gates:** verify the gate permits its own recovery/receipt/ack across POSIX (`&&`, `;`), PowerShell, `cmd.exe`, and `py -3`/python while denying chained arbitrary commands.
 - **State-root & L2 parity:** verify linked `git worktree` roots (`git-common-dir`), 100% L2 `references/*.md` coverage in `harness-index.json`, and 1:1 `launch.js` == `launch.py` payload parity.
-- **TUI lifecycle:** verify Alternate Screen Buffer (`\033[?1049h`/`l`), cursor restore, `term_lines - 1` row clamping, `SIGWINCH` redraw, `SIGHUP`/`SIGBREAK` cleanup, and explicit `ce-plan` reopen.
+- **TUI & Subprocess Stream Isolation:** verify Alternate Screen Buffer (`\033[?1049h`/`l`), cursor restore, `term_lines - 1` row clamping, `SIGWINCH` redraw, `SIGHUP`/`SIGBREAK` cleanup, and explicit `ce-plan` reopen. Child processes beneath a cursor-addressed frame must never write directly to inherited `stdout`/`stderr`; run housekeeping before frame start and pipe child messages through `note()`/`detail`.
+- **Executable-vs-State Dual-Scope Asymmetry:** resolve harness executables along `project -> git_main_root -> active_user_payload`, while anchoring mutable stores, indexes, receipts, and scratch files strictly to the consumer `project` root.
 - **Presentation limits:** keep required error flags within first 200-240 chars of truncated host outputs.
 
 ## 3. Escalation Rule

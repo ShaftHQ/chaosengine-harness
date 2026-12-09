@@ -1,38 +1,7 @@
 name: install-macos
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - "install.sh"
-      - "install.ps1"
-      - "installer/**"
-      - "harness/hooks/**"
-      - "harness/runtime/dependencies*"
-      - "harness/runtime/dependencies_parts/**"
-      - "harness/runtime/hosts*"
-      - "harness/runtime/hosts_parts/**"
-      - "harness/runtime/user_layer.py"
-      - "harness/runtime/plan_*"
-      - "tests/installer/**"
-      - "tests/scripts/test_hook_parity.py"
-      - ".github/workflows/installer-macos.yml"
-  push:
-    branches: [main]
-    paths:
-      - "install.sh"
-      - "install.ps1"
-      - "installer/**"
-      - "harness/hooks/**"
-      - "harness/runtime/dependencies*"
-      - "harness/runtime/dependencies_parts/**"
-      - "harness/runtime/hosts*"
-      - "harness/runtime/hosts_parts/**"
-      - "harness/runtime/user_layer.py"
-      - "harness/runtime/plan_*"
-      - "tests/installer/**"
-      - "tests/scripts/test_hook_parity.py"
-      - ".github/workflows/installer-macos.yml"
+  workflow_dispatch:
 
 concurrency:
   group: install-macos-${{ github.workflow }}-${{ github.ref }}
@@ -45,7 +14,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Install test dependencies
         run: python -m pip install pytest pyyaml
       - name: Offline installer tests

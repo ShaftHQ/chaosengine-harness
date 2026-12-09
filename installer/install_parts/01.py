@@ -596,7 +596,7 @@ def _stale_snapshot(entry: Path) -> bool:
     return time.time() - entry.stat().st_mtime >= LEGACY_SNAPSHOT_STALE_SECONDS
 
 
-def reap_stale_project_setup_snapshots(root: Path | None = None) -> list[Path]:
+def reap_stale_project_setup_snapshots(root: Path | None = None, *, verbose: bool | None = None) -> list[Path]:
     """Remove snapshots a killed install left behind (#7314): owner pid dead.
 
     Legacy snapshots without an owner pid are reaped only after six hours.
@@ -610,7 +610,8 @@ def reap_stale_project_setup_snapshots(root: Path | None = None) -> list[Path]:
                     if _stale_snapshot(entry):
                         shutil.rmtree(entry, ignore_errors=True)
                         reaped.append(entry)
-    if reaped:
+    is_verbose = verbose if verbose is not None else (os.environ.get("CHAOS_ENGINE_VERBOSE") == "1")
+    if reaped and is_verbose:
         print(f"chaos-engine: removed {len(reaped)} stale install snapshot(s) from killed runs: "
               + ", ".join(str(item) for item in reaped), file=sys.stderr)
     return reaped

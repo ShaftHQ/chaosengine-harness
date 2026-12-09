@@ -8,6 +8,7 @@ Load when writing filesystem, subprocess, shell, hook, installer, or CLI code fo
 - **Shared process helpers:** never use raw `os.kill(pid, 0)` or `SIGTERM` on Windows; use `proc_utils.pid_alive()` (Win32 `ctypes` `OpenProcess` + `GetExitCodeProcess == 259` vs POSIX `/proc/<pid>/stat` zombie check) and `proc_utils.terminate_process()` (`taskkill /T /F` vs process-group signals).
 - **UTF-8 & temp roots:** pass `encoding="utf-8"` on every `.read_text()`/`.write_text()`, use `tempfile.gettempdir()` instead of `TEMP="."` or `"/tmp"`, filter `Microsoft\WindowsApps` stubs, and fall back to `${XDG_CACHE_HOME:-$HOME/.cache}` on `noexec /tmp`.
 - **Launcher & binary guards:** use `pathlib.Path`, `sys.executable`, `/opt/homebrew/bin` fallback on macOS, and catch `(FileNotFoundError, OSError)` on `subprocess.run`.
+- **Deterministic vector-to-terminal brand compilation:** render CLI brand marks from canonical SVG vectors + `palette.json` using pure square half-blocks (`▀`/`▄`/`█`, zero quadrant glyphs), 1-subpixel negative-space stroke separation, `truecolor` + `256`-color + `16`-color support, and 80-column (`width >= 64`) horizontal lockups.
 
 ## 2. Windows Shell, NTFS & Line-Ending Rules
 

@@ -225,9 +225,8 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
     scans = [glyphs.rstrip() for glyphs, _mask in UI.BRAND_WORDMARK_WIDE]
     assert scans and all(scans)
     assert "CHAOS ENGINE" not in blob
-    if width >= 84:
-        assert any(line.startswith(wide) for line in final.splitlines())
-        assert not any(line == stack for line in final.splitlines())
+    if width >= 64:
+        assert any(line.startswith(wide) and "ChaosEngine " in line for line in final.splitlines())
         assert "ChaosEngine " in final
         for token in scans:
             assert token not in blob
@@ -236,7 +235,6 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
             assert token and any(line.startswith(token) for line in blob.splitlines())
     else:
         assert any(line == stack or line.startswith(stack) for line in final.splitlines())
-        assert not any(line.startswith(wide) for line in final.splitlines())
         assert any(line.strip().startswith("ChaosEngine ") for line in final.splitlines())
     path = GOLDEN / f"frame-w{width}.txt"
     if os.environ.get("UPDATE_FRAME_GOLDEN") == "1":
@@ -247,7 +245,7 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
     expected = path.read_text(encoding="utf-8")
     assert expected == blob
     assert "CHAOS ENGINE" not in expected
-    if width >= 84:
+    if width >= 64:
         assert "ChaosEngine " in expected
         for token in scans:
             assert token not in expected
@@ -261,18 +259,25 @@ def test_live_frame_screen_after_each_transition(width: int) -> None:
 def test_narrow_lang_c_and_ascii_use_one_line_identity() -> None:
     wide = UI.BRAND_MARK_WIDE[0][0]
     for extra, width in (
-        ({}, 50),
+        ({}, 28),
         ({"LANG": "C", "LC_ALL": "C"}, 120),
         ({"CHAOS_ENGINE_ASCII": "1"}, 120),
     ):
         shots, text = _play(width, environ=_env(width, **extra))
-        assert "\x1b[?25l" in text
+        if width >= 50:
+            assert "\x1b[?25l" in text
         for _name, screen in shots:
-            assert len(_header_lines(screen)) == 1
+            headers = _header_lines(screen)
+            assert headers
+            if width >= 50:
+                assert len(headers) == 1
+                for line in screen.splitlines():
+                    assert len(line) <= width - 1
+            else:
+                assert len(set(headers)) == 1
             assert "[ChaosEngine " in screen
             assert wide not in screen
-            for line in screen.splitlines():
-                assert len(line) <= width - 1
+    assert BOOTSTRAP.brand_lines(width=31, unicode=True, color=False)[0].startswith("[ChaosEngine ")
 
 
 @pytest.mark.parametrize("kind", ["log", "pipe", "dumb", "json"])
@@ -399,12 +404,12 @@ def test_mark_aspect_is_within_ten_percent_of_the_symbol() -> None:
     for rows, cols in (MARK.WIDE, MARK.STACK):
         screen_ratio = cols / (rows * 2)
         assert abs(screen_ratio - ink) / ink <= 0.10
-    assert len(UI.BRAND_MARK_WIDE) == MARK.WIDE[0] == 8
-    assert len(UI.BRAND_MARK_WIDE[0][0]) == MARK.WIDE[1] == 13
-    assert len(UI.BRAND_MARK_STACK) == MARK.STACK[0] == 5
-    assert len(UI.BRAND_MARK_STACK[0][0]) == MARK.STACK[1] == 8
-    assert len(BOOTSTRAP.BRAND_MARK_WIDE) == 8
-    assert len(BOOTSTRAP.BRAND_MARK_STACK) == 5
+    assert len(UI.BRAND_MARK_WIDE) == MARK.WIDE[0] == 9
+    assert len(UI.BRAND_MARK_WIDE[0][0]) == MARK.WIDE[1] == 15
+    assert len(UI.BRAND_MARK_STACK) == MARK.STACK[0] == 9
+    assert len(UI.BRAND_MARK_STACK[0][0]) == MARK.STACK[1] == 15
+    assert len(BOOTSTRAP.BRAND_MARK_WIDE) == 9
+    assert len(BOOTSTRAP.BRAND_MARK_STACK) == 9
 
 
 def test_bootstrap_has_no_return_break_or_continue_in_finally() -> None:

@@ -281,7 +281,7 @@ def source_tree_url(repository: str, commit: str, *, root_layout: bool) -> str:
 
 # install.sh copies this file alone and draws the header before the repository
 # download, so the sibling VERSION file is not there yet. Keep this equal to VERSION.
-_EMBEDDED_VERSION = "1.20261206.15"
+_EMBEDDED_VERSION = "1.20261209.1"
 
 _MAJOR_VERSION = 1
 _DERIVED_VERSION_ENV = "CHAOS_ENGINE_DERIVED_VERSION"
@@ -681,21 +681,14 @@ def brand_lines(
     unicode: bool = False,
     lockup: bool = True,
     truecolor: bool = False,
+    color_level: str | None = None,
     repository: str = "",
     ref: str = "",
     sha: str = "",
     header: list[str] | None = None,
     show_mark: bool = True,
 ) -> list[str]:
-    """Symbol from the generated scan beside the version and header.
-
-    ``BRAND_WORDMARK_WIDE`` stays the generated scan for parity checks. The
-    frame does not paint that scan and does not print a ``CHAOS ENGINE``
-    wordmark or a blank slot above or below it. At 84 columns or more the
-    8-row mark sits beside the version and header from row 0. From 60 to 83
-    the 5-row mark is stacked above the version line. The gap is the core
-    width. ``lockup`` is accepted and unused.
-    """
+    """Unified 9x15 half-block mark beside header at width >= 64, stacked at 32..63."""
     del lockup
     version = product_version()
     if not show_mark:
@@ -703,11 +696,16 @@ def brand_lines(
         if not rows:
             rows = [f"ChaosEngine {version}".rstrip()]
         return [_fit_visible(row, width, unicode=unicode) for row in rows]
-    if not unicode or width < 60:
+    if not unicode or width < 32:
         line = identity_line(version=version, repository=repository, ref=ref, sha=sha)
         return [_fit_visible(line, width, unicode=unicode)]
-    level = "truecolor" if color and truecolor else "16" if color else "none"
-    table = BRAND_MARK_WIDE if width >= 84 else BRAND_MARK_STACK
+    if not color:
+        level = "none"
+    elif color_level in {"truecolor", "256", "16"}:
+        level = color_level
+    else:
+        level = "truecolor" if truecolor else "16"
+    table = BRAND_MARK_WIDE if width >= 64 else BRAND_MARK_STACK
     mark = paint_mark_lines(table, level=level)
     mark_width = len(table[0][0])
     word = f"ChaosEngine {version}".rstrip()
@@ -715,7 +713,7 @@ def brand_lines(
     if header:
         rights.extend(header)
     clear = mark_clear_space(table)
-    if width >= 84 and mark_width + clear < width:
+    if width >= 64 and mark_width + clear < width:
         gap = " " * clear
         budget = width - mark_width - clear
         lines = []

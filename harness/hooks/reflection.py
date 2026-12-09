@@ -713,6 +713,14 @@ def overlay_origin_drift(project: Path) -> str:
     if code != 0:
         return ""
     origin = origin.strip()
+    if commit == origin:
+        return ""
+    anc_code, _ = _git_text(root, ["merge-base", "--is-ancestor", commit, origin])
+    if anc_code != 0:
+        return (
+            f"Overlay drift: installed coreCommit {commit} is not an ancestor of "
+            f"origin/main {origin} (re-run installer upgrade if history changed)."
+        )
     code, count_text = _git_text(root, ["rev-list", "--count", f"{commit}..{origin}"])
     if code != 0:
         return ""

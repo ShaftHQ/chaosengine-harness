@@ -539,6 +539,11 @@ class Stage0ShellTests(unittest.TestCase):
                 stub.chmod(0o755)
             env = os.environ.copy()
             env.pop("JAVA_HOME", None)
+            env.pop("XDG_DATA_HOME", None)
+            env.pop("XDG_STATE_HOME", None)
+            env.pop("CHAOS_ENGINE_STATE_DIR", None)
+            env.pop("UV_PYTHON_INSTALL_DIR", None)
+            env["HOME"] = str(root / "home")
             env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
             completed = subprocess.run(
                 ["sh", str(script)],
@@ -627,6 +632,9 @@ class Stage0ShellTests(unittest.TestCase):
                     env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
                     env["HOME"] = str(root / "home")
                     env.pop("XDG_DATA_HOME", None)
+                    env.pop("XDG_STATE_HOME", None)
+                    env.pop("CHAOS_ENGINE_STATE_DIR", None)
+                    env.pop("UV_PYTHON_INSTALL_DIR", None)
                     completed = subprocess.run(
                         ["sh", str(script)],
                         cwd=root,

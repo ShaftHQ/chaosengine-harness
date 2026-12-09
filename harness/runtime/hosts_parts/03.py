@@ -1134,14 +1134,14 @@ def guard_wait_budget_seconds(raw: str | None = None) -> float:
 
 
 LAUNCH_PYTHON_UNAVAILABLE = (
-    "ChaosEngine hook found no Python 3.11 or newer; install Python 3.11+ or rerun the ChaosEngine installer, then start a new session"
+    "ChaosEngine hook found no Python 3.14 or newer; install Python 3.14+ or rerun the ChaosEngine installer, then start a new session"
 )
 # Short reason for #7667 shell fail-closed JSON (keeps command <= HOOK_COMMAND_MAX_CHARS).
 # #7766: what is missing, why, and the one fix. Kept short so the hook
 # command stays within HOOK_COMMAND_MAX_CHARS.
 # Short enough that the unix polyglot, including the Stop receipt and the zsh
 # heredoc, stays within HOOK_COMMAND_MAX_CHARS. What is missing, and the fix.
-HOOK_LAUNCH_PYTHON_BLOCK = "no Python 3.11+; reinstall"
+HOOK_LAUNCH_PYTHON_BLOCK = "no Python 3.14+; reinstall"
 _CWD_UNAVAILABLE_ERRNOS = {
     errno.ENOENT,
     getattr(errno, "ESTALE", 116),
@@ -1401,7 +1401,7 @@ def _quote_free_exec(script: str) -> str:
     return "exec(bytes((" + ",".join(str(byte) for byte in script.encode("ascii")) + ")))"
 
 
-HOOK_PYTHON_FLOOR = (3, 11)
+HOOK_PYTHON_FLOOR = (3, 14)
 
 
 def _polyglot_unsafe(text: str) -> bool:

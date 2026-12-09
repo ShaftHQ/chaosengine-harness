@@ -225,7 +225,7 @@ function runGuard(directory, payload) {
     let index = 0;
     const attempt = () => {
       if (index >= candidates.length) {
-        const error = new Error('ChaosEngine guard unavailable: Python 3.11+ is missing');
+        const error = new Error('ChaosEngine guard unavailable: Python 3.14+ is missing');
         if (failClosed) reject(error);
         else resolve({ decision: 'allow' });
         return;

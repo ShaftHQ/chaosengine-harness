@@ -141,7 +141,17 @@ def _stable_identity(pin: Pin, stable: Stable) -> str:
 
 _SERIES_KINDS = frozenset({"series-node", "series-java", "series-python"})
 _VERSION_KINDS = frozenset(
-    {"pypi", "npm", "github-tag", "node-index", "adoptium", "maven-central", "python-org"}
+    {
+        "pypi",
+        "npm",
+        "github-tag",
+        "github-action-major",
+        "deprecated-runner",
+        "node-index",
+        "adoptium",
+        "maven-central",
+        "python-org",
+    }
 ) | _SERIES_KINDS
 _COMMIT_KINDS = frozenset({"git", "release"})
 
@@ -151,10 +161,8 @@ _COMMIT_KINDS = frozenset({"git", "release"})
 # held latest; a regressed pin or any newer upstream release reports drift again.
 HELD_BACK: dict[str, tuple[str, str, str]] = {
     "python": ("3.14", "3.15", "https://github.com/ShaftHQ/SHAFT_ENGINE/issues/7751"),
+    "runtime-python": ("3.14", "3.15", "https://github.com/ShaftHQ/SHAFT_ENGINE/issues/7751"),
     "ci-python@3.14": ("3.14", "3.15", "https://github.com/ShaftHQ/SHAFT_ENGINE/issues/7751"),
-    # Hook-launch floor shared by install-windows.yml and installer-contract.yml.
-    # This is not the native-wheel hold on 3.15.
-    "ci-python@3.11": ("3.11", "3.15", "hook-launch floor; these workflows stay on Python 3.11"),
 }
 
 
@@ -168,7 +176,14 @@ def compare_pin(pin: Pin, stable: Stable) -> Verdict:
 
 def _compare_pin(pin: Pin, stable: Stable) -> Verdict:
     latest = _stable_identity(pin, stable)
-    if pin.kind in _SERIES_KINDS:
+    if pin.kind == "github-action-major":
+        latest_major = latest.split(".", 1)[0]
+        current_major = pin.current.split(".", 1)[0]
+        latest = latest_major
+        behind = _version_key(current_major) < _version_key(latest_major)
+    elif pin.kind == "deprecated-runner":
+        behind = pin.current != latest
+    elif pin.kind in _SERIES_KINDS:
         # A series pin ("25", "3.13") is behind when the newest stable series is newer.
         latest = ".".join(latest.split("+", 1)[0].split(".")[: len(pin.current.split("."))])
         # Ahead of the latest stable LTS series (e.g. a Current/feature release) is drift too.
@@ -394,6 +409,12 @@ def _pin_current(spec: Mapping[str, Any], name: str) -> str | None:
     version = runtime.get("version") if isinstance(runtime, dict) else None
     if isinstance(version, str) and version:
         return version
+    deps = spec.get("dependencies") if isinstance(spec.get("dependencies"), dict) else {}
+    dep = deps.get(name) if isinstance(deps, dict) else None
+    if isinstance(dep, dict) and str(dep.get("stableChannel") or "").startswith("https://registry.npmjs.org/"):
+        min_ver = dep.get("minimumVersion")
+        if isinstance(min_ver, str) and min_ver:
+            return min_ver
     return None
 
 
@@ -573,8 +594,10 @@ def fetch_stable(pin: Pin) -> Stable:
         return fetch_pypi(pin.upstream_url)
     if pin.kind == "npm":
         return fetch_npm(pin.upstream_url)
-    if pin.kind == "github-tag":
+    if pin.kind in {"github-tag", "github-action-major"}:
         return fetch_github_tag(pin.upstream_url)
+    if pin.kind == "deprecated-runner":
+        return Stable(version="ubuntu-latest")
     if pin.kind == "node-index":
         return fetch_node_index(pin.upstream_url)
     if pin.kind == "adoptium":
@@ -936,9 +959,6 @@ MAVEN_METADATA_URL = (
 
 # Pins that intentionally have no version to watch. The reason is required.
 COVERAGE_EXEMPT: dict[str, str] = {
-    "dependencies.context7": "no version pin; installs the registry latest tag",
-    "dependencies.chrome-devtools-mcp": "no version pin; npx resolves the registry latest tag",
-    "runtimes.python": "compatibility floor for hook launch (Python 3.11+), not an installed pin",
     "runtimes.maven-tools-source": "watched through dependencies.maven-tools-mcp",
     "runtimes.temurin": "watched through dependencies.java and java-feature",
 }
@@ -950,6 +970,8 @@ _SETUP_KEYS = {
     "maven-version": "maven",
 }
 _SETUP_LINE = re.compile(r"^\s*(node-version|java-version|python-version|maven-version)\s*:\s*['\"]?([^'\"\s#]+)")
+_ACTION_USES_LINE = re.compile(r"^\s*(?:-\s*)?uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@([^\s#]+)(?:\s*#\s*v?(\d+(?:\.\d+)*))?")
+_RUNNER_LINE = re.compile(r"^\s*runs-on:\s*['\"]?(ubuntu-22\.04)['\"]?(?:\s|$|#)")
 _POM_JDK = re.compile(r"<jdk\.version>\s*(\d+)\s*</jdk\.version>")
 _SERIES_URL = {
     "node": ("series-node", NODE_INDEX_URL),
@@ -964,6 +986,10 @@ def runtime_pins(spec: Mapping[str, Any]) -> list[Pin]:
     runtimes = spec.get("runtimes") if isinstance(spec.get("runtimes"), dict) else {}
     pins: list[Pin] = []
     python = runtimes.get("python") if isinstance(runtimes, dict) else None
+    if isinstance(python, dict) and python.get("version"):
+        ver = str(python["version"])
+        if _STABLE_VERSION.fullmatch(ver):
+            pins.append(Pin("runtime-python", "series-python", ver, PYTHON_RELEASES_URL))
     deps = spec.get("dependencies") if isinstance(spec.get("dependencies"), dict) else {}
     project_python = deps.get("python") if isinstance(deps, dict) else None
     series = project_python.get("maximumSeries") if isinstance(project_python, dict) else None
@@ -980,28 +1006,38 @@ def runtime_pins(spec: Mapping[str, Any]) -> list[Pin]:
 
 
 def repository_runtime_pins(root: Path) -> list[Pin]:
-    """Literal runtime versions in CI workflows and the build, one pin per distinct value."""
+    """Literal runtime versions, action tags, and deprecated runners in CI workflows and build."""
     found: dict[tuple[str, str], set[str]] = {}
+    action_found: dict[tuple[str, str], set[str]] = {}
+    runner_found: dict[str, set[str]] = {}
     workflows = root / ".github" / "workflows"
-    for path in sorted(workflows.glob("*.y*ml")) if workflows.is_dir() else ():
-        for line in path.read_text(encoding="utf-8").splitlines():
+    actions = root / ".github" / "actions"
+    workflow_files = sorted(workflows.glob("*.y*ml")) if workflows.is_dir() else ()
+    action_files = sorted(actions.glob("*/action.y*ml")) if actions.is_dir() else ()
+    for path in (*workflow_files, *action_files):
+        rel = path.relative_to(root).as_posix()
+        lines = path.read_text(encoding="utf-8").splitlines()
+        current_input = None
+        in_actions_file = path in action_files
+        for line in lines:
+            if um := _ACTION_USES_LINE.match(line):
+                repo, ref, cver = um.groups()
+                rv = cver or (ref.lstrip("v") if re.fullmatch(r"v?\d+(?:\.\d+)*", ref) else "")
+                if rv:
+                    action_found.setdefault((repo, rv.split(".", 1)[0]), set()).add(rel)
+            if rm := _RUNNER_LINE.match(line):
+                runner_found.setdefault(rm.group(1), set()).add(rel)
+            if in_actions_file:
+                if key := re.match(r"^\s{2}([a-z-]+):\s*$", line):
+                    current_input = key.group(1)
+                    continue
+                if (df := re.match(r"^\s+default:\s*['\"]?([^'\"\s#]+)", line)) and current_input in _SETUP_KEYS and _STABLE_VERSION.fullmatch(df.group(1)):
+                    found.setdefault((_SETUP_KEYS[current_input], df.group(1)), set()).add(rel)
+                    continue
             match = _SETUP_LINE.match(line)
             if not match or not _STABLE_VERSION.fullmatch(match.group(2)):
-                continue  # expressions and aliases such as lts/* track upstream already
-            runtime = _SETUP_KEYS[match.group(1)]
-            found.setdefault((runtime, match.group(2)), set()).add(path.relative_to(root).as_posix())
-    actions = root / ".github" / "actions"
-    for path in sorted(actions.glob("*/action.y*ml")) if actions.is_dir() else ():
-        current_input = None
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key = re.match(r"^\s{2}([a-z-]+):\s*$", line)
-            if key:
-                current_input = key.group(1)
                 continue
-            default = re.match(r"^\s+default:\s*['\"]?([^'\"\s#]+)", line)
-            if default and current_input in _SETUP_KEYS and _STABLE_VERSION.fullmatch(default.group(1)):
-                runtime = _SETUP_KEYS[current_input]
-                found.setdefault((runtime, default.group(1)), set()).add(path.relative_to(root).as_posix())
+            found.setdefault((_SETUP_KEYS[match.group(1)], match.group(2)), set()).add(rel)
     sdkman = root / ".sdkmanrc"
     if sdkman.is_file():
         for match in re.finditer(r"^(java|maven)=(\d+(?:\.\d+)*)", sdkman.read_text(encoding="utf-8"), re.M):
@@ -1016,6 +1052,10 @@ def repository_runtime_pins(root: Path) -> list[Pin]:
         kind, url = _SERIES_URL[runtime]
         name = f"ci-{runtime}@{value} ({', '.join(sorted(files))})"
         pins.append(Pin(name, kind, value, url))
+    for (repo, maj), files in sorted(action_found.items()):
+        pins.append(Pin(f"ci-action@{repo}@v{maj} ({', '.join(sorted(files))})", "github-action-major", maj, f"https://api.github.com/repos/{repo}/releases/latest"))
+    for runner, files in sorted(runner_found.items()):
+        pins.append(Pin(f"ci-runner@{runner} ({', '.join(sorted(files))})", "deprecated-runner", runner, "https://github.com/actions/runner-images"))
     return pins
 
 
@@ -1030,9 +1070,6 @@ def require_full_coverage(spec: Mapping[str, Any], pins: Sequence[Pin]) -> None:
             if key in COVERAGE_EXEMPT:
                 continue
             if section == "runtimes" and f"runtime-{name}" in watched:
-                continue
-            if section == "runtimes" and name == "python":
-                missing.append(key)  # never satisfied by the project-runtime pin
                 continue
             if name in watched or alias.get(name) in watched:
                 continue

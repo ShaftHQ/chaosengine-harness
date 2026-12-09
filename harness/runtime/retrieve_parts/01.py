@@ -303,6 +303,7 @@ def _retrieve_env(project: Path) -> dict[str, str]:
         "PYTHONDONTWRITEBYTECODE": "1",
         "CHAOS_ENGINE_RETRIEVE": "1",
         "GRAPHIFY_QUERY_LOG_DISABLE": "1",
+        "CHAOS_ENGINE_PROJECT_DIR": str(project.resolve()),
     }
     common = _git_common_without_process(project)
     config = (common / "chaos-engine" / "mempalace-config") if common else (project / "chaos-engine" / "mempalace-config")

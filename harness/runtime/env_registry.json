@@ -1620,6 +1620,45 @@
         "packs/shaft/sync.py:756"
       ],
       "since": "1.20261206.15"
+    },
+    {
+      "name": "CHAOS_ENGINE_PROJECT_DIR",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "filesystem path",
+      "optin": "value",
+      "effect": "Preserves caller project root when tool.py retrieve delegates to the shared user-layer payload (#701).",
+      "read_at": [
+        "runtime/repo_layout.py:255"
+      ],
+      "since": "1.20261209.1"
+    },
+    {
+      "name": "CHAOS_ENGINE_STORE_WALL_SECONDS",
+      "class": "user",
+      "type": "int",
+      "default": "900",
+      "values": "seconds >= 1",
+      "optin": "value",
+      "effect": "Base wall-clock budget extended while a store refresh/mine command makes forward progress (#697).",
+      "read_at": [
+        "runtime/stores_parts/00.py:1487"
+      ],
+      "since": "1.20261209.1"
+    },
+    {
+      "name": "CHAOS_ENGINE_STORE_MAX_WALL_SECONDS",
+      "class": "user",
+      "type": "int",
+      "default": "7200",
+      "values": "seconds >= 1",
+      "optin": "value",
+      "effect": "Upper wall-clock safety ceiling for long-running active MemPalace/Graphify refreshes (#697).",
+      "read_at": [
+        "runtime/stores_parts/00.py:1492"
+      ],
+      "since": "1.20261209.1"
     }
   ]
 }

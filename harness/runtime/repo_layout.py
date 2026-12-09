@@ -250,6 +250,13 @@ def resolve_invocation_project(
     resolved = Path(installed_root).resolve()
     if resolved.name in {".chaos-engine", "harness"}:
         return resolved.parent, remaining
+    import os
+
+    env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
+    if env_project:
+        candidate = Path(env_project).expanduser().resolve()
+        if candidate.is_dir():
+            return candidate, remaining
     cwd = Path.cwd().resolve()
     for candidate in (cwd, *cwd.parents):
         if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():

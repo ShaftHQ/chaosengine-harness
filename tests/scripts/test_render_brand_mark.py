@@ -16,8 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import brand_root, runtime_root  # noqa: E402
 SVG = brand_root(ROOT) / "symbol-primary.svg"
-# UL, UR, LL, LR. Matches render_brand_mark.QUADS.
-_BITS = (0x1, 0x2, 0x4, 0x8)
+# Top, Bottom. Pure 1:1 square half-blocks (zero font-fragile quadrants).
+_BITS = (0x1, 0x2)
+_FORBIDDEN_QUADRANTS = set("▗▟▞▝▛▜▙▌▐▖▘▚")
 
 # Points in the symbol's user space. Empty points sit in negative space of the
 # lockup. Ink points sit on the C, the spine, the three gates, and the core.
@@ -29,20 +30,12 @@ _INK = {
     "middle gate": (780.0, 460.0),
     "lower gate": (800.0, 760.0),
 }
-# Gaps an any-hit sample fills. The 5x8 tier is too coarse to open the two
-# lower gate slots; those stay out of this list.
 _GAPS = {
-    (8, 13): {
-        "aperture": (450.0, 500.0),
+    (9, 15): {
+        "aperture": (360.0, 500.0),
         "upper gate clear of the middle gate": (780.0, 390.0),
         "middle gates clear of each other": (760.0, 524.0),
         "lower gate clear of the bottom gate": (760.0, 660.0),
-    },
-    (5, 8): {
-        "aperture": (450.0, 500.0),
-        "spine clear of the upper gate": (676.0, 220.0),
-        "spine clear of the lower gate": (676.0, 780.0),
-        "upper gate clear of the middle gate": (780.0, 390.0),
     },
 }
 
@@ -86,7 +79,7 @@ def _letterbox(layers, rows: int, cols: int):
         "pad_x": (box_w - drawn_w) / 2.0,
         "pad_y": (box_h - drawn_h) / 2.0,
         "scale": scale,
-        "x_step": box_w / (cols * 2),
+        "x_step": box_w / cols,
         "y_step": box_h / (rows * 2),
         "box_w": box_w,
         "box_h": box_h,
@@ -103,13 +96,13 @@ def _pixel(box, x: float, y: float) -> tuple[int, int]:
     return px, py
 
 
-def _quadrant(table, box, x: float, y: float) -> str:
-    """Ink of the quadrant that contains this symbol point, after cell voting."""
+def _subpixel(table, box, x: float, y: float) -> str:
+    """Ink of the half-block subpixel containing this symbol point."""
     px, py = _pixel(box, x, y)
-    row, col = py // 2, px // 2
+    row, col = py // 2, px
     glyphs, mask = table[row]
-    bits = next(key for key, value in MARK.QUADS.items() if value == glyphs[col])
-    if bits & _BITS[(py % 2) * 2 + (px % 2)] == 0:
+    bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyphs[col])
+    if bits & _BITS[py % 2] == 0:
         return " "
     return "c" if mask[col] == "c" else "a"
 
@@ -119,12 +112,12 @@ def _centers(table, layers, rows: int, cols: int):
     found = []
     for row, (glyphs, mask) in enumerate(table):
         for col, glyph in enumerate(glyphs):
-            bits = next(key for key, value in MARK.QUADS.items() if value == glyph)
+            bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyph)
             for index, bit in enumerate(_BITS):
                 if bits & bit == 0:
                     continue
-                px = col * 2 + index % 2
-                py = row * 2 + index // 2
+                px = col
+                py = row * 2 + index
                 x = box["left"] + ((px + 0.5) * box["x_step"] - box["pad_x"]) / box["scale"]
                 y = box["top"] + ((py + 0.5) * box["y_step"] - box["pad_y"]) / box["scale"]
                 found.append((mask[col], _source(layers, x, y), row, col))
@@ -132,7 +125,7 @@ def _centers(table, layers, rows: int, cols: int):
 
 
 def test_thin_armour_sample_does_not_count_as_coverage() -> None:
-    """One or two armour samples must not light a quadrant. A solid core must."""
+    """One or two armour samples must not light a half-block. A solid core must."""
     layers = [
         ("armour", _rect(0.02, 0.02, 0.12, 0.70)),
         ("core", _rect(1.0, 0.0, 2.0, 2.0)),
@@ -147,41 +140,46 @@ def test_thin_armour_sample_does_not_count_as_coverage() -> None:
 
 def test_wide_and_stack_keep_the_aperture_and_the_gate_gaps() -> None:
     layers = MARK.load_layers(SVG.read_text(encoding="utf-8"))
+    assert MARK.WIDE == MARK.STACK == (9, 15)
     for rows, cols in (MARK.WIDE, MARK.STACK):
         table = MARK.raster(layers, rows, cols)
+        assert not any(ch in _FORBIDDEN_QUADRANTS for glyphs, _m in table for ch in glyphs)
         box = _letterbox(layers, rows, cols)
         for name, point in _GAPS[(rows, cols)].items():
             assert _source(layers, *point) == " ", name
-            assert _quadrant(table, box, *point) == " ", (rows, cols, name)
+            assert _subpixel(table, box, *point) == " ", (rows, cols, name)
         for name, point in _INK.items():
             expect = _source(layers, *point)
             assert expect in {"a", "c"}, name
-            assert _quadrant(table, box, *point) == expect, (rows, cols, name)
+            assert _subpixel(table, box, *point) == expect, (rows, cols, name)
+        # 1px C-to-spine negative-space split on col 8 (outside lightning jog row 4).
+        for r_idx, (glyphs, _m) in enumerate(table):
+            if r_idx != 4:
+                assert glyphs[8] == " ", (r_idx, glyphs)
 
 
 def test_red_core_never_bleeds_into_armour() -> None:
-    """A tie paints only the core quadrants. Armour never keeps a core quadrant."""
+    """A tie paints only the core subpixels. Armour never keeps a core subpixel."""
     tied = [
-        ("armour", _rect(0.0, 0.0, 0.5, 2.0)),
-        ("core", _rect(0.5, 0.0, 1.0, 2.0)),
+        ("armour", _rect(0.0, 0.0, 1.0, 1.0)),
+        ("core", _rect(0.0, 1.0, 1.0, 2.0)),
     ]
     glyph, mask = MARK.raster(tied, 1, 1)[0]
-    bits = next(key for key, value in MARK.QUADS.items() if value == glyph)
+    bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyph)
     assert mask == "c"
-    assert bits & 0xA == 0xA
-    assert bits & 0x5 == 0
+    assert bits & 0x2 == 0x2
+    assert bits & 0x1 == 0
 
     # The right cell keeps a solid core so the scan's core check still has one.
     armour_wins = [
         ("armour", _rect(0.0, 0.0, 1.0, 2.0)),
-        ("core", _rect(0.0, 0.0, 0.5, 1.0) + _rect(1.0, 0.0, 2.0, 2.0)),
+        ("core", _rect(0.0, 0.0, 1.0, 0.4) + _rect(1.0, 0.0, 2.0, 2.0)),
     ]
     row = MARK.raster(armour_wins, 1, 2)
     glyph, mask = row[0]
-    bits = next(key for key, value in MARK.QUADS.items() if value == glyph[0])
+    bits = next(key for key, value in MARK.HALF_BLOCKS.items() if value == glyph[0])
     assert mask[0] == " "
-    assert bits & 0x1 == 0
-    assert bits & 0xE == 0xE
+    assert bits == 0x3
     assert mask[1] == "c"
 
     layers = MARK.load_layers(SVG.read_text(encoding="utf-8"))

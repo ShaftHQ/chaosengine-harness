@@ -1464,9 +1464,41 @@ def restore_palace_database(cwd: Path, snapshot: Path) -> str:
 
 
 STORE_COMMAND_WALL_SECONDS = 900
+DEFAULT_STORE_MAX_WALL_SECONDS = 7200
 
 
-def _run(runner: Runner, command: list[str], cwd: Path) -> None:
+def _parse_wall_budget_env(name: str, default: float | None) -> float | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    if raw.casefold() in {"0", "none", "off", "false", "unbounded"}:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if value <= 0 or value != value:
+        return None
+    return value
+
+
+def store_wall_seconds() -> float | None:
+    """Idle-progress wall budget in seconds (0/none = unbounded while progress advances)."""
+    return _parse_wall_budget_env("CHAOS_ENGINE_STORE_WALL_SECONDS", float(STORE_COMMAND_WALL_SECONDS))
+
+
+def store_max_wall_seconds() -> float | None:
+    """Hard safety wall-clock ceiling in seconds (default 7200; 0/none = unbounded)."""
+    return _parse_wall_budget_env("CHAOS_ENGINE_STORE_MAX_WALL_SECONDS", float(DEFAULT_STORE_MAX_WALL_SECONDS))
+
+
+def _run(
+    runner: Runner,
+    command: list[str],
+    cwd: Path,
+    *,
+    progress_paths: list[Path] | tuple[Path, ...] | None = None,
+) -> None:
     if runner is subprocess.run:
         completed = run_until_stalled(
             command,
@@ -1475,7 +1507,10 @@ def _run(runner: Runner, command: list[str], cwd: Path) -> None:
             text=True,
             check=False,
             stdin=subprocess.DEVNULL,
-            wall_clock_seconds=STORE_COMMAND_WALL_SECONDS,
+            wall_clock_seconds=store_wall_seconds(),
+            max_wall_clock_seconds=store_max_wall_seconds(),
+            extend_wall_on_progress=True,
+            progress_paths=progress_paths,
         )
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "command failed").strip()
