@@ -21,6 +21,7 @@ flowchart TD
 3. **Challenge specs against code:** Issue descriptions and implementation hints are high-signal inputs, never blind orders; if live code reveals a cleaner or safer abstraction, simplify without breaking acceptance criteria.
 4. **Two-strike replan rule:** Two failed fix attempts on the same root hypothesis trigger `tool.py architect replan` rather than blind third patches.
 5. **Measured truth only:** Claims of completion cite the exact command run and verified counts after the final edit.
+6. **Dual-scope asymmetry & composite progress:** Resolve executables from `project -> git_main_root -> active_user_payload` while keeping mutable stores project-bound, and judge long-running jobs by multi-signal progress (stdio + tree CPU + DB/WAL growth) rather than rigid wall-clock cutoffs.
 
 ## Next steps
 

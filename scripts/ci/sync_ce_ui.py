@@ -14,10 +14,11 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import ensure_import_path, installer_entry, runtime_root  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, installer_root, runtime_root  # noqa: E402
 ensure_import_path(ROOT)
 SOURCE = runtime_root(ROOT) / "ce_ui.py"
 TARGET = installer_entry(ROOT, "bootstrap.py")
+PART0 = installer_root(ROOT) / "bootstrap_parts" / "00.py"
 START = "# >>> generated: ce_ui\n"
 END = "# <<< generated: ce_ui\n"
 
@@ -41,20 +42,31 @@ def splice(bootstrap: str, payload: str) -> str:
     return bootstrap[:start] + START + payload + END + bootstrap[end + len(END) :]
 
 
+def _targets(target: Path | None) -> tuple[Path, ...]:
+    if target is not None:
+        return (target,)
+    return (TARGET, PART0) if PART0.is_file() else (TARGET,)
+
+
 def matches(target: Path | None = None, source: Path | None = None) -> bool:
-    target = target or TARGET
-    original = target.read_text(encoding="utf-8")
-    return splice(original, payload_text(source)) == original
+    payload = payload_text(source)
+    for item in _targets(target):
+        original = item.read_text(encoding="utf-8")
+        if splice(original, payload) != original:
+            return False
+    return True
 
 
 def rewrite(target: Path | None = None, source: Path | None = None) -> bool:
-    target = target or TARGET
-    original = target.read_text(encoding="utf-8")
-    updated = splice(original, payload_text(source))
-    if updated == original:
-        return False
-    target.write_text(updated, encoding="utf-8")
-    return True
+    payload = payload_text(source)
+    changed = False
+    for item in _targets(target):
+        original = item.read_text(encoding="utf-8")
+        updated = splice(original, payload)
+        if updated != original:
+            item.write_text(updated, encoding="utf-8")
+            changed = True
+    return changed
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -274,9 +274,9 @@ function Invoke-ChaosEngineCurlDownload([string]$Url, [string]$Destination) {
 }
 
 function Get-ChaosEnginePython {
-    # Python 3.11 is the supported floor; an older interpreter falls back to uv-managed Python.
+    # Python 3.14 is the supported floor; an older interpreter falls back to uv-managed Python.
     # Windows Store python3.exe is not an interpreter even when the alias exits 0.
-    $floor = "import sys; sys.stdout.write('CEPY' if not (sys.version_info < (3, 11)) else 'OLD')"
+    $floor = "import sys; sys.stdout.write('CEPY' if not (sys.version_info < (3, 14)) else 'OLD')"
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($null -ne $py -and -not (Test-ChaosEngineStorePython ([string]$py.Source))) {
         $nonce = & $py.Source -3 -c $floor 2>$null
@@ -289,6 +289,42 @@ function Get-ChaosEnginePython {
         $nonce = & $found.Source -c $floor 2>$null
         if ($LASTEXITCODE -eq 0 -and ([string]$nonce).Trim() -eq "CEPY") { return @($found.Source) }
     }
+    # Self-discover user-space managed Python 3.14+ even when --no-modify-path was used.
+    $pointers = @(
+        (Join-Path (Get-Location).Path ".chaos-engine-state\hook-python"),
+        (Join-Path $env:USERPROFILE ".local\state\chaos-engine\hook-python")
+    )
+    if (-not [string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_STATE_DIR)) {
+        $pointers = @((Join-Path $env:CHAOS_ENGINE_STATE_DIR "hook-python")) + $pointers
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $pointers += (Join-Path $env:LOCALAPPDATA "chaos-engine\state\hook-python")
+    }
+    $managedCandidates = New-Object System.Collections.Generic.List[string]
+    foreach ($ptr in $pointers) {
+        if ([string]::IsNullOrWhiteSpace($ptr) -or -not (Test-Path -LiteralPath $ptr -PathType Leaf)) { continue }
+        try {
+            $rec = (Get-Content -LiteralPath $ptr -Raw -Encoding UTF8).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($rec)) { $managedCandidates.Add($rec) }
+        } catch {}
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $managedCandidates.Add((Join-Path $env:LOCALAPPDATA "chaos-engine\python\signed-3.14\tools\python.exe"))
+        $managedCandidates.Add((Join-Path $env:LOCALAPPDATA "chaos-engine\bin\python.exe"))
+        foreach ($pyRoot in @((Join-Path $env:LOCALAPPDATA "chaos-engine\python"), (Join-Path $env:LOCALAPPDATA "ce\py"))) {
+            if (Test-Path -LiteralPath $pyRoot -PathType Container) {
+                Get-ChildItem -LiteralPath $pyRoot -Filter "python.exe" -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+                    $managedCandidates.Add($_.FullName)
+                }
+            }
+        }
+    }
+    foreach ($cand in $managedCandidates) {
+        if ([string]::IsNullOrWhiteSpace($cand) -or -not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+        if (Test-ChaosEngineStorePython $cand) { continue }
+        $nonce = & $cand -c $floor 2>$null
+        if ($LASTEXITCODE -eq 0 -and ([string]$nonce).Trim() -eq "CEPY") { return @($cand) }
+    }
     return $null
 }
 
@@ -296,6 +332,7 @@ function Install-ChaosEngineUv([string]$Work) {
     foreach ($candidate in @(
         (Get-Command uv.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
         (Join-Path $env:USERPROFILE ".local\bin\uv.exe"),
+        (Join-Path $env:LOCALAPPDATA "chaos-engine\bin\uv.exe"),
         (Join-Path $env:LOCALAPPDATA "ce\bin\uv.exe")
     )) {
         if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
@@ -328,13 +365,18 @@ function Install-ChaosEngineUv([string]$Work) {
     $uv = Join-Path $Work "uv.exe"
     if (-not (Test-Path -LiteralPath $uv -PathType Leaf)) { throw "uv archive is missing its executable" }
     Unblock-File -LiteralPath $uv -ErrorAction SilentlyContinue
+    $binDir = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    $persistedUv = Join-Path $binDir "uv.exe"
+    Copy-Item -LiteralPath $uv -Destination $persistedUv -Force
+    $uv = $persistedUv
     try {
         & $uv --version | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "uv --version failed" }
     } catch {
         $detail = "$_"
         if (Test-ChaosEngineAppControlBlocked $detail) {
-            throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked uv.exe (WinError 4551/1260). fix-next: winget install --id Python.Python.3.14 --source winget --accept-source-agreements --accept-package-agreements --silent (signed python.org CPython) or install signed system Python; uv python install is skipped under Smart App Control"
+            throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked uv.exe (WinError 4551/1260). fix-next: winget install --scope user --id Python.Python.3.14 --exact --source winget --accept-source-agreements --accept-package-agreements --silent (signed python.org CPython) or install signed system Python 3.14; uv python install is skipped under Smart App Control"
         }
         throw
     }
@@ -396,15 +438,18 @@ function Get-ChaosEngineSignedPython {
         [System.IO.Path]::Combine($env:LOCALAPPDATA, "Programs"),
         $env:USERPROFILE
     )
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $candidates.Add((Join-Path $env:LOCALAPPDATA "chaos-engine\python\signed-3.14\tools\python.exe"))
+    }
     foreach ($root in $roots) {
         if ([string]::IsNullOrWhiteSpace($root)) { continue }
-        foreach ($series in @("Python314", "Python313", "Python312", "Python311")) {
+        foreach ($series in @("Python314")) {
             foreach ($rel in @($series, (Join-Path "Python" $series))) {
                 $candidates.Add((Join-Path $root (Join-Path $rel "python.exe")))
             }
         }
     }
-    foreach ($series in @("314", "313", "312", "311")) {
+    foreach ($series in @("314")) {
         $candidates.Add((Join-Path ("C:\Python" + $series) "python.exe"))
     }
     foreach ($candidate in $candidates) {
@@ -414,24 +459,50 @@ function Get-ChaosEngineSignedPython {
     return $null
 }
 
+function Install-ChaosEngineSignedNugetPython {
+    $dest = Join-Path $env:LOCALAPPDATA "chaos-engine\python\signed-3.14"
+    $exe = Join-Path $dest "tools\python.exe"
+    if (Test-ChaosEngineSignedPython $exe) { return $exe }
+    try {
+        $pkg = if ("$env:PROCESSOR_ARCHITECTURE".ToUpperInvariant() -eq "ARM64") { "pythonarm64" } else { "python" }
+        $parsed = (Read-ChaosEngineUrl "https://api.nuget.org/v3-flatcontainer/$pkg/index.json").Content | ConvertFrom-Json
+        $v314 = @($parsed.versions | Where-Object { $_ -match '^3\.14\.\d+$' })
+        if ($v314.Count -eq 0) { return $null }
+        $ver = [string]$v314[-1]
+        $url = "https://api.nuget.org/v3-flatcontainer/$pkg/$ver/$pkg.$ver.nupkg"
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ce-nuget-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $zip = Join-Path $tmp "$pkg.$ver.zip"
+        try {
+            if (-not (Invoke-ChaosEngineCurlDownload $url $zip)) {
+                $px = Get-ChaosEngineProxy
+                if (-not [string]::IsNullOrWhiteSpace($px)) { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -Proxy $px -TimeoutSec 60 } else { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 60 }
+            }
+            if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue }
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
+        } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-ChaosEngineSignedPython $exe) { return $exe }
+    } catch { return $null }
+    return $null
+}
+
 function Install-ChaosEngineSignedPython {
-    # #627: under Smart App Control, install signed python.org CPython with
-    # winget; otherwise fail closed with CE-OS-APP-CONTROL-BLOCKED.
     $existing = Get-ChaosEngineSignedPython
     if (-not [string]::IsNullOrWhiteSpace([string]$existing)) { return [string]$existing }
-    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
-    if ($null -eq $winget) { $winget = Get-Command winget -ErrorAction SilentlyContinue }
-    if ($null -ne $winget) {
-        foreach ($packageId in @("Python.Python.3.14", "Python.Python.3.12", "Python.Python.3.11")) {
-            & $winget.Source install --id $packageId --exact --source winget --accept-source-agreements --accept-package-agreements --silent
-            if ($LASTEXITCODE -eq 0) {
-                Update-ChaosEngineProcessPath
-                $signed = Get-ChaosEngineSignedPython
-                if (-not [string]::IsNullOrWhiteSpace([string]$signed)) { return [string]$signed }
-            }
+    $wg = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($null -eq $wg) { $wg = Get-Command winget -ErrorAction SilentlyContinue }
+    if ($null -ne $wg) {
+        & $wg.Source install --scope user --id Python.Python.3.14 --exact --source winget --accept-source-agreements --accept-package-agreements --silent
+        if ($LASTEXITCODE -eq 0) {
+            Update-ChaosEngineProcessPath
+            $s = Get-ChaosEngineSignedPython
+            if (-not [string]::IsNullOrWhiteSpace([string]$s)) { return [string]$s }
         }
     }
-    throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked an unsigned Python child process. Install a signed python.org CPython (winget install --id Python.Python.3.14 --source winget) or a signed system Python, set UV_PYTHON_PREFERENCE=only-system, then rerun the ChaosEngine install one-liner. fix-next: winget install --id Python.Python.3.14 --source winget --accept-source-agreements --accept-package-agreements --silent"
+    $np = Install-ChaosEngineSignedNugetPython
+    if (-not [string]::IsNullOrWhiteSpace([string]$np)) { return [string]$np }
+    throw "CE-OS-APP-CONTROL-BLOCKED: Smart App Control blocked an unsigned Python child process. Install signed CPython 3.14 (winget install --scope user --id Python.Python.3.14 --source winget), set UV_PYTHON_PREFERENCE=only-system, and rerun. fix-next: winget install --scope user --id Python.Python.3.14 --exact --source winget --accept-source-agreements --accept-package-agreements --silent"
 }
 
 function Install-ChaosEnginePyShim([string]$Interpreter, [string]$ShimDir) {
@@ -468,11 +539,16 @@ os.execv(interpreter, [interpreter, *user])
     Write-ChaosEngineUtf8 (Join-Path $ShimDir "python.cmd") "@echo off`r`nchcp 65001 >nul`r`n`"$quoted`" %*`r`n"
 }
 
+function Write-ChaosEngineHookPythonPointer([string]$Interpreter) {
+    if ([string]::IsNullOrWhiteSpace($Interpreter)) { return }
+    foreach ($d in @((Join-Path $project ".chaos-engine-state"), (Join-Path $env:LOCALAPPDATA "chaos-engine\state"), (Join-Path $env:USERPROFILE ".local\state\chaos-engine"))) {
+        if (-not [string]::IsNullOrWhiteSpace($d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null; Write-ChaosEngineUtf8 (Join-Path $d "hook-python") $Interpreter }
+    }
+}
+
 function Install-ChaosEngineManagedPython([string]$Uv) {
-    # #7766: provision Python 3.11+ and a py shim before any lifecycle or download prompt.
-    # #627: Smart App Control blocks unsigned uv-managed interpreters; SAC skips uv python install.
     if (Test-ChaosEngineSmartAppControl) { return }
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "ce\py"
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:LOCALAPPDATA "chaos-engine\python"
     if ([string]::IsNullOrWhiteSpace($env:CHAOS_ENGINE_MANAGED_PYTHON_VERSION)) {
         $pyVer = "3.14"
         & $Uv python install 3.14 --no-progress
@@ -483,12 +559,12 @@ function Install-ChaosEngineManagedPython([string]$Uv) {
     if ($LASTEXITCODE -ne 0) { throw "uv-managed Python installation failed" }
     $interpreter = ((& $Uv python find $pyVer) | Out-String).Trim()
     if ([string]::IsNullOrWhiteSpace($interpreter)) {
-        $legacy = Join-Path $env:LOCALAPPDATA "chaos-engine\python"
+        $legacy = Join-Path $env:LOCALAPPDATA "ce\py"
         if (Test-Path -LiteralPath $legacy) { $interpreter = ((& $Uv python find $pyVer --python-preference only-managed) | Out-String).Trim() }
     }
     if ([string]::IsNullOrWhiteSpace($interpreter)) { throw "uv-managed Python was installed but not found" }
-    $shimDir = Join-Path $env:LOCALAPPDATA "ce\bin"
-    $legacyBin = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    $shimDir = Join-Path $env:LOCALAPPDATA "chaos-engine\bin"
+    $legacyBin = Join-Path $env:LOCALAPPDATA "ce\bin"
     if ((-not (Test-Path -LiteralPath $shimDir)) -and (Test-Path -LiteralPath $legacyBin)) { $shimDir = $legacyBin }
     Install-ChaosEnginePyShim $interpreter $shimDir
     if ($env:Path -notlike "*${shimDir}*") { $env:Path = "$shimDir;" + $env:Path }
@@ -499,9 +575,7 @@ function Install-ChaosEngineManagedPython([string]$Uv) {
         else { $joined = $userPath.TrimEnd(';') + ';' + $shimDir }
         [Environment]::SetEnvironmentVariable("Path", $joined, "User")
     }
-    $pointerDir = Join-Path $project ".chaos-engine-state"
-    New-Item -ItemType Directory -Force -Path $pointerDir | Out-Null
-    Write-ChaosEngineUtf8 (Join-Path $pointerDir "hook-python") $interpreter
+    Write-ChaosEngineHookPythonPointer $interpreter
 }
 
 function Get-ChaosEngineHeader([object]$Headers, [string]$Name) {
@@ -1034,7 +1108,7 @@ function Install-ChaosEngineFromBundle([string]$Bundle, [string]$Project) {
         $python = @(Get-ChaosEnginePython)
         $exe = ""
         if ($python.Count -ge 1) { $exe = [string]$python[0] }
-        if ([string]::IsNullOrWhiteSpace($exe)) { throw "Python 3.11+ is required for --from-bundle." }
+        if ([string]::IsNullOrWhiteSpace($exe)) { throw "Python 3.14+ is required for --from-bundle." }
         $argv = @()
         if ($python.Count -gt 1) { $argv = @($python[1..($python.Count - 1)]) }
         $bootstrap = Join-Path $work "bootstrap.py"
@@ -1172,7 +1246,7 @@ try {
     }
     if (-not [string]::IsNullOrWhiteSpace($Lifecycle)) {
         if ($null -eq $python) {
-            throw "Python 3.11+ is required for $Lifecycle. fix-next: install Python 3.11 or rerun the one-liner once so it can provision Python."
+            throw "Python 3.14+ is required for $Lifecycle. fix-next: install Python 3.14 or rerun the one-liner once so it can provision Python."
         }
         $installer = Join-Path $project ".chaos-engine\install.py"
         $lifeArgs = @($Lifecycle, "--project", $project)
@@ -1219,7 +1293,7 @@ try {
     if ($PSBoundParameters.ContainsKey("Verbose")) {
         Write-ChaosEngineStage0Note
     }
-    # #7766: locate or provision Python 3.11+ before the download/lifecycle prompt.
+    # #7766: locate or provision Python 3.14+ before the download/lifecycle prompt.
     $managedUv = $null
     if ($null -eq $python) {
         if (Test-ChaosEngineSmartAppControl) {
@@ -1230,6 +1304,7 @@ try {
             if ($python.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$python[0])) {
                 throw "CE-OS-APP-CONTROL-BLOCKED: no signed Python available under Smart App Control."
             }
+            Write-ChaosEngineHookPythonPointer ([string]$python[0])
         }
         else {
             $managedUv = Install-ChaosEngineUv $work
@@ -1365,7 +1440,7 @@ catch {
     $oneLine = ($rawCause -replace "[\r\n]+", " ").Trim()
     $lineOut = if ($oneLine.StartsWith("CE-INSTALL-FAILED")) { $oneLine } else { "CE-INSTALL-FAILED: $oneLine" }
     if ($lineOut -notmatch "(?i)fix-next:") {
-        $lineOut = "$lineOut fix-next: verify Python 3.11+ (py -3 --version) and network/proxy settings, or run a saved copy of install.ps1 with -Verbose."
+        $lineOut = "$lineOut fix-next: verify Python 3.14+ (py -3 --version) and network/proxy settings, or run a saved copy of install.ps1 with -Verbose."
     }
     [Console]::Error.WriteLine($lineOut)
     exit 1

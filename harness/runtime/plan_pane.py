@@ -498,7 +498,7 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
             "$py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -First 1).Source\n"
             "$pyArgs = if ($py) { @('-3') } else { @() }\n"
             "if (-not $py) { $py = (Get-Command python,python3 -ErrorAction SilentlyContinue | Where-Object { $_.Source -and $_.Source -notlike '*\\Microsoft\\WindowsApps\\*' } | Select-Object -First 1).Source }\n"
-            "if (-not $py) { [Console]::Error.WriteLine('Python 3.11+ not found'); exit 1 }\n"
+            "if (-not $py) { [Console]::Error.WriteLine('Python 3.14+ not found'); exit 1 }\n"
             "$d = (Get-Location).Path\n"
             "while ($true) {\n"
             "  foreach ($rel in @('.chaos-engine\\tool.py', 'harness\\tool.py')) {\n"

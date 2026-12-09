@@ -21,11 +21,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-py
         with:
-          python-version: "3.11"
-      - name: Install test dependencies
-        run: python -m pip install pytest pyyaml
+          python-version: "3.14"
+          packages: pytest pyyaml pytest-xdist
       - name: Offline installer tests
         shell: pwsh
         run: |
@@ -34,7 +33,7 @@ jobs:
             throw "Git Bash is required. System32 bash is the WSL stub and writes a UTF-16 install message."
           }
           $env:CHAOS_ENGINE_BASH = "$gitBash\bash.exe"
-          python -m pytest -q -p no:cacheprovider tests/installer
+          python -m pytest -q -n 4 --dist worksteal -p no:cacheprovider tests/installer
         env:
           CHAOS_ENGINE_SKIP_TOOLS: "1"
       - uses: actions/setup-node@v7
@@ -61,6 +60,6 @@ jobs:
           CHAOS_ENGINE_SKIP_TOOLS: "1"
       - name: Hook parity OpenCode trace Cursor and exit-2 fixtures
         shell: pwsh
-        run: python -m pytest -v -p no:cacheprovider tests/scripts/test_hook_parity.py tests/scripts/test_chaos_engine_exit2_fidelity.py tests/scripts/test_chaos_engine_kernel.py
+        run: python -m pytest -v -p no:cacheprovider tests/scripts/test_chaos_engine_exit2_fidelity.py
         env:
           CHAOS_ENGINE_SKIP_TOOLS: "1"

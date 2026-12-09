@@ -1,4 +1,4 @@
-name: Setup Python and cached pip dependencies
+name: Setup Python and cached uv dependencies
 inputs:
   python-version:
     description: Python version to configure
@@ -14,8 +14,13 @@ runs:
     - uses: actions/setup-python@v7
       with:
         python-version: ${{ inputs.python-version }}
-        cache: pip
-    - name: Install requested pip packages
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: true
+    - name: Install requested packages
       if: inputs.packages != ''
       shell: bash
-      run: python -m pip install --quiet ${{ inputs.packages }}
+      run: |
+        PY_BIN="$(command -v python || command -v python3)"
+        PY_EXE="$("$PY_BIN" -c 'import sys; print(sys.executable)')"
+        uv pip install --system --python "$PY_EXE" --quiet ${{ inputs.packages }}

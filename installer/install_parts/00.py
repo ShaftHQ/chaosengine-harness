@@ -1184,9 +1184,10 @@ def is_origin_only(relative: Path) -> bool:
             and relative.parts[2] in _ORIGIN_ONLY_DETAIL_DIRS
         )
         or relative.as_posix() in _ORIGIN_ONLY_DETAIL_FILES
-        # Installer-contract and pin-watch scripts run in this repo's CI only.
+        # Installer-contract, maintenance, and pin-watch scripts run in this repo's CI/maint only.
         or relative.as_posix() in _ORIGIN_ONLY_CI
         or relative.parts[:3] == ("scripts", "ci", "contract_http")
+        or relative.parts[:2] == ("scripts", "maint")
         # Repository CI, tests, experiment evidence, and community files belong to
         # the source repo, not adopters. Experiment transcripts name the host.
         or relative.parts[:1] in {(".github",), ("tests",), ("experiments",), ("graphify-out",)}
@@ -1194,6 +1195,7 @@ def is_origin_only(relative: Path) -> bool:
             "README.md",
             "docs/install.md",
             "CONTRIBUTING.md",
+            "CONTRIBUTORS.md",
             "CODE_OF_CONDUCT.md",
             "SECURITY.md",
             "CHANGELOG.md",

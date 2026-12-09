@@ -24,9 +24,7 @@ def _ce_safe_rmtree(path, ignore_errors: bool = False) -> None:
 
 
 def _stop_hook_daemon(project: Path) -> None:
-    """Release Windows file locks held by hook_daemon before the overlay is replaced."""
-    if os.name != "nt":
-        return
+    """Stop running hook_daemon workers (POSIX and Windows) before overlay replacement."""
     state_dir = Path(project) / ".chaos-engine-state"
     if not state_dir.is_dir():
         return
@@ -40,9 +38,15 @@ def _stop_hook_daemon(project: Path) -> None:
             doc = json.loads(ep.read_text(encoding="utf-8"))
             if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
                 pids.append(doc["pid"])
-    proc_mod = Path(__file__).resolve().parents[1] / "runtime" / "proc_utils.py"
+    cands = [runtime_module(checkout_root(), "proc_utils.py")]
+    if "__file__" in globals():
+        base = Path(__file__).resolve()
+        cands.append(base.parent / "runtime" / "proc_utils.py")
+        if len(base.parents) > 1:
+            cands.append(base.parents[1] / "harness" / "runtime" / "proc_utils.py")
+    proc_mod = next((p for p in cands if p.is_file()), None)
     terminate_fn = None
-    if proc_mod.is_file():
+    if proc_mod is not None:
         with contextlib.suppress(Exception):
             spec = importlib.util.spec_from_file_location("_ce_install_proc_utils", proc_mod)
             if spec and spec.loader:
@@ -52,11 +56,16 @@ def _stop_hook_daemon(project: Path) -> None:
     for pid in dict.fromkeys(p for p in pids if isinstance(p, int) and p > 0):
         if terminate_fn is not None:
             terminate_fn(pid, tree=True, timeout=1.5)
-        else:
+        elif os.name == "nt":
             taskkill = shutil.which("taskkill")
             if taskkill:
                 with contextlib.suppress(OSError):
                     subprocess.run([taskkill, "/PID", str(pid), "/T", "/F"], check=False, capture_output=True)  # nosec B603
+        else:
+            import signal
+
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.kill(pid, signal.SIGTERM)
 
 
 def link_overlay_runtime(target: Path, link_path: Path) -> str:

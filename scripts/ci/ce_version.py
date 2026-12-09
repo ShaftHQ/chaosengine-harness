@@ -206,7 +206,7 @@ def derive_commit_version(root: Path = ROOT, *, major: int = 1, ref: str = "HEAD
 
 
 def sync_version_files(root: Path, version: str) -> list[str]:
-    """Write ``VERSION`` and ``bootstrap.py`` ``_EMBEDDED_VERSION`` to ``version``."""
+    """Write ``VERSION``, ``bootstrap.py`` ``_EMBEDDED_VERSION``, and ``package.json``."""
     version_key(version)
     if VERSION_RE.fullmatch(version) is None:
         raise ValueError(f"invalid VERSION {version!r}")
@@ -232,11 +232,20 @@ def sync_version_files(root: Path, version: str) -> list[str]:
     if updated != text:
         bootstrap.write_text(updated, encoding="utf-8")
         changed.append("bootstrap.py")
+    pkg_path = base / "package.json"
+    if pkg_path.is_file():
+        import json
+
+        pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+        if isinstance(pkg, dict) and pkg.get("version") != version:
+            pkg["version"] = version
+            pkg_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+            changed.append("package.json")
     return changed
 
 
 def check_tree(root: Path) -> str:
-    """Validate ``VERSION`` and require it to equal ``_EMBEDDED_VERSION``."""
+    """Validate ``VERSION`` and require it to equal ``_EMBEDDED_VERSION`` and ``package.json``."""
     base = Path(root)
     value = read_version(base / "VERSION")
     future = future_version_error(value)
@@ -247,6 +256,14 @@ def check_tree(root: Path) -> str:
         raise ValueError(
             f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
         )
+    pkg_path = base / "package.json"
+    if pkg_path.is_file():
+        import json
+
+        pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+        pkg_ver = pkg.get("version") if isinstance(pkg, dict) else None
+        if pkg_ver != value:
+            raise ValueError(f"package.json version {pkg_ver!r} != VERSION {value!r}")
     return value
 
 
@@ -313,11 +330,7 @@ def main(argv: list[str] | None = None) -> int:
                 if future:
                     raise ValueError(future)
                 if args.path is None:
-                    embedded = embedded_version(ROOT)
-                    if embedded != value:
-                        raise ValueError(
-                            f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
-                        )
+                    value = check_tree(ROOT)
             print(f"ce_version: pass {value}")
             return 0
     except ValueError as exc:

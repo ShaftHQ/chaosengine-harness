@@ -254,6 +254,10 @@ def _entry_stdout_bytes(root: Path) -> int:
                 "CHAOS_ENGINE_MEMPALACE",
                 "CHAOS_ENGINE_GRAPHIFY_OUT",
                 "CHAOS_ENGINE_STORE_REGISTRY",
+                "CHAOS_ENGINE_TASKS_DIR",
+                "CHAOS_ENGINE_STATE_DIR",
+                "CHAOS_ENGINE_USER_HOME",
+                "XDG_STATE_HOME",
             ):
                 directory = base / variable.lower()
                 directory.mkdir()

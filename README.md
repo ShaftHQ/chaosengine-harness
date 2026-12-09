@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Turn Any AI Coding Agent Into a Disciplined Software Architect.</strong><br>
-  A portable, provider-neutral working contract, hook pipeline, and memory engine across 8 coding agents — Python 3.11+ stdlib only.
+  A portable, provider-neutral working contract, hook pipeline, and memory engine across 8 coding agents — Python 3.14+ stdlib only.
 </p>
 
 <p align="center">

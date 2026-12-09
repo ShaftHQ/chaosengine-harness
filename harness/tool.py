@@ -990,7 +990,7 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
 
 def tool_help_text() -> str:
     """One usage text for every host. There is no per-host help."""
-    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "explore", "vault", "kb", "intake", "guide-video", "lessons", "issues", "local-runtime", "routing", "prompt"}))
+    names = ", ".join(sorted(TOOLS | {"architect", "retrieve", "entry", "env-memory", "maintain", "upgrade", "job", "checkpoint", "resume", "delete-check", "backups-watch", "pre-done", "plan", "force-push-approve", "output-search", "output-resume", "output-stats", "output-purge", "ethics-check", "supply-chain", "ce-version", "credits", "explore", "vault", "kb", "intake", "guide-video", "lessons", "issues", "local-runtime", "routing", "prompt"}))
     render_fn = _load_help_renderer()
     return render_fn(names)
 
@@ -1185,10 +1185,7 @@ def load_host_controller(installed_root: Path):
 
 def _load_stores(installed_root: Path):
     """Load the colocated store resolver, including a source tree beside tool.py."""
-    candidates = (
-        runtime_module(installed_root, "stores.py"),
-        runtime_module(Path(__file__).resolve().parent, "stores.py"),
-    )
+    candidates = (runtime_module(installed_root, "stores.py"), runtime_module(Path(__file__).resolve().parent, "stores.py"))
     for path in candidates:
         if path.is_file():
             return _runpy(path, "_chaos_engine_stores")
@@ -1334,7 +1331,7 @@ def stores_command(installed_root: Path, arguments: list[str]) -> int:
     project, remaining = _resolve_invocation_project(installed_root, arguments)
     action = remaining[0] if remaining else ""
     if action in HELP_FLAGS or action == "":
-        print("usage: tool.py stores refresh [--if-stale] [--project DIR] | status | install-schedule")
+        print("usage: tool.py stores refresh [--if-stale] [--only COMP] [--project DIR] | status | install-schedule")
         return 0 if action in HELP_FLAGS else 2
     if action == "status":
         fresh, message = stores["graph_freshness"](project)
@@ -1344,7 +1341,9 @@ def stores_command(installed_root: Path, arguments: list[str]) -> int:
         print(stores["install_schedule"](project))
         return 0
     if action == "refresh":
-        return int(stores["refresh"](project, if_stale="--if-stale" in remaining[1:]))
+        rest = remaining[1:]
+        only = {p.strip().casefold() for i, t in enumerate(rest) for p in (rest[i + 1] if t == "--only" and i + 1 < len(rest) else t.split("=", 1)[1] if t.startswith("--only=") else "").split(",") if p.strip()}
+        return int(stores["refresh"](project, if_stale="--if-stale" in rest, components=only or None))
     if action == "refresh-registered":
         return int(stores["refresh_registered"]())
     if action == "coverage":
@@ -1489,6 +1488,7 @@ SCRIPT_TOOLS = {
     "kb": "domain_vault.py",
     "intake": "intake.py",
     "guide-video": "guide_video.py",
+    "credits": "credits.py",
 }
 
 

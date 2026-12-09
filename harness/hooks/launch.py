@@ -21,7 +21,7 @@ import time
 
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
 HOOK_PYTHON_POINTER = ".chaos-engine-state/hook-python"
-HOOK_PYTHON_FLOOR = (3, 11)
+HOOK_PYTHON_FLOOR = (3, 14)
 
 CWD_UNAVAILABLE = (
     "repository working directory unavailable; restore the original mount or checkout, then retry"
@@ -34,7 +34,7 @@ GUARD_TEMPORARILY_UNAVAILABLE = (
     "retry shortly; do not repair from this child"
 )
 GUARD_SYMLINK = "ChaosEngine guard is a symlink; refuse to avoid escape"
-PYTHON_UNAVAILABLE = "Python 3.11+ required for ChaosEngine hooks"
+PYTHON_UNAVAILABLE = "Python 3.14+ required for ChaosEngine hooks"
 
 _CANDS = (
     ".chaos-engine/hooks/guard.py",

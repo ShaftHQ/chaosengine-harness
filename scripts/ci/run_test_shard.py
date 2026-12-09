@@ -49,13 +49,19 @@ def discover_files(root: Path = ROOT) -> list[Path]:
 
 
 def file_weight(path: Path) -> int:
-    """Size plus subprocess surcharge; heavier files are slower shards."""
+    """Size plus process/fixture surcharge so heavy suites spread evenly across shards."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
         size = path.stat().st_size
     except OSError:
         return 0
-    return size + 2048 * text.count("subprocess")
+    return (
+        size
+        + 2048 * text.count("subprocess")
+        + 1024 * text.count("_play(")
+        + 512 * text.count("TemporaryDirectory")
+        + 512 * text.count("parametrize")
+    )
 
 
 def partition(files: list[Path], total: int) -> list[list[Path]]:
@@ -98,6 +104,18 @@ def verify_partition(root: Path, total: int) -> list[str]:
     return problems
 
 
+def verify_no_stranded_tests(root: Path, total: int) -> list[str]:
+    ignored = quarantine_files(root)
+    all_tests = {p.resolve() for base in (root / "tests", root / EXTRA_TESTS) if base.is_dir() for p in base.rglob("test_*.py")}
+    shards = partition(discover_files(root), total)
+    covered = {p.resolve() for s in shards for p in s}
+    problems = [f"stranded test file outside all shards and quarantine: {p}" for p in sorted(all_tests - covered - ignored)]
+    problems.extend(verify_partition(root, total))
+    if not problems:
+        print(f"zero stranded tests: {len(covered)} sharded across {total} shard(s), {len(ignored)} whole-file quarantined")
+    return problems
+
+
 def _pytest_cmd(files: list[Path], extra: list[str]) -> list[str]:
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     if importlib.util.find_spec("xdist") is not None:
@@ -106,7 +124,7 @@ def _pytest_cmd(files: list[Path], extra: list[str]) -> list[str]:
     return argv
 
 
-def affected_shards(root: Path, changed_paths: list[str], total: int = 8) -> dict[int, list[Path]]:
+def affected_shards(root: Path, changed_paths: list[str], total: int = 6) -> dict[int, list[Path]]:
     """Map changed hook/runtime/installer/test paths onto affected 1-based shard indices."""
     files = discover_files(root)
     shards = partition(files, total)
@@ -149,13 +167,19 @@ def affected_shards(root: Path, changed_paths: list[str], total: int = 8) -> dic
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shard", type=int, help="1-based shard index to run (omit to run all shards 1..total)")
-    parser.add_argument("--total", type=int, default=4)
+    parser.add_argument("--total", type=int, default=6)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--verify-partition", action="store_true")
+    parser.add_argument("--verify-no-stranded-tests", action="store_true")
     parser.add_argument("--list", action="store_true", help="print shard files, do not run")
     parser.add_argument("--affected", nargs="*", default=None, help="list or run only shards affected by changed paths")
     parser.add_argument("--extra", nargs="*", default=[], help="extra pytest args")
     args = parser.parse_args(argv)
+    if args.verify_no_stranded_tests:
+        problems = verify_no_stranded_tests(args.root, args.total)
+        for problem in problems:
+            print(problem)
+        return 1 if problems else 0
     if args.verify_partition:
         problems = verify_partition(args.root, args.total)
         for problem in problems:

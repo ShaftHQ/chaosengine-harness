@@ -382,7 +382,7 @@ def check_version_tool(check_id: str, names: tuple[str, ...], args: tuple[str, .
 
 
 def check_python() -> dict[str, str]:
-    return check_version_tool("python", ("python3", "python"), ("--version",), "Ask before installing Python 3.11 or newer.")
+    return check_version_tool("python", ("python3", "python"), ("--version",), "Ask before installing Python 3.14 or newer.")
 
 
 def check_java() -> dict[str, str]:

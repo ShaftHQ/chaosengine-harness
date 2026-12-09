@@ -21,7 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HTTP_PROBE = Path(__file__).resolve().parent / "contract_http"
-TAG = "0.4.20261115.5"
+FALLBACK_TAG = "0.4.20261115.5"
+_RESOLVED_TAG: str | None = None
 HARNESS_REPO = "https://github.com/ShaftHQ/chaosengine-harness.git"
 SHAFT_REPO = "https://github.com/ShaftHQ/SHAFT_ENGINE.git"
 SENTINEL_NAME = "sentinel.txt"
@@ -308,12 +309,31 @@ def _assert_sentinel(project: Path) -> None:
         raise SystemExit("sentinel memory record missing")
 
 
-def _clone_tag(destination: Path, timeout: int) -> None:
-    _run(
-        ["git", "clone", "--depth", "1", "--branch", TAG, HARNESS_REPO, str(destination)],
-        cwd=destination.parent,
-        timeout=timeout,
-    )
+def _resolve_pinned_tag() -> str:
+    global _RESOLVED_TAG
+    if _RESOLVED_TAG is not None:
+        return _RESOLVED_TAG
+    res = subprocess.run(["git", "ls-remote", "--tags", "--sort=-v:refname", HARNESS_REPO, "refs/tags/1.*"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15, check=False)
+    for line in (res.stdout or "").splitlines() if res.returncode == 0 else ():
+        parts = line.strip().split("\t")
+        if len(parts) == 2 and parts[1].startswith("refs/tags/") and not parts[1].endswith("^{}"):
+            _RESOLVED_TAG = parts[1].removeprefix("refs/tags/")
+            return _RESOLVED_TAG
+    _RESOLVED_TAG = FALLBACK_TAG
+    return _RESOLVED_TAG
+
+
+def _clone_tag(destination: Path, timeout: int, *, cache_dir: Path | None = None) -> None:
+    tag = _resolve_pinned_tag()
+    cached = cache_dir / f"tag-{tag}" if cache_dir is not None else None
+    if cached is not None and (cached / ".git").exists():
+        _run(["git", "clone", "--local", str(cached), str(destination)], cwd=destination.parent, timeout=timeout)
+        return
+    target = cached if cached is not None else destination
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _run(["git", "clone", "--depth", "1", "--branch", tag, HARNESS_REPO, str(target)], cwd=target.parent, timeout=timeout)
+    if cached is not None and destination != cached:
+        _run(["git", "clone", "--local", str(cached), str(destination)], cwd=destination.parent, timeout=timeout)
 
 
 def _prove_tty_pty(workspace: Path) -> None:
@@ -356,25 +376,18 @@ def _prove_tty_pty(workspace: Path) -> None:
         raise SystemExit(completed.returncode or 1)
 
 
-def _isolate(root: Path) -> None:
-    """Point host and ChaosEngine homes at this cell. The runner home stays put."""
-    names = {
-        "HOME": "home",
-        "USERPROFILE": "home",
-        "CHAOS_ENGINE_USER_HOME": "user-home",
-        "CHAOS_ENGINE_CONFIG_HOME": "config-home",
-        "CHAOS_ENGINE_USER_DIR": "user-dir",
-        "CHAOS_ENGINE_STATE_DIR": "state-dir",
-        "CHAOS_ENGINE_CACHE_DIR": "cache-dir",
-        "CODEX_HOME": "codex-home",
-        "COPILOT_HOME": "copilot-home",
-        "GROK_HOME": "grok-home",
-    }
+def _isolate(root: Path, *, cache_dir: Path | None = None) -> None:
+    names = {"HOME": "home", "USERPROFILE": "home", "CHAOS_ENGINE_USER_HOME": "user-home", "CHAOS_ENGINE_CONFIG_HOME": "config-home", "CHAOS_ENGINE_USER_DIR": "user-dir", "CHAOS_ENGINE_STATE_DIR": "state-dir", "CHAOS_ENGINE_CACHE_DIR": "cache-dir", "CODEX_HOME": "codex-home", "COPILOT_HOME": "copilot-home", "GROK_HOME": "grok-home"}
     _FACTOR_ENV.clear()
-    for key, folder in names.items():
-        path = root / folder
-        path.mkdir(parents=True, exist_ok=True)
-        _FACTOR_ENV[key] = str(path)
+    for k, f in names.items():
+        p = root / f
+        p.mkdir(parents=True, exist_ok=True)
+        _FACTOR_ENV[k] = str(p)
+    if cache_dir is not None:
+        for ek, sub in (("UV_CACHE_DIR", "uv-cache"), ("PIP_CACHE_DIR", "pip-cache"), ("NPM_CONFIG_CACHE", "npm-cache")):
+            t = cache_dir / sub
+            t.mkdir(parents=True, exist_ok=True)
+            _FACTOR_ENV[ek] = str(t)
 
 
 def _checkout_extra(scope: str, instructions_mode: str) -> list[str]:
@@ -618,21 +631,7 @@ def _restore_round_trip(workspace: Path, project: Path, saved: dict[str, bytes],
             raise SystemExit(f"restore did not return {relative}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", required=True, choices=("fresh", "upgrade"))
-    parser.add_argument("--context", required=True)
-    parser.add_argument("--framework", default="none")
-    parser.add_argument("--timeout-minutes", type=int, default=15)
-    parser.add_argument("--output", required=True, choices=("tty-pty", "log", "json"))
-    parser.add_argument("--config-source", default="none", choices=("none", "user", "project", "project+local"))
-    parser.add_argument("--scope", default="project", choices=("project", "user", "both"))
-    parser.add_argument("--instructions-mode", default="merge", choices=("merge", "replace"))
-    parser.add_argument("--pre-existing", default="none", choices=("none", "rich"))
-    parser.add_argument("--path-case", default="plain", choices=("plain", "spaces-unicode"))
-    parser.add_argument("--stdout", default="inherited", choices=("inherited", "piped-non-tty"))
-    parser.add_argument("--workspace", type=Path, default=ROOT)
-    args = parser.parse_args(argv)
+def _run_cell(args: argparse.Namespace, *, warm_cache: Path | None = None) -> int:
     global _PIPED_STDOUT
     _PIPED_STDOUT = args.stdout == "piped-non-tty"
     budget = max(60, args.timeout_minutes * 60 - 90)
@@ -649,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.path_case == "spaces-unicode"
             else root / "project"
         )
-        _isolate(root)
+        _isolate(root, cache_dir=warm_cache)
         _prepare(args.context, args.framework, project, workspace, budget)
         if args.context in {"harness-dev", "shaft-dev"}:
             _assert_source_replace_refused(workspace, project, budget)
@@ -667,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
                 _install(workspace, _commit(workspace, 60), project, budget, args.output)
             else:
                 pinned = root / "pinned-source"
-                _clone_tag(pinned, budget)
+                _clone_tag(pinned, budget, cache_dir=warm_cache)
                 _install(
                     pinned,
                     _commit(pinned, 60),
@@ -693,6 +692,7 @@ def main(argv: list[str] | None = None) -> int:
             report = project / ".chaos-engine-state" / "instruction-merge-report.md"
             if "IC-02" not in report.read_text(encoding="utf-8"):
                 raise SystemExit("rich fixture did not flag IC-02")
+
         def _merge_again() -> None:
             if args.mode == "upgrade":
                 _upgrade(workspace, _commit(workspace, 60), project, budget, args.output)
@@ -744,6 +744,67 @@ def main(argv: list[str] | None = None) -> int:
     if args.output == "tty-pty":
         _prove_tty_pty(workspace)
     return 0
+
+
+def _run_batch(raw: str, *, workspace: Path, log_dir: Path | None) -> int:
+    cand = Path(raw)
+    specs = json.loads(cand.read_text(encoding="utf-8") if cand.is_file() else raw)
+    if not isinstance(specs, list) or not specs:
+        raise SystemExit("--batch must decode to a non-empty JSON list")
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    parent = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="installer-contract-warm-", dir=parent, ignore_cleanup_errors=True) as warm_dir:
+        wc = Path(warm_dir)
+        for idx, s in enumerate(specs, start=1):
+            label = "-".join(str(s.get(k) or "none") for k in ("os", "mode", "context", "framework"))
+            c_args = argparse.Namespace(mode=s["mode"], context=s["context"], framework=s.get("framework", "none"), timeout_minutes=int(s.get("timeout_minutes") or s.get("timeout") or 30), output=s["output"], config_source=s.get("config_source", "none"), scope=s.get("scope", "project"), instructions_mode=s.get("instructions_mode", "merge"), pre_existing=s.get("pre_existing", "none"), path_case=s.get("path_case", "plain"), stdout=s.get("stdout", "inherited"), workspace=workspace)
+            t0, out0, err0 = time.monotonic(), sys.stdout, sys.stderr
+            h = (log_dir / f"installer-contract-{label}.log").open("w", encoding="utf-8", errors="replace") if log_dir is not None else None
+            try:
+                if h is not None:
+                    sys.stdout = sys.stderr = h
+                rc = _run_cell(c_args, warm_cache=wc)
+                st = "PASS" if rc == 0 else f"FAIL({rc})"
+            except (SystemExit, Exception) as exc:  # noqa: BLE001
+                st = f"FAIL({exc})"
+                if h is not None:
+                    h.write(f"\nerror: {exc}\n")
+                failures.append(f"{label}: {exc}")
+            finally:
+                if h is not None:
+                    sys.stdout, sys.stderr = out0, err0
+                    h.close()
+            print(f"[{idx}/{len(specs)}] {label}: {st} ({time.monotonic() - t0:.1f}s)")
+    if failures:
+        raise SystemExit("installer-contract batch failures:\n" + "\n".join(failures))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--batch", default="", help="JSON array or file of batched cell specs")
+    parser.add_argument("--log-dir", type=Path, default=None, help="Directory for batched per-cell logs")
+    parser.add_argument("--mode", choices=("fresh", "upgrade"))
+    parser.add_argument("--context")
+    parser.add_argument("--framework", default="none")
+    parser.add_argument("--timeout-minutes", type=int, default=15)
+    parser.add_argument("--output", choices=("tty-pty", "log", "json"))
+    parser.add_argument("--config-source", default="none", choices=("none", "user", "project", "project+local"))
+    parser.add_argument("--scope", default="project", choices=("project", "user", "both"))
+    parser.add_argument("--instructions-mode", default="merge", choices=("merge", "replace"))
+    parser.add_argument("--pre-existing", default="none", choices=("none", "rich"))
+    parser.add_argument("--path-case", default="plain", choices=("plain", "spaces-unicode"))
+    parser.add_argument("--stdout", default="inherited", choices=("inherited", "piped-non-tty"))
+    parser.add_argument("--workspace", type=Path, default=ROOT)
+    args = parser.parse_args(argv)
+    if args.batch:
+        return _run_batch(args.batch, workspace=args.workspace.resolve(), log_dir=args.log_dir)
+    for req in ("mode", "context", "output"):
+        if not getattr(args, req):
+            parser.error(f"--{req} is required unless --batch is specified")
+    return _run_cell(args)
 
 
 if __name__ == "__main__":

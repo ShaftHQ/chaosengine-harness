@@ -552,13 +552,12 @@ default to `ShaftHQ/chaosengine-harness` `main`. Change into the target project 
 install into the current working directory.
 
 Python is not required before either command. The wrapper bootstraps Python as
-needed. ChaosEngine supports Python 3.11 or newer (3.10 reaches end of life in
-October 2026); the wrappers ignore an older interpreter and the Python entry
+needed. ChaosEngine requires Python 3.14 or newer; the wrappers ignore an older interpreter (or auto-provision portable Python 3.14 rootlessly via uv) and the Python entry
 points exit with a clear message. The installer then discovers the invoking account's tools, resolves
 official stable channels, and chooses `reused`, `installed`, `upgraded`,
 `repaired`, or `blocked` per dependency. The python contract caps the series at maximumSeries 3.14 because pinned native wheels (chromadb/onnxruntime) have no build for the next CPython ABI. It installs that capped stable Python
 through uv, uv itself through Astral, active
-LTS Node 22 or newer through the platform provider, and Temurin 25 through
+LTS Node 24 or newer through the platform provider, and Temurin 25 through
 Adoptium-supported packages. uv tools and npm globals remain user scoped;
 neither uses sudo. An unavailable stable channel blocks activation because an
 older installation cannot be certified as latest. `.chaos-engine-dependencies.json` records

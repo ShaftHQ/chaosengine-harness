@@ -31,8 +31,12 @@ class FullCoverageTest(unittest.TestCase):
         names = {pin.name for pin in load_pins(ROOT)}
         self.assertIn("mempalace", names)
         self.assertTrue(any(name.startswith("ci-python@3.14") for name in names), names)
-        self.assertTrue(any(name.startswith("ci-python@3.11") for name in names), names)
+        self.assertFalse(any(name.startswith("ci-python@3.11") for name in names), names)
         self.assertFalse(any(name.startswith("ci-python@3.13") for name in names), names)
+        self.assertIn("context7", names)
+        self.assertIn("chrome-devtools-mcp", names)
+        self.assertIn("runtime-python", names)
+        self.assertFalse(any(name.startswith("ci-runner@ubuntu-22.04") for name in names), names)
 
     def test_new_unwatched_pin_fails_loudly(self):
         spec = {"dependencies": {"brand-new-tool": {}}, "runtimes": {}}
@@ -91,13 +95,13 @@ class FullCoverageTest(unittest.TestCase):
 
 class PythonSeriesPinTest(unittest.TestCase):
     def test_project_python_max_series_is_watched(self) -> None:
-        spec = {"dependencies": {"python": {"maximumSeries": "3.14"}}, "runtimes": {"python": {"version": "3.11"}}}
+        spec = {"dependencies": {"python": {"maximumSeries": "3.14"}}, "runtimes": {"python": {"version": "3.14"}}}
         pins = {p.name: p for p in runtime_pins(spec)}
         self.assertEqual(pins["python"].current, "3.14")
-        self.assertNotIn("runtime-python", pins)  # 3.11 is a launch floor, exempted with a reason
+        self.assertEqual(pins["runtime-python"].current, "3.14")
 
-    def test_runtime_python_floor_is_exempt_with_reason(self) -> None:
-        self.assertIn("floor", COVERAGE_EXEMPT["runtimes.python"])
+    def test_runtime_python_is_watched_not_exempt(self) -> None:
+        self.assertNotIn("runtimes.python", COVERAGE_EXEMPT)
 
 
 class LtsAndHeldBackTest(unittest.TestCase):
@@ -119,18 +123,17 @@ class LtsAndHeldBackTest(unittest.TestCase):
         self.assertFalse(wup.compare_pin(pin, wup.Stable(version="3.15.0")).behind)
         self.assertTrue(wup.compare_pin(pin, wup.Stable(version="3.16.0")).behind)
 
-    def test_ci_python_floor_is_held_without_the_wheel_ticket(self) -> None:
-        pin = Pin(
-            "ci-python@3.11 (.github/workflows/install-windows.yml)",
-            "series-python",
-            "3.11",
-            "u",
-        )
-        self.assertFalse(wup.compare_pin(pin, wup.Stable(version="3.15.2")).behind)
-        self.assertTrue(wup.compare_pin(pin, wup.Stable(version="3.16.0")).behind)
-        reason = wup.HELD_BACK["ci-python@3.11"][2]
-        self.assertNotIn("7751", reason)
-        self.assertIn("floor", reason.casefold())
+    def test_ci_python_floor_311_hold_removed_and_ubuntu22_watched(self) -> None:
+        self.assertNotIn("ci-python@3.11", wup.HELD_BACK)
+        with tempfile.TemporaryDirectory() as tmp:
+            wf = Path(tmp, ".github", "workflows")
+            wf.mkdir(parents=True)
+            (wf / "a.yml").write_text("    runs-on: ubuntu-22.04\n      - uses: actions/cache@v4\n", encoding="utf-8")
+            pins = {p.name: p for p in repository_runtime_pins(Path(tmp))}
+        self.assertTrue(any(k.startswith("ci-runner@ubuntu-22.04") for k in pins))
+        self.assertTrue(any(k.startswith("ci-action@actions/cache@v4") for k in pins))
+        runner_pin = next(v for k, v in pins.items() if k.startswith("ci-runner@ubuntu-22.04"))
+        self.assertTrue(wup.compare_pin(runner_pin, wup.Stable(version="ubuntu-latest")).behind)
 
     def test_ci_maven_version_is_watched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

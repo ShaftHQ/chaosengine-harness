@@ -639,14 +639,21 @@ function seedDelegateHooksIfWorktree(start) {
 }
 
 function pointerPython(guardFile) {
-  if (!guardFile) return [];
-  const base = path.resolve(path.dirname(guardFile), "..", "..");
-  try {
-    const recorded = fs.readFileSync(path.join(base, ".chaos-engine-state/hook-python"), "utf8").trim();
-    return recorded && fs.existsSync(recorded) && !isWindowsStorePythonStub(recorded) ? [[recorded, []]] : [];
-  } catch (error) {
-    return [];
-  }
+  const results = [], seen = new Set();
+  const addPtr = (p) => {
+    try {
+      const r = fs.readFileSync(p, "utf8").trim();
+      if (r && !seen.has(r) && fs.existsSync(r) && !isWindowsStorePythonStub(r)) { seen.add(r); results.push([r, []]); }
+    } catch (_) {}
+  };
+  const h = os.homedir(), x = (process.env.XDG_STATE_HOME || "").trim(), o = (process.env.CHAOS_ENGINE_STATE_DIR || "").trim();
+  if (guardFile) addPtr(path.join(path.resolve(path.dirname(guardFile), "..", ".."), ".chaos-engine-state/hook-python"));
+  if (o) addPtr(path.join(o, "hook-python"));
+  addPtr(path.join(x || path.join(h, ".local", "state"), "chaos-engine", "hook-python"));
+  addPtr(path.join(h, ".local", "state", "chaos-engine", "hook-python"));
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) addPtr(path.join(process.env.LOCALAPPDATA, "chaos-engine", "state", "hook-python"));
+  if (process.platform === "darwin") addPtr(path.join(h, "Library", "Application Support", "chaos-engine", "state", "hook-python"));
+  return results;
 }
 
 function candidatePythons(guardFile) {
@@ -658,7 +665,7 @@ function candidatePythons(guardFile) {
   ];
 }
 
-// #6632: skip interpreters that are missing, older than 3.11, or the Windows
+// #6632: skip interpreters that are missing, older than 3.14, or the Windows
 // Store `python3`/`python` alias stub (it exits 9009 instead of running).
 function usable(command, prefix) {
   if (isWindowsStorePythonStub(command)) return false;
@@ -667,7 +674,7 @@ function usable(command, prefix) {
     [
       ...prefix,
       "-c",
-      "import sys;p=sys.executable.lower().replace('/','\\\\');sys.exit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,11)) else 0)",
+      "import sys;p=sys.executable.lower().replace('/','\\\\');sys.exit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,14)) else 0)",
     ],
     {
       stdio: "ignore",
