@@ -125,7 +125,7 @@ BRAND_WORDMARK_ROW = 3
 CYBERNETIC_RED = "\x1b[38;2;255;59;77m"
 ANSI_256_RED = "\x1b[38;5;197m"
 ANSI_RED = "\x1b[31m"
-_COLOR_ROLES = {"ok": "32", "warn": "33", "fail": "31", "accent": "36"}
+_COLOR_ROLES = {"ok": "32", "warn": "33", "fail": "31", "fail-bright": "1;91", "accent": "36"}
 
 
 def paint(value: str, role: str, *, color: bool, intensity: bool = False) -> str:

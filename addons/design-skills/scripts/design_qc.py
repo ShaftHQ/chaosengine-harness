@@ -14,11 +14,8 @@ def _load() -> None:
     engine = here.parent / _PACKAGE / "engine.py"
     loader = importlib.machinery.SourceFileLoader(_PACKAGE + "_engine", str(engine))
     code = loader.get_code(_PACKAGE + "_engine")
-    namespace = {
-        "__name__": __name__,
-        "__file__": str(here),
-        "__package__": __package__,
-    }
+    namespace = globals()
+    namespace["__file__"] = str(here)
     _bootstrap._call_with_frames_removed(eval, code, namespace)
     globals().update({key: value for key, value in namespace.items() if not key.startswith("__")})
 

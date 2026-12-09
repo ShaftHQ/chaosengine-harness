@@ -579,7 +579,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("CHAOS_ENGINE_SKIP_TOOLS", text)
         self.assertIn('python-version: "3.14"', text)
         self.assertIn("./.github/actions/setup-py", text)
-        self.assertIn("actions/checkout@v7", text)
+        self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", text)
 
     def test_batch_mode_runs_cells_and_writes_logs(self):
         cell = self._cell()

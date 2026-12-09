@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Regression tests for Epic #732: Web UI (#727) & 10-point video QC, 8-skill pack, and self-review engine."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "harness"))
+sys.path.insert(0, str(ROOT / "installer"))
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _valid_storyboard() -> dict:
+    return {
+        "hook_hold_sec": 2.2,
+        "transition_flash_frames": 0,
+        "mode": "a-roll",
+        "head_top_y": 150,
+        "caption_font": "Space Grotesk",
+        "is_rtl": False,
+        "cues": [{"text": "Clean engineering ships faster."}],
+        "beats": [
+            {"card_id": "card-hook", "mode": "a-roll", "head_top_y": 140, "overlays": [{"y_start": 940, "y_end": 1200}]},
+            {"card_id": "card-demo", "mode": "b-roll", "has_bottom_hud": True, "scale": 1.3},
+        ],
+        "sprites": [{"mode": "a-roll", "y_start": 950, "y_end": 1150}],
+        "audio": {"voice_lufs": -14.0, "voice_tp_db": -1.5, "bgm_lufs": -25.0, "bgm_vocal_pocket_eq_db": -4.5},
+        "presenter_trim_sec": 39.2,
+        "gaze_drop_sec": 39.8,
+        "outro_duration_sec": 1.8,
+        "outro_start_sec": 39.2,
+        "encode": {"fps": 30, "pix_fmt": "yuv420p", "crf": 19, "estimated_mb_per_sec": 1.05},
+    }
+
+
+class TestEpic732WebAndVideoQC(unittest.TestCase):
+    def test_mirrorgate_directivescan_and_axebarrier(self):
+        wm = _load(ROOT / "addons" / "design-skills" / "scripts" / "web_and_media_qc.py", "ce_wm_732")
+        surface_qc = ROOT / "addons" / "design-skills" / "scripts" / "design_qc.py"
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td) / "build"
+            (build / "md").mkdir(parents=True)
+            (build / "docs").mkdir()
+            (build / "index.html").write_text("<main>Home</main>", encoding="utf-8")
+            docs_html = "\n".join([
+                "<code>:::info ignored</code>",
+                "<p>:::warning unparsed</p>",
+                "<p>export const x = 1;</p>",
+            ])
+            (build / "docs" / "index.html").write_text(docs_html, encoding="utf-8")
+            (build / "llms.txt").write_text("- [Home](/)\n- [Docs](/docs)\n", encoding="utf-8")
+            orphan = build / "md" / "ghost.md"
+            orphan.write_text("# orphan\n", encoding="utf-8")
+            kept = build / "md" / "docs.md"
+            kept.write_text("# docs\n", encoding="utf-8")
+
+            mirror_hits = wm.purge_and_verify_static_mirrors(build)
+            self.assertEqual([], mirror_hits)
+            self.assertFalse(orphan.exists())
+            self.assertTrue(kept.exists())
+
+            dir_hits = wm.scan_built_html_directives(build)
+            self.assertEqual(2, len(dir_hits))
+            self.assertTrue(any(":::warning" in h for h in dir_hits))
+            self.assertTrue(any("ESM export" in h for h in dir_hits))
+
+            bad_axe = Path(td) / "bad.spec.ts"
+            bad_axe.write_text("await new AxeBuilder({ page }).analyze();\n", encoding="utf-8")
+            res_bad = subprocess.run([sys.executable, str(surface_qc), "axebarrier", str(bad_axe)], capture_output=True, text=True, check=False)
+            self.assertNotEqual(0, res_bad.returncode)
+
+            good_axe = Path(td) / "good.spec.ts"
+            good_axe.write_text(wm.SETTLED_THEME_AXE_BARRIER_JS + "\nawait new AxeBuilder({ page }).analyze();\n", encoding="utf-8")
+            res_good = subprocess.run([sys.executable, str(surface_qc), "axebarrier", str(good_axe)], capture_output=True, text=True, check=False)
+            self.assertEqual(0, res_good.returncode, res_good.stdout + res_good.stderr)
+
+    def test_short_storyboard_10_point_gate(self):
+        wm = _load(ROOT / "addons" / "design-skills" / "scripts" / "web_and_media_qc.py", "ce_wm_732_sb")
+        good = _valid_storyboard()
+        self.assertEqual([], wm.audit_short_storyboard_spec(good))
+
+        with tempfile.TemporaryDirectory() as td:
+            spec_file = Path(td) / "spec.json"
+            spec_file.write_text(json.dumps(good), encoding="utf-8")
+            cli = subprocess.run(
+                [sys.executable, str(ROOT / "addons" / "design-skills" / "scripts" / "short_pipeline.py"), "--audit-storyboard", str(spec_file)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(0, cli.returncode, cli.stdout)
+
+        bad = {
+            "hook_hold_sec": 1.0,
+            "transition_flash_frames": 2,
+            "mode": "a-roll",
+            "head_top_y": 80,
+            "caption_font": "sans-serif",
+            "is_rtl": True,
+            "cues": [{"text": "مرحبا مع Python بدون غلاف"}],
+            "beats": [
+                {"card_id": "dup", "mode": "a-roll", "overlays": [{"y_start": 400, "y_end": 700}]},
+                {"card_id": "dup", "mode": "b-roll", "has_bottom_hud": True, "scale": 1.0},
+            ],
+            "sprites": [
+                {"mode": "a-roll", "y_start": 300, "y_end": 500},
+                {"mode": "a-roll", "y_start": 950, "y_end": 1100},
+                {"mode": "a-roll", "y_start": 950, "y_end": 1100},
+            ],
+            "audio": {"voice_lufs": -18.0, "voice_tp_db": 0.0, "bgm_lufs": -20.0, "bgm_vocal_pocket_eq_db": -1.0},
+            "presenter_trim_sec": 39.7,
+            "gaze_drop_sec": 39.8,
+            "outro_duration_sec": 0.5,
+            "outro_start_sec": 39.0,
+            "encode": {"fps": 24, "pix_fmt": "yuv444p", "crf": 25, "estimated_mb_per_sec": 1.8},
+        }
+        hits = wm.audit_short_storyboard_spec(bad)
+        prefixes = {h.split(".", 1)[0] for h in hits}
+        self.assertEqual({str(i) for i in range(1, 11)}, prefixes, hits)
+
+
+class TestEpic732SkillsAndSelfReview(unittest.TestCase):
+    def test_perspectives_specialist_seats_and_owned_channel_preflight(self):
+        from runtime import perspectives
+
+        res = perspectives.evaluate_perspectives(
+            "Migrate auth schema across API",
+            seats=["architect", "security", "qa"],
+            positions={"Operator": "yes", "Skeptic": "yes", "Visionary": "yes", "Customer Advocate": "yes", "Finance Mind": "yes", "Technical Architect": "yes", "Security & Privacy Lead": "yes", "Principal QA / SDET": "yes"},
+        )
+        self.assertEqual(8, len(res["positions"]))
+        self.assertIsNotNone(res["blind_spot_check"])
+        self.assertIn("Technical Architect", res["domain_primary_seats"])
+
+        pre = _load(ROOT / "addons" / "owned-channel-comms" / "scripts" / "preflight.py", "ce_pre_732")
+        profile = {
+            "kind": "personal",
+            "channels": ["linkedin"],
+            "banned_openers": ["In today's fast-paced world"],
+            "allow_bilingual_tech_tokens": True,
+        }
+        r1 = pre.preflight_post("In today's fast-paced world, code wins.", platform="linkedin", voice_profile=profile, channel="linkedin")
+        self.assertTrue(any(f["code"] == "banned-opener" for f in r1["findings"]))
+        r2 = pre.preflight_post("كيف يعمل ChaosEngine?", platform="linkedin", voice_profile=profile, channel="linkedin")
+        self.assertTrue(any(f["code"] == "arabic-ascii-question-mark" for f in r2["findings"]))
+        self.assertFalse(any(f["code"] == "rtl-ltr-direction" for f in r2["findings"]))
+
+        evc = _load(ROOT / "addons" / "owned-channel-comms" / "scripts" / "extract_voice_card.py", "ce_evc_732")
+        with tempfile.TemporaryDirectory() as td:
+            old_cfg = os.environ.get("CHAOS_ENGINE_CONFIG_HOME")
+            os.environ["CHAOS_ENGINE_CONFIG_HOME"] = td
+            try:
+                self.assertEqual(Path(td) / "voice-cards", evc._default_voice_cards_dir())
+            finally:
+                if old_cfg is None:
+                    os.environ.pop("CHAOS_ENGINE_CONFIG_HOME", None)
+                else:
+                    os.environ["CHAOS_ENGINE_CONFIG_HOME"] = old_cfg
+
+    def test_harness_self_review_passes_and_is_origin_only(self):
+        self_review = _load(ROOT / "scripts" / "maint" / "harness_self_review.py", "ce_sr_732")
+        report = self_review.run_self_review(ROOT)
+        self.assertEqual("PASS", report["status"], report)
+        self.assertEqual(0, report["total_findings"], report)
+
+        inst = _load(ROOT / "installer" / "install.py", "ce_inst_732")
+        self.assertTrue(inst.is_origin_only(Path("scripts/maint/harness_self_review.py")))
+        self.assertTrue(inst.is_origin_only(Path("docs/maintainers/self-review-and-enhancement-playbook.md")))
+        bundle = {p.relative_to(ROOT).as_posix() for p in inst.source_files(ROOT)}
+        self.assertNotIn("scripts/maint/harness_self_review.py", bundle)
+        self.assertNotIn("docs/maintainers/self-review-and-enhancement-playbook.md", bundle)
+
+
+if __name__ == "__main__":
+    unittest.main()

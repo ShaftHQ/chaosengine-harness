@@ -582,6 +582,43 @@ def cmd_slidediff(qc, args) -> int:
     return qc.report("slidediff", qc.FAIL if hits else qc.PASS, compared=len(set(before) & set(after)), changed=changed, hits=hits)
 
 
+def _load_web_and_media_qc():
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "web_and_media_qc.py"
+    spec = importlib.util.spec_from_file_location("web_and_media_qc", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"missing {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cmd_mirrorgate(qc, args) -> int:
+    wm = _load_web_and_media_qc()
+    routes = tuple(args.route) if args.route else ("/", "/docs", "/llms.txt")
+    hits = wm.purge_and_verify_static_mirrors(Path(args.build_dir), mirror_subdir=args.mirror_subdir, required_routes=routes)
+    return qc.report("mirrorgate", qc.FAIL if hits else qc.PASS, hits=hits)
+
+
+def cmd_directivescan(qc, args) -> int:
+    wm = _load_web_and_media_qc()
+    hits = wm.scan_built_html_directives(Path(args.build_dir))
+    return qc.report("directivescan", qc.FAIL if hits else qc.PASS, hits=hits)
+
+
+def cmd_axebarrier(qc, args) -> int:
+    wm = _load_web_and_media_qc()
+    if args.print_js:
+        print(wm.SETTLED_THEME_AXE_BARRIER_JS)
+        return qc.PASS
+    if not args.target:
+        return qc.report("axebarrier", qc.USAGE, hits=["pass a test file path or --print-js"])
+    src = Path(args.target).read_text(encoding="utf-8", errors="replace")
+    hits = wm.validate_settled_theme_axe_test(src)
+    return qc.report("axebarrier", qc.FAIL if hits else qc.PASS, hits=hits)
+
+
 def register(add, qc) -> None:
     """Add the surface subcommands to design_qc's parser."""
     def bind(func):
@@ -643,3 +680,12 @@ def register(add, qc) -> None:
     p.add_argument("--expect", action="append", default=[], help="slide file (stem or name) that must change")
     p.add_argument("--chan", type=int, default=30, help="summed RGB difference that counts as a changed pixel")
     p.add_argument("--min-pct", type=float, default=0.02, help="percent of changed pixels that counts as a changed slide")
+    p = add("mirrorgate", bind(cmd_mirrorgate), "purge orphaned static mirrors and verify required built routes")
+    p.add_argument("build_dir")
+    p.add_argument("--mirror-subdir", default="md")
+    p.add_argument("--route", action="append", default=[])
+    p = add("directivescan", bind(cmd_directivescan), "scan built HTML prose for unparsed directives or leaked MDX ESM")
+    p.add_argument("build_dir")
+    p = add("axebarrier", bind(cmd_axebarrier), "validate Playwright axe-core test settled-theme barrier or print JS")
+    p.add_argument("target", nargs="?")
+    p.add_argument("--print-js", action="store_true")

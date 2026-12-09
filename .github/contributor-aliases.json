@@ -3,6 +3,26 @@
   "accountMerges": {
     "OmarElsheikh-QA": "OmarElsheikh1"
   },
+  "emailAliases": {
+    "Mohab.MohieElDeen@outlook.com": "MohabMohie",
+    "chaosengine@mail.grokbot.com": "MohabMohie",
+    "247170555+OmarElsheikh-QA@users.noreply.github.com": "OmarElsheikh1"
+  },
+  "epicConsolidations": {
+    "173": [166, 167, 177, 179],
+    "207": [192],
+    "238": [235, 236, 237],
+    "510": [496, 511],
+    "524": [514],
+    "627": [624],
+    "629": [636],
+    "644": [636, 639, 640],
+    "667": [661],
+    "668": [659, 660, 662],
+    "703": [697],
+    "731": [729, 730],
+    "732": [727]
+  },
   "issueAliases": {
     "697": [
       {

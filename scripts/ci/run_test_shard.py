@@ -271,10 +271,15 @@ def main(argv: list[str] | None = None) -> int:
             print("parse_junit_durations unavailable", file=sys.stderr)
             return 1
         durations = parse_junit_durations([Path(p) for p in args.write_timings])
+        compact = {
+            k: round(float(v), 1)
+            for k, v in durations.items()
+            if float(v) >= 1.0
+        }
         out = args.root / SHARD_TIMINGS_PATH
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(durations, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"wrote {len(durations)} file durations to {out}")
+        out.write_text(json.dumps(compact, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"wrote {len(compact)} file durations (>= 1.0s) to {out}")
         return 0
     if args.verify_no_stranded_tests:
         problems = verify_no_stranded_tests(args.root, args.total)

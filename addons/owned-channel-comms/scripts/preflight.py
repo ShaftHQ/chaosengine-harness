@@ -96,6 +96,17 @@ def detect_mixed_rtl_ltr(text: str) -> list[str]:
     return []
 
 
+def detect_bilingual_punctuation_bugs(text: str) -> list[str]:
+    """Flag Arabic questions ending with ASCII '?' instead of Arabic '؟'."""
+    findings: list[str] = []
+    for idx, line in enumerate(text.splitlines(), 1):
+        if re.search(r"[\u0600-\u06FF][^\n.!؟]*\?", line):
+            findings.append(
+                f"arabic-ascii-question-mark: line {idx} ends an Arabic question with ASCII '?' instead of '؟'"
+            )
+    return findings
+
+
 def validate_voice_profile(
     profile: dict,
     *,
@@ -145,6 +156,13 @@ def validate_voice_profile(
         if phrase and re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", draft_text or "", re.IGNORECASE):
             findings.append(f"voice-profile-banned-word: '{phrase}' found in draft")
 
+    first_line = next((ln.strip() for ln in (draft_text or "").splitlines() if ln.strip()), "")
+    if first_line:
+        for opener in profile.get("banned_openers", []):
+            phrase = str(opener).strip()
+            if phrase and first_line.casefold().startswith(phrase.casefold()):
+                findings.append(f"voice-profile-banned-opener: opening line starts with banned opener '{phrase}'")
+
     return findings
 
 
@@ -169,6 +187,8 @@ def preflight_post(
     for f in vp_findings:
         if "voice-profile-banned-word" in f:
             findings.append({"code": "banned-word", "detail": f})
+        elif "voice-profile-banned-opener" in f:
+            findings.append({"code": "banned-opener", "detail": f})
         elif "voice-profile-mismatch" in f or "voice-profile-invalid-kind" in f:
             findings.append({"code": "voice-profile-mismatch", "detail": f})
 
@@ -206,11 +226,15 @@ def preflight_post(
         if "utf8-mojibake" in f:
             findings.append({"code": "utf8-mojibake", "detail": f})
 
-    # 7. Mixed RTL/LTR direction sanity
-    dir_findings = detect_mixed_rtl_ltr(text)
-    for f in dir_findings:
-        if "rtl-ltr-direction" in f:
-            findings.append({"code": "rtl-ltr-direction", "detail": f})
+    # 7. Mixed RTL/LTR direction sanity & bilingual punctuation
+    for f in detect_bilingual_punctuation_bugs(text):
+        findings.append({"code": "arabic-ascii-question-mark", "detail": f})
+
+    if not voice_profile.get("allow_bilingual_tech_tokens", False):
+        dir_findings = detect_mixed_rtl_ltr(text)
+        for f in dir_findings:
+            if "rtl-ltr-direction" in f:
+                findings.append({"code": "rtl-ltr-direction", "detail": f})
 
     status = "PASS" if not findings else "FAIL"
     return {"status": status, "findings": findings, "hold": "awaiting-owner"}

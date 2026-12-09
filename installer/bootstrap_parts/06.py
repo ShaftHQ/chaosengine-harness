@@ -170,6 +170,96 @@ def pack_post_installs(project: Path) -> list[dict]:
     return found
 
 
+RAW_GITHUB_ORIGIN = "https://raw.githubusercontent.com"
+
+
+def _format_migrate_to_user_hint(repository: str = "ShaftHQ/chaosengine-harness") -> str:
+    if shutil.which("chaosengine-harness"):
+        cmd = "chaosengine-harness install --migrate-to-user"
+    elif os.name == "nt":
+        raw_ps1 = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.ps1"
+        cmd = f'$env:CHAOS_ENGINE_MIGRATE_TO_USER=1; irm "{raw_ps1}" | iex'
+    else:
+        raw_sh = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.sh"
+        cmd = f'curl -fsSL "{raw_sh}" | bash -s -- --migrate-to-user'
+    return (
+        "Existing .chaos-engine/ detected; keeping project scope.\n"
+        f"  To switch this project to global user scope, run:\n    {cmd}"
+    )
+
+
+def _pack_script_invocation(script_path: Path, entry: dict) -> tuple[list[str], dict[str, str]]:
+    args = list(entry.get("args") or ())
+    env = dict(os.environ)
+    if PurePosixPath(entry["script"]).name == "install_shaft_agentic_tools.py":
+        try:
+            script_text = script_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            script_text = ""
+        if "--ensure-up-to-date" in script_text:
+            if "--ensure-up-to-date" not in args:
+                args.append("--ensure-up-to-date")
+            if "--json" not in args:
+                args.append("--json")
+            env["SHAFT_MCP_BOOTSTRAP_BANNER_SHOWN"] = "1"
+    return [sys.executable, str(script_path), *args], env
+
+
+def _write_pack_post_install_log(project: Path, pack: str, stdout: str | None, stderr: str | None) -> Path | None:
+    safe_pack = re.sub(r"[^A-Za-z0-9._-]+", "-", str(pack or "pack")).strip("-") or "pack"
+    log_path = project / ".chaos-engine-state" / "logs" / f"pack-post-install-{safe_pack}.log"
+    chunks = [part for part in (stdout or "", stderr or "") if part]
+    if not chunks:
+        return None
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text("\n".join(chunks), encoding="utf-8")
+        return log_path
+    except OSError:
+        return None
+
+
+def _run_pack_command(
+    runner,
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    capture: bool,
+    pack: str,
+    verbose: bool,
+):
+    if runner is subprocess.run and capture:
+        completed = runner(  # nosec B603 - fixed interpreter, validated pack script and flag list.
+            argv,
+            cwd=cwd,
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        stdout = getattr(completed, "stdout", None)
+        stderr = getattr(completed, "stderr", None)
+        _write_pack_post_install_log(cwd, pack, stdout, stderr)
+        if verbose:
+            if stdout:
+                sys.stdout.write(stdout)
+                sys.stdout.flush()
+            if stderr:
+                sys.stderr.write(stderr)
+                sys.stderr.flush()
+        elif int(getattr(completed, "returncode", 0)) != 0 and stderr:
+            tail = "\n".join(stderr.strip().splitlines()[-10:])
+            if tail:
+                print(tail, file=sys.stderr)
+        return completed
+    return runner(  # nosec B603 - fixed interpreter, project script, validated flag list.
+        argv,
+        cwd=cwd,
+        check=False,
+    )
+
+
 def run_pack_post_install(
     project: Path,
     repository: str,
@@ -178,6 +268,8 @@ def run_pack_post_install(
     *,
     opener=urllib.request.urlopen,
     runner=subprocess.run,
+    capture: bool = True,
+    verbose: bool = False,
 ) -> int:
     """Run the local pack installer, or a sealed script from this install commit."""
     relative = PurePosixPath(entry["script"])
@@ -189,9 +281,17 @@ def run_pack_post_install(
             raise ValueError("CE-INSTALL-FAILED: pack postInstall script escapes the project")
     except OSError:
         pass
+    pack_name = str(entry.get("pack") or "pack")
     if local.is_file() and not local.is_symlink():
-        completed = runner(  # nosec B603 - fixed interpreter, project script, validated flag list.
-            [sys.executable, str(local), *entry["args"]], cwd=project, check=False
+        argv, env = _pack_script_invocation(local, entry)
+        completed = _run_pack_command(
+            runner,
+            argv,
+            cwd=project,
+            env=env,
+            capture=capture,
+            pack=pack_name,
+            verbose=verbose,
         )
         return int(completed.returncode)
     if os.environ.get("CHAOS_ENGINE_OFFLINE") == "1":
@@ -213,8 +313,15 @@ def run_pack_post_install(
     with tempfile.TemporaryDirectory(prefix="ce-pack-post-install-") as temporary:
         script = Path(temporary) / Path(entry["script"]).name
         script.write_bytes(content)
-        completed = runner(  # nosec B603 - fixed interpreter, pinned-commit script, validated flag list.
-            [sys.executable, str(script), *entry["args"]], cwd=project, check=False
+        argv, env = _pack_script_invocation(script, entry)
+        completed = _run_pack_command(
+            runner,
+            argv,
+            cwd=project,
+            env=env,
+            capture=capture,
+            pack=pack_name,
+            verbose=verbose,
         )
     return int(completed.returncode)
 
@@ -247,14 +354,23 @@ def _run_framework_offers(project: Path) -> None:
 def post_install_packs(args, result: dict) -> int:
     project = Path(args.project).resolve()
     commit = str(result.get("commit") or args.branch or "main")
+    verbose = bool(getattr(args, "verbose", False))
     worst = 0
     for entry in pack_post_installs(project):
         if args.skip_pack_post_install:
             print(f"Skipped {entry['pack']} pack postInstall (--skip-pack-post-install).", file=sys.stderr)
             continue
-        print(f"Running {entry['pack']} pack postInstall: {entry['script']}", file=sys.stderr)
+        if verbose:
+            print(f"Running {entry['pack']} pack postInstall: {entry['script']}", file=sys.stderr)
         try:
-            code = run_pack_post_install(project, args.repository, commit, entry)
+            code = run_pack_post_install(
+                project,
+                args.repository,
+                commit,
+                entry,
+                capture=True,
+                verbose=verbose,
+            )
         except (OSError, ValueError, urllib.error.URLError, RuntimeError) as error:
             code = 1
             print(f"{entry['pack']} pack postInstall could not start: {error}", file=sys.stderr)
@@ -455,7 +571,7 @@ def main() -> int:
     if scope_source == "default" and overlay and not migrate:
         scope = "project"
         print(
-            "Existing .chaos-engine/ detected; keeping project scope. Use --migrate-to-user to switch.",
+            _format_migrate_to_user_hint(getattr(args, "repository", None) or "ShaftHQ/chaosengine-harness"),
             file=sys.stderr,
         )
         if not getattr(args, "json", False) and not getattr(args, "quiet", False):
@@ -553,7 +669,11 @@ def main() -> int:
         elif not(isinstance(result,dict)and result.get("status")in{"dry-run","manifest-missing"}):
             root=Path(args.project).resolve();write_install_trace(root,result,reporter.traces);record_install_source(root,args.repository,args.branch)
         if not user and isinstance(result,dict)and result.get("status")not in{"upgrade-skipped","upgrade-failed","dry-run","manifest-missing"}:
-            post_install_code=post_install_packs(args,result);_run_framework_offers(Path(args.project).resolve())
+            if getattr(args,"_pack_post_install_done",False):
+                post_install_code=int(getattr(args,"_pack_post_install_code",0))
+            else:
+                post_install_code=post_install_packs(args,result)
+            _run_framework_offers(Path(args.project).resolve())
     except SyncKeepEdits as error:
         reporter.close()
         for path in error.paths:

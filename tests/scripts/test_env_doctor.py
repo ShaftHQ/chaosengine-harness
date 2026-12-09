@@ -180,7 +180,7 @@ class EnvDoctorTest(unittest.TestCase):
             expected = "skipped" if item["id"] == "ios-sim" else "absent"
             self.assertEqual(expected, item["state"], item["id"])
         states = _check_map(payload)
-        self.assertIn("4.54.0-20261123", states["grid"]["fixNext"])
+        self.assertIn("4.54.0-20261124", states["grid"]["fixNext"])
         self.assertIn("shm_size: 2gb", states["grid"]["fixNext"])
         self.assertIn("node-chromium", states["grid"]["fixNext"])
         self.assertIn("node-firefox", states["grid"]["fixNext"])
@@ -431,7 +431,7 @@ class EnvDoctorTest(unittest.TestCase):
 
     def test_readonly_never_invokes_mutating_commands(self) -> None:
         banned = [
-            ["docker", "pull", "selenium/standalone-chromium:4.54.0-20261123"],
+            ["docker", "pull", "selenium/standalone-chromium:4.54.0-20261124"],
             ["npm", "install", "-g", "appium"],
             ["sdkmanager", "--install", "platform-tools"],
             ["appium", "driver", "install", "uiautomator2"],
@@ -529,7 +529,7 @@ class EnvDoctorTest(unittest.TestCase):
             self.assertIn(needle, doctor_text)
         matrix_text = matrix.decode("utf-8")
         for needle in (
-            "4.54.0-20261123",
+            "4.54.0-20261124",
             "shm_size: 2gb",
             "SE_NODE_MAX_SESSIONS",
             "SE_NODE_OVERRIDE_MAX_SESSIONS=true",

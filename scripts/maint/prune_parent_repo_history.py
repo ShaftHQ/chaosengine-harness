@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "harness"))
 from runtime.credits import (  # noqa: E402
     DEFAULT_REPO,
+    build_consolidation_maps,
+    deduplicate_contributors,
+    expand_consolidated_issue_numbers,
     gh_json,
     is_bot_account,
     load_contributor_aliases,
@@ -122,52 +125,133 @@ def _canonical_person(
     }
 
 
-def _canonicalize_existing_trailer(name: str, email: str, aliases: dict[str, Any]) -> str | None:
+def parse_mailmap(text: str) -> dict[tuple[str, str], tuple[str, str]]:
+    """Parse all 4 gitmailmap(5) shapes into {(commit_name_cf, commit_email_cf): (proper_name, proper_email)}."""
+    mapping: dict[tuple[str, str], tuple[str, str]] = {}
+    email_re = re.compile(r"<([^<>]+)>")
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        matches = list(email_re.finditer(line))
+        if len(matches) == 1:
+            m0 = matches[0]
+            proper_name = line[: m0.start()].strip()
+            commit_email = m0.group(1).strip()
+            if proper_name and commit_email:
+                mapping[("", commit_email.casefold())] = (proper_name, commit_email)
+        elif len(matches) >= 2:
+            m0, m1 = matches[0], matches[1]
+            proper_name = line[: m0.start()].strip()
+            proper_email = m0.group(1).strip()
+            commit_name = line[m0.end() : m1.start()].strip()
+            commit_email = m1.group(1).strip()
+            if commit_email and proper_email:
+                mapping[(commit_name.casefold(), commit_email.casefold())] = (proper_name, proper_email)
+    return mapping
+
+
+def load_mailmap(repo: Path) -> dict[tuple[str, str], tuple[str, str]]:
+    path = Path(repo) / ".mailmap"
+    if not path.is_file():
+        return {}
+    return parse_mailmap(path.read_text(encoding="utf-8", errors="replace"))
+
+
+def normalize_git_identity(
+    name: str,
+    email: str,
+    *,
+    mailmap: dict[tuple[str, str], tuple[str, str]],
+    aliases: dict[str, Any],
+    is_committer: bool = False,
+) -> tuple[str, str]:
+    """Normalize primary author/committer header via .mailmap -> emailAliases -> noreply."""
+    cur_name = name.strip()
+    cur_email = email.strip()
+    if is_committer and cur_name == "GitHub" and cur_email.casefold() == "noreply@github.com":
+        return ("GitHub", "noreply@github.com")
+
+    mapped = mailmap.get((cur_name.casefold(), cur_email.casefold())) or mailmap.get(("", cur_email.casefold()))
+    if mapped is not None:
+        m_name, m_email = mapped
+        if m_name:
+            cur_name = m_name
+        if m_email:
+            cur_email = m_email
+
+    email_aliases = {str(k).strip().casefold(): str(v).strip() for k, v in (aliases.get("emailAliases") or {}).items() if k and v}
+    alias_login = email_aliases.get(cur_email.casefold())
+    if alias_login:
+        person = _canonical_person(alias_login, aliases, name=cur_name)
+        if person:
+            return (person["name"], person["email"])
+
+    m = _NOREPLY_RE.match(cur_email)
+    if m:
+        uid_str, login = m.group(1) or "", m.group(2)
+        person = _canonical_person(login, aliases, uid=uid_str or None, name=cur_name)
+        if person:
+            return (person["name"], person["email"])
+
+    return (cur_name, cur_email)
+
+
+def _canonicalize_existing_trailer(name: str, email: str, aliases: dict[str, Any]) -> dict[str, Any] | None:
     em = email.strip()
     m = _NOREPLY_RE.match(em)
     if m:
         uid_str, login = m.group(1) or "", m.group(2)
         if is_bot_account(login):
             return None
-        person = _canonical_person(login, aliases, uid=uid_str or None, name=name)
-        return person["trailer"] if person else None
+        return _canonical_person(login, aliases, uid=uid_str or None, name=name)
     local = em.split("@", 1)[0]
     if is_bot_account(local) or is_bot_account(name) or "grokbot.com" in em.casefold():
         return None
+    email_aliases = {str(k).strip().casefold(): str(v).strip() for k, v in (aliases.get("emailAliases") or {}).items() if k and v}
+    alias_login = email_aliases.get(em.casefold())
+    if alias_login:
+        return _canonical_person(alias_login, aliases, name=name)
     merged = resolve_account_merge(name.strip(), aliases)
     if merged.casefold() != name.strip().casefold():
-        person = _canonical_person(merged, aliases)
-        return person["trailer"] if person else None
+        return _canonical_person(merged, aliases)
     ov = aliases.get("userOverrides") or {}
     for canonical_login, meta in ov.items():
         if isinstance(meta, dict) and str(meta.get("name") or "").strip().casefold() == name.strip().casefold():
-            person = _canonical_person(canonical_login, aliases)
-            return person["trailer"] if person else None
-    return f"Co-authored-by: {name.strip()} <{em}>"
+            return _canonical_person(canonical_login, aliases)
+    nm = name.strip()
+    return {"login": nm.casefold() or em.casefold(), "id": None, "name": nm, "email": em, "trailer": f"Co-authored-by: {nm} <{em}>"}
 
 
-def _rewrite_commit_message(message: str, added_people: list[dict[str, Any]], aliases: dict[str, Any]) -> str:
+def _rewrite_commit_message(
+    message: str,
+    added_people: list[dict[str, Any]],
+    aliases: dict[str, Any],
+    *,
+    primary_author_email: str = "",
+    primary_author_login: str = "",
+) -> str:
     body_lines: list[str] = []
-    seen_trailers: dict[str, str] = {}
+    candidates: list[dict[str, Any]] = []
     for line in message.splitlines():
         m = _COAUTHOR_RE.match(line)
         if m:
             canon = _canonicalize_existing_trailer(m.group(1), m.group(2), aliases)
             if canon:
-                email_key = canon.rsplit("<", 1)[-1].rstrip(">").casefold()
-                seen_trailers.setdefault(email_key, canon)
+                candidates.append(canon)
             continue
         body_lines.append(line)
     for person in added_people:
-        canon = str(person.get("trailer") or "")
-        if canon:
-            email_key = str(person.get("email") or "").casefold()
-            seen_trailers.setdefault(email_key, canon)
+        if person and person.get("trailer"):
+            candidates.append(person)
+    ex_logins = {primary_author_login.strip().casefold()} if primary_author_login.strip() else set()
+    ex_emails = {primary_author_email.strip().casefold()} if primary_author_email.strip() else set()
+    unique = deduplicate_contributors(candidates, exclude_logins=ex_logins, exclude_emails=ex_emails)
     while body_lines and not body_lines[-1].strip():
         body_lines.pop()
-    if not seen_trailers:
+    if not unique:
         return "\n".join(body_lines) + "\n"
-    ordered = sorted(seen_trailers.values(), key=str.casefold)
+    ordered = sorted((str(c["trailer"]) for c in unique), key=str.casefold)
     return "\n".join(body_lines) + "\n\n" + "\n".join(ordered) + "\n"
 
 
@@ -187,11 +271,11 @@ def _read_git_commits(repo: Path, base_rev: str | None) -> list[dict[str, Any]]:
     probe = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{base_rev}^"], cwd=repo, capture_output=True, text=True, check=False) if base_rev else None
     if base_rev and (probe is None or probe.returncode != 0):
         rev_spec = f"{base_rev}..HEAD"
-    fmt = "%H%x1f%P%x1f%T%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B%x1e"
-    out = subprocess.check_output(["git", "log", "--reverse", "--topo-order", f"--format={fmt}", rev_spec], cwd=repo, text=True, encoding="utf-8", errors="replace")
+    fmt = "%H%x1f%P%x1f%T%x1f%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd%x1f%B%x1e"
+    out = subprocess.check_output(["git", "log", "--reverse", "--topo-order", "--date=raw", f"--format={fmt}", rev_spec], cwd=repo, text=True, encoding="utf-8", errors="replace")
     rows: list[dict[str, Any]] = []
     if base_rev and (probe is None or probe.returncode != 0):
-        root_out = subprocess.check_output(["git", "log", "-n", "1", f"--format={fmt}", base_rev], cwd=repo, text=True, encoding="utf-8", errors="replace")
+        root_out = subprocess.check_output(["git", "log", "-n", "1", "--date=raw", f"--format={fmt}", base_rev], cwd=repo, text=True, encoding="utf-8", errors="replace")
         out = root_out + out
     seen: set[str] = set()
     for rec in out.split("\x1e"):
@@ -205,16 +289,22 @@ def _read_git_commits(repo: Path, base_rev: str | None) -> list[dict[str, Any]]:
         if sha in seen:
             continue
         seen.add(sha)
+        ad_raw = parts[5].strip() or "0 +0000"
+        cd_raw = parts[8].strip() or "0 +0000"
+        at_epoch = int((ad_raw.split() or ["0"])[0])
+        ct_epoch = int((cd_raw.split() or ["0"])[0])
         rows.append({
             "sha": sha,
             "parents": [p for p in parts[1].split() if p],
             "tree": parts[2].strip(),
             "authorName": parts[3],
             "authorEmail": parts[4],
-            "authorTime": int(parts[5] or 0),
+            "authorTime": at_epoch,
+            "authorDateRaw": ad_raw,
             "committerName": parts[6],
             "committerEmail": parts[7],
-            "committerTime": int(parts[8] or 0),
+            "committerTime": ct_epoch,
+            "committerDateRaw": cd_raw,
             "message": parts[9],
         })
     return rows
@@ -232,6 +322,7 @@ def plan_retroactive_attribution(
 ) -> dict[str, Any]:
     """Build 4-tier issue -> non-merge fixing commit plan and canonical Co-authored-by attribution."""
     aliases = load_contributor_aliases(repo)
+    mailmap = load_mailmap(repo)
     commits = _read_git_commits(repo, base_rev)
     commit_by_sha = {c["sha"]: c for c in commits}
     non_merge_commits = [c for c in commits if len(c["parents"]) <= 1]
@@ -252,10 +343,12 @@ def plan_retroactive_attribution(
     for num, row in issues_by_num.items():
         u = row.get("user") if isinstance(row.get("user"), dict) else {}
         add_person(num, str(u.get("login") or ""), u.get("id"), str(u.get("name") or ""), str(u.get("type") or ""))
+    comments_by_num: dict[int, list[dict[str, Any]]] = {}
     for row in comments_data:
         tail = str(row.get("issue_url") or "").rsplit("/", 1)[-1]
         if tail.isdigit():
             num = int(tail)
+            comments_by_num.setdefault(num, []).append(row)
             u = row.get("user") if isinstance(row.get("user"), dict) else {}
             add_person(num, str(u.get("login") or ""), u.get("id"), str(u.get("name") or ""), str(u.get("type") or ""))
     for ns, items in (aliases.get("issueAliases") or {}).items():
@@ -264,9 +357,10 @@ def plan_retroactive_attribution(
                 if isinstance(entry, dict) and entry.get("login"):
                     add_person(int(ns), str(entry["login"]), entry.get("id"), str(entry.get("name") or ""))
 
+    children_of, parents_of = build_consolidation_maps(issues_by_num, comments_by_num, aliases.get("epicConsolidations"))
     commit_issues: dict[str, set[int]] = {c["sha"]: set() for c in commits}
     issue_to_commits: dict[int, set[str]] = {n: set() for n in valid_issues}
-    tier_hits = {"tier1": 0, "tier2": 0, "tier3": 0, "tier4": 0}
+    tier_hits = {"tier0_consolidated": 0, "tier1": 0, "tier2": 0, "tier3": 0, "tier4": 0}
 
     def bind(num: int, sha: str, tier: str) -> None:
         if sha not in commit_by_sha or num not in valid_issues:
@@ -313,31 +407,66 @@ def plan_retroactive_attribution(
     # Tier 4: Nearest-prior non-merge commit (<= closed_at + 300s) for closed-completed issues lacking binding
     closed_issues = [
         row for row in issues_by_num.values()
-        if str(row.get("state") or "").casefold() == "closed" and str(row.get("state_reason") or "").casefold() != "not_planned"
+        if str(row.get("state") or "").casefold() == "closed"
+        and (str(row.get("state_reason") or "").casefold() != "not_planned" or int(row["number"]) in parents_of)
     ]
     for row in closed_issues:
         num = int(row["number"])
-        if issue_to_commits[num] or not non_merge_commits:
+        if issue_to_commits[num] or not non_merge_commits or parents_of.get(num):
             continue
         cutoff = _parse_iso_epoch(str(row.get("closed_at") or "")) + 300
         idx = bisect.bisect_right(non_merge_times, cutoff) - 1
         chosen = non_merge_commits[idx]["sha"] if idx >= 0 else first_sha
         bind(num, chosen, "tier4")
 
+    # Tier 0: Transitive Epic-to-Child commit propagation (#731)
+    for parent_epic in sorted(issue_to_commits):
+        bound_shas = sorted(issue_to_commits[parent_epic])
+        if not bound_shas:
+            continue
+        descendants = expand_consolidated_issue_numbers({parent_epic}, children_of) - {parent_epic}
+        for child_num in sorted(descendants):
+            if child_num not in valid_issues:
+                continue
+            for sha in bound_shas:
+                bind(child_num, sha, "tier0_consolidated")
+
     planned_messages: dict[str, str] = {}
+    planned_headers: dict[str, dict[str, str]] = {}
     for c in commits:
+        an, ae = normalize_git_identity(c["authorName"], c["authorEmail"], mailmap=mailmap, aliases=aliases, is_committer=False)
+        cn, ce = normalize_git_identity(c["committerName"], c["committerEmail"], mailmap=mailmap, aliases=aliases, is_committer=True)
+        if (an, ae, cn, ce) != (c["authorName"], c["authorEmail"], c["committerName"], c["committerEmail"]):
+            planned_headers[c["sha"]] = {
+                "authorName": an,
+                "authorEmail": ae,
+                "committerName": cn,
+                "committerEmail": ce,
+            }
+        m_nr = _NOREPLY_RE.match(ae)
+        pa_login = resolve_account_merge(m_nr.group(2), aliases) if m_nr else ""
         people: list[dict[str, Any]] = []
         for num in sorted(commit_issues[c["sha"]]):
             people.extend(issue_people.get(num, {}).values())
-        new_msg = _rewrite_commit_message(c["message"], people, aliases)
+        new_msg = _rewrite_commit_message(
+            c["message"],
+            people,
+            aliases,
+            primary_author_email=ae,
+            primary_author_login=pa_login,
+        )
         if new_msg != c["message"]:
             planned_messages[c["sha"]] = new_msg
 
-    # Verify all closed-completed human contributors are covered in planned commit messages
+    # Verify all closed human contributors are covered in planned commit messages or primary author
     credited_emails_by_issue: dict[int, set[str]] = {}
     for c in commits:
         msg = planned_messages.get(c["sha"], c["message"])
         emails = {m.group(2).casefold() for m in _COAUTHOR_RE.finditer(msg)}
+        hdr = planned_headers.get(c["sha"])
+        ae_norm = (hdr["authorEmail"] if hdr else c["authorEmail"]).strip().casefold()
+        if ae_norm:
+            emails.add(ae_norm)
         for num in commit_issues[c["sha"]]:
             credited_emails_by_issue.setdefault(num, set()).update(emails)
 
@@ -349,13 +478,16 @@ def plan_retroactive_attribution(
             if p["email"].casefold() not in covered:
                 uncredited.append({"issue": num, "login": p["login"], "email": p["email"]})
 
+    rewritten_shas = planned_messages.keys() | planned_headers.keys()
     return {
         "totalCommits": len(commits),
-        "rewrittenCommitCount": len(planned_messages),
+        "rewrittenCommitCount": len(rewritten_shas),
+        "rewrittenHeaderCount": len(planned_headers),
         "closedCompletedIssues": len(closed_issues),
         "tierHits": tier_hits,
         "uncreditedClosedIssueContributors": uncredited,
         "plannedMessages": planned_messages,
+        "plannedHeaders": planned_headers,
         "commits": commits,
     }
 
@@ -364,6 +496,7 @@ def rewrite_attribution_dag(repo: Path, plan: dict[str, Any], *, target_ref: str
     """Pure-Python topological git commit-tree DAG rewriter preserving trees, timestamps, and merges."""
     sha_map: dict[str, str] = {}
     head_out = ""
+    planned_headers = plan.get("plannedHeaders") or {}
     for c in plan["commits"]:
         old_sha = c["sha"]
         new_parents = [sha_map.get(p, p) for p in c["parents"]]
@@ -371,13 +504,14 @@ def rewrite_attribution_dag(repo: Path, plan: dict[str, Any], *, target_ref: str
         for p in new_parents:
             cmd.extend(["-p", p])
         msg = plan["plannedMessages"].get(old_sha, c["message"])
+        hdr = planned_headers.get(old_sha, {})
         env = dict(os.environ)
-        env["GIT_AUTHOR_NAME"] = c["authorName"]
-        env["GIT_AUTHOR_EMAIL"] = c["authorEmail"]
-        env["GIT_AUTHOR_DATE"] = f"{c['authorTime']} +0000"
-        env["GIT_COMMITTER_NAME"] = c["committerName"]
-        env["GIT_COMMITTER_EMAIL"] = c["committerEmail"]
-        env["GIT_COMMITTER_DATE"] = f"{c['committerTime']} +0000"
+        env["GIT_AUTHOR_NAME"] = hdr.get("authorName", c["authorName"])
+        env["GIT_AUTHOR_EMAIL"] = hdr.get("authorEmail", c["authorEmail"])
+        env["GIT_AUTHOR_DATE"] = str(c.get("authorDateRaw") or f"{c['authorTime']} +0000")
+        env["GIT_COMMITTER_NAME"] = hdr.get("committerName", c["committerName"])
+        env["GIT_COMMITTER_EMAIL"] = hdr.get("committerEmail", c["committerEmail"])
+        env["GIT_COMMITTER_DATE"] = str(c.get("committerDateRaw") or f"{c['committerTime']} +0000")
         new_sha = subprocess.check_output(cmd, cwd=repo, input=msg, text=True, encoding="utf-8", env=env).strip()
         sha_map[old_sha] = new_sha
         head_out = new_sha
@@ -404,6 +538,9 @@ def main(argv: list[str] | None = None) -> int:
         ("--repo", {"type": Path, "default": ROOT}),
         ("--base-rev", {"default": "1da0115"}),
         ("--retroactive-audit", {"action": "store_true"}),
+        ("--rewrite-attribution", {"action": "store_true"}),
+        ("--apply", {"action": "store_true"}),
+        ("--offline", {"action": "store_true"}),
         ("--report-out", {"type": Path, "default": None}),
         ("--execute", {"action": "store_true"}),
         ("--mirror-dir", {"type": Path, "default": None}),
@@ -414,10 +551,43 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(f, **kw)
     a = p.parse_args(argv)
     repo = a.repo.resolve()
+    if a.rewrite_attribution:
+        base_rev: str | None = a.base_rev
+        if base_rev in {"", "ALL", "root"}:
+            base_rev = None
+        elif base_rev == "1da0115":
+            probe = subprocess.run(["git", "rev-parse", "--verify", "--quiet", base_rev], cwd=repo, capture_output=True, text=True, check=False)
+            if probe.returncode != 0:
+                base_rev = None
+        if a.offline:
+            issues_data, comments_data, prs_data = [], [], []
+        else:
+            issues_data, comments_data, prs_data = _fetch_repo_attribution_data(a.remote)
+        plan = plan_retroactive_attribution(repo, base_rev=base_rev, issues_data=issues_data, comments_data=comments_data, prs_data=prs_data)
+        summary = {k: v for k, v in plan.items() if k not in {"plannedMessages", "plannedHeaders", "commits"}}
+        summary["mode"] = "apply" if a.apply else ("mirror" if a.mirror_dir is not None else "dry-run")
+        summary["offline"] = bool(a.offline)
+        if a.apply:
+            if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo, text=True).strip():
+                print("refusing --apply: requires clean worktree", file=sys.stderr)
+                return 2
+            new_head = rewrite_attribution_dag(repo, plan, target_ref=f"refs/heads/{a.branch}")
+            summary["rewrittenHead"] = new_head
+        elif a.mirror_dir is not None:
+            m = a.mirror_dir.resolve()
+            if m == repo or m.exists():
+                print("refusing --mirror-dir: target must be a fresh non-existent directory", file=sys.stderr)
+                return 2
+            subprocess.check_call(["git", "clone", "--no-local", str(repo), str(m)])
+            new_head = rewrite_attribution_dag(m, plan, target_ref=f"refs/heads/{a.branch}")
+            summary["mirrorDir"] = str(m)
+            summary["rewrittenHead"] = new_head
+        print(json.dumps(summary, indent=2) if a.json else f"rewrite-attribution ({summary['mode']}): {summary['rewrittenCommitCount']}/{summary['totalCommits']} commits (headers={summary['rewrittenHeaderCount']})")
+        return 0
     if a.retroactive_audit:
         issues_data, comments_data, prs_data = _fetch_repo_attribution_data(a.remote)
         plan = plan_retroactive_attribution(repo, base_rev=a.base_rev, issues_data=issues_data, comments_data=comments_data, prs_data=prs_data)
-        summary = {k: v for k, v in plan.items() if k not in {"plannedMessages", "commits"}}
+        summary = {k: v for k, v in plan.items() if k not in {"plannedMessages", "plannedHeaders", "commits"}}
         out_path = a.report_out or (repo / "dist" / "retroactive-attribution-report.json")
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

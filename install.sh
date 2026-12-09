@@ -1382,6 +1382,14 @@ fi
 [ "$maven_tools_mode" = "docker" ] && set -- "$@" --maven-tools-mode docker
 [ -n "$interactive" ] && set -- "$@" "--interactive"
 [ -n "$verbose" ] && set -- "$@" "--verbose"
+case "${CHAOS_ENGINE_MIGRATE_TO_USER:-}" in
+  1|true|TRUE|yes|YES)
+    case " $forwarded_flags " in
+      *" --migrate-to-user "*) ;;
+      *) forwarded_flags="$forwarded_flags --migrate-to-user" ;;
+    esac
+    ;;
+esac
 # shellcheck disable=SC2086
 for forwarded_flag in $forwarded_flags; do
   set -- "$@" "$forwarded_flag"

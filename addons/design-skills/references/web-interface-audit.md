@@ -75,6 +75,10 @@ and [W04](web-craft/micro-polish.md).
 - Semantic-only changes get a pixel diff: reduced motion,
   `document.fonts.ready`, full-page screenshot; the pixel diff (bbox diff) must be
   empty (e.g. PIL `getbbox()` is None).
+- Static build & settled-theme axe gates via `design_qc.py` / `surface_qc.py`:
+  - `mirrorgate <build_dir>`: delete orphaned `/md/*` and unbacked `llms*.txt` files and verify required routes resolve to non-empty artifacts.
+  - `directivescan <build_dir>`: scan visible HTML prose (outside `<pre>`/`<code>`/`<script>`) for unparsed `:::info`/`:::tip`/`:::warning`/`:::danger` admonitions and leaked MDX ESM `import`/`export` statements.
+  - `axebarrier <test_file>` (`--print-js`): enforce `document.fonts.ready`, double `requestAnimationFrame`, `data-theme`, and settled contrast (`>= 3.0` on `article h1`, `>= 4.5` on `article p`, `article code`, `.theme-last-updated`) across two consecutive snapshots before `AxeBuilder.analyze()`.
 
 ## Sources
 

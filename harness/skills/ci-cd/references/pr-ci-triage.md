@@ -13,7 +13,7 @@ Load whenever PR CI has red jobs. Diagnose all failing jobs together before edit
 | Product regression | Fails in single-file run | Fix root cause + compact table-driven test |
 | Shard global leak | Passes solo, fails after peer file | Isolate `sys.modules`, `cwd`, `os.environ`, temp dirs |
 | Repo budget/doc drift | Size cap, listing chars, stale index/map | Regenerate artifacts / prune dead code cleanly |
-| Runner/workflow flake | Network timeout, shell quoting, missing tool | Fix workflow quoting or pin cleanly |
+| Runner/workflow flake | Network timeout, shell quoting, missing tool, runner preemption (`runner lost communication` / `cancelled at 0s` on hosted macOS/Windows) | Inspect workflow steps first; separate hosted runner reclaim from deterministic assertion/lint failures before re-running, fix quoting, and pin all external GitHub Actions (`workflows/*.yml` and `actions/*/action.yml`) to full 40-char commit SHAs |
 
 ## 2. Cross-OS & Launcher Failure Signatures
 

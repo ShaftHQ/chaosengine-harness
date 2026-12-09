@@ -1161,6 +1161,9 @@ if ($ProvisionPythonShim) {
 }
 
 $interactiveRequested = $Interactive
+if ($env:CHAOS_ENGINE_MIGRATE_TO_USER -in @("1", "true", "TRUE")) {
+    $MigrateToUser = $true
+}
 
 $source = Resolve-ChaosEngineSource
 $repository = [string]$source.Repository

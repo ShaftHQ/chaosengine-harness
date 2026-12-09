@@ -12,6 +12,22 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+
+def _default_voice_cards_dir() -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        for candidate in (parent / "harness", parent / ".chaos-engine"):
+            if (candidate / "runtime" / "user_paths.py").is_file():
+                if str(candidate) not in sys.path:
+                    sys.path.insert(0, str(candidate))
+                break
+    try:
+        from runtime.user_paths import config_dir
+
+        return config_dir() / "voice-cards"
+    except ImportError:
+        return Path.home() / ".config" / "chaos-engine" / "voice-cards"
+
 _TRANSITIONS = ("however", "instead", "specifically", "meanwhile", "because", "therefore", "still", "yet", "first", "finally")
 _CONTRACTIONS = re.compile(r"\b[a-zA-Z]+(?:'t|'re|'ve|'ll|'m|'s|'d)\b")
 _WORDS = re.compile(r"[A-Za-z0-9']+")
@@ -190,7 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--kind", choices=("personal", "org"), default="personal")
     p.add_argument("--samples-dir", type=Path, default=None)
     p.add_argument("--samples", type=Path, default=None)
-    p.add_argument("--out-root", type=Path, default=Path("."))
+    p.add_argument("--out", type=Path, default=None, help="Output directory or JSON file path (defaults to user_paths.config_dir()/voice-cards)")
+    p.add_argument("--out-root", type=Path, default=None)
     p.add_argument("--banned-words", default="")
     p.add_argument("--signature-phrases", default="")
     p.add_argument("--corrections", default="")
@@ -222,9 +239,20 @@ def main(argv: list[str] | None = None) -> int:
         signature_phrases=[x for x in a.signature_phrases.split(",") if x.strip()],
         corrections=[x for x in a.corrections.split(",") if x.strip()],
     )
-    vp_dir = a.out_root / ".chaos-engine-user" / "voice-profiles"
+    if a.out is not None:
+        if a.out.suffix.lower() == ".json":
+            json_path = a.out
+            vp_dir = a.out.parent
+        else:
+            vp_dir = a.out
+            json_path = vp_dir / f"{a.name}.json"
+    elif a.out_root is not None:
+        vp_dir = a.out_root / ".chaos-engine-user" / "voice-profiles"
+        json_path = vp_dir / f"{a.name}.json"
+    else:
+        vp_dir = _default_voice_cards_dir()
+        json_path = vp_dir / f"{a.name}.json"
     vp_dir.mkdir(parents=True, exist_ok=True)
-    json_path = vp_dir / f"{a.name}.json"
     md_path = vp_dir / "VOICE-CARD.md"
     json_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
     md_path.write_text(render_voice_card_md(profile), encoding="utf-8")
