@@ -16,12 +16,12 @@ Baseline **median (p50)**, **tail (p95 / p99)**, **interpreter/VM floor**, and *
 
 ## 2. Cold-Start, Daemonization & Fallback Discipline
 
-- Measure bare runtime spawn cost (`floor_ms`) separately from module import and I/O cost.
-- Keep hot CLI/hook entrypoints dependency-free (stdlib only, lazy capability imports over eager multi-shard `eval()` loaders).
-- For repeated per-tool hook invocations, use a persistent per-session worker (`hook_daemon.py` via `AF_UNIX` / authenticated `127.0.0.1` loopback) with `mtime` cache invalidation, bounded idle auto-exit (`IDLE_S = 300.0`), and fail-open direct fallback.
-- Provide zero-dependency local lexical (BM25) fallback over `harness-index.json` + local `wiki/*.md` before failing on optional external vector/graph stores.
-- **Multi-signal forward progress over fixed wall clocks:** measure long-running local jobs via composite progress (descendant process-tree CPU + stdio + target DB/WAL/artifact byte and mtime growth) rather than parent-shim-only CPU ticks or arbitrary wall-clock cutoffs.
-- Replace repeated subprocess calls inside loops with batched in-process checks or short-lived cached indexes.
+- Measure bare spawn cost (`floor_ms`) separately from imports and I/O.
+- Keep hot CLI/hook entrypoints stdlib-only with lazy imports rather than eager multi-shard loaders.
+- For repeated per-tool hooks, use a persistent per-session worker (`hook_daemon.py` over `AF_UNIX` / authenticated `127.0.0.1`) with `mtime` invalidation, idle auto-exit (`IDLE_S = 300.0`), and fail-open direct fallback.
+- Fall back to local lexical search (BM25) over `harness-index.json` and `wiki/*.md` before failing on optional vector/graph stores.
+- **Multi-signal progress over fixed wall clocks:** track descendant CPU + stdio + DB/WAL/artifact byte/mtime growth rather than parent-only CPU or fixed cutoffs.
+- Replace per-item subprocess loops with batched in-process checks or short-lived caches.
 
 ## 3. Common Bottleneck Checklist
 

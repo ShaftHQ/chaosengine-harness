@@ -174,8 +174,10 @@ def _apply_shared_store_doctor(project: Path, components: object) -> None:
 
 
 def _running_under_tests() -> bool:
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("PYTEST_XDIST_WORKER") or "pytest" in sys.modules:
+        return True
     argv = " ".join(sys.argv)
-    return "unittest" in argv or "tests/scripts" in argv
+    return "unittest" in argv or "tests/scripts" in argv or "pytest" in argv
 
 
 def same_consumer_location(left: Path | str, right: Path | str) -> bool:

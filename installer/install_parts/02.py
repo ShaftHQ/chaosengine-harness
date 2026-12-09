@@ -38,8 +38,12 @@ def _stop_hook_daemon(project: Path) -> None:
             doc = json.loads(ep.read_text(encoding="utf-8"))
             if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
                 pids.append(doc["pid"])
-    base = Path(__file__).resolve()
-    cands = [runtime_module(checkout_root(), "proc_utils.py"), base.parent / "runtime" / "proc_utils.py", base.parents[1] / "harness" / "runtime" / "proc_utils.py"]
+    cands = [runtime_module(checkout_root(), "proc_utils.py")]
+    if "__file__" in globals():
+        base = Path(__file__).resolve()
+        cands.append(base.parent / "runtime" / "proc_utils.py")
+        if len(base.parents) > 1:
+            cands.append(base.parents[1] / "harness" / "runtime" / "proc_utils.py")
     proc_mod = next((p for p in cands if p.is_file()), None)
     terminate_fn = None
     if proc_mod is not None:

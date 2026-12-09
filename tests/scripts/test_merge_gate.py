@@ -1139,6 +1139,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
             snap = dict(no_waiver, stateDir=tmp)
             self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge 704 --merge", probe=lambda *_a, **_k: dict(snap, checks=[base_ok])))
             self.assertFalse(_json.loads(wf.read_text(encoding="utf-8")).get("consumedAt"))
+            self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge 704 --merge", probe=lambda *_a, **_k: dict(snap, files=[{"path": "README.md"}])))
+            self.assertFalse(_json.loads(wf.read_text(encoding="utf-8")).get("consumedAt"))
             self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge 704 --merge", probe=lambda *_a, **_k: snap))
             self.assertTrue(_json.loads(wf.read_text(encoding="utf-8")).get("consumedAt"))
             self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(snap))
@@ -1213,6 +1215,8 @@ class InstallerContractMergeGateTests(unittest.TestCase):
 
         self.guard._gh_json = fake
         snapshot = self.guard.live_merge_probe("205")
+        self.assertEqual(205, snapshot.get("number"))
+        self.assertEqual("https://github.com/ShaftHQ/chaosengine-harness/pull/205", snapshot.get("url"))
         reason = self.guard.merge_readiness_reason(snapshot)
         self.assertIn("runner reclaim", reason)
         self.assertIn("pending a rerun", reason)
