@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261209.2 - 2026-12-09
+
+- Cohesive 10-issue mega release (#715, #720, #719, #718, #714, #716, #717, #710, #712, #711): reclaim `SIZE_CAP` test headroom via duplicate-stem consolidation and AST compaction; add `launch.py` user-scope Python 3.14 re-exec and user-scope `_stop_hook_daemon`; speed up `release-daily.yml` and `credits.py` with GraphQL/bulk batching; preserve pre-#528 `RETAIN_PATHS` and `-m` merge accounting in `prune_parent_repo_history.py`; isolate hermetic CLI discovery and `xdist` determinism; clarify PR-body guard `retrieve:` syntax and pre-validate `## Scope`; add `tool.py perspectives`, empirical `extract_voice_card.py` + `banned_words` preflight, 4 L2 playbooks, and privacy-gated `tool.py skill-sync`; add zero-PII `scan_cv.py` ATS scorecard, cross-OS `gpu_session_guard.py`, `tool.py git-consolidate-plan`, and SHA-256 `tool.py signoff-verify`; add CPU `portrait_rig.py`, Remotion Short `short_pipeline.py` with V07 WCAG auto-tuning, `atempo=1.0` `dub_and_caption.py`, `synth_bgm_sfx.py`, `blind_ab_pair.py`, `presenter_matte.py`, `c2pa_provenance.py`, and optional `--with-course-studio`.
+
 ## 1.20261209.1 - 2026-12-09
 
 - Post-#702 mega delivery (#705, #707, #701, #697, #706, #703, #708, #704, #709): isolate hygiene task checkpoints, require Python 3.14+ with rootless `uv`/signed NuGet bootstrap and latest-stable action/dependency pins, resolve `tool.py` dual-scope retrieve with project-scoped mutable stores, replace fixed store timeouts with 4-signal progress stall detection, unify the `9x15` pure half-block brand mark compiler, cut per-PR macOS VMs from 6 to 2 across 6 balanced shards with zero-stranded-test checks, support owner runner-reclaim waivers in `merge_readiness_reason`, and add conditional daily `1.x` releases with issue/commenter attribution.
