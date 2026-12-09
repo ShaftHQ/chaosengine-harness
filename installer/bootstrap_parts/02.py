@@ -866,7 +866,7 @@ class InstallReporter:
 
 
 def _report_style(value: str, role: str, *, enabled: bool, intensity: bool = False) -> str:
-    mapped = {"2": "dim", "32": "ok", "31": "fail", "33": "warn", "36": "accent"}.get(role, role)
+    mapped = {"2": "dim", "32": "ok", "31": "fail", "1;91": "fail-bright", "33": "warn", "36": "accent"}.get(role, role)
     return paint(value, mapped, color=enabled, intensity=intensity)
 
 
@@ -989,7 +989,7 @@ def final_install_doctor(target: Path, project: Path, fallback: dict[str, object
         return fallback
     try:
         document = run(project, probe_retrieve=True)
-    except (OSError, RuntimeError, ValueError, TypeError, ImportError):
+    except (OSError, RuntimeError, ValueError, TypeError, ImportError, subprocess.SubprocessError):
         return fallback
     return document if isinstance(document, dict) else fallback
 

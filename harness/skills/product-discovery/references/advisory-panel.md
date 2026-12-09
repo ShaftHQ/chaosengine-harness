@@ -10,7 +10,7 @@ Use `tool.py perspectives` when stress-testing product, architecture, or strateg
 4. **Customer Advocate**: Real user value, friction removed, clarity, onboarding burden.
 5. **Finance Mind**: Unit economics, engineering ROI, build-vs-buy margin, maintenance drag.
 
-Override or extend lenses per user in `.chaos-engine-user/advisory-panel.json`:
+Override or extend lenses per user in `user_paths.config_dir() / "advisory-panel.json"` (falling back to `.chaos-engine-user/advisory-panel.json`), or enable opt-in specialist seats via `--seats architect,security,qa,legal,gtm`. See [advisory-panel-perspectives.md](advisory-panel-perspectives.md) for the full `SPECIALIST_SEATS`, `domain_primary_seats`, and `5-0` unanimous `blind_spot_check` protocol.
 
 ```json
 {

@@ -16,7 +16,7 @@ Use when integrating multiple open issues cleanly into a single cohesive pull re
 
 ## Lean Wave Dispatching
 
-- Keep multi-issue orchestration prompts `< 45` lines by delegating implementation details to `gh issue view <N>` on self-contained issue bodies.
+- Consolidate overlapping open tickets against merged `HEAD` and active PRs (`gh pr list --state open`) into `1-2` coherent Epics, then hand local coding agents a single-line wave delegation prompt (`Deliver #<EpicA> and #<EpicB>`), delegating full implementation details to `gh issue view <N>` on self-contained issue bodies (`< 45` lines if a brief is needed).
 
 ## Pre-Seeded Dirty-Tree `HEAD` Reconciliation
 

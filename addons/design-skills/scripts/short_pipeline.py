@@ -114,13 +114,34 @@ def prevalidate_short_plan(
     }
 
 
+def _audit_storyboard(spec: dict[str, Any]) -> list[str]:
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "web_and_media_qc.py"
+    mod_spec = importlib.util.spec_from_file_location("web_and_media_qc", path)
+    if mod_spec is None or mod_spec.loader is None:
+        raise RuntimeError(f"missing {path}")
+    mod = importlib.util.module_from_spec(mod_spec)
+    mod_spec.loader.exec_module(mod)
+    return mod.audit_short_storyboard_spec(spec)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--brand-kit", type=Path, required=True)
-    p.add_argument("--cues", type=Path, required=True)
+    p.add_argument("--brand-kit", type=Path, required=False, default=None)
+    p.add_argument("--cues", type=Path, required=False, default=None)
     p.add_argument("--broll", type=Path, default=None)
     p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--audit-storyboard", type=Path, default=None, help="Run 10-point 1080x1920 short storyboard QC gate")
     a = p.parse_args(argv)
+    if a.audit_storyboard is not None:
+        spec = json.loads(a.audit_storyboard.read_text(encoding="utf-8"))
+        errors = _audit_storyboard(spec)
+        res = {"status": "FAIL" if errors else "PASS", "errors": errors}
+        print(json.dumps(res, indent=2))
+        return 2 if errors else 0
+    if a.brand_kit is None or a.cues is None:
+        p.error("--brand-kit and --cues are required unless --audit-storyboard is given")
     bk = json.loads(a.brand_kit.read_text(encoding="utf-8"))
     cues = json.loads(a.cues.read_text(encoding="utf-8"))
     broll = json.loads(a.broll.read_text(encoding="utf-8")) if a.broll and a.broll.is_file() else None

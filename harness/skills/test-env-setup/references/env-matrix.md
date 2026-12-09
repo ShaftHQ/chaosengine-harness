@@ -4,12 +4,12 @@ Run `python3 .chaos-engine/scripts/ci/env_doctor.py` first. Ask the owner before
 
 ## Selenium Grid 4
 
-Tag `4.54.0-20261123` on `selenium/standalone-chromium`, `selenium/hub`, `selenium/node-chromium`, `selenium/node-firefox`:
+Tag `4.54.0-20261124` on `selenium/standalone-chromium`, `selenium/hub`, `selenium/node-chromium`, `selenium/node-firefox`:
 
 ```yaml
 services:
   selenium:
-    image: selenium/standalone-chromium:4.54.0-20261123
+    image: selenium/standalone-chromium:4.54.0-20261124
     shm_size: 2gb
     ports: ["4444:4444"]
 ```

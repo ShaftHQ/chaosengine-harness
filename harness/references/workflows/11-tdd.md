@@ -187,7 +187,7 @@ JSON shape: `schemaVersion` 1, `mode` (`report` or `strict`), `platform`, `check
 
 ### Ask before install
 
-`fixNext` is a hint. Install tools, pull images, download SDKs or system images, or boot a device only after the owner says yes. Then run the doctor again. Grid hints name pin `4.54.0-20261123`, `shm_size: 2gb`, and arm64 `node-chromium` / `node-firefox`. Appium hints name `appium@4` or `appium@3` from the Node class.
+`fixNext` is a hint. Install tools, pull images, download SDKs or system images, or boot a device only after the owner says yes. Then run the doctor again. Grid hints name pin `4.54.0-20261124`, `shm_size: 2gb`, and arm64 `node-chromium` / `node-firefox`. Appium hints name `appium@4` or `appium@3` from the Node class.
 
 ## Mobile client automation (portable)
 

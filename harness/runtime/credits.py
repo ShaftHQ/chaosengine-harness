@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess  # nosec B404
 import time
 from pathlib import Path
@@ -46,12 +47,14 @@ def load_contributor_aliases(root: Path) -> dict[str, Any]:
         doc = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
         if isinstance(doc, dict):
             doc.setdefault("accountMerges", {})
+            doc.setdefault("emailAliases", {})
+            doc.setdefault("epicConsolidations", {})
             doc.setdefault("issueAliases", {})
             doc.setdefault("userOverrides", {})
             return doc
-        return {"accountMerges": {}, "issueAliases": {}, "userOverrides": {}}
+        return {"accountMerges": {}, "emailAliases": {}, "epicConsolidations": {}, "issueAliases": {}, "userOverrides": {}}
     except (OSError, UnicodeError, json.JSONDecodeError):
-        return {"accountMerges": {}, "issueAliases": {}, "userOverrides": {}}
+        return {"accountMerges": {}, "emailAliases": {}, "epicConsolidations": {}, "issueAliases": {}, "userOverrides": {}}
 
 
 def resolve_account_merge(login: str, aliases: dict[str, Any]) -> str:
@@ -169,6 +172,110 @@ def gh_json(args: list[str], *, runner=None, timeout: float = 10.0) -> Any:
     return _decode_json_stream(res.stdout or "null")
 
 
+BULK_ISSUE_THRESHOLD = 12
+_EPIC_FORWARD_LINE_RE = re.compile(
+    r"(?im)(?:consolidat(?:es|ed|ing)|supersede[sd]?|fold(?:s|ed|ing)\s+in|merg(?:es|ed)\s+in|absorbs?|replaces?|closes?|fixes|resolves)"
+    r"([^\n.;]{1,240})"
+)
+_CHILD_REVERSE_RE = re.compile(
+    r"(?i)(?:consolidat(?:ed|ing)\s+(?:into|in|under)|superseded\s+by|folded\s+into|merged\s+into|"
+    r"tracked\s+(?:in|under|by)|duplicate\s+of|closed\s+in\s+favou?r\s+of|covered\s+(?:in|by)|absorbed\s+(?:into|by))"
+    r"\s*:?\s*(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d+)\b"
+)
+_HASH_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
+
+
+def build_consolidation_maps(
+    issues_by_num: dict[int, dict[str, Any]],
+    comments_by_num: dict[int, list[dict[str, Any]]] | None = None,
+    explicit_map: dict[str, list[int]] | None = None,
+) -> tuple[dict[int, set[int]], dict[int, set[int]]]:
+    """Return (children_of_epic, parents_of_child) from epicConsolidations, reverse child pointers, and Epic declarations."""
+    children_of: dict[int, set[int]] = {}
+    parents_of: dict[int, set[int]] = {}
+    cmap = comments_by_num or {}
+
+    def link(parent: int, child: int) -> None:
+        if parent > 0 and child > 0 and parent != child and parent not in children_of.get(child, set()):
+            children_of.setdefault(parent, set()).add(child)
+            parents_of.setdefault(child, set()).add(parent)
+
+    for epic_s, kids in (explicit_map or {}).items():
+        if str(epic_s).isdigit() and isinstance(kids, list):
+            for k in kids:
+                if str(k).isdigit():
+                    link(int(epic_s), int(k))
+
+    for num, row in sorted(issues_by_num.items()):
+        blobs = [str(row.get("body") or ""), *(str(c.get("body") or "") for c in cmap.get(num, ()) if isinstance(c, dict))]
+        for blob in blobs:
+            for m in _CHILD_REVERSE_RE.finditer(blob):
+                link(int(m.group(1)), num)
+
+    for num, row in sorted(issues_by_num.items()):
+        title, body = str(row.get("title") or ""), str(row.get("body") or "")
+        if not re.search(r"\b(?:epic|mega|wave|consolidat)\b", f"{title}\n{body[:600]}", re.I):
+            continue
+        for fm in _EPIC_FORWARD_LINE_RE.finditer(f"{title}\n{body}"):
+            for hm in _HASH_NUM_RE.finditer(fm.group(1)):
+                link(num, int(hm.group(1)))
+
+    return children_of, parents_of
+
+
+def expand_consolidated_issue_numbers(
+    seed_numbers: set[int],
+    children_of: dict[int, set[int]],
+    *,
+    max_depth: int = 6,
+) -> set[int]:
+    expanded = {int(n) for n in seed_numbers if int(n) > 0}
+    frontier = set(expanded)
+    for _ in range(max_depth):
+        nxt = {ch for cur in frontier for ch in children_of.get(cur, ()) if ch not in expanded}
+        if not nxt:
+            break
+        expanded.update(nxt)
+        frontier = nxt
+    return expanded
+
+
+def deduplicate_contributors(
+    records: list[dict[str, Any]],
+    *,
+    exclude_logins: set[str] | None = None,
+    exclude_emails: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Enforce strict uniqueness across canonical user ID, login, email, and primary author exclusion."""
+    ex_logins = {x.strip().casefold() for x in (exclude_logins or set()) if x and x.strip()}
+    ex_emails = {x.strip().casefold() for x in (exclude_emails or set()) if x and x.strip()}
+    seen_ids: set[int] = set()
+    seen_logins: set[str] = set()
+    seen_emails: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for rec in sorted(records, key=lambda r: str(r.get("login") or "").casefold()):
+        login = str(rec.get("login") or "").strip()
+        email = str(rec.get("email") or "").strip()
+        uid = rec.get("id")
+        uid_int = int(uid) if isinstance(uid, int) or (isinstance(uid, str) and uid.isdigit()) else None
+        lk, ek = login.casefold(), email.casefold()
+        if not lk or not ek or lk in ex_logins or ek in ex_emails:
+            continue
+        if (uid_int is not None and uid_int in seen_ids) or lk in seen_logins or ek in seen_emails:
+            for existing in unique:
+                if (uid_int is not None and existing.get("id") == uid_int) or str(existing["login"]).casefold() == lk or str(existing["email"]).casefold() == ek:
+                    existing["issues"] = sorted(set(existing.get("issues", ())) | set(rec.get("issues", ())))
+                    existing["roles"] = sorted(set(existing.get("roles", ())) | set(rec.get("roles", ())))
+                    break
+            continue
+        if uid_int is not None:
+            seen_ids.add(uid_int)
+        seen_logins.add(lk)
+        seen_emails.add(ek)
+        unique.append(dict(rec))
+    return unique
+
+
 def _iter_rows(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, dict):
         return [payload]
@@ -183,6 +290,79 @@ def _iter_rows(payload: Any) -> list[dict[str, Any]]:
     return out
 
 
+def fetch_bulk_issues_and_comments(
+    repo: str,
+    target_numbers: set[int],
+    gh_runner=None,
+    *,
+    per_page: int = 100,
+    max_pages: int = 200,
+    page_timeout: float = 15.0,
+    deadline: float | None = None,
+) -> tuple[dict[int, dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+    """Paginate bulk /issues (early-stopping on min(page_numbers) < min_target) and /issues/comments (#730)."""
+    targets = {int(n) for n in target_numbers if int(n) > 0}
+    if not targets:
+        return {}, {}
+    min_target = min(targets)
+    issues_by_num: dict[int, dict[str, Any]] = {}
+    seen_prs: set[int] = set()
+
+    for page in range(1, max_pages + 1):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        t_out = min(page_timeout, max(1.0, deadline - time.monotonic())) if deadline is not None else page_timeout
+        rows = _iter_rows(
+            gh_json(
+                ["api", f"repos/{repo}/issues?state=all&per_page={per_page}&page={page}"],
+                runner=gh_runner,
+                timeout=t_out,
+            )
+        )
+        if not rows:
+            break
+        page_numbers: list[int] = []
+        for row in rows:
+            num = row.get("number")
+            if not isinstance(num, int):
+                continue
+            page_numbers.append(num)
+            if num not in targets:
+                continue
+            if "pull_request" in row:
+                seen_prs.add(num)
+                continue
+            issues_by_num[num] = row
+        if (issues_by_num.keys() | seen_prs) >= targets or len(rows) < per_page:
+            break
+        if page_numbers and min(page_numbers) < min_target:
+            break
+
+    comments_by_num: dict[int, list[dict[str, Any]]] = {n: [] for n in issues_by_num}
+    if issues_by_num:
+        valid_nums = set(issues_by_num)
+        for page in range(1, max_pages + 1):
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            t_out = min(page_timeout, max(1.0, deadline - time.monotonic())) if deadline is not None else page_timeout
+            rows = _iter_rows(
+                gh_json(
+                    ["api", f"repos/{repo}/issues/comments?per_page={per_page}&page={page}"],
+                    runner=gh_runner,
+                    timeout=t_out,
+                )
+            )
+            if not rows:
+                break
+            for row in rows:
+                tail = str(row.get("issue_url") or "").rsplit("/", 1)[-1]
+                if tail.isdigit() and int(tail) in valid_nums:
+                    comments_by_num[int(tail)].append(row)
+            if len(rows) < per_page:
+                break
+    return issues_by_num, comments_by_num
+
+
 def collect_issue_credits(
     repo: str,
     issue_numbers: list[int],
@@ -190,12 +370,18 @@ def collect_issue_credits(
     root: Path | None = None,
     runner=None,
     offline_only: bool = False,
-    timeout_seconds: float = 15.0,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     aliases = load_contributor_aliases(repo_root_from(root))
     ia, ov = aliases.get("issueAliases") or {}, aliases.get("userOverrides") or {}
     by_login: dict[str, dict[str, Any]] = {}
-    deadline = time.monotonic() + max(0.5, float(timeout_seconds))
+    seed_set = {int(n) for n in issue_numbers if int(n) > 0}
+    offline_children, _ = build_consolidation_maps({}, None, aliases.get("epicConsolidations"))
+    target_set = expand_consolidated_issue_numbers(seed_set, offline_children)
+    nums = sorted(target_set)
+    default_budget = 180.0 if len(target_set) >= BULK_ISSUE_THRESHOLD else 15.0
+    budget = default_budget if timeout_seconds is None else float(timeout_seconds)
+    deadline = time.monotonic() + max(0.5, budget)
 
     def rec(login: str, role: str, issue: int, uid: Any = None, name: str = "", ut: str = "") -> None:
         raw_cl = login.strip()
@@ -211,24 +397,21 @@ def collect_issue_credits(
         e["issues"].add(issue)
         e["roles"].add(role)
 
-    nums = sorted({int(n) for n in issue_numbers if int(n) > 0})
-    target_set = set(nums)
-    for n in nums:
-        for a in ia.get(str(n), []):
-            if isinstance(a, dict) and a.get("login"):
-                rec(str(a["login"]), str(a.get("role") or "reporter"), n, a.get("id"), str(a.get("name") or ""))
-
-    if not offline_only and nums and time.monotonic() < deadline:
+    def _fetch_batch(batch_nums: list[int]) -> tuple[dict[int, dict[str, Any]], dict[int, list[dict[str, Any]]], list[tuple[str, str, int, Any, str, str]]]:
+        fetched_iss: dict[int, dict[str, Any]] = {}
+        fetched_com: dict[int, list[dict[str, Any]]] = {}
+        people_rows: list[tuple[str, str, int, Any, str, str]] = []
         gql_ok = False
-        if runner is None and "/" in repo:
+        bset = set(batch_nums)
+        if runner is None and "/" in repo and len(bset) < BULK_ISSUE_THRESHOLD:
             owner, name = repo.split("/", 1)
             try:
-                for i in range(0, len(nums), 25):
+                for i in range(0, len(batch_nums), 25):
                     if time.monotonic() >= deadline:
                         break
-                    chunk = nums[i:i + 25]
+                    chunk = batch_nums[i:i + 25]
                     fields = " ".join(
-                        f'i{n}: issue(number: {n}) {{ number author {{ login __typename ... on User {{ databaseId name }} }} comments(first: 100) {{ nodes {{ author {{ login __typename ... on User {{ databaseId name }} }} }} }} }}'
+                        f'i{n}: issueOrPullRequest(number: {n}) {{ __typename ... on Issue {{ number title body author {{ login __typename ... on User {{ databaseId name }} }} comments(first: 100) {{ nodes {{ body author {{ login __typename ... on User {{ databaseId name }} }} }} }} }} }}'
                         for n in chunk
                     )
                     query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }} }}"
@@ -237,53 +420,74 @@ def collect_issue_credits(
                     rep_node = ((gdata or {}).get("data") or {}).get("repository") or {}
                     for n in chunk:
                         iss = rep_node.get(f"i{n}")
-                        if not isinstance(iss, dict):
+                        if not isinstance(iss, dict) or iss.get("__typename") != "Issue":
                             continue
+                        fetched_iss[n] = iss
                         au = iss.get("author")
                         if isinstance(au, dict):
                             ut = "Bot" if str(au.get("__typename") or "") == "Bot" else "User"
-                            rec(str(au.get("login") or ""), "opener", n, au.get("databaseId"), str(au.get("name") or ""), ut)
+                            people_rows.append((str(au.get("login") or ""), "opener", n, au.get("databaseId"), str(au.get("name") or ""), ut))
+                        c_nodes = []
                         for cm in ((iss.get("comments") or {}).get("nodes") or []):
-                            cu = cm.get("author") if isinstance(cm, dict) else None
+                            if not isinstance(cm, dict):
+                                continue
+                            c_nodes.append(cm)
+                            cu = cm.get("author")
                             if isinstance(cu, dict):
                                 ut = "Bot" if str(cu.get("__typename") or "") == "Bot" else "User"
-                                rec(str(cu.get("login") or ""), "commenter", n, cu.get("databaseId"), str(cu.get("name") or ""), ut)
+                                people_rows.append((str(cu.get("login") or ""), "commenter", n, cu.get("databaseId"), str(cu.get("name") or ""), ut))
+                        fetched_com[n] = c_nodes
             except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
                 gql_ok = False
+                fetched_iss.clear()
+                fetched_com.clear()
+                people_rows.clear()
 
-        if not gql_ok and time.monotonic() < deadline:
-            valid_issues: set[int] = set()
+        if (not gql_ok or len(bset) >= BULK_ISSUE_THRESHOLD) and time.monotonic() < deadline:
             try:
-                issues_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
-                for row in _iter_rows(issues_raw):
-                    num = row.get("number")
-                    if not isinstance(num, int) or num not in target_set or "pull_request" in row:
-                        continue
-                    valid_issues.add(num)
+                issues_by_num, comments_by_num = fetch_bulk_issues_and_comments(
+                    repo,
+                    bset,
+                    gh_runner=runner,
+                    deadline=deadline,
+                )
+                fetched_iss.update(issues_by_num)
+                for num, row in issues_by_num.items():
                     u = row.get("user")
                     if isinstance(u, dict):
-                        rec(str(u.get("login") or ""), "opener", num, u.get("id"), "", str(u.get("type") or ""))
-            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-                valid_issues = set()
-            if valid_issues and time.monotonic() < deadline:
-                try:
-                    comments_raw = gh_json(["api", "--paginate", f"repos/{repo}/issues/comments?per_page=100"], runner=runner, timeout=min(10.0, max(1.0, deadline - time.monotonic())))
-                    for row in _iter_rows(comments_raw):
-                        issue_url = str(row.get("issue_url") or "")
-                        tail = issue_url.rsplit("/", 1)[-1]
-                        if not tail.isdigit():
-                            continue
-                        num = int(tail)
-                        if num not in valid_issues:
-                            continue
+                        people_rows.append((str(u.get("login") or ""), "opener", num, u.get("id"), "", str(u.get("type") or "")))
+                for num, crows in comments_by_num.items():
+                    fetched_com[num] = crows
+                    for row in crows:
                         u = row.get("user")
                         if isinstance(u, dict):
-                            rec(str(u.get("login") or ""), "commenter", num, u.get("id"), "", str(u.get("type") or ""))
-                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
-                    pass
+                            people_rows.append((str(u.get("login") or ""), "commenter", num, u.get("id"), "", str(u.get("type") or "")))
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                pass
+        return fetched_iss, fetched_com, people_rows
+
+    if not offline_only and nums and time.monotonic() < deadline:
+        all_iss, all_com, all_people = _fetch_batch(nums)
+        dyn_children, _ = build_consolidation_maps(all_iss, all_com, aliases.get("epicConsolidations"))
+        expanded_set = expand_consolidated_issue_numbers(target_set, dyn_children)
+        missing = sorted((expanded_set - target_set) - all_iss.keys())
+        if missing and time.monotonic() < deadline:
+            extra_iss, extra_com, extra_people = _fetch_batch(missing)
+            all_iss.update(extra_iss)
+            all_com.update(extra_com)
+            all_people.extend(extra_people)
+        target_set = expanded_set
+        nums = sorted(target_set)
+        for p_args in all_people:
+            rec(*p_args)
+
+    for n in nums:
+        for a in ia.get(str(n), []):
+            if isinstance(a, dict) and a.get("login"):
+                rec(str(a["login"]), str(a.get("role") or "reporter"), n, a.get("id"), str(a.get("name") or ""))
 
     user_cache: dict[str, dict[str, Any]] = {}
-    contributors = []
+    raw_contributors = []
     for k in sorted(by_login):
         raw = by_login[k]
         o = override_for_login(raw["login"], ov)
@@ -301,13 +505,23 @@ def collect_issue_credits(
         ui = int(uid) if isinstance(uid, int) or (isinstance(uid, str) and uid.isdigit()) else None
         nm = name or raw["login"]
         em = noreply_email(raw["login"], ui or "")
-        contributors.append({"login": raw["login"], "id": ui, "name": nm, "email": em, "issues": sorted(raw["issues"]), "roles": sorted(raw["roles"]), "trailer": f"Co-authored-by: {nm} <{em}>"})
+        raw_contributors.append({"login": raw["login"], "id": ui, "name": nm, "email": em, "issues": sorted(raw["issues"]), "roles": sorted(raw["roles"]), "trailer": f"Co-authored-by: {nm} <{em}>"})
+    contributors = deduplicate_contributors(raw_contributors)
     return {"repo": repo, "issues": nums, "contributors": contributors}
 
 
-def render_coauthor_trailers(doc: dict[str, Any], *, exclude_logins: set[str] | None = None) -> list[str]:
-    ex = {x.strip().casefold() for x in (exclude_logins or set()) if x.strip()}
-    return [str(c["trailer"]) for c in doc.get("contributors", []) if c.get("login", "").casefold() not in ex]
+def render_coauthor_trailers(
+    doc: dict[str, Any],
+    *,
+    exclude_logins: set[str] | None = None,
+    exclude_emails: set[str] | None = None,
+) -> list[str]:
+    unique = deduplicate_contributors(
+        list(doc.get("contributors") or []),
+        exclude_logins=exclude_logins,
+        exclude_emails=exclude_emails,
+    )
+    return [str(c["trailer"]) for c in unique]
 
 
 def render_pr_acknowledgments(doc: dict[str, Any], *, exclude_logins: set[str] | None = None) -> str:

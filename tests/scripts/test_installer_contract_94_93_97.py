@@ -157,6 +157,59 @@ class UpgradeRebindTest(unittest.TestCase):
         policy_mock.assert_called()
         self.assertEqual("installed", result.get("status"))
 
+    def test_graphify_drift_repairs_then_installs_when_healthy(self):
+        installer = _installer()
+        state = {"blocked": ("graphify",)}
+
+        def doctor(_project):
+            return _doctor(state["blocked"])
+
+        def repair(_project, component):
+            if component == "graphify":
+                state["blocked"] = ()
+            return {"status": "repaired", "component": component}
+
+        repair_mock = mock.Mock(side_effect=repair)
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self._upgrade(
+                installer,
+                Path(temporary),
+                upgrade_host_receipt_drift_needed=mock.Mock(return_value=False),
+                repair_component=repair_mock,
+                _repair_policy_overlay=mock.Mock(),
+                _doctor_result=mock.Mock(side_effect=doctor),
+            )
+        repair_mock.assert_called_once()
+        self.assertEqual("graphify", repair_mock.call_args.args[1])
+        self.assertEqual("installed", result.get("status"))
+
+    def test_host_rebind_exposes_graphify_drift_then_repairs_both(self):
+        installer = _installer()
+        state = {"blocked": ("hosts",)}
+
+        def doctor(_project):
+            return _doctor(state["blocked"])
+
+        def repair(_project, component):
+            if component == "hosts":
+                state["blocked"] = ("graphify",)
+            elif component == "graphify":
+                state["blocked"] = ()
+            return {"status": "repaired", "component": component}
+
+        repair_mock = mock.Mock(side_effect=repair)
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self._upgrade(
+                installer,
+                Path(temporary),
+                upgrade_host_receipt_drift_needed=mock.Mock(return_value=False),
+                repair_component=repair_mock,
+                _repair_policy_overlay=mock.Mock(),
+                _doctor_result=mock.Mock(side_effect=doctor),
+            )
+        self.assertEqual(["hosts", "graphify"], [call.args[1] for call in repair_mock.call_args_list])
+        self.assertEqual("installed", result.get("status"))
+
 
 class EscalatingDoctorContractTest(unittest.TestCase):
     """Escalating doctor rows fail install, upgrade, and verify closed."""
@@ -579,7 +632,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("CHAOS_ENGINE_SKIP_TOOLS", text)
         self.assertIn('python-version: "3.14"', text)
         self.assertIn("./.github/actions/setup-py", text)
-        self.assertIn("actions/checkout@v7", text)
+        self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", text)
 
     def test_batch_mode_runs_cells_and_writes_logs(self):
         cell = self._cell()

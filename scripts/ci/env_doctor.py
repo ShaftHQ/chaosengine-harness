@@ -86,7 +86,7 @@ _EXACT = frozenset(
     }
 )
 GRID_FIX = (
-    "After owner approval, run Selenium Grid pinned to 4.54.0-20261123 "
+    "After owner approval, run Selenium Grid pinned to 4.54.0-20261124 "
     "with shm_size: 2gb. On arm64 prefer node-chromium and node-firefox images."
 )
 NODE_FIX = (

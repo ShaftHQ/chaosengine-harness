@@ -456,7 +456,7 @@ def _contract_blockers(project: Path) -> list[str] | None:
 
 
 def _rebind_contract_drift(project: Path) -> None:
-    """Rebind host and policy receipts when that drift is the cause."""
+    """Rebind host, policy, and stale Graphify receipts when upgrade drift is the cause."""
     repaired_hosts = False
     if upgrade_host_receipt_drift_needed(project):
         repair_component(project, "hosts")
@@ -464,10 +464,24 @@ def _rebind_contract_drift(project: Path) -> None:
     names = _contract_blockers(project)
     if not names:
         return
+    repaired_any = False
     if "policy-overlay" in names:
         _repair_policy_overlay(project, subprocess.run)
+        repaired_any = True
     if "hosts" in names and not repaired_hosts:
         repair_component(project, "hosts")
+        repaired_any = True
+    if repaired_any:
+        names = _contract_blockers(project)
+    if names and "graphify" in names:
+        if _refresh_shared_store(project, "graphify") == "current":
+            after = _contract_blockers(project)
+            if not after or "graphify" not in after:
+                return
+        try:
+            repair_component(project, "graphify")
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"upgrade graphify repair warning: {error}", file=sys.stderr)
 
 
 def _annotate_install_contract(project: Path, result: object) -> object:
@@ -527,8 +541,8 @@ def _run_guided_upgrade(args: argparse.Namespace) -> dict[str, object]:
     with contextlib.suppress(OSError):
         _strip_retired_mcp(project)
     _repair_graphify_extra_after_upgrade(project)
-    _rebind_contract_drift(project)
     migrate_legacy_paths(project)
+    _rebind_contract_drift(project)
     payload: dict[str, object] = {"status": "installed", "root": str(target), "commit": commit}
     if getattr(args, "_user_scope_also", False):
         user = _install_user_scope(args)

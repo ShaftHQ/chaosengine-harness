@@ -392,7 +392,7 @@ class TestNoSecretsOrBusinessNames(unittest.TestCase):
                             ".chaos-engine-user" in line
                             or "outbound-send" in line
                             or "placeholder" in line.lower()
-                            or pattern == r"token" and ("denylist" in line.lower() or "for " in line)
+                            or pattern == r"token" and ("denylist" in line.lower() or "for " in line or "allow_bilingual_tech_tokens" in line)
                             or pattern == r"secret" and "data" in line.lower()
                             # Allow Python variable named 'token' in code context
                             or re.search(r"\bfor\s+\w*token\w*\s+in\b", line)

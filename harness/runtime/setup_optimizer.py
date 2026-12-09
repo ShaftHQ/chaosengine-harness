@@ -246,15 +246,15 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             fixed.extend(deduplicate_host_skills(project, home_path, active))
     except Exception:
         skipped.append("skills")
-    palace = project / ".chaos-engine-state" / "mempalace"
-    if palace.is_dir():
-        try:
-            from runtime.stores import ensure_mempalace_project_config
+    try:
+        from runtime.stores import ensure_mempalace_project_config, resolve_palace
 
+        palace = resolve_palace(project)
+        if palace.is_dir() and not dry_run:
             ensure_mempalace_project_config(project)
             fixed.append("mempalace-config")
-        except Exception:
-            skipped.append("mempalace-config")
+    except Exception:
+        skipped.append("mempalace-config")
     fixed.extend(_stamp_user_hook_layer(home_path, dry_run=dry_run))
     fixed.extend(_prune_duplicate_user_skills(project, home_path, dry_run=dry_run))
     return {"fixed": fixed, "skipped": skipped, "backups": backups}

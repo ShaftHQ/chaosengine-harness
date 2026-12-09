@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Exact ShaftHQ/chaosengine-harness self-review & enhancement invariant engine (#732).
+
+Origin-only maintenance gate (``installer.is_origin_only() == True``).
+Enforces 8 deterministic invariants across workflows, skills, budgets, config paths,
+credits/attribution, installer self-heal, and portable privacy.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+
+_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)")
+_SHA_PIN_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+
+
+def audit_workflow_sha_pins(root: Path) -> list[str]:
+    """Verify every external uses: target in workflows and composite actions is a 40-char SHA."""
+    findings: list[str] = []
+    targets: list[Path] = []
+    wf_dir = root / ".github" / "workflows"
+    act_dir = root / ".github" / "actions"
+    if wf_dir.is_dir():
+        targets.extend(sorted(wf_dir.glob("*.yml")))
+        targets.extend(sorted(wf_dir.glob("*.yaml")))
+    if act_dir.is_dir():
+        targets.extend(sorted(act_dir.glob("*/action.yml")))
+        targets.extend(sorted(act_dir.glob("*/action.yaml")))
+    for path in targets:
+        rel = path.relative_to(root).as_posix()
+        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            m = _USES_RE.match(line)
+            if not m:
+                continue
+            ref = m.group(1).strip().strip("\"'")
+            if ref.startswith("./") or ref.startswith("docker://"):
+                continue
+            if not _SHA_PIN_RE.match(ref):
+                findings.append(f"{rel}:{lineno}: unpinned external action '{ref}' (require 40-char SHA)")
+    return findings
+
+
+def audit_skill_entrypoints_and_links(root: Path) -> list[str]:
+    """Delegate to runtime.harness_index.verify_skill_entrypoints_and_links."""
+    from runtime.harness_index import verify_skill_entrypoints_and_links
+
+    return verify_skill_entrypoints_and_links(root)
+
+
+def audit_skill_scripts_discoverability(root: Path) -> list[str]:
+    """Verify every top-level scripts/*.py under harness/skills/* and addons/* is referenced in *.md."""
+    findings: list[str] = []
+    for base in (root / "harness" / "skills", root / "addons"):
+        if not base.is_dir():
+            continue
+        for skill_dir in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith(".")):
+            scripts_dir = skill_dir / "scripts"
+            if not scripts_dir.is_dir():
+                continue
+            md_corpus = "\n".join(
+                md.read_text(encoding="utf-8", errors="replace")
+                for md in sorted(skill_dir.rglob("*.md"))
+                if md.is_file()
+            )
+            for script in sorted(scripts_dir.glob("*.py")):
+                if script.name == "__init__.py":
+                    continue
+                if script.name not in md_corpus and script.stem not in md_corpus:
+                    findings.append(f"undocumented-skill-script: {script.relative_to(root).as_posix()}")
+    return findings
+
+
+def audit_shard_timings_compactness(root: Path, max_bytes: int = 25_600) -> list[str]:
+    """Enforce compact <= 25.6 KiB, <= 2-decimal scripts/ci/shard_timings.json."""
+    findings: list[str] = []
+    path = root / "scripts" / "ci" / "shard_timings.json"
+    if not path.is_file():
+        return ["missing scripts/ci/shard_timings.json"]
+    size = path.stat().st_size
+    if size > max_bytes:
+        findings.append(f"shard_timings.json size {size} B exceeds {max_bytes} B cap")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [*findings, f"shard_timings.json invalid JSON: {exc}"]
+    if not isinstance(data, dict):
+        return [*findings, "shard_timings.json root must be an object"]
+    for key, val in data.items():
+        if not isinstance(val, (int, float)):
+            findings.append(f"shard_timings.json non-numeric value for {key}")
+            continue
+        if round(float(val), 2) != float(val):
+            findings.append(f"shard_timings.json >2 decimal places for {key}: {val}")
+            break
+    return findings
+
+
+def audit_user_scope_config_paths(root: Path) -> list[str]:
+    """Verify perspectives.py & extract_voice_card.py use config_dir() and block new .chaos-engine-user writes."""
+    findings: list[str] = []
+    perspectives = root / "harness" / "runtime" / "perspectives.py"
+    if not perspectives.is_file():
+        findings.append("missing harness/runtime/perspectives.py")
+    else:
+        p_text = perspectives.read_text(encoding="utf-8", errors="replace")
+        if "config_dir()" not in p_text:
+            findings.append("harness/runtime/perspectives.py must resolve config_dir() before .chaos-engine-user")
+
+    evc = root / "addons" / "owned-channel-comms" / "scripts" / "extract_voice_card.py"
+    if not evc.is_file():
+        findings.append("missing addons/owned-channel-comms/scripts/extract_voice_card.py")
+    else:
+        e_text = evc.read_text(encoding="utf-8", errors="replace")
+        if "config_dir()" not in e_text:
+            findings.append("extract_voice_card.py must default output under runtime.user_paths.config_dir()")
+
+    addons_dir = root / "addons"
+    if addons_dir.is_dir():
+        for py in sorted(addons_dir.rglob("*.py")):
+            if py == evc:
+                continue
+            txt = py.read_text(encoding="utf-8", errors="replace")
+            if ".chaos-engine-user" in txt and "config_dir()" not in txt:
+                findings.append(f"hardcoded .chaos-engine-user path in {py.relative_to(root).as_posix()}")
+    return findings
+
+
+def audit_attribution_and_credits_resilience(root: Path) -> list[str]:
+    """Verify credits.py bulk/PR-safe GraphQL and prune_parent_repo_history.py --rewrite-attribution."""
+    findings: list[str] = []
+    credits_py = root / "harness" / "runtime" / "credits.py"
+    if not credits_py.is_file():
+        findings.append("missing harness/runtime/credits.py")
+    else:
+        c_text = credits_py.read_text(encoding="utf-8", errors="replace")
+        for marker in ("issueOrPullRequest", "fetch_bulk_issues_and_comments", "BULK_ISSUE_THRESHOLD"):
+            if marker not in c_text:
+                findings.append(f"harness/runtime/credits.py missing {marker}")
+
+    prune_py = root / "scripts" / "maint" / "prune_parent_repo_history.py"
+    if not prune_py.is_file():
+        findings.append("missing scripts/maint/prune_parent_repo_history.py")
+    else:
+        pr_text = prune_py.read_text(encoding="utf-8", errors="replace")
+        for marker in ("--rewrite-attribution", "normalize_git_identity", "parse_mailmap"):
+            if marker not in pr_text:
+                findings.append(f"scripts/maint/prune_parent_repo_history.py missing {marker}")
+    return findings
+
+
+def audit_installer_resilience_and_pipe_hints(root: Path) -> list[str]:
+    """Verify memory timeout self-heal, SubprocessError fallback, resolve_palace, quiet packs, pipe hints."""
+    findings: list[str] = []
+    hosts0 = root / "harness" / "runtime" / "hosts_parts" / "00.py"
+    h_text = hosts0.read_text(encoding="utf-8", errors="replace") if hosts0.is_file() else ""
+    for marker in ("def retrieval_runtime_status", "TimeoutExpired", "_clear_stale_memory_locks", "_fast_inprocess_memory_check"):
+        if marker not in h_text:
+            findings.append(f"harness/runtime/hosts_parts/00.py missing {marker}")
+
+    boot2 = root / "installer" / "bootstrap_parts" / "02.py"
+    b2_text = boot2.read_text(encoding="utf-8", errors="replace") if boot2.is_file() else ""
+    if "def final_install_doctor" not in b2_text or "SubprocessError" not in b2_text:
+        findings.append("installer/bootstrap_parts/02.py final_install_doctor missing SubprocessError catch")
+
+    opt = root / "harness" / "runtime" / "setup_optimizer.py"
+    o_text = opt.read_text(encoding="utf-8", errors="replace") if opt.is_file() else ""
+    if "resolve_palace(project)" not in o_text or 'project / ".chaos-engine-state" / "mempalace"' in o_text:
+        findings.append("harness/runtime/setup_optimizer.py must use resolve_palace(project) instead of hardcoded path")
+
+    boot6 = root / "installer" / "bootstrap_parts" / "06.py"
+    b6_text = boot6.read_text(encoding="utf-8", errors="replace") if boot6.is_file() else ""
+    for marker in ("def run_pack_post_install", "capture_output=True", "bash -s -- --migrate-to-user"):
+        if marker not in b6_text:
+            findings.append(f"installer/bootstrap_parts/06.py missing {marker}")
+    return findings
+
+
+def audit_portable_privacy(root: Path) -> list[str]:
+    """Run skill_sync.audit_privacy_and_policy across harness/skills and addons."""
+    from runtime import skill_sync
+
+    findings: list[str] = []
+    for rel in ("harness/skills", "addons"):
+        target = root / rel
+        if target.is_dir():
+            findings.extend(skill_sync.audit_privacy_and_policy(target, root=root))
+    return findings
+
+
+def run_self_review(root: Path = ROOT) -> dict[str, Any]:
+    """Run all 8 deterministic repository self-review invariants."""
+    resolved = Path(root).resolve()
+    checks = {
+        "workflow_sha_pins": audit_workflow_sha_pins(resolved),
+        "skill_entrypoints_and_links": audit_skill_entrypoints_and_links(resolved),
+        "skill_scripts_discoverability": audit_skill_scripts_discoverability(resolved),
+        "shard_timings_compactness": audit_shard_timings_compactness(resolved),
+        "user_scope_config_paths": audit_user_scope_config_paths(resolved),
+        "attribution_and_credits_resilience": audit_attribution_and_credits_resilience(resolved),
+        "installer_resilience_and_pipe_hints": audit_installer_resilience_and_pipe_hints(resolved),
+        "portable_privacy": audit_portable_privacy(resolved),
+    }
+    total = sum(len(items) for items in checks.values())
+    return {
+        "status": "PASS" if total == 0 else "FAIL",
+        "total_findings": total,
+        "checks": checks,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    report = run_self_review(args.root)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"harness-self-review: {report['status']} ({report['total_findings']} findings)")
+        for name, items in report["checks"].items():
+            for item in items:
+                print(f"  [{name}] {item}")
+    if args.strict and report["total_findings"] > 0:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

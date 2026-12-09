@@ -20,4 +20,4 @@ Keep the issue backlog verified against code and duplicate-free without extra ro
 
 ## Self-Contained Zero-Prompt Epic Standard (`< 60,000` chars)
 
-- Embed verified drop-in code/assets (`<details>` blocks), `## Autonomous Implementation Steps`, and `## Deterministic Validation & Acceptance Gates` directly inside the main issue body (splitting large waves into dependency-ordered modular Epics under GitHub's `65,536`-char ceiling rather than truncating code) and apply both right-sidebar `Labels` and `Type` (`Feature` / `Bug` / `Task`).
+- Embed verified drop-in code/assets (`<details>` blocks), `## Autonomous Implementation Steps`, and `## Deterministic Validation & Acceptance Gates` directly inside the main issue body (splitting large waves into dependency-ordered modular Epics under GitHub's `65,536`-char ceiling rather than truncating code) and apply both right-sidebar `Labels` and `Type` (`Feature` / `Bug` / `Task`). Keep every Epic body self-contained (`< 60,000` chars) so `gh issue view <N>` returns the entire executable contract in one pass.
