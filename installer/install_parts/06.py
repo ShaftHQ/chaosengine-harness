@@ -469,10 +469,14 @@ def _rebind_contract_drift(project: Path) -> None:
     if "hosts" in names and not repaired_hosts:
         repair_component(project, "hosts")
     if "graphify" in names:
+        if _refresh_shared_store(project, "graphify") == "current":
+            after = _contract_blockers(project)
+            if not after or "graphify" not in after:
+                return
         try:
             repair_component(project, "graphify")
-        except (OSError, RuntimeError, ValueError):
-            pass
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"upgrade graphify repair warning: {error}", file=sys.stderr)
 
 
 def _annotate_install_contract(project: Path, result: object) -> object:
@@ -532,8 +536,8 @@ def _run_guided_upgrade(args: argparse.Namespace) -> dict[str, object]:
     with contextlib.suppress(OSError):
         _strip_retired_mcp(project)
     _repair_graphify_extra_after_upgrade(project)
-    _rebind_contract_drift(project)
     migrate_legacy_paths(project)
+    _rebind_contract_drift(project)
     payload: dict[str, object] = {"status": "installed", "root": str(target), "commit": commit}
     if getattr(args, "_user_scope_also", False):
         user = _install_user_scope(args)
