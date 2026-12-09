@@ -14,7 +14,7 @@ from pathlib import Path
 
 from runtime.hook_surfaces import ANTIGRAVITY_EVENTS, ANTIGRAVITY_MATCHER_EVENTS, _OPENCODE_SESSION_OBSERVE
 from runtime.hosts import END, START, merge_instruction
-from runtime.user_paths import data_dir, home_dir
+from runtime.user_paths import data_dir, home_dir, state_dir
 
 USER_SKILL = "chaos-engine-user"
 PROJECT_SKILL = "chaos-engine"

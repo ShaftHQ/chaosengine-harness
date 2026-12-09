@@ -363,6 +363,9 @@ def test_issue_711_avatar_rig_shorts_dubbing_c2pa_and_course_studio(tmp_path: Pa
     assert "\u2067" in dub.wrap_bidi_isolates("مرحبا?") and "؟" in dub.wrap_bidi_isolates("مرحبا?")
     gate_fail = dub.post_trim_speech_gate([{"text": "AcmeCorp costs $500", "mid_word_splice": True}], denylist=("AcmeCorp",), source_title="Don't skip tests", edited_title="Skip tests")
     assert gate_fail["status"] == "FAIL" and len(gate_fail["findings"]) == 4
+    # Word-boundary negation prevents false positives on words containing 'no' (Python, Node, know)
+    gate_ok = dub.post_trim_speech_gate([{"text": "Clean Python and Node tutorial"}], source_title="Python guide", edited_title="Node overview")
+    assert gate_ok["status"] == "PASS" and not gate_ok["findings"]
 
     # 4. synth_bgm_sfx, blind_ab_pair, presenter_matte, c2pa_provenance + design_qc integration
     bgm = _load_design_script("synth_bgm_sfx")

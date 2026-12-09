@@ -124,7 +124,7 @@ def run_skill_sync(
     exported: list[str] = []
     if export_to is not None:
         skills_dir = repo / "harness" / "skills" if (repo / "harness" / "skills").is_dir() else repo / "skills"
-        if verify_privacy:
+        if verify_privacy or not dry_run:
             violations.extend(audit_privacy_and_policy(skills_dir, root=repo, denylist=denylist))
         for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
             sdir = skill_md.parent

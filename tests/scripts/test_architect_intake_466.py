@@ -92,7 +92,7 @@ class SkillByteCapTests(unittest.TestCase):
         self.assertEqual(12, len(refs))
 
     def test_new_skills_card_counts(self):
-        expected = {"codebase-onboarding": 5, "product-discovery": 3, "engineering-craft": 11, "incident-rca": 4, "sre-operations": 3, "data-and-ai-systems": 2, }
+        expected = {"codebase-onboarding": 5, "product-discovery": 4, "engineering-craft": 11, "incident-rca": 4, "sre-operations": 3, "data-and-ai-systems": 2, }
         for skill, count in expected.items():
             refs = list((SKILLS / skill / "references").glob("*.md"))
             self.assertEqual(count, len(refs), msg=skill)

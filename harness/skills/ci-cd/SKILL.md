@@ -19,7 +19,7 @@ Fix the loop first, then the slowest leg. [Playbook](references/ci-cd-playbook.m
 | Quality layer looks unused | Keep unless repeated evidence of waste |
 | Post-merge leg red | Roll forward. One tracker. Never auto-revert |
 | Release publishes | Hard gate before publish. `continue-on-error` only after |
-| Privileged workflow | `pull_request_target` / `workflow_run` never check out PR code |
+| Privileged workflow | `pull_request_target`/`workflow_run` never check out PR code |
 
 ## Tiers
 
@@ -33,16 +33,16 @@ Fix the loop first, then the slowest leg. [Playbook](references/ci-cd-playbook.m
 ## Iron rules
 
 - Measure before moving. Report p50, p90, max, open-to-merge median.
-- Tests/static/coverage/review may move, not drop. Moved layer keeps ≥ coverage.
-- New gate done only after one real pass and one real fail.
-- Do not move/loosen a gate until that step's log names it; missing log != evidence.
+- Tests/static/coverage/review may move, not drop (keep ≥ coverage).
+- New gate: one real pass and one real fail.
+- Never move/loosen a gate without its log; missing log != evidence.
 - Cheap local checks before every push.
-- Skill/ref edit: pre-push + `overlay_pre_push.py --skill-doc`. One command owner; other skills link.
+- Skill/ref edit: `overlay_pre_push.py --skill-doc`; one command owner.
 - Topic split (#600): `python -m pytest -q -p no:cacheprovider -n auto tests` or workflow-pin suite before push (record command + exit code). Installer-contract green never waives Harness; skip `watch_pr_checks.py` during open mass-fail; offline hosts note `blocking: unverifiable` + command.
-- One PR at a time. Babysit to merged. Read `mergeQueueEntry`, not a null `autoMergeRequest`.
-- PR wait: event-wake (`watch_pr_checks.py --wake-file`), else `--adaptive`, else `--interval` ≥15s. A model turn must not poll CI.
+- One PR at a time. Babysit to merged. Read `mergeQueueEntry`, not null `autoMergeRequest`.
+- PR wait: event-wake (`watch_pr_checks.py --wake-file`), `--adaptive`, or `--interval` ≥15s; must not poll CI.
 - Required checks: concurrency group `github.run_id`, `cancel-in-progress: false`.
-- Empty-step cancelled `installer-contract` is runner reclaim: rerun once; second empty cancel is a runner problem.
+- Empty cancelled `installer-contract` = runner reclaim: rerun once; repeat = runner fault.
 - Pin actions to full commit SHA. Floor: `permissions: contents: read`.
 - Checked action docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax.md, https://docs.github.com/en/actions/reference/security/secure-use.md, https://docs.github.com/en/actions/tutorials/store-and-share-data.md, https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations.md, and https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/find-and-customize-actions.md.
 

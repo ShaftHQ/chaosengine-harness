@@ -537,8 +537,8 @@ def _identity_context_block(base: str, suffix: str = "", *, prefer_compact: bool
             rendered = f"{rendered}\n{suffix}"
         if _identity_over_hard(rendered):
             continue
-        # Keep the link targets when the parity smoke still passes.
-        if body is full_body and _identity_over_soft(rendered):
+        # Keep full/compact body only while total context fits the soft token budget.
+        if _identity_over_soft(rendered):
             continue
         return block
     return fallback
@@ -752,9 +752,11 @@ def session_start_context(
         tail.append(str(budget_info["line"]))
     base = "\n".join(parts)
     hint_probe = _env_memory_hints(max_bytes=480)
+    brain_card = _brain_map_card(project)
+    fit_tail = [*tail, brain_card] if brain_card and len(brain_card.encode("utf-8")) <= SESSION_START_MAX_BYTES // 2 else tail
     parts.append(
         _identity_context_block(
-            base, "\n".join(tail), prefer_compact=bool(hint_probe)
+            base, "\n".join(fit_tail), prefer_compact=bool(hint_probe or brain_card)
         )
     )
     parts.extend(tail)
@@ -797,7 +799,6 @@ def session_start_context(
     within_soft = len(candidate.encode("utf-8")) // 4 <= _SESSION_START_SOFT_TOKENS
     if within_hard and within_soft:
         rendered = candidate
-    brain_card = _brain_map_card(project)
     if brain_card:
         candidate = f"{rendered}\n{brain_card}"
         if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:

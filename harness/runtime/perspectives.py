@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from runtime.user_paths import home_dir
+
 VALID_POSITIONS = frozenset({"yes", "no", "yes-with-conditions"})
 FORBIDDEN_HEDGES = ("it depends", "maybe", "undecided")
 
@@ -23,7 +25,7 @@ DEFAULT_ADVISORS: tuple[dict[str, Any], ...] = (
 def _load_panel_config(project: Path, explicit: Path | None = None) -> dict[str, Any]:
     candidates = [explicit] if explicit is not None else [
         project / ".chaos-engine-user" / "advisory-panel.json",
-        Path.home() / ".chaos-engine-user" / "advisory-panel.json",
+        home_dir() / ".chaos-engine-user" / "advisory-panel.json",
     ]
     for path in candidates:
         if path and path.is_file():

@@ -660,3 +660,19 @@ class LocalRuntimeKV495Test(unittest.TestCase):
             self.assertIn("crashed:RuntimeError", log_text)
             row = json.loads(log_text.strip().splitlines()[-1])
             self.assertTrue(row["health_ok"])
+            # Deadman watchdog fires when heartbeat expires without sleeping blindly
+            restored_ev = threading.Event()
+            deadman = mod.run_guarded_session(
+                ["wait-for-deadman"],
+                lease_path=lease,
+                service_name="local llm",
+                heartbeat_timeout=0.05,
+                sample_interval=0.01,
+                service_runner=lambda act, _name: (restored_ev.set() if act == "start" else None, 0)[1],
+                telemetry_probe=lambda: {"vram_free_mib": 4096.0, "temp_c": 60.0},
+                health_probe=lambda _url: True,
+                workload_runner=lambda _cmd: (restored_ev.wait(timeout=2.0), 0)[1],
+            )
+            self.assertTrue(deadman["health_ok"])
+            self.assertIn("deadman-timeout", (root / "service_downtime.log").read_text(encoding="utf-8"))
+            self.assertFalse(lease.exists())

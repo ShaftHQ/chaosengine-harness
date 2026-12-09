@@ -656,12 +656,36 @@ function pointerPython(guardFile) {
   return results;
 }
 
+function managedPythons() {
+  const results = [], seen = new Set();
+  const h = os.homedir();
+  const xData = (process.env.XDG_DATA_HOME || "").trim();
+  const share = xData || path.join(h, ".local", "share");
+  const binDirs = [path.join(share, "chaos-engine", "bin"), path.join(h, ".local", "bin")];
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    binDirs.push(path.join(process.env.LOCALAPPDATA, "chaos-engine", "bin"), path.join(process.env.LOCALAPPDATA, "ce", "bin"));
+  }
+  if (process.platform === "darwin") {
+    binDirs.push("/opt/homebrew/bin", "/usr/local/bin");
+  }
+  for (const dir of binDirs) {
+    for (const exe of (process.platform === "win32" ? ["python.exe", "python3.exe"] : ["python3.14", "python3", "python"])) {
+      const p = path.join(dir, exe);
+      try {
+        if (!seen.has(p) && fs.existsSync(p) && !isWindowsStorePythonStub(p)) { seen.add(p); results.push([p, []]); }
+      } catch (_) {}
+    }
+  }
+  return results;
+}
+
 function candidatePythons(guardFile) {
   return [
     ...pointerPython(guardFile),
+    ...managedPythons(),
     ...(process.platform === "win32"
-      ? [["py", ["-3"]], ["python3", []], ["python", []]]
-      : [["python3", []], ["python", []]]),
+      ? [["py", ["-3.14"]], ["py", ["-3"]], ["python3", []], ["python", []]]
+      : [["python3.14", []], ["python3", []], ["python", []]]),
   ];
 }
 

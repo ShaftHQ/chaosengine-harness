@@ -523,8 +523,6 @@ def _candidate_pythons(base: pathlib.Path | None = None) -> list[str]:
 
 
 def _usable_python_314(executable: str) -> bool:
-    import subprocess  # nosec B404
-
     if not executable or _is_windows_store_python_stub(executable):
         return False
     try:
@@ -534,19 +532,13 @@ def _usable_python_314(executable: str) -> bool:
         return False
     if real_cand == real_self:
         return sys.version_info >= HOOK_PYTHON_FLOOR
+    probe = (
+        "import sys;p=sys.executable.lower().replace('/','\\\\');"
+        "raise SystemExit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,14)) else 0)"
+    )
     try:
-        res = subprocess.run(  # nosec B603
-            [
-                executable,
-                "-c",
-                "import sys;p=sys.executable.lower().replace('/','\\\\');sys.exit(1 if ('\\\\microsoft\\\\windowsapps\\\\' in p or sys.version_info<(3,14)) else 0)",
-            ],
-            capture_output=True,
-            timeout=5,
-            check=False,
-        )
-        return res.returncode == 0
-    except (OSError, subprocess.SubprocessError):
+        return os.spawnv(os.P_WAIT, executable, [executable, "-c", probe]) == 0  # nosec B603
+    except OSError:
         return False
 
 

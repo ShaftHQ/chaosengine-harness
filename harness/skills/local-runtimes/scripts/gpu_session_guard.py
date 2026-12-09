@@ -139,25 +139,32 @@ def run_guarded_session(
                 restored["thermal_throttle_events"] += 1
             if float(sample.get("vram_free_mib", 99999.0)) < vram_floor_mib:
                 restored["vram_low_events"] += 1
-            lease_doc["last_heartbeat"] = time.monotonic()
-            if (time.monotonic() - float(lease_doc["last_heartbeat"])) > heartbeat_timeout:
+            last_hb = float(lease_doc.get("last_heartbeat", started_mono))
+            try:
+                disk_doc = json.loads(lease_path.read_text(encoding="utf-8"))
+                if isinstance(disk_doc, dict) and "last_heartbeat" in disk_doc:
+                    last_hb = float(disk_doc["last_heartbeat"])
+            except (OSError, ValueError, TypeError):
+                pass
+            if (time.monotonic() - last_hb) > heartbeat_timeout:
                 restored["deadman_fired"] = True
                 _restore_service("deadman-timeout")
                 break
 
-    svc("stop", service_name)
     wd = threading.Thread(target=_watchdog, daemon=True)
-    wd.start()
     exit_code = 1
     reason = "completed"
     try:
+        svc("stop", service_name)
+        wd.start()
         exit_code = int(wrun(list(command)))
     except BaseException as exc:
         reason = f"crashed:{type(exc).__name__}"
         raise
     finally:
         stop_event.set()
-        wd.join(timeout=1.0)
+        if wd.is_alive():
+            wd.join(timeout=1.0)
         _restore_service(reason)
 
     return {
