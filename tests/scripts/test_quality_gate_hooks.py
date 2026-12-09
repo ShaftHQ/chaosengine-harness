@@ -137,13 +137,7 @@ class QualityGateTests(unittest.TestCase):
         )
         for path in matched:
             self.assertTrue(gate.is_test_path(path), path)
-        for path in (
-            "src/app.py",
-            "README.md",
-            "vendor/tests/test_foo.py",
-            "node_modules/pkg/foo.test.js",
-            "",
-        ):
+        for path in ("src/app.py", "README.md", "vendor/tests/test_foo.py", "node_modules/pkg/foo.test.js", "", ):
             self.assertFalse(gate.is_test_path(path), path)
 
     def _hits(self, text: str, old: str | None = None, path: str = "tests/test_bad.py") -> set[str]:
@@ -156,22 +150,10 @@ class QualityGateTests(unittest.TestCase):
         cases = {
             "sleep": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"),
             "skip-or-only": f"{skip_mark()}\n" + fn_with("    assertEqual(1, 1)"),
-            "silent-swallow": fn_with(
-                "    try:",
-                "        run()",
-                "    except Exception:",
-                "        pass",
-                "    assertEqual(1, 1)",
-            ),
+            "silent-swallow": fn_with("    try:", "        run()", "    except Exception:", "        pass", "    assertEqual(1, 1)", ),
             "full-source": fn_with(f"    html = {content_call()}", "    assertEqual(1, 1)"),
-            "absolute-xpath": fn_with(
-                f'    el = driver.find_element("xpath", "{xpath_value()}")',
-                "    assertEqual(el.text, 'Pay')",
-            ),
-            "deep-css": fn_with(
-                f'    el = page.locator("{deep_css()}")',
-                "    assertEqual(1, 1)",
-            ),
+            "absolute-xpath": fn_with(f'    el = driver.find_element("xpath", "{xpath_value()}")', "    assertEqual(el.text, 'Pay')", ),
+            "deep-css": fn_with(f'    el = page.locator("{deep_css()}")', "    assertEqual(1, 1)", ),
         }
         for code, text in cases.items():
             with self.subTest(code=code):
@@ -202,34 +184,14 @@ class QualityGateTests(unittest.TestCase):
 
     def test_inline_allow_tokens(self):
         allowed = {
-            "sleep": fn_with(
-                "    # sleep-justified: frame clock",
-                f"    {sleep_call()}",
-                "    assertEqual(1, 1)",
-            ),
-            "sleep-e2e": fn_with(
-                f"    {sleep_call()}  # e2e-allow-sleep: clock",
-                "    assertEqual(1, 1)",
-            ),
+            "sleep": fn_with("    # sleep-justified: frame clock", f"    {sleep_call()}", "    assertEqual(1, 1)", ),
+            "sleep-e2e": fn_with(f"    {sleep_call()}  # e2e-allow-sleep: clock", "    assertEqual(1, 1)", ),
             "skip-or-only": f"# skip-justified: upstream\n{skip_mark()}\n" + fn_with("    assertEqual(1, 1)"),
-            "silent-swallow": fn_with(
-                "    try:",
-                "        run()",
-                "    except Exception:  # swallow-justified: probe",
-                "        pass",
-                "    assertEqual(1, 1)",
-            ),
+            "silent-swallow": fn_with("    try:", "        run()", "    except Exception:  # swallow-justified: probe", "        pass", "    assertEqual(1, 1)", ),
             "assertion-weakening": fn_with("    assertTrue(True)  # assertion-justified: bool contract"),
             "missing-assert": "# assert-justified: process launch\n" + fn_with("    run()"),
-            "full-source": fn_with(
-                f"    html = {content_call()}  # full-source-justified: archive",
-                "    assertEqual(1, 1)",
-            ),
-            "deep-css": fn_with(
-                "    # e2e-allow-css: generated grid",
-                f'    el = page.locator("{deep_css()}")',
-                "    assertEqual(1, 1)",
-            ),
+            "full-source": fn_with(f"    html = {content_call()}  # full-source-justified: archive", "    assertEqual(1, 1)", ),
+            "deep-css": fn_with("    # e2e-allow-css: generated grid", f'    el = page.locator("{deep_css()}")', "    assertEqual(1, 1)", ),
         }
         for name, text in allowed.items():
             with self.subTest(name=name):
@@ -242,17 +204,7 @@ class QualityGateTests(unittest.TestCase):
                     self.assertNotIn("assertion-weakening", hits)
 
     def test_non_test_paths_are_green(self):
-        bad = "\n".join(
-            (
-                sleep_call(),
-                skip_mark(),
-                content_call(),
-                xpath_value(),
-                deep_css(),
-                "except Exception:",
-                "    pass",
-            )
-        )
+        bad = "\n".join((sleep_call(), skip_mark(), content_call(), xpath_value(), deep_css(), "except Exception:", "    pass", ))
         for path in ("src/app.py", "README.md", "vendor/tests/test_foo.py", "node_modules/pkg/a.test.js"):
             report = self.gate.evaluate_content(path, bad, None)
             self.assertTrue(report["ok"], path)
@@ -262,18 +214,9 @@ class QualityGateTests(unittest.TestCase):
         legacy = {
             "sleep": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"),
             "skip-or-only": f"{skip_mark()}\n" + fn_with("    assertEqual(1, 1)"),
-            "silent-swallow": fn_with(
-                "    try:",
-                "        run()",
-                "    except Exception:",
-                "        pass",
-                "    assertEqual(1, 1)",
-            ),
+            "silent-swallow": fn_with("    try:", "        run()", "    except Exception:", "        pass", "    assertEqual(1, 1)", ),
             "full-source": fn_with(f"    html = {content_call()}", "    assertEqual(1, 1)"),
-            "absolute-xpath": fn_with(
-                f'    el = driver.find_element("xpath", "{xpath_value()}")',
-                "    assertEqual(1, 1)",
-            ),
+            "absolute-xpath": fn_with(f'    el = driver.find_element("xpath", "{xpath_value()}")', "    assertEqual(1, 1)", ),
             "deep-css": fn_with(f'    el = page.locator("{deep_css()}")', "    assertEqual(1, 1)"),
             "assertion-weakening": fn_with("    assertEqual(1, 1)"),
         }
@@ -284,26 +227,10 @@ class QualityGateTests(unittest.TestCase):
 
     def test_edit_and_git_diff_helpers(self):
         path = "tests/test_edit.py"
-        report = self.gate.evaluate_edit(
-            path,
-            "    assertEqual(1, 1)",
-            "    " + sleep_call() + "\n    assertEqual(1, 1)",
-            None,
-        )
+        report = self.gate.evaluate_edit(path, "    assertEqual(1, 1)", "    " + sleep_call() + "\n    assertEqual(1, 1)", None, )
         self.assertFalse(report["ok"])
         self.assertIn("sleep", {hit["code"] for hit in report["hits"]})
-        diff = "\n".join(
-            (
-                "diff --git a/tests/test_bad.py b/tests/test_bad.py",
-                "new file mode 100644",
-                "--- /dev/null",
-                "+++ b/tests/test_bad.py",
-                "@@ -0,0 +1,3 @@",
-                "+def test_pays():",
-                "+    " + sleep_call(),
-                "+    assertEqual(1, 1)",
-            )
-        )
+        diff = "\n".join(("diff --git a/tests/test_bad.py b/tests/test_bad.py", "new file mode 100644", "--- /dev/null", "+++ b/tests/test_bad.py", "@@ -0,0 +1,3 @@", "+def test_pays():", "+    " + sleep_call(), "+    assertEqual(1, 1)", ))
         scored = self.gate.evaluate_git_diff(diff)
         self.assertFalse(scored["ok"])
         self.assertIn("sleep", {hit["code"] for hit in scored["hits"]})
@@ -332,12 +259,7 @@ class QualityGateTests(unittest.TestCase):
         self.assertLessEqual(len(description), 160)
         self.assertIn("name: web-e2e-automation", text)
         self.assertIn("license: MIT", text)
-        for relative in (
-            "references/locators-dom.md",
-            "references/network-console.md",
-            "references/playwright.md",
-            "references/selenium-bidi.md",
-        ):
+        for relative in ("references/locators-dom.md", "references/network-console.md", "references/playwright.md", "references/selenium-bidi.md", ):
             self.assertTrue((SKILL / relative).is_file(), relative)
             self.assertIn(relative, text)
         for path in SKILL.rglob("*"):
@@ -371,70 +293,26 @@ class QualityGateTests(unittest.TestCase):
                 report = gate.evaluate_content(path, noisy, None)
                 self.assertTrue(report["ok"], path)
                 self.assertEqual([], report["hits"])
-                diff = "\n".join(
-                    (
-                        f"diff --git a/{path} b/{path}",
-                        "new file mode 100644",
-                        "--- /dev/null",
-                        f"+++ b/{path}",
-                        "@@ -0,0 +1,3 @@",
-                        "+def test_pays():",
-                        "+    " + sleep_for(),
-                        "+    assertEqual(1, 1)",
-                    )
-                )
+                diff = "\n".join((f"diff --git a/{path} b/{path}", "new file mode 100644", "--- /dev/null", f"+++ b/{path}", "@@ -0,0 +1,3 @@", "+def test_pays():", "+    " + sleep_for(), "+    assertEqual(1, 1)", ))
                 findings = self.pre_done.mechanical_problems({"proof_required": False, "diff": diff})
                 self.assertFalse(any(item.startswith("test-quality:") for item in findings), findings)
-        named = (
-            "pkg/FooTests.java",
-            "pkg/PayIT.java",
-            "pkg/PayTest.kt",
-            "pkg/pay_spec.rb",
-            "pkg/PayTests.cs",
-            "pkg/pay.spec.tsx",
-            "pkg/pay.test.mjs",
-            "pkg/pay.spec.cjs",
-            "pkg/pay.test.jsx",
-        )
+        named = ("pkg/FooTests.java", "pkg/PayIT.java", "pkg/PayTest.kt", "pkg/pay_spec.rb", "pkg/PayTests.cs", "pkg/pay.spec.tsx", "pkg/pay.test.mjs", "pkg/pay.spec.cjs", "pkg/pay.test.jsx", )
         for path in named:
             self.assertTrue(gate.is_test_path(path), path)
 
     def test_f4_weak_assertions_are_downgrades(self):
         gate = self.gate
         strong = fn_with("    assert x == 5")
-        for body in (
-            "    assert True",
-            "    assert 1",
-            "    assert not False",
-            "    assert flag",
-        ):
+        for body in ("    assert True", "    assert 1", "    assert not False", "    assert flag", ):
             with self.subTest(body=body):
                 weakened = fn_with(body)
                 self.assertIn("assertion-weakening", self._hits(weakened, strong))
                 self.assertFalse(gate.evaluate_content("tests/test_bad.py", weakened, strong)["ok"])
         justified = fn_with("    assert True  # assertion-justified: contract")
         self.assertNotIn("assertion-weakening", self._hits(justified, strong))
-        self.assertTrue(
-            gate.evaluate_content(
-                "tests/test_ok.py",
-                fn_with("    assert 1 + 1 == 2"),
-                fn_with("    assert 1 == 1"),
-            )["ok"]
-        )
-        self.assertTrue(
-            gate.evaluate_content(
-                "tests/test_ok.py",
-                fn_with("    assert fn(x)"),
-                strong,
-            )["ok"]
-        )
-        self.assertTrue(
-            gate.evaluate_content(
-                "tests/test_ok.py",
-                fn_with("    assert a in b"),
-                strong,
-            )["ok"]
-        )
+        self.assertTrue(gate.evaluate_content("tests/test_ok.py", fn_with("    assert 1 + 1 == 2"), fn_with("    assert 1 == 1"), )["ok"])
+        self.assertTrue(gate.evaluate_content("tests/test_ok.py", fn_with("    assert fn(x)"), strong, )["ok"])
+        self.assertTrue(gate.evaluate_content("tests/test_ok.py", fn_with("    assert a in b"), strong, )["ok"])
         script = "pkg/pay.test.js"
         before = "expect(res.status).toBe(200)\n"
         for matcher in ("toBeTruthy", "toBeFalsy", "toBeNull", "toBeUndefined", "toBeNullish", "toBeDefined"):
@@ -457,10 +335,7 @@ class QualityGateTests(unittest.TestCase):
             ("bare-div", f"    el = {quoted_root('/div')}"),
             ("bare-predicate", f"    el = {quoted_root('[')}"),
             ("id-report", f"    driver.find_element('id', {quoted_root('/report')})"),
-            (
-                "css-report",
-                f"    driver.find_element('css selector', \"a[href={quoted_root('/report')}]\")",
-            ),
+            ("css-report", f"    driver.find_element('css selector', \"a[href={quoted_root('/report')}]\")", ),
             ("goto", f"    page.goto('https://example.com{html_path('/report')}')"),
         ):
             text = fn_with(line, "    assertEqual(1, 1)")
@@ -592,31 +467,14 @@ class QualityGateTests(unittest.TestCase):
     def test_f7_parenthesized_and_negated_bare_asserts_are_weak(self):
         gate = self.gate
         strong = fn_with("    assert x == 5")
-        for body in (
-            "    assert (True)",
-            "    assert ((flag))",
-            "    assert not flag",
-            "    assert (not flag)",
-            "    assert not False",
-            "    assert 1",
-            "    assert flag",
-        ):
+        for body in ("    assert (True)", "    assert ((flag))", "    assert not flag", "    assert (not flag)", "    assert not False", "    assert 1", "    assert flag", ):
             with self.subTest(body=body):
                 weakened = fn_with(body)
                 self.assertIn("assertion-weakening", self._hits(weakened, strong))
                 self.assertFalse(gate.evaluate_content("tests/test_bad.py", weakened, strong)["ok"])
-        for body in (
-            "    assert x == 6",
-            "    assert a in b",
-            "    assert fn(x)",
-            "    assert len(xs) > 0",
-            "    assert (x == 5)",
-        ):
+        for body in ("    assert x == 6", "    assert a in b", "    assert fn(x)", "    assert len(xs) > 0", "    assert (x == 5)", ):
             with self.subTest(body=body):
-                self.assertTrue(
-                    gate.evaluate_content("tests/test_ok.py", fn_with(body), strong)["ok"],
-                    body,
-                )
+                self.assertTrue(gate.evaluate_content("tests/test_ok.py", fn_with(body), strong)["ok"], body, )
 
     def test_f8_to_be_true_false_empty_are_weak(self):
         gate = self.gate
@@ -655,33 +513,20 @@ class GuardParityTests(unittest.TestCase):
         return code, buffer.getvalue()
 
     def test_direct_block_denies_only_test_writes(self):
-        bad = {
-            "file_path": "tests/test_bad.py",
-            "content": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"),
-        }
+        bad = {"file_path": "tests/test_bad.py", "content": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"), }
         code, rendered = self._block("PreToolUse", "Write", bad)
         self.assertEqual(2, code)
         self.assertIn("Test quality gate", rendered)
         self.assertIn("sleep", rendered)
-        good = {
-            "file_path": "tests/test_good.py",
-            "content": fn_with("    assertEqual(1, 1)"),
-        }
+        good = {"file_path": "tests/test_good.py", "content": fn_with("    assertEqual(1, 1)"), }
         self.assertIsNone(self._block("PreToolUse", "Write", good)[0])
-        allowed = {
-            "file_path": "tests/test_bad.py",
-            "content": fn_with("    # sleep-justified: clock", f"    {sleep_call()}", "    assertEqual(1, 1)"),
-        }
+        allowed = {"file_path": "tests/test_bad.py", "content": fn_with("    # sleep-justified: clock", f"    {sleep_call()}", "    assertEqual(1, 1)"), }
         self.assertIsNone(self._block("PreToolUse", "Write", allowed)[0])
         other = {"file_path": "src/app.py", "content": sleep_call()}
         self.assertIsNone(self._block("PreToolUse", "Write", other)[0])
         self.assertIsNone(self._block("PostToolUse", "Write", bad)[0])
         self.assertIsNone(self._block("PreToolUse", "Bash", {"command": sleep_call()})[0])
-        edit = {
-            "file_path": "e2e/test_flow.py",
-            "old_string": "    assertEqual(1, 1)",
-            "new_string": "    " + sleep_call() + "\n    assertEqual(1, 1)",
-        }
+        edit = {"file_path": "e2e/test_flow.py", "old_string": "    assertEqual(1, 1)", "new_string": "    " + sleep_call() + "\n    assertEqual(1, 1)", }
         self.assertEqual(2, self._block("PreToolUse", "Edit", edit)[0])
 
     def test_missing_module_fails_open(self):
@@ -692,40 +537,18 @@ class GuardParityTests(unittest.TestCase):
         self.guard._test_quality_api.module = None
         try:
             with mock.patch.object(self.guard, "_test_quality_path", return_value=missing):
-                self.assertIsNone(
-                    self.guard._test_quality_block(event, "PreToolUse", "Write", tool_input, "claude")
-                )
+                self.assertIsNone(self.guard._test_quality_block(event, "PreToolUse", "Write", tool_input, "claude"))
         finally:
             self.guard._test_quality_api.module = previous
 
-    def _run(
-        self,
-        host: str,
-        tool_name: str,
-        tool_input: dict,
-        cwd: str | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    def _run(self, host: str, tool_name: str, tool_input: dict, cwd: str | None = None, ) -> subprocess.CompletedProcess[str]:
         root = Path(cwd or str(ROOT))
         _stamp_entry(root, "ws3-quality")
-        payload = {
-            "hook_event_name": "PreToolUse",
-            "session_id": "ws3-quality",
-            "cwd": str(root),
-            "tool_name": tool_name,
-            "tool_input": tool_input,
-        }
+        payload = {"hook_event_name": "PreToolUse", "session_id": "ws3-quality", "cwd": str(root), "tool_name": tool_name, "tool_input": tool_input, }
         env = os.environ.copy()
         env["CHAOS_ENGINE_HOST"] = host
         env.pop("GROK_HOOK_EVENT", None)
-        return subprocess.run(
-            [sys.executable, str(hooks_root(ROOT) / "guard.py")],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            env=env,
-            cwd=str(ROOT),
-            check=False,
-        )
+        return subprocess.run([sys.executable, str(hooks_root(ROOT) / "guard.py")], input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=str(ROOT), check=False, )
 
     @staticmethod
     def _payload(completed: subprocess.CompletedProcess[str], host: str) -> dict:
@@ -767,20 +590,8 @@ class GuardParityTests(unittest.TestCase):
         return isinstance(specific, dict) and specific.get("permissionDecision") == "deny"
 
     def test_hosts_deny_a_bad_test_write(self):
-        tool_input = {
-            "file_path": "tests/test_bad.py",
-            "content": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"),
-        }
-        expected_exit = {
-            "claude": 2,
-            "codex": 2,
-            "gemini": 2,
-            "grok": 2,
-            "copilot": 2,
-            "cursor": 2,
-            "opencode": 2,
-            "antigravity": 0,
-        }
+        tool_input = {"file_path": "tests/test_bad.py", "content": fn_with(f"    {sleep_call()}", "    assertEqual(1, 1)"), }
+        expected_exit = {"claude": 2, "codex": 2, "gemini": 2, "grok": 2, "copilot": 2, "cursor": 2, "opencode": 2, "antigravity": 0, }
         for host, code in expected_exit.items():
             with self.subTest(host=host):
                 completed = self._run(host, "Write", tool_input)
@@ -811,32 +622,17 @@ class GuardParityTests(unittest.TestCase):
             project = Path(temporary)
             self._covered_project(project, receipt=False)
             cwd = str(project)
-            blocked = self._run(
-                "claude",
-                "Write",
-                {"file_path": "src/app.py", "content": sleep_call()},
-                cwd=cwd,
-            )
+            blocked = self._run("claude", "Write", {"file_path": "src/app.py", "content": sleep_call()}, cwd=cwd, )
             blocked_blob = blocked.stdout + blocked.stderr
             self.assertNotEqual(0, blocked.returncode, blocked_blob)
             self.assertIn("rung=direct", blocked_blob)
             self._direct_receipt(project)
-            noisy = self._run(
-                "claude",
-                "Write",
-                {"file_path": "src/app.py", "content": sleep_call()},
-                cwd=cwd,
-            )
+            noisy = self._run("claude", "Write", {"file_path": "src/app.py", "content": sleep_call()}, cwd=cwd, )
             blob = noisy.stdout + noisy.stderr
             self.assertNotIn("Test quality gate", blob)
             self.assertEqual(0, noisy.returncode, blob)
             self.assertFalse(self._denied(self._payload(noisy, "claude")))
-            clean = self._run(
-                "grok",
-                "Write",
-                {"file_path": "tests/test_good.py", "content": fn_with("    assertEqual(1, 1)")},
-                cwd=cwd,
-            )
+            clean = self._run("grok", "Write", {"file_path": "tests/test_good.py", "content": fn_with("    assertEqual(1, 1)")}, cwd=cwd, )
             clean_blob = clean.stdout + clean.stderr
             self.assertNotIn("Test quality gate", clean_blob)
             self.assertEqual(0, clean.returncode, clean_blob)
@@ -884,28 +680,12 @@ class GuardParityTests(unittest.TestCase):
 
     def test_f1_antigravity_edit_keys_and_unrecognized_payload(self):
         sleep = "    " + sleep_for() + "\n    assertEqual(1, 1)"
-        edit = {
-            "Path": "tests/test_new.py",
-            "Target": "    assertEqual(1, 1)",
-            "Replacement": sleep,
-        }
+        edit = {"Path": "tests/test_new.py", "Target": "    assertEqual(1, 1)", "Replacement": sleep, }
         self._deny_payload("antigravity", "edit_file", edit)
-        replace = {
-            "TargetFile": "tests/test_new.py",
-            "TargetContent": "    assertEqual(1, 1)",
-            "ReplacementContent": "    value = 1",
-        }
+        replace = {"TargetFile": "tests/test_new.py", "TargetContent": "    assertEqual(1, 1)", "ReplacementContent": "    value = 1", }
         payload = self._deny_payload("antigravity", "replace_file_content", replace)
         self.assertIn("assertion-weakening", self._reason(payload))
-        chunks = {
-            "TargetFile": "tests/test_new.py",
-            "ReplacementChunks": [
-                {
-                    "TargetContent": "    assertEqual(1, 1)",
-                    "ReplacementContent": sleep,
-                }
-            ],
-        }
+        chunks = {"TargetFile": "tests/test_new.py", "ReplacementChunks": [{"TargetContent": "    assertEqual(1, 1)", "ReplacementContent": sleep, }], }
         self._deny_payload("antigravity", "multi_replace_file_content", chunks)
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
@@ -914,78 +694,35 @@ class GuardParityTests(unittest.TestCase):
             target.parent.mkdir(parents=True)
             target.write_text(fn_with("    assertEqual(1, 1)"), encoding="utf-8")
             cwd = str(project)
-            kept = self._run(
-                "antigravity",
-                "edit_file",
-                {
-                    "Path": "tests/test_new.py",
-                    "Target": "    assertEqual(1, 1)",
-                    "Replacement": "    assertEqual(2, 2)",
-                },
-                cwd=cwd,
-            )
+            kept = self._run("antigravity", "edit_file", {"Path": "tests/test_new.py", "Target": "    assertEqual(1, 1)", "Replacement": "    assertEqual(2, 2)", }, cwd=cwd, )
             kept_blob = kept.stdout + kept.stderr
             self.assertEqual(0, kept.returncode, kept_blob)
             self.assertFalse(self._denied(self._payload(kept, "antigravity")), kept_blob)
             self.assertNotIn("Test quality gate", kept_blob)
-            mystery = self._run(
-                "antigravity",
-                "Edit",
-                {"file_path": "tests/test_new.py", "mystery": "nope"},
-                cwd=cwd,
-            )
+            mystery = self._run("antigravity", "Edit", {"file_path": "tests/test_new.py", "mystery": "nope"}, cwd=cwd, )
             mystery_blob = mystery.stdout + mystery.stderr
             self.assertEqual(0, mystery.returncode, mystery_blob)
             self.assertFalse(self._denied(self._payload(mystery, "antigravity")), mystery_blob)
             self.assertNotIn("Test quality gate", mystery_blob)
-            direct = self._block(
-                "PreToolUse",
-                "Edit",
-                {"file_path": "tests/test_new.py", "mystery": "nope"},
-            )
+            direct = self._block("PreToolUse", "Edit", {"file_path": "tests/test_new.py", "mystery": "nope"}, )
             self.assertIsNone(direct[0])
 
     def test_f3_write_to_file_and_apply_patch(self):
-        bad_write = {
-            "TargetFile": "tests/test_bad.py",
-            "CodeContent": fn_with(f"    {sleep_for()}", "    assertEqual(1, 1)"),
-        }
+        bad_write = {"TargetFile": "tests/test_bad.py", "CodeContent": fn_with(f"    {sleep_for()}", "    assertEqual(1, 1)"), }
         self._deny_payload("antigravity", "write_to_file", bad_write)
         clean_body = fn_with("    assertEqual(1, 1)")
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             self._covered_project(project)
             cwd = str(project)
-            clean = self._run(
-                "antigravity",
-                "write_to_file",
-                {"TargetFile": "tests/test_good.py", "CodeContent": clean_body},
-                cwd=cwd,
-            )
+            clean = self._run("antigravity", "write_to_file", {"TargetFile": "tests/test_good.py", "CodeContent": clean_body}, cwd=cwd, )
             blob = clean.stdout + clean.stderr
             self.assertEqual(0, clean.returncode, blob)
             self.assertFalse(self._denied(self._payload(clean, "antigravity")), blob)
             self.assertNotIn("Test quality gate", blob)
         sleep_line = "+    " + sleep_for()
-        bad_patch = "\n".join(
-            (
-                "*** Begin Patch",
-                "*** Add File: tests/test_new.py",
-                "+def test_pays():",
-                sleep_line,
-                "+    assertEqual(1, 1)",
-                "*** End Patch",
-            )
-        )
-        clean_patch = "\n".join(
-            (
-                "*** Begin Patch",
-                "*** Add File: tests/test_new.py",
-                "+def test_pays():",
-                "+    assertEqual(1, 1)",
-                "*** End Patch",
-            )
-        )
+        bad_patch = "\n".join(("*** Begin Patch", "*** Add File: tests/test_new.py", "+def test_pays():", sleep_line, "+    assertEqual(1, 1)", "*** End Patch", ))
+        clean_patch = "\n".join(("*** Begin Patch", "*** Add File: tests/test_new.py", "+def test_pays():", "+    assertEqual(1, 1)", "*** End Patch", ))
         for key in ("input", "patch", "diff"):
             with self.subTest(key=key):
                 denied = self._run("codex", "apply_patch", {key: bad_patch})
@@ -998,22 +735,14 @@ class GuardParityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             self._covered_project(project)
-            allowed = self._run(
-                "codex",
-                "apply_patch",
-                {"input": clean_patch},
-                cwd=str(project),
-            )
+            allowed = self._run("codex", "apply_patch", {"input": clean_patch}, cwd=str(project), )
             allowed_blob = allowed.stdout + allowed.stderr
             self.assertEqual(0, allowed.returncode, allowed_blob)
             self.assertFalse(self._denied(self._payload(allowed, "codex")), allowed_blob)
             self.assertNotIn("Test quality gate", allowed_blob)
 
     def test_f1_write_without_content_does_not_score_the_existing_file(self):
-        dropped = self.kernel.extract_file_payload(
-            "write_to_file",
-            {"TargetFile": "tests/test_keep.py", "newString": "    " + sleep_for()},
-        )
+        dropped = self.kernel.extract_file_payload("write_to_file", {"TargetFile": "tests/test_keep.py", "newString": "    " + sleep_for()}, )
         self.assertEqual("write", dropped.kind)
         self.assertFalse(dropped.recognized)
         self.assertIs(self.kernel.UNREADABLE, dropped.new_text)
@@ -1025,73 +754,29 @@ class GuardParityTests(unittest.TestCase):
             _stamp_entry(project, "f1")
             event = {"hook_event_name": "PreToolUse", "cwd": str(project), "session_id": "f1"}
             missing = {"file_path": "tests/test_keep.py"}
-            self.assertIsNone(
-                self.guard._test_quality_block(event, "PreToolUse", "Write", missing, "claude")
-            )
+            self.assertIsNone(self.guard._test_quality_block(event, "PreToolUse", "Write", missing, "claude"))
             camel = {"TargetFile": "tests/test_keep.py", "newString": "    " + sleep_for()}
-            self.assertIsNone(
-                self.guard._test_quality_block(event, "PreToolUse", "write_to_file", camel, "claude")
-            )
-            bad = {
-                "file_path": "tests/test_keep.py",
-                "content": fn_with(f"    {sleep_for()}", "    assertEqual(1, 1)"),
-            }
-            self.assertEqual(
-                2, self.guard._test_quality_block(event, "PreToolUse", "Write", bad, "claude")
-            )
+            self.assertIsNone(self.guard._test_quality_block(event, "PreToolUse", "write_to_file", camel, "claude"))
+            bad = {"file_path": "tests/test_keep.py", "content": fn_with(f"    {sleep_for()}", "    assertEqual(1, 1)"), }
+            self.assertEqual(2, self.guard._test_quality_block(event, "PreToolUse", "Write", bad, "claude"))
 
     def test_f6_camel_case_and_chunk_arrays_score_edits(self):
-        mixed = self.kernel.extract_file_payload(
-            "Edit", {"old_string": "a", "newString": "b"}
-        )
+        mixed = self.kernel.extract_file_payload("Edit", {"old_string": "a", "newString": "b"})
         self.assertTrue(mixed.recognized)
         self.assertEqual("a", mixed.old_text)
         self.assertEqual("b", mixed.new_text)
-        whole = self.kernel.extract_file_payload(
-            "Write", {"file_path": "t.py", "content": "full", "newString": "partial"}
-        )
+        whole = self.kernel.extract_file_payload("Write", {"file_path": "t.py", "content": "full", "newString": "partial"})
         self.assertEqual("full", whole.new_text)
         self.assertTrue(whole.recognized)
         bad_new = "    " + sleep_for() + "\n    assertEqual(1, 1)"
-        clean = {
-            "filePath": "tests/test_new.py",
-            "old_string": "assertEqual(1, 1)",
-            "newString": "assertEqual(2, 2)",
-        }
+        clean = {"filePath": "tests/test_new.py", "old_string": "assertEqual(1, 1)", "newString": "assertEqual(2, 2)", }
         self.assertIsNone(self._block("PreToolUse", "Edit", clean)[0])
         denied = (
-            {
-                "filePath": "tests/test_new.py",
-                "oldString": "    assertEqual(1, 1)",
-                "newString": bad_new,
-            },
-            {
-                "filePath": "tests/test_new.py",
-                "replacements": [
-                    {"old_string": "    assertEqual(1, 1)", "new_string": bad_new},
-                ],
-            },
-            {
-                "filePath": "tests/test_new.py",
-                "replacementChunks": [
-                    {"oldString": "    assertEqual(1, 1)", "newString": bad_new},
-                ],
-            },
-            {
-                "filePath": "tests/test_new.py",
-                "ReplacementChunks": [
-                    {
-                        "old_string": "    assertEqual(1, 1)",
-                        "newString": bad_new,
-                    }
-                ],
-            },
-            {
-                "TargetFile": "tests/test_new.py",
-                "replacements": [
-                    {"TargetContent": "    assertEqual(1, 1)", "ReplacementContent": bad_new},
-                ],
-            },
+            {"filePath": "tests/test_new.py", "oldString": "    assertEqual(1, 1)", "newString": bad_new, },
+            {"filePath": "tests/test_new.py", "replacements": [{"old_string": "    assertEqual(1, 1)", "new_string": bad_new}, ], },
+            {"filePath": "tests/test_new.py", "replacementChunks": [{"oldString": "    assertEqual(1, 1)", "newString": bad_new}, ], },
+            {"filePath": "tests/test_new.py", "ReplacementChunks": [{"old_string": "    assertEqual(1, 1)", "newString": bad_new, }], },
+            {"TargetFile": "tests/test_new.py", "replacements": [{"TargetContent": "    assertEqual(1, 1)", "ReplacementContent": bad_new}, ], },
         )
         for payload in denied:
             with self.subTest(payload=sorted(payload)):
@@ -1106,18 +791,7 @@ class PreDoneParityTests(unittest.TestCase):
         cls.pre_done = load(runtime_root(ROOT) / "pre_done_review.py", "ce_pre_done_quality_219")
 
     def _diff(self, path: str, line: str) -> str:
-        return "\n".join(
-            (
-                f"diff --git a/{path} b/{path}",
-                "new file mode 100644",
-                "--- /dev/null",
-                f"+++ b/{path}",
-                "@@ -0,0 +1,3 @@",
-                "+def test_pays():",
-                "+    " + line,
-                "+    assertEqual(1, 1)",
-            )
-        )
+        return "\n".join((f"diff --git a/{path} b/{path}", "new file mode 100644", "--- /dev/null", f"+++ b/{path}", "@@ -0,0 +1,3 @@", "+def test_pays():", "+    " + line, "+    assertEqual(1, 1)", ))
 
     def test_gate_json_matches_hook_findings(self):
         bad = self._diff("tests/test_bad.py", sleep_call())
@@ -1125,31 +799,12 @@ class PreDoneParityTests(unittest.TestCase):
         self.assertTrue(any(item.startswith("test-quality:sleep:") for item in findings), findings)
         clean = self._diff("tests/test_good.py", 'assertEqual(1, 1)  # kept')
         # The helper always inserts an assertion line too, so use a hand diff.
-        clean = "\n".join(
-            (
-                "diff --git a/tests/test_good.py b/tests/test_good.py",
-                "new file mode 100644",
-                "--- /dev/null",
-                "+++ b/tests/test_good.py",
-                "@@ -0,0 +1,2 @@",
-                "+def test_pays():",
-                "+    assertEqual(1, 1)",
-            )
-        )
-        self.assertFalse(
-            any(item.startswith("test-quality:") for item in self.pre_done.mechanical_problems(
-                {"proof_required": False, "diff": clean}
-            ))
-        )
+        clean = "\n".join(("diff --git a/tests/test_good.py b/tests/test_good.py", "new file mode 100644", "--- /dev/null", "+++ b/tests/test_good.py", "@@ -0,0 +1,2 @@", "+def test_pays():", "+    assertEqual(1, 1)", ))
+        self.assertFalse(any(item.startswith("test-quality:") for item in self.pre_done.mechanical_problems({"proof_required": False, "diff": clean})))
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "obs.json"
             path.write_text(json.dumps({"proof_required": False, "diff": bad}), encoding="utf-8")
-            completed = subprocess.run(
-                [sys.executable, str(runtime_root(ROOT) / "pre_done_review.py"), "--gate", str(path)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            completed = subprocess.run([sys.executable, str(runtime_root(ROOT) / "pre_done_review.py"), "--gate", str(path)], capture_output=True, text=True, check=False, )
             self.assertEqual(1, completed.returncode, completed.stderr)
             self.assertIn("test-quality:sleep:", completed.stdout)
 
@@ -1173,18 +828,7 @@ class FilePayloadParityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.kernel = load(hooks_root(ROOT) / "kernel.py", "ce_kernel_payload_231")
 
-    def _check(
-        self,
-        tool: str,
-        tool_input: dict | None,
-        kind: str,
-        path: str = "",
-        recognized: bool = False,
-        old_text: object = _MISS,
-        new_text: object = _MISS,
-        patch: object = _MISS,
-        chunks: tuple = (),
-    ) -> None:
+    def _check(self, tool: str, tool_input: dict | None, kind: str, path: str = "", recognized: bool = False, old_text: object = _MISS, new_text: object = _MISS, patch: object = _MISS, chunks: tuple = (), ) -> None:
         before = json.dumps(tool_input) if isinstance(tool_input, dict) else None
         payload = self.kernel.extract_file_payload(tool, tool_input)
         if before is not None:
@@ -1192,11 +836,7 @@ class FilePayloadParityTests(unittest.TestCase):
         self.assertEqual(kind, payload.kind)
         self.assertEqual(path, payload.path)
         self.assertIs(recognized, payload.recognized)
-        for field, want in (
-            ("old_text", old_text),
-            ("new_text", new_text),
-            ("patch", patch),
-        ):
+        for field, want in (("old_text", old_text), ("new_text", new_text), ("patch", patch), ):
             got = getattr(payload, field)
             if want is _MISS:
                 self.assertIs(self.kernel.UNREADABLE, got, field)
@@ -1219,72 +859,23 @@ class FilePayloadParityTests(unittest.TestCase):
             ("opencode-diff", "apply_patch", {"diff": "@@ -1 +1 @@"}, "patch", "", True, _MISS, _MISS, "@@ -1 +1 @@"),
             ("agy-edit-file", "edit_file", {"Path": "p.py", "Target": "a", "Replacement": "b"}, "edit", "p.py", True, "a", "b"),
             ("agy-replace-file", "replace_file_content", {"TargetFile": "p.py", "TargetContent": "a", "ReplacementContent": "b"}, "edit", "p.py", True, "a", "b"),
-            (
-                "agy-multi-replace",
-                "multi_replace_file_content",
-                {"TargetFile": "p.py", "ReplacementChunks": [{"TargetContent": "a", "ReplacementContent": "b"}]},
-                "edit",
-                "p.py",
-                True,
-                _MISS,
-                _MISS,
-                _MISS,
-                (("a", "b", True),),
-            ),
+            ("agy-multi-replace", "multi_replace_file_content", {"TargetFile": "p.py", "ReplacementChunks": [{"TargetContent": "a", "ReplacementContent": "b"}]}, "edit", "p.py", True, _MISS, _MISS, _MISS, (("a", "b", True),), ),
             ("agy-write-to-file", "write_to_file", {"TargetFile": "p.py", "CodeContent": "body"}, "write", "p.py", True, _MISS, "body"),
             ("agy-write-file", "write_file", {"path": "p.py", "contents": "body"}, "write", "p.py", True, _MISS, "body"),
             ("copilot-replace", "replace_string_in_file", {"filePath": "p.py", "oldString": "a", "newString": "b"}, "edit", "p.py", True, "a", "b"),
-            (
-                "copilot-multi",
-                "multi_replace_string_in_file",
-                {"filePath": "p.py", "replacements": [{"old_string": "a", "new_string": "b"}]},
-                "edit",
-                "p.py",
-                True,
-                _MISS,
-                _MISS,
-                _MISS,
-                (("a", "b", True),),
-            ),
+            ("copilot-multi", "multi_replace_string_in_file", {"filePath": "p.py", "replacements": [{"old_string": "a", "new_string": "b"}]}, "edit", "p.py", True, _MISS, _MISS, _MISS, (("a", "b", True),), ),
             ("cursor-strreplace", "StrReplace", {"path": "p.py", "old_string": "a", "new_string": "b"}, "edit", "p.py", True, "a", "b"),
-            (
-                "cursor-multiedit",
-                "MultiEdit",
-                {"path": "p.py", "replacementChunks": [{"oldString": "a", "newString": "b"}]},
-                "edit",
-                "p.py",
-                True,
-                _MISS,
-                _MISS,
-                _MISS,
-                (("a", "b", True),),
-            ),
+            ("cursor-multiedit", "MultiEdit", {"path": "p.py", "replacementChunks": [{"oldString": "a", "newString": "b"}]}, "edit", "p.py", True, _MISS, _MISS, _MISS, (("a", "b", True),), ),
             ("gemini-replace", "replace", {"file_path": "p.py", "old_str": "a", "new_str": "b"}, "edit", "p.py", True, "a", "b"),
             ("gemini-write", "write_file", {"file_path": "p.py", "file_text": "body"}, "write", "p.py", True, _MISS, "body"),
             ("grok-edit", "Edit", {"AbsolutePath": "p.py", "oldText": "a", "newText": "b"}, "edit", "p.py", True, "a", "b"),
             ("grok-write", "Write", {"targetFile": "p.py", "text": "body"}, "write", "p.py", True, _MISS, "body"),
             ("mixed-case-sides", "Edit", {"old_string": "a", "newString": "b"}, "edit", "", True, "a", "b"),
-            (
-                "mixed-inside-chunk",
-                "Edit",
-                {"file_path": "p.py", "replacements": [{"old_string": "a", "newString": "b"}]},
-                "edit",
-                "p.py",
-                True,
-                _MISS,
-                _MISS,
-                _MISS,
-                (("a", "b", True),),
-            ),
+            ("mixed-inside-chunk", "Edit", {"file_path": "p.py", "replacements": [{"old_string": "a", "newString": "b"}]}, "edit", "p.py", True, _MISS, _MISS, _MISS, (("a", "b", True),), ),
             (
                 "chunk-key-order",
                 "Edit",
-                {
-                    "file_path": "p.py",
-                    "ReplacementChunks": [{"old_string": "a", "new_string": "b"}],
-                    "replacementChunks": [{"old_string": "c", "new_string": "d"}],
-                    "replacements": [{"old": "e", "new": "f"}],
-                },
+                {"file_path": "p.py", "ReplacementChunks": [{"old_string": "a", "new_string": "b"}], "replacementChunks": [{"old_string": "c", "new_string": "d"}], "replacements": [{"old": "e", "new": "f"}], },
                 "edit",
                 "p.py",
                 True,
@@ -1302,18 +893,7 @@ class FilePayloadParityTests(unittest.TestCase):
             ("notebook-is-other", "NotebookEdit", {"notebook_path": "n.ipynb", "new_string": "x"}, "other", "n.ipynb", False),
             ("write-drops-new-string", "Write", {"file_path": "p.py", "new_string": "partial"}, "write", "p.py", False),
             ("write-drops-input", "Write", {"file_path": "p.py", "input": "partial"}, "write", "p.py", False),
-            (
-                "unrecognized-chunk-uses-top-level",
-                "Edit",
-                {"file_path": "p.py", "ReplacementChunks": [{"nope": 1}], "old_string": "a", "new_string": "b"},
-                "edit",
-                "p.py",
-                True,
-                "a",
-                "b",
-                _MISS,
-                ((None, None, False),),
-            ),
+            ("unrecognized-chunk-uses-top-level", "Edit", {"file_path": "p.py", "ReplacementChunks": [{"nope": 1}], "old_string": "a", "new_string": "b"}, "edit", "p.py", True, "a", "b", _MISS, ((None, None, False),), ),
             ("first-path-key", "Write", {"file_path": "first.py", "path": "second.py", "content": "z"}, "write", "first.py", True, _MISS, "z"),
             ("null-input", "Write", None, "write", "", False),
         )
@@ -1322,48 +902,67 @@ class FilePayloadParityTests(unittest.TestCase):
                 self._check(*case[1:])
 
     def test_normalize_event_uses_payload_path_and_shell_aliases(self):
-        event = self.kernel.normalize_event(
-            {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Edit",
-                "tool_input": {"target_file": "b.py", "old_string": "a", "new_string": "c"},
-            }
-        )
+        event = self.kernel.normalize_event({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"target_file": "b.py", "old_string": "a", "new_string": "c"}, })
         self.assertEqual("b.py", event.tool_input["file_path"])
         self.assertEqual("Edit", event.tool_name)
-        shell = self.kernel.normalize_event(
-            {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "Shell",
-                "tool_input": {"command": "rm -rf /"},
-            }
-        )
+        shell = self.kernel.normalize_event({"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "rm -rf /"}, })
         self.assertEqual("PowerShell", shell.tool_name)
-        replaced = self.kernel.normalize_event(
-            {
-                "hook_event_name": "PreToolUse",
-                "tool_name": "StrReplace",
-                "tool_input": {"path": "a.py", "old_string": "a", "new_string": "b"},
-            }
-        )
+        replaced = self.kernel.normalize_event({"hook_event_name": "PreToolUse", "tool_name": "StrReplace", "tool_input": {"path": "a.py", "old_string": "a", "new_string": "b"}, })
         self.assertEqual("Edit", replaced.tool_name)
         self.assertEqual("a.py", replaced.tool_input["file_path"])
-        multi = self.kernel.normalize_event(
-            {"hook_event_name": "PreToolUse", "tool_name": "MultiEdit", "tool_input": {}}
-        )
+        multi = self.kernel.normalize_event({"hook_event_name": "PreToolUse", "tool_name": "MultiEdit", "tool_input": {}})
         self.assertEqual("Edit", multi.tool_name)
 
     def test_guard_source_has_no_duplicate_quality_key_tables(self):
         text = _module_text(hooks_root(ROOT) / "guard.py")
-        for name in (
-            "_QUALITY_PATH_KEYS",
-            "_QUALITY_WRITE_KEYS",
-            "_QUALITY_OLD_KEYS",
-            "_QUALITY_NEW_KEYS",
-            "_QUALITY_CHUNK_KEYS",
-            "_QUALITY_PATCH_KEYS",
-        ):
+        for name in ("_QUALITY_PATH_KEYS", "_QUALITY_WRITE_KEYS", "_QUALITY_OLD_KEYS", "_QUALITY_NEW_KEYS", "_QUALITY_CHUNK_KEYS", "_QUALITY_PATCH_KEYS", ):
             self.assertNotIn(name, text, name)
+
+
+class QualityGate230And236Tests(unittest.TestCase):
+    """Consolidated #230 parenthesized-not and #236 Java/Kotlin page-object quality gate tests."""
+
+    @classmethod
+    def setUpClass(cls):
+        from runtime.repo_layout import rules_root
+
+        cls.gate = load(rules_root(ROOT) / "quality_gate_tests.py", "ce_test_quality_gate_230")
+        cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_236")
+
+    def test_230_parenthesized_not_atom_vs_expression(self):
+        strong = "def test_pays():\n    assert x == 5\n"
+        for body in ("assert not (flag)", "assert not ((flag))", "assert (not (flag))", "assert not(flag)", "assert not ( flag )"):
+            report = self.gate.evaluate_content("tests/test_bad.py", f"def test_pays():\n    {body}\n", strong)
+            self.assertFalse(report["ok"])
+            self.assertIn("assertion-weakening", {h["code"] for h in report["hits"]})
+        for body in ("assert not (x == 5)", "assert not (fn(x))", "assert not (a and b)", "assert not (flag) and other", "assert not not flag"):
+            report = self.gate.evaluate_content("tests/test_ok.py", f"def test_pays():\n    {body}\n", strong)
+            self.assertNotIn("assertion-weakening", {h["code"] for h in report["hits"]})
+            self.assertTrue(report["ok"], report)
+
+    def test_236_java_kotlin_page_object_and_hints(self):
+        true_call = "assertTrue(" + "true)"
+        java_just = "class LoginTest {\n    @Test\n    public void testFoo() {\n        // assert-justified: delegated to page object\n        openLogin();\n    }\n}\n"
+        java_page = "class LoginTest {\n    @Test\n    public void testFoo() {\n        page.verifyLogin();\n    }\n}\n"
+        kt_page = "class CartTest {\n    @Test\n    fun testTotal() {\n        page.checkTotal()\n        homePage.assertHeaderVisible()\n    }\n}\n"
+        kt_bleed = f"\nclass CartTest {{\n    @Test\n    fun testFirst() = openCart()\n\n    @Test\n    fun testSecond() {{\n      {true_call}\n    }}\n}}\n"
+        kt_ok = f"class CartTest {{\n    @Test\n    fun testFirst() = {true_call}\n}}\n"
+        java_bare = "class LoginTest {\n    @Test\n    public void testFoo() {\n        openLogin();\n    }\n}\n"
+        for path, text in (("tests/LoginTest.java", java_just), ("tests/LoginTest.java", java_page), ("tests/CartTest.kt", kt_page), ("tests/CartTest.kt", kt_ok)):
+            r = self.gate.evaluate_content(path, text, "")
+            self.assertNotIn("assertion-weakening", {h["code"] for h in r["hits"]}, r)
+            self.assertTrue(r["ok"], r)
+        bare = self.gate.evaluate_content("tests/LoginTest.java", java_bare, "")
+        self.assertFalse(bare["ok"])
+        self.assertEqual(1, sum(1 for h in bare["hits"] if h["code"] == "assertion-weakening"))
+        self.assertIn("assert-justified:", " ".join(h["detail"] for h in bare["hits"]))
+        self.assertIn("inside the test body", " ".join(h["detail"] for h in bare["hits"]))
+        bleed = self.gate.evaluate_content("tests/CartTest.kt", kt_bleed, "")
+        self.assertFalse(bleed["ok"])
+        self.assertTrue(any(h["line"] == 3 for h in bleed["hits"]), bleed)
+        reason = self.guard._quality_reason({"path": "tests/LoginTest.java", "hits": []})
+        for tok in ("assert-justified:", "above the test or annotation", "inside the test body", "# assert-justified:", "// assert-justified:"):
+            self.assertIn(tok, reason)
 
 
 if __name__ == "__main__":

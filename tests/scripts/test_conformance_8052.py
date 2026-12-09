@@ -31,14 +31,10 @@ class ConformanceTests(unittest.TestCase):
     def _write_current(self, project: Path) -> None:
         (project / "AGENTS.md").write_text(self.hosts.instruction_block(), encoding="utf-8")
         (project / "CLAUDE.md").write_bytes(self.hosts.claude_pointer_bytes())
-        (project / "GEMINI.md").write_bytes(
-            self.hosts.import_pointer_instruction(None, relative="GEMINI.md")
-        )
+        (project / "GEMINI.md").write_bytes(self.hosts.import_pointer_instruction(None, relative="GEMINI.md"))
         github = project / ".github"
         github.mkdir()
-        (github / "copilot-instructions.md").write_text(
-            self.hosts.copilot_instruction_block(), encoding="utf-8",
-        )
+        (github / "copilot-instructions.md").write_text(self.hosts.copilot_instruction_block(), encoding="utf-8", )
         codex = project / ".codex"
         codex.mkdir()
         (codex / "config.toml").write_bytes(self.hosts.codex_content(None, with_mcp=False))
@@ -49,11 +45,7 @@ class ConformanceTests(unittest.TestCase):
         gemini = project / ".gemini"
         gemini.mkdir()
         raw = self.hosts.json_content(None, relative=".gemini/settings.json", with_mcp=False)
-        merged = self.hosts.hook_content(
-            self.hosts.without_chaos_hooks(raw, "Gemini"),
-            self.hosts.gemini_hooks_document(),
-            "Gemini",
-        )
+        merged = self.hosts.hook_content(self.hosts.without_chaos_hooks(raw, "Gemini"), self.hosts.gemini_hooks_document(), "Gemini", )
         (gemini / "settings.json").write_bytes(merged)
 
     def test_current_install_passes_and_pins_match_excerpts(self):
@@ -68,45 +60,22 @@ class ConformanceTests(unittest.TestCase):
             self.assertEqual([], self.conformance.check_layout(project, fixture))
 
     def test_instruction_catalog_tracks_marker_policy_files(self):
-        self.assertEqual(
-            [],
-            self.conformance.check_instruction_catalog(harness_root(ROOT), self.hosts.MARKER_POLICY_FILES),
-        )
-        inventory = json.loads(
-            (references_root(ROOT) / "instruction-inventory.json").read_text(encoding="utf-8")
-        )
-        conflicts = json.loads(
-            (references_root(ROOT) / "instruction-conflicts.json").read_text(encoding="utf-8")
-        )
+        self.assertEqual([], self.conformance.check_instruction_catalog(harness_root(ROOT), self.hosts.MARKER_POLICY_FILES), )
+        inventory = json.loads((references_root(ROOT) / "instruction-inventory.json").read_text(encoding="utf-8"))
+        conflicts = json.loads((references_root(ROOT) / "instruction-conflicts.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as temporary:
             tree = Path(temporary)
             refs = tree / "references"
             refs.mkdir()
             dropped = [row for row in inventory["class_i"] if row["glob"] != "AGENTS.md"]
-            (refs / "instruction-inventory.json").write_text(
-                json.dumps({**inventory, "class_i": dropped}),
-                encoding="utf-8",
-            )
-            (refs / "instruction-conflicts.json").write_text(
-                json.dumps(conflicts),
-                encoding="utf-8",
-            )
-            missing_glob = self.conformance.check_instruction_catalog(
-                tree, self.hosts.MARKER_POLICY_FILES
-            )
+            (refs / "instruction-inventory.json").write_text(json.dumps({**inventory, "class_i": dropped}), encoding="utf-8", )
+            (refs / "instruction-conflicts.json").write_text(json.dumps(conflicts), encoding="utf-8", )
+            missing_glob = self.conformance.check_instruction_catalog(tree, self.hosts.MARKER_POLICY_FILES)
             self.assertTrue(any("AGENTS.md" in item for item in missing_glob))
             kept = [row for row in conflicts["rules"] if row["id"] != "IC-06"]
-            (refs / "instruction-inventory.json").write_text(
-                json.dumps(inventory),
-                encoding="utf-8",
-            )
-            (refs / "instruction-conflicts.json").write_text(
-                json.dumps({**conflicts, "rules": kept}),
-                encoding="utf-8",
-            )
-            missing_rule = self.conformance.check_instruction_catalog(
-                tree, self.hosts.MARKER_POLICY_FILES
-            )
+            (refs / "instruction-inventory.json").write_text(json.dumps(inventory), encoding="utf-8", )
+            (refs / "instruction-conflicts.json").write_text(json.dumps({**conflicts, "rules": kept}), encoding="utf-8", )
+            missing_rule = self.conformance.check_instruction_catalog(tree, self.hosts.MARKER_POLICY_FILES)
             self.assertTrue(any("IC-06" in item for item in missing_rule))
 
     def test_wrong_filename_and_disallowed_keys_fail(self):
@@ -145,11 +114,7 @@ class ConformanceTests(unittest.TestCase):
             self.assertTrue(any("plain markdown rule" in item for item in errors))
 
     def test_planted_hash_mismatch_is_reported_with_the_pin(self):
-        pin = {
-            "id": "claude",
-            "url": "https://code.claude.com/docs/en/claude-md",
-            "content_sha256": self.conformance.excerpt_hash("original"),
-        }
+        pin = {"id": "claude", "url": "https://code.claude.com/docs/en/claude-md", "content_sha256": self.conformance.excerpt_hash("original"), }
 
         def fetch(_url: str) -> tuple[int, bytes]:
             return 200, b"changed"
@@ -161,10 +126,7 @@ class ConformanceTests(unittest.TestCase):
         self.assertIn("update the fixture", result["detail"])
 
     def test_withheld_network_and_http_5xx_are_not_a_pass(self):
-        pin = {
-            "url": "https://geminicli.com/docs/cli/gemini-md/",
-            "content_sha256": "abc",
-        }
+        pin = {"url": "https://geminicli.com/docs/cli/gemini-md/", "content_sha256": "abc", }
 
         def withheld(_url: str) -> tuple[int, bytes]:
             raise ConnectionError("network withheld")
@@ -184,10 +146,7 @@ class ConformanceTests(unittest.TestCase):
 
     def test_five_tool_layouts_match_pinned_fixtures(self):
         fixture = self.conformance.load_fixture()
-        self.assertEqual(
-            ["claude", "codex", "gemini", "cursor", "grok"],
-            list(fixture["tools"]),
-        )
+        self.assertEqual(["claude", "codex", "gemini", "cursor", "grok"], list(fixture["tools"]), )
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             self._write_current(project)
@@ -196,10 +155,7 @@ class ConformanceTests(unittest.TestCase):
                 self.assertEqual([], errors, tool)
 
     def test_failed_fetch_is_not_unchanged(self):
-        pin = {
-            "url": "https://cursor.com/docs/rules",
-            "content_sha256": "abc",
-        }
+        pin = {"url": "https://cursor.com/docs/rules", "content_sha256": "abc", }
 
         def withheld(_url: str) -> tuple[int, bytes]:
             raise ConnectionError("network withheld")
@@ -207,10 +163,7 @@ class ConformanceTests(unittest.TestCase):
         def unavailable(_url: str) -> tuple[int, bytes]:
             return 503, b""
 
-        for result in (
-            self.conformance.check_docs_drift([pin], withheld)[0],
-            self.conformance.check_docs_drift([pin], unavailable)[0],
-        ):
+        for result in (self.conformance.check_docs_drift([pin], withheld)[0], self.conformance.check_docs_drift([pin], unavailable)[0], ):
             self.assertEqual("fetch-failed", result["classification"])
             self.assertNotEqual("unchanged", result["classification"])
             self.assertNotIn("unchanged", result["detail"])
@@ -219,17 +172,8 @@ class ConformanceTests(unittest.TestCase):
         fixture = self.conformance.load_fixture()
         with tempfile.TemporaryDirectory() as temporary:
             pages = Path(temporary)
-            for tool, entry in (
-                ("claude", "CLAUDE.txt"),
-                ("codex", "AGENTS.md"),
-                ("gemini", "GEMINI.md"),
-                ("cursor", "AGENTS.md"),
-                ("grok", "AGENTS.md"),
-            ):
-                (pages / f"{tool}.md").write_text(
-                    f"<!-- host-doc-example: {tool}\nentry: {entry}\npaths: {entry}\n-->\n",
-                    encoding="utf-8",
-                )
+            for tool, entry in (("claude", "CLAUDE.txt"), ("codex", "AGENTS.md"), ("gemini", "GEMINI.md"), ("cursor", "AGENTS.md"), ("grok", "AGENTS.md"), ):
+                (pages / f"{tool}.md").write_text(f"<!-- host-doc-example: {tool}\nentry: {entry}\npaths: {entry}\n-->\n", encoding="utf-8", )
             findings = self.conformance.published_example_findings(pages, fixture)
         self.assertTrue(any(item.startswith("fail:") and "disagrees" in item for item in findings))
         self.assertEqual([], self.conformance.published_example_findings(ROOT / "docs" / "guides" / "tools", fixture))
@@ -251,34 +195,19 @@ class ConformanceTests(unittest.TestCase):
 
     def test_config_key_outside_the_pin_warns_for_every_tool(self):
         fixture = self.conformance.load_fixture()
-        entries = {
-            "claude": "AGENTS.md",
-            "codex": "AGENTS.md",
-            "gemini": "GEMINI.md",
-            "cursor": "AGENTS.md",
-            "grok": "AGENTS.md",
-        }
+        entries = {"claude": "AGENTS.md", "codex": "AGENTS.md", "gemini": "GEMINI.md", "cursor": "AGENTS.md", "grok": "AGENTS.md", }
         with tempfile.TemporaryDirectory() as temporary:
             pages = Path(temporary)
             for tool, entry in entries.items():
-                (pages / f"{tool}.md").write_text(
-                    f"<!-- host-doc-example: {tool}\nentry: {entry}\nconfig_keys: not_in_pin\n-->\n",
-                    encoding="utf-8",
-                )
+                (pages / f"{tool}.md").write_text(f"<!-- host-doc-example: {tool}\nentry: {entry}\nconfig_keys: not_in_pin\n-->\n", encoding="utf-8", )
             findings = self.conformance.published_example_findings(pages, fixture)
         for tool in entries:
-            self.assertTrue(
-                any(item.startswith("warn:") and tool in item and "not_in_pin" in item for item in findings),
-                findings,
-            )
+            self.assertTrue(any(item.startswith("warn:") and tool in item and "not_in_pin" in item for item in findings), findings, )
 
     def test_hook_event_registry_matches_pins(self):
         fixture = self.conformance.load_fixture()
         pins = fixture["hook_events"]
-        self.assertEqual(
-            ["claude", "codex", "grok", "gemini", "copilot", "cursor", "opencode", "antigravity"],
-            [pin["host"] for pin in pins],
-        )
+        self.assertEqual(["claude", "codex", "grok", "gemini", "copilot", "cursor", "opencode", "antigravity"], [pin["host"] for pin in pins], )
         for pin in pins:
             self.assertEqual(pin["content_sha256"], self.conformance.excerpt_hash(pin["recorded_excerpt"]))
             self.assertTrue(pin["url"])
@@ -324,26 +253,14 @@ class ConformanceTests(unittest.TestCase):
         copied["headings"] = list(copied["headings"]) + ["NotARealHeading"]
         copied["native_events"] = list(copied["native_events"]) + ["NotARealHeading"]
         errors = self.conformance.check_saved_headings([copied])
-        self.assertTrue(
-            any("absent from registered and exception" in item and "NotARealHeading" in item for item in errors),
-            errors,
-        )
-        self.assertFalse(
-            any("absent from native_events" in item and "NotARealHeading" in item for item in errors),
-            errors,
-        )
+        self.assertTrue(any("absent from registered and exception" in item and "NotARealHeading" in item for item in errors), errors, )
+        self.assertFalse(any("absent from native_events" in item and "NotARealHeading" in item for item in errors), errors, )
         off_page = json.loads(json.dumps(pins[0]))
         off_page["headings"] = list(off_page["headings"]) + ["NotARealHeading"]
         off_page["registered"] = list(off_page["registered"]) + ["NotARealHeading"]
         off_errors = self.conformance.check_saved_headings([off_page])
-        self.assertTrue(
-            any("absent from native_events" in item and "NotARealHeading" in item for item in off_errors),
-            off_errors,
-        )
-        self.assertFalse(
-            any("absent from registered and exception" in item and "NotARealHeading" in item for item in off_errors),
-            off_errors,
-        )
+        self.assertTrue(any("absent from native_events" in item and "NotARealHeading" in item for item in off_errors), off_errors, )
+        self.assertFalse(any("absent from registered and exception" in item and "NotARealHeading" in item for item in off_errors), off_errors, )
         bad = json.loads(json.dumps(pins[0]))
         event = bad["headings"][0]
         bad["registered"] = [name for name in bad["registered"] if name != event]
@@ -355,10 +272,7 @@ class ConformanceTests(unittest.TestCase):
         phrase["registered"] = [name for name in phrase["registered"] if name != phrase_event]
         phrase["exception"] = [{"event": phrase_event, "reason": "logged for humans only"}]
         phrase_failed = self.conformance.check_saved_headings([phrase])
-        self.assertTrue(
-            any("does not contain cannot affect" in item for item in phrase_failed),
-            phrase_failed,
-        )
+        self.assertTrue(any("does not contain cannot affect" in item for item in phrase_failed), phrase_failed, )
         self.assertFalse(any("not implemented" in item for item in phrase_failed), phrase_failed)
 
     def test_hook_drift_review_does_not_adopt_and_a_failed_fetch_is_not_a_pass(self):
@@ -385,10 +299,7 @@ class ConformanceTests(unittest.TestCase):
 
         opencode = next(item for item in fixture["hook_events"] if item["host"] == "opencode")
         legacy = [name for name in opencode["native_events"] if name not in opencode["headings"]]
-        self.assertEqual(
-            ["tool.execute.before", "tool.execute.after", "session.created", "session.idle"],
-            legacy,
-        )
+        self.assertEqual(["tool.execute.before", "tool.execute.after", "session.created", "session.idle"], legacy, )
         kept = opencode["recorded_excerpt"] + "\n" + "\n".join(opencode["headings"])
         for name in ("tool.execute.after", "session.created", "session.idle"):
             self.assertNotIn(name, kept)
@@ -401,9 +312,7 @@ class ConformanceTests(unittest.TestCase):
         self.assertNotIn("pinned events absent", stayed["detail"])
 
         dropped = "execute.before"
-        short = opencode["recorded_excerpt"] + "\n" + "\n".join(
-            name for name in opencode["headings"] if name != dropped
-        )
+        short = opencode["recorded_excerpt"] + "\n" + "\n".join(name for name in opencode["headings"] if name != dropped)
 
         def missing_heading(_url: str) -> tuple[int, bytes]:
             return 200, short.encode()
@@ -425,9 +334,7 @@ class ConformanceTests(unittest.TestCase):
         omitted = self.conformance.ledger_check_status({"id": "guessed", "status": "pass", "measured": True})
         self.assertNotEqual("pass", omitted)
         self.assertEqual("unknown", omitted)
-        ran = self.conformance.ledger_check_status(
-            {"id": "guessed", "status": "pass", "measured": True, "ran": True}
-        )
+        ran = self.conformance.ledger_check_status({"id": "guessed", "status": "pass", "measured": True, "ran": True})
         self.assertEqual("pass", ran)
 
     def test_host_guides_name_every_registered_event(self):
@@ -450,10 +357,7 @@ class ConformanceTests(unittest.TestCase):
         self.assertLess(len(pin["id"]), 16)
         self.assertEqual("2026-11-28", pin["retrieved"])
         self.assertEqual("Connect apps, Private skills", pin["skill_discovery"])
-        self.assertEqual(
-            "a6baa9ba0e185ab29476a52afdb4f6ecc94a1e5776f22978fa4fec47d186a65a",
-            pin["content_sha256"],
-        )
+        self.assertEqual("a6baa9ba0e185ab29476a52afdb4f6ecc94a1e5776f22978fa4fec47d186a65a", pin["content_sha256"], )
         self.assertEqual("not stated", pin["instruction_file"])
 
     def test_nine_host_parity_score_keeps_grok_bot_out_of_hook_pins(self):

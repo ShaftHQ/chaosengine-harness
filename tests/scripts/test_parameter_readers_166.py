@@ -33,9 +33,7 @@ def test_replaced_literal_names_the_remaining_reader(tmp_path: Path):
     assert any("other.py:1" in item and "8080" in item for item in warnings)
     unchanged = DIFF.replace('os.environ.get("PORT", "8080")', "9090")
     assert pre_done_review.check_replaced_literal_readers(unchanged, tmp_path) == []
-    reasons = pre_done_review.mechanical_problems(
-        _clean(diff=DIFF, project_root=str(tmp_path))
-    )
+    reasons = pre_done_review.mechanical_problems(_clean(diff=DIFF, project_root=str(tmp_path)))
     assert any("other.py:1" in item and "8080" in item for item in reasons)
 
 
@@ -44,18 +42,12 @@ def test_cause_without_hypothesis_or_verified_is_rejected():
     assert rejected["ok"] is False
     assert rejected["rejected"] is True
     assert rejected["reasons"] == ["cause-without-hypothesis-or-verified"]
-    hypothesis = memory_provenance.accept_memory_note(
-        "Hypothesis: the root cause is a stale cache."
-    )
+    hypothesis = memory_provenance.accept_memory_note("Hypothesis: the root cause is a stale cache.")
     assert hypothesis["ok"] is True
     assert hypothesis["rejected"] is False
-    verified = memory_provenance.accept_memory_note(
-        {"text": "The root cause is a stale cache.", "verified": True}
-    )
+    verified = memory_provenance.accept_memory_note({"text": "The root cause is a stale cache.", "verified": True})
     assert verified["ok"] is True
     plain = memory_provenance.accept_memory_note("The cache key includes the host.")
     assert plain["ok"] is True
-    reasons = pre_done_review.mechanical_problems(
-        _clean(memory_note="because the cache key was stale")
-    )
+    reasons = pre_done_review.mechanical_problems(_clean(memory_note="because the cache key was stale"))
     assert "cause-without-hypothesis-or-verified" in reasons

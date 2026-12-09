@@ -53,18 +53,8 @@ PWSH = _which("pwsh")
 def _git_repo(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=path, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "config", "user.email", "t@example.com"],
-        cwd=path,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.name", "T"],
-        cwd=path,
-        check=True,
-        capture_output=True,
-    )
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=path, check=True, capture_output=True, )
+    subprocess.run(["git", "config", "user.name", "T"], cwd=path, check=True, capture_output=True, )
 
 
 def _commit_file(repo: Path, name: str, data: bytes) -> None:
@@ -125,12 +115,7 @@ def _fake_curl(directory: Path, log: Path, *, body: str = "raise SystemExit(0)\n
 def _failing_curl(directory: Path, log: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     script = directory / "curl"
-    script.write_text(
-        "#!/bin/sh\n"
-        f"printf '%s\\n' \"$*\" >> {shlex.quote(str(log))}\n"
-        "exit 99\n",
-        encoding="utf-8",
-    )
+    script.write_text("#!/bin/sh\n" f"printf '%s\\n' \"$*\" >> {shlex.quote(str(log))}\n" "exit 99\n", encoding="utf-8", )
     script.chmod(0o755)
 
 
@@ -138,11 +123,7 @@ def _bundle(path: Path, files: dict[str, bytes], *, corrupt: str | None = None) 
     digests = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
     if corrupt is not None:
         digests[corrupt] = "0" * 64
-    manifest = json.dumps(
-        {"commit": COMMIT, "files": digests},
-        indent=2,
-        sort_keys=True,
-    ).encode("utf-8")
+    manifest = json.dumps({"commit": COMMIT, "files": digests}, indent=2, sort_keys=True, ).encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as archive:
         for name, data in files.items():
@@ -251,15 +232,7 @@ def test_download_uses_corporate_proxy_and_custom_ca(tmp_path: Path) -> None:
     env = _base_env(bindir)
     env["HTTPS_PROXY"] = "http://corp-proxy.example:3128"
     env["SSL_CERT_FILE"] = str(ca)
-    completed = subprocess.run(
-        ["sh", str(script)],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    completed = subprocess.run(["sh", str(script)], cwd=project, env=env, capture_output=True, text=True, timeout=60, check=False, )
     recorded = log.read_text(encoding="utf-8") if log.is_file() else ""
     assert completed.returncode == 0, completed.stderr + completed.stdout
     assert "--proxy" in recorded and "http://corp-proxy.example:3128" in recorded, recorded
@@ -282,18 +255,7 @@ def test_from_bundle_sh_checks_sha256_and_opens_no_sockets(tmp_path: Path) -> No
     env = _base_env(bindir)
     trace = tmp_path / "strace.log"
     completed = subprocess.run(
-        [
-            "strace",
-            "-f",
-            "-e",
-            "trace=connect,sendto,sendmsg,socket",
-            "-o",
-            str(trace),
-            "sh",
-            str(script),
-            "--from-bundle",
-            str(good),
-        ],
+        ["strace", "-f", "-e", "trace=connect,sendto,sendmsg,socket", "-o", str(trace), "sh", str(script), "--from-bundle", str(good), ],
         cwd=project,
         env=env,
         capture_output=True,
@@ -306,15 +268,7 @@ def test_from_bundle_sh_checks_sha256_and_opens_no_sockets(tmp_path: Path) -> No
     assert not log.is_file() or log.read_text(encoding="utf-8") == ""
     assert _inet_lines(trace) == []
     log.unlink(missing_ok=True)
-    refused = subprocess.run(
-        ["sh", str(script), "--from-bundle", str(bad)],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    refused = subprocess.run(["sh", str(script), "--from-bundle", str(bad)], cwd=project, env=env, capture_output=True, text=True, timeout=60, check=False, )
     assert refused.returncode != 0
     assert "checksum" in (refused.stderr + refused.stdout).lower()
     assert "BUNDLE-OK" not in refused.stdout
@@ -338,20 +292,7 @@ def test_from_bundle_ps1_checks_sha256_and_opens_no_sockets(tmp_path: Path) -> N
     env = _base_env(bindir)
     trace = tmp_path / "strace.log"
     completed = subprocess.run(
-        [
-            "strace",
-            "-f",
-            "-e",
-            "trace=connect,sendto,sendmsg,socket",
-            "-o",
-            str(trace),
-            pwsh,
-            "-NoProfile",
-            "-File",
-            str(script),
-            "-FromBundle",
-            str(good),
-        ],
+        ["strace", "-f", "-e", "trace=connect,sendto,sendmsg,socket", "-o", str(trace), pwsh, "-NoProfile", "-File", str(script), "-FromBundle", str(good), ],
         cwd=project,
         env=env,
         capture_output=True,
@@ -363,39 +304,12 @@ def test_from_bundle_ps1_checks_sha256_and_opens_no_sockets(tmp_path: Path) -> N
     assert "BUNDLE-OK" in completed.stdout
     assert not log.is_file() or log.read_text(encoding="utf-8") == ""
     idle_trace = tmp_path / "pwsh-idle.strace"
-    idle = subprocess.run(
-        [
-            "strace",
-            "-f",
-            "-e",
-            "trace=connect,sendto,sendmsg,socket",
-            "-o",
-            str(idle_trace),
-            pwsh,
-            "-NoProfile",
-            "-Command",
-            "exit 0",
-        ],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    idle = subprocess.run(["strace", "-f", "-e", "trace=connect,sendto,sendmsg,socket", "-o", str(idle_trace), pwsh, "-NoProfile", "-Command", "exit 0", ], cwd=project, env=env, capture_output=True, text=True, timeout=60, check=False, )
     assert idle.returncode == 0, idle.stderr
     extras = _calls_beyond(_net_io_calls(trace), _net_io_calls(idle_trace))
     assert extras == [], extras
     log.unlink(missing_ok=True)
-    refused = subprocess.run(
-        [pwsh, "-NoProfile", "-File", str(script), "-FromBundle", str(bad)],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    refused = subprocess.run([pwsh, "-NoProfile", "-File", str(script), "-FromBundle", str(bad)], cwd=project, env=env, capture_output=True, text=True, timeout=60, check=False, )
     assert refused.returncode != 0
     assert "checksum" in (refused.stderr + refused.stdout).lower()
     assert "BUNDLE-OK" not in refused.stdout
@@ -422,15 +336,7 @@ def test_install_sh_skips_windows_store_python3_exe(tmp_path: Path) -> None:
     env = _base_env(linkdir)
     env["PATH"] = str(linkdir) + os.pathsep + str(managed) + os.pathsep + env.get("PATH", "")
     env["CHAOS_ENGINE_PYTHON_PROBE_ONLY"] = "1"
-    completed = subprocess.run(
-        ["sh", str(INSTALL_SH)],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    completed = subprocess.run(["sh", str(INSTALL_SH)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60, check=False, )
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == "python"
 
@@ -457,15 +363,7 @@ def test_install_ps1_skips_windows_store_python3_exe(tmp_path: Path) -> None:
     env = _base_env(linkdir)
     env["PATH"] = str(linkdir) + os.pathsep + str(managed) + os.pathsep + env.get("PATH", "")
     env["CHAOS_ENGINE_PYTHON_PROBE_ONLY"] = "1"
-    completed = subprocess.run(
-        [pwsh, "-NoProfile", "-File", str(script)],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=40,
-        check=False,
-    )
+    completed = subprocess.run([pwsh, "-NoProfile", "-File", str(script)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=40, check=False, )
     assert completed.returncode == 0, completed.stderr + completed.stdout
     assert completed.stdout.strip() == "python"
 
@@ -489,10 +387,7 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
     def flaky(src, dst):
         if Path(dst).name == ".chaos-engine" and flaky.left:
             flaky.left -= 1
-            error = PermissionError(
-                13,
-                "The process cannot access the file because it is being used by another process",
-            )
+            error = PermissionError(13, "The process cannot access the file because it is being used by another process", )
             error.winerror = 32  # type: ignore[attr-defined]
             raise error
         return real_replace(src, dst)
@@ -508,17 +403,7 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
     monkeypatch.setenv("CHAOS_ENGINE_NO_INPUT", "1")
     monkeypatch.setenv("CHAOS_ENGINE_STORE_REFRESH", "0")
     stdout, stderr = io.StringIO(), io.StringIO()
-    argv = [
-        "install.py",
-        "install",
-        "--project",
-        str(project),
-        "--source",
-        str(ROOT),
-        "--commit",
-        COMMIT,
-        "--skip-tools",
-    ]
+    argv = ["install.py", "install", "--project", str(project), "--source", str(ROOT), "--commit", COMMIT, "--skip-tools", ]
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(module.sys, "argv", argv))
         stack.enter_context(mock.patch.object(module.sys, "stdout", stdout))
@@ -526,23 +411,14 @@ def test_antivirus_file_lock_retries_at_the_corner_delays(tmp_path, monkeypatch)
         code = module.main()
     # Doctor's retrieve probe polls at 0.5s after the publish retries.
     expected = [0.1, 0.2, 0.4, 0.8, 1.6]
-    found = any(
-        delays[index : index + len(expected)] == expected
-        for index in range(0, max(0, len(delays) - len(expected) + 1))
-    )
+    found = any(delays[index : index + len(expected)] == expected for index in range(0, max(0, len(delays) - len(expected) + 1)))
     assert found, (delays, code, stderr.getvalue()[-2000:])
     assert flaky.left == 0
     assert code == 0, stderr.getvalue()[-2000:]
 
 
 def _assert_wsl_mnt_project_relocates_cache(tmp_path: Path, project_arg: str) -> None:
-    probe = subprocess.run(
-        ["unshare", "-rm", "true"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    probe = subprocess.run(["unshare", "-rm", "true"], capture_output=True, text=True, timeout=30, check=False, )
     if probe.returncode != 0:
         pytest.skip("user namespace is not permitted: " + (probe.stderr or probe.stdout).strip())
     marker = f"ce-s453-{os.getpid()}.bin"
@@ -580,14 +456,7 @@ def _assert_wsl_mnt_project_relocates_cache(tmp_path: Path, project_arg: str) ->
     runner.write_text(script, encoding="utf-8")
     env = _base_env()
     env["CHAOS_ENGINE_STORE_REFRESH"] = "0"
-    completed = subprocess.run(
-        ["unshare", "-rm", "bash", str(runner)],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
+    completed = subprocess.run(["unshare", "-rm", "bash", str(runner)], env=env, capture_output=True, text=True, timeout=180, check=False, )
     detail = completed.stderr + completed.stdout
     if stderr_path.is_file():
         detail += "\n" + stderr_path.read_text(encoding="utf-8", errors="replace")[-2000:]
@@ -651,15 +520,7 @@ def test_interrupted_install_sh_restores_pre_install_bytes(tmp_path: Path) -> No
     _failing_curl(bindir, log)
     script = _copy_script(INSTALL_SH, tmp_path / "wrapper")
     env = _base_env(bindir)
-    proc = subprocess.Popen(
-        ["sh", str(script), "--from-bundle", str(bundle)],
-        cwd=project,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
+    proc = subprocess.Popen(["sh", str(script), "--from-bundle", str(bundle)], cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, )
     try:
         _wait_for_mutation(project, proc)
         os.killpg(proc.pid, signal.SIGINT)
@@ -685,15 +546,7 @@ def test_interrupted_install_ps1_restores_pre_install_bytes(tmp_path: Path) -> N
     _failing_curl(bindir, log)
     script = _copy_script(INSTALL_PS1, tmp_path / "wrapper")
     env = _base_env(bindir)
-    proc = subprocess.Popen(
-        [pwsh, "-NoProfile", "-File", str(script), "-FromBundle", str(bundle)],
-        cwd=project,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
+    proc = subprocess.Popen([pwsh, "-NoProfile", "-File", str(script), "-FromBundle", str(bundle)], cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, )
     try:
         _wait_for_mutation(project, proc)
         os.killpg(proc.pid, signal.SIGINT)
@@ -719,15 +572,7 @@ def test_interrupted_install_ps1_main_path_restores_pre_install_bytes(tmp_path: 
     (skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
     (source / "bootstrap.py").write_bytes(_interrupt_bundle_payload())
     env = _base_env()
-    proc = subprocess.Popen(
-        [pwsh, "-NoProfile", "-File", str(script)],
-        cwd=project,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
+    proc = subprocess.Popen([pwsh, "-NoProfile", "-File", str(script)], cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, )
     try:
         _wait_for_mutation(project, proc)
         os.killpg(proc.pid, signal.SIGINT)

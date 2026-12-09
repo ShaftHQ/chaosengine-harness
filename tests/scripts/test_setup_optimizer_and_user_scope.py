@@ -32,11 +32,7 @@ class SetupOptimizerTests(unittest.TestCase):
             for name in ("caveman", "ponytail"):
                 path = project / "plugins" / name / "plugin.json"
                 path.parent.mkdir(parents=True)
-                path.write_text(
-                    json.dumps({"name": name, "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "statusMessage": "x"}]}]}})
-                    + "\n",
-                    encoding="utf-8",
-                )
+                path.write_text(json.dumps({"name": name, "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "statusMessage": "x"}]}]}}) + "\n", encoding="utf-8", )
             heal_upgrade_debris(project, home=home)
             for name in ("caveman", "ponytail"):
                 text = (project / "plugins" / name / "plugin.json").read_text(encoding="utf-8")
@@ -75,13 +71,7 @@ class SetupOptimizerTests(unittest.TestCase):
             (cache_other / "plugin.json").write_text("{}\n", encoding="utf-8")
             known = home / ".claude" / "plugins" / "known_marketplaces.json"
             known.write_text(
-                json.dumps(
-                    {
-                        hashed: {"installLocation": str(market_hashed)},
-                        "chaos-engine-project": {"installLocation": str(project)},
-                        "claude-plugins-official": {"installLocation": "/tmp/official"},
-                    }
-                )
+                json.dumps({hashed: {"installLocation": str(market_hashed)}, "chaos-engine-project": {"installLocation": str(project)}, "claude-plugins-official": {"installLocation": "/tmp/official"}, })
                 + "\n",
                 encoding="utf-8",
             )
@@ -120,11 +110,7 @@ class SetupOptimizerTests(unittest.TestCase):
 
     def test_legacy_global_hooks_pruned_and_symlinks_and_dry_run_respected(self) -> None:
         with self._tmp() as (project, home):
-            legacy_files = (
-                home / ".grok" / "hooks" / "chaos-engine.json",
-                home / ".copilot" / "hooks" / "chaos-engine.json",
-                home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js",
-            )
+            legacy_files = (home / ".grok" / "hooks" / "chaos-engine.json", home / ".copilot" / "hooks" / "chaos-engine.json", home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js", )
             for path in legacy_files:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("{}\n", encoding="utf-8")
@@ -151,17 +137,8 @@ class SetupOptimizerTests(unittest.TestCase):
     def test_install_user_layer_prunes_legacy_global_hook_files(self) -> None:
         with self._tmp() as (project, home):
             data = project.parent / "data"
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if not k.startswith("CHAOS_ENGINE_") and k not in {"CODEX_HOME", "COPILOT_HOME", "GROK_HOME"}
-            }
-            env.update(
-                {
-                    "CHAOS_ENGINE_USER_HOME": str(home),
-                    "CHAOS_ENGINE_USER_DIR": str(data),
-                }
-            )
+            env = {k: v for k, v in os.environ.items() if not k.startswith("CHAOS_ENGINE_") and k not in {"CODEX_HOME", "COPILOT_HOME", "GROK_HOME"}}
+            env.update({"CHAOS_ENGINE_USER_HOME": str(home), "CHAOS_ENGINE_USER_DIR": str(data), })
             grok_legacy = home / ".grok" / "hooks" / "chaos-engine.json"
             copilot_legacy = home / ".copilot" / "hooks" / "chaos-engine.json"
             opencode_legacy = home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js"
@@ -223,27 +200,11 @@ class SetupOptimizerTests(unittest.TestCase):
       assert'Traceback'not in aa.stderr+aa.stdout;assert 0==aa.returncode,aa.stderr+aa.stdout
     def test_cross_host_mcp_conversion_keeps_native(self) -> None:
         with self._tmp() as (project, home):
-            (project / ".chaos-engine.toml").write_text(
-                'schema = 1\n[mcp]\nkeep_native = ["leave-me"]\n',
-                encoding="utf-8",
-            )
-            (project / ".mcp.json").write_text(
-                json.dumps(
-                    {
-                        "mcpServers": {
-                            "maven-tools-mcp": {"command": "npx", "args": ["maven-tools-mcp"]},
-                            "leave-me": {"command": "keep"},
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine.toml").write_text('schema = 1\n[mcp]\nkeep_native = ["leave-me"]\n', encoding="utf-8", )
+            (project / ".mcp.json").write_text(json.dumps({"mcpServers": {"maven-tools-mcp": {"command": "npx", "args": ["maven-tools-mcp"]}, "leave-me": {"command": "keep"}, }}), encoding="utf-8", )
             cursor = home / ".cursor" / "mcp.json"
             cursor.parent.mkdir(parents=True)
-            cursor.write_text(
-                json.dumps({"mcpServers": {"custom-stdio": {"command": "tool", "args": ["run"]}}}),
-                encoding="utf-8",
-            )
+            cursor.write_text(json.dumps({"mcpServers": {"custom-stdio": {"command": "tool", "args": ["run"]}}}), encoding="utf-8", )
             codex = home / ".codex" / "config.toml"
             codex.parent.mkdir(parents=True)
             codex.write_text('[mcp_servers.codex-one]\ncommand = "echo"\n', encoding="utf-8")
@@ -277,10 +238,7 @@ class SetupOptimizerTests(unittest.TestCase):
             _git(project)
             self.assertIsNone(user_scoped_project_state(project))
             self.assertEqual(project.resolve() / "graphify-out", resolve_graph_out(project))
-            with unittest.mock.patch.dict(
-                os.environ,
-                {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(home)},
-            ):
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(home)}, ):
                 state = user_scoped_project_state(project)
                 self.assertIsNotNone(state)
                 self.assertEqual(state / "graphify-out", resolve_graph_out(project))
@@ -292,20 +250,13 @@ class SetupOptimizerTests(unittest.TestCase):
             with unittest.mock.patch.dict(os.environ):
                 os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
                 root = tasks_root(project)
-                self.assertTrue(
-                    str(root).endswith("chaos-engine/tasks")
-                    or "chaos-engine" in str(root)
-                )
+                self.assertTrue(str(root).endswith("chaos-engine/tasks") or "chaos-engine" in str(root))
 
     def test_restamp_user_hooks_and_drop_duplicate_user_skill(self) -> None:
         with self._tmp() as (project, home):
             hook = home / ".grok" / "hooks" / "chaos-engine-user.json"
             hook.parent.mkdir(parents=True)
-            hook.write_text(
-                json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": "python3 launch.py grok PreToolUse"}]}]}})
-                + "\n",
-                encoding="utf-8",
-            )
+            hook.write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"command": "python3 launch.py grok PreToolUse"}]}]}}) + "\n", encoding="utf-8", )
             skill = project / ".chaos-engine" / "skills" / "chaos-engine"
             skill.mkdir(parents=True)
             (skill / "SKILL.md").write_text("project\n", encoding="utf-8")
@@ -342,32 +293,16 @@ class SetupOptimizerTests(unittest.TestCase):
 
             known = home / ".claude" / "plugins" / "known_marketplaces.json"
             known.parent.mkdir(parents=True, exist_ok=True)
-            known.write_text(
-                json.dumps(
-                    {
-                        active_name: {"installLocation": str(project)},
-                        repo_b_name: {"installLocation": str(repo_b)},
-                        orphan_name: {"installLocation": str(project.parent / "deleted-repo")},
-                    }
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+            known.write_text(json.dumps({active_name: {"installLocation": str(project)}, repo_b_name: {"installLocation": str(repo_b)}, orphan_name: {"installLocation": str(project.parent / "deleted-repo")}, }) + "\n", encoding="utf-8", )
             installed = home / ".claude" / "plugins" / "installed_plugins.json"
             installed.write_text(
                 json.dumps(
                     {
                         "version": 2,
                         "plugins": {
-                            f"chaos-engine@{active_name}": [
-                                {"projectPath": str(project), "installPath": str(cache_root / active_name)}
-                            ],
-                            f"chaos-engine@{repo_b_name}": [
-                                {"projectPath": str(repo_b), "installPath": str(cache_root / repo_b_name)}
-                            ],
-                            f"chaos-engine@{orphan_name}": [
-                                {"projectPath": str(project.parent / "deleted-repo"), "installPath": str(cache_root / orphan_name)}
-                            ],
+                            f"chaos-engine@{active_name}": [{"projectPath": str(project), "installPath": str(cache_root / active_name)}],
+                            f"chaos-engine@{repo_b_name}": [{"projectPath": str(repo_b), "installPath": str(cache_root / repo_b_name)}],
+                            f"chaos-engine@{orphan_name}": [{"projectPath": str(project.parent / "deleted-repo"), "installPath": str(cache_root / orphan_name)}],
                         },
                     }
                 )

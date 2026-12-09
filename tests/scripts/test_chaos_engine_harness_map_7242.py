@@ -38,8 +38,7 @@ class HarnessMapTests(unittest.TestCase):
 
     def test_every_harness_file_is_listed(self):
         expected = set()
-        for pattern in ("identity.md", "companions/*.md", "skills/*/SKILL.md",
-                        "references/*.md", "hooks/*.py", "*.py"):
+        for pattern in ("identity.md", "companions/*.md", "skills/*/SKILL.md", "references/*.md", "hooks/*.py", "*.py"):
             expected |= {p.relative_to(CE).as_posix() for p in CE.glob(pattern) if p.is_file()}
         expected.discard(self.map.MAP)
         missing = sorted(path for path in expected if f"`{path}`:" not in self.text)
@@ -85,10 +84,7 @@ class HarnessMapTests(unittest.TestCase):
             with contextlib.redirect_stderr(buffer):
                 code = self.map.main(["--check"], repo=repo)
             self.assertEqual(1, code)
-            match = re.fullmatch(
-                r"harness-map overflow: host=harness-map count=(\d+) ceiling=(\d+)",
-                buffer.getvalue().strip(),
-            )
+            match = re.fullmatch(r"harness-map overflow: host=harness-map count=(\d+) ceiling=(\d+)", buffer.getvalue().strip(), )
             self.assertIsNotNone(match)
             budgets = json.loads(budget_path.read_text(encoding="utf-8"))["file_budgets"]
             ceiling = budgets["chaos-engine/references/*.md"]["max_bytes"]
@@ -100,10 +96,7 @@ class HarnessMapTests(unittest.TestCase):
 def _write_map_budget(repo: Path, ceiling: int) -> Path:
     path = repo / "scripts/ci/agent_guidance_budget.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"file_budgets": {"chaos-engine/references/*.md": {"max_bytes": ceiling}}}),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps({"file_budgets": {"chaos-engine/references/*.md": {"max_bytes": ceiling}}}), encoding="utf-8", )
     return path
 
 

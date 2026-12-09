@@ -46,10 +46,7 @@ def _repo(path: Path, model: str) -> None:
     palace.mkdir(parents=True)
     connection = sqlite3.connect(palace / "sqlite_exact.sqlite3")
     connection.execute("CREATE TABLE meta (key TEXT, value TEXT)")
-    connection.execute(
-        "INSERT INTO meta (key, value) VALUES (?, ?)",
-        ("embedder_model:mempalace_drawers", model),
-    )
+    connection.execute("INSERT INTO meta (key, value) VALUES (?, ?)", ("embedder_model:mempalace_drawers", model), )
     connection.commit()
     connection.close()
 
@@ -62,10 +59,7 @@ class MempalaceProjectConfigTest(unittest.TestCase):
             _repo(root, "minilm")
             config = root / ".git" / "chaos-engine" / "mempalace-config" / "config.json"
             config.parent.mkdir(parents=True)
-            config.write_text(
-                json.dumps({"backend": "chroma", "embedding_model": "embeddinggemma2", "kept": 1}),
-                encoding="utf-8",
-            )
+            config.write_text(json.dumps({"backend": "chroma", "embedding_model": "embeddinggemma2", "kept": 1}), encoding="utf-8", )
             first = stores["ensure_mempalace_project_config"](root)
             self.assertEqual("minilm", first["embeddingModel"])
             self.assertIs(True, first["wrote"])
@@ -94,10 +88,7 @@ class MempalaceProjectConfigTest(unittest.TestCase):
             _repo(root, "minilm")
             config = stores["mempalace_project_config_dir"](root) / "config.json"
             config.parent.mkdir(parents=True)
-            config.write_text(
-                json.dumps({"backend": "sqlite_exact", "embedding_model": "embeddinggemma2"}) + "\n",
-                encoding="utf-8",
-            )
+            config.write_text(json.dumps({"backend": "sqlite_exact", "embedding_model": "embeddinggemma2"}) + "\n", encoding="utf-8", )
             result = {"status": "healthy", "components": {}}
             overlay["apply_mempalace_backend_doctor"](result, root)
             row = result["components"]["mempalace-config"]
@@ -115,29 +106,18 @@ class MempalaceProjectConfigTest(unittest.TestCase):
             root = Path(temporary)
             _repo(root, "minilm")
             (root / ".chaos-engine").mkdir(exist_ok=True)
-            (root / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"commands": {}}), encoding="utf-8"
-            )
+            (root / ".chaos-engine-dependencies.json").write_text(json.dumps({"commands": {}}), encoding="utf-8")
             config = root / ".git" / "chaos-engine" / "mempalace-config" / "config.json"
             config.parent.mkdir(parents=True)
-            config.write_text(
-                json.dumps(
-                    {"backend": "chroma", "embedding_model": "embeddinggemma2", "kept": 7}
-                ),
-                encoding="utf-8",
-            )
+            config.write_text(json.dumps({"backend": "chroma", "embedding_model": "embeddinggemma2", "kept": 7}), encoding="utf-8", )
             before = {"status": "healthy", "components": {}}
             overlay["apply_mempalace_backend_doctor"](before, root)
             self.assertEqual("degraded", before["components"]["mempalace-config"]["status"])
 
             controller = mock.Mock()
-            with mock.patch.object(
-                install, "verify_install", return_value={"source": {"commit": "a" * 40}}
-            ), mock.patch.object(
+            with mock.patch.object(install, "verify_install", return_value={"source": {"commit": "a" * 40}}), mock.patch.object(
                 install, "load_installed_controller", return_value=mock.Mock()
-            ), mock.patch.object(
-                install, "load_dependency_controller", return_value=controller
-            ):
+            ), mock.patch.object(install, "load_dependency_controller", return_value=controller):
                 repaired = install.repair_component(root, "mempalace")
 
             self.assertEqual("repaired", repaired["status"])

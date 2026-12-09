@@ -19,12 +19,7 @@ from pathlib import Path
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # noqa: E402 - self-locating under python3 -I (#7197)
-from tests.scripts.test_chaos_engine_installer import (
-    MODULE,
-    REAL_REPAIR_COMPONENT,
-    SOURCE,
-    AccountDependencyController,
-)
+from tests.scripts.test_chaos_engine_installer import (MODULE, REAL_REPAIR_COMPONENT, SOURCE, AccountDependencyController, )
 
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import runtime_root  # noqa: E402
@@ -49,11 +44,7 @@ class MemPalaceInitializationTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)  # nosec B603 B607
         self.hosts = load_hosts()
         load_controller = MODULE.load_dependency_controller
-        patcher = mock.patch.object(
-            MODULE,
-            "load_dependency_controller",
-            side_effect=lambda root: AccountDependencyController(load_controller(root)),
-        )
+        patcher = mock.patch.object(MODULE, "load_dependency_controller", side_effect=lambda root: AccountDependencyController(load_controller(root)), )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -68,9 +59,7 @@ class MemPalaceInitializationTest(unittest.TestCase):
             return self.hosts.mcp_runtime_status(self.project, None, {})
 
     def repair(self):
-        with mock.patch.object(MODULE, "_refresh_shared_store", return_value="skipped"), mock.patch.object(
-            MODULE, "_install_store_schedule"
-        ):
+        with mock.patch.object(MODULE, "_refresh_shared_store", return_value="skipped"), mock.patch.object(MODULE, "_install_store_schedule"):
             return REAL_REPAIR_COMPONENT(self.project, "mempalace", runner=mock.Mock())
 
     def test_uninitialized_palace_is_named_with_a_working_fix_next(self):
@@ -138,10 +127,7 @@ class MemPalaceInitializationTest(unittest.TestCase):
         # Fresh empty palace without quarantine stays initialization-required.
         fresh = self.project / ".chaos-engine-state" / "mempalace-fresh"
         fresh.mkdir(parents=True)
-        self.assertEqual(
-            "initialization-required",
-            self.hosts.mempalace_directory_status(fresh)["status"],
-        )
+        self.assertEqual("initialization-required", self.hosts.mempalace_directory_status(fresh)["status"], )
 
     def test_repair_creates_sqlite_in_the_resolved_palace(self):
         """An external palace directory without sqlite is not active, and repair writes it there."""

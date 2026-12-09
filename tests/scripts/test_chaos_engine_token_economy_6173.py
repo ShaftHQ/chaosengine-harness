@@ -23,13 +23,7 @@ from runtime.repo_layout import (  # noqa: E402
     skills_root,
     tool_entry,
 )
-from tests.scripts.ce_installed_fixture import (
-    ROOT,
-    SOURCE,
-    build_installed_project,
-    load_module,
-    parity_hosts,
-)
+from tests.scripts.ce_installed_fixture import (ROOT, SOURCE, build_installed_project, load_module, parity_hosts, )
 
 BUDGET = json.loads((ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8"))
 
@@ -72,27 +66,17 @@ class LeanBootstrapTest(unittest.TestCase):
         self.assertEqual([], guidance.mandated_chain_errors(ROOT, BUDGET))
 
     def test_unique_sentence_loss_quotes_deleted_only_copy(self):
-        setup = load_module(
-            "ce_unique_sentence_only", ROOT / "scripts/ci/validate_agent_setup.py"
-        )
+        setup = load_module("ce_unique_sentence_only", ROOT / "scripts/ci/validate_agent_setup.py")
         sentence = "Zed unique sentence loss fixture marker 7886."
         path = "chaos-engine/identity.md"
-        before = {
-            path: f"Keep the rest.\n\n{sentence}\n",
-            "other.md": "Nothing unique lives here.\n",
-        }
+        before = {path: f"Keep the rest.\n\n{sentence}\n", "other.md": "Nothing unique lives here.\n", }
         after = {path: "Keep the rest.\n", "other.md": "Nothing unique lives here.\n"}
         self.assertEqual([(path, sentence)], setup.unique_sentence_loss(before, after))
 
     def test_unique_sentence_loss_passes_when_a_duplicate_remains(self):
-        setup = load_module(
-            "ce_unique_sentence_dup", ROOT / "scripts/ci/validate_agent_setup.py"
-        )
+        setup = load_module("ce_unique_sentence_dup", ROOT / "scripts/ci/validate_agent_setup.py")
         sentence = "The duplicate marker stays in the surviving file."
-        before = {
-            "a.md": f"Intro.\n\n{sentence}\n",
-            "b.md": f"Other.\n\n{sentence}\n",
-        }
+        before = {"a.md": f"Intro.\n\n{sentence}\n", "b.md": f"Other.\n\n{sentence}\n", }
         after = {"a.md": "Intro.\n", "b.md": f"Other.\n\n{sentence}\n"}
         self.assertEqual([], setup.unique_sentence_loss(before, after))
 
@@ -133,10 +117,7 @@ class LeanBootstrapTest(unittest.TestCase):
         for relative in hosts.ROLE_ADAPTER_PATHS:
             body = hosts.role_adapter_desired(relative).decode("utf-8")
             with self.subTest(adapter=relative):
-                self.assertRegex(
-                    body,
-                    r"(?<![.\w])chaos-engine/references/delegate-card\.md",
-                )
+                self.assertRegex(body, r"(?<![.\w])chaos-engine/references/delegate-card\.md", )
                 self.assertIn("roles.md#", body)
                 # Overlay fallback kept for consumer installs without the source tree.
                 self.assertIn(".chaos-engine/references/delegate-card.md", body)
@@ -177,15 +158,9 @@ class AlwaysLoadedTest(unittest.TestCase):
 
     def test_instruction_only_hosts_are_registered(self):
         hosts = load_module("ce_e_hosts_rows", runtime_root(SOURCE) / "hosts.py")
-        self.assertEqual(
-            {"grok-bot", "independent-bot", "openbot"},
-            set(hosts.INSTRUCTION_ONLY_HOSTS),
-        )
+        self.assertEqual({"grok-bot", "independent-bot", "openbot"}, set(hosts.INSTRUCTION_ONLY_HOSTS), )
         matrix = (references_root(SOURCE) / "host-parity-matrix.md").read_text(encoding="utf-8")
-        for token in (
-            "OpenCode", "Cursor", "Grok Bot", "OpenBot",
-            "GAP-OPENCODE-HOOKS", "GAP-CURSOR-HOOKS", "GAP-GROKBOT-HOOKS", "GAP-OPENBOT-HOOKS",
-        ):
+        for token in ("OpenCode", "Cursor", "Grok Bot", "OpenBot", "GAP-OPENCODE-HOOKS", "GAP-CURSOR-HOOKS", "GAP-GROKBOT-HOOKS", "GAP-OPENBOT-HOOKS", ):
             self.assertIn(token, matrix)
 
     def test_ce_loads_from_subdirectory_session_worktree_and_fresh_clone(self):
@@ -262,11 +237,7 @@ class InstallHygieneTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = build_installed_project(Path(temporary) / "adopter")
             gate = load_module("ce_f_gate", project / ".chaos-engine/hooks/retrieve_justification.py")
-            noisy = (
-                "Downloading 0.00/79.3M\n12.3M/79.3M\n"
-                "home/box/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz\n"
-                "Source: src/Foo.java\n"
-            )
+            noisy = ("Downloading 0.00/79.3M\n12.3M/79.3M\n" "home/box/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz\n" "Source: src/Foo.java\n")
             self.assertEqual(["src/Foo.java"], gate.record_citations(project, "graphify", noisy))
 
     def test_retrieve_is_quiet(self):
@@ -291,9 +262,7 @@ class InstallHygieneTest(unittest.TestCase):
         hosts = load_module("ce_f_hosts_digest", runtime_root(SOURCE) / "hosts.py")
         healthy = hosts.doctor_digest({"status": "healthy", "checks": [{"id": "a", "status": "healthy"}]})
         self.assertEqual(1, len(healthy.splitlines()))
-        broken = hosts.doctor_digest(
-            {"status": "recovery-required", "checks": [{"id": "a", "status": "healthy"}, {"id": "b", "status": "recovery-required", "fixNext": "run x"}]}
-        )
+        broken = hosts.doctor_digest({"status": "recovery-required", "checks": [{"id": "a", "status": "healthy"}, {"id": "b", "status": "recovery-required", "fixNext": "run x"}]})
         self.assertIn("b", broken)
         self.assertIn("run x", broken)
         self.assertNotIn("a:", broken)
@@ -395,6 +364,81 @@ class HarnessBugsTest(unittest.TestCase):
             if "ce_host_files" not in (ROOT / f"tests/scripts/{name}.py").read_text(encoding="utf-8")
         ]
         self.assertEqual([], offenders)
+
+
+class TokenEconomy7242And7293Tests(unittest.TestCase):
+    """Consolidated #7242 chunk 4 entry receipt / doctor row and #7293 instruction overflow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ce = harness_root(ROOT)
+        cls.economy = load_module("ce_token_economy_7242", runtime_root(cls.ce) / "token_economy.py")
+        cls.install = load_module("ce_install_7242", installer_entry(ROOT, "install.py"))
+
+    def _root(self, tmp: Path) -> Path:
+        root = tmp / ".chaos-engine"
+        for rel in dict.fromkeys(list(self.economy.CORE_CARDS.values()) + list(self.economy.ETHICS_TEXT_SHA256)):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(self.ce / rel, root / rel)
+        rt = root / "runtime"
+        rt.mkdir(parents=True, exist_ok=True)
+        for mod in ("harness_map.py", "stores.py"):
+            shutil.copy(runtime_root(self.ce) / mod, rt / mod)
+        return root
+
+    def test_mempalace_receipt_addon_doctor_and_instruction_overflow(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            palace = t / "palace"
+            palace.mkdir()
+            (palace / "note.txt").write_text("stray\n", encoding="utf-8")
+            env = {"CHAOS_ENGINE_MEMPALACE": str(palace), "CHAOS_ENGINE_GRAPHIFY_OUT": str(t / "graph")}
+            with unittest.mock.patch.dict(os.environ, env):
+                self.assertEqual(self.economy.MISSING, self.economy.store_states(t)[0])
+            conn = sqlite3.connect(palace / "sqlite_exact.sqlite3")
+            conn.execute("create table documents (id integer primary key, body text)")
+            conn.execute("insert into documents (body) values ('x')")
+            conn.commit()
+            conn.close()
+            with unittest.mock.patch.dict(os.environ, env):
+                self.assertEqual("ready", self.economy.store_states(t)[0])
+
+            root = self._root(t)
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_MEMPALACE": str(t / "no-palace"), "CHAOS_ENGINE_GRAPHIFY_OUT": str(t / "no-graph")}):
+                line = self.economy.receipt(root, project=t).splitlines()[0]
+            self.assertRegex(line, r"^entry: caveman=ultra ponytail=ultra ethics=loaded persona=none index=\d+ retrieve=mempalace:missing-fresh-install graphify:missing-fresh-install$")
+            self.assertIn("caveman=off ponytail=ultra", self.economy.receipt(self.ce, project=ROOT, stopped=frozenset({"caveman"})))
+
+            addon = root / "addons" / "demo-bot"
+            (addon / "skills/demo-persona").mkdir(parents=True)
+            (addon / "skills/demo-persona/SKILL.md").write_text("# Persona\n", encoding="utf-8")
+            (addon / "addon.json").write_text(json.dumps({"schemaVersion": 1, "kind": "addon", "name": "demo-bot", "persona": "skills/demo-persona/SKILL.md"}), encoding="utf-8")
+            self.assertIn("persona=loaded", self.economy.receipt(root, project=t))
+            (addon / "skills/demo-persona/SKILL.md").write_text("x" * 3000, encoding="utf-8")
+            self.assertIn("persona=none", self.economy.receipt(root, project=t))
+
+            self.assertEqual("pass", self.economy.doctor_check(self.ce)[0])
+            (root / "references").mkdir(exist_ok=True)
+            (root / "references/harness-map.md").write_text((references_root(self.ce) / "harness-map.md").read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual("pass", self.economy.doctor_check(root)[0])
+            (root / "references/new-unlisted.md").write_text("# New\n", encoding="utf-8")
+            self.assertEqual("fail", self.economy.doctor_check(root)[0])
+            (root / "companions/ethics-card.md").unlink()
+            self.assertEqual("fail", self.economy.doctor_check(root)[0])
+            self.assertEqual("fail", self.install.token_economy_status(root)[0])
+
+            rendered = self.install.format_agent_summary({"status": "healthy", "policySha256": "a" * 64, "components": {"core": {"status": "healthy"}}})
+            self.assertIn("token-economy: pass", rendered)
+            self.assertLessEqual(len(rendered.splitlines()), self.install.AGENT_SUMMARY_MAX_LINES)
+
+            proj = t / "proj"
+            proj.mkdir()
+            (proj / "CLAUDE.md").write_text("x\n" * 150, encoding="utf-8")
+            self.assertEqual([], self.economy.instruction_overflow(proj))
+            (proj / "CLAUDE.md").write_text("x\n" * 671, encoding="utf-8")
+            self.assertEqual(["CLAUDE.md 671>150 lines"], self.economy.instruction_overflow(proj))
 
 
 if __name__ == "__main__":

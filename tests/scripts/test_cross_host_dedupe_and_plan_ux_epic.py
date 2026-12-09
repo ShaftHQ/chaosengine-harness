@@ -81,57 +81,25 @@ def test_suite1_cross_tool_inheritance_suppression(tmp_path: Path, monkeypatch: 
                 env = {"CHAOS_ENGINE_LAYER": layer, "ANTIGRAVITY_AGENT": "1", **foreign_env}
                 assert launch_mod._foreign_host_guard(adapter, env=env, payload="{}") is True
 
-                completed = subprocess.run(
-                    [sys.executable, str(launch_py), adapter, "PreToolUse"],
-                    input="{}",
-                    env={**os.environ, **env},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    cwd=tmp_path,
-                )
+                completed = subprocess.run([sys.executable, str(launch_py), adapter, "PreToolUse"], input="{}", env={**os.environ, **env}, capture_output=True, text=True, check=False, cwd=tmp_path, )
                 assert completed.returncode == 0
                 assert completed.stdout == ""
 
     # Native host still runs (guard returns False) even with ANTIGRAVITY_AGENT present
-    assert (
-        launch_mod._foreign_host_guard(
-            "grok",
-            env={"CHAOS_ENGINE_LAYER": "project", "GROK_HOOK_EVENT": "PreToolUse", "ANTIGRAVITY_AGENT": "1"},
-            payload="{}",
-        )
-        is False
-    )
-    assert (
-        launch_mod._foreign_host_guard(
-            "claude",
-            env={"CHAOS_ENGINE_LAYER": "user", "CLAUDE_CODE_ENTRYPOINT": "cli", "ANTIGRAVITY_AGENT": "1"},
-            payload="{}",
-        )
-        is False
-    )
+    assert (launch_mod._foreign_host_guard("grok", env={"CHAOS_ENGINE_LAYER": "project", "GROK_HOOK_EVENT": "PreToolUse", "ANTIGRAVITY_AGENT": "1"}, payload="{}", ) is False)
+    assert (launch_mod._foreign_host_guard("claude", env={"CHAOS_ENGINE_LAYER": "user", "CLAUDE_CODE_ENTRYPOINT": "cli", "ANTIGRAVITY_AGENT": "1"}, payload="{}", ) is False)
 
     node = shutil.which("node")
     if node:
         for layer in ("project", "user"):
             for foreign_env in ({"GROK_HOOK_EVENT": "PreToolUse"}, {"COPILOT_CLI": "1"}):
-                completed = subprocess.run(
-                    [node, str(launch_js), "claude", "PreToolUse"],
-                    input="{}",
-                    env={**os.environ, "CHAOS_ENGINE_LAYER": layer, **foreign_env},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    cwd=tmp_path,
-                )
+                completed = subprocess.run([node, str(launch_js), "claude", "PreToolUse"], input="{}", env={**os.environ, "CHAOS_ENGINE_LAYER": layer, **foreign_env}, capture_output=True, text=True, check=False, cwd=tmp_path, )
                 assert completed.returncode == 0
                 assert completed.stdout == ""
 
 
 # 2. Legacy hooks, companion JS hooks, duplicate skills & stale hashed cache cleanup
-def test_suite2_legacy_hooks_companion_plugins_and_stale_cache_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_suite2_legacy_hooks_companion_plugins_and_stale_cache_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = tmp_path / "proj"
     home = tmp_path / "home"
     src = tmp_path / "src"
@@ -140,11 +108,7 @@ def test_suite2_legacy_hooks_companion_plugins_and_stale_cache_cleanup(
     _fake_source(src)
 
     # Legacy global standalone hooks (regular files) + a symlink that must be kept
-    legacy_files = (
-        home / ".grok" / "hooks" / "chaos-engine.json",
-        home / ".copilot" / "hooks" / "chaos-engine.json",
-        home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js",
-    )
+    legacy_files = (home / ".grok" / "hooks" / "chaos-engine.json", home / ".copilot" / "hooks" / "chaos-engine.json", home / ".config" / "opencode" / "plugins" / "chaos-engine-user.js", )
     for path in legacy_files:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{}\n", encoding="utf-8")
@@ -164,10 +128,7 @@ def test_suite2_legacy_hooks_companion_plugins_and_stale_cache_cleanup(
     known_mp = home / ".claude" / "plugins" / "known_marketplaces.json"
     known_mp.write_text(json.dumps({stale_hash: {}, "chaos-engine-project": {}}), encoding="utf-8")
     installed_pl = home / ".claude" / "plugins" / "installed_plugins.json"
-    installed_pl.write_text(
-        json.dumps({"plugins": {f"chaos-engine@{stale_hash}": [], "chaos-engine@chaos-engine-project": []}}),
-        encoding="utf-8",
-    )
+    installed_pl.write_text(json.dumps({"plugins": {f"chaos-engine@{stale_hash}": [], "chaos-engine@chaos-engine-project": []}}), encoding="utf-8", )
 
     dry = setup_optimizer.heal_upgrade_debris(project, home=home, dry_run=True)
     assert all(path.exists() for path in legacy_files)
@@ -225,27 +186,11 @@ def test_suite3_official_eight_host_schema_conformance(tmp_path: Path, monkeypat
     monkeypatch.setenv("CHAOS_ENGINE_USER_DIR", str(data))
     for env_key in ("CODEX_HOME", "COPILOT_HOME", "GROK_HOME", "XDG_CONFIG_HOME"):
         monkeypatch.delenv(env_key, raising=False)
-    user_layer.install_user_layer(
-        home=home,
-        project=tmp_path / "proj",
-        source=src,
-        commit="abc",
-        hosts=("copilot", "cursor", "gemini", "antigravity", "codex", "opencode"),
-    )
+    user_layer.install_user_layer(home=home, project=tmp_path / "proj", source=src, commit="abc", hosts=("copilot", "cursor", "gemini", "antigravity", "codex", "opencode"), )
 
     copilot = json.loads((home / ".copilot" / "hooks" / "chaos-engine-user.json").read_text(encoding="utf-8"))
     assert copilot["version"] == 1
-    assert {
-        "sessionStart",
-        "sessionEnd",
-        "userPromptSubmitted",
-        "preToolUse",
-        "postToolUse",
-        "subagentStart",
-        "subagentStop",
-        "agentStop",
-        "errorOccurred",
-    } <= set(copilot["hooks"])
+    assert {"sessionStart", "sessionEnd", "userPromptSubmitted", "preToolUse", "postToolUse", "subagentStart", "subagentStop", "agentStop", "errorOccurred", } <= set(copilot["hooks"])
     assert "bash" in copilot["hooks"]["preToolUse"][0] and "powershell" in copilot["hooks"]["preToolUse"][0]
 
     cursor_user = json.loads((home / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
@@ -271,10 +216,7 @@ def test_suite3_official_eight_host_schema_conformance(tmp_path: Path, monkeypat
 # 4. Plan clear-before-fill & ledger epoch isolation
 def test_suite4_plan_clear_before_fill_and_epoch_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
-    old_steps = [
-        plan_model.blank_step(f"s{i}", f"Old auth task {i}", "done" if i <= 3 else "pending")
-        for i in range(1, 6)
-    ]
+    old_steps = [plan_model.blank_step(f"s{i}", f"Old auth task {i}", "done" if i <= 3 else "pending") for i in range(1, 6)]
     old = plan_model.fresh_plan("session", old_steps, now=10.0)
     plan_model.save(old)
     plan_model.seed_ledger(old, now=10.0)
@@ -333,12 +275,7 @@ def test_suite5_plan_tui_visual_width_and_geometry(tmp_path: Path, monkeypatch: 
         "task": "demo-650",
         "steps": [
             {"id": "s1", "title": "First completed item", "status": "done"},
-            {
-                "id": "s2",
-                "title": "Second active step with a deliberately long title for ellipsis truncation verification",
-                "status": "in_progress",
-                "activeText": "Running parity matrix",
-            },
+            {"id": "s2", "title": "Second active step with a deliberately long title for ellipsis truncation verification", "status": "in_progress", "activeText": "Running parity matrix", },
         ],
     }
     caps_ansi = plan_render.caps_for(_Tty())
@@ -372,17 +309,7 @@ def test_suite6_end_to_end_nine_step_auto_advancement(tmp_path: Path, monkeypatc
     dg = _load(hooks_root(ROOT) / "delegation_gate.py", "ce_epic650_dg")
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard")
 
-    titles = [
-        "Slice 1 host guard",
-        "Slice 2 cache cleanup",
-        "Slice 3 Grok schema",
-        "Slice 4 TUI renderer",
-        "Slice 5 reset contract",
-        "Run pytest unit suite",
-        "Git commit wave changes",
-        "Git push branch to origin",
-        "Open draft PR #654",
-    ]
+    titles = ["Slice 1 host guard", "Slice 2 cache cleanup", "Slice 3 Grok schema", "Slice 4 TUI renderer", "Slice 5 reset contract", "Run pytest unit suite", "Git commit wave changes", "Git push branch to origin", "Open draft PR #654", ]
     steps = [plan_model.blank_step(f"s{i}", title, "pending") for i, title in enumerate(titles, start=1)]
     plan_model.save(plan_model.fresh_plan("epic-650", steps, goal="Ship #650", now=10.0))
     assert plan_model.progress(plan_model.load("epic-650")) == (0, 9)
@@ -402,12 +329,7 @@ def test_suite6_end_to_end_nine_step_auto_advancement(tmp_path: Path, monkeypatc
         ("gh pr create --draft", "https://github.com/ShaftHQ/chaosengine-harness/pull/654\n"),
     ]
     for cmd, stdout in events:
-        guard._sync_plan_post_tool(
-            {"cwd": str(tmp_path), "tool_name": "Bash", "tool_response": {"stdout": stdout}},
-            "Bash",
-            {"command": cmd},
-            (cmd,),
-        )
+        guard._sync_plan_post_tool({"cwd": str(tmp_path), "tool_name": "Bash", "tool_response": {"stdout": stdout}}, "Bash", {"command": cmd}, (cmd,), )
 
     final = plan_model.load("epic-650")
     assert plan_model.progress(final) == (9, 9)
@@ -416,9 +338,7 @@ def test_suite6_end_to_end_nine_step_auto_advancement(tmp_path: Path, monkeypatc
     assert final["steps"][8]["evidence"][0]["ref"] == "#654"
 
 
-def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard")
     dg = _load(hooks_root(ROOT) / "delegation_gate.py", "ce_epic650_dg")
 
@@ -434,12 +354,7 @@ def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
     monkeypatch.setenv("CHAOS_ENGINE_STICKY_CHECKLIST", "1")
     monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
-    named = plan_model.fresh_plan(
-        "named-local",
-        [plan_model.blank_step("s1", "Repo local slice 1", "pending")],
-        goal="Repo local goal",
-        now=10.0,
-    )
+    named = plan_model.fresh_plan("named-local", [plan_model.blank_step("s1", "Repo local slice 1", "pending")], goal="Repo local goal", now=10.0, )
     plan_model.save(named)
     checklist_md = repo / ".chaos-engine-state" / "active-checklist.md"
     assert "Repo local goal" in checklist_md.read_text(encoding="utf-8")
@@ -455,10 +370,7 @@ def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
     plan_model.bind_active_task("named-local", session_id="sess-named-1", root=repo)
 
     # 2) SubagentStart + Stop plan sync work on repo-local plans when CHAOS_ENGINE_TASKS_DIR is unset
-    guard._sync_plan_subagent_start(
-        {"hook_event_name": "SubagentStart", "agent_id": "sub-local", "description": "Repo local slice 1"},
-        sub,
-    )
+    guard._sync_plan_subagent_start({"hook_event_name": "SubagentStart", "agent_id": "sub-local", "description": "Repo local slice 1"}, sub, )
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
     assert plan_model.load("named-local")["steps"][0]["status"] == "in_progress"
     monkeypatch.delenv("CHAOS_ENGINE_TASKS_DIR", raising=False)
@@ -471,20 +383,13 @@ def test_review1_regressions_named_plan_checklist_repo_local_and_subdir(
     # 3) Subdirectory cwd cleans root/.chaos-engine-state/delegation-plan-step.json on PostToolUse subagent
     dg._remember_step(repo, "s1", "named-local")
     assert dg._plan_step_path(repo).is_file()
-    guard._sync_plan_post_tool(
-        {"cwd": str(sub), "tool_name": "Task", "tool_response": {"stdout": "done"}},
-        "Task",
-        {"description": "Repo local slice 1"},
-        (),
-    )
+    guard._sync_plan_post_tool({"cwd": str(sub), "tool_name": "Task", "tool_response": {"stdout": "done"}}, "Task", {"description": "Repo local slice 1"}, (), )
     assert not dg._plan_step_path(repo).exists()
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(local_tasks))
     assert plan_model.load("named-local")["steps"][0]["status"] == "done"
 
 
-def test_review2_linked_worktree_overlay_fallback_resolves_runtime(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_review2_linked_worktree_overlay_fallback_resolves_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = tmp_path / "wt-repo"
     (repo / ".git").mkdir(parents=True)
     # Copy real harness/runtime and harness/hooks, and materialize ONLY .chaos-engine/hooks/ (no .chaos-engine/runtime/)
@@ -517,9 +422,7 @@ def test_review2_linked_worktree_overlay_fallback_resolves_runtime(
             sys.modules["plan_model"] = old_model
 
 
-def test_review2_clear_stale_session_plan_never_stamps_marker_when_autoseed_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_review2_clear_stale_session_plan_never_stamps_marker_when_autoseed_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
     plan_model.save(plan_model.fresh_plan("session", [plan_model.blank_step("s1", "Old", "done")], now=5.0))
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard_nomarker")
@@ -531,26 +434,15 @@ def test_review2_clear_stale_session_plan_never_stamps_marker_when_autoseed_miss
     assert plan_model.load("session") is not None
 
 
-def test_review2_mirror_todo_tool_does_not_overwrite_completed_named_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_review2_mirror_todo_tool_does_not_overwrite_completed_named_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
     monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
     kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic650_kernel_mirror")
 
-    done_plan = plan_model.fresh_plan(
-        "completed-feat",
-        [plan_model.blank_step("s1", "Shipped feature A", "done")],
-        goal="Done feat",
-        now=10.0,
-    )
+    done_plan = plan_model.fresh_plan("completed-feat", [plan_model.blank_step("s1", "Shipped feature A", "done")], goal="Done feat", now=10.0, )
     plan_model.save(done_plan)
 
-    assert kernel.mirror_todo_tool(
-        "TodoWrite",
-        {"todos": [{"content": "Brand new session task", "status": "in_progress"}]},
-        session_id="abc12345",
-    )
+    assert kernel.mirror_todo_tool("TodoWrite", {"todos": [{"content": "Brand new session task", "status": "in_progress"}]}, session_id="abc12345", )
     unchanged = plan_model.load("completed-feat")
     assert [s["title"] for s in unchanged["steps"]] == ["Shipped feature A"]
 
@@ -559,17 +451,9 @@ def test_review2_mirror_todo_tool_does_not_overwrite_completed_named_plan(
     assert [s["title"] for s in sess["steps"]] == ["Brand new session task"]
 
 
-def test_review2_shell_mutations_trigger_begin_diff_and_direct_edits_log(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_review2_shell_mutations_trigger_begin_diff_and_direct_edits_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic650_guard_shell_diff")
-    for idx, cmd in enumerate(
-        (
-            "sed -i 's/old/new/' README.md",
-            "python3 -c \"open('README.md','w').write('new')\"",
-        ),
-        start=1,
-    ):
+    for idx, cmd in enumerate(("sed -i 's/old/new/' README.md", "python3 -c \"open('README.md','w').write('new')\"", ), start=1, ):
         repo = tmp_path / f"repo-{idx}"
         repo.mkdir()
         subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
@@ -592,17 +476,12 @@ def test_review2_shell_mutations_trigger_begin_diff_and_direct_edits_log(
 
 
 # 7. Issue #658: Session-scoped plan isolation, Antigravity native todo mirroring, and empty-state TUI
-def test_issue_658_fresh_session_hides_stale_named_plan_and_renders_empty_tui(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_issue_658_fresh_session_hides_stale_named_plan_and_renders_empty_tui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
     (tmp_path / ".chaos-engine").mkdir()
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic658_guard")
 
-    stale_steps = [
-        plan_model.blank_step(f"s{i}", f"Policy step {i}", "done" if i <= 5 else "pending")
-        for i in range(1, 10)
-    ]
+    stale_steps = [plan_model.blank_step(f"s{i}", f"Policy step {i}", "done" if i <= 5 else "pending") for i in range(1, 10)]
     plan_model.save(plan_model.fresh_plan("policy-645", stale_steps, goal="Old policy 645", now=10.0))
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
 
@@ -630,20 +509,13 @@ def test_issue_658_fresh_session_hides_stale_named_plan_and_renders_empty_tui(
     assert "policy-645" not in rendered
 
 
-def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without_hijack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without_hijack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
     (tmp_path / ".chaos-engine").mkdir()
     guard = _load(hooks_root(ROOT) / "guard.py", "ce_epic658_guard2")
     kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic658_kernel")
 
-    stale = plan_model.fresh_plan(
-        "policy-645",
-        [plan_model.blank_step("s1", "Old policy step", "pending")],
-        goal="Old policy 645",
-        now=10.0,
-    )
+    stale = plan_model.fresh_plan("policy-645", [plan_model.blank_step("s1", "Old policy step", "pending")], goal="Old policy 645", now=10.0, )
     plan_model.save(stale)
 
     # Fresh SessionStart
@@ -660,12 +532,7 @@ def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without
     # 2) Clear session and replay Antigravity native 7-step list via PostToolUse
     guard._clear_stale_session_plan(tmp_path, "agy-sess-88")
     assert plan_cli.latest_active_task(root=tmp_path) is None
-    steps_payload = {
-        "steps": [
-            {"title": f"Wave {i}: native step {i}", "status": "in_progress" if i == 1 else "pending"}
-            for i in range(1, 8)
-        ]
-    }
+    steps_payload = {"steps": [{"title": f"Wave {i}: native step {i}", "status": "in_progress" if i == 1 else "pending"} for i in range(1, 8)]}
     assert kernel.mirror_todo_tool("set_plan", steps_payload, session_id="agy-sess-88") is True
     bound = plan_cli.latest_active_task(root=tmp_path)
     assert bound == "session-agy-sess-88"
@@ -676,36 +543,19 @@ def test_issue_658_subagent_and_antigravity_native_steps_bind_fresh_plan_without
     # 3) Explicit tool.py resume rebinds to policy-645
     from runtime import task_ledger
 
-    task_ledger.record(
-        "policy-645",
-        "s1",
-        next_action="Resume policy 645",
-        now=50.0,
-    )
+    task_ledger.record("policy-645", "s1", next_action="Resume policy 645", now=50.0, )
     assert task_ledger.main(["policy-645"], command="resume") == 0
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
 
     # 4) SubagentStart & PreCompact/PostCompact preserve bound plan
-    guard._session_start_output(
-        {"hook_event_name": "SessionStart", "native_hook_event_name": "SubagentStart", "agent_id": "sub-1", "session_id": "agy-sess-88", "cwd": str(tmp_path)},
-        "SessionStart",
-        "agy-sess-88",
-        "tok",
-    )
+    guard._session_start_output({"hook_event_name": "SessionStart", "native_hook_event_name": "SubagentStart", "agent_id": "sub-1", "session_id": "agy-sess-88", "cwd": str(tmp_path)}, "SessionStart", "agy-sess-88", "tok", )
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
-    guard._session_start_output(
-        {"hook_event_name": "PreCompact", "session_id": "agy-sess-88", "cwd": str(tmp_path)},
-        "PreCompact",
-        "agy-sess-88",
-        "tok",
-    )
+    guard._session_start_output({"hook_event_name": "PreCompact", "session_id": "agy-sess-88", "cwd": str(tmp_path)}, "PreCompact", "agy-sess-88", "tok", )
     assert plan_cli.latest_active_task(root=tmp_path) == "policy-645"
 
 
 # 8. Issue #674: Unified Grok Build / Cursor plan & todo_write mirroring parity
-def test_issue_674_unified_grok_cursor_plan_mirroring(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_issue_674_unified_grok_cursor_plan_mirroring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _iso_tasks(tmp_path, monkeypatch)
     (tmp_path / ".chaos-engine").mkdir()
     kernel = _load(hooks_root(ROOT) / "kernel.py", "ce_epic674_kernel")
@@ -721,48 +571,27 @@ def test_issue_674_unified_grok_cursor_plan_mirroring(
     guard_clear_payload = {
         "merge": False,
         "title": "Unified Grok Fix",
-        "todos": [
-            {"id": "1", "content": "Inspect matcher", "status": "completed"},
-            {"id": "2", "content": "Patch plan_model", "status": "in_progress"},
-            {"id": "3", "content": "Verify tests", "status": "pending"},
-        ],
+        "todos": [{"id": "1", "content": "Inspect matcher", "status": "completed"}, {"id": "2", "content": "Patch plan_model", "status": "in_progress"}, {"id": "3", "content": "Verify tests", "status": "pending"}, ],
     }
     assert kernel.mirror_todo_tool("todo_write", guard_clear_payload, session_id="grok-u1") is True
     loaded = plan_model.load("session-grok-u1")
     assert loaded["goal"] == "Unified Grok Fix"
     assert [s["status"] for s in loaded["steps"]] == ["done", "in_progress", "pending"]
 
-    assert kernel.mirror_todo_tool(
-        "todo_write",
-        {"merge": True, "todos": [{"id": "2", "status": "cancelled"}]},
-        session_id="grok-u1",
-    ) is True
+    assert kernel.mirror_todo_tool("todo_write", {"merge": True, "todos": [{"id": "2", "status": "cancelled"}]}, session_id="grok-u1", ) is True
     loaded = plan_model.load("session-grok-u1")
     assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "pending"]
 
-    assert kernel.mirror_todo_tool(
-        "cursor/update_todos",
-        {"merge": True, "todos": [{"id": "3", "content": "Verify tests", "status": "canceled"}]},
-        session_id="grok-u1",
-    ) is True
+    assert kernel.mirror_todo_tool("cursor/update_todos", {"merge": True, "todos": [{"id": "3", "content": "Verify tests", "status": "canceled"}]}, session_id="grok-u1", ) is True
     loaded = plan_model.load("session-grok-u1")
     assert [s["status"] for s in loaded["steps"]] == ["done", "skipped", "skipped"]
 
     # (c) create_plan / CreatePlan / cursor/create_plan with Markdown-only plan string
-    for tool_name, sid in (
-        ("create_plan", "grok-cp1"),
-        ("CreatePlan", "grok-cp2"),
-        ("cursor/create_plan", "grok-cp3"),
-        ("plan_write", "grok-pw1"),
-    ):
+    for tool_name, sid in (("create_plan", "grok-cp1"), ("CreatePlan", "grok-cp2"), ("cursor/create_plan", "grok-cp3"), ("plan_write", "grok-pw1"), ):
         sub = tmp_path / sid
         sub.mkdir()
         _iso_tasks(sub, monkeypatch)
-        ok = kernel.mirror_todo_tool(
-            tool_name,
-            {"name": f"Plan {sid}", "plan": "---\nname: Ignored\n---\n- [x] Step A\n- [ ] Step B\n"},
-            session_id=sid,
-        )
+        ok = kernel.mirror_todo_tool(tool_name, {"name": f"Plan {sid}", "plan": "---\nname: Ignored\n---\n- [x] Step A\n- [ ] Step B\n"}, session_id=sid, )
         assert ok is True
         cp_plan = plan_model.load(f"session-{sid}")
         assert cp_plan["goal"] == f"Plan {sid}"
@@ -773,46 +602,28 @@ def test_issue_674_unified_grok_cursor_plan_mirroring(
         sub = tmp_path / sid
         sub.mkdir()
         _iso_tasks(sub, monkeypatch)
-        ok = kernel.mirror_todo_tool(
-            tool_name,
-            {"steps": [{"title": "Step One", "status": "done"}, {"title": "Step Two", "status": "in_progress"}]},
-            session_id=sid,
-        )
+        ok = kernel.mirror_todo_tool(tool_name, {"steps": [{"title": "Step One", "status": "done"}, {"title": "Step Two", "status": "in_progress"}]}, session_id=sid, )
         assert ok is True
         st_plan = plan_model.load(f"session-{sid}")
         assert [s["status"] for s in st_plan["steps"]] == ["done", "in_progress"]
 
     # (e) Write / write_file fallback for .cursor/plans/*.plan.md and .grok/plans/*.plan.md
-    for tool_name, rel_path, sid in (
-        ("Write", ".cursor/plans/auth-fix.plan.md", "planmd-cur"),
-        ("write_file", ".grok/plans/api-ship.plan.md", "planmd-grk"),
-    ):
+    for tool_name, rel_path, sid in (("Write", ".cursor/plans/auth-fix.plan.md", "planmd-cur"), ("write_file", ".grok/plans/api-ship.plan.md", "planmd-grk"), ):
         sub = tmp_path / sid
         sub.mkdir()
         _iso_tasks(sub, monkeypatch)
-        ok = kernel.mirror_todo_tool(
-            tool_name,
-            {"file_path": str(sub / rel_path), "content": "# Plan Fallback\n- [x] First\n- [ ] Second\n"},
-            session_id=sid,
-        )
+        ok = kernel.mirror_todo_tool(tool_name, {"file_path": str(sub / rel_path), "content": "# Plan Fallback\n- [x] First\n- [ ] Second\n"}, session_id=sid, )
         assert ok is True
         md_plan = plan_model.load(f"session-{sid}")
         assert [s["status"] for s in md_plan["steps"]] == ["done", "pending"]
 
     # (d) .cursor/plans/*.plan.md & .grok/plans/*.plan.md Write fallback (non-plan .md ignored)
     assert kernel.mirror_todo_tool("Write", {"file_path": "docs/notes.md", "content": "- [ ] Nope"}, session_id="grok-md") is False
-    for tool_name, path, sid in (
-        ("Write", ".cursor/plans/fix-auth.plan.md", "grok-md1"),
-        ("write_file", ".grok/plans/ship-it.plan.md", "grok-md2"),
-    ):
+    for tool_name, path, sid in (("Write", ".cursor/plans/fix-auth.plan.md", "grok-md1"), ("write_file", ".grok/plans/ship-it.plan.md", "grok-md2"), ):
         sub = tmp_path / sid
         sub.mkdir()
         _iso_tasks(sub, monkeypatch)
-        assert kernel.mirror_todo_tool(
-            tool_name,
-            {"file_path": path, "content": "---\nname: Disk Plan\n---\n- [ ] Read\n- [x] Ship\n"},
-            session_id=sid,
-        ) is True
+        assert kernel.mirror_todo_tool(tool_name, {"file_path": path, "content": "---\nname: Disk Plan\n---\n- [ ] Read\n- [x] Ship\n"}, session_id=sid, ) is True
         md_plan = plan_model.load(f"session-{sid}")
         assert [s["status"] for s in md_plan["steps"]] == ["pending", "done"]
 
@@ -836,15 +647,7 @@ def _hook_env_668(tmp: Path) -> dict[str, str]:
 
 
 def _run_hook_668(cwd: Path, event: dict, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(hooks_root(ROOT) / "guard.py")],
-        input=json.dumps(event),
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=str(cwd),
-        env=env,
-    )
+    return subprocess.run([sys.executable, str(hooks_root(ROOT) / "guard.py")], input=json.dumps(event), capture_output=True, text=True, check=False, cwd=str(cwd), env=env, )
 
 
 def test_hook_runtime_stability_668_stop_dedupe_and_nested_cwd(tmp_path: Path) -> None:
@@ -856,10 +659,7 @@ def test_hook_runtime_stability_668_stop_dedupe_and_nested_cwd(tmp_path: Path) -
     jobs = project / ".chaos-engine-state" / "jobs"
     for name, cmd in (("bg-1", "server"),):
         (jobs / name).mkdir(parents=True)
-        (jobs / name / "lease.json").write_text(
-            json.dumps({"state": "running", "pid": os.getpid(), "command": cmd, "heartbeat_at": time.time(), "stale_s": 3600}),
-            encoding="utf-8",
-        )
+        (jobs / name / "lease.json").write_text(json.dumps({"state": "running", "pid": os.getpid(), "command": cmd, "heartbeat_at": time.time(), "stale_s": 3600}), encoding="utf-8", )
     env = _hook_env_668(tmp_path)
     event = {"hook_event_name": "Stop", "session_id": "stop-dedupe-1", "cwd": str(project)}
     first = _run_hook_668(project, event, env)
@@ -868,10 +668,7 @@ def test_hook_runtime_stability_668_stop_dedupe_and_nested_cwd(tmp_path: Path) -
     assert second.returncode == 0 and second.stdout.strip() == "{}"
 
     (jobs / "bg-2").mkdir(parents=True)
-    (jobs / "bg-2" / "lease.json").write_text(
-        json.dumps({"state": "running", "pid": os.getpid(), "command": "worker", "heartbeat_at": time.time(), "stale_s": 3600}),
-        encoding="utf-8",
-    )
+    (jobs / "bg-2" / "lease.json").write_text(json.dumps({"state": "running", "pid": os.getpid(), "command": "worker", "heartbeat_at": time.time(), "stale_s": 3600}), encoding="utf-8", )
     retry = _run_hook_668(project, {**event, "stop_hook_active": True}, env)
     assert retry.returncode == 0 and retry.stdout.strip() == "{}"
 
@@ -880,14 +677,7 @@ def test_hook_runtime_stability_668_stop_dedupe_and_nested_cwd(tmp_path: Path) -
     entry_gate.mark_entrypoint_acked("nested-cwd-sess", root=project)
     res = _run_hook_668(
         ce_dir,
-        {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "rm -rf /tmp/nonexistent-deny-test"},
-            "session_id": "nested-cwd-sess",
-            "tool_use_id": "call-nested-1",
-            "cwd": str(ce_dir),
-        },
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm -rf /tmp/nonexistent-deny-test"}, "session_id": "nested-cwd-sess", "tool_use_id": "call-nested-1", "cwd": str(ce_dir), },
         env,
     )
     assert res.returncode == 0 and not (ce_dir / ".chaos-engine-state").exists() and (project / ".chaos-engine-state").is_dir()

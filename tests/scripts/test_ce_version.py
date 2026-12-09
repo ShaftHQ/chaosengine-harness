@@ -72,13 +72,7 @@ class CeVersionTest(unittest.TestCase):
 
     def test_check_cli_against_real_version_file(self) -> None:
         self.assertEqual(0, self.mod.main(["check"]))
-        completed = subprocess.run(
-            [sys.executable, str(tool_entry(ROOT)), "ce-version", "check"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        completed = subprocess.run([sys.executable, str(tool_entry(ROOT)), "ce-version", "check"], cwd=ROOT, capture_output=True, text=True, check=False, )
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertIn("ce_version: pass", completed.stdout)
         embedded = self.mod.embedded_version(ROOT)
@@ -88,21 +82,11 @@ class CeVersionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
-            env = {
-                **os.environ,
-                "GIT_AUTHOR_NAME": "t",
-                "GIT_AUTHOR_EMAIL": "t@example.invalid",
-                "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@example.invalid",
-            }
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", }
             def commit(stamp: str) -> None:
                 (repo / "f").write_text(stamp + "\n", encoding="utf-8")
                 subprocess.run(["git", "-C", str(repo), "add", "f"], check=True, env=env)
-                subprocess.run(
-                    ["git", "-C", str(repo), "commit", "-qm", stamp],
-                    check=True,
-                    env={**env, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
-                )
+                subprocess.run(["git", "-C", str(repo), "commit", "-qm", stamp], check=True, env={**env, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}, )
             commit("2026-11-26T01:00:00Z")
             self.assertEqual("1.20261126.0", self.mod.derive_commit_version(repo))
             commit("2026-11-26T02:00:00Z")

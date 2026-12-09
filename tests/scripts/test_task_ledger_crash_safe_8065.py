@@ -83,12 +83,9 @@ def test_durable_workdir_records_head_and_prereqs(durable, tmp_path):
     ledger = durable
     work = _durable(tmp_path)
     subprocess.run(["git", "init", "-q", str(work)], check=True)
-    subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@e", "commit",
-                    "-q", "--allow-empty", "-m", "c"], check=True)
-    head = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], capture_output=True,
-                          text=True, check=True).stdout.strip()
-    assert ledger.main(["t1", "plan", "--start", "--workdir", str(work), "--prereq", "disk:0",
-                        "--next", "write code"]) == 0
+    subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+    head = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert ledger.main(["t1", "plan", "--start", "--workdir", str(work), "--prereq", "disk:0", "--next", "write code"]) == 0
     row = ledger.entries("t1")[-1]
     assert row["workdir"] == str(work) and row["head"] == head and row["prereq"] == ["disk:0"]
     text = ledger.brief("t1")
@@ -154,8 +151,7 @@ def test_tool_entry_prints_unfinished_tasks(ledger, tmp_path, monkeypatch):
     work = _durable(tmp_path)
     ledger.record("t1", "pr", workdir=str(work), next_action="merge PR 5")
     monkeypatch.chdir(work)
-    out = subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry"], capture_output=True, text=True,
-                         cwd=work, env={**__import__("os").environ})
+    out = subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry"], capture_output=True, text=True, cwd=work, env={**__import__("os").environ})
     assert "Unfinished tasks" in out.stdout and "Resume at: merge PR 5" in out.stdout
 
 

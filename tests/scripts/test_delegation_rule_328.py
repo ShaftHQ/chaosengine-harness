@@ -25,14 +25,7 @@ def _load():
 
 
 def _free(**overrides: object) -> dict:
-    payload = {
-        "rung": "free",
-        "effort": "low",
-        "free": "selected",
-        "why": "local mechanical edit",
-        "mechanical": False,
-        "brief_ok": True,
-    }
+    payload = {"rung": "free", "effort": "low", "free": "selected", "why": "local mechanical edit", "mechanical": False, "brief_ok": True, }
     payload.update(overrides)
     return payload
 

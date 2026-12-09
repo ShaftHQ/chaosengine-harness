@@ -37,20 +37,15 @@ class PrBodyPreflightTest(unittest.TestCase):
     def test_valid_bodies_and_other_commands_pass(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             body = Path(temporary, "good.md")
-            body.write_text("<!-- chaos-engine:agentic -->\nx\n\n## Plan\nspec-x.md\n\nretrieve: mempalace used\nretrieve: graphify skipped index is stale\n\n"
-                            "## Riskiest assumption\nThat y. Targeted test: `test_y`.\n", encoding="utf-8")
-            self.assertEqual("", self.guard._pr_body_block(
-                (f"gh pr create --head ChaosEngine/example --body-file {body}",)))
-        self.assertEqual("", self.guard._pr_body_block((
-            "gh pr create --head ChaosEngine/example --body "
-            "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\nretrieve: mempalace used\n\n## Riskiest assumption\nN/A'",
-        )))
+            body.write_text("<!-- chaos-engine:agentic -->\nx\n\n## Plan\nspec-x.md\n\n## Scope\n- harness/\n\nretrieve: mempalace used\nretrieve: graphify skipped index is stale\n\n" "## Riskiest assumption\nThat y. Targeted test: `test_y`.\n", encoding="utf-8")
+            self.assertEqual("", self.guard._pr_body_block((f"gh pr create --head ChaosEngine/example --body-file {body}",)))
+        self.assertEqual("", self.guard._pr_body_block(("gh pr create --head ChaosEngine/example --body " "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\n## Scope\n- harness/\nretrieve: mempalace used\n\n## Riskiest assumption\nN/A'", )))
 
     def test_agentic_create_rejects_foreign_head(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             body = Path(temporary, "good.md")
             body.write_text(
-                "<!-- chaos-engine:agentic -->\nx\n\n## Plan\nspec-x.md\n\nretrieve: mempalace used\n"
+                "<!-- chaos-engine:agentic -->\nx\n\n## Plan\nspec-x.md\n\n## Scope\n- harness/\n\nretrieve: mempalace used\n"
                 "retrieve: graphify skipped index is stale\n\n"
                 "## Riskiest assumption\nThat y. Targeted test: `test_y`.\n",
                 encoding="utf-8",
@@ -61,10 +56,7 @@ class PrBodyPreflightTest(unittest.TestCase):
 
     def test_agentic_create_without_head_reads_checkout_branch(self) -> None:
         self.guard._checkout_branch = lambda: "fix/example"
-        command = (
-            "gh pr create --body '<!-- chaos-engine:agentic -->\n## Plan\nsteps\n"
-            "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'"
-        )
+        command = ("gh pr create --body '<!-- chaos-engine:agentic -->\n## Plan\nsteps\n## Scope\n- harness/\n" "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'")
         reason = self.guard._pr_body_block((command,))
         self.assertIn("ChaosEngine/<short-slug>", reason)
         self.assertIn("fix/example", reason)
@@ -76,10 +68,7 @@ class PrBodyPreflightTest(unittest.TestCase):
         self.assertEqual("", self.guard._pr_body_block(("gh pr create --body-file /no/such/file",)))
 
     def test_gh_hostname_flag_is_not_the_head_branch(self) -> None:
-        body = (
-            "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\n"
-            "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'"
-        )
+        body = ("'<!-- chaos-engine:agentic -->\n## Plan\nsteps\n## Scope\n- harness/\n" "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'")
         command = f"gh -H github.com pr create --head ChaosEngine/example --body {body}"
         self.assertEqual("", self.guard._pr_body_block((command,)))
         _exe, arguments = self.guard.command_head(self.guard.shell_tokens(command))
@@ -92,10 +81,7 @@ class PrBodyPreflightTest(unittest.TestCase):
         self.assertEqual("", self.guard._pr_body_block((f"gh pr create -H github.com --body {body}",)))
 
     def test_global_gh_flags_do_not_skip_the_head_gate(self) -> None:
-        body = (
-            "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\n"
-            "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'"
-        )
+        body = ("'<!-- chaos-engine:agentic -->\n## Plan\nsteps\n## Scope\n- harness/\n" "retrieve: mempalace used\n\n## Riskiest assumption\nN/A'")
         host = f"gh -H github.com pr create --head cursor/evil --body {body}"
         reason = self.guard._pr_body_block((host,))
         self.assertIn("cursor/", reason)
@@ -120,26 +106,32 @@ class PrBodyPreflightTest(unittest.TestCase):
         self.assertEqual("", self.guard._pr_body_block(("gh pr create --body-file /no/such/file",)))
 
     def test_comment_body_does_not_replace_the_pull_request_body(self) -> None:
-        valid = (
-            "<!-- chaos-engine:agentic -->\n\n## Plan\nsteps\n\n"
-            "retrieve: mempalace used\n\n## Riskiest assumption\nN/A\n"
-        )
+        valid = ("<!-- chaos-engine:agentic -->\n\n## Plan\nsteps\n\n" "retrieve: mempalace used\n\n## Riskiest assumption\nN/A\n")
         with tempfile.TemporaryDirectory() as temporary:
             body = Path(temporary, "body.md")
             body.write_text(valid, encoding="utf-8")
             for separator in ("&&", "||", ";"):
                 command = f"gh pr edit 1 --body-file {body} {separator} gh pr comment 1 --body note"
                 self.assertEqual("", self.guard._pr_body_block((command,)), separator)
-        replaced = (
-            "gh pr edit 1 --body 'just text' && gh pr comment 1 --body "
-            "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\nretrieve: mempalace used\n\n"
-            "## Riskiest assumption\nN/A'"
-        )
+        replaced = ("gh pr edit 1 --body 'just text' && gh pr comment 1 --body " "'<!-- chaos-engine:agentic -->\n## Plan\nsteps\nretrieve: mempalace used\n\n" "## Riskiest assumption\nN/A'")
         reason = self.guard._pr_body_block((replaced,))
         self.assertIn("missing the Riskiest assumption", reason)
         self.assertEqual("", self.guard._pr_body_block(("gh pr comment 1 --body note",)))
         lone = self.guard._pr_body_block(("gh pr edit 2 --body 'just text'",))
         self.assertIn("missing the Riskiest assumption", lone)
+
+    def test_retrieve_message_no_brackets_and_scope_preflight_717(self) -> None:
+        base_ok = "<!-- chaos-engine:agentic -->\n## Plan\nspec\nretrieve: mempalace used\n## Riskiest assumption\nN/A"
+        no_scope = self.guard._pr_body_block((f"gh pr create --head ChaosEngine/ex --body '{base_ok}'",))
+        self.assertIn("## Scope", no_scope)
+        self.assertNotIn("[store]", no_scope)
+        self.assertIn("retrieve: memory|mempalace|graphify", no_scope)
+        brace_scope = self.guard._pr_body_block((f"gh pr create --head ChaosEngine/ex --body '{base_ok}\n## Scope\n- src/{{A,B}}.py'",))
+        self.assertIn("brace-free", brace_scope)
+        comma_scope = self.guard._pr_body_block((f"gh pr create --head ChaosEngine/ex --body '{base_ok}\n## Scope\n- src/a.py, src/b.py'",))
+        self.assertIn("one path prefix per bullet", comma_scope)
+        comment_scope = self.guard._pr_body_block((f"gh pr create --head ChaosEngine/ex --body '{base_ok}\n<!-- chaos-engine:scope harness/ -->'",))
+        self.assertEqual("", comment_scope)
 
 
 if __name__ == "__main__":

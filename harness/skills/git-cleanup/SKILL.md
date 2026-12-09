@@ -38,4 +38,6 @@ One checkout, only the configured default branch, `HEAD` equals that remote tip,
 
 ## Limits
 
+Multi-repo consolidation with binary bloat & secret preflight: [repo-consolidation-with-history.md](references/repo-consolidation-with-history.md).
+
 Do not stash. Do not `reset --hard`. Do not force-push. Do not use `--force-with-lease`. Do not delete remote branches. Do not rewrite remote history. Do not discard unique commits without explicit authorization. Do not commit generated plugin directories. The pre-rebase guard exits `2`, prints only the offending path list on stderr (never printing file contents), and refuses deleting `.gitignore` or adding `secrets.properties`, `login.json`, `*.apk`, `*.ipa`, or `*.aab`.

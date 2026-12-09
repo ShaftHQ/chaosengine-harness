@@ -11,23 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 QC = ROOT / "addons/design-skills/scripts/design_qc.py"
 FIX = ROOT / "tests/fixtures/design-413/rtl"
 
-CASES = {
-    "physical-prop.html": "physical-prop",
-    "dir-selector.css": "physical-prop",
-    "scale-flip.html": "scale-flip",
-    "root-dir.html": "root-dir",
-    "mixed-digits.html": "mixed-digits",
-    "unisolated-sign.html": "unisolated-sign",
-}
+CASES = {"physical-prop.html": "physical-prop", "dir-selector.css": "physical-prop", "scale-flip.html": "scale-flip", "root-dir.html": "root-dir", "mixed-digits.html": "mixed-digits", "unisolated-sign.html": "unisolated-sign", }
 
 
 def rtlcss(path: Path) -> tuple[int, list[str]]:
-    proc = subprocess.run(
-        [sys.executable, str(QC), "rtlcss", str(path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = subprocess.run([sys.executable, str(QC), "rtlcss", str(path)], capture_output=True, text=True, check=False, )
     data = json.loads(proc.stdout)
     rules = [hit.rsplit(" ", 1)[-1] for hit in data.get("hits", [])]
     return proc.returncode, rules

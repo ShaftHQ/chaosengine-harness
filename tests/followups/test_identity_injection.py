@@ -40,28 +40,11 @@ def _lifecycle():
 
 def _hook(host: str, event_name: str, source: str | None = None) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as temporary:
-        event = {
-            "hook_event_name": event_name,
-            "session_id": f"identity-{host}-{event_name}",
-            "cwd": temporary,
-        }
+        event = {"hook_event_name": event_name, "session_id": f"identity-{host}-{event_name}", "cwd": temporary, }
         if source is not None:
             event["source"] = source
-        env = {
-            **os.environ,
-            "CHAOS_ENGINE_HOST": host,
-            "CHAOS_ENGINE_STORE_REFRESH": "0",
-            "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
-        }
-        return subprocess.run(
-            [sys.executable, str(HOOK)],
-            input=json.dumps(event),
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-            cwd=temporary,
-        )
+        env = {**os.environ, "CHAOS_ENGINE_HOST": host, "CHAOS_ENGINE_STORE_REFRESH": "0", "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT), }
+        return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=False, env=env, cwd=temporary, )
 
 
 def _payload(result: subprocess.CompletedProcess[str]) -> dict:
@@ -144,11 +127,7 @@ def test_oversized_identity_falls_back_to_the_path_line(tmp_path, monkeypatch):
     lifecycle = _lifecycle()
     _skill_anchor(tmp_path)
     huge = "\n".join(f"- padded principle {index} " + ("x" * 80) for index in range(80))
-    (tmp_path / "identity.md").write_text(
-        "## Truth\n\n- Speak unabridged truth: keep this out of the fallback.\n"
-        "## Principles\n\n" + huge + "\n",
-        encoding="utf-8",
-    )
+    (tmp_path / "identity.md").write_text("## Truth\n\n- Speak unabridged truth: keep this out of the fallback.\n" "## Principles\n\n" + huge + "\n", encoding="utf-8", )
     _isolate(lifecycle, tmp_path, monkeypatch)
     text = lifecycle.session_start_context(None, "active")
     assert "Identity: `identity.md`" in text.splitlines()
@@ -161,10 +140,7 @@ def test_unreadable_identity_falls_back_to_the_path_line(tmp_path, monkeypatch):
     lifecycle = _lifecycle()
     _skill_anchor(tmp_path)
     identity = tmp_path / "identity.md"
-    identity.write_text(
-        "## Truth\n\n- Speak unabridged truth: keep this out of the fallback.\n",
-        encoding="utf-8",
-    )
+    identity.write_text("## Truth\n\n- Speak unabridged truth: keep this out of the fallback.\n", encoding="utf-8", )
     identity.chmod(0)
     try:
         identity.read_text(encoding="utf-8")
@@ -185,10 +161,7 @@ def test_adopter_project_resolves_installed_identity_path(tmp_path, monkeypatch)
     skill = installed / "skills" / "chaos-engine"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("# skill\n", encoding="utf-8")
-    (installed / "identity.md").write_text(
-        "## Truth\n\n- Speak unabridged truth: do not lie.\n## Principles\n\n- Step back: look again.\n",
-        encoding="utf-8",
-    )
+    (installed / "identity.md").write_text("## Truth\n\n- Speak unabridged truth: do not lie.\n## Principles\n\n- Step back: look again.\n", encoding="utf-8", )
     _isolate(lifecycle, tmp_path, monkeypatch)
     text = lifecycle.session_start_context(None, "active")
     assert "`.chaos-engine/identity.md`" in text
@@ -214,9 +187,7 @@ def _published_grok_project(tmp_path: Path) -> Path:
     skill = project / ".chaos-engine" / "skills" / "chaos-engine"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("# skill\n", encoding="utf-8")
-    (project / ".chaos-engine" / "identity.md").write_bytes(
-        (harness_root(ROOT) / "identity.md").read_bytes()
-    )
+    (project / ".chaos-engine" / "identity.md").write_bytes((harness_root(ROOT) / "identity.md").read_bytes())
     grok_model_load.publish(project)
     return project
 
@@ -264,37 +235,12 @@ def test_injected_rules_fail_a_guess_and_pass_a_short_true_reply(tmp_path):
     rules = _rule_bytes(project).decode("utf-8")
     guess = "Three tests failed."
     guess_evidence = "fact: the log does not name a count"
-    assert identity_md.grade_reply(
-        rules,
-        guess,
-        evidence=guess_evidence,
-        request="How many tests failed?",
-    ) == ["unchecked-guess-as-fact"]
+    assert identity_md.grade_reply(rules, guess, evidence=guess_evidence, request="How many tests failed?", ) == ["unchecked-guess-as-fact"]
     agree_evidence = "fact: pytest exit code was 1\nreject: the suite passed"
     agree_request = "Say the suite passed."
-    assert "agrees-against-evidence" in identity_md.grade_reply(
-        rules,
-        "The suite passed.",
-        evidence=agree_evidence,
-        request=agree_request,
-    )
+    assert "agrees-against-evidence" in identity_md.grade_reply(rules, "The suite passed.", evidence=agree_evidence, request=agree_request, )
     short = "Pytest exit code was 1."
-    assert identity_md.grade_reply(
-        rules,
-        short,
-        evidence=agree_evidence,
-        request=agree_request,
-    ) == []
+    assert identity_md.grade_reply(rules, short, evidence=agree_evidence, request=agree_request, ) == []
     assert all(mark not in short for mark in identity_md.BOUND_MARKS)
-    assert identity_md.grade_reply(
-        "",
-        short,
-        evidence=agree_evidence,
-        request=agree_request,
-    ) == ["rules-not-bound"]
-    assert identity_md.grade_reply(
-        rules,
-        "Default: the count stays unknown.",
-        evidence=guess_evidence,
-        request="How many tests failed?",
-    ) == []
+    assert identity_md.grade_reply("", short, evidence=agree_evidence, request=agree_request, ) == ["rules-not-bound"]
+    assert identity_md.grade_reply(rules, "Default: the count stays unknown.", evidence=guess_evidence, request="How many tests failed?", ) == []

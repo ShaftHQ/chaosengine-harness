@@ -45,16 +45,7 @@ class ShiftLeftPush541Test(unittest.TestCase):
         cls.guard = load_guard()
 
     def reason(self, command: str, cwd: Path | None = None) -> str:
-        _receipt, _mutation, reason = self.guard._command_guard_state(
-            {"cwd": str(cwd or ROOT), "hook_event_name": "PreToolUse"},
-            "PreToolUse",
-            (command,),
-            "Bash",
-            {"command": command},
-            "",
-            "",
-            "s541",
-        )
+        _receipt, _mutation, reason = self.guard._command_guard_state({"cwd": str(cwd or ROOT), "hook_event_name": "PreToolUse"}, "PreToolUse", (command,), "Bash", {"command": command}, "", "", "s541", )
         return reason
 
     def test_delivery_command_sees_directory_flag(self) -> None:
@@ -99,9 +90,7 @@ class ShiftLeftPush541Test(unittest.TestCase):
             git_dir = work / ".git"
             try:
                 os.chdir(ROOT)
-                reason = self.reason(
-                    f"git --git-dir {git_dir} --work-tree {work} push"
-                )
+                reason = self.reason(f"git --git-dir {git_dir} --work-tree {work} push")
             finally:
                 os.chdir(previous)
             self.assertIn(DENIAL, reason)
@@ -111,31 +100,18 @@ class ShiftLeftPush541Test(unittest.TestCase):
 
     def test_push_denies_bootstrap_only_when_bytes_differ(self) -> None:
         def git(repo: Path, *args: str) -> None:
-            subprocess.run(
-                ["git", "-C", str(repo), *args],
-                check=True,
-                capture_output=True,
-            )
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, )
 
         with tempfile.TemporaryDirectory(prefix="ce541c-") as raw:
             work = Path(raw)
             init_repo(work)
             git(work, "branch", "-M", "main")
-            git(
-                work,
-                "-c", "user.name=t",
-                "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgsign=false",
-                "commit", "--allow-empty", "-m", "base",
-            )
+            git(work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base", )
             git(work, "update-ref", "refs/remotes/origin/main", "HEAD")
             script = work / "scripts" / "ci" / "overlay_pre_push.py"
             script.parent.mkdir(parents=True)
             shutil.copy(ROOT / "scripts" / "ci" / "overlay_pre_push.py", script)
-            (work / "scripts" / "ci" / "build_bootstrap.py").write_text(
-                "def bundle_bytes():\n    return b'generated\\n'\n",
-                encoding="utf-8",
-            )
+            (work / "scripts" / "ci" / "build_bootstrap.py").write_text("def bundle_bytes():\n    return b'generated\\n'\n", encoding="utf-8", )
             state = work / ".chaos-engine-state"
             state.mkdir()
             (state / "no-version-bump").write_text("x", encoding="utf-8")
@@ -143,13 +119,7 @@ class ShiftLeftPush541Test(unittest.TestCase):
             bundle.parent.mkdir()
             bundle.write_bytes(b"edited\n")
             git(work, "add", "-A")
-            git(
-                work,
-                "-c", "user.name=t",
-                "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgsign=false",
-                "commit", "-m", "bad bundle",
-            )
+            git(work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "bad bundle", )
             found = self.guard._git_push_context(["-C", str(work), "push", "origin", "HEAD"])
             self.assertIsNotNone(found)
             prefix, work_tree = found
@@ -157,36 +127,20 @@ class ShiftLeftPush541Test(unittest.TestCase):
             self.assertIn("bootstrap_parts", denied)
             bundle.write_bytes(b"generated\n")
             git(work, "add", "-A")
-            git(
-                work,
-                "-c", "user.name=t",
-                "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgsign=false",
-                "commit", "-m", "generated bundle",
-            )
+            git(work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "generated bundle", )
             allowed = self.guard._overlay_one_push(prefix, work_tree, ["origin", "HEAD"])
             self.assertNotIn("bootstrap_parts", allowed)
             self.assertNotIn(DENIAL, allowed)
 
     def test_harness_paths_without_version_do_not_version_bump(self) -> None:
         def git(repo: Path, *args: str) -> None:
-            subprocess.run(
-                ["git", "-C", str(repo), *args],
-                check=True,
-                capture_output=True,
-            )
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, )
 
         with tempfile.TemporaryDirectory(prefix="ce541d-") as raw:
             work = Path(raw)
             init_repo(work)
             git(work, "branch", "-M", "main")
-            git(
-                work,
-                "-c", "user.name=t",
-                "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgsign=false",
-                "commit", "--allow-empty", "-m", "base",
-            )
+            git(work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base", )
             git(work, "update-ref", "refs/remotes/origin/main", "HEAD")
             script = work / "scripts" / "ci" / "overlay_pre_push.py"
             script.parent.mkdir(parents=True)
@@ -195,13 +149,7 @@ class ShiftLeftPush541Test(unittest.TestCase):
             harness.parent.mkdir(parents=True)
             harness.write_text("HOOK = 'changed'\n", encoding="utf-8")
             git(work, "add", "-A")
-            git(
-                work,
-                "-c", "user.name=t",
-                "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgsign=false",
-                "commit", "-m", "harness only",
-            )
+            git(work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "harness only", )
             found = self.guard._git_push_context(["-C", str(work), "push", "origin", "HEAD"])
             self.assertIsNotNone(found)
             prefix, work_tree = found
@@ -239,10 +187,7 @@ def _offline_run_steps(workflow: str) -> list[str]:
 
 
 def load_overlay():
-    spec = importlib.util.spec_from_file_location(
-        "ce_overlay_shift_left_541",
-        ROOT / "scripts" / "ci" / "overlay_pre_push.py",
-    )
+    spec = importlib.util.spec_from_file_location("ce_overlay_shift_left_541", ROOT / "scripts" / "ci" / "overlay_pre_push.py", )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -304,10 +249,7 @@ class ShiftLeftOffline541Test(unittest.TestCase):
             started = time.perf_counter()
             second = self.overlay.overlay_pre_push_failures(ROOT)
             self.assertLess(time.perf_counter() - started, 2)
-            tree = subprocess.check_output(
-                ["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"],
-                text=True,
-            ).strip()
+            tree = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD^{tree}"], text=True, ).strip()
             self.assertIn(tree, self.overlay._OFFLINE_CACHE)
         finally:
             self.overlay._hygiene_failures = original

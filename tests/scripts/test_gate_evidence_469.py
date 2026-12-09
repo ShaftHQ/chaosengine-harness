@@ -34,15 +34,9 @@ class GateEvidenceTest(unittest.TestCase):
                 self.assertEqual([MISSING], self.mod.verify_gate_change_evidence(["byte-cap"], log))
 
     def test_unrelated_failure_does_not_justify_a_byte_cap_raise(self):
-        for log in (
-            "sh: syntax error near unexpected token `fi'",
-            "HTTP 503 Service Unavailable while fetching the release asset",
-        ):
+        for log in ("sh: syntax error near unexpected token `fi'", "HTTP 503 Service Unavailable while fetching the release asset", ):
             with self.subTest(log=log):
-                self.assertEqual(
-                    ["unverified gate move: failed-step log does not name byte-cap"],
-                    self.mod.verify_gate_change_evidence(["byte-cap"], log),
-                )
+                self.assertEqual(["unverified gate move: failed-step log does not name byte-cap"], self.mod.verify_gate_change_evidence(["byte-cap"], log), )
 
     def test_log_naming_the_changed_gate_passes(self):
         log = "FAIL byte-cap: bundle 1200 > 1000 after adding the router card"
@@ -51,10 +45,7 @@ class GateEvidenceTest(unittest.TestCase):
 
     def test_one_named_gate_does_not_vouch_for_the_other(self):
         log = "byte-cap exceeded: bundle 1200 > 1000"
-        self.assertEqual(
-            ["unverified gate move: failed-step log does not name review-round-limit"],
-            self.mod.verify_gate_change_evidence(["byte-cap", "review-round-limit"], log),
-        )
+        self.assertEqual(["unverified gate move: failed-step log does not name review-round-limit"], self.mod.verify_gate_change_evidence(["byte-cap", "review-round-limit"], log), )
 
     def test_no_changed_gates_passes_without_a_log(self):
         self.assertEqual([], self.mod.verify_gate_change_evidence([], None))
@@ -64,19 +55,9 @@ class GateEvidenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             log = Path(temporary) / "failed-step.log"
             log.write_text("unrelated syntax error", encoding="utf-8")
-            mismatch = subprocess.run(
-                [sys.executable, str(SCRIPT), "--changed-gate", "byte-cap", "--failed-log", str(log)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            mismatch = subprocess.run([sys.executable, str(SCRIPT), "--changed-gate", "byte-cap", "--failed-log", str(log)], capture_output=True, text=True, check=False, )
             log.write_text("byte-cap: bundle 1200 > 1000", encoding="utf-8")
-            match = subprocess.run(
-                [sys.executable, str(SCRIPT), "--changed-gate", "byte-cap", "--failed-log", str(log)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            match = subprocess.run([sys.executable, str(SCRIPT), "--changed-gate", "byte-cap", "--failed-log", str(log)], capture_output=True, text=True, check=False, )
         self.assertNotEqual(0, mismatch.returncode)
         self.assertIn("does not name byte-cap", mismatch.stderr)
         self.assertEqual(0, match.returncode, match.stderr)

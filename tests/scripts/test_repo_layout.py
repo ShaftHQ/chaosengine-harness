@@ -78,10 +78,7 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             self.assertEqual(harness_root(repo), harness)
             self.assertEqual(installer_root(repo), installer)
             self.assertEqual(installer_entry(repo, "install.py"), installer / "install.py")
-            self.assertEqual(
-                manifest_path(repo, "always-loaded-budget.json"),
-                manifests / "always-loaded-budget.json",
-            )
+            self.assertEqual(manifest_path(repo, "always-loaded-budget.json"), manifests / "always-loaded-budget.json", )
             self.assertEqual(evals_experiments_root(repo), repo / "evals" / "experiments")
             self.assertEqual(install_doc(repo), repo / "docs" / "install.md")
             self.assertEqual(brand_root(repo), repo / "docs" / "brand")
@@ -121,10 +118,7 @@ class RepoLayoutHelpersTest(unittest.TestCase):
             manifests.mkdir(parents=True)
             (manifests / "always-loaded-budget.json").write_text("{}\n", encoding="utf-8")
             self.assertEqual(harness_root(repo), repo)
-            self.assertEqual(
-                manifest_path(repo, "always-loaded-budget.json"),
-                manifests / "always-loaded-budget.json",
-            )
+            self.assertEqual(manifest_path(repo, "always-loaded-budget.json"), manifests / "always-loaded-budget.json", )
 
 
 if __name__ == "__main__":

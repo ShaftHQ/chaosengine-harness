@@ -37,9 +37,7 @@ class DoctorRetrieveProbeUsageTest(unittest.TestCase):
             reports = overlay._probe_degraded_retrieves(project)
             self.assertEqual({"graphify", "mempalace"}, {item.get("store") for item in reports})
             self.assertFalse(usage.exists(), usage)
-            receipt = retrieve.retrieve(
-                "doctor policy", store="graphify", project=project, account=True
-            )
+            receipt = retrieve.retrieve("doctor policy", store="graphify", project=project, account=True)
             self.assertIn(receipt.get("status"), {"used", "skipped"})
             document = json.loads(usage.read_text(encoding="utf-8"))
             self.assertEqual(1, len(document["records"]))

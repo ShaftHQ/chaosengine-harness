@@ -75,11 +75,7 @@ def test_c3_one_file_fast_path_has_no_multi_page_spec():
 
 
 def test_c4_vertical_slice_allows_a_named_group_waiver():
-    for relative in (
-        "references/bot-entry.md",
-        "references/permanent-rules.md",
-        "skills/kanban/SKILL.md",
-    ):
+    for relative in ("references/bot-entry.md", "references/permanent-rules.md", "skills/kanban/SKILL.md", ):
         text = _read(relative)
         assert "~90" in text
         assert "size_waiver" in text
@@ -106,12 +102,7 @@ def test_c5_failure_caps_and_pr_babysit_coexist():
 
 
 def test_c6_never_arm_auto_merge():
-    for relative in (
-        "references/router-contract.md",
-        "references/delivery-cycle.md",
-        "references/bot-entry.md",
-        "references/permanent-rules.md",
-    ):
+    for relative in ("references/router-contract.md", "references/delivery-cycle.md", "references/bot-entry.md", "references/permanent-rules.md", ):
         text = _read(relative)
         assert "Never arm `gh pr merge --auto`" in text
         assert "gh pr merge --merge" in text
@@ -164,11 +155,7 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
     isolated["CHAOS_ENGINE_GRAPHIFY_OUT"] = str(tmp_path / "no-graph")
     isolated["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp_path / "no-registry")
     isolated["CHAOS_ENGINE_TASKS_DIR"] = str(tmp_path / "no-tasks")
-    entry = subprocess.check_output(
-        ["python3", "tool.py", "entry", "--full"],
-        cwd=ROOT,
-        env=isolated,
-    )
+    entry = subprocess.check_output(["python3", "tool.py", "entry", "--full"], cwd=ROOT, env=isolated, )
     bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_bytes()
     measured = len(entry) + len(bot) + len(agents)
@@ -178,21 +165,13 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
     assert "26635" in (manifest_path(ROOT, "always-loaded-budget.json")).read_text(encoding="utf-8")
 
 
-_AUTO_MERGE_PHRASES = (
-    "arming auto-merge",
-    "arm auto-merge",
-    "auto-merges",
-    "confirm auto-merge",
-)
+_AUTO_MERGE_PHRASES = ("arming auto-merge", "arm auto-merge", "auto-merges", "confirm auto-merge", )
 
 
 def _negates_auto_merge(sentence: str) -> bool:
     """A sentence that forbids the arm, including 'not a reason to arm'."""
     lowered = sentence.casefold()
-    return any(
-        marker in lowered
-        for marker in ("never", "do not", "does not", "must not", "is not")
-    )
+    return any(marker in lowered for marker in ("never", "do not", "does not", "must not", "is not"))
 
 
 def test_auto_merge_arming_language_is_explicitly_negated():

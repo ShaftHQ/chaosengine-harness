@@ -627,10 +627,7 @@ def test_req10_atomic_swap_fault_injected(env_isolated, tmp_path):
     pack_before = (target / "PACK.json").read_bytes()
 
     def outside_sha():
-        return {
-            str(p.relative_to(overlay)): __import__("hashlib").sha256(p.read_bytes()).hexdigest()
-            for p in overlay.rglob("*") if p.is_file() and "org-lessons" not in p.parts
-        }
+        return {str(p.relative_to(overlay)): __import__("hashlib").sha256(p.read_bytes()).hexdigest() for p in overlay.rglob("*") if p.is_file() and "org-lessons" not in p.parts}
 
     before = outside_sha()
     for point in ("staging-built", "mid-swap", "after-rename"):

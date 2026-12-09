@@ -54,10 +54,7 @@ def _load_parts(name: str, parts: list[str]):
 class RetrieveErgonomicsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.retrieve = _load_parts("ce_retrieve_ergonomics", [
-            "runtime/retrieve_parts/00.py",
-            "runtime/retrieve_parts/01.py",
-        ])
+        cls.retrieve = _load_parts("ce_retrieve_ergonomics", ["runtime/retrieve_parts/00.py", "runtime/retrieve_parts/01.py", ])
 
     def _capture(self, argv):
         """Run retrieve.main(argv), capture stdout/stderr, return (code, out, err)."""

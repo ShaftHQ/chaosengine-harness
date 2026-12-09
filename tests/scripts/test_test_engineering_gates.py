@@ -44,35 +44,18 @@ def _sarif(results, version="2.1.0"):
 
 
 def _finding(uri, level="error", rule="R1", message="boom"):
-    row = {
-        "ruleId": rule,
-        "message": {"text": message},
-        "locations": [
-            {"physicalLocation": {"artifactLocation": {"uri": uri}}},
-        ],
-    }
+    row = {"ruleId": rule, "message": {"text": message}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}, ], }
     if level is not None:
         row["level"] = level
     return row
 
 
 def _diff(body: str) -> str:
-    return (
-        "diff --git a/tests/test_pay.py b/tests/test_pay.py\n"
-        "--- a/tests/test_pay.py\n"
-        "+++ b/tests/test_pay.py\n"
-        "@@ -0,0 +1,4 @@\n"
-        + body
-    )
+    return ("diff --git a/tests/test_pay.py b/tests/test_pay.py\n" "--- a/tests/test_pay.py\n" "+++ b/tests/test_pay.py\n" "@@ -0,0 +1,4 @@\n" + body)
 
 
 def _quarantine(**overrides):
-    record = {
-        "owner": "qa",
-        "ticket": "T-1",
-        "cause": "timing-async",
-        "expires": TODAY.isoformat(),
-    }
+    record = {"owner": "qa", "ticket": "T-1", "cause": "timing-async", "expires": TODAY.isoformat(), }
     record.update(overrides)
     return record
 
@@ -98,11 +81,7 @@ def test_skill_contract_size_description_and_banned_tokens():
         "../../runtime/sdlc_flows.py",
     ):
         assert (SKILL / relative).is_file()
-    sizes = {
-        "test-analysis-design.md": 4608,
-        "test-evidence-static.md": 4096,
-        "test-report-flake.md": int(3.8 * 1024),
-    }
+    sizes = {"test-analysis-design.md": 4608, "test-evidence-static.md": 4096, "test-report-flake.md": int(3.8 * 1024), }
     blobs = [skill]
     for name, limit in sizes.items():
         body = (REFERENCES / name).read_text(encoding="utf-8")
@@ -256,28 +235,16 @@ def test_completion_trace_rejects_header_and_separator_rows():
     refused = sdlc_flows.iso_29119_template("completion", words + header + separator + alignment)
     assert refused["ok"] is False
     assert "missing-requirement-check-result-trace" in refused["reasons"]
-    accepted = sdlc_flows.iso_29119_template(
-        "completion report",
-        "Requirement, check, and result.\n| FR-1 | check-1 | passed |\n",
-    )
+    accepted = sdlc_flows.iso_29119_template("completion report", "Requirement, check, and result.\n| FR-1 | check-1 | passed |\n", )
     assert accepted["ok"] is True
-    wide = sdlc_flows.iso_29119_template(
-        "completion",
-        words + "| FR-1 | 12 | bva | check-1 | passed | D-1 |\n",
-    )
+    wide = sdlc_flows.iso_29119_template("completion", words + "| FR-1 | 12 | bva | check-1 | passed | D-1 |\n", )
     assert wide["ok"] is True
-    mixed = sdlc_flows.iso_29119_template(
-        "completion",
-        words + "| FR-1 | --- | passed |\n",
-    )
+    mixed = sdlc_flows.iso_29119_template("completion", words + "| FR-1 | --- | passed |\n", )
     assert mixed["ok"] is False
 
 
 def test_three_column_trace_stays_requirement_check_result():
-    matrix = sdlc_flows.traceability_matrix(
-        [{"id": "FR-1"}],
-        [{"id": "check-1", "criterion_id": "FR-1", "result": "passed"}],
-    )
+    matrix = sdlc_flows.traceability_matrix([{"id": "FR-1"}], [{"id": "check-1", "criterion_id": "FR-1", "result": "passed"}], )
     assert matrix.splitlines()[0] == "| Requirement | Check | Result |"
     assert "Technique" not in matrix
     assert "| FR-1 | check-1 | passed |" in matrix
@@ -287,47 +254,20 @@ def test_full_trace_requires_six_cells_and_renders_the_header():
     empty = sdlc_flows.traceability_matrix_full([])
     assert empty["ok"] is False
     assert empty["reasons"] == ["incomplete-trace-row"]
-    assert empty["matrix"].splitlines()[0] == (
-        "| Requirement | Risk | Technique | Check | Result | Defect |"
-    )
-    partial = sdlc_flows.traceability_matrix_full(
-        [{"requirement": "FR-1", "risk": "8", "technique": "bva", "check": "c1", "result": "passed"}]
-    )
+    assert empty["matrix"].splitlines()[0] == ("| Requirement | Risk | Technique | Check | Result | Defect |")
+    partial = sdlc_flows.traceability_matrix_full([{"requirement": "FR-1", "risk": "8", "technique": "bva", "check": "c1", "result": "passed"}])
     assert partial["ok"] is False
     assert partial["reasons"] == ["incomplete-trace-row"]
     assert partial["missing"] == [0]
-    full = sdlc_flows.traceability_matrix_full(
-        [
-            {
-                "Requirement": "FR-1",
-                "Risk": "12",
-                "Technique": "3-value BVA",
-                "Check": "check-1",
-                "Result": "failed",
-                "Defect": "D-1",
-            },
-            ["FR-2", "4", "equivalence", "check-2", "passed", ""],
-        ]
-    )
+    full = sdlc_flows.traceability_matrix_full([{"Requirement": "FR-1", "Risk": "12", "Technique": "3-value BVA", "Check": "check-1", "Result": "failed", "Defect": "D-1", }, ["FR-2", "4", "equivalence", "check-2", "passed", ""], ])
     assert full["ok"] is False
     assert full["missing"] == [1]
     assert "| FR-1 | 12 | 3-value BVA | check-1 | failed | D-1 |" in full["matrix"]
-    done = sdlc_flows.traceability_matrix_full(
-        [["FR-1", "4", "equivalence", "check-1", "passed", "none"]]
-    )
+    done = sdlc_flows.traceability_matrix_full([["FR-1", "4", "equivalence", "check-1", "passed", "none"]])
     assert done["ok"] is True
     assert done["reasons"] == []
     assert done["missing"] == []
-    numbered = sdlc_flows.traceability_matrix_full(
-        [{
-            "requirement": "FR-9",
-            "risk": 0,
-            "technique": "bva",
-            "check": "c",
-            "result": "passed",
-            "defect": "none",
-        }]
-    )
+    numbered = sdlc_flows.traceability_matrix_full([{"requirement": "FR-9", "risk": 0, "technique": "bva", "check": "c", "result": "passed", "defect": "none", }])
     assert numbered["ok"] is True
     assert "| FR-9 | 0 | bva | c | passed | none |" in numbered["matrix"]
     junk = sdlc_flows.traceability_matrix_full(["not-a-row"])
@@ -376,12 +316,7 @@ def test_mutation_target_exists_under_root_and_survivors_block(tmp_path: Path):
     assert named["ok"] is True
     present = sdlc_flows.mutation_target_gate(8, "runtime/pay.py", repo_root=tmp_path)
     assert present == {"ok": True, "reasons": []}
-    both = sdlc_flows.mutation_target_gate(
-        8,
-        "runtime/pay.py",
-        repo_root=tmp_path,
-        survivors=[{"path": "runtime/pay.py", "line": 2}],
-    )
+    both = sdlc_flows.mutation_target_gate(8, "runtime/pay.py", repo_root=tmp_path, survivors=[{"path": "runtime/pay.py", "line": 2}], )
     assert both["ok"] is False
     assert both["reasons"] == ["survived-mutant"]
     assert sdlc_flows.mutation_target_gate(8, "runtime/pay.py", repo_root=tmp_path, survivors=[])["ok"] is True
@@ -444,10 +379,7 @@ def test_sarif_blocks_error_warning_and_omitted_on_changed_paths():
     assert bad["ok"] is False
     assert bad["reasons"] == ["sarif-version"]
     assert bad["rows"] == []
-    warning = sdlc_flows.sarif_gate(
-        _sarif([_finding(r"runtime\sdlc_flows.py", level="Warning", rule="S1", message="leak")]),
-        changed,
-    )
+    warning = sdlc_flows.sarif_gate(_sarif([_finding(r"runtime\sdlc_flows.py", level="Warning", rule="S1", message="leak")]), changed, )
     assert warning["ok"] is False
     assert warning["reasons"] == ["static-finding"]
     assert warning["blocked"] == 1
@@ -458,24 +390,12 @@ def test_sarif_blocks_error_warning_and_omitted_on_changed_paths():
     assert omitted["ok"] is False
     blank = sdlc_flows.sarif_gate(_sarif([_finding("runtime/sdlc_flows.py", level="")]), changed)
     assert blank["ok"] is False
-    noted = sdlc_flows.sarif_gate(
-        _sarif(
-            [
-                _finding("runtime/sdlc_flows.py", level="note", message="style"),
-                _finding("runtime/sdlc_flows.py", level="none"),
-                _finding("other/pay.py", level="error"),
-            ]
-        ),
-        changed,
-    )
+    noted = sdlc_flows.sarif_gate(_sarif([_finding("runtime/sdlc_flows.py", level="note", message="style"), _finding("runtime/sdlc_flows.py", level="none"), _finding("other/pay.py", level="error"), ]), changed, )
     assert noted["ok"] is True
     assert noted["rows"] == []
     assert noted["blocked"] == 0
     assert len(noted["notes"]) == 2
-    prefixed = sdlc_flows.sarif_gate(
-        _sarif([_finding("file:///work/runtime/sdlc_flows.py", level="error")]),
-        changed,
-    )
+    prefixed = sdlc_flows.sarif_gate(_sarif([_finding("file:///work/runtime/sdlc_flows.py", level="error")]), changed, )
     assert prefixed["blocked"] == 1
     many = _sarif([_finding("runtime/sdlc_flows.py", level="error", rule=str(i)) for i in range(21)])
     capped = sdlc_flows.sarif_gate(many, changed, max_rows=2)
@@ -524,11 +444,7 @@ def test_flake_quarantine_stable_failure_cannot_be_waived():
     ],
 )
 def test_flake_quarantine_window_and_causes(overrides, ok):
-    result = sdlc_flows.flake_quarantine_gate(
-        ["pass", "fail", "pass"],
-        _quarantine(**overrides),
-        today=TODAY,
-    )
+    result = sdlc_flows.flake_quarantine_gate(["pass", "fail", "pass"], _quarantine(**overrides), today=TODAY, )
     assert result["flake"] is True
     assert result["passed"] is False
     assert result["ok"] is ok
@@ -552,47 +468,17 @@ def test_flake_gate_uses_the_same_three_run_window_as_rerun_flake():
 
 def test_assertion_signal_blocks_new_files_and_warns_on_edits():
     healthy = _diff("+def test_amount():\n+    assert 1 == 1\n")
-    assert sdlc_flows.assertion_signal_gate(healthy) == {
-        "ok": True,
-        "status": "pass",
-        "reasons": [],
-    }
+    assert sdlc_flows.assertion_signal_gate(healthy) == {"ok": True, "status": "pass", "reasons": [], }
     bare = _diff("+def test_amount():\n+    pass\n")
-    assert sdlc_flows.assertion_signal_gate(bare) == {
-        "ok": False,
-        "status": "block",
-        "reasons": ["assertion-free"],
-    }
-    helper = _diff(
-        "+def test_amount():\n"
-        "+    helper()\n"
-        "+\n"
-        "+def helper():\n"
-        "+    assert False\n"
-    )
+    assert sdlc_flows.assertion_signal_gate(bare) == {"ok": False, "status": "block", "reasons": ["assertion-free"], }
+    helper = _diff("+def test_amount():\n" "+    helper()\n" "+\n" "+def helper():\n" "+    assert False\n")
     blocked = sdlc_flows.assertion_signal_gate(helper)
     assert blocked["status"] == "block"
     assert blocked["ok"] is False
-    edited = (
-        "diff --git a/tests/test_pay.py b/tests/test_pay.py\n"
-        "--- a/tests/test_pay.py\n"
-        "+++ b/tests/test_pay.py\n"
-        "@@ -1,2 +1,2 @@\n"
-        " def test_amount():\n"
-        "-    assert 1 == 1\n"
-        "+    value = 1\n"
-    )
+    edited = ("diff --git a/tests/test_pay.py b/tests/test_pay.py\n" "--- a/tests/test_pay.py\n" "+++ b/tests/test_pay.py\n" "@@ -1,2 +1,2 @@\n" " def test_amount():\n" "-    assert 1 == 1\n" "+    value = 1\n")
     review = sdlc_flows.assertion_signal_gate(edited, is_new_file=False)
     assert review == {"ok": True, "status": "review", "reasons": ["assertion-free"]}
-    added = (
-        "diff --git a/tests/test_pay.py b/tests/test_pay.py\n"
-        "--- a/tests/test_pay.py\n"
-        "+++ b/tests/test_pay.py\n"
-        "@@ -1,2 +1,3 @@\n"
-        " def test_amount():\n"
-        "+    assert value == 1\n"
-        "     return value\n"
-    )
+    added = ("diff --git a/tests/test_pay.py b/tests/test_pay.py\n" "--- a/tests/test_pay.py\n" "+++ b/tests/test_pay.py\n" "@@ -1,2 +1,3 @@\n" " def test_amount():\n" "+    assert value == 1\n" "     return value\n")
     assert sdlc_flows.assertion_signal_gate(added, is_new_file=False)["status"] == "pass"
     assert sdlc_flows.assertion_signal_gate("")["status"] == "pass"
 
@@ -653,50 +539,16 @@ def test_f5_real_assertions_still_pass(body):
 @pytest.mark.parametrize(
     ("body", "ok", "status", "reasons"),
     [
-        (
-            "+it('t', () => { const note = `assert x` })\n",
-            False,
-            "block",
-            ["assertion-free"],
-        ),
-        (
-            "+it('t', () => { const note = `say \\`assert x\\`` })\n",
-            False,
-            "block",
-            ["assertion-free"],
-        ),
-        (
-            "+it('t', () => { const x = 1 // assert x })\n",
-            False,
-            "block",
-            ["assertion-free"],
-        ),
-        (
-            "+it('t', () => { const x = 1; // assert x })\n",
-            False,
-            "block",
-            ["assertion-free"],
-        ),
-        (
-            "+assert 4 // 2 == 2\n",
-            True,
-            "pass",
-            [],
-        ),
-        (
-            "+    const url = \"https://example.com\" // assert x\n",
-            False,
-            "block",
-            ["assertion-free"],
-        ),
+        ("+it('t', () => { const note = `assert x` })\n", False, "block", ["assertion-free"], ),
+        ("+it('t', () => { const note = `say \\`assert x\\`` })\n", False, "block", ["assertion-free"], ),
+        ("+it('t', () => { const x = 1 // assert x })\n", False, "block", ["assertion-free"], ),
+        ("+it('t', () => { const x = 1; // assert x })\n", False, "block", ["assertion-free"], ),
+        ("+assert 4 // 2 == 2\n", True, "pass", [], ),
+        ("+    const url = \"https://example.com\" // assert x\n", False, "block", ["assertion-free"], ),
     ],
 )
 def test_f9_templates_and_midline_comments(body, ok, status, reasons):
-    assert sdlc_flows.assertion_signal_gate(_diff(body)) == {
-        "ok": ok,
-        "status": status,
-        "reasons": reasons,
-    }
+    assert sdlc_flows.assertion_signal_gate(_diff(body)) == {"ok": ok, "status": status, "reasons": reasons, }
 
 
 def _load_module(name: str, relative: str):
@@ -779,18 +631,9 @@ def test_recorder_parses_ctrf_junit_and_stdout(tmp_path: Path, monkeypatch):
     assert recorder.is_test_command("npm test") is True
     assert recorder.infer_test_level("npx playwright test e2e") == "web-e2e"
     assert recorder.infer_test_level("pytest tests/unit") == "unit"
-    ctrf = {
-        "results": {
-            "summary": {"passed": 3, "failed": 1, "skipped": 0},
-            "tests": [{"name": "keeps", "status": "failed", "message": "boom"}],
-        }
-    }
+    ctrf = {"results": {"summary": {"passed": 3, "failed": 1, "skipped": 0}, "tests": [{"name": "keeps", "status": "failed", "message": "boom"}], }}
     (tmp_path / "ctrf.json").write_text(json.dumps(ctrf), encoding="utf-8")
-    (tmp_path / "junit.xml").write_text(
-        '<testsuite tests="4" failures="0" errors="1" skipped="1" time="1.5">'
-        '<testcase name="a"><error message="disk"/></testcase></testsuite>',
-        encoding="utf-8",
-    )
+    (tmp_path / "junit.xml").write_text('<testsuite tests="4" failures="0" errors="1" skipped="1" time="1.5">' '<testcase name="a"><error message="disk"/></testcase></testsuite>', encoding="utf-8", )
     parsed = recorder.parse_test_results("pytest tests/unit", "", "", 1, tmp_path, 0)
     assert parsed["passed"] == 3
     assert parsed["failed"] == 1
@@ -798,55 +641,23 @@ def test_recorder_parses_ctrf_junit_and_stdout(tmp_path: Path, monkeypatch):
     assert parsed["level"] == "unit"
     junit_dir = tmp_path / "reports"
     junit_dir.mkdir()
-    (junit_dir / "suite.xml").write_text(
-        '<testsuite tests="4" failures="1" errors="0" skipped="1" time="2.0">'
-        '<testcase name="b"><failure message="nope"/></testcase></testsuite>',
-        encoding="utf-8",
-    )
+    (junit_dir / "suite.xml").write_text('<testsuite tests="4" failures="1" errors="0" skipped="1" time="2.0">' '<testcase name="b"><failure message="nope"/></testcase></testsuite>', encoding="utf-8", )
     # CTRF in the workdir root still wins over JUnit.
     assert recorder.parse_test_results("pytest", "", "", 1, tmp_path, 0)["passed"] == 3
     empty = tmp_path / "empty"
     empty.mkdir()
-    pytest_row = recorder.parse_test_results(
-        "pytest tests/unit",
-        "FAILED tests/test_pay.py::test_pay\n======= 2 failed, 32 passed, 1 skipped in 1.40s =======\n",
-        "",
-        1,
-        empty,
-        0,
-    )
+    pytest_row = recorder.parse_test_results("pytest tests/unit", "FAILED tests/test_pay.py::test_pay\n======= 2 failed, 32 passed, 1 skipped in 1.40s =======\n", "", 1, empty, 0, )
     assert pytest_row["passed"] == 32
     assert pytest_row["failed"] == 2
     assert pytest_row["skipped"] == 1
     assert pytest_row["duration_s"] == 1.4
-    unit_row = recorder.parse_test_results(
-        "python -m unittest",
-        "Ran 5 tests in 0.20s\nFAILED (failures=1, errors=1)\n",
-        "",
-        1,
-        empty,
-        0,
-    )
+    unit_row = recorder.parse_test_results("python -m unittest", "Ran 5 tests in 0.20s\nFAILED (failures=1, errors=1)\n", "", 1, empty, 0, )
     assert unit_row["passed"] == 3
     assert unit_row["failed"] == 1
     assert unit_row["errors"] == 1
-    surefire = recorder.parse_test_results(
-        "mvn test",
-        "Tests run: 11, Failures: 0, Errors: 0, Skipped: 1\n",
-        "",
-        0,
-        empty,
-        0,
-    )
+    surefire = recorder.parse_test_results("mvn test", "Tests run: 11, Failures: 0, Errors: 0, Skipped: 1\n", "", 0, empty, 0, )
     assert (surefire["passed"], surefire["skipped"], surefire["failed"]) == (10, 1, 0)
-    web = recorder.parse_test_results(
-        "npx playwright test",
-        "5 passed (18.2s)\n",
-        "",
-        0,
-        empty,
-        0,
-    )
+    web = recorder.parse_test_results("npx playwright test", "5 passed (18.2s)\n", "", 0, empty, 0, )
     assert web["passed"] == 5
     assert web["level"] == "web-e2e"
     assert web["duration_s"] == 18.2
@@ -865,9 +676,7 @@ def test_recorder_parses_ctrf_junit_and_stdout(tmp_path: Path, monkeypatch):
 
     fresh = {"task": "qa-565", "fingerprint": "fp-1", "proof_required": False}
     assert "stale-test-evidence" not in pre_done_review.mechanical_problems(fresh)
-    stale = pre_done_review.mechanical_problems(
-        {"task": "qa-565", "fingerprint": "fp-2", "proof_required": False}
-    )
+    stale = pre_done_review.mechanical_problems({"task": "qa-565", "fingerprint": "fp-2", "proof_required": False})
     assert "stale-test-evidence" in stale
 
 
@@ -876,27 +685,7 @@ def test_tool_test_report_prints_the_summary(tmp_path: Path, monkeypatch):
 
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
     recorder = _load_module("ce_test_run_recorder_cli_565", "harness/hooks/test_run_recorder.py")
-    recorder.record_test_run(
-        "qa-report",
-        {
-            "command": "pytest tests/unit",
-            "level": "unit",
-            "exit_code": 0,
-            "passed": 1,
-            "failed": 0,
-            "errors": 0,
-            "skipped": 0,
-            "duration_s": 1.0,
-            "commit_sha": "abc",
-            "fingerprint": "fp",
-        },
-    )
-    completed = subprocess.run(
-        [sys.executable, str(ROOT / "harness/tool.py"), "test-report", "qa-report"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    recorder.record_test_run("qa-report", {"command": "pytest tests/unit", "level": "unit", "exit_code": 0, "passed": 1, "failed": 0, "errors": 0, "skipped": 0, "duration_s": 1.0, "commit_sha": "abc", "fingerprint": "fp", }, )
+    completed = subprocess.run([sys.executable, str(ROOT / "harness/tool.py"), "test-report", "qa-report"], cwd=ROOT, capture_output=True, text=True, check=False, )
     assert completed.returncode == 0
     assert "Executed Tests Summary" in completed.stdout

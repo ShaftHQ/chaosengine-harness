@@ -65,10 +65,7 @@ class SkillIndexParityTest(unittest.TestCase):
         payload = index()
         self.assertEqual(1, payload["schemaVersion"])
         self.assertEqual(parity_hosts(), payload["hosts"])
-        self.assertEqual(
-            {"claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity"},
-            set(payload["hookHosts"]),
-        )
+        self.assertEqual({"claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "antigravity"}, set(payload["hookHosts"]), )
         self.assertIn(".chaos-engine/", payload["harnessRoots"])
         for entry in payload["entries"]:
             with self.subTest(entry=entry.get("name")):
@@ -80,14 +77,8 @@ class SkillIndexParityTest(unittest.TestCase):
 
     def test_every_skill_file_is_indexed(self):
         indexed = {entry["path"] for entry in index()["entries"]}
-        on_disk = {
-            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
-            for path in skills_root(SOURCE).glob("*/SKILL.md")
-        }
-        on_disk |= {
-            f"vendor/{path.relative_to(vendor_root(SOURCE)).as_posix()}"
-            for path in vendor_root(SOURCE).glob("*/skills/*/SKILL.md")
-        }
+        on_disk = {f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}" for path in skills_root(SOURCE).glob("*/SKILL.md")}
+        on_disk |= {f"vendor/{path.relative_to(vendor_root(SOURCE)).as_posix()}" for path in vendor_root(SOURCE).glob("*/skills/*/SKILL.md")}
         self.assertEqual(set(), on_disk - indexed)
 
     def test_descriptions_are_bounded_say_when_and_are_distinct(self):
@@ -117,10 +108,7 @@ class SkillIndexParityTest(unittest.TestCase):
                 self.assertLess(len(path.read_bytes()), cap - NEAR_CAP_BYTES)
 
     def test_one_local_runtime_skill(self):
-        runtime = [
-            entry for entry in index()["entries"]
-            if entry.get("family") == "local-runtime" and entry["kind"] == "portable"
-        ]
+        runtime = [entry for entry in index()["entries"] if entry.get("family") == "local-runtime" and entry["kind"] == "portable"]
         self.assertEqual(["local-runtimes"], [entry["name"] for entry in runtime])
 
     def test_gap_mechanisms_are_documented(self):
@@ -170,10 +158,7 @@ class SkillIndexParityTest(unittest.TestCase):
         table = module.render_route_table(payload)
         skill = (skills_root(SOURCE) / "chaos-engine/SKILL.md").read_text(encoding="utf-8")
         route = (skills_root(SOURCE) / "chaos-engine/route-table.md").read_text(encoding="utf-8")
-        descriptions = [
-            entry["description"]
-            for entry in payload["entries"]
-        ]
+        descriptions = [entry["description"] for entry in payload["entries"]]
         self.assertGreater(len(descriptions), 10)
         self.assertLess(len(table), sum(len(item) for item in descriptions))
         self.assertIn(table, route)
@@ -198,12 +183,7 @@ class SkillIndexParityTest(unittest.TestCase):
             gate = load_module("ce_index_gate", project / ".chaos-engine/hooks/retrieve_justification.py")
             for entry in index()["entries"]:
                 with self.subTest(entry=entry["name"]):
-                    self.assertIsNone(
-                        gate.file_read_block_reason(
-                            project=project, event_name="PreToolUse", tool_name="Read",
-                            tool_input={"file_path": f".chaos-engine/{entry['path']}"}, commands=(),
-                        )
-                    )
+                    self.assertIsNone(gate.file_read_block_reason(project=project, event_name="PreToolUse", tool_name="Read", tool_input={"file_path": f".chaos-engine/{entry['path']}"}, commands=(), ))
 
     def test_validate_skills_lints_real_skill_roots(self):
         validator = load_module("ce_validate_skills", ROOT / "scripts/ci/validate_skills.py")
@@ -213,24 +193,11 @@ class SkillIndexParityTest(unittest.TestCase):
 
     def test_untangle_lesson_rejects_test_deletion(self):
         text = (references_root(SOURCE) / "work-github-playbook.md").read_text(encoding="utf-8")
-        for phrase in (
-            "Do not remove tests",
-            "Hidden links",
-            "Needless links",
-            "Surplus",
-            "Do not untangle a whole repository",
-            "never weaken, delete, or rewrite a test to reach green",
-            "remove tests that would not catch a real bug",
-        ):
+        for phrase in ("Do not remove tests", "Hidden links", "Needless links", "Surplus", "Do not untangle a whole repository", "never weaken, delete, or rewrite a test to reach green", "remove tests that would not catch a real bug", ):
             self.assertIn(phrase, text)
 
 
-_GENERATED_SNAPSHOTS = (
-    manifest_path(SOURCE, "harness-index.json"),
-    references_root(SOURCE) / "catalog.md",
-    skills_root(SOURCE) / "chaos-engine/SKILL.md",
-    ROOT / "scripts/ci/agent_guidance_budget.json",
-)
+_GENERATED_SNAPSHOTS = (manifest_path(SOURCE, "harness-index.json"), references_root(SOURCE) / "catalog.md", skills_root(SOURCE) / "chaos-engine/SKILL.md", ROOT / "scripts/ci/agent_guidance_budget.json", )
 
 
 def _snapshot_generated() -> dict[Path, bytes]:
@@ -252,10 +219,7 @@ def _write_skill(root: Path, relative: str, name: str, description: str) -> None
 def _write_listing_budget(root: Path, ceiling: int, hosts: dict[str, list[str]]) -> Path:
     path = root / "scripts/ci/agent_guidance_budget.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"max_skill_listing_chars": ceiling, "host_skill_metadata_globs": hosts}),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps({"max_skill_listing_chars": ceiling, "host_skill_metadata_globs": hosts}), encoding="utf-8", )
     return path
 
 
@@ -333,10 +297,7 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         module = load_module("ce_harness_index_listing", runtime_root(SOURCE) / "harness_index.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            hosts = {
-                "codex": ["pack/codex/*/SKILL.md"],
-                "claude": ["pack/claude/*/SKILL.md"],
-            }
+            hosts = {"codex": ["pack/codex/*/SKILL.md"], "claude": ["pack/claude/*/SKILL.md"], }
             budget_path = _write_listing_budget(root, 5, hosts)
             _write_skill(root, "pack/codex/alpha/SKILL.md", "alpha", "use when the codex pack is selected")
             _write_skill(root, "pack/claude/beta/SKILL.md", "beta", "use when the claude pack is selected")
@@ -436,10 +397,7 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         # #696 Wave 1: all L2 skills/*/references/*.md cards indexed at 0 listing-char cost.
         payload = index()
         refs = payload.get("references") or []
-        on_disk = {
-            f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}"
-            for path in skills_root(SOURCE).glob("*/references/**/*.md")
-        }
+        on_disk = {f"skills/{path.relative_to(skills_root(SOURCE)).as_posix()}" for path in skills_root(SOURCE).glob("*/references/**/*.md")}
         indexed_paths = {ref["path"] for ref in refs}
         self.assertEqual(set(), on_disk - indexed_paths)
         for ref in refs:
@@ -464,6 +422,68 @@ class HarnessIndexLocalCheckTest(unittest.TestCase):
         ):
             hits = tool.search_local_tools(query, limit=5, root=SOURCE)
             self.assertIn(expected_path, [h.get("path") for h in hits], query)
+
+    def test_issue_710_perspectives_skill_sync_and_l2_playbooks(self):
+        refs = {r["path"] for r in (index().get("references") or [])}
+        for rel in (
+            "skills/product-discovery/references/advisory-panel.md",
+            "skills/architecture/references/forensic-epic-audit.md",
+            "skills/subagent-orchestration/references/mega-pr-wave-synthesis.md",
+            "skills/work-item/references/backlog-grooming-and-direct-filing.md",
+            "skills/verification-loop/references/ci-triage-and-runner-quotas.md",
+            "skills/self-improve/references/cross-agent-skill-sync.md",
+        ):
+            self.assertIn(rel, refs, rel)
+
+        sys.path.insert(0, str(harness_root(SOURCE)))
+        from runtime import perspectives, skill_sync  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            panel = perspectives.evaluate_perspectives("Migrate billing queue to async worker", project=proj)
+            md = perspectives.render_markdown(panel)
+            self.assertTrue(md.startswith("## Executive Summary\nVote:"))
+            self.assertIn("Consensus:", md)
+            self.assertIn("Key condition:", md)
+            self.assertTrue(panel["fault_lines"])
+            self.assertIsNone(panel["unanimous_blind_spot"])
+
+            # Unanimous case triggers blind-spot warning; custom config & trivial short-circuit work
+            unan = perspectives.evaluate_perspectives("Rename internal var", project=proj)
+            self.assertIsNotNone(unan["unanimous_blind_spot"])
+            short = perspectives.evaluate_perspectives("Rename internal var", project=proj, trivial=True)
+            self.assertTrue(short["short_circuited"])
+            with self.assertRaises(ValueError):
+                perspectives.evaluate_perspectives("Bad", project=proj, positions={"Operator": "it depends"})
+
+            (proj / ".chaos-engine-user").mkdir()
+            (proj / ".chaos-engine-user" / "advisory-panel.json").write_text(json.dumps({"advisors": [{"name": "Operator", "position": "no"}]}), encoding="utf-8")
+            cust = perspectives.evaluate_perspectives("Rename internal var", project=proj)
+            self.assertEqual("no", next(r["position"] for r in cust["positions"] if r["advisor"] == "Operator"))
+
+            # skill-sync privacy block (exit 2) for workspace paths, client denylist PII, bad slug, non-commercial license
+            bad_import = Path(td) / "bad_import"
+            (bad_import / "Bad_Slug").mkdir(parents=True)
+            (bad_import / "Bad_Slug" / "SKILL.md").write_text("---\nname: Bad_Slug\nlicense: CC-BY-NC-4.0\n---\nRead /workspace/secret\n", encoding="utf-8")
+            rc_bad, rep_bad = skill_sync.run_skill_sync(root=SOURCE, import_from=bad_import, verify_privacy=True, dry_run=True, denylist=("AcmeClient",))
+            self.assertEqual(2, rc_bad)
+            joined = "\n".join(rep_bad["violations"])
+            self.assertIn("machine-path", joined)
+            self.assertIn("invalid-skill-slug", joined)
+            self.assertIn("non-commercial-license", joined)
+
+            # Dedupe against existing skill & export clean skills with --verify-privacy
+            dup_import = Path(td) / "dup_import"
+            (dup_import / "architect").mkdir(parents=True)
+            (dup_import / "architect" / "SKILL.md").write_text("---\nname: architect\nlicense: MIT\n---\nClean skill\n", encoding="utf-8")
+            (dup_import / "new-helper").mkdir(parents=True)
+            (dup_import / "new-helper" / "SKILL.md").write_text("---\nname: new-helper\nlicense: MIT\n---\nClean skill\n", encoding="utf-8")
+            export_dir = Path(td) / "export_pack"
+            rc_ok, rep_ok = skill_sync.run_skill_sync(root=SOURCE, import_from=dup_import, export_to=export_dir, verify_privacy=True, dry_run=True)
+            self.assertEqual(0, rc_ok, rep_ok)
+            self.assertIn("architect", rep_ok["already_covered"])
+            self.assertIn("new-helper", rep_ok["imported"])
+            self.assertIn("chaos-engine", rep_ok["exported"])
 
 
 if __name__ == "__main__":

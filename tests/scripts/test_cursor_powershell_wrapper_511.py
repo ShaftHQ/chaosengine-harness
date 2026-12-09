@@ -44,10 +44,7 @@ class CursorPowerShellWrapperTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             hooks_json = Path(td) / ".cursor" / "hooks.json"
             hooks_json.parent.mkdir(parents=True)
-            hooks_json.write_text(
-                '{"hooks":{"preToolUse":[{"command":"$a=\'.chaos-engine/hooks/launch.py\',\'cursor\',\'preToolUse\'"}]}}',
-                encoding="utf-8",
-            )
+            hooks_json.write_text('{"hooks":{"preToolUse":[{"command":"$a=\'.chaos-engine/hooks/launch.py\',\'cursor\',\'preToolUse\'"}]}}', encoding="utf-8", )
             findings = hosts.installed_hook_drift(Path(td))
         kinds = [f.get("kind") for f in findings]
         self.assertIn("cursor-powershell-parse", kinds)
@@ -77,12 +74,7 @@ class CursorPowerShellWrapperTest(unittest.TestCase):
             )
             hook_json = td_path / "hook.json"
             hook_json.write_text('{"tool_name":"Read"}', encoding="utf-8")
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive",
-                 f"-Command", f'Get-Content -LiteralPath "{hook_json}" -Raw -Encoding UTF8 | & {{ $input | {cmd} }}'
-                 ],
-                cwd=td, capture_output=True, text=True, timeout=30,
-            )
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", f"-Command", f'Get-Content -LiteralPath "{hook_json}" -Raw -Encoding UTF8 | & {{ $input | {cmd} }}'], cwd=td, capture_output=True, text=True, timeout=30, )
             self.assertEqual(0, result.returncode, f"stderr: {result.stderr}")
             marker = (td_path / "marker.txt").read_text(encoding="utf-8")
             self.assertIn("cursor", marker)
@@ -93,13 +85,7 @@ class CursorPowerShellWrapperTest(unittest.TestCase):
         empty_dir = Path(tempfile.mkdtemp())
         try:
             pwsh_path = shutil.which("pwsh")
-            result = subprocess.run(
-                [pwsh_path, "-NoProfile", "-NonInteractive",
-                 f"-Command", f"& {{ $input | {cmd} }}"
-                 ],
-                cwd=empty_dir, capture_output=True, text=True, timeout=30,
-                env={**os.environ, "PATH": str(empty_dir)},
-            )
+            result = subprocess.run([pwsh_path, "-NoProfile", "-NonInteractive", f"-Command", f"& {{ $input | {cmd} }}"], cwd=empty_dir, capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": str(empty_dir)}, )
             self.assertEqual(2, result.returncode)
             self.assertIn("no Python 3.14+; reinstall", result.stdout + result.stderr)
         finally:

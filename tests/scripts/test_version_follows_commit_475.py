@@ -67,11 +67,7 @@ class VersionFollowsCommit475Test(unittest.TestCase):
 
     def test_head_beats_a_stale_committed_pin(self):
         repo, _ = self._repo()
-        for label in (
-            self.install.resolved_source_version(repo),
-            self.install.overlay_release_version(repo),
-            self.boot.product_version(repo),
-        ):
+        for label in (self.install.resolved_source_version(repo), self.install.overlay_release_version(repo), self.boot.product_version(repo), ):
             self.assertEqual("1.20261201.2", label)
 
     def test_each_commit_has_its_own_deterministic_utc_version(self):

@@ -29,10 +29,7 @@ def _load(name: str, path: Path):
 
 
 GATE = _load("ce_worker_entry_gate", hooks_root(ROOT) / "delegation_gate.py")
-LINT = _load(
-    "ce_worker_ce_entry",
-    skills_root(ROOT) / "local-agency" / "scripts" / "worker_ce_entry.py",
-)
+LINT = _load("ce_worker_ce_entry", skills_root(ROOT) / "local-agency" / "scripts" / "worker_ce_entry.py", )
 
 
 def _entry(*args: str) -> subprocess.CompletedProcess[bytes]:
@@ -40,13 +37,7 @@ def _entry(*args: str) -> subprocess.CompletedProcess[bytes]:
     root = Path(tempfile.mkdtemp())
     env["HOME"] = str(root)
     env["USERPROFILE"] = str(root)
-    return subprocess.run(
-        [sys.executable, str(tool_entry(ROOT)), "entry", *args],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        check=False,
-    )
+    return subprocess.run([sys.executable, str(tool_entry(ROOT)), "entry", *args], cwd=ROOT, env=env, capture_output=True, check=False, )
 
 
 class WorkerEntryCommandTest(unittest.TestCase):
@@ -93,25 +84,10 @@ class WorkerEntryCommandTest(unittest.TestCase):
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             self._paid(root)
-            reason = GATE.writer_block(
-                "Task",
-                {"subagent_type": "worker", "prompt": prompt},
-                (),
-                root,
-                now=1_000.0,
-            )
+            reason = GATE.writer_block("Task", {"subagent_type": "worker", "prompt": prompt}, (), root, now=1_000.0, )
             self.assertIn("entry --worker", reason or "")
             self.assertIn("ce_load: required", reason or "")
-            allowed = GATE.writer_block(
-                "Task",
-                {
-                    "subagent_type": "worker",
-                    "prompt": prompt + "\nBefore editing, run: python3 .chaos-engine/tool.py entry --worker\n",
-                },
-                (),
-                root,
-                now=1_000.0,
-            )
+            allowed = GATE.writer_block("Task", {"subagent_type": "worker", "prompt": prompt + "\nBefore editing, run: python3 .chaos-engine/tool.py entry --worker\n", }, (), root, now=1_000.0, )
             self.assertIsNone(allowed)
 
     def test_reviewer_keeps_the_full_entry(self) -> None:
@@ -134,13 +110,7 @@ class WorkerEntryCommandTest(unittest.TestCase):
             (root / "skills" / "chaos-engine").mkdir(parents=True)
             (root / "skills" / "chaos-engine" / "SKILL.md").write_text("x", encoding="utf-8")
             self._paid(root)
-            reason = GATE.writer_block(
-                "Task",
-                {"subagent_type": "chaos-engine-reviewer", "prompt": prompt},
-                (),
-                root,
-                now=1_000.0,
-            )
+            reason = GATE.writer_block("Task", {"subagent_type": "chaos-engine-reviewer", "prompt": prompt}, (), root, now=1_000.0, )
             self.assertIsNone(reason)
 
     def _paid(self, root: Path) -> None:

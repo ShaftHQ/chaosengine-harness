@@ -49,9 +49,7 @@ class ResidualDepsTest(unittest.TestCase):
                     raise error
                 return subprocess.CompletedProcess(argv, 0, stdout="graphify 0.1\n", stderr="")
 
-            probed = module.probe_account_dependency(
-                "graphify", str(launcher), {"probe": ["graphify", "--version"]}, runner=run
-            )
+            probed = module.probe_account_dependency("graphify", str(launcher), {"probe": ["graphify", "--version"]}, runner=run)
         self.assertTrue(probed["healthy"])
         self.assertEqual([str(cmd)], probed["launcherFallback"])
 
@@ -68,13 +66,7 @@ class ResidualDepsTest(unittest.TestCase):
 
     def test_policy_block_is_degraded_and_nonfatal(self):
         module = self.module
-        local = {
-            "mempalace": {
-                "healthy": False,
-                "classification": "code-integrity-blocked",
-                "sacFallbackExhausted": True,
-            }
-        }
+        local = {"mempalace": {"healthy": False, "classification": "code-integrity-blocked", "sacFallbackExhausted": True, }}
         remaining = module.release_optional_store_blocks(local, ["mempalace", "uv"])
         self.assertEqual(["uv"], remaining)
         self.assertEqual("degraded-policy-blocked", local["mempalace"]["classification"])
@@ -152,9 +144,7 @@ class ResidualDepsTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("NPM_CONFIG_PREFIX", None)
             prefix = module.require_user_writable_npm_prefix("/usr/bin/npm", Path(raw), runner=runner)
-            module._run_account_command(
-                ["/usr/bin/npm", "install", "-g", "memory"], Path(raw), runner=runner
-            )
+            module._run_account_command(["/usr/bin/npm", "install", "-g", "memory"], Path(raw), runner=runner)
             self.assertEqual(str(prefix), os.environ.get("NPM_CONFIG_PREFIX"))
             self.assertEqual(str(prefix), seen["env"]["NPM_CONFIG_PREFIX"])
 

@@ -33,11 +33,7 @@ PUBLIC = (
 def _modules() -> list[Path]:
     if not PACKAGE.is_dir():
         return []
-    return sorted(
-        path
-        for path in PACKAGE.glob("*.py")
-        if path.is_file() and path.name != "__init__.py"
-    )
+    return sorted(path for path in PACKAGE.glob("*.py") if path.is_file() and path.name != "__init__.py")
 
 
 def test_operation_boundary_is_split_across_package_modules() -> None:

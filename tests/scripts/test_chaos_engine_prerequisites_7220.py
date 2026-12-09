@@ -22,10 +22,7 @@ def load():
 
 
 INSTALL = {"CHAOS_ENGINE_PREREQUISITES": "install"}
-SHAFT_POM = (
-    "<project><dependencies><dependency><groupId>io.github.shafthq</groupId>"
-    "<artifactId>shaft-engine</artifactId><version>{}</version></dependency></dependencies></project>"
-)
+SHAFT_POM = ("<project><dependencies><dependency><groupId>io.github.shafthq</groupId>" "<artifactId>shaft-engine</artifactId><version>{}</version></dependency></dependencies></project>")
 
 
 class Prerequisites7220Test(unittest.TestCase):
@@ -50,12 +47,9 @@ class Prerequisites7220Test(unittest.TestCase):
         (self.project / ".git").mkdir()
         cache = self.project / "cache.json"
         with mock.patch.object(self.m.shutil, "which", return_value="/bin/x"):
-            rows = self.m.plan(self.project, windows=False, current_mode="install", cache_file=cache,
-                               version_of=lambda exe: (2, 50, 0),
-                               latest_of=lambda tool, _c: (2, 50, 0))
+            rows = self.m.plan(self.project, windows=False, current_mode="install", cache_file=cache, version_of=lambda exe: (2, 50, 0), latest_of=lambda tool, _c: (2, 50, 0))
             self.assertEqual({"git": "skip", "node": "skip"}, {r["tool"]: r["action"] for r in rows})
-            rows = self.m.plan(self.project, windows=False, current_mode="install", cache_file=cache,
-                               version_of=lambda exe: (2, 40, 0), latest_of=lambda tool, _c: (2, 50, 0))
+            rows = self.m.plan(self.project, windows=False, current_mode="install", cache_file=cache, version_of=lambda exe: (2, 40, 0), latest_of=lambda tool, _c: (2, 50, 0))
             self.assertEqual("upgrade", rows[0]["action"])
 
     def test_latest_lookup_is_cached_and_offline_safe(self):
@@ -80,8 +74,7 @@ class Prerequisites7220Test(unittest.TestCase):
         self.assertEqual("off", self.m.mode({"CHAOS_ENGINE_PREREQUISITES": "off"}))
         runner = mock.Mock()
         with mock.patch.object(self.m.shutil, "which", return_value=None):
-            report = self.m.provision(self.project, env={"CI": "1"}, runner=runner, windows=True,
-                                      version_of=lambda exe: ())
+            report = self.m.provision(self.project, env={"CI": "1"}, runner=runner, windows=True, version_of=lambda exe: ())
         runner.assert_not_called()
         self.assertTrue(all(r["status"] == "reported" for r in report["tools"]))
 
@@ -89,8 +82,7 @@ class Prerequisites7220Test(unittest.TestCase):
         runner = mock.Mock(return_value=SimpleNamespace(returncode=1))
         with mock.patch.object(self.m.shutil, "which", return_value=None), \
                 mock.patch.object(self.m, "is_admin", return_value=False):
-            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=True,
-                                      version_of=lambda exe: ())
+            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=True, version_of=lambda exe: ())
         tools = {r["tool"]: r for r in report["tools"]}
         self.assertEqual(self.m.WINGET_BOOTSTRAP, runner.call_args_list[0].args[0])
         self.assertEqual("failed", tools["winget"]["status"])
@@ -99,8 +91,7 @@ class Prerequisites7220Test(unittest.TestCase):
 
         runner = mock.Mock(return_value=SimpleNamespace(returncode=0))
         with mock.patch.object(self.m.shutil, "which", return_value=None):
-            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=True,
-                                      version_of=lambda exe: ())
+            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=True, version_of=lambda exe: ())
         argvs = [c.args[0] for c in runner.call_args_list]
         self.assertIn("Microsoft.PowerShell", argvs[1])
         self.assertNotIn("choco", [r["tool"] for r in report["tools"]])  # winget works: no Chocolatey.
@@ -109,8 +100,7 @@ class Prerequisites7220Test(unittest.TestCase):
         runner = mock.Mock()
         with mock.patch.object(self.m.shutil, "which", return_value=None), \
                 mock.patch.object(self.m.sys, "platform", "linux"):
-            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=False,
-                                      version_of=lambda exe: ())
+            report = self.m.provision(self.project, env=INSTALL, runner=runner, windows=False, version_of=lambda exe: ())
         runner.assert_not_called()
         self.assertEqual("reported", report["tools"][0]["status"])
 
@@ -145,16 +135,13 @@ class Prerequisites7220Test(unittest.TestCase):
         (self.project / "pom.xml").write_text(SHAFT_POM.format("9.0.0"), encoding="utf-8")
         hook = self.hook()
         runner = mock.Mock(return_value=SimpleNamespace(returncode=0))
-        result = self.m.framework_steps(self.project, hook, install_ok=False, env=INSTALL, runner=runner,
-                                        latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: True)
+        result = self.m.framework_steps(self.project, hook, install_ok=False, env=INSTALL, runner=runner, latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: True)
         self.assertEqual("not-offered", result["upgrade"])
         self.assertEqual("installed", result["agenticInstall"])
-        result = self.m.framework_steps(self.project, hook, install_ok=True, env=INSTALL, runner=runner,
-                                        latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: False)
+        result = self.m.framework_steps(self.project, hook, install_ok=True, env=INSTALL, runner=runner, latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: False)
         self.assertEqual("declined", result["upgrade"])
         (self.project / "pom.xml").write_text(SHAFT_POM.format("10.5.0"), encoding="utf-8")
-        result = self.m.framework_steps(self.project, hook, install_ok=True, env=INSTALL, runner=runner,
-                                        latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: True)
+        result = self.m.framework_steps(self.project, hook, install_ok=True, env=INSTALL, runner=runner, latest_tag=lambda: "10.4.20261020", ask=lambda *a, **k: True)
         self.assertEqual("current", result["upgrade"])
         report = self.m.framework_steps(self.project, hook, install_ok=True, env={"CI": "1"}, runner=runner)
         self.assertEqual("reported", report["agenticInstall"])

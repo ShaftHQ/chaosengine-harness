@@ -54,21 +54,7 @@ def _brief(root: Path, name: str = "brief.md", text: str = BRIEF) -> Path:
 
 
 def _record(root: Path, brief: Path, **extra: str) -> int:
-    argv = [
-        "record",
-        "--rung",
-        extra.get("rung", "free"),
-        "--effort",
-        extra.get("effort", "high"),
-        "--free",
-        extra.get("free", "selected"),
-        "--why",
-        extra.get("why", "reachable free writer"),
-        "--brief",
-        str(brief),
-        "--root",
-        str(root),
-    ]
+    argv = ["record", "--rung", extra.get("rung", "free"), "--effort", extra.get("effort", "high"), "--free", extra.get("free", "selected"), "--why", extra.get("why", "reachable free writer"), "--brief", str(brief), "--root", str(root), ]
     if "prior" in extra:
         argv.extend(["--prior", extra["prior"]])
     if extra.get("mechanical") == "1":
@@ -102,15 +88,7 @@ def test_miss_appends_one_row_with_rung_and_brief_hash(tmp_path: Path) -> None:
     root = _project(tmp_path)
     brief = _brief(root)
     assert _record(root, brief) == 0
-    code, _out, err = _outcome(
-        root,
-        "--verdict",
-        "miss",
-        "--task",
-        "t1",
-        "--divergence",
-        "stalled at step 4",
-    )
+    code, _out, err = _outcome(root, "--verdict", "miss", "--task", "t1", "--divergence", "stalled at step 4", )
     assert code == 0, err
     rows = _rows(root)
     assert len(rows) == 1
@@ -186,19 +164,7 @@ def test_two_records_and_two_outcomes_keep_one_receipt(tmp_path: Path) -> None:
     assert code == 0, err
     second = _brief(root, "two.md", BRIEF + "\nsecond\n")
     assert _record(root, second, effort="max") == 0
-    code, _out, err = _outcome(
-        root,
-        "--verdict",
-        "match",
-        "--task",
-        "t1",
-        "--evidence",
-        "test:tests/scripts/test_delegation_outcome_373.py",
-        "--wall-s",
-        "3",
-        "--tokens",
-        "12",
-    )
+    code, _out, err = _outcome(root, "--verdict", "match", "--task", "t1", "--evidence", "test:tests/scripts/test_delegation_outcome_373.py", "--wall-s", "3", "--tokens", "12", )
     assert code == 0, err
     rows = _rows(root)
     assert len(rows) == 2
@@ -217,20 +183,7 @@ def test_summary_counts_groups_and_unknown_tokens(tmp_path: Path) -> None:
     brief = _brief(root)
     assert _record(root, brief) == 0
     assert _outcome(root, "--verdict", "miss", "--task", "t1", "--divergence", "a")[0] == 0
-    assert (
-        _outcome(
-            root,
-            "--verdict",
-            "match",
-            "--task",
-            "t1",
-            "--evidence",
-            "log:delegate.log",
-            "--tokens",
-            "4",
-        )[0]
-        == 0
-    )
+    assert (_outcome(root, "--verdict", "match", "--task", "t1", "--evidence", "log:delegate.log", "--tokens", "4", )[0] == 0)
     code, out, err = _outcome(root, "--summary")
     assert code == 0, err
     assert "rung=free effort=high mechanical=false count=2" in out
@@ -259,15 +212,7 @@ def test_free_text_fields_stay_within_200(tmp_path: Path) -> None:
     root = _project(tmp_path)
     brief = _brief(root)
     assert _record(root, brief) == 0
-    code, _out, err = _outcome(
-        root,
-        "--verdict",
-        "miss",
-        "--task",
-        "t1",
-        "--divergence",
-        "x" * 201,
-    )
+    code, _out, err = _outcome(root, "--verdict", "miss", "--task", "t1", "--divergence", "x" * 201, )
     assert code == 2
     assert "200" in err
     assert _outcome(root, "--verdict", "miss", "--task", "t1", "--divergence", "y" * 200)[0] == 0
@@ -298,29 +243,11 @@ def test_outcome_class_is_closed_and_other_needs_a_note(tmp_path: Path) -> None:
     code, _out, err = _outcome(root, "--verdict", "miss", "--task", "t1", "--class", "other")
     assert code == 2
     assert "note" in err.casefold()
-    code, _out, err = _outcome(
-        root,
-        "--verdict",
-        "miss",
-        "--task",
-        "t1",
-        "--class",
-        "other",
-        "--note",
-        "parser split the flag",
-    )
+    code, _out, err = _outcome(root, "--verdict", "miss", "--task", "t1", "--class", "other", "--note", "parser split the flag", )
     assert code == 0, err
     assert _rows(root)[-1]["class"] == "other"
     assert _rows(root)[-1]["note"] == "parser split the flag"
-    for name in (
-        "skipped-step",
-        "misread-step",
-        "tool-misuse",
-        "hard-part",
-        "declared-done-unchecked",
-        "lost-thread",
-        "env-broken",
-    ):
+    for name in ("skipped-step", "misread-step", "tool-misuse", "hard-part", "declared-done-unchecked", "lost-thread", "env-broken", ):
         code, _out, err = _outcome(root, "--verdict", "miss", "--task", "t1", "--class", name)
         assert code == 0, err
         assert _rows(root)[-1]["class"] == name
@@ -328,15 +255,6 @@ def test_outcome_class_is_closed_and_other_needs_a_note(tmp_path: Path) -> None:
 
 def test_class_table_maps_each_class_to_a_brief_fix() -> None:
     text = execution_workflows_corpus(ROOT)
-    for name in (
-        "skipped-step",
-        "misread-step",
-        "tool-misuse",
-        "hard-part",
-        "declared-done-unchecked",
-        "lost-thread",
-        "env-broken",
-        "other",
-    ):
+    for name in ("skipped-step", "misread-step", "tool-misuse", "hard-part", "declared-done-unchecked", "lost-thread", "env-broken", "other", ):
         assert name in text
     assert "brief fix" in text.casefold()

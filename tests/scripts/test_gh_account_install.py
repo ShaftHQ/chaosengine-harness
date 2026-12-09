@@ -66,13 +66,7 @@ class GitHubCliAccountInstallTest(unittest.TestCase):
             for system, machine, asset, binary in cases:
                 with self.subTest(system=system, machine=machine):
                     self.assertEqual(asset, module.gh_release_asset(PIN, system, machine))
-                    plan = module.gh_account_plan(
-                        found=None,
-                        system=system,
-                        machine=machine,
-                        version=PIN,
-                        bin_dir=bin_dir,
-                    )
+                    plan = module.gh_account_plan(found=None, system=system, machine=machine, version=PIN, bin_dir=bin_dir, )
                     self.assertEqual("installed", plan["action"])
                     self.assertEqual(asset, plan["asset"])
                     self.assertEqual(["gh", "--version"], plan["probe"])
@@ -84,23 +78,13 @@ class GitHubCliAccountInstallTest(unittest.TestCase):
                     self.assertTrue(all(isinstance(part, str) for part in argv))
                     self.assertNotIsInstance(plan["commands"], str)
                     self.assertIn(asset, plan["url"])
-                    self.assertTrue(plan["url"].startswith(
-                        f"https://github.com/cli/cli/releases/download/v{PIN}/"
-                    ))
+                    self.assertTrue(plan["url"].startswith(f"https://github.com/cli/cli/releases/download/v{PIN}/"))
                     self.assertNotIn("bash", argv)
                     self.assertNotIn("sh", argv)
                     self.assertNotIn("cmd", argv)
                     self.assertNotIn("powershell", argv)
-                    self.assertFalse(any(token in part for part in argv for token in (
-                        "apt", "brew", "winget", "choco", "|", "&&",
-                    )))
-            present = module.gh_account_plan(
-                found="/usr/bin/gh",
-                system="linux",
-                machine="x86_64",
-                version=PIN,
-                bin_dir=bin_dir,
-            )
+                    self.assertFalse(any(token in part for part in argv for token in ("apt", "brew", "winget", "choco", "|", "&&", )))
+            present = module.gh_account_plan(found="/usr/bin/gh", system="linux", machine="x86_64", version=PIN, bin_dir=bin_dir, )
         self.assertEqual("reused", present["action"])
         self.assertEqual([], present["commands"])
         self.assertEqual(["gh", "--version"], present["probe"])
@@ -142,17 +126,8 @@ class GitHubCliAccountInstallTest(unittest.TestCase):
                 Path(destination).write_bytes(_archive_bytes("linux", PIN, payload))
 
             with mock.patch.object(module, "_download_artifact", fake_download):
-                installed = module.install_gh_release(
-                    bin_dir,
-                    version=PIN,
-                    system="linux",
-                    machine="x86_64",
-                    opener=opener,
-                )
-            self.assertEqual(
-                f"https://github.com/cli/cli/releases/download/v{PIN}/gh_{PIN}_linux_amd64.tar.gz",
-                seen["url"],
-            )
+                installed = module.install_gh_release(bin_dir, version=PIN, system="linux", machine="x86_64", opener=opener, )
+            self.assertEqual(f"https://github.com/cli/cli/releases/download/v{PIN}/gh_{PIN}_linux_amd64.tar.gz", seen["url"], )
             self.assertEqual(bin_dir / f"gh_{PIN}_linux_amd64.tar.gz", seen["destination"])
             self.assertEqual(digest, seen["expected"])
             self.assertEqual(bin_dir / "gh", installed)
@@ -164,14 +139,7 @@ class GitHubCliAccountInstallTest(unittest.TestCase):
                 return "/usr/bin/gh"
 
             with mock.patch.object(module, "install_gh_release") as installer:
-                reused = module.provision_gh(
-                    bin_dir,
-                    version=PIN,
-                    system="win32",
-                    machine="amd64",
-                    which=present,
-                    opener=opener,
-                )
+                reused = module.provision_gh(bin_dir, version=PIN, system="win32", machine="amd64", which=present, opener=opener, )
             installer.assert_not_called()
             self.assertEqual("reused", reused["action"])
             self.assertEqual([], reused["commands"])

@@ -59,11 +59,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
         return env
 
     def _windows_git_bash_env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        env = {
-            "OS": "Windows_NT",
-            "MSYSTEM": "MINGW64",
-            "SHELL": "/usr/bin/bash",
-        }
+        env = {"OS": "Windows_NT", "MSYSTEM": "MINGW64", "SHELL": "/usr/bin/bash", }
         if extra:
             env.update(extra)
         return env
@@ -77,16 +73,12 @@ class EnvMemoryHintsTests(unittest.TestCase):
         self.assertNotIn("bash", win_tokens)
         self.assertNotIn("linux", win_tokens)
 
-        linux_tokens = self.wake.detect_env_tokens(
-            self._clean_linux_env(), system_name="Linux"
-        )
+        linux_tokens = self.wake.detect_env_tokens(self._clean_linux_env(), system_name="Linux")
         self.assertIn("linux", linux_tokens)
         for forbidden in ("bash", "sh", "windows", "windows_nt", "msys", "git bash", "mingw"):
             self.assertNotIn(forbidden, linux_tokens)
 
-        zsh_tokens = self.wake.detect_env_tokens(
-            {"SHELL": "/usr/bin/zsh"}, system_name="Linux", tools=("Appium", "gradle")
-        )
+        zsh_tokens = self.wake.detect_env_tokens({"SHELL": "/usr/bin/zsh"}, system_name="Linux", tools=("Appium", "gradle"))
         self.assertIn("linux", zsh_tokens)
         self.assertIn("zsh", zsh_tokens)
         self.assertIn("appium", zsh_tokens)
@@ -113,9 +105,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
             mem_dir.mkdir()
             (mem_dir / "MEMORY.md").write_text(WINDOWS_MEMORY_INDEX, encoding="utf-8")
 
-            hints = self.wake.env_memory_hints(
-                project, env=self._clean_linux_env(), system_name="Linux"
-            )
+            hints = self.wake.env_memory_hints(project, env=self._clean_linux_env(), system_name="Linux")
             self.assertEqual("", hints)
             self.assertEqual(0, len(hints.encode("utf-8")))
 
@@ -127,10 +117,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
 
             mem_dir = project / ".memory"
             mem_dir.mkdir()
-            (mem_dir / "MEMORY.md").write_text(
-                "# Windows Heading Only\n\n## MSYS Section\n- [Release](release.md) — ecosystems notes\n",
-                encoding="utf-8",
-            )
+            (mem_dir / "MEMORY.md").write_text("# Windows Heading Only\n\n## MSYS Section\n- [Release](release.md) — ecosystems notes\n", encoding="utf-8", )
             self.assertEqual("", self.wake.env_memory_hints(project, env=self._windows_git_bash_env()))
 
     def test_request_tools_matching_surfaces_tool_entries_on_linux(self) -> None:
@@ -140,12 +127,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
             mem_dir.mkdir()
             (mem_dir / "MEMORY.md").write_text(WINDOWS_MEMORY_INDEX, encoding="utf-8")
 
-            hints = self.wake.env_memory_hints(
-                project,
-                env=self._clean_linux_env(),
-                system_name="Linux",
-                tools=("appium", "gradle"),
-            )
+            hints = self.wake.env_memory_hints(project, env=self._clean_linux_env(), system_name="Linux", tools=("appium", "gradle"), )
             self.assertIn("Appium server", hints)
             self.assertIn("Gradle wrapper", hints)
             self.assertNotIn("Windows local mock run", hints)
@@ -167,10 +149,7 @@ class EnvMemoryHintsTests(unittest.TestCase):
             claude_mem.parent.mkdir(parents=True)
             claude_mem.write_text("- [Claude](cl.md) — MSYS note\n", encoding="utf-8")
 
-            found = self.wake.find_memory_index_files(
-                project,
-                env={"MEMORY_DIR": str(custom_dir), "HOME": str(fake_home)},
-            )
+            found = self.wake.find_memory_index_files(project, env={"MEMORY_DIR": str(custom_dir), "HOME": str(fake_home)}, )
             self.assertEqual([custom_mem.resolve(), claude_mem.resolve()], found)
 
     def test_bounds_and_invalid_limits(self) -> None:
@@ -178,24 +157,17 @@ class EnvMemoryHintsTests(unittest.TestCase):
             project = Path(tmp)
             mem_dir = project / ".memory"
             mem_dir.mkdir()
-            lines = "\n".join(
-                f"- [Win entry {i}](w{i}.md) — Windows MSYS detail {'x' * 60}"
-                for i in range(12)
-            )
+            lines = "\n".join(f"- [Win entry {i}](w{i}.md) — Windows MSYS detail {'x' * 60}" for i in range(12))
             (mem_dir / "MEMORY.md").write_text(lines + "\n", encoding="utf-8")
 
             self.assertEqual("", self.wake.env_memory_hints(project, env=self._windows_git_bash_env(), max_lines=0))
             self.assertEqual("", self.wake.env_memory_hints(project, env=self._windows_git_bash_env(), max_bytes=0))
 
-            capped_lines = self.wake.env_memory_hints(
-                project, env=self._windows_git_bash_env(), max_lines=2, max_bytes=1000
-            )
+            capped_lines = self.wake.env_memory_hints(project, env=self._windows_git_bash_env(), max_lines=2, max_bytes=1000)
             entry_lines = [ln for ln in capped_lines.splitlines() if ln.startswith("- ")]
             self.assertEqual(2, len(entry_lines))
 
-            capped_bytes = self.wake.env_memory_hints(
-                project, env=self._windows_git_bash_env(), max_lines=8, max_bytes=120
-            )
+            capped_bytes = self.wake.env_memory_hints(project, env=self._windows_git_bash_env(), max_lines=8, max_bytes=120)
             self.assertTrue(capped_bytes)
             self.assertLessEqual(len(capped_bytes.encode("utf-8")), 120)
 
@@ -205,68 +177,24 @@ class EnvMemoryHintsTests(unittest.TestCase):
             mem_dir.mkdir()
             (mem_dir / "MEMORY.md").write_text(WINDOWS_MEMORY_INDEX, encoding="utf-8")
 
-            win_env = {
-                "PATH": os.environ.get("PATH", ""),
-                "OS": "Windows_NT",
-                "MSYSTEM": "MINGW64",
-                "SHELL": "/usr/bin/bash",
-            }
-            win_proc = subprocess.run(
-                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)],
-                cwd=tmp,
-                env=win_env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            win_env = {"PATH": os.environ.get("PATH", ""), "OS": "Windows_NT", "MSYSTEM": "MINGW64", "SHELL": "/usr/bin/bash", }
+            win_proc = subprocess.run([sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)], cwd=tmp, env=win_env, capture_output=True, text=True, check=False, )
             self.assertEqual(0, win_proc.returncode, win_proc.stderr)
             self.assertIn("Windows local mock run", win_proc.stdout)
             self.assertIn("MSYS", win_proc.stdout)
 
-            linux_env = {
-                "PATH": os.environ.get("PATH", ""),
-                "SHELL": "/bin/bash",
-            }
-            linux_proc = subprocess.run(
-                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)],
-                cwd=tmp,
-                env=linux_env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            linux_env = {"PATH": os.environ.get("PATH", ""), "SHELL": "/bin/bash", }
+            linux_proc = subprocess.run([sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir)], cwd=tmp, env=linux_env, capture_output=True, text=True, check=False, )
             self.assertEqual(0, linux_proc.returncode, linux_proc.stderr)
             if sys.platform.startswith("linux"):
                 self.assertEqual("", linux_proc.stdout)
 
-            tools_proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(tool_entry(ROOT)),
-                    "env-memory",
-                    "--memory-dir",
-                    str(mem_dir),
-                    "--tools",
-                    "appium,gradle",
-                ],
-                cwd=tmp,
-                env=linux_env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            tools_proc = subprocess.run([sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(mem_dir), "--tools", "appium,gradle", ], cwd=tmp, env=linux_env, capture_output=True, text=True, check=False, )
             self.assertEqual(0, tools_proc.returncode, tools_proc.stderr)
             self.assertIn("Appium server", tools_proc.stdout)
             self.assertIn("Gradle wrapper", tools_proc.stdout)
 
-            missing_proc = subprocess.run(
-                [sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(Path(tmp) / "absent")],
-                cwd=tmp,
-                env=win_env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            missing_proc = subprocess.run([sys.executable, str(tool_entry(ROOT)), "env-memory", "--memory-dir", str(Path(tmp) / "absent")], cwd=tmp, env=win_env, capture_output=True, text=True, check=False, )
             self.assertEqual(0, missing_proc.returncode, missing_proc.stderr)
             self.assertEqual("", missing_proc.stdout)
 
@@ -294,28 +222,17 @@ class EnvMemoryHintsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             (project / ".memory").mkdir()
-            (project / ".memory" / "MEMORY.md").write_text(
-                "- [Win mock](win.md) — Windows MSYS Git Bash trap\n",
-                encoding="utf-8",
-            )
+            (project / ".memory" / "MEMORY.md").write_text("- [Win mock](win.md) — Windows MSYS Git Bash trap\n", encoding="utf-8", )
             previous = Path.cwd()
             os.chdir(project)
             try:
-                with mock.patch.dict(
-                    os.environ,
-                    {**self._clean_linux_env(), "PYTEST_CURRENT_TEST": "1"},
-                    clear=True,
-                ):
+                with mock.patch.dict(os.environ, {**self._clean_linux_env(), "PYTEST_CURRENT_TEST": "1"}, clear=True, ):
                     with mock.patch("platform.system", return_value="Linux"):
                         linux_ctx = self.lifecycle.session_start_context("token-fixture", "activation")
                 self.assertNotIn("Windows MSYS Git Bash trap", linux_ctx)
                 self.assertNotIn("Env memory", linux_ctx)
 
-                with mock.patch.dict(
-                    os.environ,
-                    {**self._windows_git_bash_env(), "PYTEST_CURRENT_TEST": "1"},
-                    clear=True,
-                ):
+                with mock.patch.dict(os.environ, {**self._windows_git_bash_env(), "PYTEST_CURRENT_TEST": "1"}, clear=True, ):
                     win_ctx = self.lifecycle.session_start_context("token-fixture", "activation")
                 self.assertIn("Windows MSYS Git Bash trap", win_ctx)
                 encoded = win_ctx.encode("utf-8")

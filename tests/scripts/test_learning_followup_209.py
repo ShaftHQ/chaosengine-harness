@@ -39,13 +39,7 @@ JAVA_INSTALLER = _load_module("chaos_engine_java_installer_209", str(packs_root(
 def _healthy_overlay(project: Path) -> None:
     target = project / ".chaos-engine"
     target.mkdir()
-    manifest = {
-        "schemaVersion": INSTALL.SCHEMA_VERSION,
-        "distribution": {"id": "portable", "policySha256": "0" * 64},
-        "source": {"commit": "a" * 40, "kind": "local"},
-        "files": {},
-        "hostToken": "b" * 64,
-    }
+    manifest = {"schemaVersion": INSTALL.SCHEMA_VERSION, "distribution": {"id": "portable", "policySha256": "0" * 64}, "source": {"commit": "a" * 40, "kind": "local"}, "files": {}, "hostToken": "b" * 64, }
     (target / INSTALL.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -97,9 +91,7 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         wrapper_name = "mvnw.cmd" if os.name == "nt" else "mvnw"
 
         def ensure_managed_maven(spec, *, opener=None, reporter=None, confirmer=None):
-            managed_calls.append(
-                {"spec": spec, "opener": opener, "reporter": reporter, "confirmer": confirmer}
-            )
+            managed_calls.append({"spec": spec, "opener": opener, "reporter": reporter, "confirmer": confirmer})
             return managed_return
 
         hosts = SimpleNamespace(
@@ -141,29 +133,12 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         reporter = SimpleNamespace(start=lambda *_a, **_k: None, detail=lambda *_a, **_k: None)
         confirmer = lambda *_a, **_k: None
 
-        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(
-            module.shutil,
-            "which",
-            side_effect=lambda name: str(git) if name == "git" else None,
-        ):
-            module._build_and_publish_maven_tools(
-                hosts,
-                runner,
-                java,
-                "3.2.0",
-                "v3.2.0",
-                confirmer=confirmer,
-                reporter=reporter,
-                specification=spec,
-                opener=opener,
-            )
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(module.shutil, "which", side_effect=lambda name: str(git) if name == "git" else None, ):
+            module._build_and_publish_maven_tools(hosts, runner, java, "3.2.0", "v3.2.0", confirmer=confirmer, reporter=reporter, specification=spec, opener=opener, )
         return build_clis, managed_calls, published, spec, opener, reporter, confirmer
 
     def test_wrapper_fetch_failure_falls_back_to_managed_maven_and_publishes(self):
-        unscoped = (
-            ("failed_to_fetch", "Failed to fetch https://repo.maven.apache.org/maven2/...\n", ""),
-            ("wget_error", "wget: unable to resolve host address 'repo.maven.apache.org'\n", ""),
-        )
+        unscoped = (("failed_to_fetch", "Failed to fetch https://repo.maven.apache.org/maven2/...\n", ""), ("wget_error", "wget: unable to resolve host address 'repo.maven.apache.org'\n", ""), )
         for label, stderr, stdout in unscoped:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -172,42 +147,21 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 self.assertFalse(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(combined))
                 self.assertFalse(INSTALL._is_maven_wrapper_fetch_failure(combined))
                 trace: dict[str, list] = {}
-                error = subprocess.CalledProcessError(
-                    1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr
-                )
+                error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr)
                 with self.assertRaises(subprocess.CalledProcessError):
-                    self._run_build(
-                        root,
-                        wrapper_error=error,
-                        managed_return=managed_mvn,
-                        module=INSTALL,
-                        trace=trace,
-                    )
+                    self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
                 self.assertEqual([], trace["managed_calls"])
                 self.assertEqual(1, len(trace["build_clis"]))
         cases = (
-            (
-                "curl_error",
-                "curl: (22) The requested URL returned error: 503 "
-                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/"
-                "apache-maven-3.10.0-bin.zip\n",
-                "",
-            ),
+            ("curl_error", "curl: (22) The requested URL returned error: 503 " "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/" "apache-maven-3.10.0-bin.zip\n", "", ),
             ("maven_wrapper_fetch", "", "Error: maven-wrapper fetch failed (HTTP 404)\n"),
         )
         for label, stderr, stdout in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 managed_mvn = self._make_managed_mvn(root)
-                error = subprocess.CalledProcessError(
-                    1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr
-                )
-                build_clis, managed_calls, published, spec, opener, reporter, confirmer = self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                )
+                error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr)
+                build_clis, managed_calls, published, spec, opener, reporter, confirmer = self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, )
                 expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
                 expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
                 self.assertEqual([expected_wrapper, expected_mvn], build_clis)
@@ -223,20 +177,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output="[ERROR] COMPILATION ERROR :\nFoo.java:[10,5] cannot find symbol\n",
-                stderr="",
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output="[ERROR] COMPILATION ERROR :\nFoo.java:[10,5] cannot find symbol\n", stderr="", )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -245,20 +188,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output="",
-                stderr="The JAVA_HOME environment variable is not defined correctly\n",
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output="", stderr="The JAVA_HOME environment variable is not defined correctly\n", )
             with self.assertRaisesRegex(ValueError, "JAVA_HOME="):
-                self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -267,24 +199,10 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            wrapper_error = subprocess.CalledProcessError(
-                1,
-                ["mvnw"],
-                output="",
-                stderr="mvnw: Failed to fetch https://example.invalid/maven-wrapper.jar\n",
-            )
-            managed_error = subprocess.CalledProcessError(
-                1, ["mvn"], output="", stderr="Failed to fetch artifact from mirror\n"
-            )
+            wrapper_error = subprocess.CalledProcessError(1, ["mvnw"], output="", stderr="mvnw: Failed to fetch https://example.invalid/maven-wrapper.jar\n", )
+            managed_error = subprocess.CalledProcessError(1, ["mvn"], output="", stderr="Failed to fetch artifact from mirror\n")
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=wrapper_error,
-                    managed_error=managed_error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=wrapper_error, managed_error=managed_error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
             expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
             self.assertEqual([expected_wrapper, expected_mvn], trace["build_clis"])
@@ -300,20 +218,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             trace: dict[str, list] = {}
-            wrapper_error = subprocess.CalledProcessError(
-                1,
-                ["mvnw"],
-                output="",
-                stderr="mvnw: curl: (6) Could not resolve host while fetching maven-wrapper.jar\n",
-            )
+            wrapper_error = subprocess.CalledProcessError(1, ["mvnw"], output="", stderr="mvnw: curl: (6) Could not resolve host while fetching maven-wrapper.jar\n", )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=wrapper_error,
-                    managed_return=None,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=wrapper_error, managed_return=None, module=INSTALL, trace=trace, )
             self.assertEqual(1, len(trace["managed_calls"]))
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -321,21 +228,8 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output="",
-                stderr=(
-                    "Error: Could not find or load main class "
-                    "org.apache.maven.wrapper.MavenWrapperMain\n"
-                ),
-            )
-            build_clis, managed_calls, published, *_rest = self._run_build(
-                root,
-                wrapper_error=error,
-                managed_return=managed_mvn,
-                module=INSTALL,
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output="", stderr=("Error: Could not find or load main class " "org.apache.maven.wrapper.MavenWrapperMain\n"), )
+            build_clis, managed_calls, published, *_rest = self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, )
             expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
             expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
             self.assertEqual([expected_wrapper, expected_mvn], build_clis)
@@ -346,18 +240,8 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output="Can't find .mvn/wrapper/maven-wrapper.jar\n",
-                stderr="",
-            )
-            build_clis, managed_calls, published, *_rest = self._run_build(
-                root,
-                wrapper_error=error,
-                managed_return=managed_mvn,
-                module=INSTALL,
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output="Can't find .mvn/wrapper/maven-wrapper.jar\n", stderr="", )
+            build_clis, managed_calls, published, *_rest = self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, )
             expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
             expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
             self.assertEqual([expected_wrapper, expected_mvn], build_clis)
@@ -369,23 +253,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output=(
-                    "[ERROR] COMPILATION ERROR :\n"
-                    "[ERROR] /src/main/java/maven-wrapper/Foo.java:[10,5] cannot find symbol\n"
-                ),
-                stderr="",
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=("[ERROR] COMPILATION ERROR :\n" "[ERROR] /src/main/java/maven-wrapper/Foo.java:[10,5] cannot find symbol\n"), stderr="", )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -397,16 +267,8 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 "[ERROR] COMPILATION ERROR :\n"
                 "[ERROR] /src/main/java/Foo.java:[10,5] cannot find symbol\n",
             ),
-            (
-                "classpath_line",
-                "[DEBUG] classpath: /repo/.mvn/wrapper/maven-wrapper.jar:/opt/java/lib.jar\n"
-                "[ERROR] /src/main/java/Foo.java:[10,5] cannot find symbol\n",
-            ),
-            (
-                "jar_then_missing",
-                "Using .mvn/wrapper/maven-wrapper.jar\n"
-                "[ERROR] missing symbol Foo\n",
-            ),
+            ("classpath_line", "[DEBUG] classpath: /repo/.mvn/wrapper/maven-wrapper.jar:/opt/java/lib.jar\n" "[ERROR] /src/main/java/Foo.java:[10,5] cannot find symbol\n", ),
+            ("jar_then_missing", "Using .mvn/wrapper/maven-wrapper.jar\n" "[ERROR] missing symbol Foo\n", ),
         )
         for label, output in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
@@ -414,36 +276,15 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 managed_mvn = self._make_managed_mvn(root)
                 trace: dict[str, list] = {}
                 self.assertFalse(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(output))
-                error = subprocess.CalledProcessError(
-                    1,
-                    ["mvnw", "-B", "clean", "package"],
-                    output=output,
-                    stderr="",
-                )
+                error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=output, stderr="", )
                 with self.assertRaises(subprocess.CalledProcessError):
-                    self._run_build(
-                        root,
-                        wrapper_error=error,
-                        managed_return=managed_mvn,
-                        module=INSTALL,
-                        trace=trace,
-                    )
+                    self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
                 self.assertEqual([], trace["managed_calls"])
                 self.assertEqual(1, len(trace["build_clis"]))
 
     def test_review3_real_wrapper_fetch_failures_still_fall_back(self):
-        cases = (
-            ("same_line_missing_jar", "Can't find .mvn/wrapper/maven-wrapper.jar\n", ""),
-            (
-                "maven_wrapper_main",
-                "",
-                "Error: Could not find or load main class org.apache.maven.wrapper.MavenWrapperMain\n",
-            ),
-        )
-        unscoped = (
-            ("failed_to_fetch", "", "Failed to fetch https://repo.maven.apache.org/maven2/...\n"),
-            ("wget", "wget: unable to resolve host address 'repo.maven.apache.org'\n", ""),
-        )
+        cases = (("same_line_missing_jar", "Can't find .mvn/wrapper/maven-wrapper.jar\n", ""), ("maven_wrapper_main", "", "Error: Could not find or load main class org.apache.maven.wrapper.MavenWrapperMain\n", ), )
+        unscoped = (("failed_to_fetch", "", "Failed to fetch https://repo.maven.apache.org/maven2/...\n"), ("wget", "wget: unable to resolve host address 'repo.maven.apache.org'\n", ""), )
         for label, stdout, stderr in unscoped:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -452,20 +293,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 self.assertFalse(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(combined))
                 self.assertFalse(INSTALL._is_maven_wrapper_fetch_failure(combined))
                 trace: dict[str, list] = {}
-                error = subprocess.CalledProcessError(
-                    1,
-                    ["mvnw", "-B", "clean", "package"],
-                    output=stdout,
-                    stderr=stderr,
-                )
+                error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr, )
                 with self.assertRaises(subprocess.CalledProcessError):
-                    self._run_build(
-                        root,
-                        wrapper_error=error,
-                        managed_return=managed_mvn,
-                        module=INSTALL,
-                        trace=trace,
-                    )
+                    self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
                 self.assertEqual([], trace["managed_calls"])
                 self.assertEqual(1, len(trace["build_clis"]))
         for label, stdout, stderr in cases:
@@ -474,18 +304,8 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 managed_mvn = self._make_managed_mvn(root)
                 combined = (stderr + "\n" + stdout).strip()
                 self.assertTrue(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(combined))
-                error = subprocess.CalledProcessError(
-                    1,
-                    ["mvnw", "-B", "clean", "package"],
-                    output=stdout,
-                    stderr=stderr,
-                )
-                build_clis, managed_calls, published, *_rest = self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                )
+                error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=stdout, stderr=stderr, )
+                build_clis, managed_calls, published, *_rest = self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, )
                 expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
                 expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
                 self.assertEqual([expected_wrapper, expected_mvn], build_clis)
@@ -502,67 +322,20 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 "error-prone-annotations-2.28.0.jar\n"
                 "[ERROR] COMPILATION ERROR\n",
             ),
-            (
-                "error_prone_on_wrapper_download_line",
-                "[INFO] Downloading from central: https://repo.maven.apache.org/maven2/"
-                "org/apache/maven/wrapper/maven-wrapper/3.2.0/"
-                "error-prone-annotations-2.28.0.jar\n",
-            ),
-            (
-                "unrelated_curl",
-                "Running an unrelated build plugin test\ncurl: command failed\n",
-            ),
-            (
-                "ordinary_artifact_download",
-                "Failed to download artifact com.example:foo:1.0\n",
-            ),
-            (
-                "bare_curl_503",
-                "curl: (22) The requested URL returned error: 503\n",
-            ),
-            (
-                "cross_line_wrapper_jar",
-                "Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/"
-                "maven-wrapper/3.2.0/maven-wrapper.jar\n"
-                "[ERROR] cannot find symbol\n",
-            ),
+            ("error_prone_on_wrapper_download_line", "[INFO] Downloading from central: https://repo.maven.apache.org/maven2/" "org/apache/maven/wrapper/maven-wrapper/3.2.0/" "error-prone-annotations-2.28.0.jar\n", ),
+            ("unrelated_curl", "Running an unrelated build plugin test\ncurl: command failed\n", ),
+            ("ordinary_artifact_download", "Failed to download artifact com.example:foo:1.0\n", ),
+            ("bare_curl_503", "curl: (22) The requested URL returned error: 503\n", ),
+            ("cross_line_wrapper_jar", "Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/" "maven-wrapper/3.2.0/maven-wrapper.jar\n" "[ERROR] cannot find symbol\n", ),
         )
         positives = (
-            (
-                "wget_apache_maven_zip",
-                "wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/"
-                "apache-maven/3.10.0/apache-maven-3.10.0-bin.zip\n",
-            ),
-            (
-                "curl_503_fetching_apache_maven",
-                "curl: (22) The requested URL returned error: 503 "
-                "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/"
-                "apache-maven-3.10.0-bin.zip\n",
-            ),
-            (
-                "curl_503_fetching_maven_wrapper",
-                "curl: (22) The requested URL returned error: 503 "
-                "https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/"
-                "3.2.0/maven-wrapper-3.2.0.jar\n",
-            ),
-            (
-                "mvnw_failed_to_fetch",
-                "mvnw: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/"
-                "wrapper/maven-wrapper/3.2.0/maven-wrapper.jar\n",
-            ),
-            (
-                "maven_wrapper_main",
-                "Error: Could not find or load main class "
-                "org.apache.maven.wrapper.MavenWrapperMain\n",
-            ),
-            (
-                "missing_wrapper_jar",
-                "Can't find .mvn/wrapper/maven-wrapper.jar\n",
-            ),
-            (
-                "wrapper_download_error",
-                "Error: maven-wrapper download failed (HTTP 503)\n",
-            ),
+            ("wget_apache_maven_zip", "wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/" "apache-maven/3.10.0/apache-maven-3.10.0-bin.zip\n", ),
+            ("curl_503_fetching_apache_maven", "curl: (22) The requested URL returned error: 503 " "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/" "apache-maven-3.10.0-bin.zip\n", ),
+            ("curl_503_fetching_maven_wrapper", "curl: (22) The requested URL returned error: 503 " "https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper/" "3.2.0/maven-wrapper-3.2.0.jar\n", ),
+            ("mvnw_failed_to_fetch", "mvnw: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/" "wrapper/maven-wrapper/3.2.0/maven-wrapper.jar\n", ),
+            ("maven_wrapper_main", "Error: Could not find or load main class " "org.apache.maven.wrapper.MavenWrapperMain\n", ),
+            ("missing_wrapper_jar", "Can't find .mvn/wrapper/maven-wrapper.jar\n", ),
+            ("wrapper_download_error", "Error: maven-wrapper download failed (HTTP 503)\n", ),
         )
         for label, output in negatives:
             with self.subTest(case=label):
@@ -594,13 +367,7 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 stderr="",
             )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=ordinary,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=ordinary, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -611,17 +378,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
                 1,
                 ["mvnw", "-B", "clean", "package"],
                 output="",
-                stderr=(
-                    "wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/"
-                    "apache-maven/3.10.0/apache-maven-3.10.0-bin.zip\n"
-                ),
+                stderr=("wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/" "apache-maven/3.10.0/apache-maven-3.10.0-bin.zip\n"),
             )
-            build_clis, managed_calls, published, *_rest = self._run_build(
-                root,
-                wrapper_error=wget_error,
-                managed_return=managed_mvn,
-                module=INSTALL,
-            )
+            build_clis, managed_calls, published, *_rest = self._run_build(root, wrapper_error=wget_error, managed_return=managed_mvn, module=INSTALL, )
             expected_wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
             expected_mvn = "mvn.cmd" if os.name == "nt" else "mvn"
             self.assertEqual([expected_wrapper, expected_mvn], build_clis)
@@ -639,10 +398,7 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         self.assertIn("could not download", JAVA_INSTALLER._MAVEN_WRAPPER_SCOPED_FETCH_MARKERS)
         self.assertFalse(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(ordinary))
         self.assertFalse(INSTALL._is_maven_wrapper_fetch_failure(ordinary))
-        scoped_cases = (
-            "mvnw: could not download https://example.invalid/maven-wrapper.jar\n",
-            "Could not download https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper.jar\n",
-        )
+        scoped_cases = ("mvnw: could not download https://example.invalid/maven-wrapper.jar\n", "Could not download https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper.jar\n", )
         for output in scoped_cases:
             with self.subTest(output=output):
                 self.assertTrue(JAVA_INSTALLER._is_maven_wrapper_fetch_failure(output))
@@ -651,20 +407,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            error = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output=ordinary,
-                stderr="",
-            )
+            error = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=ordinary, stderr="", )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=error,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=error, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -677,14 +422,8 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
         """
         self.assertNotIn("repo.maven.apache.org", JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT)
         self.assertNotIn("archive.apache.org", JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT)
-        self.assertEqual(
-            ("mvnw", "maven-wrapper", "apache-maven", "wrapper.properties"),
-            JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT,
-        )
-        self.assertEqual(
-            JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT,
-            INSTALL._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT,
-        )
+        self.assertEqual(("mvnw", "maven-wrapper", "apache-maven", "wrapper.properties"), JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT, )
+        self.assertEqual(JAVA_INSTALLER._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT, INSTALL._MAVEN_WRAPPER_BOOTSTRAP_CONTEXT, )
         negatives = (
             "curl: (22) The requested URL returned error: 404 "
             "https://repo.maven.apache.org/maven2/com/google/guava/guava/32.0.0/guava-32.0.0.jar\n",
@@ -714,20 +453,9 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             root = Path(temporary)
             managed_mvn = self._make_managed_mvn(root)
             trace: dict[str, list] = {}
-            ordinary = subprocess.CalledProcessError(
-                1,
-                ["mvnw", "-B", "clean", "package"],
-                output=negatives[0],
-                stderr="",
-            )
+            ordinary = subprocess.CalledProcessError(1, ["mvnw", "-B", "clean", "package"], output=negatives[0], stderr="", )
             with self.assertRaises(subprocess.CalledProcessError):
-                self._run_build(
-                    root,
-                    wrapper_error=ordinary,
-                    managed_return=managed_mvn,
-                    module=INSTALL,
-                    trace=trace,
-                )
+                self._run_build(root, wrapper_error=ordinary, managed_return=managed_mvn, module=INSTALL, trace=trace, )
             self.assertEqual([], trace["managed_calls"])
             self.assertEqual(1, len(trace["build_clis"]))
 
@@ -742,11 +470,7 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             self.assertNotIn(name, JAVA_INSTALLER._MAVEN_WRAPPER_FETCH_MARKERS)
             self.assertIn(name, JAVA_INSTALLER._MAVEN_WRAPPER_CONTEXT_FETCH_MARKERS)
             self.assertIn(name, INSTALL._MAVEN_WRAPPER_CONTEXT_FETCH_MARKERS)
-        for name in (
-            "unable to download",
-            "invoke-webrequest",
-            'exception calling "downloadfile"',
-        ):
+        for name in ("unable to download", "invoke-webrequest", 'exception calling "downloadfile"', ):
             self.assertIn(name, JAVA_INSTALLER._MAVEN_WRAPPER_FETCH_MARKERS)
             self.assertIn(name, INSTALL._MAVEN_WRAPPER_FETCH_MARKERS)
         doc = JAVA_INSTALLER._is_maven_wrapper_fetch_failure.__doc__ or ""
@@ -758,34 +482,12 @@ class MavenWrapperFetchFallback209Test(unittest.TestCase):
             "cannot download artifact com.example:foo:1.0\n",
             "wget: unable to resolve host\n",
             "Failed to fetch https://example.invalid/maven.zip\n",
-            (
-                "Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/"
-                "maven-wrapper/3.2.0/maven-wrapper.jar\n"
-                "note\n"
-                "note\n"
-                "note\n"
-                "wget: unable to resolve host\n"
-            ),
+            ("Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/" "maven-wrapper/3.2.0/maven-wrapper.jar\n" "note\n" "note\n" "note\n" "wget: unable to resolve host\n"),
         )
         positives = (
-            (
-                "Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/"
-                "maven-wrapper/3.2.0/maven-wrapper.jar\n"
-                "wget: unable to resolve host\n"
-            ),
-            (
-                "mvnw: starting wrapper bootstrap\n"
-                "resolving distribution\n"
-                "trying mirror\n"
-                "cannot download https://example.invalid/dist.zip\n"
-            ),
-            (
-                "Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/"
-                "maven-wrapper/3.2.0/maven-wrapper.jar\n"
-                "note\n"
-                "note\n"
-                "Failed to fetch https://example.invalid/dist.zip\n"
-            ),
+            ("Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/" "maven-wrapper/3.2.0/maven-wrapper.jar\n" "wget: unable to resolve host\n"),
+            ("mvnw: starting wrapper bootstrap\n" "resolving distribution\n" "trying mirror\n" "cannot download https://example.invalid/dist.zip\n"),
+            ("Downloading https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/" "maven-wrapper/3.2.0/maven-wrapper.jar\n" "note\n" "note\n" "Failed to fetch https://example.invalid/dist.zip\n"),
             "Failed to fetch https://example.invalid/maven-wrapper.jar\n",
             "unable to download https://example.invalid/file.jar\n",
             "Invoke-WebRequest failed without a wrapper token\n",
@@ -854,29 +556,16 @@ class LegacyMigrationSafety209Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             _healthy_overlay(project)
-            utf16_bytes = (
-                "<!-- CHAOSENGINE:START -->\n"
-                "Load chaos-engine/tool.py\n"
-                "<!-- CHAOSENGINE:END -->\n"
-            ).encode("utf-16")
+            utf16_bytes = ("<!-- CHAOSENGINE:START -->\n" "Load chaos-engine/tool.py\n" "<!-- CHAOSENGINE:END -->\n").encode("utf-16")
             agents = project / "AGENTS.md"
             agents.write_bytes(utf16_bytes)
 
-            utf16le_no_bom = (
-                "<!-- CHAOSENGINE:START -->\n"
-                "Load chaos-engine/tool.py\n"
-                "<!-- CHAOSENGINE:END -->\n"
-            ).encode("utf-16-le")
+            utf16le_no_bom = ("<!-- CHAOSENGINE:START -->\n" "Load chaos-engine/tool.py\n" "<!-- CHAOSENGINE:END -->\n").encode("utf-16-le")
             claude = project / "CLAUDE.md"
             claude.write_bytes(utf16le_no_bom)
 
             gemini = project / "GEMINI.md"
-            gemini.write_text(
-                "<!-- CHAOSENGINE:START -->\n"
-                "Load chaos-engine/tool.py\n"
-                "<!-- CHAOSENGINE:END -->\n",
-                encoding="utf-8",
-            )
+            gemini.write_text("<!-- CHAOSENGINE:START -->\n" "Load chaos-engine/tool.py\n" "<!-- CHAOSENGINE:END -->\n", encoding="utf-8", )
 
             summary = INSTALL.migrate_legacy_paths(project)
 
@@ -900,13 +589,7 @@ class Followup209DocAlignmentTest(unittest.TestCase):
 
     def test_delivery_cycle_notes_truncated_pr_file_list_fails_closed(self):
         text = (references_root(ROOT) / "delivery-cycle.md").read_text(encoding="utf-8")
-        sentence = next(
-            line
-            for line in text.splitlines()
-            if "installer-contract" in line
-            and "truncated" in line.casefold()
-            and "fails closed" in line.casefold()
-        )
+        sentence = next(line for line in text.splitlines() if "installer-contract" in line and "truncated" in line.casefold() and "fails closed" in line.casefold())
         self.assertIn("installer-contract", sentence)
 
 

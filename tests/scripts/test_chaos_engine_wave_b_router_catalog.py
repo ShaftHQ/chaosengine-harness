@@ -37,9 +37,7 @@ class WaveBRouterCatalogTests(unittest.TestCase):
         self.assertEqual("balanced", self.lifecycle.triage_token_budget("one-module"))
         self.assertEqual("deep", self.lifecycle.triage_token_budget("public-contract"))
         self.assertEqual("deep", self.lifecycle.triage_token_budget("hard-to-reverse"))
-        self.assertEqual(
-            "balanced", self.lifecycle.triage_token_budget("unknown-triage")
-        )
+        self.assertEqual("balanced", self.lifecycle.triage_token_budget("unknown-triage"))
         text = TOKEN.read_text(encoding="utf-8")
         self.assertIn("Triage", text)
         self.assertIn("ultra-lean", text)

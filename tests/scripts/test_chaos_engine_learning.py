@@ -55,9 +55,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "learning"
             with self.assertRaisesRegex(ValueError, "GitHub issues only"):
-                module.queue_learning(
-                    state, self.candidate(), "example/chaos-engine", track="harness"
-                )
+                module.queue_learning(state, self.candidate(), "example/chaos-engine", track="harness")
             self.assertFalse((state / "queue.json").exists())
             with self.assertRaisesRegex(ValueError, "GitHub issues only"):
                 module.queue_learning(state, self.candidate(), "example/chaos-engine")
@@ -131,9 +129,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
         candidate = self.candidate()
         candidate["lesson"] = "Token confirmation prevents accidental contribution."
         with tempfile.TemporaryDirectory() as temporary:
-            queued = module.queue_learning(
-                Path(temporary) / "learning", candidate, "example/chaos-engine", track="product"
-            )
+            queued = module.queue_learning(Path(temporary) / "learning", candidate, "example/chaos-engine", track="product")
         self.assertEqual("queued", queued["status"])
 
     def test_submit_searches_dedupe_and_opens_only_a_minimal_issue(self):
@@ -147,11 +143,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
                 calls.append(command)
                 if command[1:3] == ["issue", "list"]:
                     return mock.Mock(returncode=0, stdout="[]", stderr="")
-                return mock.Mock(
-                    returncode=0,
-                    stdout="https://github.com/example/chaos-engine/issues/9\n",
-                    stderr="",
-                )
+                return mock.Mock(returncode=0, stdout="https://github.com/example/chaos-engine/issues/9\n", stderr="", )
 
             result = module.submit_learning(state, queued["id"], confirmed=True, runner=runner)
 
@@ -181,26 +173,17 @@ class ChaosEngineLearningTest(unittest.TestCase):
             self.assertEqual("github.com", fallback.netloc)
             self.assertEqual("/example/chaos-engine/issues/new", fallback.path)
             query = parse_qs(fallback.query)
-            self.assertEqual(
-                [f"ChaosEngine learning: {self.candidate()['title']}"], query["title"]
-            )
-            self.assertIn(
-                f"chaos-engine-learning:{queued['id']}", query["body"][0]
-            )
+            self.assertEqual([f"ChaosEngine learning: {self.candidate()['title']}"], query["title"])
+            self.assertIn(f"chaos-engine-learning:{queued['id']}", query["body"][0])
 
     def test_runner_launch_failure_and_invalid_search_output_stay_queued(self):
         module = load()
-        for runner in (
-            mock.Mock(side_effect=OSError("gh is unavailable")),
-            mock.Mock(return_value=mock.Mock(returncode=0, stdout="{invalid", stderr="")),
-        ):
+        for runner in (mock.Mock(side_effect=OSError("gh is unavailable")), mock.Mock(return_value=mock.Mock(returncode=0, stdout="{invalid", stderr="")), ):
             with self.subTest(runner=runner), tempfile.TemporaryDirectory() as temporary:
                 state = Path(temporary) / "learning"
                 queued = module.queue_learning(state, self.candidate(), "example/chaos-engine", track="product")
 
-                result = module.submit_learning(
-                    state, queued["id"], confirmed=True, runner=runner
-                )
+                result = module.submit_learning(state, queued["id"], confirmed=True, runner=runner)
 
                 self.assertEqual("queued", result["status"])
                 self.assertEqual("submission unavailable", result["lastError"])
@@ -210,13 +193,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "learning"
             queued = module.queue_learning(state, self.candidate(), "example/chaos-engine", track="product")
-            runner = mock.Mock(
-                return_value=mock.Mock(
-                    returncode=0,
-                    stdout='[{"url":"https://github.com/example/chaos-engine/issues/9"}]',
-                    stderr="",
-                )
-            )
+            runner = mock.Mock(return_value=mock.Mock(returncode=0, stdout='[{"url":"https://github.com/example/chaos-engine/issues/9"}]', stderr="", ))
 
             result = module.submit_learning(state, queued["id"], confirmed=True, runner=runner)
 
@@ -256,12 +233,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
                 self.skipTest(f"symbolic links unavailable: {error}")
 
             with self.assertRaisesRegex(ValueError, "linked or reparse ancestor"):
-                module.queue_learning(
-                    linked / "nested/learning",
-                    self.candidate(),
-                    "example/chaos-engine",
-                    track="product",
-                )
+                module.queue_learning(linked / "nested/learning", self.candidate(), "example/chaos-engine", track="product", )
 
             self.assertEqual([], list(outside.iterdir()))
 
@@ -428,11 +400,7 @@ class ChaosEngineLearningTest(unittest.TestCase):
                     return mock.Mock(returncode=0, stdout="[]", stderr="")
                 with created_lock:
                     created += 1
-                return mock.Mock(
-                    returncode=0,
-                    stdout="https://github.com/example/chaos-engine/issues/9\n",
-                    stderr="",
-                )
+                return mock.Mock(returncode=0, stdout="https://github.com/example/chaos-engine/issues/9\n", stderr="", )
 
             errors: list[Exception] = []
 
@@ -457,57 +425,27 @@ class ChaosEngineLearningTest(unittest.TestCase):
 
     def test_malformed_or_wrong_repository_issue_url_stays_queued(self):
         module = load()
-        invalid = (
-            "",
-            "https://github.com/other/repository/issues/9",
-            "https://example.com/example/chaos-engine/issues/9",
-        )
+        invalid = ("", "https://github.com/other/repository/issues/9", "https://example.com/example/chaos-engine/issues/9", )
         for url in invalid:
             with self.subTest(url=url), tempfile.TemporaryDirectory() as temporary:
                 state = Path(temporary) / "learning"
                 queued = module.queue_learning(state, self.candidate(), "example/chaos-engine", track="product")
-                responses = iter(
-                    (
-                        mock.Mock(returncode=0, stdout="[]", stderr=""),
-                        mock.Mock(returncode=0, stdout=url, stderr=""),
-                    )
-                )
+                responses = iter((mock.Mock(returncode=0, stdout="[]", stderr=""), mock.Mock(returncode=0, stdout=url, stderr=""), ))
 
-                result = module.submit_learning(
-                    state,
-                    queued["id"],
-                    confirmed=True,
-                    runner=lambda *_args, **_kwargs: next(responses),
-                )
+                result = module.submit_learning(state, queued["id"], confirmed=True, runner=lambda *_args, **_kwargs: next(responses), )
 
                 self.assertEqual("queued", result["status"])
                 self.assertEqual("submission unavailable", result["lastError"])
-                self.assertEqual(
-                    "queued", module.queue_document(state)["items"][0]["status"]
-                )
+                self.assertEqual("queued", module.queue_document(state)["items"][0]["status"])
 
     def test_issue_url_repository_binding_is_case_insensitive(self):
         module = load()
         with tempfile.TemporaryDirectory() as temporary:
             state = Path(temporary) / "learning"
             queued = module.queue_learning(state, self.candidate(), "Example/Project", track="product")
-            responses = iter(
-                (
-                    mock.Mock(returncode=0, stdout="[]", stderr=""),
-                    mock.Mock(
-                        returncode=0,
-                        stdout="https://github.com/example/project/issues/9\n",
-                        stderr="",
-                    ),
-                )
-            )
+            responses = iter((mock.Mock(returncode=0, stdout="[]", stderr=""), mock.Mock(returncode=0, stdout="https://github.com/example/project/issues/9\n", stderr="", ), ))
 
-            result = module.submit_learning(
-                state,
-                queued["id"],
-                confirmed=True,
-                runner=lambda *_args, **_kwargs: next(responses),
-            )
+            result = module.submit_learning(state, queued["id"], confirmed=True, runner=lambda *_args, **_kwargs: next(responses), )
 
             self.assertEqual("submitted", result["status"])
 
@@ -525,5 +463,39 @@ class ChaosEngineLearningTest(unittest.TestCase):
 
 
 # assert-justified: #684 remove dead #8065 runner importing deleted test_instruction_only_receipt_6201.
+
+
+class Learning5852ProvenanceTests(unittest.TestCase):
+    """Consolidated #5852 memory provenance accept & direct memory write denial."""
+
+    def test_note_gate_and_guard_memory_write_denial(self):
+        from runtime.repo_layout import hooks_root, runtime_root
+
+        spec_p = importlib.util.spec_from_file_location("ce_memory_provenance_5852", runtime_root(ROOT) / "memory_provenance.py")
+        prov = importlib.util.module_from_spec(spec_p)
+        spec_p.loader.exec_module(prov)
+        self.assertEqual({"ok": True, "rejected": False, "reasons": []}, prov.accept_memory_note("A reusable lesson stays local until the owner records it."))
+        caused = prov.accept_memory_note("The root cause is a missing gate.")
+        self.assertTrue(not caused["ok"] and caused["rejected"] and "cause-without-hypothesis-or-verified" in caused["reasons"])
+        marked = prov.accept_memory_note({"text": "The root cause is a missing gate.", "hypothesis": "The gate drops the write."})
+        self.assertTrue(marked["ok"] and not marked["rejected"])
+        self.assertEqual(("trusted", "owner"), (prov.stamp_fields(origin="owner")["trust"], prov.stamp_fields(origin="owner")["origin"]))
+        with self.assertRaises(ValueError):
+            prov.stamp_fields(origin="web", trust="trusted")
+
+        spec_g = importlib.util.spec_from_file_location("ce_guard_memory_5852", hooks_root(ROOT) / "guard.py")
+        guard = importlib.util.module_from_spec(spec_g)
+        sys.modules[spec_g.name] = guard
+        spec_g.loader.exec_module(guard)
+        base = {"hook_event_name": "PreToolUse", "cwd": str(ROOT)}
+        with mock.patch.object(guard, "_record_denial_with_significance"), mock.patch.object(guard, "_run_event", return_value=0) as rest:
+            for tn, ti in (("Write", {"file_path": ".memory/notes/hand.md", "content": "x"}), ("Edit", {"file_path": ".memory/notes/hand.md", "old_string": "a", "new_string": "b"}), ("Bash", {"command": "echo x > .memory/notes/hand.md"}), ("Bash", {"command": "cp notes.md .memory/notes/hand.md"})):
+                self.assertEqual(2, guard._guarded_event({**base, "tool_name": tn, "tool_input": ti}, "claude"))
+            self.assertFalse(rest.called)
+            for tn, ti in (("Write", {"file_path": "README.md", "content": "ok"}), ("Bash", {"command": "python3 tool.py memory save --stdin"}), ("Read", {"file_path": ".memory/notes/hand.md"})):
+                self.assertEqual(0, guard._guarded_event({**base, "tool_name": tn, "tool_input": ti}, "claude"))
+            self.assertEqual(3, rest.call_count)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,14 +36,7 @@ class DoctorOverallSoftStatusG1Test(unittest.TestCase):
         module = load(INSTALL, "ce_g1_install_soft")
         result = {
             "status": "recovery-required",
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "memory": {
-                    "status": "compatible-legacy",
-                    "taskImpact": "advisory",
-                    "reason": "legacy v5",
-                },
-            },
+            "components": {"core": {"status": "healthy", "taskImpact": "required"}, "memory": {"status": "compatible-legacy", "taskImpact": "advisory", "reason": "legacy v5", }, },
             "hosts": {"status": "healthy"},
         }
         module.reconcile_doctor_overall_status(result)
@@ -53,18 +46,7 @@ class DoctorOverallSoftStatusG1Test(unittest.TestCase):
         module = load(INSTALL, "ce_g1_install_gh")
         result = {
             "status": "recovery-required",
-            "components": {
-                "core": {"status": "healthy", "taskImpact": "required"},
-                "gh": {
-                    "status": "absent",
-                    "taskImpact": "advisory",
-                    "detail": "gh-cli-missing",
-                },
-                "maven-tools-mcp": {
-                    "status": "absent",
-                    "taskImpact": "optional",
-                },
-            },
+            "components": {"core": {"status": "healthy", "taskImpact": "required"}, "gh": {"status": "absent", "taskImpact": "advisory", "detail": "gh-cli-missing", }, "maven-tools-mcp": {"status": "absent", "taskImpact": "optional", }, },
             "hosts": {"status": "healthy"},
         }
         module.reconcile_doctor_overall_status(result)
@@ -74,10 +56,7 @@ class DoctorOverallSoftStatusG1Test(unittest.TestCase):
         module = load(INSTALL, "ce_g1_install_sync")
         result = {
             "status": "recovery-required",
-            "components": {
-                "skills": {"status": "healthy", "taskImpact": "required"},
-                "identity": {"status": "sync-advisory", "taskImpact": "advisory"},
-            },
+            "components": {"skills": {"status": "healthy", "taskImpact": "required"}, "identity": {"status": "sync-advisory", "taskImpact": "advisory"}, },
             "hosts": {"status": "healthy", "grokLeanSkills": {"status": "sync-advisory"}},
         }
         module.reconcile_doctor_overall_status(result)
@@ -85,48 +64,18 @@ class DoctorOverallSoftStatusG1Test(unittest.TestCase):
 
     def test_required_hard_fail_still_escalates(self):
         module = load(INSTALL, "ce_g1_install_hard")
-        result = {
-            "status": "healthy",
-            "components": {
-                "mcps": {"status": "recovery-required", "taskImpact": "required"},
-            },
-            "hosts": {"status": "healthy"},
-        }
+        result = {"status": "healthy", "components": {"mcps": {"status": "recovery-required", "taskImpact": "required"}, }, "hosts": {"status": "healthy"}, }
         module.reconcile_doctor_overall_status(result)
         self.assertEqual("recovery-required", result["status"])
 
     def test_component_escalates_helper(self):
         module = load(INSTALL, "ce_g1_install_helper")
-        self.assertFalse(
-            module.component_escalates_overall(
-                {"status": "compatible-legacy", "taskImpact": "advisory"}
-            )
-        )
-        self.assertFalse(
-            module.component_escalates_overall(
-                {"status": "sync-advisory", "taskImpact": "required"}
-            )
-        )
-        self.assertTrue(
-            module.component_escalates_overall(
-                {"status": "recovery-required", "taskImpact": "required"}
-            )
-        )
-        self.assertTrue(
-            module.component_escalates_overall(
-                {"status": "recovery-required", "taskImpact": "advisory"}
-            )
-        )
-        self.assertFalse(
-            module.component_escalates_overall(
-                {"status": "absent", "taskImpact": "optional"}
-            )
-        )
-        self.assertFalse(
-            module.component_escalates_overall(
-                {"status": "invalid", "taskImpact": "optional"}
-            )
-        )
+        self.assertFalse(module.component_escalates_overall({"status": "compatible-legacy", "taskImpact": "advisory"}))
+        self.assertFalse(module.component_escalates_overall({"status": "sync-advisory", "taskImpact": "required"}))
+        self.assertTrue(module.component_escalates_overall({"status": "recovery-required", "taskImpact": "required"}))
+        self.assertTrue(module.component_escalates_overall({"status": "recovery-required", "taskImpact": "advisory"}))
+        self.assertFalse(module.component_escalates_overall({"status": "absent", "taskImpact": "optional"}))
+        self.assertFalse(module.component_escalates_overall({"status": "invalid", "taskImpact": "optional"}))
 
 
 class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
@@ -135,13 +84,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine-state").mkdir(parents=True)
-            result = {
-                "status": "recovery-required",
-                "components": {
-                    "mcps": {"status": "absent", "taskImpact": "required"},
-                    "skills": {"status": "absent", "taskImpact": "required"},
-                },
-            }
+            result = {"status": "recovery-required", "components": {"mcps": {"status": "absent", "taskImpact": "required"}, "skills": {"status": "absent", "taskImpact": "required"}, }, }
             repaired: list[str] = []
 
             def fake_repair(proj, name, **_kwargs):
@@ -155,19 +98,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
                     path.write_text("# skill\n", encoding="utf-8")
                 return {"status": "healed", "names": list(names or [])}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertIn("mcps", repaired)
             self.assertIn("skills", repaired)
             self.assertIn("mcps", summary["healed"])
@@ -180,15 +111,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine-state").mkdir(parents=True)
-            result = {
-                "status": "healthy",
-                "components": {},
-                "dependencies": {
-                    "components": {
-                        "context7": {"status": "absent", "healthy": False},
-                    }
-                },
-            }
+            result = {"status": "healthy", "components": {}, "dependencies": {"components": {"context7": {"status": "absent", "healthy": False}, }}, }
 
             def fake_repair(proj, name, **_kwargs):
                 self.assertEqual("tools", name)
@@ -197,19 +120,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
             def fake_rematerialize(proj, *, names=None):
                 return {"status": "healed", "names": []}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertIn("context7", summary["healed"])
             self.assertEqual("healthy", result["components"]["context7"]["status"])
 
@@ -218,16 +129,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine-state").mkdir(parents=True)
-            result = {
-                "status": "healthy",
-                "components": {},
-                "dependencies": {
-                    "components": {
-                        "node": {"status": "absent", "healthy": False},
-                        "java": {"status": "healthy", "healthy": True},
-                    }
-                },
-            }
+            result = {"status": "healthy", "components": {}, "dependencies": {"components": {"node": {"status": "absent", "healthy": False}, "java": {"status": "healthy", "healthy": True}, }}, }
 
             def fake_repair(proj, name, **_kwargs):
                 self.assertEqual("tools", name)
@@ -236,19 +138,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
             def fake_rematerialize(proj, *, names=None):
                 return {"status": "healed", "names": []}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertIn("node", summary["healed"])
 
     def test_doctor_skips_managed_tools_heal_when_dependencies_healthy(self):
@@ -258,18 +148,10 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
             (project / ".chaos-engine-state").mkdir(parents=True)
             result = {
                 "status": "healthy",
-                "components": {
-                    "tools": {"status": "healthy"},
-                    "maven-tools-mcp": {"status": "healthy"},
-                },
+                "components": {"tools": {"status": "healthy"}, "maven-tools-mcp": {"status": "healthy"}, },
                 "dependencies": {
                     "status": "healthy",
-                    "components": {
-                        "node": {"status": "healthy", "healthy": True},
-                        "java": {"status": "healthy", "healthy": True},
-                        "maven": {"status": "healthy", "healthy": True},
-                        "context7": {"status": "healthy", "healthy": True},
-                    },
+                    "components": {"node": {"status": "healthy", "healthy": True}, "java": {"status": "healthy", "healthy": True}, "maven": {"status": "healthy", "healthy": True}, "context7": {"status": "healthy", "healthy": True}, },
                 },
             }
             repaired: list[str] = []
@@ -281,19 +163,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
             def fake_rematerialize(proj, *, names=None):
                 return {"status": "healed", "names": []}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertEqual([], repaired)
             self.assertEqual([], summary.get("healed", []))
             self.assertNotIn("tools", summary.get("failed", []))
@@ -303,16 +173,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / ".chaos-engine-state").mkdir(parents=True)
-            result = {
-                "status": "healthy",
-                "components": {},
-                "dependencies": {
-                    "status": "healthy",
-                    "components": {
-                        "context7": {"status": "healthy", "healthy": True},
-                    },
-                },
-            }
+            result = {"status": "healthy", "components": {}, "dependencies": {"status": "healthy", "components": {"context7": {"status": "healthy", "healthy": True}, }, }, }
             repaired: list[str] = []
 
             def fake_repair(proj, name, **_kwargs):
@@ -322,19 +183,7 @@ class OfficialHealFollowOn5812_5813Test(unittest.TestCase):
             def fake_rematerialize(proj, *, names=None):
                 return {"status": "healed", "names": []}
 
-            summary = module.apply_doctor_official_self_heal(
-                result,
-                project,
-                rematerialize=fake_rematerialize,
-                repair=fake_repair,
-                bundle={
-                    "memory": False,
-                    "mempalace": False,
-                    "graphify": False,
-                    "caveman": False,
-                    "ponytail": False,
-                },
-            )
+            summary = module.apply_doctor_official_self_heal(result, project, rematerialize=fake_rematerialize, repair=fake_repair, bundle={"memory": False, "mempalace": False, "graphify": False, "caveman": False, "ponytail": False, }, )
             self.assertEqual([], repaired)
             self.assertNotIn("context7", summary.get("healed", []))
 

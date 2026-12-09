@@ -11,24 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 QC = ROOT / "addons/design-skills/scripts/design_qc.py"
 FIX = ROOT / "tests/fixtures/design-413/unslop"
 
-RULES = (
-    "pulse-loop",
-    "hover-scale",
-    "coloured-glow",
-    "hue-wash",
-    "arbitrary-px",
-    "ui-exclamation",
-    "ui-emoji",
-)
+RULES = ("pulse-loop", "hover-scale", "coloured-glow", "hue-wash", "arbitrary-px", "ui-exclamation", "ui-emoji", )
 
 
 def unslop(path: Path) -> tuple[int, list[str]]:
-    proc = subprocess.run(
-        [sys.executable, str(QC), "unslop", str(path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = subprocess.run([sys.executable, str(QC), "unslop", str(path)], capture_output=True, text=True, check=False, )
     data = json.loads(proc.stdout)
     rules = [hit.rsplit(" ", 1)[-1] for hit in data.get("hits", [])]
     return proc.returncode, rules

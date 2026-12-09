@@ -36,6 +36,7 @@ COMPONENT_NAMES = (
 )
 ADDON_IDS = (
     "design-skills",
+    "course-studio",
     "shaft-engine-users",
     "shaft-core-developers",
 )

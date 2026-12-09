@@ -3532,6 +3532,49 @@ def cmd_codeparse(args: argparse.Namespace) -> int:
     return report("code-parse", PASS, lang=args.lang)
 
 
+def _load_sibling_script(stem: str):
+    base = Path(__file__).resolve().parent
+    path = base / f"{stem}.py"
+    if not path.is_file():
+        path = base.parent / f"{stem}.py"
+    spec = importlib.util.spec_from_file_location(f"ce_design_{stem}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"missing {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def cmd_c2pa(args: argparse.Namespace) -> int:
+    mod = _load_sibling_script("c2pa_provenance")
+    doc = json.loads(Path(args.manifest).read_text(encoding="utf-8")) if args.manifest else {}
+    res = mod.inspect_c2pa_and_tos(Path(args.asset), manifest=doc)
+    return report("c2pa", FAIL if res["status"] == "FAIL" else PASS, **{k: v for k, v in res.items() if k != "status"})
+
+
+def cmd_portraitqa(args: argparse.Namespace) -> int:
+    mod = _load_sibling_script("portrait_rig")
+    doc = json.loads(Path(args.timeline).read_text(encoding="utf-8"))
+    res = mod.qa_sync_and_closure(doc.get("dbs", []), doc.get("frames", []), strict=bool(args.strict))
+    return report("portraitqa", FAIL if res["status"] == "FAIL" else PASS, **{k: v for k, v in res.items() if k != "status"})
+
+
+def cmd_shortprecheck(args: argparse.Namespace) -> int:
+    mod = _load_sibling_script("short_pipeline")
+    bk = json.loads(Path(args.brand_kit).read_text(encoding="utf-8"))
+    cues = json.loads(Path(args.cues).read_text(encoding="utf-8"))
+    broll = json.loads(Path(args.broll).read_text(encoding="utf-8")) if args.broll else None
+    res = mod.prevalidate_short_plan(brand_kit=bk, cues=cues, broll_manifest=broll, fps=int(args.fps))
+    return report("shortprecheck", FAIL if res["status"] == "FAIL" else PASS, **{k: v for k, v in res.items() if k != "status"})
+
+
+def cmd_dubgate(args: argparse.Namespace) -> int:
+    mod = _load_sibling_script("dub_and_caption")
+    wins = json.loads(Path(args.windows).read_text(encoding="utf-8"))
+    res = mod.post_trim_speech_gate(wins, denylist=tuple(args.deny), source_title=args.source_title, edited_title=args.edited_title)
+    return report("dubgate", FAIL if res["status"] == "FAIL" else PASS, **{k: v for k, v in res.items() if k != "status"})
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = root.add_subparsers(dest="command", required=True)
@@ -3830,6 +3873,22 @@ def parser() -> argparse.ArgumentParser:
     p = add("all", cmd_all, "run a JSON plan of checks")
     p.add_argument("plan")
     p.add_argument("--cache", help="JSON cache: skip steps whose inputs match a cached pass")
+    p = add("c2pa", cmd_c2pa, "C2PA manifest probe & commercial-ToS check")
+    p.add_argument("asset")
+    p.add_argument("--manifest", default=None)
+    p = add("portraitqa", cmd_portraitqa, "portrait rig audio/viseme lag and pause-closure QA")
+    p.add_argument("timeline")
+    p.add_argument("--strict", action="store_true")
+    p = add("shortprecheck", cmd_shortprecheck, "Remotion Short V07 contrast, hook continuity & B-roll gate")
+    p.add_argument("--brand-kit", required=True)
+    p.add_argument("--cues", required=True)
+    p.add_argument("--broll", default=None)
+    p.add_argument("--fps", type=int, default=30)
+    p = add("dubgate", cmd_dubgate, "post-trim speech privacy, bidi, and polarity gate")
+    p.add_argument("windows")
+    p.add_argument("--deny", action="append", default=[])
+    p.add_argument("--source-title", default="")
+    p.add_argument("--edited-title", default="")
     return root
 
 

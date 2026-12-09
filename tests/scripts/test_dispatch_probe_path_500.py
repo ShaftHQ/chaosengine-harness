@@ -136,13 +136,7 @@ class TestPreferLlamacppProbesLoopbackServer(unittest.TestCase):
         def fake_probe_runtime(rt):
             if rt == "llamacpp":
                 return real_probe_runtime(rt)
-            return {
-                "runtime": rt,
-                "state": "ABSENT",
-                "openai_base_url": "http://127.0.0.1:1/v1",
-                "models": [],
-                "provider_id": rt,
-            }
+            return {"runtime": rt, "state": "ABSENT", "openai_base_url": "http://127.0.0.1:1/v1", "models": [], "provider_id": rt, }
 
         # Patch local_openai_probe to return our loc (already patched)
         with patch.object(dispatch, "probe_runtime", side_effect=fake_probe_runtime):

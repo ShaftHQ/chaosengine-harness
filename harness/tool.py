@@ -1601,8 +1601,8 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return 0
     if tool in SCRIPT_TOOLS:
         return script_tool(installed_root, tool, arguments)
-    if tool in {"verify-turn", "explore", "retrieve", "mcp"}:
-        mod_name = {"verify-turn": "verify_turn.py", "explore": "explore.py", "retrieve": "retrieve.py", "mcp": "mcp_cli.py"}[tool]
+    if tool in {"verify-turn", "explore", "retrieve", "mcp", "perspectives", "skill-sync", "git-consolidate-plan", "signoff-verify"}:
+        mod_name = {"verify-turn": "verify_turn.py", "explore": "explore.py", "retrieve": "retrieve.py", "mcp": "mcp_cli.py", "perspectives": "perspectives.py", "skill-sync": "skill_sync.py", "git-consolidate-plan": "git_consolidate.py", "signoff-verify": "signoff_verify.py"}[tool]
         path = runtime_module(installed_root, mod_name)
         if not path.is_file():
             print(f"{mod_name} missing from installed core", file=sys.stderr)

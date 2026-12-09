@@ -31,14 +31,7 @@ def test_orchestrator_state_tracks_review1_ci_ci_analyst() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         # Save with review1/ci/ci_analyst
-        payload = {
-            "pull_requests": [1],
-            "shas": ["abc123"],
-            "open_slices": ["slice1"],
-            "review1": ["review1-1", "review1-2"],
-            "ci": ["ci-1"],
-            "ci_analyst": ["analyst-1"],
-        }
+        payload = {"pull_requests": [1], "shas": ["abc123"], "open_slices": ["slice1"], "review1": ["review1-1", "review1-2"], "ci": ["ci-1"], "ci_analyst": ["analyst-1"], }
         saved = save(root, **payload)
         assert saved["review1"] == payload["review1"]
         assert saved["ci"] == payload["ci"]

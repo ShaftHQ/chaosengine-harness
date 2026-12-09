@@ -646,22 +646,48 @@ function pointerPython(guardFile) {
       if (r && !seen.has(r) && fs.existsSync(r) && !isWindowsStorePythonStub(r)) { seen.add(r); results.push([r, []]); }
     } catch (_) {}
   };
-  const h = os.homedir(), x = (process.env.XDG_STATE_HOME || "").trim(), o = (process.env.CHAOS_ENGINE_STATE_DIR || "").trim();
+  const h = (process.env.CHAOS_ENGINE_USER_HOME || os.homedir() || "").trim(), x = (process.env.XDG_STATE_HOME || "").trim(), o = (process.env.CHAOS_ENGINE_STATE_DIR || "").trim();
   if (guardFile) addPtr(path.join(path.resolve(path.dirname(guardFile), "..", ".."), ".chaos-engine-state/hook-python"));
   if (o) addPtr(path.join(o, "hook-python"));
-  addPtr(path.join(x || path.join(h, ".local", "state"), "chaos-engine", "hook-python"));
-  addPtr(path.join(h, ".local", "state", "chaos-engine", "hook-python"));
+  if (x || h) addPtr(path.join(x || path.join(h, ".local", "state"), "chaos-engine", "hook-python"));
+  if (h) addPtr(path.join(h, ".local", "state", "chaos-engine", "hook-python"));
   if (process.platform === "win32" && process.env.LOCALAPPDATA) addPtr(path.join(process.env.LOCALAPPDATA, "chaos-engine", "state", "hook-python"));
-  if (process.platform === "darwin") addPtr(path.join(h, "Library", "Application Support", "chaos-engine", "state", "hook-python"));
+  if (process.platform === "darwin" && h) addPtr(path.join(h, "Library", "Application Support", "chaos-engine", "state", "hook-python"));
+  return results;
+}
+
+function managedPythons() {
+  const results = [], seen = new Set();
+  const h = (process.env.CHAOS_ENGINE_USER_HOME || os.homedir() || "").trim();
+  const xData = (process.env.XDG_DATA_HOME || "").trim();
+  const share = xData || (h ? path.join(h, ".local", "share") : "");
+  const binDirs = [];
+  if (share) binDirs.push(path.join(share, "chaos-engine", "bin"));
+  if (h) binDirs.push(path.join(h, ".local", "bin"));
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    binDirs.push(path.join(process.env.LOCALAPPDATA, "chaos-engine", "bin"), path.join(process.env.LOCALAPPDATA, "ce", "bin"));
+  }
+  if (process.platform === "darwin") {
+    binDirs.push("/opt/homebrew/bin", "/usr/local/bin");
+  }
+  for (const dir of binDirs) {
+    for (const exe of (process.platform === "win32" ? ["python.exe", "python3.exe"] : ["python3.14", "python3", "python"])) {
+      const p = path.join(dir, exe);
+      try {
+        if (!seen.has(p) && fs.existsSync(p) && !isWindowsStorePythonStub(p)) { seen.add(p); results.push([p, []]); }
+      } catch (_) {}
+    }
+  }
   return results;
 }
 
 function candidatePythons(guardFile) {
   return [
     ...pointerPython(guardFile),
+    ...managedPythons(),
     ...(process.platform === "win32"
-      ? [["py", ["-3"]], ["python3", []], ["python", []]]
-      : [["python3", []], ["python", []]]),
+      ? [["py", ["-3.14"]], ["py", ["-3"]], ["python3", []], ["python", []]]
+      : [["python3.14", []], ["python3", []], ["python", []]]),
   ];
 }
 

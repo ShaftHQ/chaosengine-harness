@@ -28,13 +28,7 @@ def _load(name: str, path: Path):
 def test_owned_comment_above_a_foreign_header_is_kept():
     glc = _load("ce_glc_issue18", runtime_root(ROOT) / "grok_lean_config.py")
     glc._register_ownership()
-    interior = [
-        "[compat.claude]\n",
-        "hooks = false\n",
-        "# keep this note\n",
-        "[notes]\n",
-        "x = 1\n",
-    ]
+    interior = ["[compat.claude]\n", "hooks = false\n", "# keep this note\n", "[notes]\n", "x = 1\n", ]
     kept = "".join(glc._foreign_lines(interior, glc.LEAN_START))
     assert "# keep this note" in kept
     assert "[notes]" in kept
@@ -57,18 +51,10 @@ def test_applied_lean_skills_are_healthy_without_the_env_flag(tmp_path, monkeypa
     home = tmp_path / "home"
     grok_dir = home / ".grok"
     grok_dir.mkdir(parents=True)
-    (grok_dir / "config.toml").write_text(
-        glc.merge_lean_skills('[skills]\ndisabled = []\n'),
-        encoding="utf-8",
-    )
+    (grok_dir / "config.toml").write_text(glc.merge_lean_skills('[skills]\ndisabled = []\n'), encoding="utf-8", )
     project = tmp_path / "proj"
     project.mkdir()
-    tip = glc.doctor_lean_skills_tip(
-        project,
-        home=home,
-        which=lambda _name: "/usr/bin/grok",
-        env={},
-    )
+    tip = glc.doctor_lean_skills_tip(project, home=home, which=lambda _name: "/usr/bin/grok", env={}, )
     assert tip["status"] == "healthy"
     assert tip["detail"] == "lean-skills-ok"
 
@@ -89,20 +75,9 @@ def test_grok_pointer_plus_plugin_is_expected():
     glc = _load("ce_glc_skill_dedupe", runtime_root(ROOT) / "grok_lean_config.py")
     payload = {
         "skills": [
-            {
-                "name": "chaos-engine",
-                "source": {"path": "/repo/.grok/skills/chaos-engine/SKILL.md"},
-            },
-            {
-                "name": "chaos-engine",
-                "source": {"path": "/repo/plugins/chaos-engine/skills/chaos-engine/SKILL.md"},
-            },
-            {
-                "name": "icm-architect",
-                "source": {
-                    "path": "/home/.claude/plugins/cache/chaos-engine-abc/icm-architect/SKILL.md"
-                },
-            },
+            {"name": "chaos-engine", "source": {"path": "/repo/.grok/skills/chaos-engine/SKILL.md"}, },
+            {"name": "chaos-engine", "source": {"path": "/repo/plugins/chaos-engine/skills/chaos-engine/SKILL.md"}, },
+            {"name": "icm-architect", "source": {"path": "/home/.claude/plugins/cache/chaos-engine-abc/icm-architect/SKILL.md"}, },
         ]
     }
     paths = glc.duplicate_chaos_engine_skills_from_inspect(payload)
@@ -124,16 +99,7 @@ def test_existing_skills_table_is_merged_once():
 
 def test_outside_compat_tables_are_merged_not_deleted():
     glc = _load("ce_glc_compat", runtime_root(ROOT) / "grok_lean_config.py")
-    original = (
-        "[compat.claude]\n"
-        "skills = true\n"
-        "\n"
-        "[compat.cursor]\n"
-        "hooks = true\n"
-        "\n"
-        "[[marketplace.sources]]\n"
-        'name = "example"\n'
-    )
+    original = ("[compat.claude]\n" "skills = true\n" "\n" "[compat.cursor]\n" "hooks = true\n" "\n" "[[marketplace.sources]]\n" 'name = "example"\n')
     merged = glc.merge_lean_compat(original)
     assert merged.count("[compat.claude]") == 1
     assert merged.count("[compat.cursor]") == 1
@@ -182,16 +148,8 @@ def test_grok_sync_failure_still_records_identity(tmp_path, monkeypatch):
 def test_every_worker_gets_its_own_sandbox_and_byte_changes_fail():
     grok = _load("ce_tests_conftest", ROOT / "tests" / "conftest.py")
     scripts = _load("ce_scripts_conftest", ROOT / "tests" / "scripts" / "conftest.py")
-    first = grok.grok_sandbox_env(
-        {"CHAOS_ENGINE_PROTECTED_GROK_HOME": "/real/grok"},
-        worker_id="gw0",
-        real_home=Path("/real/grok"),
-    )
-    second = grok.grok_sandbox_env(
-        {"CHAOS_ENGINE_PROTECTED_GROK_HOME": "/real/grok"},
-        worker_id="gw1",
-        real_home=Path("/real/grok"),
-    )
+    first = grok.grok_sandbox_env({"CHAOS_ENGINE_PROTECTED_GROK_HOME": "/real/grok"}, worker_id="gw0", real_home=Path("/real/grok"), )
+    second = grok.grok_sandbox_env({"CHAOS_ENGINE_PROTECTED_GROK_HOME": "/real/grok"}, worker_id="gw1", real_home=Path("/real/grok"), )
     assert first["GROK_HOME"] != second["GROK_HOME"]
     assert grok.grok_byte_problems(b"before", b"after", b"")
     assert grok.grok_byte_problems(b"same", b"same", b"") == []

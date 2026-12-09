@@ -113,8 +113,7 @@ class MineDecisionTest(NoGitEnvironment):
 
     def test_explicit_full(self):
         make_palace(self.palace())
-        mode, reason = self.module.mempalace_mine_decision(
-            self.project, environ={"CHAOS_ENGINE_MEMPALACE_FULL": "1"})
+        mode, reason = self.module.mempalace_mine_decision(self.project, environ={"CHAOS_ENGINE_MEMPALACE_FULL": "1"})
         self.assertEqual("full", mode)
         self.assertIn("explicit", reason)
 
@@ -125,9 +124,7 @@ class MineDecisionTest(NoGitEnvironment):
 
     def test_embedder_change_is_full_and_same_is_incremental(self):
         make_palace(self.palace())
-        (self.palace().parent / "mempalace-index-meta.json").write_text(
-            json.dumps({"schema": self.module.MEMPALACE_INDEX_SCHEMA, "embedder": "3.10.0"}),
-            encoding="utf-8")
+        (self.palace().parent / "mempalace-index-meta.json").write_text(json.dumps({"schema": self.module.MEMPALACE_INDEX_SCHEMA, "embedder": "3.10.0"}), encoding="utf-8")
         with unittest.mock.patch.object(self.module, "mempalace_embedder_version", return_value="3.11.0"):
             self.assertEqual("full", self.module.mempalace_mine_decision(self.project, ["mp"])[0])
         with unittest.mock.patch.object(self.module, "mempalace_embedder_version", return_value="3.10.0"):

@@ -49,20 +49,7 @@ class FakeGh:
 
 
 def _plan(goal: str = "Open the gate") -> dict:
-    return {
-        "schema": "ce-plan/v1",
-        "task": "demo",
-        "goal": goal,
-        "revision": 1,
-        "steps": [
-            {
-                "id": "s1",
-                "title": "Open the gate",
-                "status": "pending",
-                "evidence": [{"kind": "pr", "ref": "#12"}],
-            }
-        ],
-    }
+    return {"schema": "ce-plan/v1", "task": "demo", "goal": goal, "revision": 1, "steps": [{"id": "s1", "title": "Open the gate", "status": "pending", "evidence": [{"kind": "pr", "ref": "#12"}], }], }
 
 
 class PlanStickyTests(unittest.TestCase):
@@ -80,13 +67,7 @@ class PlanStickyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             created = plan_sticky.publish(_plan(), root=root, runner=fake, now=1000, enabled=True)
-            updated = plan_sticky.publish(
-                _plan("Open the gate again"),
-                root=root,
-                runner=fake,
-                now=1061,
-                enabled=True,
-            )
+            updated = plan_sticky.publish(_plan("Open the gate again"), root=root, runner=fake, now=1061, enabled=True, )
         self.assertEqual("created", created["status"])
         self.assertEqual("updated", updated["status"])
         self.assertEqual(1, len(fake.comments))
@@ -114,14 +95,7 @@ class PlanStickyTests(unittest.TestCase):
         goal = "use " + "api_" + "key = " + "Abcdefgh" + "12345678" + " for AcmeCorp at $42.00"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            plan_sticky.publish(
-                _plan(goal),
-                root=root,
-                runner=fake,
-                now=1000,
-                enabled=True,
-                denylist=("AcmeCorp",),
-            )
+            plan_sticky.publish(_plan(goal), root=root, runner=fake, now=1000, enabled=True, denylist=("AcmeCorp",), )
         body = fake.comments[0]["body"]
         self.assertNotIn("Abcdefgh12345678", body)
         self.assertNotIn("AcmeCorp", body)
@@ -131,13 +105,7 @@ class PlanStickyTests(unittest.TestCase):
     def test_unauthenticated_gh_warns_once(self) -> None:
         fake = FakeGh(authed=False)
         with tempfile.TemporaryDirectory() as temporary:
-            result = plan_sticky.publish(
-                _plan(),
-                root=Path(temporary),
-                runner=fake,
-                now=1000,
-                enabled=True,
-            )
+            result = plan_sticky.publish(_plan(), root=Path(temporary), runner=fake, now=1000, enabled=True, )
         self.assertEqual("skipped", result["status"])
         self.assertIn("not authenticated", result["warning"])
         self.assertEqual([], fake.comments)

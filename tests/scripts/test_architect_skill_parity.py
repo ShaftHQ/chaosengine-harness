@@ -49,10 +49,7 @@ HOST_CONTEXTS = {
     "cursor": ["docs/guides/tools/cursor.md"],
     "copilot": ["docs/guides/tools/copilot.md"],
     "opencode": ["docs/guides/tools/opencode.md"],
-    "grok-bot": [
-        "docs/guides/tools/grok-bot.md",
-        (references_root(ROOT) / "bot-entry.md").relative_to(ROOT).as_posix(),
-    ],
+    "grok-bot": ["docs/guides/tools/grok-bot.md", (references_root(ROOT) / "bot-entry.md").relative_to(ROOT).as_posix(), ],
     "openbot": ["docs/guides/tools/openbot.md"],
     "antigravity": ["docs/guides/overview.md"],
 }
@@ -70,10 +67,7 @@ class ArchitectParityTest(unittest.TestCase):
                 self.assertEqual([], [path for path in [_tracked(SKILL), *map(_tracked, CARDS)] if path not in reached])
 
     def test_one_source_no_host_copies(self) -> None:
-        copies = [
-            path for path in ROOT.glob("**/architect/SKILL.md")
-            if ".chaos-engine" not in path.parts and ".git" not in path.parts
-        ]
+        copies = [path for path in ROOT.glob("**/architect/SKILL.md") if ".chaos-engine" not in path.parts and ".git" not in path.parts]
         self.assertEqual([ROOT / _tracked(SKILL)], copies)
 
     def test_parity_row_covers_every_host(self) -> None:

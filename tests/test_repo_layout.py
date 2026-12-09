@@ -7,11 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_PYTHON = {
-    name
-    for name in ("tool.py", "bootstrap.py", "install.py", "chaosengine_harness.py")
-    if (ROOT / name).is_file()
-}
+ROOT_PYTHON = {name for name in ("tool.py", "bootstrap.py", "install.py", "chaosengine_harness.py") if (ROOT / name).is_file()}
 
 
 def _parallel_temp_dir(name: str) -> bool:
@@ -30,13 +26,7 @@ class RepoLayoutTest(unittest.TestCase):
         layout = (ROOT / "docs/layout.md").read_text(encoding="utf-8")
         self.assertIn("runtime/", layout)
         self.assertIn("skills/chaos-engine/SKILL.md", layout)
-        missing = [
-            path.name
-            for path in ROOT.iterdir()
-            if path.is_dir() and not path.name.startswith(".") and path.name != "__pycache__"
-            and not _parallel_temp_dir(path.name)
-            and path.name not in layout
-        ]
+        missing = [path.name for path in ROOT.iterdir() if path.is_dir() and not path.name.startswith(".") and path.name != "__pycache__" and not _parallel_temp_dir(path.name) and path.name not in layout]
         self.assertEqual([], missing)
 
 

@@ -29,19 +29,13 @@ class ContinuationGateTest(unittest.TestCase):
         self.assertFalse(r_done["continue_loop"])
         self.assertEqual("all_items_closed", r_done["reason"])
         # 4. Open items -> block stop (exit 2) with resume text + fixed suffix
-        r_open = cg.evaluate_continuation(
-            ledger_active=True,
-            open_items=[{"id": "I2"}],
-            resume_text="Resume at: implement I2",
-        )
+        r_open = cg.evaluate_continuation(ledger_active=True, open_items=[{"id": "I2"}], resume_text="Resume at: implement I2", )
         self.assertTrue(r_open["continue_loop"])
         self.assertEqual(2, r_open["exit_code"])
         self.assertIn("Resume at: implement I2", r_open["prompt"])
         self.assertIn("Do the `Resume at:` action, then checkpoint.", r_open["prompt"])
         # 5. Iteration cap -> allow stop
-        r_cap = cg.evaluate_continuation(
-            ledger_active=True, open_items=[{"id": "I2"}], iterations_used=25, max_iterations=25
-        )
+        r_cap = cg.evaluate_continuation(ledger_active=True, open_items=[{"id": "I2"}], iterations_used=25, max_iterations=25)
         self.assertFalse(r_cap["continue_loop"])
         self.assertEqual("max_iterations_reached", r_cap["reason"])
         # 6. Stall breaker (2 consecutive zero-progress iterations) -> blocked: stalled

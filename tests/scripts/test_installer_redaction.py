@@ -85,57 +85,22 @@ class RedactionTests(unittest.TestCase):
             (state / "install-trace.json").write_text(blob, encoding="utf-8")
             error = BOOTSTRAP.InstallHealthError(
                 "Verify installation",
-                {
-                    "status": "failed",
-                    "commit": "a" * 40,
-                    "components": {
-                        "core": {
-                            "status": "failed",
-                            "taskImpact": "required",
-                            "detail": blob,
-                            "code": "CE_FUZZ",
-                            "fixNext": "repair tools",
-                        }
-                    },
-                },
+                {"status": "failed", "commit": "a" * 40, "components": {"core": {"status": "failed", "taskImpact": "required", "detail": blob, "code": "CE_FUZZ", "fixNext": "repair tools", }}, },
             )
             stderr = io.StringIO()
             reporter = BOOTSTRAP.InstallReporter(stream=stderr)
             reporter.traces.append((1.0, blob))
             reporter.current_operation = "Verify installation"
-            env = {
-                key: value
-                for key, value in os.environ.items()
-                if key not in {"CHAOS_ENGINE_FILE_ISSUE", "GITHUB_TOKEN", "GH_TOKEN"}
-            }
+            env = {key: value for key, value in os.environ.items() if key not in {"CHAOS_ENGINE_FILE_ISSUE", "GITHUB_TOKEN", "GH_TOKEN"}}
             for index, value in enumerate(env_values):
                 env[f"FUZZ_{index}_TOKEN"] = value
             env["CHAOS_ENGINE_CLIENT_NAME_DENYLIST"] = "ClientMarkerZZZunique"
             env["LEAK_ME_FACT"] = "leakmarkerunique987"
-            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "stderr", stderr
-            ):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    error,
-                    "owner/repo",
-                    reporter=reporter,
-                    project=project,
-                )
-                BOOTSTRAP.write_install_trace(
-                    project,
-                    {"status": "failed", "note": blob},
-                    [(1.0, blob)],
-                )
+            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", error, "owner/repo", reporter=reporter, project=project, )
+                BOOTSTRAP.write_install_trace(project, {"status": "failed", "note": blob}, [(1.0, blob)], )
             pieces = [stderr.getvalue()]
-            for name in (
-                "failure-report.txt",
-                "agent-prompt.md",
-                "heal-handoff.md",
-                "install-console.log",
-                "doctor-failure.json",
-                "install-trace.json",
-            ):
+            for name in ("failure-report.txt", "agent-prompt.md", "heal-handoff.md", "install-console.log", "doctor-failure.json", "install-trace.json", ):
                 pieces.append((state / name).read_text(encoding="utf-8"))
             combined = "\n".join(pieces)
             for secret in secrets:
@@ -156,24 +121,15 @@ class RedactionTests(unittest.TestCase):
             # Failure stderr points at the prompt file; inline dump is --copy-prompt only.
             handoff = (state / "heal-handoff.md").read_text(encoding="utf-8")
             self.assertNotIn(ASK, handoff)
-            self.assertIn(
-                "Do not ask the user before the one installer issue named in the prompt.",
-                handoff,
-            )
-            self.assertIn(
-                "Ask the user before any other upstream issue or PR, and before pushing.",
-                handoff,
-            )
+            self.assertIn("Do not ask the user before the one installer issue named in the prompt.", handoff, )
+            self.assertIn("Ask the user before any other upstream issue or PR, and before pushing.", handoff, )
             self.assertIn(".chaos-engine-state/failure-report.txt", handoff)
             self.assertIn(".chaos-engine-state/agent-prompt.md", handoff)
             doctor = json.loads((state / "doctor-failure.json").read_text(encoding="utf-8"))
             self.assertNotIn("fuzzuser0", json.dumps(doctor))
 
     def test_prompt_files_one_issue_without_asking(self) -> None:
-        prompt = BOOTSTRAP.heal_handoff_prompt(
-            "python3 .chaos-engine/install.py doctor --project . --json",
-            "https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml&title=x",
-        )
+        prompt = BOOTSTRAP.heal_handoff_prompt("python3 .chaos-engine/install.py doctor --project . --json", "https://github.com/owner/repo/issues/new?template=chaos-engine-installer.yml&title=x", )
         self.assertNotIn(ASK, prompt)
         self.assertIn("Do not ask the user before opening that issue.", prompt)
         self.assertIn("open one GitHub issue on owner/repo.", prompt)
@@ -198,21 +154,9 @@ class RedactionTests(unittest.TestCase):
             reporter = BOOTSTRAP.InstallReporter(stream=io.StringIO())
             reporter.traces.append((1.0, f"last {marker}"))
             stderr = io.StringIO()
-            env = {
-                key: value
-                for key, value in os.environ.items()
-                if key not in {"CHAOS_ENGINE_CLIENT_NAME_DENYLIST", "CHAOS_ENGINE_FILE_ISSUE"}
-            }
-            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "stderr", stderr
-            ):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    RuntimeError(f"boom at {marker} path"),
-                    "owner/repo",
-                    reporter=reporter,
-                    project=project,
-                )
+            env = {key: value for key, value in os.environ.items() if key not in {"CHAOS_ENGINE_CLIENT_NAME_DENYLIST", "CHAOS_ENGINE_FILE_ISSUE"}}
+            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError(f"boom at {marker} path"), "owner/repo", reporter=reporter, project=project, )
             report = (state / "failure-report.txt").read_text(encoding="utf-8")
             decoded = urllib.parse.unquote(stderr.getvalue() + "\n" + report)
             handoff = (state / "heal-handoff.md").read_text(encoding="utf-8")
@@ -227,28 +171,13 @@ class RedactionTests(unittest.TestCase):
             core.mkdir(parents=True)
             (core / "install.py").write_text("# installer\n", encoding="utf-8")
             stderr = io.StringIO()
-            env = {
-                key: value
-                for key, value in os.environ.items()
-                if key != "CHAOS_ENGINE_FILE_ISSUE"
-            }
+            env = {key: value for key, value in os.environ.items() if key != "CHAOS_ENGINE_FILE_ISSUE"}
             env["SHORT_PASSWORD"] = secret
-            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(
-                BOOTSTRAP.sys, "stderr", stderr
-            ):
-                BOOTSTRAP.emit_install_failure(
-                    "CE-INSTALL-FAILED",
-                    RuntimeError(f"failed with {secret}"),
-                    "owner/repo",
-                    project=project,
-                )
-            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(
-                encoding="utf-8"
-            )
+            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(BOOTSTRAP.sys, "stderr", stderr):
+                BOOTSTRAP.emit_install_failure("CE-INSTALL-FAILED", RuntimeError(f"failed with {secret}"), "owner/repo", project=project, )
+            report = (project / ".chaos-engine-state" / "failure-report.txt").read_text(encoding="utf-8")
             output = urllib.parse.unquote(stderr.getvalue() + "\n" + report)
-            handoff = (project / ".chaos-engine-state" / "heal-handoff.md").read_text(
-                encoding="utf-8"
-            )
+            handoff = (project / ".chaos-engine-state" / "heal-handoff.md").read_text(encoding="utf-8")
             self.assertNotIn(secret, output)
             self.assertNotIn(secret, handoff)
             self.assertIn("<redacted:env>", output)
@@ -260,11 +189,7 @@ class RedactionTests(unittest.TestCase):
             reporter = BOOTSTRAP.InstallReporter(stream=io.StringIO())
             reporter.traces.append((1.0, "home /home/secret/proj token=super-secret"))
             with unittest.mock.patch.object(BOOTSTRAP, "redact", side_effect=RuntimeError("boom")):
-                BOOTSTRAP.write_failure_artifacts(
-                    project,
-                    reporter,
-                    RuntimeError("home /home/secret/proj token=super-secret"),
-                )
+                BOOTSTRAP.write_failure_artifacts(project, reporter, RuntimeError("home /home/secret/proj token=super-secret"), )
             console = (state / "install-console.log").read_text(encoding="utf-8")
             doctor = (state / "doctor-failure.json").read_text(encoding="utf-8")
             self.assertIn("redaction failed; artifact withheld", console + doctor)
@@ -272,20 +197,11 @@ class RedactionTests(unittest.TestCase):
             self.assertNotIn("/home/secret", console + doctor)
 
     def test_telemetry_allowlist_drops_other_keys(self) -> None:
-        kept = BOOTSTRAP.telemetry_allowlist(
-            {
-                "os_name": "Linux",
-                "HOME": "/home/someone",
-                "GITHUB_TOKEN": "ghp_" + "A" * 20,
-                "kernel": "6.8.0",
-            }
-        )
+        kept = BOOTSTRAP.telemetry_allowlist({"os_name": "Linux", "HOME": "/home/someone", "GITHUB_TOKEN": "ghp_" + "A" * 20, "kernel": "6.8.0", })
         self.assertEqual({"os_name": "Linux", "kernel": "6.8.0"}, kept)
 
     def test_controls_stripped_from_external_error_text(self) -> None:
-        cause = BOOTSTRAP.one_line_cause(
-            RuntimeError("branch\x1b[31m hidden\x00 name\x1b[0m")
-        )
+        cause = BOOTSTRAP.one_line_cause(RuntimeError("branch\x1b[31m hidden\x00 name\x1b[0m"))
         self.assertNotIn("\x1b", cause)
         self.assertNotIn("\x00", cause)
         self.assertIn("hidden", cause)

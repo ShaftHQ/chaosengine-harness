@@ -110,11 +110,7 @@ class FailureDiagnosticTest(unittest.TestCase):
             home = str(Path.home())
             error = OSError(f"failed under {home} with token super-secret-value")
             error.winerror = 32
-            with mock.patch.dict(
-                os.environ,
-                {"GITHUB_TOKEN": "super-secret-value", "CHAOS_ENGINE_OFFLINE": "1"},
-                clear=False,
-            ):
+            with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "super-secret-value", "CHAOS_ENGINE_OFFLINE": "1"}, clear=False, ):
                 path = bootstrap.write_last_install_failure(project, error, step="Replace overlay")
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("super-secret-value", text)

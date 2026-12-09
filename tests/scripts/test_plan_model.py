@@ -14,28 +14,11 @@ import plan_model  # noqa: E402
 
 
 def _approval(*, required: bool = False, state: str = "approved", revision: int = 1) -> dict:
-    return {
-        "required": required,
-        "state": state,
-        "revision": revision,
-        "by": "owner" if state == "approved" else "",
-        "at": "",
-        "ref": "",
-        "comments": [],
-    }
+    return {"required": required, "state": state, "revision": revision, "by": "owner" if state == "approved" else "", "at": "", "ref": "", "comments": [], }
 
 
 def _plan(steps: list[dict], **extra) -> dict:
-    body = {
-        "schema": plan_model.SCHEMA,
-        "task": "sample",
-        "goal": "",
-        "explanation": "",
-        "revision": 1,
-        "approval": _approval(),
-        "steps": steps,
-        "walkthrough": None,
-    }
+    body = {"schema": plan_model.SCHEMA, "task": "sample", "goal": "", "explanation": "", "revision": 1, "approval": _approval(), "steps": steps, "walkthrough": None, }
     body.update(extra)
     return body
 
@@ -48,10 +31,7 @@ def test_schema_enums_match_the_model():
 
 
 def test_each_defect_has_one_message():
-    steps = [
-        {"id": "s1", "title": "   ", "status": "nope"},
-        {"id": "s1", "title": "Ok", "status": "pending"},
-    ]
+    steps = [{"id": "s1", "title": "   ", "status": "nope"}, {"id": "s1", "title": "Ok", "status": "pending"}, ]
     errors = plan_model.validate(_plan(steps))
     assert errors.count("empty title: s1") == 1
     assert errors.count("unknown status: nope") == 1
@@ -65,16 +45,10 @@ def test_too_many_steps():
 
 
 def test_depends_on_must_exist_and_be_acyclic():
-    chain = [
-        plan_model.blank_step("s1", "One"),
-        plan_model.blank_step("s2", "Two"),
-    ]
+    chain = [plan_model.blank_step("s1", "One"), plan_model.blank_step("s2", "Two"), ]
     chain[1]["dependsOn"] = ["s1"]
     assert plan_model.validate(_plan(chain)) == []
-    broken = [
-        {"id": "s1", "title": "One", "status": "pending", "dependsOn": ["s2"]},
-        {"id": "s2", "title": "Two", "status": "pending", "dependsOn": ["s1", "s9"]},
-    ]
+    broken = [{"id": "s1", "title": "One", "status": "pending", "dependsOn": ["s2"]}, {"id": "s2", "title": "Two", "status": "pending", "dependsOn": ["s1", "s9"]}, ]
     errors = plan_model.validate(_plan(broken))
     assert errors.count("dependsOn missing: s9") == 1
     assert sum(item.startswith("dependsOn cycle:") for item in errors) == 1
@@ -123,12 +97,7 @@ def test_host_status_map():
 def test_fold_todowrite_and_unknown(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path))
     plan_model.save(plan_model.fresh_plan("sample", [plan_model.blank_step("s1", "Old")], now=0))
-    payload = {
-        "todos": [
-            {"content": "Reproduce", "status": "completed"},
-            {"content": "Patch", "status": "in_progress", "activeForm": "Patching"},
-        ]
-    }
+    payload = {"todos": [{"content": "Reproduce", "status": "completed"}, {"content": "Patch", "status": "in_progress", "activeForm": "Patching"}, ]}
     folded = plan_model.fold_tool_call("TodoWrite", payload, [])
     assert folded is not None
     assert [step["status"] for step in folded] == ["done", "in_progress"]
@@ -143,11 +112,7 @@ def test_fold_todowrite_and_unknown(tmp_path, monkeypatch, capsys):
 
 def test_on_checkpoint_matches_step_id_only(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path))
-    plan = plan_model.fresh_plan(
-        "sample",
-        [plan_model.blank_step("s1", "One"), plan_model.blank_step("s3", "Three")],
-        now=0,
-    )
+    plan = plan_model.fresh_plan("sample", [plan_model.blank_step("s1", "One"), plan_model.blank_step("s3", "Three")], now=0, )
     plan_model.save(plan)
     assert plan_model.on_checkpoint("sample", "s3", now=5) is True
     assert plan_model.on_checkpoint("sample", "other") is False

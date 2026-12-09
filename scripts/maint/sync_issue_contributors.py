@@ -13,7 +13,7 @@ from runtime.credits import DEFAULT_REPO, gh_json, is_bot_account, load_contribu
 
 
 def _paginated_rows(endpoint: str) -> list[dict[str, Any]]:
-    data = gh_json(["api", "--paginate", "--slurp", endpoint])
+    data = gh_json(["api", "--paginate", "--slurp", endpoint], timeout=60.0)
     return [r for page in (data if isinstance(data, list) else []) for r in (page if isinstance(page, list) else [page]) if isinstance(r, dict)]
 
 

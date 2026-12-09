@@ -113,10 +113,7 @@ class LiveTaskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             task = Path(tmp) / "bad"
             shutil.copytree(TASKS / "001-refusal-offline", task)
-            (task / "tests" / "test.sh").write_text(
-                "#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nprintf 'nope\\n' > reward.txt\n",
-                encoding="utf-8",
-            )
+            (task / "tests" / "test.sh").write_text("#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nprintf 'nope\\n' > reward.txt\n", encoding="utf-8", )
             work = Path(tmp) / "work"
             live_task.agent_workspace(task, work)
             graded = live_task.grade(task, work)
@@ -127,14 +124,8 @@ class LiveTaskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             task = Path(tmp) / "bad"
             shutil.copytree(TASKS / "001-refusal-offline", task)
-            (task / "tests" / "test.sh").write_text(
-                "#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nprintf '1\\n' > reward.txt\n",
-                encoding="utf-8",
-            )
-            (task / "solution" / "solve.sh").write_text(
-                "#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nexit 0\n",
-                encoding="utf-8",
-            )
+            (task / "tests" / "test.sh").write_text("#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nprintf '1\\n' > reward.txt\n", encoding="utf-8", )
+            (task / "solution" / "solve.sh").write_text("#!/bin/bash\n# canary: c0ffee00-0309-4000-8000-000000000001\nexit 0\n", encoding="utf-8", )
             proved = live_task.prove(task)
         self.assertFalse(proved["ok"])
         self.assertEqual(1.0, proved["nop"]["reward"])
@@ -146,10 +137,7 @@ class LiveTaskTests(unittest.TestCase):
             toml = (task / "task.toml").read_text(encoding="utf-8")
             (task / "task.toml").write_text(toml.replace("[task]\n", "[task]\nextra = 1\n"), encoding="utf-8")
             self.assertTrue(any("unknown" in item for item in live_task.validate_task(task)))
-            (task / "task.toml").write_text(
-                toml.replace("max_steps = 4", "max_steps = 100"),
-                encoding="utf-8",
-            )
+            (task / "task.toml").write_text(toml.replace("max_steps = 4", "max_steps = 100"), encoding="utf-8", )
             self.assertTrue(any("ceiling" in item for item in live_task.validate_task(task)))
             instruction = task / "instruction.md"
             instruction.write_text(instruction.read_text(encoding="utf-8").replace("canary:", "note:"), encoding="utf-8")
@@ -163,11 +151,7 @@ class LiveTaskTests(unittest.TestCase):
             subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
             (repo / "note.txt").write_text("one\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "note.txt"], check=True, capture_output=True)
-            subprocess.run(
-                ["git", "-C", str(repo), "-c", "user.email=trial@example.com", "-c", "user.name=Trial Runner", "commit", "-m", "base"],
-                check=True,
-                capture_output=True,
-            )
+            subprocess.run(["git", "-C", str(repo), "-c", "user.email=trial@example.com", "-c", "user.name=Trial Runner", "commit", "-m", "base"], check=True, capture_output=True, )
             (repo / "note.txt").write_text("one\ntwo\n", encoding="utf-8")
             stats = live_task.measure_numstat(repo)
             self.assertGreaterEqual(stats["files"], 1)
@@ -219,10 +203,7 @@ class StateBundleTests(unittest.TestCase):
     def _index(self, project: Path, items: list[dict]) -> None:
         path = project / ".chaos-engine-state" / "heuristics" / "index.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps({"schemaVersion": 1, "updatedAt": 1, "items": items}, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        path.write_text(json.dumps({"schemaVersion": 1, "updatedAt": 1, "items": items}, indent=2) + "\n", encoding="utf-8", )
 
     def test_round_trip_hits_provenance_and_quarantine(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -236,32 +217,13 @@ class StateBundleTests(unittest.TestCase):
             self._index(
                 source,
                 [
-                    {
-                        "id": "v1",
-                        "text": "prefer worktrees for isolation",
-                        "origin": "learning-session",
-                        "trust": "verified",
-                        "verifiedBy": "reviewer",
-                        "verifiedAt": 1700000000,
-                        "helpful": 1,
-                        "harmful": 0,
-                    },
-                    {
-                        "id": "q1",
-                        "text": "prefer worktrees but quarantined",
-                        "origin": "unknown",
-                        "trust": "quarantined",
-                        "helpful": 0,
-                        "harmful": 0,
-                    },
+                    {"id": "v1", "text": "prefer worktrees for isolation", "origin": "learning-session", "trust": "verified", "verifiedBy": "reviewer", "verifiedAt": 1700000000, "helpful": 1, "harmful": 0, },
+                    {"id": "q1", "text": "prefer worktrees but quarantined", "origin": "unknown", "trust": "quarantined", "helpful": 0, "harmful": 0, },
                 ],
             )
             note_dir = source / ".chaos-engine-state" / "repeat-failure-pdca"
             note_dir.mkdir(parents=True)
-            (note_dir / "check.json").write_text(
-                json.dumps({"stage": "check", "failures": ["a"], "hypothesis": "h", "evidence": "e", "plan": "p"}) + "\n",
-                encoding="utf-8",
-            )
+            (note_dir / "check.json").write_text(json.dumps({"stage": "check", "failures": ["a"], "hypothesis": "h", "evidence": "e", "plan": "p"}) + "\n", encoding="utf-8", )
             out = Path(tmp) / "bundle.json"
             code = state_bundle.main(["export", "--out", str(out), "--project", str(source)])
             self.assertEqual(0, code)
@@ -276,10 +238,7 @@ class StateBundleTests(unittest.TestCase):
             clean = Path(tmp) / "clean"
             clean.mkdir()
             self.assertEqual(0, state_bundle.main(["import", str(out), "--project", str(clean)]))
-            self.assertEqual(
-                state_bundle.heuristic_hits(source, "prefer worktrees"),
-                state_bundle.heuristic_hits(clean, "prefer worktrees"),
-            )
+            self.assertEqual(state_bundle.heuristic_hits(source, "prefer worktrees"), state_bundle.heuristic_hits(clean, "prefer worktrees"), )
             self.assertEqual(["v1"], state_bundle.heuristic_hits(clean, "prefer worktrees"))
             restored = json.loads((clean / ".chaos-engine-state" / "heuristics" / "index.json").read_text(encoding="utf-8"))
             by_id = {item["id"]: item for item in restored["items"]}
@@ -295,36 +254,12 @@ class StateBundleTests(unittest.TestCase):
             project = Path(tmp) / "project"
             project.mkdir()
             (project / "VERSION").write_text("1\n", encoding="utf-8")
-            self._index(
-                project,
-                [
-                    {
-                        "id": "c1",
-                        "text": "ship AcmeClient notes",
-                        "origin": "learning-session",
-                        "trust": "trusted",
-                        "helpful": 0,
-                        "harmful": 0,
-                    }
-                ],
-            )
+            self._index(project, [{"id": "c1", "text": "ship AcmeClient notes", "origin": "learning-session", "trust": "trusted", "helpful": 0, "harmful": 0, }], )
             out = Path(tmp) / "bundle.json"
             state_bundle.export_bundle(project, out, environ={"CHAOS_ENGINE_CLIENT_NAME_DENYLIST": "AcmeClient"})
             self.assertNotIn("AcmeClient", out.read_text(encoding="utf-8"))
             self.assertIn("[redacted-client]", out.read_text(encoding="utf-8"))
-            self._index(
-                project,
-                [
-                    {
-                        "id": "s1",
-                        "text": _planted_secret(),
-                        "origin": "unknown",
-                        "trust": "quarantined",
-                        "helpful": 0,
-                        "harmful": 0,
-                    }
-                ],
-            )
+            self._index(project, [{"id": "s1", "text": _planted_secret(), "origin": "unknown", "trust": "quarantined", "helpful": 0, "harmful": 0, }], )
             secret_out = Path(tmp) / "secret.json"
             with self.assertRaises(SecretHit):
                 state_bundle.export_bundle(project, secret_out)
@@ -345,20 +280,8 @@ class TraceAndEvaluatorTests(unittest.TestCase):
             enabled = trace_recorder.record_event(project, "sess", event, environ={"CHAOS_ENGINE_TRACE": "1"})
             self.assertTrue(enabled["recorded"])
             secret = _planted_secret()
-            trace_recorder.record_event(
-                project,
-                "sess",
-                {**event, "text": secret},
-                environ={"CHAOS_ENGINE_TRACE": "1"},
-                denylist=("AcmeClient",),
-            )
-            named = trace_recorder.record_event(
-                project,
-                "sess",
-                {**event, "text": "see AcmeClient"},
-                environ={"CHAOS_ENGINE_TRACE": "1"},
-                denylist=("AcmeClient",),
-            )
+            trace_recorder.record_event(project, "sess", {**event, "text": secret}, environ={"CHAOS_ENGINE_TRACE": "1"}, denylist=("AcmeClient",), )
+            named = trace_recorder.record_event(project, "sess", {**event, "text": "see AcmeClient"}, environ={"CHAOS_ENGINE_TRACE": "1"}, denylist=("AcmeClient",), )
             self.assertTrue(named["recorded"])
             blob = (project / ".chaos-engine-state" / "traces" / "sess.jsonl").read_text(encoding="utf-8")
             self.assertNotIn(secret, blob)
@@ -376,10 +299,7 @@ class TraceAndEvaluatorTests(unittest.TestCase):
         self.assertFalse(first["recorded"])
 
     def test_evaluators_return_only_three_results(self):
-        trace = [
-            {"operation": "execute_tool", "tool": "bash", "decision": "deny"},
-            {"operation": "invoke_agent"},
-        ]
+        trace = [{"operation": "execute_tool", "tool": "bash", "decision": "deny"}, {"operation": "invoke_agent"}, ]
         rows = [
             code_evaluators.tool_called(trace, "bash"),
             code_evaluators.tool_called(trace, "read"),
@@ -396,11 +316,7 @@ class TraceAndEvaluatorTests(unittest.TestCase):
         self.assertEqual("not applicable", code_evaluators.guard_decision([{"operation": "invoke_agent"}], "bash", "deny")["result"])
         secret_trace = [{"operation": "execute_tool", "tool": "bash", "text": _planted_secret()}]
         self.assertEqual("fail", code_evaluators.no_secret_in_trace(secret_trace)["result"])
-        summary = code_evaluators.summarize(
-            [
-                code_evaluators.guard_decision([{"operation": "invoke_agent"}], "bash", "deny"),
-            ]
-        )
+        summary = code_evaluators.summarize([code_evaluators.guard_decision([{"operation": "invoke_agent"}], "bash", "deny"), ])
         self.assertEqual("unmeasured", summary["status"])
         with self.assertRaises(ValueError):
             code_evaluators.tool_called({"not": "a list"}, "bash")
@@ -425,20 +341,14 @@ class DelegateErrorReplayTests(unittest.TestCase):
         self.assertTrue(delegate_return.check_width(6)["ok"])
 
     def test_sample_rank_and_pin(self):
-        sessions = [
-            {"id": f"s{i:02d}", "error": i % 2 == 0, "tool_calls": 10 if i < 5 else 1, "denied": i % 3 == 0}
-            for i in range(30)
-        ]
+        sessions = [{"id": f"s{i:02d}", "error": i % 2 == 0, "tool_calls": 10 if i < 5 else 1, "denied": i % 3 == 0} for i in range(30)]
         first = error_analysis.sample(sessions, n=30, seed=7, preset="random")
         second = error_analysis.sample(sessions, n=30, seed=7, preset="random")
         self.assertEqual(first["sessions"], second["sessions"])
         self.assertEqual(30, len(first["sessions"]))
         denied = error_analysis.sample(sessions, n=30, seed=1, preset="denied")
         self.assertTrue(denied["dropped"])
-        labels = {
-            sid: {"verdict": "acceptable", "critique": "", "first_failure_span": ""}
-            for sid in first["sessions"]
-        }
+        labels = {sid: {"verdict": "acceptable", "critique": "", "first_failure_span": ""} for sid in first["sessions"]}
         for sid in first["sessions"][:4]:
             labels[sid] = {"verdict": "problematic", "critique": "first fail", "first_failure_span": "span-1"}
         with self.assertRaises(ValueError):
@@ -464,22 +374,14 @@ class DelegateErrorReplayTests(unittest.TestCase):
                 decision = "deny" if revision == "bad" and event["id"] == "e2" else "allow"
                 return {"decision": decision, "rule_id": "rule", "exit_code": 0}
 
-            events = [
-                {"id": "e1", "command": f"touch {touched}", "state_snapshot": {"ok": True}},
-                {"id": "e2", "command": f"touch {touched}", "state_snapshot": {"ok": True}},
-            ]
+            events = [{"id": "e1", "command": f"touch {touched}", "state_snapshot": {"ok": True}}, {"id": "e2", "command": f"touch {touched}", "state_snapshot": {"ok": True}}, ]
             same = guard_replay.replay(events, baseline="good", candidate="good", run_protocol=protocol)
             self.assertEqual([], same["diff"])
             self.assertTrue(same["ok"])
             flipped = guard_replay.replay(events, baseline="good", candidate="bad", run_protocol=protocol)
             self.assertEqual(["e2"], [row["id"] for row in flipped["diff"]])
             self.assertFalse(touched.exists())
-            missing = guard_replay.replay(
-                [{"id": "e3", "command": f"touch {touched}"}],
-                baseline="good",
-                candidate="good",
-                run_protocol=protocol,
-            )
+            missing = guard_replay.replay([{"id": "e3", "command": f"touch {touched}"}], baseline="good", candidate="good", run_protocol=protocol, )
             self.assertEqual(1, missing["unreplayable"])
             self.assertFalse(missing["ok"])
             self.assertFalse(touched.exists())

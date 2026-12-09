@@ -32,17 +32,7 @@ def _module(name: str, path: Path):
 
 def _env(**overrides):
     env = dict(os.environ)
-    for key in (
-        "GROK_HOOK_EVENT",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CURSOR_TRACE_ID",
-        "CHAOS_ENGINE_USER_PAYLOAD",
-        "CHAOS_ENGINE_USER_DIR",
-        "CHAOS_ENGINE_USER_HOME",
-        "CHAOS_ENGINE_HOOK_LAYER",
-        "CHAOS_ENGINE_HOST",
-        "CHAOS_ENGINE_HOOK_EVENT",
-    ):
+    for key in ("GROK_HOOK_EVENT", "CLAUDE_CODE_ENTRYPOINT", "CURSOR_TRACE_ID", "CHAOS_ENGINE_USER_PAYLOAD", "CHAOS_ENGINE_USER_DIR", "CHAOS_ENGINE_USER_HOME", "CHAOS_ENGINE_HOOK_LAYER", "CHAOS_ENGINE_HOST", "CHAOS_ENGINE_HOOK_EVENT", ):
         env.pop(key, None)
     env["CHAOS_ENGINE_USER_DIR"] = str(Path(os.environ.get("TMPDIR") or "/tmp") / "ce-nonexistent-user-dir")
     env.update(overrides)
@@ -97,11 +87,7 @@ class LaunchLayerParityTests(unittest.TestCase):
             (project / "sub").mkdir()
             outside = Path(temporary) / "outside"
             outside.mkdir()
-            completed = _run_python(
-                ["claude", "SessionStart", "--layer", "user"],
-                cwd=outside,
-                payload={"session_id": "sess-parity-sub", "cwd": str(project / "sub")},
-            )
+            completed = _run_python(["claude", "SessionStart", "--layer", "user"], cwd=outside, payload={"session_id": "sess-parity-sub", "cwd": str(project / "sub")}, )
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertEqual({}, json.loads(completed.stdout))
 
@@ -111,15 +97,7 @@ class LaunchLayerParityTests(unittest.TestCase):
             completed = _run_python(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=project,
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {
-                        "id": "toolu_parity",
-                        "name": "run_command",
-                        "args": {"CommandLine": "rm -rf /"},
-                    },
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity", "name": "run_command", "args": {"CommandLine": "rm -rf /"}, }, },
             )
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertEqual({"decision": "allow"}, json.loads(completed.stdout))
@@ -128,25 +106,13 @@ class LaunchLayerParityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             outside = Path(temporary) / "outside"
             outside.mkdir()
-            payload = {
-                "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {
-                        "id": "toolu_parity-out",
-                        "name": "run_command",
-                        "args": {"CommandLine": "rm -rf /"},
-                    },
-            }
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-out", "name": "run_command", "args": {"CommandLine": "rm -rf /"}, }, }
             allowed = _run_python(["antigravity", "PreToolUse", "--layer", "user"], cwd=outside, payload=payload)
             self.assertEqual(0, allowed.returncode, allowed.stderr)
             self.assertEqual({"decision": "allow"}, json.loads(allowed.stdout))
             self.assertNotIn("Traceback", allowed.stderr)
 
-            ignored = _run_python(
-                ["claude", "PreToolUse", "--layer", "user"],
-                cwd=outside,
-                payload={"hook_event_name": "PreToolUse", "tool_name": "Bash"},
-            )
+            ignored = _run_python(["claude", "PreToolUse", "--layer", "user"], cwd=outside, payload={"hook_event_name": "PreToolUse", "tool_name": "Bash"}, )
             self.assertEqual(0, ignored.returncode, ignored.stderr)
             self.assertEqual("", ignored.stdout.strip())
             self.assertNotIn("Traceback", ignored.stderr)
@@ -159,34 +125,18 @@ class LaunchLayerParityTests(unittest.TestCase):
             outside = root / "outside"
             outside.mkdir()
 
-            owned = _run_node(
-                ["gemini", "SessionStart", "--layer", "user"],
-                cwd=project,
-                payload={"session_id": "sess-parity-js"},
-            )
+            owned = _run_node(["gemini", "SessionStart", "--layer", "user"], cwd=project, payload={"session_id": "sess-parity-js"}, )
             self.assertEqual(0, owned.returncode, owned.stderr)
             self.assertEqual({}, json.loads(owned.stdout))
 
-            owned_sub = _run_node(
-                ["gemini", "PreToolUse", "--layer", "user"],
-                cwd=project / "sub",
-                payload={"session_id": "sess-parity-js-sub", "cwd": str(project / "sub")},
-            )
+            owned_sub = _run_node(["gemini", "PreToolUse", "--layer", "user"], cwd=project / "sub", payload={"session_id": "sess-parity-js-sub", "cwd": str(project / "sub")}, )
             self.assertEqual(0, owned_sub.returncode, owned_sub.stderr)
             self.assertEqual({}, json.loads(owned_sub.stdout))
 
             outside_allowed = _run_node(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=outside,
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {
-                        "id": "toolu_parity-js",
-                        "name": "run_command",
-                        "args": {"CommandLine": "rm -rf /"},
-                    },
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-js", "name": "run_command", "args": {"CommandLine": "rm -rf /"}, }, },
             )
             self.assertEqual(0, outside_allowed.returncode, outside_allowed.stderr)
             self.assertEqual({"decision": "allow"}, json.loads(outside_allowed.stdout))
@@ -200,36 +150,20 @@ class LaunchLayerParityTests(unittest.TestCase):
             outside = root / "outside"
             outside.mkdir()
 
-            py_owned = _run_python(
-                ["gemini", "SessionStart", "--layer", "user"],
-                cwd=gemini_project,
-                payload={"session_id": "sess-parity-p1"},
-            )
-            js_owned = _run_node(
-                ["gemini", "SessionStart", "--layer", "user"],
-                cwd=gemini_project,
-                payload={"session_id": "sess-parity-p1"},
-            )
+            py_owned = _run_python(["gemini", "SessionStart", "--layer", "user"], cwd=gemini_project, payload={"session_id": "sess-parity-p1"}, )
+            js_owned = _run_node(["gemini", "SessionStart", "--layer", "user"], cwd=gemini_project, payload={"session_id": "sess-parity-p1"}, )
             self.assertEqual(py_owned.returncode, js_owned.returncode)
             self.assertEqual(json.loads(py_owned.stdout), json.loads(js_owned.stdout))
 
             py_agy_owned = _run_python(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=agy_project,
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {"id": "toolu_parity-p2", "name": "run_command", "args": {"CommandLine": "rm -rf /"}},
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-p2", "name": "run_command", "args": {"CommandLine": "rm -rf /"}}, },
             )
             js_agy_owned = _run_node(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=agy_project,
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {"id": "toolu_parity-p2", "name": "run_command", "args": {"CommandLine": "rm -rf /"}},
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-p2", "name": "run_command", "args": {"CommandLine": "rm -rf /"}}, },
             )
             self.assertEqual(py_agy_owned.returncode, js_agy_owned.returncode)
             self.assertEqual(json.loads(py_agy_owned.stdout), json.loads(js_agy_owned.stdout))
@@ -237,20 +171,12 @@ class LaunchLayerParityTests(unittest.TestCase):
             py_outside = _run_python(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=root / "outside",
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {"id": "toolu_parity-p3", "name": "run_command", "args": {"CommandLine": "rm -rf /"}},
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-p3", "name": "run_command", "args": {"CommandLine": "rm -rf /"}}, },
             )
             js_outside = _run_node(
                 ["antigravity", "PreToolUse", "--layer", "user"],
                 cwd=root / "outside",
-                payload={
-                    "hook_event_name": "PreToolUse",
-                    "tool_name": "run_command",
-                    "tool_call": {"id": "toolu_parity-p3", "name": "run_command", "args": {"CommandLine": "rm -rf /"}},
-                },
+                payload={"hook_event_name": "PreToolUse", "tool_name": "run_command", "tool_call": {"id": "toolu_parity-p3", "name": "run_command", "args": {"CommandLine": "rm -rf /"}}, },
             )
             self.assertEqual(py_outside.returncode, js_outside.returncode)
             self.assertEqual(json.loads(py_outside.stdout), json.loads(js_outside.stdout))
@@ -262,9 +188,7 @@ class LaunchLayerParityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / ".chaos-engine" / "hooks").mkdir(parents=True)
-            (root / ".chaos-engine" / "hooks" / "guard.py").write_text(
-                'import json; print(json.dumps({"decision":"allow"}))\n', encoding="utf-8"
-            )
+            (root / ".chaos-engine" / "hooks" / "guard.py").write_text('import json; print(json.dumps({"decision":"allow"}))\n', encoding="utf-8")
             payload = {"hook_event_name": "PreToolUse", "tool_name": "totally_unknown_tool"}
             py_res = _run_python(["antigravity", "PreToolUse"], cwd=root, payload=payload)
             js_res = _run_node(["antigravity", "PreToolUse"], cwd=root, payload=payload)

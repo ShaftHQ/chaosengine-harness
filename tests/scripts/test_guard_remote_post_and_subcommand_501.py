@@ -32,11 +32,7 @@ class TestGhRemotePostPolish(unittest.TestCase):
     """#501 / #508: gh issue create with --body should pass when no subshell."""
 
     def test_gh_issue_create_remote_post_not_blocked_by_body_verbs(self):
-        cmd = (
-            'gh issue create --repo ShaftHQ/chaosengine-harness '
-            '--title "force push" '
-            '--body "tool.py force-push-approve records rm -rf and git reset --hard"'
-        )
+        cmd = ('gh issue create --repo ShaftHQ/chaosengine-harness ' '--title "force push" ' '--body "tool.py force-push-approve records rm -rf and git reset --hard"')
         with tempfile.TemporaryDirectory() as td:
             self.assertFalse(guard.mutation_command(cmd))
             self.assertFalse(guard._command_is_destructive(cmd))
@@ -49,11 +45,7 @@ class TestGhRemotePostPolish(unittest.TestCase):
             subprocess.run(["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True)
             (repo / "keep.txt").write_text("x", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
-            subprocess.run(
-                ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                 "-c", "commit.gpgsign=false", "commit", "-qm", "init"],
-                cwd=str(repo), check=True,
-            )
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "init"], cwd=str(repo), check=True, )
             precious = repo / "precious.txt"
             precious.write_text("only copy", encoding="utf-8")
             cmd = f'gh issue create --title t --body "$(rm -rf {precious})"'
@@ -75,16 +67,7 @@ class TestBashSubcommandScoping(unittest.TestCase):
         return p
 
     def test_bash_script_show_subcommand_ignores_mutating_sibling_function(self):
-        script_content = (
-            '# Azure DevOps PR helper\n'
-            'show() {\n'
-            '    echo "$1"\n'
-            '}\n'
-            'cleanup_old() {\n'
-            '    python3 -c "import sys, shutil; shutil.rmtree(sys.argv[1])"\n'
-            '    rm -rf "$UNRESOLVED"\n'
-            '}\n'
-        )
+        script_content = ('# Azure DevOps PR helper\n' 'show() {\n' '    echo "$1"\n' '}\n' 'cleanup_old() {\n' '    python3 -c "import sys, shutil; shutil.rmtree(sys.argv[1])"\n' '    rm -rf "$UNRESOLVED"\n' '}\n')
 
         with tempfile.TemporaryDirectory() as tmp:
             tmppath = Path(tmp)

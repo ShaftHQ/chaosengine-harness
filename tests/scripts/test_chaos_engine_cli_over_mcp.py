@@ -74,10 +74,7 @@ class CliOverMcpTests(unittest.TestCase):
     def test_omit_product_mcp_from_defaults(self):
         # #5943 FR-005: CE catalog never publishes shaft-mcp.
         servers = {"shaft-mcp": {}, "shaft_mcp": {}, "keep": {}}
-        self.assertEqual(
-            {"keep": {}},
-            self.policy.omit_product_mcp_from_defaults(servers),
-        )
+        self.assertEqual({"keep": {}}, self.policy.omit_product_mcp_from_defaults(servers), )
         self.assertTrue(self.policy.is_product_mcp_id("shaft-mcp"))
         self.assertFalse(self.policy.is_product_mcp_id("chaosengine-memory"))
 
@@ -94,17 +91,7 @@ class CliOverMcpTests(unittest.TestCase):
         self.assertIn("deep_research.py", research)
 
     def test_nine_hosts_and_report_only_tool_bytes(self):
-        hosts = {
-            "claude",
-            "codex",
-            "grok",
-            "gemini",
-            "copilot",
-            "opencode",
-            "cursor",
-            "antigravity",
-            "grok-bot",
-        }
+        hosts = {"claude", "codex", "grok", "gemini", "copilot", "opencode", "cursor", "antigravity", "grok-bot", }
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary) / "home"
             home.mkdir()
@@ -119,24 +106,10 @@ class CliOverMcpTests(unittest.TestCase):
             project = Path(temporary) / "proj"
             settings = project / ".gemini" / "settings.json"
             settings.parent.mkdir(parents=True)
-            settings.write_text(
-                json.dumps(
-                    {
-                        "mcpServers": {
-                            "mempalace": {
-                                "env": {"MEMPALACE_BACKEND": "chroma"},
-                                "tools": [{"name": "palace_query"}],
-                            }
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            settings.write_text(json.dumps({"mcpServers": {"mempalace": {"env": {"MEMPALACE_BACKEND": "chroma"}, "tools": [{"name": "palace_query"}], }}}), encoding="utf-8", )
             overlay = load(runtime_root(ROOT) / "overlay_match.py", "ce_overlay_cli_ws3")
             mismatches = overlay.host_backend_mismatches(project)
-            self.assertTrue(
-                any(".gemini/settings.json" in item and "chroma" in item for item in mismatches)
-            )
+            self.assertTrue(any(".gemini/settings.json" in item and "chroma" in item for item in mismatches))
             clean = {"status": "healthy", "components": {}}
             overlay.apply_mempalace_backend_doctor(clean, Path(temporary) / "empty")
             row = clean["components"]["mcp-tool-bytes"]

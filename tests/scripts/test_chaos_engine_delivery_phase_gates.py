@@ -52,19 +52,8 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
         # Load guard after reflection helpers exist
         guard = load_module("ce_guard_gates", "hooks/guard.py")
         with tempfile.TemporaryDirectory() as temporary:
-            env = {
-                **os.environ,
-                "TMPDIR": temporary,
-                "TEMP": temporary,
-                "CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT": "1",
-                "CHAOS_ENGINE_HOST": "claude",
-            }
-            event = {
-                "hook_event_name": "PreToolUse",
-                "session_id": "enforce-research",
-                "tool_name": "Bash",
-                "tool_input": {"command": "echo changed > out.txt"},
-            }
+            env = {**os.environ, "TMPDIR": temporary, "TEMP": temporary, "CHAOS_ENGINE_ENFORCE_RESEARCH_RECEIPT": "1", "CHAOS_ENGINE_HOST": "claude", }
+            event = {"hook_event_name": "PreToolUse", "session_id": "enforce-research", "tool_name": "Bash", "tool_input": {"command": "echo changed > out.txt"}, }
             with unittest.mock.patch.dict(os.environ, env, clear=False):
                 code = guard._run_event(event, "claude")
                 self.assertEqual(2, code)
@@ -84,10 +73,7 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
 
     def test_receipt_accepts_an_http_route_and_rejects_a_machine_path(self):
         safe = self.reflection._safe_text
-        self.assertEqual(
-            "POST /upload/policies returned 201",
-            safe("proof", "POST /upload/policies returned 201"),
-        )
+        self.assertEqual("POST /upload/policies returned 201", safe("proof", "POST /upload/policies returned 201"), )
         self.assertEqual("user: the owner", safe("proof", "user: the owner"))
         with self.assertRaises(ValueError):
             safe("proof", "wrote /home/ada/notes")
@@ -100,10 +86,7 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
         root_resolved = ROOT.resolve()
         for name in ("reflection.py", "guard.py"):
             source = (hooks_root(ROOT) / name).read_bytes()
-            for copy in (
-                ROOT / "plugins/chaos-engine/hooks" / name,
-                ROOT / ".chaos-engine/hooks" / name,
-            ):
+            for copy in (ROOT / "plugins/chaos-engine/hooks" / name, ROOT / ".chaos-engine/hooks" / name, ):
                 if not copy.is_file() or not copy.resolve().is_relative_to(root_resolved):
                     continue
                 self.assertEqual(source, copy.read_bytes(), str(copy))
@@ -113,20 +96,8 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
         controller = hooks_root(ROOT) / "reflection.py"
         session = "receipt-route"
         with tempfile.TemporaryDirectory() as temporary:
-            environment = {
-                **os.environ,
-                "TMPDIR": temporary,
-                "TEMP": temporary,
-                "CHAOS_ENGINE_STORE_REFRESH": "0",
-            }
-            failure = {
-                "hook_event_name": "PostToolUse",
-                "cwd": temporary,
-                "tool_name": "Bash",
-                "tool_input": {"command": "python3 -m unittest focused"},
-                "tool_response": {"status": "failed", "exit_code": 1},
-                "session_id": session,
-            }
+            environment = {**os.environ, "TMPDIR": temporary, "TEMP": temporary, "CHAOS_ENGINE_STORE_REFRESH": "0", }
+            failure = {"hook_event_name": "PostToolUse", "cwd": temporary, "tool_name": "Bash", "tool_input": {"command": "python3 -m unittest focused"}, "tool_response": {"status": "failed", "exit_code": 1}, "session_id": session, }
 
             def run(event: dict) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(  # nosec B603 - fixed interpreter and hook.
@@ -148,36 +119,15 @@ class DeliveryPhaseGatesTests(unittest.TestCase):
                 "--proof 'POST /upload/policies returned 201 and token: s3cret-value' "
                 "--outcome 'The receipt command is allowed.'"
             )
-            allowed = run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "cwd": temporary,
-                    "tool_name": "Bash",
-                    "tool_input": {"command": receipt},
-                    "session_id": session,
-                }
-            )
+            allowed = run({"hook_event_name": "PreToolUse", "cwd": temporary, "tool_name": "Bash", "tool_input": {"command": receipt}, "session_id": session, })
             self.assertEqual(0, allowed.returncode, allowed.stdout + allowed.stderr)
             self.assertNotIn("operation boundary", (allowed.stdout + allowed.stderr).casefold())
             self.assertNotIn("Reflection required", allowed.stdout)
-            joined = run(
-                {
-                    "hook_event_name": "PreToolUse",
-                    "cwd": temporary,
-                    "tool_name": "Bash",
-                    "tool_input": {"command": receipt + "; git commit -m fix"},
-                    "session_id": session,
-                }
-            )
+            joined = run({"hook_event_name": "PreToolUse", "cwd": temporary, "tool_name": "Bash", "tool_input": {"command": receipt + "; git commit -m fix"}, "session_id": session, })
             self.assertNotEqual(0, joined.returncode, joined.stdout + joined.stderr)
             refused = joined.stdout + joined.stderr
             folded = refused.casefold()
-            self.assertTrue(
-                "Reflection required" in refused
-                or "operation boundary" in folded
-                or "architect escalation active" in folded,
-                refused,
-            )
+            self.assertTrue("Reflection required" in refused or "operation boundary" in folded or "architect escalation active" in folded, refused, )
 
     def test_reflection_receipt_cwd_and_quoted_cd(self):
         import importlib.util

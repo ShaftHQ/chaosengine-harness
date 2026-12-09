@@ -86,9 +86,7 @@ class EntryRefreshTest(unittest.TestCase):
     def test_default_branch_commit_fast_path_skips_git_for_symref_and_packed_refs(self):
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "stores_00", runtime_root(ROOT) / "stores_parts" / "00.py"
-        )
+        spec = importlib.util.spec_from_file_location("stores_00", runtime_root(ROOT) / "stores_parts" / "00.py")
         stores_00 = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stores_00)
 
@@ -100,10 +98,7 @@ class EntryRefreshTest(unittest.TestCase):
             refs_remotes_origin.mkdir(parents=True)
             (git / "refs" / "remotes" / "origin" / "HEAD").write_text("ref: refs/remotes/origin/main\n")
             # No loose origin/main file — must come from packed-refs
-            (git / "packed-refs").write_text(
-                "# pack-refs version: 2\n"
-                f"{'b' * 40} refs/remotes/origin/main\n"
-            )
+            (git / "packed-refs").write_text("# pack-refs version: 2\n" f"{'b' * 40} refs/remotes/origin/main\n")
 
             expected_sha = "b" * 40
             with mock.patch.object(stores_00, "_git", side_effect=AssertionError("_git must not run")):
@@ -155,30 +150,12 @@ class UpgradeCommandTest(unittest.TestCase):
             installed.mkdir()
             bootstrap = installed / "bootstrap.py"
             bootstrap.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-            (installed / "manifest.json").write_text(
-                json.dumps({"source": {"repository": "ShaftHQ/chaosengine-harness", "branch": "dev"}}),
-                encoding="utf-8",
-            )
+            (installed / "manifest.json").write_text(json.dumps({"source": {"repository": "ShaftHQ/chaosengine-harness", "branch": "dev"}}), encoding="utf-8", )
             runner = mock.Mock(return_value=subprocess.CompletedProcess(args=[], returncode=7))
-            code = self.tool.upgrade(
-                installed,
-                ["--branch", "main", "--yes", "--allow-dirty"],
-                runner=runner,
-            )
+            code = self.tool.upgrade(installed, ["--branch", "main", "--yes", "--allow-dirty"], runner=runner, )
             self.assertEqual(7, code)
             runner.assert_called_once_with(
-                [
-                    sys.executable,
-                    str(bootstrap),
-                    "--project",
-                    str(project.resolve()),
-                    "--repository",
-                    "ShaftHQ/chaosengine-harness",
-                    "--branch",
-                    "main",
-                    "--yes",
-                    "--allow-dirty",
-                ],
+                [sys.executable, str(bootstrap), "--project", str(project.resolve()), "--repository", "ShaftHQ/chaosengine-harness", "--branch", "main", "--yes", "--allow-dirty", ],
                 cwd=project.resolve(),
                 check=False,
             )
@@ -190,28 +167,11 @@ class UpgradeCommandTest(unittest.TestCase):
             installed.mkdir()
             bootstrap = installed / "bootstrap.py"
             bootstrap.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-            (installed / "manifest.json").write_text(
-                json.dumps({"source": {"repository": "Acme/custom-harness", "branch": "release"}}),
-                encoding="utf-8",
-            )
+            (installed / "manifest.json").write_text(json.dumps({"source": {"repository": "Acme/custom-harness", "branch": "release"}}), encoding="utf-8", )
             runner = mock.Mock(return_value=subprocess.CompletedProcess(args=[], returncode=0))
             code = self.tool.upgrade(installed, ["--yes"], runner=runner)
             self.assertEqual(0, code)
-            runner.assert_called_once_with(
-                [
-                    sys.executable,
-                    str(bootstrap),
-                    "--project",
-                    str(project.resolve()),
-                    "--repository",
-                    "Acme/custom-harness",
-                    "--branch",
-                    "release",
-                    "--yes",
-                ],
-                cwd=project.resolve(),
-                check=False,
-            )
+            runner.assert_called_once_with([sys.executable, str(bootstrap), "--project", str(project.resolve()), "--repository", "Acme/custom-harness", "--branch", "release", "--yes", ], cwd=project.resolve(), check=False, )
 
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -225,20 +185,7 @@ class UpgradeCommandTest(unittest.TestCase):
                 self.tool.os.environ.pop("CHAOS_ENGINE_BRANCH", None)
                 code = self.tool.upgrade(installed, [], runner=runner)
             self.assertEqual(0, code)
-            runner.assert_called_once_with(
-                [
-                    sys.executable,
-                    str(bootstrap),
-                    "--project",
-                    str(project.resolve()),
-                    "--repository",
-                    "ShaftHQ/chaosengine-harness",
-                    "--branch",
-                    "main",
-                ],
-                cwd=project.resolve(),
-                check=False,
-            )
+            runner.assert_called_once_with([sys.executable, str(bootstrap), "--project", str(project.resolve()), "--repository", "ShaftHQ/chaosengine-harness", "--branch", "main", ], cwd=project.resolve(), check=False, )
 
 
 class RunpyTest(unittest.TestCase):

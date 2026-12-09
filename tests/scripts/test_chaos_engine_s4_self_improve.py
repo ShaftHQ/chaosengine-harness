@@ -36,25 +36,15 @@ class S4SelfImproveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.meta = load(runtime_root(ROOT) / "meta_optimize.py", "ce_meta_optimize_s4")
         cls.draft = load(runtime_root(ROOT) / "draft_skill_pr.py", "ce_draft_skill_pr_s4")
-        cls.significance = load(
-            runtime_root(ROOT) / "significance.py", "ce_significance_s4"
-        )
-        cls.compress = load(
-            runtime_root(ROOT) / "skill_compress_audit.py", "ce_skill_compress_s4"
-        )
+        cls.significance = load(runtime_root(ROOT) / "significance.py", "ce_significance_s4")
+        cls.compress = load(runtime_root(ROOT) / "skill_compress_audit.py", "ce_skill_compress_s4")
 
     def test_meta_optimize_review_aggregates_and_stays_offline(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            self.significance.record_mark(
-                "correction",
-                "Prefer meta-optimize periodic cadence",
-                session_id="s4",
-                project=project,
-                source="cli",
-            )
+            self.significance.record_mark("correction", "Prefer meta-optimize periodic cadence", session_id="s4", project=project, source="cli", )
             # Seed a compressible skill for proposals
             skill = project / "chaos-engine" / "skills" / "demo"
             skill.mkdir(parents=True)
@@ -84,11 +74,7 @@ class S4SelfImproveTests(unittest.TestCase):
 
     def test_meta_optimize_cli(self):
         completed = subprocess.run(  # nosec B603
-            [
-                sys.executable,
-                str(runtime_root(ROOT) / "meta_optimize.py"),
-                "cadence",
-            ],
+            [sys.executable, str(runtime_root(ROOT) / "meta_optimize.py"), "cadence", ],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -97,13 +83,7 @@ class S4SelfImproveTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, msg=completed.stderr)
         self.assertIn("periodic", completed.stdout.lower())
         completed = subprocess.run(  # nosec B603
-            [
-                sys.executable,
-                str(runtime_root(ROOT) / "meta_optimize.py"),
-                "review",
-                "--project",
-                str(ROOT),
-            ],
+            [sys.executable, str(runtime_root(ROOT) / "meta_optimize.py"), "review", "--project", str(ROOT), ],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -121,16 +101,8 @@ class S4SelfImproveTests(unittest.TestCase):
         self.assertFalse(status["autoMerge"])
         self.assertFalse(status["autoApply"])
         self.assertFalse(self.draft.opt_in_enabled(flag=True, environ={}))
-        self.assertFalse(
-            self.draft.opt_in_enabled(
-                flag=False, environ={self.draft.OPT_IN_ENV: "1"}
-            )
-        )
-        self.assertTrue(
-            self.draft.opt_in_enabled(
-                flag=True, environ={self.draft.OPT_IN_ENV: "1"}
-            )
-        )
+        self.assertFalse(self.draft.opt_in_enabled(flag=False, environ={self.draft.OPT_IN_ENV: "1"}))
+        self.assertTrue(self.draft.opt_in_enabled(flag=True, environ={self.draft.OPT_IN_ENV: "1"}))
 
     def test_draft_open_blocked_without_opt_in(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -139,18 +111,9 @@ class S4SelfImproveTests(unittest.TestCase):
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
             skill = project / "chaos-engine" / "skills" / "demo"
             skill.mkdir(parents=True)
-            (skill / "SKILL.md").write_text(
-                "---\nname: demo\ndescription: d\n---\n\nNote that filler.\n",
-                encoding="utf-8",
-            )
+            (skill / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\n\nNote that filler.\n", encoding="utf-8", )
             before = (skill / "SKILL.md").read_bytes()
-            result = self.draft.open_draft_pr(
-                project,
-                flag=False,
-                dry_run=True,
-                environ={},
-                skip_tests=True,
-            )
+            result = self.draft.open_draft_pr(project, flag=False, dry_run=True, environ={}, skip_tests=True, )
             self.assertFalse(result["ok"])
             self.assertIn("opt-in", (result.get("blocked") or "").lower())
             self.assertFalse(result["created"])
@@ -166,11 +129,7 @@ class S4SelfImproveTests(unittest.TestCase):
             skill = project / "chaos-engine" / "skills" / "demo"
             skill.mkdir(parents=True)
             target = skill / "SKILL.md"
-            target.write_text(
-                "---\nname: demo\ndescription: d\n---\n\n"
-                "Note that this is important.\nIt is important to remember.\n",
-                encoding="utf-8",
-            )
+            target.write_text("---\nname: demo\ndescription: d\n---\n\n" "Note that this is important.\nIt is important to remember.\n", encoding="utf-8", )
             before = target.read_bytes()
             calls: list[dict] = []
 
@@ -178,14 +137,7 @@ class S4SelfImproveTests(unittest.TestCase):
                 calls.append({"title": title, "body": body})
                 return {"ok": True, "stdout": "https://example.test/pr/1", "autoMerge": False}
 
-            result = self.draft.open_draft_pr(
-                project,
-                flag=True,
-                dry_run=True,
-                environ={self.draft.OPT_IN_ENV: "1"},
-                skip_tests=True,
-                gh_runner=fake_gh,
-            )
+            result = self.draft.open_draft_pr(project, flag=True, dry_run=True, environ={self.draft.OPT_IN_ENV: "1"}, skip_tests=True, gh_runner=fake_gh, )
             self.assertTrue(result["ok"])
             self.assertTrue(result["dryRun"])
             self.assertFalse(result["created"])
@@ -199,14 +151,7 @@ class S4SelfImproveTests(unittest.TestCase):
             self.assertFalse(result["wouldCreate"]["autoMerge"])
 
             # execute path uses gh_runner but still never mutates skills
-            result2 = self.draft.open_draft_pr(
-                project,
-                flag=True,
-                dry_run=False,
-                environ={self.draft.OPT_IN_ENV: "1"},
-                skip_tests=True,
-                gh_runner=fake_gh,
-            )
+            result2 = self.draft.open_draft_pr(project, flag=True, dry_run=False, environ={self.draft.OPT_IN_ENV: "1"}, skip_tests=True, gh_runner=fake_gh, )
             self.assertTrue(result2["ok"])
             self.assertTrue(result2["created"])
             self.assertEqual(1, len(calls))
@@ -230,24 +175,13 @@ class S4SelfImproveTests(unittest.TestCase):
         for path in (META_DOC, DRAFT_DOC, COMPRESS_DOC, CATALOG, LEVEL1, AGENTS, CE_SKILL, SI_SKILL):
             self.assertTrue(path.is_file(), msg=str(path))
         meta = META_DOC.read_text(encoding="utf-8")
-        for needle in (
-            "Task Observer",
-            "SessionStart",
-            "periodic",
-            "meta_optimize.py",
-            "Reject",
-        ):
+        for needle in ("Task Observer", "SessionStart", "periodic", "meta_optimize.py", "Reject", ):
             self.assertIn(needle, meta)
         self.assertIn("never", meta.lower())
         self.assertIn("sessionstart", meta.lower())
 
         draft = DRAFT_DOC.read_text(encoding="utf-8")
-        for needle in (
-            "CHAOS_ENGINE_DRAFT_SKILL_PRS",
-            "Default OFF",
-            "eval-parity",
-            "all hosts",
-        ):
+        for needle in ("CHAOS_ENGINE_DRAFT_SKILL_PRS", "Default OFF", "eval-parity", "all hosts", ):
             self.assertIn(needle, draft)
         self.assertIn("auto-merge", draft.lower())
         self.assertIn("never", draft.lower())

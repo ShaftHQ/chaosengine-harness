@@ -56,12 +56,7 @@ class UninstallClarityTests(unittest.TestCase):
             graphify = project / "graphify-out"
             graphify.mkdir()
             graphify.joinpath("keep.txt").write_text("index", encoding="utf-8")
-            module.install_with_dependencies(
-                project,
-                SOURCE,
-                "c" * 40,
-                provisioner=lambda *_a, **_k: None,
-            )
+            module.install_with_dependencies(project, SOURCE, "c" * 40, provisioner=lambda *_a, **_k: None, )
             self.assertTrue((project / ".chaos-engine/skills/chaos-engine/SKILL.md").is_file())
             module.uninstall_with_dependencies(project)
             self.assertFalse((project / ".chaos-engine").exists())
