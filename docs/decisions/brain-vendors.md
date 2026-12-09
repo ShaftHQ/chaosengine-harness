@@ -4,7 +4,7 @@ Decision record for Issue 536 (central context node and portable retrieval depen
 
 ## Decision
 
-Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are not required ChaosEngine dependencies. Core installation, `tool.py retrieve`, `tool.py vault`, `tool.py intake`, and `tool.py kb` remain 100% Python 3.11+ stdlib-only and runnable offline on fresh developer workstations and air-gapped runners.
+Hindsight, Obsidian Sync, Hermes, Muse, and Tailscale are not required ChaosEngine dependencies. Core installation, `tool.py retrieve`, `tool.py vault`, `tool.py intake`, and `tool.py kb` remain 100% Python 3.14+ stdlib-only and runnable offline on fresh developer workstations and air-gapped runners.
 
 ## Architecture constraints carried into `docs/guides/brain-node.md`
 

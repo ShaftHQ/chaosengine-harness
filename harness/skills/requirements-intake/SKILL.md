@@ -2,7 +2,7 @@
 name: requirements-intake
 description: Use when pulling Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and acceptance criteria.
 license: MIT
-compatibility: Python 3.11+, ChaosEngine harness
+compatibility: Python 3.14+, ChaosEngine harness
 ---
 
 # Requirements Intake

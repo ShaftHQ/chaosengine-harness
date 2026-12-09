@@ -6,8 +6,9 @@ Load when grooming open issues, consolidating overlapping tickets into an epic, 
 
 Before trusting any open issue description:
 1. **Fetch live open tickets & active PRs:** run `gh issue list`, `gh issue view <N>`, and `gh pr list --state open`.
-2. **In-Flight Active PR Protection:** never rewrite or close open issues actively being delivered by an open PR unless explicitly superseding that PR.
-3. **Verify against `HEAD` & reuse-before-reinvent:** search existing `harness/runtime/`, `harness/skills/`, and `addons/` modules to extend rather than inventing parallel stacks; preserve original reporter context when expanding user issues in place.
+2. **In-Flight Ticket & Waiting-PR Immutability:** never edit or close tickets actively targeted by an in-progress session or waiting PR unless explicitly superseding that PR; file net-new findings as additive post-PR issues/epics.
+3. **Target-Repo Governance & Queue Preflight:** before opening issues, draining PR queues, or shipping mega PRs, inspect `blank_issues_enabled`, canonical label taxonomy, single-label release-note checks, companion docs repos, provenance manifests, and `GITHUB_TOKEN` vs PAT workflow-trigger rules.
+4. **Verify against `HEAD` & reuse-before-reinvent:** search existing `harness/runtime/`, `harness/skills/`, and `addons/` modules to extend rather than inventing parallel stacks; preserve original reporter context when expanding user issues in place.
 
 ## 2. Full-Body Spec Authoring Standard
 

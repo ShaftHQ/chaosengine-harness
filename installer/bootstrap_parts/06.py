@@ -266,7 +266,7 @@ def post_install_packs(args, result: dict) -> int:
     return worst
 
 
-MINIMUM_PYTHON = (3, 11)
+MINIMUM_PYTHON = (3, 14)
 
 
 def python_floor_message(version: tuple[int, ...] | None = None) -> str:

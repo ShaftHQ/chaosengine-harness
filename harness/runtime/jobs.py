@@ -209,11 +209,6 @@ def run_members(run_id: str) -> list[int]:
     return members
 
 
-def _signal(pid: int, sig: int) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, sig)
-
-
 def _terminate_tree(pid: int, *, pgid: int | None = None, force: bool = False) -> None:
     """Stop a job process tree. Windows has no killpg or SIGKILL."""
     proc_utils.terminate_process(pid, tree=True, pgid=pgid, timeout=0.0, force=force)

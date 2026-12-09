@@ -57,11 +57,24 @@ class CiShardRunnerTest(unittest.TestCase):
 
     def test_verify_partition_cli_exits_zero(self):
         done = subprocess.run(
-            [sys.executable, str(RUNNER), "--verify-partition", "--total", "4"],
+            [sys.executable, str(RUNNER), "--verify-partition", "--total", "6"],
             cwd=ROOT, capture_output=True, text=True, check=False,
         )
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        self.assertIn("shard 4/4:", done.stdout)
+        self.assertIn("shard 6/6:", done.stdout)
+
+    def test_verify_no_stranded_tests_cli_exits_zero(self):
+        done = subprocess.run(
+            [sys.executable, str(RUNNER), "--verify-no-stranded-tests", "--total", "6"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("zero stranded tests:", done.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_alpha.py").write_text("def test_a(): pass\n", encoding="utf-8")
+            self.assertEqual([], self.runner.verify_no_stranded_tests(root, 6))
 
     def test_synthetic_root_discovery_and_weights(self):
         runner = self.runner

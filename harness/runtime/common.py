@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-MINIMUM_PYTHON = (3, 11)
+MINIMUM_PYTHON = (3, 14)
 _BRANCH_PATTERN = re.compile(r"[^\x00-\x20\x7f~^:?*\\\[\]]+")
 
 

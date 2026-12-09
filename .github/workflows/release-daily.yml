@@ -1,0 +1,73 @@
+name: release-daily
+
+on:
+  schedule:
+    - cron: "25 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-daily-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: gate
+        shell: bash
+        run: |
+          set -eu
+          t="$(git tag --list '1.*' --sort=-v:refname | head -n 1 || git tag --sort=-v:refname | head -n 1 || true)"
+          echo "last_tag=$t" >> "$GITHUB_OUTPUT"
+          c="$([ -n "$t" ] && git rev-list "${t}..HEAD" --count || git rev-list HEAD --count)"
+          echo "should_release=$([ -n "$t" ] && [ "$c" -eq 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+      - if: steps.gate.outputs.should_release == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - if: steps.gate.outputs.should_release == 'true'
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST_TAG: ${{ steps.gate.outputs.last_tag }}
+        run: |
+          python - <<'PY'
+          import hashlib, os, re, subprocess, sys
+          from pathlib import Path
+          sys.path[:0] = [str(Path("scripts/ci").resolve()), str(Path("harness").resolve())]
+          import ce_version
+          from runtime import credits
+          lt = os.environ.get("LAST_TAG", "").strip()
+          ver = Path("VERSION").read_text(encoding="utf-8").strip()
+          sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          tags = set(subprocess.check_output(["git", "tag", "--list"], text=True).splitlines())
+          if not re.fullmatch(r"1\.[0-9]{8}\.[0-9]+", ver) or ver in tags:
+              ver = ce_version.derive_commit_version(Path("."), ref="HEAD")
+              while ver in tags:
+                  p, i = ver.rsplit(".", 1)
+                  ver = f"{p}.{int(i) + 1}"
+          d = Path("dist"); d.mkdir(parents=True, exist_ok=True)
+          b = d / f"chaos-engine-{ver}.zip"
+          subprocess.check_call([sys.executable, "install.py", "bundle", "--source", ".", "--commit", sha, "--output", str(b)])
+          dig = hashlib.sha256(b.read_bytes()).hexdigest()
+          sf = d / f"chaos-engine-{ver}.zip.sha256"; sf.write_text(f"{dig}  {b.name}\n", encoding="utf-8")
+          subj = subprocess.check_output(["git", "log", "--format=%s (%an)", f"{lt}..HEAD" if lt else "HEAD"], text=True).splitlines()
+          nums = sorted({int(m.group(1)) for s in subj for m in re.finditer(r"#(\d+)", s)})
+          notes = [f"## ChaosEngine {ver}", "", f"SHA-256: `{dig}`", "", "### Changes", *([f"- {s}" for s in subj] or ["- Initial 1.x release."])]
+          if nums:
+              notes.extend(["", credits.render_pr_acknowledgments(credits.collect_issue_credits(os.environ.get("GITHUB_REPOSITORY", credits.DEFAULT_REPO), nums, root=Path(".")))])
+          nf = d / "RELEASE_NOTES.md"; nf.write_text("\n".join(notes) + "\n", encoding="utf-8")
+          Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"tag={ver}\nbundle={b.as_posix()}\nsha_file={sf.as_posix()}\nnotes_file={nf.as_posix()}\n")
+          PY
+      - if: steps.gate.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ steps.build.outputs.tag }}" "${{ steps.build.outputs.bundle }}" "${{ steps.build.outputs.sha_file }}" --target "${{ github.sha }}" --title "ChaosEngine ${{ steps.build.outputs.tag }}" --notes-file "${{ steps.build.outputs.notes_file }}" --latest

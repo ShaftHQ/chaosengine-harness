@@ -260,7 +260,7 @@ def _refresh_graphify(
         if incremental or os.environ.get("CHAOS_ENGINE_GRAPHIFY_NO_CLUSTER", "").strip() == "1":
             extract_args.append("--no-cluster")
         extract_args.extend(["--out", str(staging)])
-        _run(invoke, _store_argv(graphify, extract_args), snapshot)
+        _run(invoke, _store_argv(graphify, extract_args), snapshot, progress_paths=[produced, staging])
         produced = staging / "graphify-out"
         if not (produced / "graph.json").is_file() or not (produced / "manifest.json").is_file():
             raise RuntimeError("graphify extract did not write graph.json and manifest.json")
@@ -458,7 +458,14 @@ def confine_rules(paths: list[str]) -> list[str]:
     return rules + [f"!/{path}" for path in paths]
 
 
-def _mine_only(snapshot: Path, paths: list[str], invoke: Runner, mine: list[str]) -> None:
+def _mine_only(
+    snapshot: Path,
+    paths: list[str],
+    invoke: Runner,
+    mine: list[str],
+    *,
+    progress_paths: list[Path] | None = None,
+) -> None:
     """Mine just ``paths``: a temporary root ``.gitignore`` hides every other file from the miner.
 
     Files stay on disk with their mtimes, so a later full mine still skips them. The original
@@ -469,7 +476,7 @@ def _mine_only(snapshot: Path, paths: list[str], invoke: Runner, mine: list[str]
     stat = ignore.stat() if original is not None else None
     ignore.write_text("\n".join(confine_rules(paths)) + "\n", encoding="utf-8")
     try:
-        _run(invoke, mine, snapshot)
+        _run(invoke, mine, snapshot, progress_paths=progress_paths)
     finally:
         if original is None:
             ignore.unlink(missing_ok=True)
@@ -582,15 +589,17 @@ def _mine_with_collection(
     mine: list[str],
     snapshot: Path,
     group: list[str] | None,
+    *,
+    progress_paths: list[Path] | None = None,
 ) -> None:
     previous = os.environ.get(split.COLLECTION_ENV)
     if collection:
         os.environ[split.COLLECTION_ENV] = collection
     try:
         if group is None:
-            _run(invoke, mine, snapshot)
+            _run(invoke, mine, snapshot, progress_paths=progress_paths)
         else:
-            _mine_only(snapshot, group, invoke, mine)
+            _mine_only(snapshot, group, invoke, mine, progress_paths=progress_paths)
     finally:
         if collection:
             if previous is None:
@@ -599,18 +608,24 @@ def _mine_with_collection(
                 os.environ[split.COLLECTION_ENV] = previous
 
 
-def _mine_full_tree(snapshot: Path, invoke, mine: list[str]) -> None:
+def _mine_full_tree(
+    snapshot: Path,
+    invoke,
+    mine: list[str],
+    *,
+    progress_paths: list[Path] | None = None,
+) -> None:
     """Mine product files on the drawers default, then harness files into their collection.
 
     A non-git tree is one mine. Rewriting a live ``.gitignore`` is a git-only confine.
     """
     if not (snapshot / ".git").exists():
-        _run(invoke, mine, snapshot)
+        _run(invoke, mine, snapshot, progress_paths=progress_paths)
         return
     split = _corpus_split()
     harness = [path for path in _snapshot_files(snapshot) if split.is_harness_path(path)]
     if not harness:
-        _run(invoke, mine, snapshot)
+        _run(invoke, mine, snapshot, progress_paths=progress_paths)
         return
     ignore = snapshot / ".gitignore"
     original = ignore.read_bytes() if ignore.is_file() else None
@@ -621,10 +636,10 @@ def _mine_full_tree(snapshot: Path, invoke, mine: list[str]) -> None:
     body += ("\n".join(mine_harness_excludes()) + "\n").encode("utf-8")
     try:
         ignore.write_bytes(body)
-        _run(invoke, mine, snapshot)
+        _run(invoke, mine, snapshot, progress_paths=progress_paths)
     finally:
         _restore_gitignore(ignore, original, stat)
-    _mine_with_collection(split, split.HARNESS_COLLECTION, invoke, mine, snapshot, harness)
+    _mine_with_collection(split, split.HARNESS_COLLECTION, invoke, mine, snapshot, harness, progress_paths=progress_paths)
 
 
 def _refresh_mempalace(
@@ -639,6 +654,13 @@ def _refresh_mempalace(
     _prune_palace_drawers(cwd)
     mempalace = _store_tool("mempalace")
     palace = resolve_palace(cwd)
+    palace_watch = [
+        palace / "sqlite_exact.sqlite3",
+        palace / "sqlite_exact.sqlite3-wal",
+        palace / "sqlite_exact.sqlite3-shm",
+        palace / "sqlite_exact.sqlite3-journal",
+        palace / "chroma.sqlite3",
+    ]
     prefix = fast_mine_prefix(mempalace)
     mine_args = [
         "--palace",
@@ -663,13 +685,13 @@ def _refresh_mempalace(
     scope = "full tree" if paths is None else f"incremental, {len(paths)} changed file(s)"
     _stderr_note(f"stores: mempalace mine ({scope}) at {revision[:12]}", flush=True)
     if paths is None:
-        _mine_full_tree(snapshot, invoke, mine)
+        _mine_full_tree(snapshot, invoke, mine, progress_paths=palace_watch)
     elif paths:
         split = _corpus_split()
         for collection, group in split.mempalace_mine_groups(paths):
             if not group:
                 continue
-            _mine_with_collection(split, collection, invoke, mine, snapshot, group)
+            _mine_with_collection(split, collection, invoke, mine, snapshot, group, progress_paths=palace_watch)
     sync = _store_argv(
         mempalace,
         [
@@ -684,7 +706,7 @@ def _refresh_mempalace(
     if wing:
         sync.extend(["--wing", wing])
     sync.append(str(snapshot))
-    _run(invoke, sync, snapshot)
+    _run(invoke, sync, snapshot, progress_paths=palace_watch)
     _apply_documentation_index(snapshot, palace)
     write_palace_marker(palace, store_revision(cwd))
 
@@ -1410,58 +1432,76 @@ def process_tree_cpu(pid: int) -> int | None:
 OUTPUT_ONLY_STALL_FACTOR = 5
 
 
-def run_until_stalled(
-    args: list[str], *, stall_seconds: float | None = None, **kwargs: Any
-) -> subprocess.CompletedProcess:
-    """Drop-in for ``subprocess.run``. ``timeout`` is ignored (#6377).
+def _storage_progress_signal(paths: tuple[Path | str, ...] | list[Path | str] | None) -> tuple[tuple[str, int, int], ...]:
+    if not paths:
+        return ()
+    snap: list[tuple[str, int, int]] = []
+    for raw in paths:
+        p = Path(raw)
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        snap.append((str(p), st.st_size, st.st_mtime_ns))
+        if p.is_dir():
+            try:
+                children = sorted(p.iterdir())[:32]
+            except OSError:
+                continue
+            for c in children:
+                try:
+                    cst = c.stat()
+                    snap.append((str(c), cst.st_size, cst.st_mtime_ns))
+                except OSError:
+                    continue
+    return tuple(sorted(snap))
 
-    ``wall_clock_seconds``, when the caller passes it, bounds extract and index.
-    Stdin is closed unless the caller supplies one.
-    """
-    # The command runs as long as it progresses: new output or CPU time in its
-    # process tree. Only ``stall_seconds`` with neither raises
-    # ``subprocess.TimeoutExpired``. A ``timeout`` argument is ignored. Where CPU
-    # time cannot be read (no /proc, psutil or ``ps``), only output counts and the
-    # stall window is ``OUTPUT_ONLY_STALL_FACTOR`` times longer, so a hang still ends.
+
+def run_until_stalled(args: list[str], *, stall_seconds: float | None = None, progress_paths: list[Path | str] | tuple[Path | str, ...] | None = None, max_wall_clock_seconds: float | None = None, extend_wall_on_progress: bool = False, **kwargs: Any) -> subprocess.CompletedProcess:
+    """Drop-in for subprocess.run tracking stdout, stderr, CPU ticks, and store/WAL growth (#697)."""
     kwargs.pop("timeout", None)
-    wall_clock = kwargs.pop("wall_clock_seconds", None)
-    if "stdin" not in kwargs:
-        kwargs["stdin"] = subprocess.DEVNULL
+    wall = kwargs.pop("wall_clock_seconds", None)
+    kwargs.setdefault("stdin", subprocess.DEVNULL)
     if os.name != "nt" and "start_new_session" not in kwargs and "creationflags" not in kwargs:
         kwargs["start_new_session"] = True
+    env = dict(kwargs.get("env") if kwargs.get("env") is not None else os.environ)
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    kwargs["env"] = env
     check = kwargs.pop("check", False)
     text = bool(kwargs.pop("text", False) or kwargs.pop("universal_newlines", False))
     capture = kwargs.pop("capture_output", False)
-    window = float(stall_seconds or globals()["stall_seconds"]())
-    with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+    win = float(stall_seconds or globals()["stall_seconds"]())
+    watched = tuple(progress_paths) if progress_paths else ()
+    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
         if capture:
-            kwargs["stdout"], kwargs["stderr"] = out_file, err_file
-        process = subprocess.Popen(args, **kwargs)  # nosec B603 - caller-built argv, no shell.
+            kwargs["stdout"], kwargs["stderr"] = out_f, err_f
+        proc = subprocess.Popen(args, **kwargs)  # nosec B603
         started = time.monotonic()
-        last_mark, last_progress = None, started
-        while process.poll() is None:
-            if wall_clock is not None and time.monotonic() - started >= float(wall_clock):
-                stop_process_tree(process)
-                process.wait()
-                raise subprocess.TimeoutExpired(args, float(wall_clock))
+        last_mark, last_prog = None, started
+        while proc.poll() is None:
+            now = time.monotonic()
+            for active, limit_s, ref in ((max_wall_clock_seconds is not None and float(max_wall_clock_seconds) > 0, float(max_wall_clock_seconds or 0), started), (wall is not None and float(wall) > 0 and not extend_wall_on_progress, float(wall or 0), started)):
+                if active and now - ref >= limit_s:
+                    stop_process_tree(proc)
+                    proc.wait()
+                    raise subprocess.TimeoutExpired(args, limit_s)
             time.sleep(_POLL_SECONDS)
-            cpu = process_tree_cpu(process.pid)
-            mark = (os.fstat(out_file.fileno()).st_size, os.fstat(err_file.fileno()).st_size, cpu)
-            # Failsafe: when CPU is unmeasurable, only output counts and the window widens.
-            limit = window if cpu is not None else window * OUTPUT_ONLY_STALL_FACTOR
+            now = time.monotonic()
+            cpu, s_sig = process_tree_cpu(proc.pid), _storage_progress_signal(watched)
+            mark = (os.fstat(out_f.fileno()).st_size, os.fstat(err_f.fileno()).st_size, cpu, s_sig)
+            limit = win if (cpu is not None or bool(s_sig)) else win * OUTPUT_ONLY_STALL_FACTOR
             if mark != last_mark:
-                last_mark, last_progress = mark, time.monotonic()
-            elif time.monotonic() - last_progress >= limit:
-                stop_process_tree(process)
-                process.wait()
-                raise subprocess.TimeoutExpired(args, window)
-        out_file.seek(0)
-        err_file.seek(0)
-        stdout, stderr = (out_file.read(), err_file.read()) if capture else (None, None)
+                last_mark, last_prog = mark, now
+            elif now - last_prog >= limit or (wall is not None and float(wall) > 0 and extend_wall_on_progress and now - last_prog >= float(wall)):
+                stop_process_tree(proc)
+                proc.wait()
+                raise subprocess.TimeoutExpired(args, win if now - last_prog >= limit else float(wall))
+        out_f.seek(0)
+        err_f.seek(0)
+        stdout, stderr = (out_f.read(), err_f.read()) if capture else (None, None)
     if text and capture:
-        stdout = stdout.decode("utf-8", errors="replace")
-        stderr = stderr.decode("utf-8", errors="replace")
-    completed = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        stdout, stderr = stdout.decode("utf-8", errors="replace"), stderr.decode("utf-8", errors="replace")
+    completed = subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
     if check:
         completed.check_returncode()
     return completed

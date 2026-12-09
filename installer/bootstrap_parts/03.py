@@ -1075,6 +1075,7 @@ def _hash_source_tree(node: dict) -> str:
 ORIGIN_ONLY_ROOT_FILES = frozenset(
     {
         "CONTRIBUTING.md",
+        "CONTRIBUTORS.md",
         "CODE_OF_CONDUCT.md",
         "SECURITY.md",
         "CHANGELOG.md",

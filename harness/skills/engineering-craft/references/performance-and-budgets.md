@@ -20,6 +20,7 @@ Baseline **median (p50)**, **tail (p95 / p99)**, **interpreter/VM floor**, and *
 - Keep hot CLI/hook entrypoints dependency-free (stdlib only, lazy capability imports over eager multi-shard `eval()` loaders).
 - For repeated per-tool hook invocations, use a persistent per-session worker (`hook_daemon.py` via `AF_UNIX` / authenticated `127.0.0.1` loopback) with `mtime` cache invalidation, bounded idle auto-exit (`IDLE_S = 300.0`), and fail-open direct fallback.
 - Provide zero-dependency local lexical (BM25) fallback over `harness-index.json` + local `wiki/*.md` before failing on optional external vector/graph stores.
+- **Multi-signal forward progress over fixed wall clocks:** measure long-running local jobs via composite progress (descendant process-tree CPU + stdio + target DB/WAL/artifact byte and mtime growth) rather than parent-shim-only CPU ticks or arbitrary wall-clock cutoffs.
 - Replace repeated subprocess calls inside loops with batched in-process checks or short-lived cached indexes.
 
 ## 3. Common Bottleneck Checklist

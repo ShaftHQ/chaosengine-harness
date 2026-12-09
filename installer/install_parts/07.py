@@ -1308,11 +1308,11 @@ def record_mcp_opt_in(project: Path, args: argparse.Namespace) -> None:
             marker.unlink()
 
 
-MINIMUM_PYTHON = (3, 11)
+MINIMUM_PYTHON = (3, 14)
 
 
 def managed_python_roots() -> list[Path]:
-    """Directories where the installer provisions uv-managed CPython (#7766)."""
+    """Directories where the installer provisions uv-managed or signed CPython (#7766)."""
     roots: list[Path] = []
     env_dir = os.environ.get("UV_PYTHON_INSTALL_DIR", "").strip()
     if env_dir:
@@ -1320,10 +1320,13 @@ def managed_python_roots() -> list[Path]:
     local = os.environ.get("LOCALAPPDATA", "").strip()
     if local:
         roots.append(Path(local) / "chaos-engine" / "python")
+        roots.append(Path(local) / "chaos-engine" / "bin")
+        roots.append(Path(local) / "ce" / "py")
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
     home = user_scope_paths()[0]
     share = Path(xdg) if xdg else home / ".local" / "share"
     roots.append(share / "chaos-engine" / "python")
+    roots.append(share / "chaos-engine" / "bin")
     return roots
 
 
@@ -1331,7 +1334,7 @@ def interpreter_meets_floor(path: Path) -> bool:
     """True when ``path`` runs and reports Python >= MINIMUM_PYTHON."""
     try:
         completed = subprocess.run(  # nosec B603 - fixed interpreter plus a version probe.
-            [str(path), "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"],
+            [str(path), "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)"],
             capture_output=True,
             text=True,
             check=False,
@@ -1343,7 +1346,22 @@ def interpreter_meets_floor(path: Path) -> bool:
 
 
 def locate_supported_python(roots: list[Path] | None = None) -> Path | None:
-    """Find a provisioned Python 3.11+ under the managed install dirs, not on PATH."""
+    """Find a provisioned Python 3.14+ under managed install dirs or hook-python pointers, not on PATH."""
+    if roots is None:
+        home, _data, state_dir = user_scope_paths()
+        pointer_candidates = [
+            Path.cwd() / ".chaos-engine-state" / "hook-python",
+            state_dir / "hook-python",
+            home / ".local" / "state" / "chaos-engine" / "hook-python",
+        ]
+        for pointer in pointer_candidates:
+            try:
+                if pointer.is_file() and not pointer.is_symlink():
+                    recorded = Path(pointer.read_text(encoding="utf-8").strip())
+                    if recorded.is_file() and interpreter_meets_floor(recorded):
+                        return recorded
+            except OSError:
+                continue
     names = ("python.exe", "python3", "python")
     for root in roots if roots is not None else managed_python_roots():
         if not root.is_dir():

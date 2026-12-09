@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/in
 irm https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1 | iex
 ```
 
-On Windows, the installer filters out 0-byte `Microsoft\WindowsApps` stubs before selecting CPython 3.11+ and wraps staged swaps with file-lock retries (`WinError 5/32/145`). On Linux/macOS with `noexec /tmp`, staging falls back automatically to `${XDG_CACHE_HOME:-$HOME/.cache}/chaos-engine/tmp` while preserving corporate proxy (`HTTPS_PROXY`) and CA (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`) variables.
+On Windows, the installer filters out 0-byte `Microsoft\WindowsApps` stubs before selecting CPython 3.14+ and wraps staged swaps with file-lock retries (`WinError 5/32/145`). On Linux/macOS with `noexec /tmp`, staging falls back automatically to `${XDG_CACHE_HOME:-$HOME/.cache}/chaos-engine/tmp` while preserving corporate proxy (`HTTPS_PROXY`) and CA (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`) variables.
 
 ## 2. Architecture & installed layout
 

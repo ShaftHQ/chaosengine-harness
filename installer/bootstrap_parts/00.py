@@ -734,33 +734,39 @@ def color_level(environ=None, *, enabled: bool) -> str:
 # >>> generated: brand_mark
 # Scan of docs/brand/symbol-primary.svg. Regenerate: python3 scripts/ci/render_brand_mark.py
 BRAND_MARK_WIDE = (
-    ('   ▗▄▄▄▄▟    ', '             '),
-    (' ▗▟██████▐█▙▖', '             '),
-    ('▟██▀    █▞▀▀▀', '             '),
-    ('██▌   ▟▙ ██▌ ', '      cc     '),
-    ('██▌   ▝▀ █▄▄ ', '      cc     '),
-    ('▜██▄    █  ▄▄', '             '),
-    (' ▝▜██████▐██▀', '             '),
-    ('   ▝▀▀▀▀▛    ', '             '),
+    ('    ▄▄▄▄ █     ', '               '),
+    ('  ▄█████ █ ▄▄▄ ', '               '),
+    ('▄███▀▀   █ ▀███', '               '),
+    ('███▀     ▀█ ▄▄ ', '               '),
+    ('███    ██ █ ▀▀ ', '       cc      '),
+    ('███▄     ▄█ ▀▀ ', '               '),
+    ('▀███▄▄   █  ███', '               '),
+    ('  ▀█████ █ ██▀ ', '               '),
+    ('    ▀▀▀▀ █     ', '               '),
 )
 BRAND_MARK_STACK = (
-    (' ▗▄▄▄▌▖ ', '        '),
-    ('▟█▀  ▙▀▀', '        '),
-    ('█▌ ▝▀▐█▘', '   cc   '),
-    ('▜█▄  ▛█▙', '        '),
-    (' ▝▀▀▀▌▀ ', '        '),
+    ('    ▄▄▄▄ █     ', '               '),
+    ('  ▄█████ █ ▄▄▄ ', '               '),
+    ('▄███▀▀   █ ▀███', '               '),
+    ('███▀     ▀█ ▄▄ ', '               '),
+    ('███    ██ █ ▀▀ ', '       cc      '),
+    ('███▄     ▄█ ▀▀ ', '               '),
+    ('▀███▄▄   █  ███', '               '),
+    ('  ▀█████ █ ██▀ ', '               '),
+    ('    ▀▀▀▀ █     ', '               '),
 )
 # Wordmark scan of docs/brand/lockup-light.svg. Strokes are armour, not the core.
 BRAND_WORDMARK_WIDE = (
-    ('▛▀▀▐▙▟▌ ▟▜▖▐▛▀▜▐██▛  ██▛▝█▄█▝▛▀▀▐▌▐█▟▌▐██', '                                         '),
-    ('▙▄▄▐▛▜▌▐▛▀█▐▙▄▟▗███  ██▙ ▌▜█▗▙██▐▌▐▛█▌▐██', '                                         '),
+    ('█▀▀▀ ▐▌ ▐▌  ▐▛█▖ ▐▛▀▀█▌▐▛▀▀▀   ▐▛▀▀▘ █▙ ▐▌ █▀▀▀▘ █ ▐█▖▐█ ▐▛▀▀', '                                                             '),
+    ('█    ▐███▌ ▗█▙█▙ ▐▌  ▐▌▝███▙   ▐███  █▜▙▟▌ █ ▄▄▖ █ ▐▛█▟█ ▐███', '                                                             '),
+    ('█▄▄▄ ▐▌ ▐▌ ▟▌  █▖▐▙▄▄█▌▗▄▄▟█   ▐▙▄▄▖ █ ▀█▌ █▄▄▟▌ █ ▐▌▝██ ▐▙▄▄', '                                                             '),
 )
 BRAND_WORDMARK_ROW = 3
 # <<< generated: brand_mark
 
-# Cybernetic Red #FF3B4D. Truecolor paints only the mark core with this RGB.
-# 16-color and 256-color use ANSI red. Armour stays the terminal foreground.
+# Cybernetic Red #FF3B4D. Truecolor uses RGB; 256-color uses 197; 16-color uses ANSI red.
 CYBERNETIC_RED = "\x1b[38;2;255;59;77m"
+ANSI_256_RED = "\x1b[38;5;197m"
 ANSI_RED = "\x1b[31m"
 _COLOR_ROLES = {"ok": "32", "warn": "33", "fail": "31", "accent": "36"}
 
@@ -805,10 +811,7 @@ def mark_clear_space(rows: tuple) -> int:
 
 
 def paint_mark_lines(rows: tuple, *, level: str) -> list[str]:
-    """Paint core runs. ``level`` is ``truecolor``, ``16``, or ``none``.
-
-    256-color uses ANSI red, the same as 16-color. Armour is not painted.
-    """
+    """Paint core runs. ``level`` is ``truecolor``, ``256``, ``16``, or ``none``."""
     painted: list[str] = []
     for glyphs, mask in rows:
         if level == "none" or "c" not in mask:
@@ -825,7 +828,7 @@ def paint_mark_lines(rows: tuple, *, level: str) -> list[str]:
             while end < len(mask) and mask[end] == "c":
                 end += 1
             span = glyphs[index:end]
-            color = CYBERNETIC_RED if level == "truecolor" else ANSI_RED
+            color = CYBERNETIC_RED if level == "truecolor" else ANSI_256_RED if level == "256" else ANSI_RED
             parts.append(f"{color}{span}\x1b[0m")
             index = end
         painted.append("".join(parts))

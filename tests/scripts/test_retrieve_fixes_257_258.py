@@ -400,6 +400,39 @@ Unrelated line.
         self.assertEqual("healthy", result["status"])
         self.assertNotIn("githubMcpRepair", components["mcps"])
 
+    def test_issue_701_user_payload_fallback_and_project_precedence(self):
+        import json
+        import os
+
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            data_dir, payload = base / "user-data", base / "user-data" / "payload" / ("a" * 40)
+            payload.mkdir(parents=True)
+            user_tool = payload / "tool.py"
+            user_tool.write_text("# user\n", encoding="utf-8")
+            (data_dir / "user-receipt.json").write_text(json.dumps({"commit": "a" * 40}), encoding="utf-8")
+            repo, nested = base / "consumer-repo", base / "consumer-repo" / "src" / "pkg"
+            (repo / ".git").mkdir(parents=True)
+            nested.mkdir(parents=True)
+            isolated = base / "isolated-empty"
+            isolated.mkdir()
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(data_dir)}, clear=False):
+                os.environ.pop("CHAOS_ENGINE_USER_PAYLOAD", None)
+                self.assertEqual(user_tool, self.retrieve._tool_py(repo))
+                self.assertEqual(repo.resolve(), self.retrieve.project_root(nested))
+                proj_tool = repo / ".chaos-engine" / "tool.py"
+                proj_tool.parent.mkdir(parents=True)
+                proj_tool.write_text("# proj\n", encoding="utf-8")
+                self.assertEqual(proj_tool, self.retrieve._tool_py(repo))
+                from runtime.repo_layout import resolve_invocation_project
+                with mock.patch.dict(os.environ, {"CHAOS_ENGINE_PROJECT_DIR": str(repo)}, clear=False):
+                    self.assertEqual(repo.resolve(), resolve_invocation_project(payload, ["graphify", "query", "x"])[0])
+            empty_data = base / "no-user-data"
+            empty_data.mkdir()
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(empty_data)}, clear=False):
+                os.environ.pop("CHAOS_ENGINE_USER_PAYLOAD", None)
+                self.assertIsNone(self.retrieve._tool_py(isolated))
+
 
 if __name__ == "__main__":
     unittest.main()

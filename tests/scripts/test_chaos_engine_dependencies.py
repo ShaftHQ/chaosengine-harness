@@ -1431,7 +1431,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
         series = specification["dependencies"]["python"]["maximumSeries"]
         runtime_pin = specification["runtimes"]["python"]["version"]
         self.assertEqual("3.14", series)
-        self.assertEqual("3.11", runtime_pin)
+        self.assertEqual("3.14", runtime_pin)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             generated = module.generation_install_plan(root, specification)
@@ -1449,7 +1449,7 @@ class ChaosEngineDependenciesTest(unittest.TestCase):
                         self.assertTrue(
                             module._within_maximum_series(module.version_key(pin), series)
                         )
-                        self.assertNotIn(runtime_pin, command)
+                        self.assertNotIn("3.11", command)
                         rendered = command[0].replace("\\", "/")
                         if platform == "nt":
                             self.assertTrue(rendered.endswith("/Scripts/uv.exe"), rendered)

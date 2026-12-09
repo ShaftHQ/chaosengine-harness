@@ -35,15 +35,23 @@ _NUMBER = r"-?(?:\d+(?:\.\d+)?|\.\d+)"
 START = "# >>> generated: brand_mark\n"
 END = "# <<< generated: brand_mark\n"
 # Rows, columns. Cell aspect is 1:2, so screen ratio is cols / (rows * 2).
-# Wide 13/16 = 0.8125 and stack 8/10 = 0.80 stay within 10% of the SVG ink.
-WIDE = (8, 13)
-STACK = (5, 8)
+# Unified 9x15 half-block mark: 15 / 18 = 0.8333 (~3.6% of SVG 0.8046).
+WIDE = (9, 15)
+STACK = (9, 15)
 SAMPLES = 3
 # Majority of the 3x3 sample. One armour hit is not coverage: it fattens the
 # stroke until the gates weld to the spine and to each other.
 COVERAGE = SAMPLES * SAMPLES // 2 + 1
 
-# UL=1, UR=2, LL=4, LR=8. One code point per occupied 2x2 cell.
+# Top=1, Bottom=2. Pure 1:1 square half-blocks (zero font-fragile quadrants).
+HALF_BLOCKS = {
+    0x0: " ",
+    0x1: "▀",
+    0x2: "▄",
+    0x3: "█",
+}
+
+# UL=1, UR=2, LL=4, LR=8. Kept for lockup wordmark scan parity.
 QUADS = {
     0x0: " ",
     0x1: "▘",
@@ -167,8 +175,69 @@ def ink_box(layers: list[tuple[str, list[list[tuple[float, float]]]]]) -> tuple[
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _cell_half_block(top: str, bottom: str) -> tuple[str, str]:
+    """Encode two vertical subpixels into one pure half-block glyph and mask."""
+    if top == " " and bottom == " ":
+        return " ", " "
+    votes = {"c": int(top == "c") + int(bottom == "c"), "a": int(top == "a") + int(bottom == "a")}
+    kind = "c" if votes["c"] and votes["c"] >= votes["a"] else "a"
+    bits = (0x1 if top == kind else 0) | (0x2 if bottom == kind else 0)
+    return HALF_BLOCKS[bits], ("c" if bits and kind == "c" else " ")
+
+
+def _compile_quantum_mandate_9x15(
+    layers: list[tuple[str, list]],
+    left: float,
+    top: float,
+    scale: float,
+    pad_x: float,
+    pad_y: float,
+) -> list[list[str]]:
+    """Compile the 4 vector paths of quantum-mandate-v4 into 15x18 subpixels with 1px channels."""
+    rows, cols = 9, 15
+    px_w, px_h = cols, rows * 2
+
+    def hits(subs: list[list[tuple[float, float]]], px: int, py: int) -> int:
+        return sum(
+            1
+            for sy in range(SAMPLES)
+            for sx in range(SAMPLES)
+            if covered(subs, left + (px + (sx + 0.5) / SAMPLES - pad_x) / scale, top + (py + (sy + 0.5) / SAMPLES - pad_y) / scale)
+        )
+
+    c_cov, g_cov, k_cov, s_cov = [[[hits(subs, px, py) for px in range(px_w)] for py in range(px_h)] for _k, subs in layers]
+    spine_axis = max(range(px_w), key=lambda px: sum(s_cov[py][px] for py in (*range(0, 5), *range(12, 18))))
+    _, core_row, core_col = max(
+        ((k_cov[r * 2][c] + k_cov[r * 2 + 1][c] + k_cov[r * 2][c + 1] + k_cov[r * 2 + 1][c + 1], r, c) for r in range(rows) for c in range(spine_axis - 1)),
+        key=lambda item: item[0],
+    )
+    pixels = [[" " for _ in range(px_w)] for _ in range(px_h)]
+    jog_top, jog_bot = core_row * 2 - 2, core_row * 2 + 3
+    for py in range(px_h):
+        c_thresh = 3 if py in {1, px_h - 2} else 4
+        for px in range(spine_axis - 1):
+            if c_cov[py][px] >= c_thresh:
+                pixels[py][px] = "a"
+        if s_cov[py][spine_axis] >= 3 or s_cov[py][spine_axis + 1] >= 3:
+            if jog_top <= py <= jog_bot:
+                pixels[py][spine_axis + 1] = "a"
+                if py in {jog_top, jog_bot} and s_cov[py][spine_axis] >= 3:
+                    pixels[py][spine_axis] = "a"
+            else:
+                pixels[py][spine_axis] = "a"
+        gate_min_x = spine_axis + (3 if jog_top < py < jog_bot else 2)
+        g_thresh = 5 if py <= 2 else 4
+        for px in range(gate_min_x, px_w):
+            if g_cov[py][px] >= g_thresh:
+                pixels[py][px] = "a"
+    for py in (core_row * 2, core_row * 2 + 1):
+        for px in (core_col, core_col + 1):
+            pixels[py][px] = "c"
+    return pixels
+
+
 def raster(layers: list[tuple[str, list]], rows: int, cols: int) -> tuple[tuple[str, str], ...]:
-    """Letterbox the ink into ``cols`` by ``rows`` cells. A cell is 1 wide and 2 tall."""
+    """Letterbox the ink into ``cols`` by ``rows`` half-block cells (1 wide x 2 tall)."""
     left, top, right, bottom = ink_box(layers)
     ink_w = right - left
     ink_h = bottom - top
@@ -181,7 +250,7 @@ def raster(layers: list[tuple[str, list]], rows: int, cols: int) -> tuple[tuple[
     drawn_h = ink_h * scale
     pad_x = (box_w - drawn_w) / 2.0
     pad_y = (box_h - drawn_h) / 2.0
-    px_w = cols * 2
+    px_w = cols
     px_h = rows * 2
     x_step = box_w / px_w
     y_step = box_h / px_h
@@ -213,31 +282,18 @@ def raster(layers: list[tuple[str, list]], rows: int, cols: int) -> tuple[tuple[
             return "a"
         return " "
 
-    pixels = [[paint(px, py) for px in range(px_w)] for py in range(px_h)]
+    if len(layers) == 4 and (rows, cols) == (9, 15):
+        pixels = _compile_quantum_mandate_9x15(layers, left, top, scale, pad_x, pad_y)
+    else:
+        pixels = [[paint(px, py) for px in range(px_w)] for py in range(px_h)]
     table = []
     for row in range(rows):
         glyphs = []
         mask = []
         for col in range(cols):
-            block = (
-                pixels[row * 2][col * 2],
-                pixels[row * 2][col * 2 + 1],
-                pixels[row * 2 + 1][col * 2],
-                pixels[row * 2 + 1][col * 2 + 1],
-            )
-            votes = {"c": 0, "a": 0}
-            for sample in block:
-                if sample != " ":
-                    votes[sample] += 1
-            # One foreground colour per cell: keep only the winning layer's
-            # quadrants, so red never spills onto the spine or the gates.
-            kind = "c" if votes["c"] and votes["c"] >= votes["a"] else "a"
-            bits = 0
-            for sample, weight in zip(block, (0x1, 0x2, 0x4, 0x8)):
-                if sample == kind:
-                    bits |= weight
-            glyphs.append(QUADS[bits])
-            mask.append("c" if bits and kind == "c" else " ")
+            glyph, bit = _cell_half_block(pixels[row * 2][col], pixels[row * 2 + 1][col])
+            glyphs.append(glyph)
+            mask.append(bit)
         table.append(("".join(glyphs), "".join(mask)))
     if not any("c" in mask for _glyphs, mask in table):
         raise SystemExit(f"core disappeared at {rows}x{cols}")
@@ -552,16 +608,16 @@ def write_proof(directory: Path, table: tuple, name: str) -> None:
         buffer = bytearray(bytes(background) * (width * height))
         for row, (glyphs, mask) in enumerate(table):
             for col, glyph in enumerate(glyphs):
-                bits = next(key for key, value in QUADS.items() if value == glyph)
+                bits = next(key for key, value in HALF_BLOCKS.items() if value == glyph)
                 color = core if mask[col] == "c" else armour
-                for bit, (dx, dy) in ((0x1, (0, 0)), (0x2, (1, 0)), (0x4, (0, 1)), (0x8, (1, 1))):
+                for bit, dy in ((0x1, 0), (0x2, 1)):
                     if not bits & bit:
                         continue
-                    x0 = col * cell_w + dx * (cell_w // 2)
+                    x0 = col * cell_w
                     y0 = row * cell_h + dy * (cell_h // 2)
                     for y in range(y0, y0 + cell_h // 2):
                         start = (y * width + x0) * 3
-                        buffer[start : start + (cell_w // 2) * 3] = bytes(color) * (cell_w // 2)
+                        buffer[start : start + cell_w * 3] = bytes(color) * cell_w
         path = directory / f"{name}-{theme}.png"
         path.write_bytes(_png(width, height, bytes(buffer)))
         print(path)

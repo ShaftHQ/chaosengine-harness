@@ -56,6 +56,9 @@ jobs:
       - name: Dead references
         run: python3 scripts/ci/dead_reference.py
 
+      - name: Verify no test files stranded across shards
+        run: python3 scripts/ci/run_test_shard.py --total 6 --verify-no-stranded-tests
+
       - name: Root layout
         run: |
           set -eu
@@ -158,7 +161,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -178,7 +181,7 @@ jobs:
         run: |
           git config --global user.name "CI Test Runner"
           git config --global user.email "ci-test-runner@ce.test"
-          python3 scripts/ci/run_test_shard.py --shard ${{ matrix.shard }} --total 4
+          python3 scripts/ci/run_test_shard.py --shard ${{ matrix.shard }} --total 6
 
       - name: Hook path latency
         if: matrix.shard == 1
@@ -220,12 +223,12 @@ jobs:
         with:
           python-version: "3.14"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
-          path: ~/.cache/pip
-          key: pip-graphify-${{ hashFiles('harness/manifests/dependencies.json', 'dependencies.json', 'pyproject.toml') }}
+          path: ~/.cache/uv
+          key: uv-graphify-${{ hashFiles('harness/manifests/dependencies.json', 'dependencies.json', 'pyproject.toml') }}
           restore-keys: |
-            pip-graphify-
+            uv-graphify-
 
       - name: Graphify CLI documentation regressions
         run: |
@@ -273,16 +276,29 @@ jobs:
 
       - uses: ./.github/actions/setup-py
         with:
-          packages: pytest
+          packages: pytest pyyaml pytest-xdist
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
 
       - name: Core hooks rules and runtime tests
         run: >-
-          python -m pytest -q -p no:cacheprovider
+          python -m pytest -q -n auto --dist worksteal -p no:cacheprovider
           tests/scripts/test_hook_parity.py
           tests/scripts/test_quality_gate_hooks.py
           tests/scripts/test_secret_guard_7177.py
           tests/scripts/test_chaos_engine_kernel.py
           tests/scripts/test_issue_448_parity.py
+
+      - name: macOS offline installer tests
+        if: runner.os == 'macOS'
+        env:
+          CHAOS_ENGINE_SKIP_TOOLS: "1"
+        run: >-
+          python -m pytest -q -n auto --dist worksteal -p no:cacheprovider
+          tests/installer
+          tests/scripts/test_chaos_engine_exit2_fidelity.py
 
       - name: Windows kernel startup median
         if: runner.os == 'Windows'

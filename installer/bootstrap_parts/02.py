@@ -415,13 +415,14 @@ class InstallReporter:
             repository, ref = label.rsplit("@", 1)
         elif label:
             repository = label
-        wide = self._unicode and self._env.get("TERM") != "dumb" and self._width() >= 60
+        wide = self._unicode and self._env.get("TERM") != "dumb" and self._width() >= 32
         return brand_lines(
             width=self._width(),
             color=self._color,
             unicode=self._unicode and self._env.get("TERM") != "dumb",
             lockup=self._tty,
             truecolor=self._caps.color == "truecolor",
+            color_level=self._caps.color,
             repository=repository,
             ref=ref,
             sha=self.commit_full or "",

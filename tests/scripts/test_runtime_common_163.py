@@ -52,9 +52,9 @@ def test_valid_branch_and_floor_message_keep_their_rules():
     assert valid_branch("main")
     assert not valid_branch("HEAD")
     assert not valid_branch("/leading")
-    message = python_floor_message((3, 10, 0))
-    assert "3.11" in message
-    assert "3.10.0" in message
+    message = python_floor_message((3, 13, 0))
+    assert "3.14" in message
+    assert "3.13.0" in message
 
 
 def test_file_sha256_hashes_the_bytes(tmp_path: Path):

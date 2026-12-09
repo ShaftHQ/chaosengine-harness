@@ -69,6 +69,7 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
         isinstance(check, Mapping) and check.get("isRequired") is True for check in checks
     )
     installer_diff = _diff_touches_installer(snapshot) or _diff_files_incomplete(snapshot)
+    reclaimed_checks: list[tuple[Mapping, str]] = []
     for check in checks:
         if isinstance(check, Mapping) and check.get("isRequired") is False:
             outside = _check_conclusion(check) in _OUTSIDE_REQUIRED_CONCLUSIONS
@@ -80,11 +81,36 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
                 continue
         reason = _check_block_reason(check)
         if reason:
+            if isinstance(check, Mapping) and _confirmed_runner_reclaim_cancel(check):
+                if "pending a rerun" in reason:
+                    check_name = str(check.get("name") or "installer-contract")
+                    reason = (
+                        check_name
+                        + " had a second empty-step cancel (runner problem, not a failed test)."
+                    )
+                reclaimed_checks.append((check, reason))
+                continue
             if installer_diff and isinstance(check, Mapping) and _is_installer_contract_check(check):
                 if "installer-contract" not in reason.casefold():
                     reason = "installer-contract " + reason
             return "ChaosEngine refused gh pr merge: " + reason
+    if reclaimed_checks:
+        waiver, _waiver_path = _find_runner_reclaim_waiver(snapshot)
+        if waiver is not None:
+            return ""
+        first_check, first_reason = reclaimed_checks[0]
+        if installer_diff and _is_installer_contract_check(first_check):
+            if "installer-contract" not in first_reason.casefold():
+                first_reason = "installer-contract " + first_reason
+        return "ChaosEngine refused gh pr merge: " + first_reason
     return ""
+
+
+def _snapshot_has_confirmed_reclaim(snapshot: Mapping) -> bool:
+    checks = snapshot.get("checks")
+    if not isinstance(checks, list):
+        return False
+    return any(isinstance(c, Mapping) and _confirmed_runner_reclaim_cancel(c) for c in checks)
 
 
 def _gh_json(args: list[str]) -> tuple[object | None, str]:
@@ -265,7 +291,7 @@ def live_merge_probe(
     """Read check rollup, complete PR files, and unresolved review threads. Fail closed on any gap."""
     view = [
         "pr", "view", "--json",
-        "id,statusCheckRollup,url,mergeStateStatus,baseRefName,reviewDecision,files",
+        "id,statusCheckRollup,url,mergeStateStatus,baseRefName,reviewDecision,files,headRefOid",
     ]
     if repo:
         view.extend(["--repo", repo])
@@ -379,6 +405,7 @@ def live_merge_probe(
         "baseHasMergeQueue": base_has_merge_queue,
         "reviewDecision": review_decision,
         "hasStrategyFlag": has_strategy_flag is True,
+        "headRefOid": str(payload.get("headRefOid") or "").strip(),
         "files": combined_files,
         "filesComplete": files_complete,
     }
@@ -440,6 +467,73 @@ def _merge_command_statements(command: str) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
+_RUNNER_RECLAIM_WAIVER_FILENAME = "runner-reclaim-waiver.json"
+
+
+def _confirmed_runner_reclaim_cancel(check: object) -> bool:
+    if not isinstance(check, Mapping) or not _is_empty_step_cancelled_installer_contract(check):
+        return False
+    cnt = check.get("emptyStepCancelCount")
+    return (isinstance(cnt, int) and not isinstance(cnt, bool) and cnt >= 2) or _empty_step_cancel_attempt(check) >= 2
+
+
+def _snapshot_pr_number(snapshot: Mapping) -> int | None:
+    raw = snapshot.get("number")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    m = re.search(r"/pull/(\d+)\b", str(snapshot.get("url") or ""))
+    return int(m.group(1)) if m else None
+
+
+def _waiver_matches_snapshot(waiver: object, snapshot: Mapping) -> bool:
+    if not isinstance(waiver, Mapping) or waiver.get("kind") != "runner-reclaim-waiver" or waiver.get("consumedAt"):
+        return False
+    if not str(waiver.get("reason") or "").strip():
+        return False
+    if not (str(waiver.get("recordedBy") or "").strip() or waiver.get("ownerApproved") is True):
+        return False
+    w_pr = waiver.get("prNumber")
+    if not isinstance(w_pr, int) or isinstance(w_pr, bool) or w_pr <= 0 or _snapshot_pr_number(snapshot) != w_pr:
+        return False
+    w_sha = str(waiver.get("headRefOid") or "").strip()
+    s_sha = str(snapshot.get("headRefOid") or "").strip()
+    return bool(w_sha and s_sha and s_sha == w_sha)
+
+
+def _find_runner_reclaim_waiver(snapshot: Mapping) -> tuple[dict | None, Path | None]:
+    inline = snapshot.get("runnerReclaimWaiver")
+    if _waiver_matches_snapshot(inline, snapshot):
+        return dict(inline), None
+    cands = [snapshot.get("stateDir"), os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip(), Path.cwd() / ".chaos-engine-state"]
+    seen: set[Path] = set()
+    for base in cands:
+        if not base:
+            continue
+        p = Path(base) / _RUNNER_RECLAIM_WAIVER_FILENAME
+        r = p.resolve()
+        if r in seen or not p.is_file():
+            continue
+        seen.add(r)
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if _waiver_matches_snapshot(doc, snapshot):
+            return dict(doc), p
+    return None, None
+
+
+def _consume_runner_reclaim_waiver(snapshot: Mapping) -> None:
+    w, p = _find_runner_reclaim_waiver(snapshot)
+    if w is None or p is None:
+        return
+    w["consumedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        p.write_text(json.dumps(w, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def merge_before_ready_reason(command: str, probe=None) -> str:
     """Refuse ``gh pr merge`` until the required checks are ready and review threads are resolved.
 
@@ -488,6 +582,8 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
         reason = merge_readiness_reason(snapshot)
         if reason:
             return reason
+        if _snapshot_has_confirmed_reclaim(snapshot):
+            _consume_runner_reclaim_waiver(snapshot)
     if saw:
         return ""
     if not shell_tokens(command) and re.search(r"\bgh\s+pr\s+merge\b", command):

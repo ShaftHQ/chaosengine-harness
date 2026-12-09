@@ -137,7 +137,7 @@ fail() {
   esac
   case "$msg" in
     *fix-next:*) ;;
-    *) msg="$msg fix-next: check Python 3.11+, curl/wget connectivity, and directory permissions, then retry with a saved install.sh --verbose." ;;
+    *) msg="$msg fix-next: check Python 3.14+, curl/wget connectivity, and directory permissions, then retry with a saved install.sh --verbose." ;;
   esac
   echo "$msg" >&2
   exit 1
@@ -437,7 +437,7 @@ assert_maven_tools_jdk_preflight() {
   fail "CE-INSTALL-FAILED: JAVA_HOME='$JAVA_HOME' is not a JDK with bin/java and bin/javac. fix-next: export JAVA_HOME='<jdk-home>'; export PATH=\"\$JAVA_HOME/bin:\$PATH\"; reopen shell; verify java -version / javac -version; rerun install."
 }
 
-# Python 3.11 is the supported floor. A Windows Store alias named python3 can
+# Python 3.14 is the supported floor. A Windows Store alias named python3 can
 # exit 0 and write UTF-16, so only an interpreter that prints this nonce counts.
 # Windows order matches install.ps1: py -3, then python, then python3.
 # Darwin probes python3 first. Command substitution drops NUL bytes, so that
@@ -463,11 +463,11 @@ ce_tmp_root=$(resolve_ce_tmpdir)
 export TMPDIR="$ce_tmp_root"
 
 chaos_engine_python_accepts() {
-  # CEPY is a real 3.11+ interpreter. A test double exits 0 on -c and writes
+  # CEPY is a real 3.14+ interpreter. A test double exits 0 on -c and writes
   # nothing. UTF-16 / non-CEPY python3 (Darwin store alias) is not selected.
   _ce_nonce_file=${ce_tmp_root:-${TMPDIR:-/tmp}}/ce-py-nonce.$$
   status=0
-  "$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 11)) else "OLD")' >"$_ce_nonce_file" 2>/dev/null || status=$?
+  "$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 14)) else "OLD")' >"$_ce_nonce_file" 2>/dev/null || status=$?
   if [ "$status" -ne 0 ]; then
     return 1
   fi
@@ -574,6 +574,30 @@ select_chaos_engine_python() {
       done
       ;;
   esac
+  # Self-discover user-space managed Python 3.14+ even when --no-modify-path was used.
+  _ce_data="${XDG_DATA_HOME:-${HOME:-}/.local/share}/chaos-engine"
+  _ce_state="${CHAOS_ENGINE_STATE_DIR:-${XDG_STATE_HOME:-${HOME:-}/.local/state}/chaos-engine}"
+  for _ptr in "${PWD}/.chaos-engine-state/hook-python" "${_ce_state}/hook-python" "${HOME:-}/.local/state/chaos-engine/hook-python"; do
+    if [ -f "$_ptr" ] && [ ! -L "$_ptr" ]; then
+      _rec=$(tr -d '\r\n' <"$_ptr" 2>/dev/null || true)
+      if [ -n "$_rec" ] && consider_python_candidate "$_rec"; then
+        return 0
+      fi
+    fi
+  done
+  for _cand in "${_ce_data}/bin/python3" "${_ce_data}/bin/python" "${_ce_data}/bin/python.exe"; do
+    if [ -x "$_cand" ] && consider_python_candidate "$_cand"; then
+      return 0
+    fi
+  done
+  _ce_py_dir="${UV_PYTHON_INSTALL_DIR:-${_ce_data}/python}"
+  if [ -d "$_ce_py_dir" ]; then
+    for _cand in "$_ce_py_dir"/*/bin/python3 "$_ce_py_dir"/*/bin/python "$_ce_py_dir"/*/python.exe; do
+      if [ -x "$_cand" ] && consider_python_candidate "$_cand"; then
+        return 0
+      fi
+    done
+  fi
   return 0
 }
 
@@ -863,21 +887,9 @@ install_offline_bundle() {
   bundle=$1
   [ -f "$bundle" ] || fail "--from-bundle not found: $bundle"
   project=$(pwd)
-  ce_restore_python=
-  for candidate in python3 python python3.exe; do
-    command -v "$candidate" >/dev/null 2>&1 || continue
-    resolved=$(command -v "$candidate")
-    real=$(resolve_link "$resolved")
-    if is_clt_stub "$resolved" || is_clt_stub "$real"; then
-      continue
-    fi
-    if is_store_python "$real" || is_store_python "$resolved"; then
-      continue
-    fi
-    ce_restore_python=$candidate
-    break
-  done
-  [ -n "$ce_restore_python" ] || fail "Python 3.11+ is required for --from-bundle."
+  select_chaos_engine_python
+  ce_restore_python=$python
+  [ -n "$ce_restore_python" ] || fail "Python 3.14+ is required for --from-bundle."
   work=$(mktemp -d "${TMPDIR:-/tmp}/chaos-engine-bundle-XXXXXX")
   ce_project_snap=$(mktemp -d "${TMPDIR:-/tmp}/ce-snap-XXXXXX")
   ce_rollback_snap="$work/ce-rollback"
@@ -1114,7 +1126,7 @@ fi
 case "${1:-}" in
   verify|uninstall|restore-edits|rollback|repair|doctor)
     if [ -z "$python" ]; then
-      fail "Python 3.11+ is required for $1. fix-next: install Python 3.11 or rerun the one-liner once so it can provision Python."
+      fail "Python 3.14+ is required for $1. fix-next: install Python 3.14 or rerun the one-liner once so it can provision Python."
     fi
     if [ -n "$python_launcher" ]; then
       exec "$python" -3 "${project}/.chaos-engine/install.py" "$@"
@@ -1133,17 +1145,21 @@ if [ -n "${python:-}" ]; then
   ce_restore_python=$python
 elif [ -x /usr/bin/python3 ] && command_line_tools_available; then
   ce_restore_python=/usr/bin/python3
+elif command -v python3 >/dev/null 2>&1 && ! is_store_python "$(command -v python3)"; then
+  ce_restore_python=$(command -v python3)
 fi
 trap on_interrupt INT TERM
 trap cleanup_install EXIT
-snapshot_project_bytes
-snapshot_rollback_bytes
+if [ -n "${ce_restore_python:-}" ]; then
+  snapshot_project_bytes
+  snapshot_rollback_bytes
+fi
 
 bootstrap="$work/bootstrap.py"
 if [ -n "$verbose" ]; then
   note_stage0
 fi
-# #7766: provision Python 3.11+ before the download/lifecycle prompt.
+# #7766: provision Python 3.14+ before the download/lifecycle prompt.
 managed_uv=
 if [ -z "$python" ]; then
   system=$(uname -s) || {
@@ -1176,6 +1192,11 @@ if [ -z "$python" ]; then
   managed_uv="$work/uv-${uv_target}/uv"
   clear_quarantine "$managed_uv"
   [ -x "$managed_uv" ] || fail "uv archive is missing its executable"
+  shim_dir="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/bin"
+  run_or_stage0 mkdir -p "$shim_dir"
+  run_or_stage0 cp "$managed_uv" "$shim_dir/uv"
+  run_or_stage0 chmod +x "$shim_dir/uv"
+  managed_uv="$shim_dir/uv"
   run_or_stage0 export UV_PYTHON_INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/python"
   # set -e exits before fail() when uv itself returns non-zero.
   "$managed_uv" python install 3.14 --no-progress || {
@@ -1190,13 +1211,23 @@ if [ -z "$python" ]; then
     exit "$status"
   }
   [ -n "$interp" ] || fail "uv-managed Python was installed but not found"
-  shim_dir="${XDG_DATA_HOME:-$HOME/.local/share}/chaos-engine/bin"
-  run_or_stage0 mkdir -p "$shim_dir"
   run_or_stage0 ln -sfn "$interp" "$shim_dir/python3"
   run_or_stage0 ln -sfn "$interp" "$shim_dir/python"
   run_or_stage0 export PATH="$shim_dir:$PATH"
+  if [ -z "${ce_restore_python:-}" ]; then
+    ce_restore_python=$interp
+    snapshot_project_bytes
+    snapshot_rollback_bytes
+  fi
   run_or_stage0 mkdir -p "${project}/.chaos-engine-state"
   printf '%s\n' "$interp" > "${project}/.chaos-engine-state/hook-python" || {
+    status=$?
+    note_stage0
+    exit "$status"
+  }
+  user_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/chaos-engine"
+  run_or_stage0 mkdir -p "$user_state_dir"
+  printf '%s\n' "$interp" > "${user_state_dir}/hook-python" || {
     status=$?
     note_stage0
     exit "$status"

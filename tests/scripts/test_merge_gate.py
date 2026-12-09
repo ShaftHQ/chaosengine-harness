@@ -1123,6 +1123,30 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         reason = self.guard.merge_readiness_reason(ready(files=[{"path": "install.py"}], checks=[check]))
         self.assertIn("is not successful", reason)
 
+    def test_issue_704_runner_reclaim_waiver_allows_2x_empty_step_cancel_only(self):
+        reclaim = {"name": "windows-latest fresh empty", "workflowName": "installer-contract", "status": "COMPLETED", "conclusion": "CANCELLED", "isRequired": False, "steps": [], "emptyStepCancelCount": 2}
+        waiver = {"kind": "runner-reclaim-waiver", "recordedBy": "owner", "ownerApproved": True, "reason": "2x reclaim", "prNumber": 704, "headRefOid": "deadbeef1234"}
+        base_ok = {"name": "Offline structure and syntax checks", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": True}
+        no_waiver = ready(url="https://github.com/ShaftHQ/chaosengine-harness/pull/704", headRefOid="deadbeef1234", files=[{"path": "install.py"}], filesComplete=True, checks=[base_ok, reclaim])
+        self.assertIn("runner problem, not a failed test", self.guard.merge_readiness_reason(no_waiver))
+        self.assertEqual("", self.guard.merge_readiness_reason(dict(no_waiver, runnerReclaimWaiver=waiver)))
+        exec_cancel = dict(reclaim, name="ubuntu-latest upgrade", steps=[{"name": "Install", "conclusion": "cancelled"}], emptyStepCancelCount=2)
+        self.assertIn("is not successful", self.guard.merge_readiness_reason(dict(no_waiver, checks=[base_ok, reclaim, exec_cancel], runnerReclaimWaiver=waiver)))
+        with tempfile.TemporaryDirectory() as tmp:
+            import json as _json
+            wf = Path(tmp) / "runner-reclaim-waiver.json"
+            wf.write_text(_json.dumps(waiver), encoding="utf-8")
+            snap = dict(no_waiver, stateDir=tmp)
+            self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge 704 --merge", probe=lambda *_a, **_k: dict(snap, checks=[base_ok])))
+            self.assertFalse(_json.loads(wf.read_text(encoding="utf-8")).get("consumedAt"))
+            self.assertEqual("", self.guard.merge_before_ready_reason("gh pr merge 704 --merge", probe=lambda *_a, **_k: snap))
+            self.assertTrue(_json.loads(wf.read_text(encoding="utf-8")).get("consumedAt"))
+            self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(snap))
+        self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(dict(no_waiver, runnerReclaimWaiver=dict(waiver, prNumber=999))))
+        self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(dict({k: v for k, v in no_waiver.items() if k != "headRefOid"}, runnerReclaimWaiver=waiver)))
+        self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(dict(no_waiver, runnerReclaimWaiver={k: v for k, v in waiver.items() if k != "prNumber"})))
+        self.assertIn("second empty-step cancel", self.guard.merge_readiness_reason(dict(no_waiver, runnerReclaimWaiver={k: v for k, v in waiver.items() if k != "headRefOid"})))
+
     def test_live_merge_probe_fetches_job_steps_for_cancelled_installer_contract(self):
         def fake(args, *_rest, **_kwargs):
             if args[:2] == ["pr", "view"]:

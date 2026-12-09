@@ -480,7 +480,30 @@ def _tool_py(project: Path) -> Path | None:
         path = project / relative
         if path.is_file():
             return path
-    return _tool_py_in_root(_git_main_root(project))
+    main_tool = _tool_py_in_root(_git_main_root(project))
+    if main_tool is not None:
+        return main_tool
+    env_payload = os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip()
+    if env_payload:
+        candidate = Path(env_payload) / "tool.py"
+        if candidate.is_file():
+            return candidate
+    try:
+        import runtime.user_layer as user_layer
+
+        payload = user_layer.active_user_payload()
+    except Exception:
+        payload = None
+    if payload is not None:
+        candidate = payload / "tool.py"
+        if candidate.is_file():
+            return candidate
+    here = Path(__file__).resolve()
+    for parent in (here.parents[2], here.parents[1]):
+        candidate = parent / "tool.py"
+        if candidate.is_file() and parent.parent.name == "payload":
+            return candidate
+    return None
 
 
 _HIT = re.compile(
