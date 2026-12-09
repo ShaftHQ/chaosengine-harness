@@ -45,10 +45,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
     def test_new_items_start_at_zero_counters(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            item = self.heuristics.add_heuristic(
-                "Prefer event wake over CI poll",
-                project=project,
-            )
+            item = self.heuristics.add_heuristic("Prefer event wake over CI poll", project=project, )
             self.assertEqual(item["helpful"], 0)
             self.assertEqual(item["harmful"], 0)
 
@@ -72,11 +69,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
             project = self._project(tmp)
             item = self.heuristics.add_heuristic("Original tip text", project=project)
             self.heuristics.record_feedback(item["id"], "helpful", project=project)
-            updated = self.heuristics.apply_delta(
-                item["id"],
-                text="Revised tip text after outcome",
-                project=project,
-            )
+            updated = self.heuristics.apply_delta(item["id"], text="Revised tip text after outcome", project=project, )
             self.assertEqual(updated["id"], item["id"])
             self.assertEqual(updated["text"], "Revised tip text after outcome")
             self.assertEqual(updated["helpful"], 1)
@@ -88,20 +81,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
             project = self._project(tmp)
             store = project / ".chaos-engine-state" / "heuristics"
             store.mkdir(parents=True)
-            legacy = {
-                "schemaVersion": 1,
-                "updatedAt": 1,
-                "items": [
-                    {
-                        "id": "legacy1",
-                        "text": "Legacy tip without counters",
-                        "source": "learning-session",
-                        "at": 10,
-                        "origin": "learning-session",
-                        "trust": "trusted",
-                    }
-                ],
-            }
+            legacy = {"schemaVersion": 1, "updatedAt": 1, "items": [{"id": "legacy1", "text": "Legacy tip without counters", "source": "learning-session", "at": 10, "origin": "learning-session", "trust": "trusted", }], }
             import json
 
             (store / "index.json").write_text(json.dumps(legacy), encoding="utf-8")
@@ -114,16 +94,8 @@ class EvolvingPlaybookTest(unittest.TestCase):
     def test_quarantined_skipped_despite_helpful(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
-            trusted = self.heuristics.add_heuristic(
-                "Trusted tip",
-                origin="learning-session",
-                project=project,
-            )
-            quarantined = self.heuristics.add_heuristic(
-                "Untrusted tip",
-                origin="web",
-                project=project,
-            )
+            trusted = self.heuristics.add_heuristic("Trusted tip", origin="learning-session", project=project, )
+            quarantined = self.heuristics.add_heuristic("Untrusted tip", origin="web", project=project, )
             for _ in range(5):
                 self.heuristics.record_feedback(quarantined["id"], "helpful", project=project)
             top = self.heuristics.retrieve_top(5, project)
@@ -153,19 +125,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
             import json
 
             digest = hashlib.sha256(b"# core\n").hexdigest()
-            (overlay / "manifest.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "commit": "0" * 40,
-                        "distribution": "default",
-                        "files": {"install.py": digest},
-                        "capabilities": {},
-                        "source": "local",
-                    }
-                ),
-                encoding="utf-8",
-            )
+            (overlay / "manifest.json").write_text(json.dumps({"schemaVersion": 1, "commit": "0" * 40, "distribution": "default", "files": {"install.py": digest}, "capabilities": {}, "source": "local", }), encoding="utf-8", )
             payload = self.install.installed_payload(overlay)
             self.assertNotIn("runtime/entry-stamp", payload)
             self.assertIn("install.py", payload)
@@ -183,10 +143,7 @@ class EvolvingPlaybookTest(unittest.TestCase):
             (runtime / "hosts.py").write_text("# hosts\n", encoding="utf-8")
             (runtime / "entry-stamp").write_text("deadbeef\n", encoding="utf-8")
             payload = self.install.installed_payload(overlay)
-            self.assertEqual(
-                {"install.py", "runtime/hosts.py"},
-                set(payload),
-            )
+            self.assertEqual({"install.py", "runtime/hosts.py"}, set(payload), )
             bootstrap = load(installer_entry(ROOT, "bootstrap.py"), "ce_bootstrap_6532_runtime")
             _base, local = bootstrap.read_installed_file_index(project)
             self.assertIn("runtime/hosts.py", local)

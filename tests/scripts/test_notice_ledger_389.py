@@ -8,13 +8,7 @@ from scripts.ci.check_notices import main
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/fixtures/notice-389"
-NAMED = (
-    "Nutlope/hallmark",
-    "wondelai/skills",
-    "jamalmohafil/claude-skills",
-    "owl-listener/designer-skills",
-    "example/cc-by-source",
-)
+NAMED = ("Nutlope/hallmark", "wondelai/skills", "jamalmohafil/claude-skills", "owl-listener/designer-skills", "example/cc-by-source", )
 
 
 def test_absent_notice_names_the_upstream() -> None:

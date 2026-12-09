@@ -91,9 +91,7 @@ def test_lost_device_is_failed():
 
 def test_resume_prints_test_run_next(tmp_path: Path, monkeypatch, capsys):
     _isolate(tmp_path, monkeypatch)
-    assert task_ledger.main(
-        ["t1", "watch", "--start", "--kind", "test-run", "--next", _NEXT]
-    ) == 0
+    assert task_ledger.main(["t1", "watch", "--start", "--kind", "test-run", "--next", _NEXT]) == 0
     capsys.readouterr()
     assert task_ledger.main(["t1"], "resume") == 0
     out = capsys.readouterr().out
@@ -104,9 +102,7 @@ def test_resume_prints_test_run_next(tmp_path: Path, monkeypatch, capsys):
 
 def test_test_run_next_without_labels_is_refused(tmp_path: Path, monkeypatch, capsys):
     _isolate(tmp_path, monkeypatch)
-    code = task_ledger.main(
-        ["t1", "watch", "--start", "--kind", "test-run", "--next", "run the suite"]
-    )
+    code = task_ledger.main(["t1", "watch", "--start", "--kind", "test-run", "--next", "run the suite"])
     captured = capsys.readouterr()
     assert code != 0
     assert "methods:" in captured.err

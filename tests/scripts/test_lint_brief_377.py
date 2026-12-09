@@ -27,14 +27,7 @@ def load(name: str, path: Path):
 GATE = load("ce_delegation_lint_brief_377", hooks_root(ROOT) / "delegation_gate.py")
 
 MARKERS = "\n".join(
-    [
-        "goal: lint the brief",
-        "file scope: hooks/delegation_gate.py",
-        "preserve: brief_ok",
-        "acceptance: warnings only",
-        "test command: python3 -m pytest -q tests/scripts/test_lint_brief_377.py",
-        "stop: stop when lint stays advisory",
-    ]
+    ["goal: lint the brief", "file scope: hooks/delegation_gate.py", "preserve: brief_ok", "acceptance: warnings only", "test command: python3 -m pytest -q tests/scripts/test_lint_brief_377.py", "stop: stop when lint stays advisory", ]
 )
 
 HEADING = "# Don't traps and known failure\n"
@@ -99,23 +92,7 @@ def test_record_and_brief_ok_ignore_lint(tmp_path: Path) -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(sys, "stdout", out)
         patch.setattr(sys, "stderr", err)
-        code = GATE.main(
-            [
-                "record",
-                "--rung",
-                "free",
-                "--effort",
-                "high",
-                "--free",
-                "selected",
-                "--why",
-                "reachable free writer",
-                "--brief",
-                str(path),
-                "--root",
-                str(root),
-            ]
-        )
+        code = GATE.main(["record", "--rung", "free", "--effort", "high", "--free", "selected", "--why", "reachable free writer", "--brief", str(path), "--root", str(root), ])
     assert code == 0
     assert err.getvalue().strip() == ""
     assert out.getvalue().strip().endswith("delegation-receipt.json")

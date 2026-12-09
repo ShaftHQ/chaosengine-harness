@@ -53,25 +53,9 @@ class WorkflowInductionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             base = ["--project", str(project)]
-            self._cli(
-                ["trajectory", "--name", "ship-a", "--step", "edit gate", "--step", "run tests", *base]
-            )
-            self._cli(
-                ["trajectory", "--name", "ship-b", "--step", "edit gate", "--step", "run tests", *base]
-            )
-            self._cli(
-                [
-                    "trajectory",
-                    "--name",
-                    "ship-fail",
-                    "--step",
-                    "edit gate",
-                    "--step",
-                    "skip tests",
-                    "--failure",
-                    *base,
-                ]
-            )
+            self._cli(["trajectory", "--name", "ship-a", "--step", "edit gate", "--step", "run tests", *base])
+            self._cli(["trajectory", "--name", "ship-b", "--step", "edit gate", "--step", "run tests", *base])
+            self._cli(["trajectory", "--name", "ship-fail", "--step", "edit gate", "--step", "skip tests", "--failure", *base, ])
             induced = self._cli(["induce", *base])
             self.assertEqual(len(induced), 1)
             self.assertEqual(induced[0]["steps"], ["edit gate", "run tests"])
@@ -83,18 +67,14 @@ class WorkflowInductionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             base = ["--project", str(project)]
-            self._cli(
-                ["trajectory", "--name", "once", "--step", "edit gate", "--step", "run tests", *base]
-            )
+            self._cli(["trajectory", "--name", "once", "--step", "edit gate", "--step", "run tests", *base])
             self.assertEqual(self._cli(["induce", *base]), [])
 
     def test_privacy_rejects_secret_and_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             with self.assertRaises(ValueError):
-                self.mod.record_trajectory(
-                    "leak", ["api_key=abcdefghijklmnop"], project=project
-                )
+                self.mod.record_trajectory("leak", ["api_key=abcdefghijklmnop"], project=project)
             with self.assertRaises(ValueError):
                 self.mod.record_trajectory("path", ["read /home/owner/file"], project=project)
 
@@ -102,30 +82,15 @@ class WorkflowInductionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = self._project(tmp)
             base = ["--project", str(project)]
-            self._cli(
-                ["trajectory", "--name", "ship-a", "--step", "edit gate", "--step", "run tests", *base]
-            )
-            self._cli(
-                ["trajectory", "--name", "ship-b", "--step", "edit gate", "--step", "run tests", *base]
-            )
+            self._cli(["trajectory", "--name", "ship-a", "--step", "edit gate", "--step", "run tests", *base])
+            self._cli(["trajectory", "--name", "ship-b", "--step", "edit gate", "--step", "run tests", *base])
             induced = self._cli(["induce", *base])
             workflow_id = induced[0]["id"]
             closed = project / "closed.json"
             closed.write_text('{"tasks": []}\n', encoding="utf-8")
             with self.assertRaises(ValueError):
-                self.mod.main(
-                    ["materialize", "--id", workflow_id, "--eval-manifest", str(closed), *base]
-                )
-            opened = self._cli(
-                [
-                    "materialize",
-                    "--id",
-                    workflow_id,
-                    "--eval-manifest",
-                    str(ROOT / "evals/harness-suite/manifest.json"),
-                    *base,
-                ]
-            )
+                self.mod.main(["materialize", "--id", workflow_id, "--eval-manifest", str(closed), *base])
+            opened = self._cli(["materialize", "--id", workflow_id, "--eval-manifest", str(ROOT / "evals/harness-suite/manifest.json"), *base, ])
             skill = pathlib.Path(opened["path"])
             body = skill.read_text(encoding="utf-8")
             self.assertIn("edit gate", body)

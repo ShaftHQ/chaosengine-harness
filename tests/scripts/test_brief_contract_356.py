@@ -14,22 +14,12 @@ FIX = ROOT / "tests/fixtures/design-413/brief"
 
 
 def canon(texts: list[str], colours: list[str]) -> str:
-    raw = json.dumps(
-        {"required_hex": colours, "required_texts": texts},
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
+    raw = json.dumps({"required_hex": colours, "required_texts": texts}, ensure_ascii=False, sort_keys=True, separators=(",", ":"), ).encode()
     return hashlib.sha256(raw).hexdigest()
 
 
 def run(brief: Path, artifact: Path, *extra: str) -> tuple[int, dict]:
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), str(brief), str(artifact), *extra],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = subprocess.run([sys.executable, str(SCRIPT), str(brief), str(artifact), *extra], capture_output=True, text=True, check=False, )
     return proc.returncode, json.loads(proc.stdout)
 
 
@@ -83,12 +73,7 @@ def test_thin_strip_warns_without_failing() -> None:
 
 def test_changed_brief_names_both_hashes(tmp_path: Path) -> None:
     approved = canon(["Hello"], ["#112233"])
-    brief = {
-        "round": 2,
-        "approved_sha256": approved,
-        "required_texts": ["Hello there"],
-        "required_hex": ["#112233"],
-    }
+    brief = {"round": 2, "approved_sha256": approved, "required_texts": ["Hello there"], "required_hex": ["#112233"], }
     artifact = {"boxes": ["Hello there"], "fills": [{"hex": "#112233", "height": 24}]}
     brief_path = tmp_path / "brief.json"
     art_path = tmp_path / "art.json"

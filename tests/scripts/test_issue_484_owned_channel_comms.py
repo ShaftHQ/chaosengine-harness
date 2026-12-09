@@ -43,23 +43,15 @@ def assert_owned_channel_catalog_predicate(l1_text: str) -> None:
     appear inside a markdown-link target `` [...] (...) ``.
     """
     # 1. The path substring must be present
-    assert OWNED_CHANNEL_PATH in l1_text, (
-        f"Expected '{OWNED_CHANNEL_PATH}' to appear in level-1-catalog.md"
-    )
+    assert OWNED_CHANNEL_PATH in l1_text, (f"Expected '{OWNED_CHANNEL_PATH}' to appear in level-1-catalog.md")
 
     # 2. It must appear inside backticks (code span) — at least once
     code_span_pattern = re.compile(rf"`{re.escape(OWNED_CHANNEL_PATH)}`")
-    assert code_span_pattern.search(l1_text), (
-        f"Expected '{OWNED_CHANNEL_PATH}' to appear as a backtick code span in level-1-catalog.md"
-    )
+    assert code_span_pattern.search(l1_text), (f"Expected '{OWNED_CHANNEL_PATH}' to appear as a backtick code span in level-1-catalog.md")
 
     # 3. It must NOT appear inside a markdown link target
-    markdown_link_pattern = re.compile(
-        rf"\]\(\s*{re.escape(OWNED_CHANNEL_PATH)}\s*\)"
-    )
-    assert not markdown_link_pattern.search(l1_text), (
-        f"Expected '{OWNED_CHANNEL_PATH}' to NOT appear as a markdown link target in level-1-catalog.md"
-    )
+    markdown_link_pattern = re.compile(rf"\]\(\s*{re.escape(OWNED_CHANNEL_PATH)}\s*\)")
+    assert not markdown_link_pattern.search(l1_text), (f"Expected '{OWNED_CHANNEL_PATH}' to NOT appear as a markdown link target in level-1-catalog.md")
 
 
 def _load_preflight():
@@ -95,12 +87,7 @@ class TestAC1VoiceProfileMismatch(unittest.TestCase):
         exec(code, ns)
         validate_voice_profile = ns["validate_voice_profile"]
 
-        profile = {
-            "kind": "personal",
-            "channels": ["twitter"],
-            "pronouns": "i",
-            "banned_claims": [],
-        }
+        profile = {"kind": "personal", "channels": ["twitter"], "pronouns": "i", "banned_claims": [], }
         findings = validate_voice_profile(profile, channel="org:linkedin", draft_text="")
         codes = [f for f in findings if "voice-profile-mismatch" in f]
         self.assertTrue(len(codes) > 0, f"Expected voice-profile-mismatch, got: {findings}")
@@ -111,18 +98,8 @@ class TestAC1VoiceProfileMismatch(unittest.TestCase):
         exec(code, ns)
         preflight_post = ns["preflight_post"]
 
-        profile = {
-            "kind": "personal",
-            "channels": ["twitter"],
-            "pronouns": "i",
-            "banned_claims": [],
-        }
-        result = preflight_post(
-            "Hello world",
-            platform="x",
-            voice_profile=profile,
-            channel="org:linkedin",
-        )
+        profile = {"kind": "personal", "channels": ["twitter"], "pronouns": "i", "banned_claims": [], }
+        result = preflight_post("Hello world", platform="x", voice_profile=profile, channel="org:linkedin", )
         self.assertEqual(result["status"], "FAIL")
         codes = [f["code"] for f in result["findings"]]
         self.assertIn("voice-profile-mismatch", codes)
@@ -133,12 +110,7 @@ class TestAC1VoiceProfileMismatch(unittest.TestCase):
         exec(code, ns)
         validate_voice_profile = ns["validate_voice_profile"]
 
-        profile = {
-            "kind": "personal",
-            "channels": ["twitter"],
-            "pronouns": "i",
-            "banned_claims": [],
-        }
+        profile = {"kind": "personal", "channels": ["twitter"], "pronouns": "i", "banned_claims": [], }
         findings = validate_voice_profile(profile, channel="instagram", draft_text="")
         codes = [f for f in findings if "voice-profile-mismatch" in f]
         self.assertTrue(len(codes) > 0, f"Expected voice-profile-mismatch for unknown channel, got: {findings}")
@@ -153,22 +125,11 @@ class TestAC2PlatformCapPlaceholderDenylist(unittest.TestCase):
         exec(code, ns)
         preflight_post = ns["preflight_post"]
 
-        profile = {
-            "kind": "personal",
-            "channels": ["x"],
-            "pronouns": "i",
-            "banned_claims": [],
-        }
+        profile = {"kind": "personal", "channels": ["x"], "pronouns": "i", "banned_claims": [], }
         long_text = "a" * 290 + " AcmeCorp "  # over x's 280 cap, includes denylist name
         text_with_placeholder = long_text + "<PLACEHOLDER>"
 
-        result = preflight_post(
-            text_with_placeholder,
-            platform="x",
-            voice_profile=profile,
-            channel="x",
-            denylist=["AcmeCorp"],
-        )
+        result = preflight_post(text_with_placeholder, platform="x", voice_profile=profile, channel="x", denylist=["AcmeCorp"], )
         self.assertEqual(result["status"], "FAIL")
         codes = [f["code"] for f in result["findings"]]
         self.assertIn("length-cap", codes)
@@ -181,19 +142,8 @@ class TestAC2PlatformCapPlaceholderDenylist(unittest.TestCase):
         exec(code, ns)
         preflight_post = ns["preflight_post"]
 
-        profile = {
-            "kind": "personal",
-            "channels": ["x"],
-            "pronouns": "i",
-            "banned_claims": [],
-        }
-        result = preflight_post(
-            "Clean draft text",
-            platform="x",
-            voice_profile=profile,
-            channel="x",
-            denylist=["AcmeCorp"],
-        )
+        profile = {"kind": "personal", "channels": ["x"], "pronouns": "i", "banned_claims": [], }
+        result = preflight_post("Clean draft text", platform="x", voice_profile=profile, channel="x", denylist=["AcmeCorp"], )
         self.assertEqual(result["status"], "PASS")
 
 
@@ -337,14 +287,8 @@ class TestAddonJsonStructure(unittest.TestCase):
         self.assertEqual(data["kind"], "addon")
         self.assertEqual(data["name"], "owned-channel-comms")
         self.assertEqual(data["title"], "Owned-channel communications")
-        self.assertEqual(
-            data["description"],
-            "Use when writing or triaging posts, replies, or inbox threads on owned channels."
-        )
-        self.assertEqual(
-            data["useWhen"],
-            "writing or triaging posts, replies, or inbox threads on owned channels"
-        )
+        self.assertEqual(data["description"], "Use when writing or triaging posts, replies, or inbox threads on owned channels.")
+        self.assertEqual(data["useWhen"], "writing or triaging posts, replies, or inbox threads on owned channels")
         self.assertEqual(data["requires"], [])
         self.assertEqual(data["router"], "SKILL.md")
 
@@ -379,9 +323,7 @@ class TestPreflightCLI(unittest.TestCase):
             profile_path = f.name
         try:
             result = subprocess.run(
-                [sys.executable, str(ADDON_ROOT / "scripts" / "preflight.py"),
-                 "--platform", "x", "--channel", "x",
-                 "--text-file", "-", "--profile-json", profile_path, "--json"],
+                [sys.executable, str(ADDON_ROOT / "scripts" / "preflight.py"), "--platform", "x", "--channel", "x", "--text-file", "-", "--profile-json", profile_path, "--json"],
                 input="Hello world",
                 capture_output=True,
                 text=True,
@@ -399,9 +341,7 @@ class TestPreflightCLI(unittest.TestCase):
             profile_path = f.name
         try:
             result = subprocess.run(
-                [sys.executable, str(ADDON_ROOT / "scripts" / "preflight.py"),
-                 "--platform", "x", "--channel", "org:linkedin",
-                 "--text-file", "-", "--profile-json", profile_path, "--json"],
+                [sys.executable, str(ADDON_ROOT / "scripts" / "preflight.py"), "--platform", "x", "--channel", "org:linkedin", "--text-file", "-", "--profile-json", profile_path, "--json"],
                 input="Hello world",
                 capture_output=True,
                 text=True,

@@ -34,10 +34,7 @@ def _load(name: str, path: Path):
 
 
 def _commit(sha: str, stamp: str, parents: list[str] | None = None) -> dict:
-    document: dict = {
-        "sha": sha,
-        "commit": {"committer": {"date": stamp}, "author": {"date": stamp}},
-    }
+    document: dict = {"sha": sha, "commit": {"committer": {"date": stamp}, "author": {"date": stamp}}, }
     if parents is not None:
         document["parents"] = [{"sha": parent} for parent in parents]
     return document
@@ -70,10 +67,7 @@ class PrecedenceTest(unittest.TestCase):
             self.assertEqual("offline-fallback", fallback.source)
             self.assertTrue(fallback.is_fallback)
             self.assertEqual("1.20261129.26 (offline-fallback)", format_display_version(fallback))
-            (root / "manifest.json").write_text(
-                json.dumps({"source": {"version": "1.20261201.3"}}),
-                encoding="utf-8",
-            )
+            (root / "manifest.json").write_text(json.dumps({"source": {"version": "1.20261201.3"}}), encoding="utf-8", )
             with mock.patch.dict(os.environ, env, clear=False):
                 os.environ.pop("CHAOS_ENGINE_DERIVED_VERSION", None)
                 stamped = resolve_version(root)
@@ -116,14 +110,8 @@ class RemoteWalkTest(unittest.TestCase):
         parent = "b" * 40
         older = "c" * 40
         page1 = [_commit(head, "2026-12-05T03:00:00Z", parents=[parent])]
-        page1.extend(
-            _commit(f"{index:040x}", "2026-12-05T02:00:00Z", parents=[parent])
-            for index in range(1, 100)
-        )
-        page2 = [
-            _commit(parent, "2026-12-05T01:00:00Z", parents=[older]),
-            _commit(older, "2026-12-04T23:00:00Z", parents=[]),
-        ]
+        page1.extend(_commit(f"{index:040x}", "2026-12-05T02:00:00Z", parents=[parent]) for index in range(1, 100))
+        page2 = [_commit(parent, "2026-12-05T01:00:00Z", parents=[older]), _commit(older, "2026-12-04T23:00:00Z", parents=[]), ]
         calls: list[str] = []
 
         def fetcher(request, timeout=None):
@@ -139,9 +127,7 @@ class RemoteWalkTest(unittest.TestCase):
             return _Response(page1, link)
 
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "gh-secret"}, clear=False):
-            version = bootstrap.derive_remote_commit_version(
-                "ShaftHQ/chaosengine-harness", head, fetcher=fetcher
-            )
+            version = bootstrap.derive_remote_commit_version("ShaftHQ/chaosengine-harness", head, fetcher=fetcher)
         self.assertTrue(any("since=2026-12-04T00:00:00Z" in call for call in calls))
         self.assertGreaterEqual(len([call for call in calls if "/commits?" in call]), 2)
         self.assertIsNotNone(version)
@@ -159,9 +145,7 @@ class RemoteWalkTest(unittest.TestCase):
             return _Response(_commit(sha, "2026-12-05T01:00:00Z"))
 
         with mock.patch.dict(os.environ, {}, clear=True):
-            version = bootstrap.derive_remote_commit_version(
-                "ShaftHQ/chaosengine-harness", sha, fetcher=fetcher
-            )
+            version = bootstrap.derive_remote_commit_version("ShaftHQ/chaosengine-harness", sha, fetcher=fetcher)
         self.assertEqual("1.20261205.0", version)
 
 
@@ -171,10 +155,7 @@ class CeVersionReadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "VERSION").write_text("1.20261129.26\n", encoding="utf-8")
-            (root / "manifest.json").write_text(
-                json.dumps({"source": {"version": "1.20261202.7"}}),
-                encoding="utf-8",
-            )
+            (root / "manifest.json").write_text(json.dumps({"source": {"version": "1.20261202.7"}}), encoding="utf-8", )
             buffer = io.StringIO()
             with mock.patch.dict(os.environ, {"CHAOS_ENGINE_OFFLINE": "1"}, clear=False):
                 os.environ.pop("CHAOS_ENGINE_DERIVED_VERSION", None)

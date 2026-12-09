@@ -15,15 +15,9 @@ ALLOW = ROOT / "tests/fixtures/design-413/deck/allow-ab.json"
 SLIDE_CX, SLIDE_CY = 9144000, 6858000
 
 
-def _shape(name: str, x: int, y: int, cx: int, cy: int, text: str, fill: str = "FFFFFF",
-           font: str = "000000", sz: str = "1400", kind: str = "solid") -> str:
+def _shape(name: str, x: int, y: int, cx: int, cy: int, text: str, fill: str = "FFFFFF", font: str = "000000", sz: str = "1400", kind: str = "solid") -> str:
     if kind == "grad":
-        fill_xml = (
-            "<a:gradFill><a:gsLst>"
-            "<a:gs pos=\"0\"><a:srgbClr val=\"FFFFFF\"/></a:gs>"
-            "<a:gs pos=\"100000\"><a:srgbClr val=\"000000\"/></a:gs>"
-            "</a:gsLst></a:gradFill>"
-        )
+        fill_xml = ("<a:gradFill><a:gsLst>" "<a:gs pos=\"0\"><a:srgbClr val=\"FFFFFF\"/></a:gs>" "<a:gs pos=\"100000\"><a:srgbClr val=\"000000\"/></a:gs>" "</a:gsLst></a:gradFill>")
     else:
         fill_xml = f"<a:solidFill><a:srgbClr val=\"{fill}\"/></a:solidFill>"
     return f"""<p:sp>
@@ -61,12 +55,7 @@ def _pptx(path: Path, shapes: list[str], media: dict[str, bytes] | None = None) 
 
 
 def _run(pptx: Path, *extra: str) -> tuple[int, dict]:
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), str(pptx), *extra],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = subprocess.run([sys.executable, str(SCRIPT), str(pptx), *extra], capture_output=True, text=True, check=False, )
     return proc.returncode, json.loads(proc.stdout)
 
 
@@ -94,10 +83,7 @@ def test_off_slide(tmp_path: Path) -> None:
 
 def test_overlap(tmp_path: Path) -> None:
     deck = tmp_path / "over.pptx"
-    _pptx(deck, [
-        _shape("A", 0, 0, 2000000, 1000000, "One"),
-        _shape("B", 1000000, 0, 2000000, 1000000, "Two"),
-    ])
+    _pptx(deck, [_shape("A", 0, 0, 2000000, 1000000, "One"), _shape("B", 1000000, 0, 2000000, 1000000, "Two"), ])
     code, data = _run(deck)
     assert code == 1
     assert "OVERLAP" in _codes(data)
@@ -113,10 +99,7 @@ def test_low_contrast(tmp_path: Path) -> None:
 
 def test_allowlisted_overlap_exits_0(tmp_path: Path) -> None:
     deck = tmp_path / "allow.pptx"
-    _pptx(deck, [
-        _shape("A", 0, 0, 2000000, 1000000, "One"),
-        _shape("B", 1000000, 0, 2000000, 1000000, "Two"),
-    ])
+    _pptx(deck, [_shape("A", 0, 0, 2000000, 1000000, "One"), _shape("B", 1000000, 0, 2000000, 1000000, "Two"), ])
     code, data = _run(deck, "--allow", str(ALLOW))
     assert code == 0, data
     assert "OVERLAP" not in _codes(data)

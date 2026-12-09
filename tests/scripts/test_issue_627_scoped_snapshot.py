@@ -90,16 +90,7 @@ class PowerShellStage0Test(unittest.TestCase):
     def test_app_control_test(self):
         # AppControl classification helper + OS code-integrity markers.
         self.assertIn("function Test-ChaosEngineAppControlBlocked", self.ps1)
-        for marker in (
-            "4551",
-            "1260",
-            "0x800711C7",
-            "Application Control",
-            "ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION",
-            "ERROR_ACCESS_DISABLED_BY_POLICY",
-            "os error 4551",
-            "os error 1260",
-        ):
+        for marker in ("4551", "1260", "0x800711C7", "Application Control", "ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION", "ERROR_ACCESS_DISABLED_BY_POLICY", "os error 4551", "os error 1260", ):
             self.assertIn(marker, self.ps1, marker)
 
     def test_smart_app_control_detection(self):
@@ -111,9 +102,7 @@ class PowerShellStage0Test(unittest.TestCase):
         # Smart App Control: never run `uv python install`; unsigned uv-managed
         # interpreters are blocked. Guard inside Install-ChaosEngineManagedPython.
         self.assertIn("& $Uv python install", self.ps1)  # non-SAC path still exists
-        managed = re.search(
-            r"function Install-ChaosEngineManagedPython.*?(?=\nfunction )", self.ps1, re.S
-        )
+        managed = re.search(r"function Install-ChaosEngineManagedPython.*?(?=\nfunction )", self.ps1, re.S)
         self.assertIsNotNone(managed)
         body = managed.group(0)
         self.assertIn("Test-ChaosEngineSmartAppControl", body)
@@ -148,9 +137,7 @@ class PowerShellStage0Test(unittest.TestCase):
         self.assertRegex(self.ps1, r'StartsWith\("\.chaos-engine"')
 
     def test_never_delete_chaos_engine_state_diagnostics_on_restore_ps1(self):
-        restore = re.search(
-            r"function Restore-ChaosEngineProjectBytes.*?(?=\nfunction )", self.ps1, re.S
-        )
+        restore = re.search(r"function Restore-ChaosEngineProjectBytes.*?(?=\nfunction )", self.ps1, re.S)
         self.assertIsNotNone(restore)
         body = restore.group(0)
         # `.chaos-engine-state` is excluded from scanning AND from deletion.
@@ -158,9 +145,7 @@ class PowerShellStage0Test(unittest.TestCase):
         self.assertIn(r"\.chaos-engine-state", body)
         self.assertRegex(body, r"if \(\$extra -match.*chaos-engine-state.*continue")
         # Save never snapshots .chaos-engine-state.
-        save = re.search(
-            r"function Save-ChaosEngineProjectBytes.*?(?=\nfunction )", self.ps1, re.S
-        )
+        save = re.search(r"function Save-ChaosEngineProjectBytes.*?(?=\nfunction )", self.ps1, re.S)
         self.assertIsNotNone(save)
         self.assertIn("Test-ChaosEngineSurfacePath", save.group(0))
 
@@ -171,9 +156,7 @@ class PowerShellSnapshotBehaviorTest(unittest.TestCase):
     @unittest.skipUnless(PWSH, "PowerShell not available")
     def test_scoped_snapshot_and_state_preserved(self):
         ps1 = _read(INSTALL_PS1)
-        block = _extract_ps1_block(
-            ps1, "# #627 scoped CE surface snapshot", "function Install-ChaosEngineFromBundle"
-        )
+        block = _extract_ps1_block(ps1, "# #627 scoped CE surface snapshot", "function Install-ChaosEngineFromBundle")
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "proj"
             (proj / ".chaos-engine" / "harness").mkdir(parents=True)
@@ -194,11 +177,7 @@ Restore-ChaosEngineProjectBytes -Project $args[0] -Snap $args[1]
 """
             sp = Path(td) / "t.ps1"
             sp.write_text(script, encoding="utf-8")
-            result = subprocess.run(
-                [PWSH, "-NoProfile", "-File", str(sp), str(proj), str(snap)],
-                capture_output=True,
-                text=True,
-            )
+            result = subprocess.run([PWSH, "-NoProfile", "-File", str(sp), str(proj), str(snap)], capture_output=True, text=True, )
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual("a", (proj / ".chaos-engine" / "harness" / "x.txt").read_text(encoding="utf-8"))
             self.assertFalse((proj / ".chaos-engine" / "extra.txt").exists())
@@ -338,12 +317,7 @@ class ShellSyntaxTest(unittest.TestCase):
     def test_powershell_parse(self):
         if not PWSH:
             self.skipTest("no pwsh")
-        cmd = (
-            "$errs=$null;"
-            "[void][System.Management.Automation.Language.Parser]::ParseFile("
-            f"'{INSTALL_PS1}', [ref]$null, [ref]$errs);"
-            "if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }"
-        )
+        cmd = ("$errs=$null;" "[void][System.Management.Automation.Language.Parser]::ParseFile(" f"'{INSTALL_PS1}', [ref]$null, [ref]$errs);" "if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }")
         result = subprocess.run([PWSH, "-NoProfile", "-Command", cmd], capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 

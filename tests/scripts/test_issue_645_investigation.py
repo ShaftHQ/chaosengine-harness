@@ -11,14 +11,7 @@ INVESTIGATION = (
     "agreed product behavior. If the failure is the desirable behavior showing up, "
     "fix or change the test — never strip agreed product behavior so an older assertion goes green."
 )
-COMPANIONS = (
-    "caveman=ultra",
-    "ponytail=ultra",
-    "radio silence",
-    "Memory",
-    "MemPalace",
-    "Graphify",
-)
+COMPANIONS = ("caveman=ultra", "ponytail=ultra", "radio silence", "Memory", "MemPalace", "Graphify", )
 
 
 def test_investigation_rule_and_companion_defaults() -> None:

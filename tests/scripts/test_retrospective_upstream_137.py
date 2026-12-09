@@ -38,12 +38,7 @@ class RetrospectiveUpstreamTest(unittest.TestCase):
         self.calls: list[list[str]] = []
 
     def _note(self, *, kind: str = "enhancement", surface: str = "rule", proof: str = PROOF) -> str:
-        return (
-            f"what happened: the gate stayed red after the line was gone\n"
-            f"{kind}: {TEXT}\n"
-            f"proof: {proof}\n"
-            f"surface: {surface}\n"
-        )
+        return (f"what happened: the gate stayed red after the line was gone\n" f"{kind}: {TEXT}\n" f"proof: {proof}\n" f"surface: {surface}\n")
 
     def _runner(self, search_stdout: str, create_url: str = ""):
         def runner(argv: list[str]) -> _Done:
@@ -56,10 +51,7 @@ class RetrospectiveUpstreamTest(unittest.TestCase):
 
     def test_files_on_the_harness_repo_without_implementing(self):
         created = f"https://github.com/{REPO}/issues/201"
-        result = self.session.file_abstractable_upstream(
-            self._note(),
-            runner=self._runner("[]", created),
-        )
+        result = self.session.file_abstractable_upstream(self._note(), runner=self._runner("[]", created), )
         self.assertFalse(result["implemented"])
         self.assertEqual("filed", result["action"])
         self.assertEqual(["list", "create"], [call[2] for call in self.calls])
@@ -74,18 +66,8 @@ class RetrospectiveUpstreamTest(unittest.TestCase):
 
     def test_open_issue_is_cited_and_not_filed_again(self):
         existing = f"https://github.com/{REPO}/issues/120"
-        payload = json.dumps(
-            [{
-                "number": 120,
-                "title": "tip scan",
-                "url": existing,
-                "body": TEXT,
-            }]
-        )
-        result = self.session.file_abstractable_upstream(
-            self._note(kind="prevention", surface="playbook"),
-            runner=self._runner(payload),
-        )
+        payload = json.dumps([{"number": 120, "title": "tip scan", "url": existing, "body": TEXT, }])
+        result = self.session.file_abstractable_upstream(self._note(kind="prevention", surface="playbook"), runner=self._runner(payload), )
         self.assertEqual("cited", result["action"])
         self.assertFalse(result["implemented"])
         self.assertEqual(["list"], [call[2] for call in self.calls])
@@ -106,13 +88,7 @@ class RetrospectiveUpstreamTest(unittest.TestCase):
             previous = Path.cwd()
             os.chdir(temporary)
             try:
-                receipt = self.session.finalize(
-                    "retro-137",
-                    disposition="issues-first",
-                    extract_heuristics=False,
-                    note=note,
-                    upstream_runner=self._runner("[]", created),
-                )
+                receipt = self.session.finalize("retro-137", disposition="issues-first", extract_heuristics=False, note=note, upstream_runner=self._runner("[]", created), )
             finally:
                 os.chdir(previous)
         self.assertFalse(receipt["harnessUpstream"]["implemented"])

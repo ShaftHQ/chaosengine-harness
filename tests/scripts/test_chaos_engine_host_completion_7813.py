@@ -21,33 +21,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import hooks_root, install_doc, references_root, runtime_root, skills_root  # noqa: E402
 CE = ROOT
-HOST_IDS = (
-    "claude",
-    "codex",
-    "grok",
-    "gemini",
-    "copilot",
-    "opencode",
-    "cursor",
-    "antigravity",
-    "grok-bot",
-)
+HOST_IDS = ("claude", "codex", "grok", "gemini", "copilot", "opencode", "cursor", "antigravity", "grok-bot", )
 INSTALL_HOST_IDS = (*HOST_IDS, "openbot")
-IMPLICIT_ENV = (
-    "CHAOS_ENGINE_HOST",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_PLUGIN_ROOT",
-    "CODEX_HOME",
-    "GROK_HOOK_EVENT",
-    "CURSOR_AGENT",
-    "CURSOR_CONVERSATION_ID",
-)
-NOT_IMPLICIT_ENV = (
-    "GROK_SESSION_ID",
-    "GEMINI_HOME",
-    "GEMINI_PROJECT_DIR",
-    "COPILOT_HOME",
-)
+IMPLICIT_ENV = ("CHAOS_ENGINE_HOST", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_PLUGIN_ROOT", "CODEX_HOME", "GROK_HOOK_EVENT", "CURSOR_AGENT", "CURSOR_CONVERSATION_ID", )
+NOT_IMPLICIT_ENV = ("GROK_SESSION_ID", "GEMINI_HOME", "GEMINI_PROJECT_DIR", "COPILOT_HOME", )
 
 
 def load(name: str, path: Path):
@@ -83,18 +60,8 @@ class MatrixContractTests(unittest.TestCase):
             self.assertIn(host, kernel.HOST_CAPABILITIES)
             self.assertFalse(kernel.HOST_CAPABILITIES[host].process_exit2_honored)
         hosts = load("ce_hosts_7814", runtime_root(CE) / "hosts.py")
-        self.assertEqual(
-            {
-                "grok-bot": "GAP-GROKBOT-HOOKS",
-                "independent-bot": "GAP-BOT-ENTRY",
-                "openbot": "GAP-OPENBOT-HOOKS",
-            },
-            {host: row["gap"] for host, row in hosts.INSTRUCTION_ONLY_HOSTS.items()},
-        )
-        self.assertEqual(
-            "chaos-engine/references/bot-entry.md",
-            hosts.INSTRUCTION_ONLY_HOSTS["grok-bot"]["instructions"],
-        )
+        self.assertEqual({"grok-bot": "GAP-GROKBOT-HOOKS", "independent-bot": "GAP-BOT-ENTRY", "openbot": "GAP-OPENBOT-HOOKS", }, {host: row["gap"] for host, row in hosts.INSTRUCTION_ONLY_HOSTS.items()}, )
+        self.assertEqual("chaos-engine/references/bot-entry.md", hosts.INSTRUCTION_ONLY_HOSTS["grok-bot"]["instructions"], )
 
 
 class ResolverTests(unittest.TestCase):
@@ -106,14 +73,7 @@ class ResolverTests(unittest.TestCase):
         return self.bootstrap.resolve_install_hosts(explicit=explicit, environ=env)
 
     def test_each_implicit_signal_selects_one_client(self):
-        cases = {
-            "CLAUDE_CODE_ENTRYPOINT": "claude",
-            "CLAUDE_PLUGIN_ROOT": "claude",
-            "CODEX_HOME": "codex",
-            "GROK_HOOK_EVENT": "grok",
-            "CURSOR_AGENT": "cursor",
-            "CURSOR_CONVERSATION_ID": "cursor",
-        }
+        cases = {"CLAUDE_CODE_ENTRYPOINT": "claude", "CLAUDE_PLUGIN_ROOT": "claude", "CODEX_HOME": "codex", "GROK_HOOK_EVENT": "grok", "CURSOR_AGENT": "cursor", "CURSOR_CONVERSATION_ID": "cursor", }
         for key, host in cases.items():
             with self.subTest(signal=key):
                 found = self.resolve(**{key: "/signal"})
@@ -140,25 +100,14 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse(chosen.prompt)
         ordered = self.bootstrap.parse_install_hosts("grok-bot, claude, CURSOR")
         self.assertEqual(("claude", "cursor", "grok-bot"), ordered)
-        absent = self.resolve(
-            GROK_SESSION_ID="session",
-            GEMINI_HOME="/gemini",
-            GEMINI_PROJECT_DIR="/project",
-            COPILOT_HOME="/copilot",
-            CODEX_HOME="  ",
-            CLAUDE_CODE_ENTRYPOINT="",
-        )
+        absent = self.resolve(GROK_SESSION_ID="session", GEMINI_HOME="/gemini", GEMINI_PROJECT_DIR="/project", COPILOT_HOME="/copilot", CODEX_HOME="  ", CLAUDE_CODE_ENTRYPOINT="", )
         self.assertEqual((), absent.hosts)
         self.assertTrue(absent.prompt)
         source = Path(self.bootstrap.resolve_install_hosts.__code__.co_filename)
         body = source.read_text(encoding="utf-8")
         start = body.index("def resolve_install_hosts")
         end = body.index("\ndef prechecked_completion_hosts", start)
-        calls = [
-            node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-            for node in ast.walk(ast.parse(body[start:end]))
-            if isinstance(node, ast.Call)
-        ]
+        calls = [node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "") for node in ast.walk(ast.parse(body[start:end])) if isinstance(node, ast.Call)]
         self.assertNotIn("detect_host", calls)
 
     def test_unknown_host_fails_before_terminal_or_network(self):
@@ -174,13 +123,7 @@ class ResolverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, quiet_host_env(), clear=True):
             project = Path(temporary)
             with self.assertRaises(self.bootstrap.InstallHostError):
-                self.bootstrap.install_latest(
-                    project,
-                    repository="Example/Project",
-                    hosts="not-a-host",
-                    terminal_factory=factory,
-                    opener=opener,
-                )
+                self.bootstrap.install_latest(project, repository="Example/Project", hosts="not-a-host", terminal_factory=factory, opener=opener, )
             self.assertEqual([], opened)
             self.assertFalse((project / ".chaos-engine-state/host-completion.json").exists())
             self.assertFalse((project / ".cursor/hooks.json").exists())
@@ -196,21 +139,14 @@ class InteractiveSelectionTests(unittest.TestCase):
         def which(name):
             return f"/bin/{name}" if name in {"claude", "codex", "grok", "gemini", "gh", "code", "cursor"} else None
 
-        self.assertEqual(
-            ("claude", "codex", "grok", "gemini"),
-            self.bootstrap.prechecked_completion_hosts(which=which),
-        )
+        self.assertEqual(("claude", "codex", "grok", "gemini"), self.bootstrap.prechecked_completion_hosts(which=which), )
         output = io.StringIO()
-        selected = self.bootstrap.ask_completion_hosts(
-            input_stream=io.StringIO("\n"), output=output, which=which
-        )
+        selected = self.bootstrap.ask_completion_hosts(input_stream=io.StringIO("\n"), output=output, which=which)
         self.assertEqual(("claude", "codex", "grok", "gemini"), selected)
         self.assertIn("Pre-checked (empty answer selects these only):", output.getvalue())
         rejected = io.StringIO()
         with self.assertRaises(self.bootstrap.InstallHostError):
-            self.bootstrap.ask_completion_hosts(
-                input_stream=io.StringIO("not-a-host\n"), output=rejected, which=lambda _name: None
-            )
+            self.bootstrap.ask_completion_hosts(input_stream=io.StringIO("not-a-host\n"), output=rejected, which=lambda _name: None)
         self.assertIn("Unknown client. Choose from: " + ", ".join(INSTALL_HOST_IDS), rejected.getvalue())
 
     def test_interactive_asks_once_and_explicit_hosts_skip_the_question(self):
@@ -235,13 +171,7 @@ class InteractiveSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, quiet_host_env(), clear=True):
             with mock.patch.object(self.bootstrap, "_run_core_install", side_effect=core):
                 with self.assertRaisesRegex(RuntimeError, "halt"):
-                    self.bootstrap.install_latest(
-                        Path(temporary),
-                        repository="Example/Project",
-                        interactive=False,
-                        terminal_factory=factory,
-                        opener=opener,
-                    )
+                    self.bootstrap.install_latest(Path(temporary), repository="Example/Project", interactive=False, terminal_factory=factory, opener=opener, )
         self.assertEqual([], opened)
         self.assertIsNone(captured["completion_targets"])
 
@@ -249,10 +179,7 @@ class InteractiveSelectionTests(unittest.TestCase):
         self.assertIsNone(self._interactive_targets(set()))
 
     def test_empty_interactive_answer_with_four_clis_passes_only_those(self):
-        self.assertEqual(
-            ("claude", "codex", "grok", "gemini"),
-            self._interactive_targets({"claude", "codex", "grok", "gemini", "gh", "code", "cursor"}),
-        )
+        self.assertEqual(("claude", "codex", "grok", "gemini"), self._interactive_targets({"claude", "codex", "grok", "gemini", "gh", "code", "cursor"}), )
 
     def test_install_docs_and_wrappers_keep_the_question_off_the_one_liner(self):
         shell = (CE / "install.sh").read_text(encoding="utf-8")
@@ -363,11 +290,7 @@ class ActivationTests(unittest.TestCase):
             self.assertEqual([".chaos-engine-state/host-completion.json", ".cursor/hooks.json"], files)
             document = json.loads((cursor / ".cursor/hooks.json").read_text(encoding="utf-8"))
             self.assertEqual(1, document["version"])
-            for event in (
-                "sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse",
-                "postToolUseFailure", "subagentStart", "subagentStop", "stop",
-                "preCompact", "sessionEnd",
-            ):
+            for event in ("sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "postToolUseFailure", "subagentStart", "subagentStop", "stop", "preCompact", "sessionEnd", ):
                 commands = [entry["command"] for entry in document["hooks"][event]]
                 self.assertTrue(any("hooks/launch.py" in command for command in commands))
             self.assertTrue(document["hooks"]["preToolUse"][0]["failClosed"])
@@ -504,14 +427,7 @@ class ActivationTests(unittest.TestCase):
             self.assertFalse((bot / ".opencode/plugins/chaos-engine/index.js").exists())
             self.assertEqual(("grok-bot",), self.install.read_completion_targets(bot))
 
-    def _run_locked_install(
-        self,
-        project: Path,
-        *,
-        hosts: tuple[str, ...] | None,
-        skip_tools: bool = False,
-        controller=None,
-    ) -> None:
+    def _run_locked_install(self, project: Path, *, hosts: tuple[str, ...] | None, skip_tools: bool = False, controller=None, ) -> None:
         """Real _run_install_command. install_with_dependencies is stubbed and writes the shims."""
 
         def which(name):
@@ -525,16 +441,7 @@ class ActivationTests(unittest.TestCase):
         def install(installed, _source, _commit, **_kwargs):
             return installed / ".chaos-engine"
 
-        command = [
-            "install",
-            "--project",
-            str(project),
-            "--source",
-            str(CE),
-            "--commit",
-            "c" * 40,
-            "--skip-prerequisites",
-        ]
+        command = ["install", "--project", str(project), "--source", str(CE), "--commit", "c" * 40, "--skip-prerequisites", ]
         if skip_tools:
             command.append("--skip-tools")
         if hosts:
@@ -600,21 +507,14 @@ class ActivationTests(unittest.TestCase):
             def which(name):
                 return "/bin/claude" if name == "claude" else None
 
-            activated = self.install.activate_completion_targets(
-                project, ("claude", "grok", "grok-bot"), host_controller=controller, which=which
-            )
+            activated = self.install.activate_completion_targets(project, ("claude", "grok", "grok-bot"), host_controller=controller, which=which)
             self.assertEqual({"claude": "activated"}, activated["clients"])
             _args, kwargs = controller.activate_detected_plugins.call_args
             self.assertEqual("/bin/claude", kwargs["which"]("claude"))
             self.assertIsNone(kwargs["which"]("grok"))
             self.assertIsNone(kwargs["which"]("cursor"))
             missing = mock.Mock()
-            self.assertEqual(
-                {"clients": {}},
-                self.install.activate_completion_targets(
-                    project, ("claude",), host_controller=missing, which=lambda _name: None
-                ),
-            )
+            self.assertEqual({"clients": {}}, self.install.activate_completion_targets(project, ("claude",), host_controller=missing, which=lambda _name: None), )
             missing.activate_detected_plugins.assert_not_called()
 
         user_config = Path.home() / ".grok" / "config.toml"
@@ -722,16 +622,7 @@ class CallerBindingTests(unittest.TestCase):
             return {"status": "installed", "root": str(_args[0]), "commit": "a" * 40}
 
         with tempfile.TemporaryDirectory() as temporary:
-            argv = [
-                "bootstrap.py",
-                "--project",
-                temporary,
-                "--repository",
-                "Example/Project",
-                "--skip-tools",
-                "--hosts",
-                "claude",
-            ]
+            argv = ["bootstrap.py", "--project", temporary, "--repository", "Example/Project", "--skip-tools", "--hosts", "claude", ]
             with mock.patch.object(sys, "argv", argv):
                 with mock.patch.object(self.bootstrap, "install_latest", side_effect=install_latest):
                     with mock.patch.object(self.bootstrap, "write_install_trace"):
@@ -759,14 +650,7 @@ class CallerBindingTests(unittest.TestCase):
             with mock.patch.dict(os.environ, quiet_host_env(), clear=True):
                 with mock.patch.object(self.bootstrap, "_run_core_install", side_effect=fake_core):
                     with mock.patch.object(self.bootstrap, "_verify_and_activate", side_effect=fake_verify):
-                        self.bootstrap.install_latest(
-                            Path(temporary),
-                            repository="Example/Project",
-                            skip_tools=False,
-                            hosts="claude",
-                            interactive=False,
-                            reporter=self.bootstrap.InstallReporter(stream=io.StringIO()),
-                        )
+                        self.bootstrap.install_latest(Path(temporary), repository="Example/Project", skip_tools=False, hosts="claude", interactive=False, reporter=self.bootstrap.InstallReporter(stream=io.StringIO()), )
         self.assertEqual(("claude",), captured.get("completion_targets"))
 
     def test_unhealthy_verify_passes_completion_targets_to_heal_handoff(self):
@@ -776,11 +660,7 @@ class CallerBindingTests(unittest.TestCase):
             captured.update(kwargs)
             return {"status": "heal-handoff"}
 
-        doctor = {
-            "components": {
-                "core": {"status": "invalid", "taskImpact": "required", "detail": "core-broken"},
-            }
-        }
+        doctor = {"components": {"core": {"status": "invalid", "taskImpact": "required", "detail": "core-broken"}, }}
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             target = project / ".chaos-engine"
@@ -813,24 +693,15 @@ class CallerBindingTests(unittest.TestCase):
             installer = mock.Mock()
             installer.activate_completion_targets.return_value = {"clients": {"claude": "activated"}}
             controller = mock.Mock()
-            selected = self.bootstrap._activate_resolved_clients(
-                installer, controller, project, ("claude",), lambda _name: None, interactive=False
-            )
+            selected = self.bootstrap._activate_resolved_clients(installer, controller, project, ("claude",), lambda _name: None, interactive=False)
             self.assertEqual({"clients": {"claude": "activated"}}, selected)
-            installer.activate_completion_targets.assert_called_once_with(
-                project,
-                ("claude",),
-                host_controller=controller,
-                confirmer=None,
-            )
+            installer.activate_completion_targets.assert_called_once_with(project, ("claude",), host_controller=controller, confirmer=None, )
             controller.activate_detected_plugins.assert_not_called()
 
             absent_installer = mock.Mock()
             absent_controller = mock.Mock()
             absent_controller.activate_detected_plugins.return_value = {"clients": {}}
-            self.bootstrap._activate_resolved_clients(
-                absent_installer, absent_controller, project, None, lambda _name: None, interactive=False
-            )
+            self.bootstrap._activate_resolved_clients(absent_installer, absent_controller, project, None, lambda _name: None, interactive=False)
             absent_controller.activate_detected_plugins.assert_called_once_with(project)
             absent_installer.activate_completion_targets.assert_not_called()
 
@@ -842,16 +713,11 @@ class CallerBindingTests(unittest.TestCase):
             self.assertFalse(args.json)
             stdout = io.StringIO()
             with mock.patch("sys.stdout", stdout):
-                code = self.install._emit_result(
-                    args, {"status": "healthy", "commit": "a" * 40, "clients": {}}
-                )
+                code = self.install._emit_result(args, {"status": "healthy", "commit": "a" * 40, "clients": {}})
             text = stdout.getvalue()
         self.assertEqual(0, code)
         self.assertIn("completion targets: grok-bot", text)
-        self.assertTrue(
-            "chaos-engine/references/bot-entry.md" in text or "GAP-GROKBOT-HOOKS" in text,
-            text,
-        )
+        self.assertTrue("chaos-engine/references/bot-entry.md" in text or "GAP-GROKBOT-HOOKS" in text, text, )
         self.assertNotIn("Grok Bot", self.bootstrap.format_host_onboarding_cards())
 
 
@@ -864,19 +730,7 @@ class InstallScriptHostTests(unittest.TestCase):
             record = root / "argv.txt"
             fake = bindir / "python3"
             fake.write_text(
-                "\n".join(
-                    (
-                        "#!/bin/sh",
-                        "for arg in \"$@\"; do",
-                        "  if [ \"$arg\" = \"-c\" ]; then",
-                        "    exit 0",
-                        "  fi",
-                        "done",
-                        "printf '%s\\n' \"$@\" >> \"$CHAOS_ENGINE_FAKE_PYTHON_ARGV\"",
-                        "exit 0",
-                        "",
-                    )
-                ),
+                "\n".join(("#!/bin/sh", "for arg in \"$@\"; do", "  if [ \"$arg\" = \"-c\" ]; then", "    exit 0", "  fi", "done", "printf '%s\\n' \"$@\" >> \"$CHAOS_ENGINE_FAKE_PYTHON_ARGV\"", "exit 0", "", )),
                 encoding="utf-8",
             )
             fake.chmod(0o755)
@@ -886,12 +740,7 @@ class InstallScriptHostTests(unittest.TestCase):
             env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
             env["CHAOS_ENGINE_REPOSITORY"] = "ShaftHQ/SHAFT_ENGINE"
             env["CHAOS_ENGINE_FAKE_PYTHON_ARGV"] = str(record)
-            for key in (
-                "CHAOS_ENGINE_INSTALL_URL",
-                "CHAOS_ENGINE_BRANCH",
-                "CHAOS_ENGINE_RESOLVE_ONLY",
-                "JAVA_HOME",
-            ):
+            for key in ("CHAOS_ENGINE_INSTALL_URL", "CHAOS_ENGINE_BRANCH", "CHAOS_ENGINE_RESOLVE_ONLY", "JAVA_HOME", ):
                 env.pop(key, None)
             bash = shutil.which("bash")
             if bash is None:
@@ -938,15 +787,11 @@ class AddonSeparationTests(unittest.TestCase):
         for host in INSTALL_HOST_IDS:
             self.assertNotIn(host, found)
         with mock.patch.dict(os.environ, quiet_host_env(), clear=True):
-            options = install.bundle_from_install_args(install.parser().parse_args([
-                "install", "--project", ".", "--skip-tools", "--source", "chaos-engine", "--commit", "1" * 40,
-            ]))
+            options = install.bundle_from_install_args(install.parser().parse_args(["install", "--project", ".", "--skip-tools", "--source", "chaos-engine", "--commit", "1" * 40, ]))
         for name in install.DEFAULT_BUNDLE_COMPONENTS:
             self.assertTrue(options[name])
         self.assertNotIn("de" + "ja", options)
-        args = install.parser().parse_args([
-            "install", "--project", ".", "--skip-tools", "--source", "chaos-engine", "--commit", "1" * 40,
-        ])
+        args = install.parser().parse_args(["install", "--project", ".", "--skip-tools", "--source", "chaos-engine", "--commit", "1" * 40, ])
         self.assertFalse(args.with_mcp)
         self.assertIsNone(args.hosts)
         self.assertIn("node", prerequisites.required(ROOT, windows=False))
@@ -956,22 +801,9 @@ class AddonSeparationTests(unittest.TestCase):
 class InstallCommandDocsTests(unittest.TestCase):
     """The one-liner is followed by the client inference contract (#7813)."""
 
-    ONE_LINER = (
-        'curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/'
-        'install.sh" | bash'
-    )
+    ONE_LINER = ('curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/' 'install.sh" | bash')
     HEADING = "## Clients this command can complete"
-    REQUIRED = (
-        *HOST_IDS,
-        *IMPLICIT_ENV,
-        *NOT_IMPLICIT_ENV,
-        "--hosts",
-        "-Hosts",
-        "--interactive",
-        "Which clients should this install complete?",
-        ".cursor/hooks.json",
-        ".opencode/plugins/chaos-engine/index.js",
-    )
+    REQUIRED = (*HOST_IDS, *IMPLICIT_ENV, *NOT_IMPLICIT_ENV, "--hosts", "-Hosts", "--interactive", "Which clients should this install complete?", ".cursor/hooks.json", ".opencode/plugins/chaos-engine/index.js", )
 
     def _section(self, relative: str) -> str:
         text = (ROOT / relative).read_text(encoding="utf-8")

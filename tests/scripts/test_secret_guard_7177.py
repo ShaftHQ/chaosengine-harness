@@ -71,17 +71,13 @@ class FindingsTest(SecretGuardTestCase):
     def test_report_paths_tokens_and_assignments_are_named(self):
         (self.repo / ".secret-guard-paths").write_text("# reports\nallure[^/]*\\.html$\n(^|/)allure-(results|report)/\n")
         blocked = self.guard.blocked_paths(self.repo)
-        self.assertEqual(["generated report or secret file"],
-                         self.guard.findings("docs/x/run-allure.html", b"<html/>", set(), [], blocked))
-        self.assertEqual(["generated report or secret file"],
-                         self.guard.findings("target/allure-results/a-result.json", b"{}", set(), [], blocked))
+        self.assertEqual(["generated report or secret file"], self.guard.findings("docs/x/run-allure.html", b"<html/>", set(), [], blocked))
+        self.assertEqual(["generated report or secret file"], self.guard.findings("target/allure-results/a-result.json", b"{}", set(), [], blocked))
         self.assertEqual([], self.guard.findings("docs/x/run-allure.html", b"<html/>", set(), []))
-        self.assertEqual(["generated report or secret file"],
-                         self.guard.findings("config/browserstack.yml", b"", set(), []))
+        self.assertEqual(["generated report or secret file"], self.guard.findings("config/browserstack.yml", b"", set(), []))
         token = b"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw.sig"
         self.assertEqual(["JWT-like token"], self.guard.findings("a.txt", token, set(), []))
-        self.assertEqual(["secret assignment"],
-                         self.guard.findings("a.yml", b"clientSecret: abcd1234efgh5678ijkl", set(), []))
+        self.assertEqual(["secret assignment"], self.guard.findings("a.yml", b"clientSecret: abcd1234efgh5678ijkl", set(), []))
         self.assertEqual([], self.guard.findings("a.java", b'password = readPassword("x")', set(), []))
         self.assertEqual([], self.guard.findings("a.txt", b"plain text", set(), []))
 
@@ -90,8 +86,7 @@ class FindingsTest(SecretGuardTestCase):
         allow = self.guard.allowed_globs(self.repo)
         token = b"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw.sig"
         self.assertEqual([], self.guard.findings("src/test/T.java", token, set(), allow))
-        self.assertEqual(["known secret value"],
-                         self.guard.findings("src/test/T.java", LEAK_VALUE.encode(), {LEAK_VALUE.encode()}, allow))
+        self.assertEqual(["known secret value"], self.guard.findings("src/test/T.java", LEAK_VALUE.encode(), {LEAK_VALUE.encode()}, allow))
 
     def test_secret_values_read_properties_yaml_and_json(self):
         (self.repo / "browserstack.yml").write_text("userName: someone\naccessKey: yamlValue12345\n", encoding="utf-8")
@@ -109,10 +104,8 @@ class PushRulesTest(SecretGuardTestCase):
         with self.assertRaises(PermissionError):
             self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/main {zero}\n")
         self.assertEqual([], self.guard.pushed_revisions(f"(delete) {zero} refs/heads/x {'b' * 40}\n\n"))
-        self.assertEqual(["a" * 40, "--not", "--remotes"],
-                         self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/x {zero}\n"))
-        self.assertEqual(["a" * 40, "^" + "b" * 40, "--not", "--remotes"],
-                         self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/x {'b' * 40}\n"))
+        self.assertEqual(["a" * 40, "--not", "--remotes"], self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/x {zero}\n"))
+        self.assertEqual(["a" * 40, "^" + "b" * 40, "--not", "--remotes"], self.guard.pushed_revisions(f"refs/heads/x {'a' * 40} refs/heads/x {'b' * 40}\n"))
 
     def test_direct_push_to_main_is_allowed_with_env_opt_in(self):
         zero = "0" * 40
@@ -203,10 +196,7 @@ class CommandLineTest(SecretGuardTestCase):
         run(self.repo, "commit", "-q", "-m", "clean")
         head = run(self.repo, "rev-parse", "HEAD").stdout.strip()
         env = dict(os.environ, CHAOS_ALLOW_MAIN_PUSH="1")
-        pushed = subprocess.run(
-            [sys.executable, str(GUARD), "--push"],
-            cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n",
-            capture_output=True, text=True, env=env)
+        pushed = subprocess.run([sys.executable, str(GUARD), "--push"], cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n", capture_output=True, text=True, env=env)
         self.assertEqual(0, pushed.returncode)
 
     def test_push_to_main_with_opt_in_still_scans_for_secrets(self):
@@ -216,10 +206,7 @@ class CommandLineTest(SecretGuardTestCase):
         run(self.repo, "commit", "-q", "-m", "leak on main")
         head = run(self.repo, "rev-parse", "HEAD").stdout.strip()
         env = dict(os.environ, CHAOS_ALLOW_MAIN_PUSH="1")
-        pushed = subprocess.run(
-            [sys.executable, str(GUARD), "--push"],
-            cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n",
-            capture_output=True, text=True, env=env)
+        pushed = subprocess.run([sys.executable, str(GUARD), "--push"], cwd=self.repo, input=f"refs/heads/main {head} refs/heads/main {base}\n", capture_output=True, text=True, env=env)
         self.assertEqual(1, pushed.returncode)
         self.assertIn("BLOCKED", pushed.stderr)
 
@@ -300,6 +287,71 @@ class CommandLineTest(SecretGuardTestCase):
         self.assertIn("evidence.txt", blocked.stderr)
         self.assertNotIn("Traceback", blocked.stderr)
 
+    def test_staged_merge_skips_blobs_already_on_remote_and_catches_new_502(self):
+        remote = self.repo.parent / "remote.git"
+        self.assertEqual(0, run(self.repo.parent, "init", "-q", "--bare", str(remote)).returncode)
+        run(self.repo, "remote", "add", "origin", str(remote))
+        run(self.repo, "push", "-u", "origin", "feature")
+        run(self.repo, "checkout", "-q", "-b", "topic")
+        (self.repo / "feat.txt").write_text("feat\n", encoding="utf-8")
+        run(self.repo, "add", "feat.txt")
+        run(self.repo, "commit", "-q", "-m", "topic commit")
+        run(self.repo, "checkout", "-q", "feature")
+        (self.repo / "src").mkdir(parents=True, exist_ok=True)
+        (self.repo / "src" / "test.txt").write_text("token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw.sig\n", encoding="utf-8")
+        run(self.repo, "add", "src/test.txt")
+        run(self.repo, "commit", "-q", "-m", "add token file")
+        run(self.repo, "push", "-u", "origin", "feature")
+        run(self.repo, "checkout", "-q", "topic")
+        self.assertEqual(0, run(self.repo, "merge", "--no-commit", "--no-ff", "origin/feature").returncode)
+        self.assertEqual(0, self.guard_cli("--staged").returncode)
+        (self.repo / "src" / "new_secret.txt").write_text("token=eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.sig\n", encoding="utf-8")
+        run(self.repo, "add", "src/new_secret.txt")
+        self.assertEqual(1, self.guard_cli("--staged").returncode)
+
+    def test_bare_and_nonbare_repo_scans_never_crash_or_leak_558(self):
+        zero = "0" * 40
+        for kind, letter in (("bare_push", "a"), ("bare_rev_staged", "b"), ("nonbare_push", "c")):
+            marker = "eyJ" + (letter * 12) + ".eyJ" + (letter * 12)
+            with self.subTest(kind=kind):
+                if kind.startswith("bare"):
+                    target = self.repo.parent / f"{kind}.git"
+                    self.assertEqual(0, run(self.repo.parent, "init", "--bare", "-q", str(target)).returncode)
+                    blob = run(target, "hash-object", "-w", "--stdin", stdin=marker + "\n")
+                    tree = run(target, "mktree", stdin=f"100644 blob {blob.stdout.strip()}\tnote.txt\n")
+                    commit = run(target, "commit-tree", tree.stdout.strip(), "-m", "seed")
+                    sha = commit.stdout.strip()
+                    run(target, "update-ref", "refs/heads/topic", sha)
+                else:
+                    target = self.repo.parent / kind
+                    target.mkdir()
+                    run(target, "init", "-q", "-b", "main")
+                    (target / "note.txt").write_text(marker + "\n", encoding="utf-8")
+                    run(target, "add", "note.txt")
+                    run(target, "commit", "-q", "-m", "seed")
+                    sha = run(target, "rev-parse", "HEAD").stdout.strip()
+                if kind == "bare_rev_staged":
+                    res = subprocess.run([sys.executable, str(GUARD), "--rev", sha], cwd=target, capture_output=True, text=True)
+                    staged = subprocess.run([sys.executable, str(GUARD), "--staged"], cwd=target, capture_output=True, text=True)
+                    for r in (res, staged):
+                        text = r.stdout + r.stderr
+                        self.assertNotIn("Traceback", text)
+                        self.assertNotIn(marker, text)
+                        self.assertNotIn(str(target), text)
+                    self.assertEqual(1, res.returncode)
+                    self.assertIn("secret_guard BLOCKED", res.stderr)
+                    self.assertEqual(0, staged.returncode)
+                else:
+                    res = subprocess.run([sys.executable, str(GUARD), "--push"], cwd=target, input=f"refs/heads/topic {sha} refs/heads/topic {zero}\n", capture_output=True, text=True, )
+                    text = res.stdout + res.stderr
+                    self.assertNotIn("Traceback", text)
+                    self.assertNotIn(marker, text)
+                    self.assertNotIn(str(target), text)
+                    self.assertEqual(1, res.returncode)
+                    self.assertIn("secret_guard BLOCKED", res.stderr)
+                    self.assertIn("values not shown", res.stderr)
+
+
 class HookInstallTest(SecretGuardTestCase):
     def setUp(self):
         super().setUp()
@@ -339,8 +391,7 @@ class HookInstallTest(SecretGuardTestCase):
         own = self.repo / "own-hooks"
         own.mkdir()
         marker = self.repo.parent / "marker.txt"
-        for name, body in (("pre-commit", "echo commit >> {m}"), ("pre-push", "cat >> {m}"),
-                           ("commit-msg", "echo msg >> {m}")):
+        for name, body in (("pre-commit", "echo commit >> {m}"), ("pre-push", "cat >> {m}"), ("commit-msg", "echo msg >> {m}")):
             path = own / name
             path.write_text("#!/bin/sh\n" + body.format(m=marker) + "\n", encoding="utf-8")
             path.chmod(0o755)
@@ -390,16 +441,12 @@ class HookInstallTest(SecretGuardTestCase):
         self.assertEqual("skipped", self.hooks.install_secret_guard(plain, GUARD)["status"])
         nested = self.repo / "nested"
         nested.mkdir()
-        self.assertEqual("not the root of its git repository",
-                         self.hooks.install_secret_guard(nested, GUARD)["reason"])
+        self.assertEqual("not the root of its git repository", self.hooks.install_secret_guard(nested, GUARD)["reason"])
 
     def test_app_key_values_stay_secrets_and_installed_guard_must_match_canonical(self):
         app_value = "appvalue123456"  # nosec B105 - synthetic, not a credential
         properties = self.repo / "src/main/resources/properties/secrets.properties"
-        properties.write_text(
-            properties.read_text(encoding="utf-8") + f"browserstack.app={app_value}\n",
-            encoding="utf-8",
-        )
+        properties.write_text(properties.read_text(encoding="utf-8") + f"browserstack.app={app_value}\n", encoding="utf-8", )
         names = [self.guard.DEFAULT_GUARDED_FILES.split(",")[0]]
         values = self.guard.secret_values(self.repo, names)
         self.assertIn(app_value.encode(), values)
@@ -440,6 +487,54 @@ class HookInstallTest(SecretGuardTestCase):
         self.assertEqual("fail", status)
         self.assertEqual("secret_guard.py differs from the canonical guard", reason)
         self.assertNotIn(app_value, reason)
+
+    def test_owner_approved_force_with_lease_on_main_is_allowed_once_502(self):
+        remote = self.repo.parent / "force_remote.git"
+        self.assertEqual(0, run(self.repo.parent, "init", "-q", "--bare", str(remote)).returncode)
+        run(self.repo, "checkout", "-q", "-b", "main")
+        run(self.repo, "remote", "add", "origin", str(remote))
+        run(self.repo, "push", "-u", "origin", "main")
+        os.environ["CHAOS_ENGINE_SECRET_GUARD"] = "1"  # nosec B105
+        self.hooks.install_secret_guard(self.repo, GUARD)
+        (self.repo / "a.txt").write_text("amended 1\n", encoding="utf-8")
+        run(self.repo, "add", "a.txt")
+        run(self.repo, "commit", "-q", "--amend", "-m", "amended init")
+        res1 = run(self.repo, "push", "--force-with-lease", "origin", "main")
+        self.assertNotEqual(0, res1.returncode)
+        self.assertIn("no direct push to refs/heads/main", res1.stderr)
+        state = self.repo / ".chaos-engine-state"
+        state.mkdir(exist_ok=True)
+        (state / "force-push-approval.txt").write_text("git push --force-with-lease origin main\n", encoding="utf-8")
+        res2 = run(self.repo, "push", "--force-with-lease", "origin", "main")
+        self.assertEqual(0, res2.returncode, res2.stderr)
+        (self.repo / "a.txt").write_text("amended 2\n", encoding="utf-8")
+        run(self.repo, "add", "a.txt")
+        run(self.repo, "commit", "-q", "--amend", "-m", "amended again")
+        res3 = run(self.repo, "push", "--force-with-lease", "origin", "main")
+        self.assertNotEqual(0, res3.returncode)
+        self.assertIn("no direct push to refs/heads/main", res3.stderr)
+
+    def test_chained_secret_guard_py_is_not_shimmed_and_health_checks_compile_7323(self):
+        os.environ["CHAOS_ENGINE_SECRET_GUARD"] = "1"  # nosec B105
+        chained = self.repo / "tools/git-hooks"
+        chained.mkdir(parents=True)
+        for name, text in {"secret_guard.py": "import sys\n", "commit-msg": "#!/bin/sh\nexit 0\n", "__init__.py": "", "README": "docs\n"}.items():
+            (chained / name).write_text(text, encoding="utf-8")
+            (chained / name).chmod(0o755)
+        run(self.repo, "config", "core.hooksPath", "tools/git-hooks")
+        result = self.hooks.install_secret_guard(self.repo, GUARD)
+        self.assertEqual(result["shims"], ["commit-msg"])
+        target = Path(result["hooksPath"])
+        self.assertEqual((target / "secret_guard.py").read_bytes(), GUARD.read_bytes())
+        self.assertFalse((target / "__init__.py").exists())
+        self.assertEqual(self.hooks.guard_health(self.repo)[0], "pass")
+        (self.repo / "a.txt").write_text("hello\n", encoding="utf-8")
+        run(self.repo, "add", "a.txt")
+        self.assertEqual(0, run(self.repo, "commit", "-q", "-m", "c").returncode)
+        (target / "secret_guard.py").write_text('case "$x" in\n  ""|/*) ;;\n', encoding="utf-8")
+        status, reason = self.hooks.guard_health(self.repo)
+        self.assertEqual(status, "fail")
+        self.assertIn("secret_guard.py", reason)
 
 
 # assert-justified: #690 remove obsolete SHAFT_ENGINE-only port test_shaft_template_ships_the_same_guard_and_hooks.

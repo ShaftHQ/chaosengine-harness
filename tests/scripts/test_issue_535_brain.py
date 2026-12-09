@@ -49,17 +49,9 @@ def test_two_projects_share_one_bank_and_project_scope_stays_put(tmp_path: Path)
         stores.fact_save(bank, alpha, "user", "shared-fact")
         stores.fact_save(bank, alpha, "project", "alpha-only")
         stores.fact_save(bank, beta, "project", "beta-only")
-        assert stores.fact_retrieve(bank, beta, "shared-fact") == [{
-            "project": str(alpha.resolve()),
-            "scope": "user",
-            "text": "shared-fact",
-        }]
+        assert stores.fact_retrieve(bank, beta, "shared-fact") == [{"project": str(alpha.resolve()), "scope": "user", "text": "shared-fact", }]
         assert stores.fact_retrieve(bank, beta, "alpha-only", scope="project") == []
-        assert stores.fact_retrieve(bank, alpha, "alpha-only", scope="project") == [{
-            "project": str(alpha.resolve()),
-            "scope": "project",
-            "text": "alpha-only",
-        }]
+        assert stores.fact_retrieve(bank, alpha, "alpha-only", scope="project") == [{"project": str(alpha.resolve()), "scope": "project", "text": "alpha-only", }]
         assert stores.fact_retrieve(bank, alpha, "beta-only", scope="project") == []
     finally:
         bank.close()

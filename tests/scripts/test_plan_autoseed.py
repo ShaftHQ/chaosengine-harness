@@ -19,25 +19,19 @@ def test_ensure_session_plan_create_update_done_fail(tmp_path, monkeypatch):
     assert plan["goal"] == "g"
     assert [s["id"] for s in plan["steps"]] == ["s1"]
 
-    started = plan_autoseed.record_delegation_start(
-        "sess-1", "dlg-a", "delegate A", note="spawned", now=110.0
-    )
+    started = plan_autoseed.record_delegation_start("sess-1", "dlg-a", "delegate A", note="spawned", now=110.0)
     a = [s for s in started["steps"] if s["id"] == "dlg-a"][0]
     assert a["status"] == "in_progress"
     assert a["title"] == "delegate A"
     assert a["note"] == "spawned"
     assert a["id"].startswith("dlg-")
 
-    done = plan_autoseed.record_delegation_end(
-        "sess-1", "dlg-a", status="done", note="ok", now=120.0
-    )
+    done = plan_autoseed.record_delegation_end("sess-1", "dlg-a", status="done", note="ok", now=120.0)
     a = [s for s in done["steps"] if s["id"] == "dlg-a"][0]
     assert a["status"] == "done"
     assert a["note"] == "ok"
 
-    failed = plan_autoseed.record_delegation_end(
-        "sess-1", "dlg-b", status="failed", note="boom", now=130.0
-    )
+    failed = plan_autoseed.record_delegation_end("sess-1", "dlg-b", status="failed", note="boom", now=130.0)
     b = [s for s in failed["steps"] if s["id"] == "dlg-b"][0]
     assert b["status"] == "failed"
     assert b["note"] == "boom"
@@ -54,9 +48,7 @@ def test_milestone_merge_preserves_completed_delegation(tmp_path, monkeypatch):
     plan_autoseed.record_delegation_end("sess-2", "dlg-x", status="done", note="finished", now=120.0)
 
     # milestone evidence attaches without wiping status
-    plan = plan_autoseed.record_milestone_evidence(
-        "sess-2", "dlg-x", "command:pytest -q", note="green", now=130.0
-    )
+    plan = plan_autoseed.record_milestone_evidence("sess-2", "dlg-x", "command:pytest -q", note="green", now=130.0)
     x = [s for s in plan["steps"] if s["id"] == "dlg-x"][0]
     assert x["status"] == "done"
     assert x["note"] == "green"
@@ -64,11 +56,7 @@ def test_milestone_merge_preserves_completed_delegation(tmp_path, monkeypatch):
     assert x["evidence"][0]["ref"] == "pytest -q"
 
     # folded todo snapshot missing dlg-x must not wipe it
-    ok = plan_model.apply_fold(
-        "sess-2",
-        "todowrite",
-        {"todos": [{"id": "s1", "content": "Session started", "status": "in_progress"}]},
-    )
+    ok = plan_model.apply_fold("sess-2", "todowrite", {"todos": [{"id": "s1", "content": "Session started", "status": "in_progress"}]}, )
     assert ok is True
     loaded = plan_model.load("sess-2")
     ids = [s["id"] for s in loaded["steps"]]
@@ -97,18 +85,7 @@ def test_mirror_todo_tool_covers_native_names_and_merges(tmp_path, monkeypatch):
     # Instead, call mirror_todo_tool via a minimal fake module context.
     # Simpler: assert the name set contains the 9 names.
     text = src.read_text(encoding="utf-8")
-    for name in [
-        "TodoWrite",
-        "TaskCreate",
-        "TaskUpdate",
-        "update_plan",
-        "todowrite",
-        "write_todos",
-        "manage_todo_list",
-        "update_todos",
-        "plan",
-        "session/update",
-    ]:
+    for name in ["TodoWrite", "TaskCreate", "TaskUpdate", "update_plan", "todowrite", "write_todos", "manage_todo_list", "update_todos", "plan", "session/update", ]:
         assert name in text
 
     # exercise merge behavior through apply_fold (mirror_todo_tool uses it)
@@ -133,12 +110,7 @@ def test_plan_model_save_load_signatures_unchanged():
 def test_reset_plan_epoch_clears_json_sticky_and_ledger_projection(tmp_path, monkeypatch):
     _iso_env(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    p = plan_model.fresh_plan(
-        "reset-job",
-        [plan_model.blank_step("s1", "Old work", "done"), plan_model.blank_step("s2", "Extra", "done")],
-        goal="Old goal",
-        now=10.0,
-    )
+    p = plan_model.fresh_plan("reset-job", [plan_model.blank_step("s1", "Old work", "done"), plan_model.blank_step("s2", "Extra", "done")], goal="Old goal", now=10.0, )
     plan_model.save(p)
     plan_model.seed_ledger(p, now=10.0)
     assert (tmp_path / ".chaos-engine-state" / "active-checklist.md").read_text(encoding="utf-8") != ""
@@ -159,40 +131,22 @@ def test_reset_plan_epoch_clears_json_sticky_and_ledger_projection(tmp_path, mon
 def test_apply_fold_resets_fresh_plans_and_drops_removed_terminal_todos(tmp_path, monkeypatch):
     _iso_env(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    p = plan_model.fresh_plan(
-        "fold-job",
-        [plan_model.blank_step("s1", "Build auth login", "done"), plan_model.blank_step("s2", "Write auth tests", "done")],
-        now=10.0,
-    )
+    p = plan_model.fresh_plan("fold-job", [plan_model.blank_step("s1", "Build auth login", "done"), plan_model.blank_step("s2", "Write auth tests", "done")], now=10.0, )
     plan_model.save(p)
     plan_model.seed_ledger(p, now=10.0)
     # (a) all existing terminal -> resets cleanly to 0/N
-    assert plan_model.apply_fold(
-        "fold-job",
-        "TodoWrite",
-        {"todos": [{"content": "Refactor billing invoice service", "status": "pending"}]},
-    )
+    assert plan_model.apply_fold("fold-job", "TodoWrite", {"todos": [{"content": "Refactor billing invoice service", "status": "pending"}]}, )
     loaded = plan_model.load("fold-job")
     assert [s["title"] for s in loaded["steps"]] == ["Refactor billing invoice service"]
     assert [s["status"] for s in loaded["steps"]] == ["pending"]
 
     # (b) all new open + <40% overlap even when existing still open -> resets cleanly
-    assert plan_model.apply_fold(
-        "fold-job",
-        "update_plan",
-        {"plan": [{"step": "Migrate postgres cluster schema", "status": "in_progress"}]},
-    )
+    assert plan_model.apply_fold("fold-job", "update_plan", {"plan": [{"step": "Migrate postgres cluster schema", "status": "in_progress"}]}, )
     loaded2 = plan_model.load("fold-job")
     assert [s["title"] for s in loaded2["steps"]] == ["Migrate postgres cluster schema"]
 
     # (c) merge_todo_steps drops removed non-delegation terminal steps while keeping dlg-*
-    kept = plan_autoseed.merge_todo_steps(
-        [
-            plan_model.blank_step("s1", "Removed done todo", "done"),
-            plan_model.blank_step("dlg-1", "Delegated worker", "done"),
-        ],
-        [plan_model.blank_step("s2", "Current todo", "in_progress")],
-    )
+    kept = plan_autoseed.merge_todo_steps([plan_model.blank_step("s1", "Removed done todo", "done"), plan_model.blank_step("dlg-1", "Delegated worker", "done"), ], [plan_model.blank_step("s2", "Current todo", "in_progress")], )
     assert [s["id"] for s in kept] == ["s2", "dlg-1"]
 
 
@@ -242,11 +196,7 @@ def test_smart_matching_explicit_plan_delegation_and_post_tool_sync(tmp_path, mo
 
     plan = plan_model.fresh_plan(
         "feat-650",
-        [
-            plan_model.blank_step("s1", "Implement hook dedupe slice 1 #650", "pending"),
-            plan_model.blank_step("s2", "Run pytest suite and open PR #650", "pending"),
-            plan_model.blank_step("s3", "Push commit to branch", "pending"),
-        ],
+        [plan_model.blank_step("s1", "Implement hook dedupe slice 1 #650", "pending"), plan_model.blank_step("s2", "Run pytest suite and open PR #650", "pending"), plan_model.blank_step("s3", "Push commit to branch", "pending"), ],
         goal="Ship #650",
         now=10.0,
     )
@@ -271,11 +221,7 @@ def test_smart_matching_explicit_plan_delegation_and_post_tool_sync(tmp_path, mo
         guard = importlib.import_module("guard")
 
     guard._sync_plan_post_tool(
-        {
-            "cwd": str(tmp_path),
-            "tool_name": "Bash",
-            "tool_response": {"stdout": "https://github.com/ShaftHQ/chaosengine-harness/pull/654\n"},
-        },
+        {"cwd": str(tmp_path), "tool_name": "Bash", "tool_response": {"stdout": "https://github.com/ShaftHQ/chaosengine-harness/pull/654\n"}, },
         "Bash",
         {"command": "gh pr create --draft"},
         ("gh pr create --draft",),
@@ -301,24 +247,11 @@ def test_smart_matching_explicit_plan_delegation_and_post_tool_sync(tmp_path, mo
 def test_universal_host_todo_payloads_and_low_overlap_replace(tmp_path, monkeypatch):
     _iso_env(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
-    p = plan_model.fresh_plan(
-        "uni-job",
-        [plan_model.blank_step("s1", "Old alpha step", "in_progress")],
-        now=10.0,
-    )
+    p = plan_model.fresh_plan("uni-job", [plan_model.blank_step("s1", "Old alpha step", "in_progress")], now=10.0, )
     plan_model.save(p)
     # Antigravity-style steps / items / tasks payloads fold cleanly and replace on <40% overlap
-    for tool_name, key in (
-        ("set_plan", "steps"),
-        ("update_todo_list", "items"),
-        ("plan_steps", "tasks"),
-    ):
-        payload = {
-            key: [
-                {"title": f"{tool_name} step one", "status": "done"},
-                {"title": f"{tool_name} step two", "status": "in_progress"},
-            ]
-        }
+    for tool_name, key in (("set_plan", "steps"), ("update_todo_list", "items"), ("plan_steps", "tasks"), ):
+        payload = {key: [{"title": f"{tool_name} step one", "status": "done"}, {"title": f"{tool_name} step two", "status": "in_progress"}, ]}
         assert plan_model.apply_fold("uni-job", tool_name, payload) is True
         loaded = plan_model.load("uni-job")
         assert [s["title"] for s in loaded["steps"]] == [f"{tool_name} step one", f"{tool_name} step two"]

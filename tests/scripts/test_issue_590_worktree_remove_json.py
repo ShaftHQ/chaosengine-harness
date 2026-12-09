@@ -52,28 +52,15 @@ class WorktreeRemoveJsonTest(unittest.TestCase):
         _git(self.repo, "push", "-u", "origin", "main")
         _git(self.repo, "remote", "set-head", "origin", "main")
         self.dirty = base / "wt-dirty"
-        subprocess.run(
-            ["git", "-C", str(self.repo), "worktree", "add", "-b", "feat-dirty", str(self.dirty), "origin/main"],
-            check=True,
-            capture_output=True,
-        )
+        subprocess.run(["git", "-C", str(self.repo), "worktree", "add", "-b", "feat-dirty", str(self.dirty), "origin/main"], check=True, capture_output=True, )
         (self.dirty / "dirty.txt").write_text("wip\n", encoding="utf-8")
 
     def _decision(self, command: str) -> tuple[int, dict]:
-        event = {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "cwd": str(self.repo),
-            "tool_input": {"command": command},
-        }
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": command}, }
         stdout = io.StringIO()
         stderr = io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = self.lifecycle.run_hook_protocol(
-                json.dumps(event),
-                {"PreToolUse": self.guard._guarded_event},
-                host_for_input=lambda _raw: "portable",
-            )
+            code = self.lifecycle.run_hook_protocol(json.dumps(event), {"PreToolUse": self.guard._guarded_event}, host_for_input=lambda _raw: "portable", )
         rendered = stdout.getvalue().strip()
         self.assertTrue(rendered, stderr.getvalue())
         payload = json.loads(rendered)
@@ -88,21 +75,14 @@ class WorktreeRemoveJsonTest(unittest.TestCase):
 
     def test_many_literal_removes_name_delete_guard(self) -> None:
         missing = [str(Path(self.temp.name) / f"missing-{index}") for index in range(12)]
-        command = "\n".join(
-            [f"git worktree remove --force {path}" for path in missing]
-            + [f"git worktree remove --force {self.dirty}", "git worktree list"]
-        )
+        command = "\n".join([f"git worktree remove --force {path}" for path in missing] + [f"git worktree remove --force {self.dirty}", "git worktree list"])
         code, payload = self._decision(command)
         self.assertEqual(2, code)
         self.assertIn("dirty", payload["reason"])
         self.assertNotEqual(GENERIC, payload["reason"])
 
     def test_variable_remove_loop_names_the_failure(self) -> None:
-        command = (
-            "for path in /tmp/ce-wt-a /tmp/ce-wt-b; do\n"
-            '  git worktree remove --force "$path"\n'
-            "done\n"
-        )
+        command = ("for path in /tmp/ce-wt-a /tmp/ce-wt-b; do\n" '  git worktree remove --force "$path"\n' "done\n")
         code, payload = self._decision(command)
         self.assertEqual(2, code)
         reason = payload["reason"]
@@ -116,11 +96,7 @@ class WorktreeRemoveJsonTest(unittest.TestCase):
 
         stdout = io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
-            code = self.lifecycle.run_hook_protocol(
-                json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}}),
-                {"PreToolUse": boom},
-                host_for_input=lambda _raw: "portable",
-            )
+            code = self.lifecycle.run_hook_protocol(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}}), {"PreToolUse": boom}, host_for_input=lambda _raw: "portable", )
         self.assertEqual(2, code)
         self.assertEqual(GENERIC, json.loads(stdout.getvalue())["reason"])
 
@@ -128,10 +104,7 @@ class WorktreeRemoveJsonTest(unittest.TestCase):
         project = Path(self.temp.name) / "overlay-project"
         script = project / "scripts" / "ci" / "overlay_pre_push.py"
         script.parent.mkdir(parents=True)
-        script.write_text(
-            "def overlay_pre_push_failures(project):\n    raise RuntimeError('boom overlay')\n",
-            encoding="utf-8",
-        )
+        script.write_text("def overlay_pre_push_failures(project):\n    raise RuntimeError('boom overlay')\n", encoding="utf-8", )
         reason = self.guard._overlay_one_push([], None, [], project)
         self.assertTrue(reason.startswith("overlay pre-push contract failed:"))
         self.assertIn("boom overlay", reason)

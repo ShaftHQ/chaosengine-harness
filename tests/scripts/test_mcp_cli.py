@@ -47,14 +47,7 @@ def _run(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["MCP_COUNTER"] = str(project / "count.txt")
-    return subprocess.run(
-        [sys.executable, str(TOOL), "mcp", "--project", str(project), *args],
-        cwd=project,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    return subprocess.run([sys.executable, str(TOOL), "mcp", "--project", str(project), *args], cwd=project, env=env, text=True, capture_output=True, check=False, )
 
 
 def _write_server(project: Path, name: str, *, mode: str, idle: int) -> None:
@@ -62,24 +55,7 @@ def _write_server(project: Path, name: str, *, mode: str, idle: int) -> None:
     mock.write_text(MOCK, encoding="utf-8")
     config = project / ".chaos-engine" / "mcp-cli.json"
     config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(
-        json.dumps(
-            {
-                "mcpServers": {
-                    name: {
-                        "transport": "stdio",
-                        "command": sys.executable,
-                        "args": [str(mock)],
-                        "mode": mode,
-                        "idleTimeoutSec": idle,
-                        "callTimeoutSec": 10,
-                        "startupTimeoutSec": 20,
-                    }
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+    config.write_text(json.dumps({"mcpServers": {name: {"transport": "stdio", "command": sys.executable, "args": [str(mock)], "mode": mode, "idleTimeoutSec": idle, "callTimeoutSec": 10, "startupTimeoutSec": 20, }}}), encoding="utf-8", )
 
 
 def _alive(pid: int) -> bool:
@@ -113,17 +89,7 @@ def test_missing_server_fails_closed(tmp_path: Path) -> None:
 
 
 def test_proxy_shape_is_refused(tmp_path: Path) -> None:
-    completed = _run(
-        tmp_path,
-        "add",
-        "wrap",
-        "--command",
-        "npx",
-        "--arg",
-        "mcp-proxy",
-        "--scope",
-        "project",
-    )
+    completed = _run(tmp_path, "add", "wrap", "--command", "npx", "--arg", "mcp-proxy", "--scope", "project", )
     assert completed.returncode != 0
     assert "proxy" in completed.stderr.casefold()
     assert not (tmp_path / ".chaos-engine" / "mcp-cli.json").exists()
@@ -146,12 +112,7 @@ def test_stateful_lease_reuses_process_then_expires(tmp_path: Path) -> None:
     rows = json.loads(status.stdout)
     assert rows and rows[0]["server"] == "live"
     lease = json.loads(next((tmp_path / ".chaos-engine-state" / "mcp-sessions").glob("*.json")).read_text())
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{lease['port']}/",
-        data=b"{}",
-        headers={"X-CE-MCP-Token": "nope"},
-        method="POST",
-    )
+    request = urllib.request.Request(f"http://127.0.0.1:{lease['port']}/", data=b"{}", headers={"X-CE-MCP-Token": "nope"}, method="POST", )
     try:
         urllib.request.urlopen(request, timeout=2)
         raise AssertionError("wrong token was accepted")

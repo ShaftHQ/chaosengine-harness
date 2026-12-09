@@ -38,13 +38,7 @@ def load(path: Path, name: str):
 
 
 def git(cwd: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester", *args], cwd=cwd, check=True, capture_output=True, text=True, )
 
 
 class PushWorktreeCwdTest(unittest.TestCase):
@@ -68,16 +62,7 @@ class PushWorktreeCwdTest(unittest.TestCase):
             os.chdir(primary)
             try:
                 self.assertEqual(primary.resolve(), Path.cwd().resolve())
-                _receipt, _mutation, reason = guard._command_guard_state(
-                    {"cwd": str(work), "hook_event_name": "PreToolUse"},
-                    "PreToolUse",
-                    (command,),
-                    "Bash",
-                    {"command": command},
-                    "",
-                    "",
-                    "s585",
-                )
+                _receipt, _mutation, reason = guard._command_guard_state({"cwd": str(work), "hook_event_name": "PreToolUse"}, "PreToolUse", (command,), "Bash", {"command": command}, "", "", "s585", )
                 self.assertNotIn("bundle_bytes", reason)
                 dashed = f"git -C {work} push origin HEAD:{BRANCH}"
                 self.assertIsNone(boundary.head_destination_block(primary, dashed))

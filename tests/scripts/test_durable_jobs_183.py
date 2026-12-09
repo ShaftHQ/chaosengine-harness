@@ -43,19 +43,7 @@ class DurableJobsIdleStallTest(unittest.TestCase):
                 "print(f'spawned_sub={sub.pid}', flush=True)\n"
                 "time.sleep(60)\n"
             )
-            code, out, err = self._run(
-                root,
-                "start",
-                "wedged",
-                "--idle-timeout",
-                "0.4",
-                "--heartbeat",
-                "0.1",
-                "--",
-                sys.executable,
-                "-c",
-                script,
-            )
+            code, out, err = self._run(root, "start", "wedged", "--idle-timeout", "0.4", "--heartbeat", "0.1", "--", sys.executable, "-c", script, )
             self.assertEqual(0, code, err)
             self.assertIn("started", out)
 
@@ -84,28 +72,8 @@ class DurableJobsIdleStallTest(unittest.TestCase):
             watched = base / "worker.log"
 
             # 1) Periodic writes to --watch-log keep a silent-stdout child alive past idle_timeout.
-            watch_script = (
-                "import pathlib, sys, time\n"
-                f"p = pathlib.Path({str(watched)!r})\n"
-                "for i in range(6):\n"
-                "    time.sleep(0.15)\n"
-                "    p.write_text(f'tick {i}\\n', encoding='utf-8')\n"
-            )
-            code, _, err = self._run(
-                root,
-                "start",
-                "watched-job",
-                "--idle-timeout",
-                "0.5",
-                "--heartbeat",
-                "0.1",
-                "--watch-log",
-                str(watched),
-                "--",
-                sys.executable,
-                "-c",
-                watch_script,
-            )
+            watch_script = ("import pathlib, sys, time\n" f"p = pathlib.Path({str(watched)!r})\n" "for i in range(6):\n" "    time.sleep(0.15)\n" "    p.write_text(f'tick {i}\\n', encoding='utf-8')\n")
+            code, _, err = self._run(root, "start", "watched-job", "--idle-timeout", "0.5", "--heartbeat", "0.1", "--watch-log", str(watched), "--", sys.executable, "-c", watch_script, )
             self.assertEqual(0, code, err)
             wait_code, wait_out, _ = self._run(root, "wait", "watched-job", "--timeout", "10")
             self.assertEqual(0, wait_code, wait_out)
@@ -122,19 +90,7 @@ class DurableJobsIdleStallTest(unittest.TestCase):
                 "    time.sleep(0.15)\n"
                 "    subprocess.run([sys.executable, jobs_py, '--root', root_dir, 'checkpoint', 'ckpt-job', f'step-{i}'], check=True)\n"
             )
-            code, _, err = self._run(
-                root,
-                "start",
-                "ckpt-job",
-                "--idle-timeout",
-                "0.5",
-                "--heartbeat",
-                "0.1",
-                "--",
-                sys.executable,
-                "-c",
-                ckpt_script,
-            )
+            code, _, err = self._run(root, "start", "ckpt-job", "--idle-timeout", "0.5", "--heartbeat", "0.1", "--", sys.executable, "-c", ckpt_script, )
             self.assertEqual(0, code, err)
             wait_code, wait_out, _ = self._run(root, "wait", "ckpt-job", "--timeout", "10")
             self.assertEqual(0, wait_code, wait_out)
@@ -148,29 +104,8 @@ class DurableJobsIdleStallTest(unittest.TestCase):
             root = base / "jobs"
             flag = base / "unwedge.flag"
             watched = base / "extra.log"
-            script = (
-                "import pathlib, time\n"
-                f"if not pathlib.Path({str(flag)!r}).exists():\n"
-                "    time.sleep(60)\n"
-                "print('recovered and finished', flush=True)\n"
-            )
-            code, _, err = self._run(
-                root,
-                "start",
-                "recoverable",
-                "--idle-timeout",
-                "0.4",
-                "--heartbeat",
-                "0.1",
-                "--max-runs",
-                "2",
-                "--watch-log",
-                str(watched),
-                "--",
-                sys.executable,
-                "-c",
-                script,
-            )
+            script = ("import pathlib, time\n" f"if not pathlib.Path({str(flag)!r}).exists():\n" "    time.sleep(60)\n" "print('recovered and finished', flush=True)\n")
+            code, _, err = self._run(root, "start", "recoverable", "--idle-timeout", "0.4", "--heartbeat", "0.1", "--max-runs", "2", "--watch-log", str(watched), "--", sys.executable, "-c", script, )
             self.assertEqual(0, code, err)
 
             # Run 1 stalls.
@@ -210,17 +145,7 @@ class DurableJobsIdleStallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "jobs"
             for bad in ("0", "-1", "-0.5"):
-                code, _out, err = self._run(
-                    root,
-                    "start",
-                    "invalid-timeout",
-                    "--idle-timeout",
-                    bad,
-                    "--",
-                    sys.executable,
-                    "-c",
-                    "pass",
-                )
+                code, _out, err = self._run(root, "start", "invalid-timeout", "--idle-timeout", bad, "--", sys.executable, "-c", "pass", )
                 self.assertEqual(1, code, bad)
                 self.assertIn("--idle-timeout must be positive", err)
 
@@ -231,10 +156,7 @@ class DurableJobsIdleStallTest(unittest.TestCase):
 
         for bad in (None, False, True, 0, -5, "abc"):
             self.assertFalse(proc_utils.pid_alive(bad), repr(bad))
-        proc = subprocess.Popen(
-            [sys.executable, "-c", "import sys; sys.stdin.read()"],
-            stdin=subprocess.PIPE,
-        )
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, )
         try:
             self.assertTrue(proc_utils.pid_alive(proc.pid))
             self.assertTrue(proc_utils.terminate_process(proc.pid, tree=False, timeout=2.0))
@@ -245,13 +167,9 @@ class DurableJobsIdleStallTest(unittest.TestCase):
                 proc.kill()
             proc.wait(timeout=5)
         self.assertFalse(proc_utils.pid_alive(proc.pid))
-        with mock.patch.object(proc_utils, "_posix_zombie", return_value=True), mock.patch.object(
-            proc_utils.os, "kill", return_value=None
-        ):
+        with mock.patch.object(proc_utils, "_posix_zombie", return_value=True), mock.patch.object(proc_utils.os, "kill", return_value=None):
             self.assertFalse(proc_utils.pid_alive(12345))
-        with mock.patch.object(proc_utils.os, "name", "nt"), mock.patch.object(
-            proc_utils, "_windows_pid_alive", side_effect=[True, False]
-        ):
+        with mock.patch.object(proc_utils.os, "name", "nt"), mock.patch.object(proc_utils, "_windows_pid_alive", side_effect=[True, False]):
             self.assertTrue(proc_utils.pid_alive(4321))
             self.assertFalse(proc_utils.pid_alive(4321))
 

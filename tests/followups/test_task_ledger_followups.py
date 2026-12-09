@@ -43,18 +43,11 @@ def test_resume_of_duplicate_planned_stops_returns_one_row(ledger):
 
 
 def test_resume_does_not_reinsert_skipped_swap_step(ledger, monkeypatch):
-    ledger.record(
-        "t1", "plan", next_action="write code", prereqs=["swap"], start=True, now=1_700_000_000,
-    )
+    ledger.record("t1", "plan", next_action="write code", prereqs=["swap"], start=True, now=1_700_000_000, )
     path = ledger.ledger("t1")
     skipped = {"t": 1_700_000_050, "step": "swap", "skipped": True, "next": "write code"}
-    path.write_text(
-        path.read_text(encoding="utf-8") + json.dumps(skipped, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(
-        ledger, "check_prereq", lambda spec: (False, "swap: missing; re-add it before resuming"),
-    )
+    path.write_text(path.read_text(encoding="utf-8") + json.dumps(skipped, separators=(",", ":")) + "\n", encoding="utf-8", )
+    monkeypatch.setattr(ledger, "check_prereq", lambda spec: (False, "swap: missing; re-add it before resuming"), )
     before = ledger.entries("t1")
 
     text = ledger.brief("t1")

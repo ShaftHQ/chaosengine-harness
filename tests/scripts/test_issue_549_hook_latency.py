@@ -54,10 +54,7 @@ def test_recorded_windows_or_macos_p95_over_20_percent_exits_nonzero():
 
 def test_other_os_failures_follow_the_recorded_file(tmp_path: Path, monkeypatch):
     path = tmp_path / "hook_latency_baselines.json"
-    path.write_text(
-        json.dumps({"macos": {"stop": {"p95": 50.0}}}) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps({"macos": {"stop": {"p95": 50.0}}}) + "\n", encoding="utf-8", )
     monkeypatch.setattr(latency, "BASELINES", path)
     monkeypatch.setattr(latency, "_os_key", lambda: "macos")
     assert latency.other_os_failures({"stop": {"p95": 60.1}})

@@ -62,20 +62,13 @@ class OpenWithRetryLessonTest(unittest.TestCase):
         error = _http(self.URL, 403, "rate limit exceeded", {"Retry-After": "5"})
         opener = mock.Mock(side_effect=[error, body])
         sleeper = mock.Mock()
-        found = self.module._open_with_retry(
-            opener, urllib.request.Request(self.URL), timeout=5, sleeper=sleeper
-        )
+        found = self.module._open_with_retry(opener, urllib.request.Request(self.URL), timeout=5, sleeper=sleeper)
         self.assertIs(body, found)
         self.assertEqual(2, opener.call_count)
         sleeper.assert_called_once_with(5.0)
 
     def test_rate_limit_403_second_failure_names_status_and_safe_path(self):
-        opener = mock.Mock(
-            side_effect=[
-                _http(self.URL, 403, "rate limit exceeded", {"Retry-After": "5"}),
-                _http(self.URL, 403, "rate limit exceeded", {"Retry-After": "5"}),
-            ]
-        )
+        opener = mock.Mock(side_effect=[_http(self.URL, 403, "rate limit exceeded", {"Retry-After": "5"}), _http(self.URL, 403, "rate limit exceeded", {"Retry-After": "5"}), ])
         sleeper = mock.Mock()
         with self.assertRaises(urllib.error.HTTPError) as raised:
             self.module._open_with_retry(opener, self.URL, timeout=5, sleeper=sleeper)
@@ -106,12 +99,7 @@ class OpenWithRetryLessonTest(unittest.TestCase):
 
     def test_rate_limit_reset_without_retry_after_waits_once_then_fails(self):
         reset = str(int(time.time()) + 10_000)
-        error = _http(
-            self.URL,
-            403,
-            "rate limit exceeded",
-            {"X-RateLimit-Reset": reset},
-        )
+        error = _http(self.URL, 403, "rate limit exceeded", {"X-RateLimit-Reset": reset}, )
         opener = mock.Mock(side_effect=error)
         sleeper = mock.Mock()
         with self.assertRaises(urllib.error.HTTPError) as raised:
@@ -128,16 +116,7 @@ class BlockedHttpReasonTest(unittest.TestCase):
     def test_report_blocked_names_status_path_and_rate_headers(self):
         installer = load_installer()
         url = "https://user:sekret@api.github.com/repos/a/b?access_token=should-not-leak#frag"
-        error = _http(
-            url,
-            403,
-            "rate limit exceeded",
-            {
-                "Retry-After": "5",
-                "X-RateLimit-Remaining": "3",
-                "X-RateLimit-Reset": "1700000000",
-            },
-        )
+        error = _http(url, 403, "rate limit exceeded", {"Retry-After": "5", "X-RateLimit-Remaining": "3", "X-RateLimit-Reset": "1700000000", }, )
         args = SimpleNamespace(json=True, command="install", project=None)
         stdout = io.StringIO()
         with mock.patch("sys.stdout", stdout):

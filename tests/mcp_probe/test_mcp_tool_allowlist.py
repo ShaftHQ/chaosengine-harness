@@ -97,9 +97,7 @@ def test_reviewed_pin_matches_allowlist_release():
     """The clone pin, the source zip, and the install doc name the allowlisted release."""
     policy = _policy()
     assert policy.EXPECTED_MCP_TOOL_NAMES["maven-tools-mcp"] == MAVEN_TOOLS_PINNED
-    spec = importlib.util.spec_from_file_location(
-        "ce_maven_tools_pin", packs_root(ROOT) / "java" / "maven_tools.py"
-    )
+    spec = importlib.util.spec_from_file_location("ce_maven_tools_pin", packs_root(ROOT) / "java" / "maven_tools.py")
     assert spec is not None and spec.loader is not None
     tools = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tools)

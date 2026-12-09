@@ -40,9 +40,7 @@ class RemovedStoreAbsenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             project.mkdir()
-            install.install_with_dependencies(
-                project, ROOT, "b" * 40, provisioner=lambda *_args: None
-            )
+            install.install_with_dependencies(project, ROOT, "b" * 40, provisioner=lambda *_args: None)
             doctor = install.doctor_with_dependencies(project, verify_clients=False)
         self.assertNotIn(REMOVED, doctor["components"])
         self.assertTrue(all(REMOVED not in str(name) for name in doctor["components"]))
@@ -56,9 +54,7 @@ class RemovedStoreAbsenceTest(unittest.TestCase):
             raise AssertionError("launched")
 
         stderr = io.StringIO()
-        with mock.patch.object(retrieve.subprocess, "run", refuse), mock.patch.object(
-            sys, "stderr", stderr
-        ):
+        with mock.patch.object(retrieve.subprocess, "run", refuse), mock.patch.object(sys, "stderr", stderr):
             code = retrieve.main(["--store", REMOVED, "what happened"])
         self.assertEqual(2, code)
         self.assertEqual([], launched)
@@ -69,17 +65,7 @@ class RemovedStoreAbsenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             mcp = project / ".mcp.json"
-            mcp.write_text(
-                json.dumps(
-                    {
-                        "mcpServers": {
-                            REMOVED: {"command": REMOVED},
-                            "keep": {"command": "k"},
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
+            mcp.write_text(json.dumps({"mcpServers": {REMOVED: {"command": REMOVED}, "keep": {"command": "k"}, }}), encoding="utf-8", )
             removed = policy.upgrade_strip_retired_mcp(project)
             data = json.loads(mcp.read_text(encoding="utf-8"))
         self.assertEqual([REMOVED], removed)

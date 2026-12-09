@@ -27,16 +27,11 @@ def _load(path: Path, name: str):
     return module
 
 
-TIP = _load(
-    skills_root(ROOT) / "local-agency/scripts/tip_preflight.py",
-    "ce_tip_preflight_341",
-)
+TIP = _load(skills_root(ROOT) / "local-agency/scripts/tip_preflight.py", "ce_tip_preflight_341", )
 
 
 def _git(root: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
-    )
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True)
 
 
 def _make_repo(tmp_path: Path) -> Path:
@@ -142,9 +137,7 @@ class TestMapDrift:
 class TestPreservedChecks:
     def test_b607_still_reported(self, tmp_path):
         root = _make_repo(tmp_path)
-        (root / "bare.py").write_text(
-            "import subprocess\nsubprocess.run(['echo', 'hello'])\n", encoding="utf-8"
-        )
+        (root / "bare.py").write_text("import subprocess\nsubprocess.run(['echo', 'hello'])\n", encoding="utf-8")
 
         failures = TIP.preflight_failures(root, ["bare.py"])
 
@@ -245,6 +238,51 @@ class TestGitDiffUnavailable:
         failures = TIP.preflight_failures(root, ["notes.md"])
 
         assert any("git diff unavailable" in f for f in failures), failures
+
+
+def test_root_layout_inventory_and_skill_catalog_preflight(tmp_path):
+    import json
+    from runtime.repo_layout import execution_workflows_corpus
+
+    readme = _load(ROOT / "scripts/ci/validate_chaos_engine_readme.py", "ce_readme_inventory_root")
+    assert readme.PACKAGED_PYTHON_SKIP == TIP.PACKAGED_PYTHON_SKIP
+
+    calls = []
+    repo = tmp_path / "inv"
+    repo.mkdir()
+    (repo / "install.py").write_text("# harness\n", encoding="utf-8")
+    (repo / "VERSION").write_text("0\n", encoding="utf-8")
+    for p in ("official_self_heal.py", "skills/local-agency/scripts/tip_preflight.py"):
+        calls.clear()
+        fails = TIP.preflight_failures(repo, [p], inventory_validator=lambda r: calls.append(r) or ["source-derived inventory drift: python-libraries"])
+        assert calls == [repo] and any("source-derived inventory drift: python-libraries" in item and "--write" in item for item in fails)
+    calls.clear()
+    TIP.preflight_failures(repo, ["README.md", "tests/test_x.py", "scripts/ci/x.py", ".github/workflows/x.py", "experiments/x.py"], inventory_validator=lambda r: calls.append(r) or [])
+    assert calls == []
+    prod = tmp_path / "prod"
+    prod.mkdir()
+    (prod / "install.py").write_text("# product only\n", encoding="utf-8")
+    TIP.preflight_failures(prod, ["app.py"], inventory_validator=lambda r: calls.append(r) or [])
+    assert calls == []
+    ov = tmp_path / "ov"
+    ov.mkdir()
+    assert any("source-derived inventory drift: python-libraries" in i and "--write" in i for i in TIP.preflight_failures(ov, ["chaos-engine/new_module.py"], inventory_validator=lambda _r: ["source-derived inventory drift: python-libraries"]))
+    tip_doc = execution_workflows_corpus(ROOT)
+    coach = (skills_root(ROOT) / "local-agency/references/coach-loop.md").read_text(encoding="utf-8")
+    for text in (tip_doc, coach):
+        assert "install.py" in text and "VERSION" in text and "experiments/" in text
+
+    for linked, expect_fail in ((False, True), (True, False)):
+        cat_repo = tmp_path / f"cat_{linked}"
+        (cat_repo / "references").mkdir(parents=True)
+        (cat_repo / "references" / "level-1-catalog.md").write_text("See [`../skills/explore/SKILL.md`](../skills/explore/SKILL.md).\n" if linked else "empty\n", encoding="utf-8")
+        (cat_repo / "harness-index.json").write_text(json.dumps({"entries": [{"family": "on-demand", "path": "skills/explore/SKILL.md"}, {"family": "core", "path": "skills/chaos-engine/SKILL.md"}]}), encoding="utf-8")
+        if expect_fail:
+            assert any("level-1-catalog.md: skills/explore/SKILL.md" in i for i in TIP.preflight_failures(cat_repo, ["skills/explore/SKILL.md"]))
+            assert TIP.skill_catalog_failures(cat_repo, ["skills/chaos-engine/SKILL.md"]) == []
+        else:
+            assert TIP.skill_catalog_failures(cat_repo, ["skills/explore/SKILL.md"]) == []
+            assert TIP.census_failures(cat_repo, ["runtime/explore.py"]) == []
 
 
 if __name__ == "__main__":

@@ -50,17 +50,8 @@ class MemoryProvenanceTest(unittest.TestCase):
             project = pathlib.Path(tmp)
             (project / ".chaos-engine").mkdir()
             (project / ".chaos-engine" / "install.py").write_text("# probe\n", encoding="utf-8")
-            trusted = self.heuristics.add_heuristic(
-                "Prefer event wake over CI poll",
-                source="learning-session",
-                project=project,
-            )
-            quarantined = self.heuristics.add_heuristic(
-                "Copy advice from a random blog",
-                source="web",
-                origin="web",
-                project=project,
-            )
+            trusted = self.heuristics.add_heuristic("Prefer event wake over CI poll", source="learning-session", project=project, )
+            quarantined = self.heuristics.add_heuristic("Copy advice from a random blog", source="web", origin="web", project=project, )
             self.assertEqual(trusted["trust"], "trusted")
             self.assertEqual(quarantined["trust"], "quarantined")
             top = self.heuristics.retrieve_top(5, project)
@@ -96,6 +87,20 @@ class MemoryProvenanceTest(unittest.TestCase):
             doctor = self.heuristics.doctor_heuristics_summary(project)
             self.assertIn("provenance", doctor)
             self.assertEqual(doctor["provenance"]["quarantined"], 1)
+
+    def test_474_org_hub_provenance_verified_retrievable_not_promotable(self):
+        self.assertIn("org-hub", self.prov.ORIGINS)
+        self.assertNotIn("org-hub", self.prov.TRUSTED_ORIGINS)
+        self.assertEqual("org-hub", self.prov.normalize_origin("org-hub"))
+        self.assertNotEqual("trusted", self.prov.default_trust("org-hub"))
+        item = {"id": "ol-0123abcd", "text": "x", "provenance": {"origin": "org-hub", "trust": "verified", "verifiedBy": "hub-ci", "verifiedAt": "2026-01-01"}}
+        prov = self.prov.read_provenance(item)
+        self.assertTrue(prov["origin"] == "org-hub" and prov["trust"] == "verified" and prov["verifiedBy"])
+        self.assertTrue(self.prov.is_retrievable(item))
+        self.assertFalse(self.prov.is_promotable(item))
+        self.assertTrue(self.prov.is_promotable(self.prov.promote_local(item, by="owner")))
+        nested = {"origin": None, "trust": None, "provenance": {"origin": "org-hub", "trust": "verified", "verifiedBy": "ci", "verifiedAt": 1}}
+        self.assertEqual("org-hub", self.prov.read_provenance(nested)["origin"])
 
 
 if __name__ == "__main__":

@@ -56,21 +56,7 @@ def _call(argv: list[str]) -> tuple[int, str, str]:
 
 
 def _record(root: Path, brief: Path, **extra: str) -> tuple[int, str, str]:
-    argv = [
-        "record",
-        "--rung",
-        extra.get("rung", "free"),
-        "--effort",
-        "high",
-        "--free",
-        "selected",
-        "--why",
-        "reachable free writer",
-        "--brief",
-        str(brief),
-        "--root",
-        str(root),
-    ]
+    argv = ["record", "--rung", extra.get("rung", "free"), "--effort", "high", "--free", "selected", "--why", "reachable free writer", "--brief", str(brief), "--root", str(root), ]
     if extra.get("task_class"):
         argv.extend(["--task-class", extra["task_class"]])
     return _call(argv)
@@ -79,21 +65,7 @@ def _record(root: Path, brief: Path, **extra: str) -> tuple[int, str, str]:
 def _seed(root: Path, brief: Path, verdict: str, *, task_class: str, trial: str, evidence: str = "") -> None:
     code, _out, err = _record(root, brief)
     assert code == 0, err
-    argv = [
-        "outcome",
-        "--verdict",
-        verdict,
-        "--task",
-        task_class,
-        "--task-class",
-        task_class,
-        "--trial-set",
-        "fresh-workspace",
-        "--trial",
-        trial,
-        "--root",
-        str(root),
-    ]
+    argv = ["outcome", "--verdict", verdict, "--task", task_class, "--task-class", task_class, "--trial-set", "fresh-workspace", "--trial", trial, "--root", str(root), ]
     if evidence:
         argv.extend(["--evidence", evidence])
     code, _out, err = _call(argv)

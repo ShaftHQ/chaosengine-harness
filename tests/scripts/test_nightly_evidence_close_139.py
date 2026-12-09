@@ -56,14 +56,7 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         return self.mindset.close_nightly_failure_tracker(**payload)
 
     def test_product_pr_closing_keyword_does_not_close(self):
-        decision = self.mindset.decide_nightly_failure_close(
-            repo="example/widgets",
-            number=8101,
-            cause_on_main=True,
-            fixing_sha=SHA,
-            failing_run=RUN,
-            closing_keyword_in_product_pr=True,
-        )
+        decision = self.mindset.decide_nightly_failure_close(repo="example/widgets", number=8101, cause_on_main=True, fixing_sha=SHA, failing_run=RUN, closing_keyword_in_product_pr=True, )
         self.assertEqual("refuse-closing-keyword", decision["action"])
         self.assertEqual([], decision["commands"])
         closed = self._close(closing_keyword_in_product_pr=True)
@@ -71,34 +64,15 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         self.assertEqual("refuse-closing-keyword", closed["action"])
 
     def test_partial_jobs_dispatch_is_not_recovery(self):
-        decision = self.mindset.decide_nightly_failure_close(
-            repo="example/widgets",
-            number=8101,
-            cause_on_main=False,
-            fixing_sha="",
-            failing_run="",
-            partial_jobs_dispatch=True,
-        )
+        decision = self.mindset.decide_nightly_failure_close(repo="example/widgets", number=8101, cause_on_main=False, fixing_sha="", failing_run="", partial_jobs_dispatch=True, )
         self.assertEqual("refuse-partial-dispatch", decision["action"])
         self.assertEqual([], decision["commands"])
-        closed = self._close(
-            cause_on_main=False,
-            fixing_sha="",
-            failing_run="",
-            partial_jobs_dispatch=True,
-        )
+        closed = self._close(cause_on_main=False, fixing_sha="", failing_run="", partial_jobs_dispatch=True, )
         self.assertEqual([], closed["commands"])
         self.assertEqual([], self.calls)
 
     def test_cause_on_main_closes_with_sha_and_run(self):
-        decision = self.mindset.decide_nightly_failure_close(
-            repo="example/widgets",
-            number=8101,
-            cause_on_main=True,
-            fixing_sha=SHA,
-            failing_run=RUN,
-            branch_reader=lambda _repo, _sha: True,
-        )
+        decision = self.mindset.decide_nightly_failure_close(repo="example/widgets", number=8101, cause_on_main=True, fixing_sha=SHA, failing_run=RUN, branch_reader=lambda _repo, _sha: True, )
         self.assertEqual("evidence-close", decision["action"])
         self.assertEqual(1, len(decision["commands"]))
         command = decision["commands"][0]
@@ -113,14 +87,7 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         self.assertEqual("evidence-close", closed["action"])
 
     def test_a_failed_branch_read_leaves_the_issue_open(self):
-        decision = self.mindset.decide_nightly_failure_close(
-            repo="example/widgets",
-            number=8101,
-            cause_on_main=True,
-            fixing_sha=SHA,
-            failing_run=RUN,
-            branch_reader=lambda _repo, _sha: False,
-        )
+        decision = self.mindset.decide_nightly_failure_close(repo="example/widgets", number=8101, cause_on_main=True, fixing_sha=SHA, failing_run=RUN, branch_reader=lambda _repo, _sha: False, )
         self.assertEqual("leave-open", decision["action"])
         self.assertEqual([], decision["commands"])
         closed = self._close(branch_reader=lambda _repo, _sha: (_ for _ in ()).throw(OSError("down")))
@@ -128,11 +95,7 @@ class NightlyEvidenceCloseTest(unittest.TestCase):
         self.assertEqual([], self.calls)
 
     def test_later_red_nightly_is_not_blocked(self):
-        text = re.sub(
-            r"\s+",
-            " ",
-            (references_root(ROOT) / "installer-program.md").read_text(encoding="utf-8"),
-        )
+        text = re.sub(r"\s+", " ", (references_root(ROOT) / "installer-program.md").read_text(encoding="utf-8"), )
         self.assertIn("jobs=all", text)
         self.assertIn("Related to #N", text)
         self.assertIn("A partial `jobs=` dispatch is not recovery.", text)

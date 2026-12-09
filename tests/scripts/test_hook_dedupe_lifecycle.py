@@ -48,25 +48,9 @@ def test_start_events_with_the_same_digest_do_not_collide():
         session = "sess-a"
         seen = []
         for event in ("SessionStart", "SubagentStart", "UserPromptSubmit"):
-            seen.append(
-                module.already_emitted(
-                    project,
-                    host="grok",
-                    event_name=event,
-                    session_id=session,
-                    tool_call_id=None,
-                    content_digest=digest,
-                )
-            )
+            seen.append(module.already_emitted(project, host="grok", event_name=event, session_id=session, tool_call_id=None, content_digest=digest, ))
         assert seen == [False, False, False]
-        again = module.already_emitted(
-            project,
-            host="grok",
-            event_name="SessionStart",
-            session_id=session,
-            tool_call_id=None,
-            content_digest=digest,
-        )
+        again = module.already_emitted(project, host="grok", event_name="SessionStart", session_id=session, tool_call_id=None, content_digest=digest, )
         assert again is True
 
 

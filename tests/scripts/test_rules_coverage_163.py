@@ -58,11 +58,7 @@ def _bridge():
 
 
 def test_every_rule_module_is_wired_or_retired(tmp_path: Path):
-    names = sorted(
-        path.stem
-        for path in (rules_root(ROOT)).glob("*.py")
-        if path.stem != "pre_done_bridge"
-    )
+    names = sorted(path.stem for path in (rules_root(ROOT)).glob("*.py") if path.stem != "pre_done_bridge")
     bridge = _bridge()
     assert set(names) == set(bridge.WIRED) | set(bridge.RETIRED)
     assert not (set(bridge.WIRED) & set(bridge.RETIRED))
@@ -110,18 +106,9 @@ def test_design_rules_keep_their_evaluate_contract():
 
 def test_pre_done_and_dod_call_the_shipped_rule():
     plan = "ship one PR per ticket"
-    reasons = pre_done_review.mechanical_problems(
-        {"proofs": [{"id": "pytest", "ran": True}], "rules": {"mega_pr": plan}}
-    )
+    reasons = pre_done_review.mechanical_problems({"proofs": [{"id": "pytest", "ran": True}], "rules": {"mega_pr": plan}})
     assert any("one-pr-per-ticket" in item for item in reasons)
-    rows = dod.evaluate(
-        {
-            "pr": {"labels": [{"name": "bug"}], "body": "Fixes #1\n", "files": []},
-            "checks": [],
-            "human": True,
-            "rules": {"mega_pr": plan},
-        }
-    )
+    rows = dod.evaluate({"pr": {"labels": [{"name": "bug"}], "body": "Fixes #1\n", "files": []}, "checks": [], "human": True, "rules": {"mega_pr": plan}, })
     assert any(status == "gap" and "one-pr-per-ticket" in detail for _name, status, detail in rows)
 
 

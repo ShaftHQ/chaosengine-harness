@@ -31,14 +31,7 @@ def suite_report(*, task_passed: bool, suite_passed: bool, required: float) -> d
         "passed": suite_passed and task_passed,
         "pass_at_k": held,
         "threshold_pass_at_k": required,
-        "results": [
-            {
-                "id": "reg-prompt-evolution-6518",
-                "module": "tests.scripts.test_chaos_engine_prompt_evolution_6518",
-                "passed": task_passed,
-                "pass_at_k": task_score,
-            }
-        ],
+        "results": [{"id": "reg-prompt-evolution-6518", "module": "tests.scripts.test_chaos_engine_prompt_evolution_6518", "passed": task_passed, "pass_at_k": task_score, }],
     }
 
 
@@ -75,42 +68,19 @@ class PromptEvolutionTest(unittest.TestCase):
             project = self._project(tmp)
             base = ["--project", str(project)]
             manifest = str(ROOT / "evals/harness-suite/manifest.json")
-            proposed = self._cli(
-                [
-                    "propose",
-                    "--kind",
-                    "skill",
-                    "--name",
-                    "shorter-gate",
-                    "--text",
-                    "Register a new harness test before pushing",
-                    *base,
-                ]
-            )
+            proposed = self._cli(["propose", "--kind", "skill", "--name", "shorter-gate", "--text", "Register a new harness test before pushing", *base, ])
             candidate_id = proposed["id"]
             with self.assertRaises(ValueError):
                 self.mod.accept_candidate(candidate_id, project=project, eval_manifest=pathlib.Path(manifest))
             failed = pathlib.Path(tmp) / "failed.json"
-            failed.write_text(
-                json.dumps(suite_report(task_passed=False, suite_passed=False, required=self.required)),
-                encoding="utf-8",
-            )
+            failed.write_text(json.dumps(suite_report(task_passed=False, suite_passed=False, required=self.required)), encoding="utf-8", )
             with self.assertRaises(ValueError):
-                self.mod.main(
-                    ["score", "--id", candidate_id, "--report", str(failed), "--eval-manifest", manifest, *base]
-                )
+                self.mod.main(["score", "--id", candidate_id, "--report", str(failed), "--eval-manifest", manifest, *base])
             passed = pathlib.Path(tmp) / "passed.json"
-            passed.write_text(
-                json.dumps(suite_report(task_passed=True, suite_passed=True, required=self.required)),
-                encoding="utf-8",
-            )
-            scored = self._cli(
-                ["score", "--id", candidate_id, "--report", str(passed), "--eval-manifest", manifest, *base]
-            )
+            passed.write_text(json.dumps(suite_report(task_passed=True, suite_passed=True, required=self.required)), encoding="utf-8", )
+            scored = self._cli(["score", "--id", candidate_id, "--report", str(passed), "--eval-manifest", manifest, *base])
             self.assertTrue(scored["score"]["passed"])
-            accepted = self._cli(
-                ["accept", "--id", candidate_id, "--eval-manifest", manifest, *base]
-            )
+            accepted = self._cli(["accept", "--id", candidate_id, "--eval-manifest", manifest, *base])
             body = pathlib.Path(accepted["path"]).read_text(encoding="utf-8")
             self.assertIn("Register a new harness test", body)
             self.assertTrue(accepted["path"].endswith(f"accepted/{candidate_id}.md"))
@@ -129,9 +99,4 @@ class PromptEvolutionTest(unittest.TestCase):
                 self.mod.propose("prompt", "x", "api_key=abcdefghijklmnop", project=project)
             item = self.mod.propose("prompt", "keep", "Prefer the suite score", project=project)
             with self.assertRaises(ValueError):
-                self.mod.score_candidate(
-                    item["id"],
-                    closed,
-                    project=project,
-                    eval_manifest=closed,
-                )
+                self.mod.score_candidate(item["id"], closed, project=project, eval_manifest=closed, )

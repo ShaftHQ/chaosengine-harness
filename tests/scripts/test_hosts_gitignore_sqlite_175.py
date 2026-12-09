@@ -30,23 +30,13 @@ class ManagedGitignoreHostBytecodeTest(unittest.TestCase):
         module = load("chaos_engine_gitignore_session_scratch_175")
         block = module.gitignore_content(None).decode()
         floor = max(block.index("!.claude/**\n"), block.index("!.grok/\n"))
-        for line in (
-            ".grok/rules/session-scratch.md\n",
-            ".claude/**/__pycache__/\n",
-            ".codex/**/__pycache__/\n",
-        ):
+        for line in (".grok/rules/session-scratch.md\n", ".claude/**/__pycache__/\n", ".codex/**/__pycache__/\n", ):
             self.assertGreater(block.index(line), floor, line)
 
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            project.joinpath(".gitignore").write_text(
-                "__pycache__/\n" + block, encoding="utf-8"
-            )
-            ignored = (
-                ".grok/rules/session-scratch.md",
-                ".claude/skills/x/__pycache__/a.pyc",
-                ".codex/skills/x/__pycache__/a.pyc",
-            )
+            project.joinpath(".gitignore").write_text("__pycache__/\n" + block, encoding="utf-8")
+            ignored = (".grok/rules/session-scratch.md", ".claude/skills/x/__pycache__/a.pyc", ".codex/skills/x/__pycache__/a.pyc", )
             kept = ".claude/skills/x/skill.md"
             for relative in (*ignored, kept):
                 path = project / relative

@@ -49,13 +49,7 @@ def test_floor_is_one_and_two_for_high_stakes():
 def test_lgtm_without_checklist_and_sha_is_not_pass():
     assert review_packet.is_pass({"verdict": "LGTM"}) is False
     assert review_packet.is_pass({"verdict": "PASS", "sha": "abcdef1234567890"}) is False
-    assert review_packet.is_pass(
-        {
-            "verdict": "PASS",
-            "sha": "abcdef1234567890",
-            "checklist": list(review_packet.CHECKLIST),
-        }
-    ) is True
+    assert review_packet.is_pass({"verdict": "PASS", "sha": "abcdef1234567890", "checklist": list(review_packet.CHECKLIST), }) is True
 
 
 def test_timeout_counts_as_round_and_does_not_retry():
@@ -134,34 +128,10 @@ def test_delivery_cycle_keeps_min_max_and_states_floor():
 def test_reviews_run_one_after_another():
     one = review_packet.review_sequence(1)
     two = review_packet.review_sequence(2)
-    assert one == (
-        "develop",
-        "test",
-        "self-accept",
-        "adversarial-review-1",
-        "develop",
-        "test",
-        "accept",
-        "finalize",
-    )
-    assert two == (
-        "develop",
-        "test",
-        "self-accept",
-        "adversarial-review-1",
-        "develop",
-        "test",
-        "accept",
-        "adversarial-review-2",
-        "develop",
-        "test",
-        "accept",
-        "finalize",
-    )
+    assert one == ("develop", "test", "self-accept", "adversarial-review-1", "develop", "test", "accept", "finalize", )
+    assert two == ("develop", "test", "self-accept", "adversarial-review-1", "develop", "test", "accept", "adversarial-review-2", "develop", "test", "accept", "finalize", )
     assert two.index("adversarial-review-2") > two.index("adversarial-review-1")
-    between = two[
-        two.index("adversarial-review-1") + 1 : two.index("adversarial-review-2")
-    ]
+    between = two[two.index("adversarial-review-1") + 1 : two.index("adversarial-review-2")]
     assert between == ("develop", "test", "accept")
     try:
         review_packet.review_sequence(0)

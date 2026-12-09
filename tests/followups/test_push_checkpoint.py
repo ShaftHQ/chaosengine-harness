@@ -30,30 +30,9 @@ def _run(tmp_path: Path, command: str) -> subprocess.CompletedProcess[str]:
     os.environ["CHAOS_ENGINE_SPEC_DIR"] = str(state / "specs")
     (state / "specs").mkdir(parents=True)
     ledger.record("t1", "plan", workdir=str(work), next_action="open the pull request", start=True)
-    event = {
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Bash",
-        "cwd": str(work),
-        "session_id": "followups-push-checkpoint",
-        "tool_input": {"command": command},
-        "tool_response": {"exit_code": 0, "stdout": ""},
-    }
-    env = {
-        **os.environ,
-        "CHAOS_ENGINE_TASKS_DIR": str(state / "tasks"),
-        "CHAOS_ENGINE_SPEC_DIR": str(state / "specs"),
-        "CHAOS_ENGINE_STORE_REFRESH": "0",
-        "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
-    }
-    result = subprocess.run(
-        [sys.executable, str(HOOK)],
-        input=json.dumps(event),
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        cwd=str(work),
-    )
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(work), "session_id": "followups-push-checkpoint", "tool_input": {"command": command}, "tool_response": {"exit_code": 0, "stdout": ""}, }
+    env = {**os.environ, "CHAOS_ENGINE_TASKS_DIR": str(state / "tasks"), "CHAOS_ENGINE_SPEC_DIR": str(state / "specs"), "CHAOS_ENGINE_STORE_REFRESH": "0", "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT), }
+    result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=False, env=env, cwd=str(work), )
     return result, ledger
 
 

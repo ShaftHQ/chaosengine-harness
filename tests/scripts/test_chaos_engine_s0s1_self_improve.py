@@ -34,17 +34,11 @@ class S0S1SelfImproveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.learning = load(runtime_root(ROOT) / "learning.py", "ce_learning_s0s1")
-        cls.counters = load(
-            runtime_root(ROOT) / "learning_counters.py", "ce_counters_s0s1"
-        )
+        cls.counters = load(runtime_root(ROOT) / "learning_counters.py", "ce_counters_s0s1")
         cls.heuristics = load(runtime_root(ROOT) / "heuristics.py", "ce_heuristics_s0s1")
         cls.silent = load(runtime_root(ROOT) / "silent_verify.py", "ce_silent_s0s1")
-        cls.lifecycle = load(
-            hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s0s1"
-        )
-        cls.learn_session = load(
-            runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s0s1"
-        )
+        cls.lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s0s1")
+        cls.learn_session = load(runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s0s1")
         cls.retrieve = load(runtime_root(ROOT) / "retrieve.py", "ce_retrieve_s0s1")
         cls.install = load(installer_entry(ROOT, "install.py"), "ce_install_s0s1")
 
@@ -75,17 +69,7 @@ class S0S1SelfImproveTests(unittest.TestCase):
             # Learning session completion
             sess = project / ".chaos-engine-state" / "learning-session"
             sess.mkdir(parents=True, exist_ok=True)
-            (sess / "s1.completion.json").write_text(
-                json.dumps(
-                    {
-                        "schemaVersion": 1,
-                        "kind": "learning-session-portable-finalize",
-                        "disposition": "issues-first",
-                    }
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+            (sess / "s1.completion.json").write_text(json.dumps({"schemaVersion": 1, "kind": "learning-session-portable-finalize", "disposition": "issues-first", }) + "\n", encoding="utf-8", )
             cwd = Path.cwd()
             try:
                 os.chdir(project)
@@ -142,15 +126,7 @@ class S0S1SelfImproveTests(unittest.TestCase):
                 self.assertEqual("", stdout.getvalue())
                 # CLI --silent finalize
                 completed = subprocess.run(  # nosec B603
-                    [
-                        sys.executable,
-                        str(runtime_root(ROOT) / "learning_session.py"),
-                        "finalize",
-                        "--session-id",
-                        "s0s1-cli-silent",
-                        "--silent",
-                        "--no-heuristics",
-                    ],
+                    [sys.executable, str(runtime_root(ROOT) / "learning_session.py"), "finalize", "--session-id", "s0s1-cli-silent", "--silent", "--no-heuristics", ],
                     cwd=project,
                     capture_output=True,
                     text=True,
@@ -170,20 +146,14 @@ class S0S1SelfImproveTests(unittest.TestCase):
         self.assertTrue(SILENT_DOC.is_file())
         context = self.lifecycle.session_start_context("tok", "activation")
         self.assertNotIn("CLI-over-MCP", context)  # epic #6342: lean SessionStart
-        self.assertLessEqual(
-            len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES
-        )
+        self.assertLessEqual(len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES)
 
     def test_erl_heuristics_locator_only_and_retrieve_once(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            added = self.heuristics.add_heuristic(
-                "Prefer silent verify on Check path",
-                project=project,
-                source="learning-session",
-            )
+            added = self.heuristics.add_heuristic("Prefer silent verify on Check path", project=project, source="learning-session", )
             self.assertIn("id", added)
             locator = self.heuristics.session_start_locator(project)
             self.assertIn("heuristics", locator)
@@ -197,16 +167,12 @@ class S0S1SelfImproveTests(unittest.TestCase):
             self.assertEqual("used", receipt["status"])
             # Privacy reject
             with self.assertRaises(ValueError):
-                self.heuristics.add_heuristic(
-                    "token=sk-abcdefghijklmnopqrstuvwxyz", project=project
-                )
+                self.heuristics.add_heuristic("token=sk-abcdefghijklmnopqrstuvwxyz", project=project)
             # SessionStart injects compact locators plus the identity body, and stays under the byte budget
             context = self.lifecycle.session_start_context("tok", "activation")
             self.assertNotIn("Heuristics:", context)  # epic #6342: lean SessionStart
             self.assertNotIn("Prefer silent verify", context)
-            self.assertLessEqual(
-                len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES
-            )
+            self.assertLessEqual(len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES)
             # Learning session extract
             state = project / ".chaos-engine-state" / "learning"
             self.learning.queue_learning(

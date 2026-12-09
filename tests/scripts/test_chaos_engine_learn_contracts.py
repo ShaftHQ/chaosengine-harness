@@ -33,11 +33,7 @@ class LearnContractTests(unittest.TestCase):
             os.chdir(project)
             os.environ["CHAOS_ENGINE_CONSENT_PATH"] = str(project / "consent.json")
             try:
-                receipt = session.finalize(
-                    "sess-435",
-                    disposition="no-durable",
-                    extract_heuristics=False,
-                )
+                receipt = session.finalize("sess-435", disposition="no-durable", extract_heuristics=False, )
                 with self.assertRaises(ValueError):
                     session.finalize("sess-435", disposition="ship-it")
                 with self.assertRaises(ValueError):

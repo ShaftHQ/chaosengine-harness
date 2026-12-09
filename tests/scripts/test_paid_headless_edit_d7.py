@@ -12,10 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 from runtime.repo_layout import execution_workflows_corpus, hooks_root, references_root  # noqa: E402
 DENIAL = "delegation ladder: a direct host edit needs rung=direct."
-SENTENCE = (
-    "After a delivery merges, remove this repository's other worktrees and "
-    "leave one checkout fast-forwarded to origin/main, then refresh Graphify and MemPalace."
-)
+SENTENCE = ("After a delivery merges, remove this repository's other worktrees and " "leave one checkout fast-forwarded to origin/main, then refresh Graphify and MemPalace.")
 BRIEF = "\n".join(
     [
         "goal: fix the parser",
@@ -78,14 +75,7 @@ def _root(temporary: str) -> Path:
 
 
 def _direct(root: Path):
-    return GATE.writer_block(
-        "edit_file",
-        {"path": "hooks/guard.py"},
-        (),
-        root,
-        now=1_000.0,
-        is_subagent=False,
-    )
+    return GATE.writer_block("edit_file", {"path": "hooks/guard.py"}, (), root, now=1_000.0, is_subagent=False, )
 
 
 class PaidHeadlessEditD7Test(unittest.TestCase):

@@ -25,21 +25,11 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 sys.path.insert(0, str(_ROOT))  # noqa: E402 - self-locating under python3 -I (#7197)
 from runtime.repo_layout import harness_root, references_root, runtime_root  # noqa: E402
-from tests.scripts.ce_installed_fixture import (
-    SOURCE,
-    build_installed_project,
-    installed_layout,
-    installer,
-    load_module,
-    parity_hosts,
-    source_for_installed,
-)
+from tests.scripts.ce_installed_fixture import (SOURCE, build_installed_project, installed_layout, installer, load_module, parity_hosts, source_for_installed, )
 from tests.scripts.test_issue_484_owned_channel_comms import assert_owned_channel_catalog_predicate
 
 LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
-COMMAND = re.compile(
-    r"(?:python3|py -3|python)\s+(?P<path>\.?[\w./-]+\.py)(?P<args>(?:[ \t]+[^\s`|;&]+)*)"
-)
+COMMAND = re.compile(r"(?:python3|py -3|python)\s+(?P<path>\.?[\w./-]+\.py)(?P<args>(?:[ \t]+[^\s`|;&]+)*)")
 REPO_ONLY = re.compile(r"repo-only", re.IGNORECASE)
 
 
@@ -88,9 +78,7 @@ def broken_installed_links() -> list[tuple[str, int, str]]:
                 resolved = posixpath.normpath(posixpath.join(source_dir, target))
                 if resolved in layout or resolved.rstrip("/") in directories:
                     continue
-                installed_resolved = posixpath.normpath(
-                    posixpath.join(posixpath.dirname(relative), target)
-                )
+                installed_resolved = posixpath.normpath(posixpath.join(posixpath.dirname(relative), target))
                 if installed_resolved in layout or installed_resolved.rstrip("/") in directories:
                     continue
                 disk = SOURCE / resolved
@@ -140,9 +128,7 @@ def documented_commands() -> list[tuple[str, int, str, list[str], bool]]:
         text = source_for_installed(relative).read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), 1):
             for match in COMMAND.finditer(line):
-                commands.append(
-                    (relative, number, match.group("path"), match.group("args").split(), bool(REPO_ONLY.search(line)))
-                )
+                commands.append((relative, number, match.group("path"), match.group("args").split(), bool(REPO_ONLY.search(line))))
     return commands
 
 
@@ -158,9 +144,7 @@ class GuardReachabilityTest(unittest.TestCase):
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
         cls.project = build_installed_project(Path(cls._tmp.name) / "adopter")
-        cls.gate = load_module(
-            "ce_reachability_gate", cls.project / ".chaos-engine/hooks/retrieve_justification.py"
-        )
+        cls.gate = load_module("ce_reachability_gate", cls.project / ".chaos-engine/hooks/retrieve_justification.py")
         lifecycle = load_module("ce_reachability_lifecycle", cls.project / ".chaos-engine/hooks/lifecycle.py")
         previous = Path.cwd()
         os.chdir(cls.project)
@@ -174,10 +158,7 @@ class GuardReachabilityTest(unittest.TestCase):
         cls._tmp.cleanup()
 
     def allowed(self, path: str) -> bool:
-        return self.gate.file_read_block_reason(
-            project=self.project, event_name="PreToolUse", tool_name="Read",
-            tool_input={"file_path": path}, commands=(),
-        ) is None
+        return self.gate.file_read_block_reason(project=self.project, event_name="PreToolUse", tool_name="Read", tool_input={"file_path": path}, commands=(), ) is None
 
     def emitted_paths(self) -> list[str]:
         paths = list(self.gate.session_start_locators(self.session_context))
@@ -269,10 +250,7 @@ class StarterLinkTest(unittest.TestCase):
     """A brace slot is not a missing file. A path with no brace still is."""
 
     def test_brace_placeholder_is_ignored_and_a_real_miss_is_not(self):
-        present = {
-            "assets/templates/questionnaire.md",
-            "assets/templates/entry.md",
-        }
+        present = {"assets/templates/questionnaire.md", "assets/templates/entry.md", }
 
         def exists(path: str) -> bool:
             return path in present

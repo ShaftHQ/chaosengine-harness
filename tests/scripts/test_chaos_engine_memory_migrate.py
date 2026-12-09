@@ -29,18 +29,7 @@ def _write_minimal_store(project: Path, obj: dict) -> Path:
     (memory / "memory").mkdir()
     (memory / "relations").mkdir()
     (memory / "events.jsonl").write_text("", encoding="utf-8")
-    (memory / "config.json").write_text(
-        json.dumps(
-            {
-                "version": 5,
-                "project": {"id": "project.fixture", "name": "fixture"},
-                "memory": {"autoIndex": True, "defaultTokenBudget": 6000},
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    (memory / "config.json").write_text(json.dumps({"version": 5, "project": {"id": "project.fixture", "name": "fixture"}, "memory": {"autoIndex": True, "defaultTokenBudget": 6000}, }, indent=2, ) + "\n", encoding="utf-8", )
     for name in ("config.schema.json", "event.schema.json", "object.schema.json", "patch.schema.json", "relation.schema.json"):
         src = harness_root(ROOT) / "schemas/memory-v5" / name
         (memory / "schema" / name).write_bytes(src.read_bytes())
@@ -72,11 +61,7 @@ class MemoryMigrateTests(unittest.TestCase):
             }
             path = _write_minimal_store(project, original)
             events = project / ".memory/events.jsonl"
-            events.write_text(
-                '{"actor":"agent","event":"memory.updated","id":"architecture.current",'
-                '"timestamp":"2026-07-08T16:41:17+03:00"}\n',
-                encoding="utf-8",
-            )
+            events.write_text('{"actor":"agent","event":"memory.updated","id":"architecture.current",' '"timestamp":"2026-07-08T16:41:17+03:00"}\n', encoding="utf-8", )
             self.assertTrue(hosts.legacy_memory_v5_objects_compatible(project))
             result = hosts.migrate_legacy_memory_store(project)
             self.assertEqual("migrated", result["status"])
@@ -88,14 +73,8 @@ class MemoryMigrateTests(unittest.TestCase):
             self.assertEqual("feature.current", migrated["id"])
             self.assertNotIn("scope", migrated)
             self.assertNotIn("facets", migrated)
-            self.assertEqual(
-                [{"kind": "file", "id": "pom.xml"}, {"kind": "file", "id": "AGENTS.md"}],
-                migrated["evidence"],
-            )
-            expected_hash = hosts._memory_object_content_hash(
-                migrated,
-                (project / ".memory/memory/architecture.md").read_text(encoding="utf-8"),
-            )
+            self.assertEqual([{"kind": "file", "id": "pom.xml"}, {"kind": "file", "id": "AGENTS.md"}], migrated["evidence"], )
+            expected_hash = hosts._memory_object_content_hash(migrated, (project / ".memory/memory/architecture.md").read_text(encoding="utf-8"), )
             self.assertEqual(expected_hash, migrated["content_hash"])
             self.assertNotEqual(original["content_hash"], migrated["content_hash"])
             self.assertFalse(hosts.legacy_memory_v5_objects_compatible(project))
@@ -154,9 +133,7 @@ class MemoryMigrateTests(unittest.TestCase):
             second["id"] = "workflow.same"
             second["type"] = "workflow"
             second["title"] = "B"
-            (project / ".memory/memory" / "workflow.json").write_text(
-                json.dumps(second, indent=2) + "\n", encoding="utf-8"
-            )
+            (project / ".memory/memory" / "workflow.json").write_text(json.dumps(second, indent=2) + "\n", encoding="utf-8")
             (project / ".memory/memory" / "workflow.md").write_text("# w\n", encoding="utf-8")
             before = path.read_bytes()
             result = hosts.migrate_legacy_memory_store(project)
@@ -186,13 +163,7 @@ class MemoryMigrateTests(unittest.TestCase):
             before = path.read_bytes()
             (project / ".chaos-engine").mkdir()
             (project / ".chaos-engine/tool.py").write_text("print('noop')\n", encoding="utf-8")
-            payload = json.dumps(
-                {
-                    "ok": True,
-                    "data": {"valid": False, "errors": [{"code": "MemorySchemaValidationFailed"}]},
-                    "error": {"code": "MemorySchemaValidationFailed"},
-                }
-            )
+            payload = json.dumps({"ok": True, "data": {"valid": False, "errors": [{"code": "MemorySchemaValidationFailed"}]}, "error": {"code": "MemorySchemaValidationFailed"}, })
             completed = type("R", (), {"returncode": 1, "stdout": payload, "stderr": ""})()
             import unittest.mock as mock
             with mock.patch.object(hosts.subprocess, "run", return_value=completed):

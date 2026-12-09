@@ -63,14 +63,7 @@ def test_planted_secret_in_command_argument_is_not_stored(tmp_path: Path):
         task="gate",
         head_sha="abc123def456",
         open_next="next",
-        verified=[
-            {
-                "command": "pytest --token sk-plantedsecret99",
-                "exit": 0,
-                "arguments": ["--token", "sk-plantedsecret99"],
-                "howObtained": "measured",
-            }
-        ],
+        verified=[{"command": "pytest --token sk-plantedsecret99", "exit": 0, "arguments": ["--token", "sk-plantedsecret99"], "howObtained": "measured", }],
         coverage="partial",
         unknowns=[{"label": "tok", "settle": "api_key=sk-plantedsecret99"}],
         outcome="unknown",
@@ -83,11 +76,7 @@ def test_planted_secret_in_command_argument_is_not_stored(tmp_path: Path):
 
 def test_resume_cli_prints_receipt_without_ledger(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path))
-    handoff_receipt.write(
-        tmp_path,
-        "t1",
-        handoff_receipt.from_step(task="t1", head="cafebabe1234", next_step="ship the gate"),
-    )
+    handoff_receipt.write(tmp_path, "t1", handoff_receipt.from_step(task="t1", head="cafebabe1234", next_step="ship the gate"), )
     assert task_ledger.main(["t1"], "resume") == 0
     out = capsys.readouterr().out
     assert "cafebabe1234" in out
@@ -105,9 +94,7 @@ def test_checkpoint_resume_prints_recorded_sha(tmp_path: Path, monkeypatch, caps
     monkeypatch.setattr(task_ledger, "VOLATILE_FS_TYPES", frozenset())
     work = tmp_path / "work"
     work.mkdir()
-    assert task_ledger.main(
-        ["t1", "plan", "--start", "--workdir", str(work), "--head", "deadbeef1234", "--next", "run the suite"]
-    ) == 0
+    assert task_ledger.main(["t1", "plan", "--start", "--workdir", str(work), "--head", "deadbeef1234", "--next", "run the suite"]) == 0
     capsys.readouterr()
     assert task_ledger.main(["t1"], "resume") == 0
     out = capsys.readouterr().out

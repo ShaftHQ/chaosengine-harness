@@ -81,13 +81,7 @@ def test_prose_pin_flags_markdown_only_and_skips_harness(tmp_path: Path) -> None
     tests = tmp_path / "tests"
     tests.mkdir()
     sentence = "this sentence is long enough to count as prose"
-    (tests / "test_pin.py").write_text(
-        "from pathlib import Path\n"
-        "def test_words():\n"
-        "    text = Path('readme.md').read_text(encoding='utf-8')\n"
-        f"    assert {sentence!r} in text\n",
-        encoding="utf-8",
-    )
+    (tests / "test_pin.py").write_text("from pathlib import Path\n" "def test_words():\n" "    text = Path('readme.md').read_text(encoding='utf-8')\n" f"    assert {sentence!r} in text\n", encoding="utf-8", )
     (tests / "test_runs.py").write_text(
         "import subprocess\n"
         "from pathlib import Path\n"
@@ -171,16 +165,10 @@ def test_size_failures_default_omits_untracked_includes_flag(tmp_path: Path) -> 
     env = os.environ.copy()
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
         env.pop(key, None)
-    subprocess.run(
-        ["git", "-C", str(repo), "init"],
-        check=True, env=env, capture_output=True,
-    )
+    subprocess.run(["git", "-C", str(repo), "init"], check=True, env=env, capture_output=True, )
     # Remove the corrupt index so git add works properly
     (repo / ".git" / "index").unlink(missing_ok=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "add", "committed.py"],
-        check=True, env=env, capture_output=True,
-    )
+    subprocess.run(["git", "-C", str(repo), "add", "committed.py"], check=True, env=env, capture_output=True, )
     # Create a .gitignore that ignores ignore_me.py
     (repo / ".gitignore").write_text("ignore_me.py\n", encoding="utf-8")
     (repo / "ignore_me.py").write_text("ignored = True\n", encoding="utf-8")
@@ -213,42 +201,24 @@ def test_one_added_file_passes_and_delta_is_not_a_failure(tmp_path: Path) -> Non
     subprocess.run(["git", "-C", str(repo), "config", "user.name", "Delta"], check=True, env=env)
     (repo / "a.py").write_text("a = 1\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "a.py"], check=True, env=env, capture_output=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "commit", "-m", "a"],
-        check=True, env=env, capture_output=True,
-    )
-    base = subprocess.check_output(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, env=env,
-    ).strip()
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "a"], check=True, env=env, capture_output=True, )
+    base = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True, env=env, ).strip()
     (repo / "b.py").write_text("b = 2\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "b.py"], check=True, env=env, capture_output=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "commit", "-m", "b"],
-        check=True, env=env, capture_output=True,
-    )
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "b"], check=True, env=env, capture_output=True, )
     assert hygiene.size_failures(repo) == []
     report = hygiene.tracked_file_delta(repo, base=base)
     assert report.startswith("tracked_file_delta:")
     assert "+1" in report
     assert "-0" in report
-    skill_only = [
-        "harness/skills/opencode-delegate/SKILL.md",
-        "harness/references/catalog.md",
-        "harness/references/level-1-catalog.md",
-        "harness/manifests/harness-index.json",
-    ]
+    skill_only = ["harness/skills/opencode-delegate/SKILL.md", "harness/references/catalog.md", "harness/references/level-1-catalog.md", "harness/manifests/harness-index.json", ]
     assert hygiene.schedule_heavy_jobs(skill_only) is False
     assert hygiene.schedule_heavy_jobs(skill_only + ["scripts/ci/check_repo_hygiene.py"]) is True
     assert "FILE_CAP" not in HYGIENE_PATH.read_text(encoding="utf-8")
 
 
 def test_skill_only_diff_skips_installer_and_keeps_offline_job() -> None:
-    patterns = (
-        "harness/skills/**",
-        "harness/references/catalog.md",
-        "harness/references/level-1-catalog.md",
-        "harness/manifests/harness-index.json",
-    )
+    patterns = ("harness/skills/**", "harness/references/catalog.md", "harness/references/level-1-catalog.md", "harness/manifests/harness-index.json", )
     workflows = ROOT / ".github" / "workflows"
     for name in ("installer-contract.yml", "install-windows.yml"):
         text = (workflows / name).read_text(encoding="utf-8")
@@ -280,11 +250,7 @@ def test_tree_size_dead_modules_and_production_loader() -> None:
 
 
 def _clean_invariants(root: Path) -> None:
-    (root / "identity.md").write_text(
-        "do not lie\nInvented Numbers\nevidence over inference\nnever weaken\n"
-        "measure thrice\nBigger Picture\ntwo failed\n",
-        encoding="utf-8",
-    )
+    (root / "identity.md").write_text("do not lie\nInvented Numbers\nevidence over inference\nnever weaken\n" "measure thrice\nBigger Picture\ntwo failed\n", encoding="utf-8", )
     skill = root / "skills" / "chaos-engine"
     skill.mkdir(parents=True, exist_ok=True)
     (skill / "SKILL.md").write_text("irreversible\ntool.py retrieve\n", encoding="utf-8")
@@ -301,28 +267,14 @@ def _clean_invariants(root: Path) -> None:
 def test_invariant_problems_reject_a_dropped_or_reworded_decision(tmp_path: Path) -> None:
     _clean_invariants(tmp_path)
     assert hygiene.invariant_problems(tmp_path) == []
-    (tmp_path / "identity.md").write_text(
-        "do not lie\nevidence over inference\nnever weaken\n"
-        "measure thrice\nbigger picture\ntwo failed\n",
-        encoding="utf-8",
-    )
+    (tmp_path / "identity.md").write_text("do not lie\nevidence over inference\nnever weaken\n" "measure thrice\nbigger picture\ntwo failed\n", encoding="utf-8", )
     (tmp_path / "companions" / "ethics-card.md").write_text("No unrun checks.\n", encoding="utf-8")
     dropped = hygiene.invariant_problems(tmp_path)
     assert any("invented numbers" in item and "identity.md" in item for item in dropped)
     _clean_invariants(tmp_path)
-    (tmp_path / "identity.md").write_text(
-        "do not lie\ninvented numbers\nevidence over inference\nnever weaken\n"
-        "measure thrice\ntwo failed\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "skills" / "chaos-engine" / "SKILL.md").write_text(
-        "irreversible\ntool.py retrieve\nOne file and reversible: one line.\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "references" / "bot-entry.md").write_text(
-        "Name the goal before a patch ([card](bigger-picture-first.md)).\n",
-        encoding="utf-8",
-    )
+    (tmp_path / "identity.md").write_text("do not lie\ninvented numbers\nevidence over inference\nnever weaken\n" "measure thrice\ntwo failed\n", encoding="utf-8", )
+    (tmp_path / "skills" / "chaos-engine" / "SKILL.md").write_text("irreversible\ntool.py retrieve\nOne file and reversible: one line.\n", encoding="utf-8", )
+    (tmp_path / "references" / "bot-entry.md").write_text("Name the goal before a patch ([card](bigger-picture-first.md)).\n", encoding="utf-8", )
     reworded = hygiene.invariant_problems(tmp_path)
     assert any("bigger picture" in item and "identity.md" in item for item in reworded)
     assert any("one file and reversible" in item and "SKILL.md" in item for item in reworded)
@@ -440,11 +392,7 @@ def test_issue_673_efficiency_gates_duplicate_stems_and_size_cap_discipline(tmp_
     assert pre_done_review.sibling_entrypoint_checklist(["README.md"]) == []
     lines, rc = pre_done_review.render_efficiency_summary(ROOT, run_shards=False)
     assert rc == 0 and any("diff-efficiency" in line for line in lines)
-    lat = pre_done_review.hook_latency_summary(
-        ROOT,
-        samples=1,
-        measure_fn=lambda _n: {"pre_read": {"p50": 42.1, "p95": 55.2}, "stop": {"p50": 120.4, "p95": 150.0}},
-    )
+    lat = pre_done_review.hook_latency_summary(ROOT, samples=1, measure_fn=lambda _n: {"pre_read": {"p50": 42.1, "p95": 55.2}, "stop": {"p50": 120.4, "p95": 150.0}}, )
     assert lat == ["pre-done: hook-latency p50/p95: pre_read=42.1/55.2ms, stop=120.4/150.0ms"]
     assert pre_done_review.hook_latency_summary(Path("/nonexistent/root")) == []
 
@@ -454,10 +402,7 @@ def test_issue_705_bundle_bytes_invariant_to_task_checkpoints(tmp_path: Path, mo
     baseline = hygiene.bundle_bytes(ROOT)
     tasks_dir = tmp_path / "tasks"
     tasks_dir.mkdir()
-    (tasks_dir / "active-demo.jsonl").write_text(
-        json.dumps({"t": 1893456000.0, "step": "working", "workdir": str(ROOT), "next": "finish wave"}) + "\n",
-        encoding="utf-8",
-    )
+    (tasks_dir / "active-demo.jsonl").write_text(json.dumps({"t": 1893456000.0, "step": "working", "workdir": str(ROOT), "next": "finish wave"}) + "\n", encoding="utf-8", )
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks_dir))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
     monkeypatch.setenv("CHAOS_ENGINE_STATE_DIR", str(tmp_path / "ce-state"))
@@ -473,27 +418,9 @@ def test_issue_709_credits_release_and_history_prune_contracts(tmp_path: Path) -
     doc = credits.collect_issue_credits("ShaftHQ/chaosengine-harness", [697], root=ROOT, offline_only=True)
     trailers = credits.render_coauthor_trailers(doc)
     assert any("115443056+OmarElsheikh1@users.noreply.github.com" in t for t in trailers)
-    assert credits.pre_done_credits_problems(
-        {"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": []},
-        root=ROOT,
-    )
-    assert any(
-        "credits:" in item
-        for item in pre_done_review.mechanical_problems(
-            {"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": [], "project_root": str(ROOT)}
-        )
-    )
-    assert (
-        credits.pre_done_credits_problems(
-            {
-                "linked_issues": [697],
-                "pr_body": "Closes #697\n- @OmarElsheikh1",
-                "commit_trailers": trailers,
-            },
-            root=ROOT,
-        )
-        == []
-    )
+    assert credits.pre_done_credits_problems({"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": []}, root=ROOT, )
+    assert any("credits:" in item for item in pre_done_review.mechanical_problems({"linked_issues": [697], "pr_body": "Closes #697", "commit_trailers": [], "project_root": str(ROOT)}))
+    assert (credits.pre_done_credits_problems({"linked_issues": [697], "pr_body": "Closes #697\n- @OmarElsheikh1", "commit_trailers": trailers, }, root=ROOT, ) == [])
     rel_yml = (ROOT / ".github" / "workflows" / "release-daily.yml").read_text(encoding="utf-8")
     assert 'cron: "25 0 * * *"' in rel_yml
     assert 'derive_commit_version(Path("."), ref="HEAD")' in rel_yml
@@ -501,14 +428,7 @@ def test_issue_709_credits_release_and_history_prune_contracts(tmp_path: Path) -
     assert "CONTRIBUTORS.md" in (ROOT / "scripts" / "maint" / "sync_issue_contributors.py").read_text(encoding="utf-8")
 
     # Parent-repo prune tool defaults safely to dry-run and refuses dirty tree on --execute
-    proc = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "maint" / "prune_parent_repo_history.py"), "--repo", str(ROOT), "--json"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+    proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "maint" / "prune_parent_repo_history.py"), "--repo", str(ROOT), "--json"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30, )
     assert proc.returncode == 0, proc.stderr
     audit = json.loads(proc.stdout)
     assert audit["totalCommits"] >= audit["retainedCommits"] >= 1

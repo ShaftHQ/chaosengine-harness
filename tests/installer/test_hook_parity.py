@@ -30,9 +30,7 @@ from runtime.hosts import (  # noqa: E402
 def _install():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(
-        "ce_install_hook_parity", installer_entry(ROOT, "install.py")
-    )
+    spec = importlib.util.spec_from_file_location("ce_install_hook_parity", installer_entry(ROOT, "install.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -56,26 +54,12 @@ def test_fresh_install_and_upgrade_write_guard_surfaces(tmp_path: Path):
     foreign = {"command": "./format.sh"}
     hooks = project / ".cursor" / "hooks.json"
     hooks.parent.mkdir()
-    hooks.write_text(
-        json.dumps({"version": 1, "hooks": {"afterFileEdit": [foreign]}}),
-        encoding="utf-8",
-    )
+    hooks.write_text(json.dumps({"version": 1, "hooks": {"afterFileEdit": [foreign]}}), encoding="utf-8", )
     install = _install()
     first = install.wire_receipt_shims(project, which=lambda _name: None)
     assert first == {"cursor": "wired", "opencode": "wired", "antigravity": "wired"}
     cursor = json.loads(hooks.read_text(encoding="utf-8"))
-    for event in (
-        "sessionStart",
-        "beforeSubmitPrompt",
-        "preToolUse",
-        "postToolUse",
-        "postToolUseFailure",
-        "subagentStart",
-        "subagentStop",
-        "stop",
-        "preCompact",
-        "sessionEnd",
-    ):
+    for event in ("sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "postToolUseFailure", "subagentStart", "subagentStop", "stop", "preCompact", "sessionEnd", ):
         command = cursor["hooks"][event][0]["command"]
         assert "hooks/launch.py" in command
         assert event in command
@@ -108,27 +92,12 @@ def test_fresh_install_and_upgrade_write_guard_surfaces(tmp_path: Path):
         "hooks": {
             "PostToolUseFailure": [
                 {"matcher": ".*", "hooks": [{"type": "command", "command": "echo mine"}]},
-                {
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": json.loads(lifecycle_hooks_document("grok"))["hooks"]["PostToolUseFailure"][0]["hooks"][0]["command"],
-                        }
-                    ]
-                },
+                {"hooks": [{"type": "command", "command": json.loads(lifecycle_hooks_document("grok"))["hooks"]["PostToolUseFailure"][0]["hooks"][0]["command"], }]},
             ],
-            "SessionStart": [
-                {"hooks": [{"type": "command", "command": "echo user-start"}]}
-            ],
+            "SessionStart": [{"hooks": [{"type": "command", "command": "echo user-start"}]}],
         }
     }
-    merged = json.loads(
-        hook_content(
-            without_chaos_hooks(json.dumps(previous).encode(), "Codex"),
-            lifecycle_hooks_document("codex"),
-            "Codex",
-        )
-    )
+    merged = json.loads(hook_content(without_chaos_hooks(json.dumps(previous).encode(), "Codex"), lifecycle_hooks_document("codex"), "Codex", ))
     owned = merged["hooks"]["PostToolUseFailure"]
     assert owned == [{"matcher": ".*", "hooks": [{"type": "command", "command": "echo mine"}]}]
     assert "PostToolUseFailure" not in json.loads(lifecycle_hooks_document("codex"))["hooks"]

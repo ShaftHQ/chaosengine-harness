@@ -49,13 +49,8 @@ class OpenCodeToolResponseTests(unittest.TestCase):
             (root / "plugin.js").write_text(source, encoding="utf-8")
             stub = root / "node_modules" / "@opencode" / "plugin"
             stub.mkdir(parents=True)
-            (stub / "package.json").write_text(
-                '{"type":"module","main":"index.js"}\n', encoding="utf-8"
-            )
-            (stub / "index.js").write_text(
-                "export const Plugin = { define(definition) { return definition; } };\n",
-                encoding="utf-8",
-            )
+            (stub / "package.json").write_text('{"type":"module","main":"index.js"}\n', encoding="utf-8")
+            (stub / "index.js").write_text("export const Plugin = { define(definition) { return definition; } };\n", encoding="utf-8", )
             fake = root / "fake-python.py"
             fake.write_text(
                 textwrap.dedent(
@@ -99,15 +94,7 @@ class OpenCodeToolResponseTests(unittest.TestCase):
             env = os.environ.copy()
             env["FAKE_STDIN"] = str(root / "stdin.txt")
             env["CE_OPENCODE_PYTHON"] = sys.executable
-            completed = subprocess.run(
-                [node, str(driver)],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-                timeout=15,
-            )
+            completed = subprocess.run([node, str(driver)], cwd=root, capture_output=True, text=True, env=env, check=False, timeout=15, )
             self.assertIn("after-ok", completed.stdout, completed.stderr)
             recorded = json.loads((root / "stdin.txt").read_text(encoding="utf-8"))
         self.assertEqual("PostToolUse", recorded["hook_event_name"])

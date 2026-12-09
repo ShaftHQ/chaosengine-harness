@@ -9,17 +9,7 @@ import pytest
 
 from runtime.user_layer import LIFECYCLE, install_user_layer
 
-PAYLOAD = (
-    "hooks/launch.py",
-    "runtime/user_layer.py",
-    "companions/style-card.md",
-    "skills/chaos-engine/SKILL.md",
-    "skills/brain-retrieval/SKILL.md",
-    "identity.md",
-    "references/lifecycle-hooks.md",
-    "tool.py",
-    "install.py",
-)
+PAYLOAD = ("hooks/launch.py", "runtime/user_layer.py", "companions/style-card.md", "skills/chaos-engine/SKILL.md", "skills/brain-retrieval/SKILL.md", "identity.md", "references/lifecycle-hooks.md", "tool.py", "install.py", )
 
 
 def _source(root: Path) -> None:
@@ -38,13 +28,7 @@ def test_user_layer_payload_and_native_schemas(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setenv("CHAOS_ENGINE_USER_DIR", str(data))
     for key in ("CODEX_HOME", "COPILOT_HOME", "GROK_HOME"):
         monkeypatch.delenv(key, raising=False)
-    result = install_user_layer(
-        home=home,
-        project=tmp_path / "proj",
-        source=source,
-        commit="abc",
-        hooks=True,
-    )
+    result = install_user_layer(home=home, project=tmp_path / "proj", source=source, commit="abc", hooks=True, )
     assert result["status"] == "installed"
     payload = data / "payload" / "abc"
     for relative in PAYLOAD:
@@ -54,16 +38,7 @@ def test_user_layer_payload_and_native_schemas(tmp_path: Path, monkeypatch: pyte
     assert "os.name == 'nt'" in launcher
     cursor = json.loads((home / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
     assert cursor["version"] == 1
-    assert set(cursor["hooks"]) >= {
-        "sessionStart",
-        "beforeSubmitPrompt",
-        "preToolUse",
-        "postToolUse",
-        "subagentStart",
-        "subagentStop",
-        "stop",
-        "sessionEnd",
-    }
+    assert set(cursor["hooks"]) >= {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "subagentStart", "subagentStop", "stop", "sessionEnd", }
     assert cursor["hooks"]["preToolUse"][0]["failClosed"] is True
     claude = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert set(LIFECYCLE) <= set(claude["hooks"])

@@ -42,9 +42,7 @@ class S3SelfImproveTests(unittest.TestCase):
                 learning.queue_learning(state, dict(CANDIDATE), "acme/widgets")
             self.assertIn("GitHub issues only", str(refused.exception))
             self.assertFalse((state / learning.QUEUE_NAME).exists())
-            item = learning.queue_learning(
-                state, dict(CANDIDATE), "acme/widgets", track="product"
-            )
+            item = learning.queue_learning(state, dict(CANDIDATE), "acme/widgets", track="product")
             self.assertEqual("queued", item["status"])
             stored = json.loads((state / learning.QUEUE_NAME).read_text(encoding="utf-8"))
             self.assertEqual("queued", stored["items"][0]["status"])

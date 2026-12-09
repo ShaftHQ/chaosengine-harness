@@ -39,13 +39,7 @@ def _load(name: str, relative: str):
 
 
 def _git(cwd: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    completed = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True, )
     return completed.stdout.strip()
 
 
@@ -82,9 +76,7 @@ Complaints escalation history: the board reviewed repeated failures.
 Source: Other.md
 Unrelated line.
 """
-        completed = subprocess.CompletedProcess(
-            ["git", "ls-files"], 0, stdout="src/notes/J12.md\nsrc/Other.md\n", stderr=""
-        )
+        completed = subprocess.CompletedProcess(["git", "ls-files"], 0, stdout="src/notes/J12.md\nsrc/Other.md\n", stderr="")
         with mock.patch.object(self.retrieve.subprocess, "run", return_value=completed):
             hits = self.retrieve._mempalace_hits(Path("/project"), body, "J12 Complaints")
         self.assertEqual(2, len(hits))
@@ -100,21 +92,13 @@ Unrelated line.
             target.write_text("class Foo {}\n", encoding="utf-8")
             shadow = "source/src/main/java/Foo.java"
             bare = "src/main/java/Foo.java"
-            hits = self.retrieve._normalize_graphify_paths(
-                project,
-                [{"path": shadow, "label": "shadow"}, {"path": bare, "label": "shadow"}],
-            )
+            hits = self.retrieve._normalize_graphify_paths(project, [{"path": shadow, "label": "shadow"}, {"path": bare, "label": "shadow"}], )
             self.assertEqual([bare], [hit["path"] for hit in hits])
-            hits = self.retrieve._normalize_graphify_paths(
-                project, [{"path": shadow, "label": "shadow"}]
-            )
+            hits = self.retrieve._normalize_graphify_paths(project, [{"path": shadow, "label": "shadow"}])
             self.assertEqual([bare], [hit["path"] for hit in hits])
 
     def test_graphify_relevance_floor_sees_second_label_in_same_file(self):
-        body = (
-            "NODE GenericWrapper [src=src/Escalation.java loc=L1]\n"
-            "NODE handleEscalation [src=src/Escalation.java loc=L10]\n"
-        )
+        body = ("NODE GenericWrapper [src=src/Escalation.java loc=L1]\n" "NODE handleEscalation [src=src/Escalation.java loc=L10]\n")
 
         class Mindset:
             def relevance_floor(self, hits, query, *, project=None, texts=None):
@@ -130,22 +114,14 @@ Unrelated line.
             target.parent.mkdir(parents=True)
             target.write_text("class Escalation {}\n", encoding="utf-8")
             completed = subprocess.CompletedProcess(["graphify"], 0, body, "")
-            with (
-                mock.patch.object(self.retrieve, "_mindset", return_value=Mindset()),
-                mock.patch.object(self.retrieve, "_graphify_texts", return_value={}),
-            ):
-                receipt = self.retrieve._store_hit_receipt(
-                    project, "graphify", "handleEscalation", completed, False
-                )
+            with (mock.patch.object(self.retrieve, "_mindset", return_value=Mindset()), mock.patch.object(self.retrieve, "_graphify_texts", return_value={}), ):
+                receipt = self.retrieve._store_hit_receipt(project, "graphify", "handleEscalation", completed, False)
         self.assertEqual("used", receipt["status"])
         self.assertEqual(["src/Escalation.java"], [hit["path"] for hit in receipt["hits"]])
         self.assertEqual(["handleEscalation"], [hit["label"] for hit in receipt["hits"]])
 
     def test_graphify_collapse_keeps_both_matching_labels_per_file(self):
-        body = (
-            "NODE handleEscalationAlpha [src=src/Escalation.java loc=L10]\n"
-            "NODE handleEscalationBeta [src=src/Escalation.java loc=L20]\n"
-        )
+        body = ("NODE handleEscalationAlpha [src=src/Escalation.java loc=L10]\n" "NODE handleEscalationBeta [src=src/Escalation.java loc=L20]\n")
 
         class Mindset:
             def relevance_floor(self, hits, query, *, project=None, texts=None):
@@ -161,18 +137,11 @@ Unrelated line.
             target.parent.mkdir(parents=True)
             target.write_text("class Escalation {}\n", encoding="utf-8")
             completed = subprocess.CompletedProcess(["graphify"], 0, body, "")
-            with (
-                mock.patch.object(self.retrieve, "_mindset", return_value=Mindset()),
-                mock.patch.object(self.retrieve, "_graphify_texts", return_value={}),
-            ):
-                receipt = self.retrieve._store_hit_receipt(
-                    project, "graphify", "handleEscalation", completed, False
-                )
+            with (mock.patch.object(self.retrieve, "_mindset", return_value=Mindset()), mock.patch.object(self.retrieve, "_graphify_texts", return_value={}), ):
+                receipt = self.retrieve._store_hit_receipt(project, "graphify", "handleEscalation", completed, False)
         self.assertEqual("used", receipt["status"])
         self.assertEqual(1, len(receipt["hits"]))
-        self.assertEqual(
-            ["handleEscalationAlpha", "handleEscalationBeta"], receipt["hits"][0]["labels"]
-        )
+        self.assertEqual(["handleEscalationAlpha", "handleEscalationBeta"], receipt["hits"][0]["labels"])
 
     def test_graphify_shadow_does_not_rewrite_a_real_source_file(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -183,9 +152,7 @@ Unrelated line.
                 target = project / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("class Widget {}\n", encoding="utf-8")
-            hits = self.retrieve._normalize_graphify_paths(
-                project, [{"path": shadow, "label": "Widget", "line": 1}]
-            )
+            hits = self.retrieve._normalize_graphify_paths(project, [{"path": shadow, "label": "Widget", "line": 1}])
         self.assertEqual([shadow], [hit["path"] for hit in hits])
 
     def test_graphify_shadow_before_bare_keeps_bare_line(self):
@@ -193,22 +160,10 @@ Unrelated line.
             project = Path(raw)
             shadow = "source/src/Foo.java"
             bare = "src/Foo.java"
-            hits = self.retrieve._normalize_graphify_paths(
-                project,
-                [
-                    {"path": shadow, "label": "Foo", "line": 5},
-                    {"path": bare, "label": "Foo", "line": 42},
-                ],
-            )
+            hits = self.retrieve._normalize_graphify_paths(project, [{"path": shadow, "label": "Foo", "line": 5}, {"path": bare, "label": "Foo", "line": 42}, ], )
             self.assertEqual([bare], [hit["path"] for hit in hits])
             self.assertEqual([42], [hit["line"] for hit in hits])
-            reversed_hits = self.retrieve._normalize_graphify_paths(
-                project,
-                [
-                    {"path": bare, "label": "Foo", "line": 42},
-                    {"path": shadow, "label": "Foo", "line": 5},
-                ],
-            )
+            reversed_hits = self.retrieve._normalize_graphify_paths(project, [{"path": bare, "label": "Foo", "line": 42}, {"path": shadow, "label": "Foo", "line": 5}, ], )
             self.assertEqual([bare], [hit["path"] for hit in reversed_hits])
             self.assertEqual([42], [hit["line"] for hit in reversed_hits])
 
@@ -221,13 +176,7 @@ Unrelated line.
                 target = project / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("class Widget {}\n", encoding="utf-8")
-            hits = self.retrieve._normalize_graphify_paths(
-                project,
-                [
-                    {"path": shadow, "label": "Widget", "line": 1},
-                    {"path": bare, "label": "Widget", "line": 2},
-                ],
-            )
+            hits = self.retrieve._normalize_graphify_paths(project, [{"path": shadow, "label": "Widget", "line": 1}, {"path": bare, "label": "Widget", "line": 2}, ], )
         self.assertEqual([shadow, bare], [hit["path"] for hit in hits])
 
     def test_multiword_rg_fallback_tries_rare_tokens_after_literal_miss(self):
@@ -238,27 +187,16 @@ Unrelated line.
                 calls.append(argv[-1])
                 if len(calls) == 1:
                     return subprocess.CompletedProcess(argv, 1, "", "")
-                return subprocess.CompletedProcess(
-                    argv,
-                    0,
-                    "src/notes/J12.md:1: Complaints escalation history\n",
-                    "",
-                )
+                return subprocess.CompletedProcess(argv, 0, "src/notes/J12.md:1: Complaints escalation history\n", "", )
 
         with tempfile.TemporaryDirectory() as raw:
             project = Path(raw)
             with (
                 mock.patch.object(self.retrieve, "_mindset", return_value=Mindset()),
                 mock.patch.object(self.retrieve, "_verify_hits", side_effect=lambda p, h: h),
-                mock.patch.object(
-                    self.retrieve,
-                    "question_rare_tokens",
-                    return_value=["J12", "Complaints", "Escalation"],
-                ),
+                mock.patch.object(self.retrieve, "question_rare_tokens", return_value=["J12", "Complaints", "Escalation"], ),
             ):
-                receipt = self.retrieve._run_rg(
-                    project, "J12 Complaints Escalation history", "topic-query"
-                )
+                receipt = self.retrieve._run_rg(project, "J12 Complaints Escalation history", "topic-query")
         self.assertEqual(2, len(calls))
         self.assertEqual("J12|Complaints|Escalation", calls[1])
         self.assertEqual("used", receipt["status"])
@@ -277,12 +215,8 @@ Unrelated line.
             gitdir.mkdir(parents=True)
             (gitdir / "commondir").write_text("../..", encoding="utf-8")
             (worktree / "tools" / "repository-map").mkdir(parents=True)
-            (worktree / "tools" / "repository-map" / "resolve_mempalace.py").write_text(
-                "# resolver\n", encoding="utf-8"
-            )
-            (worktree / ".git").write_text(
-                f"gitdir: {gitdir}\n", encoding="utf-8"
-            )
+            (worktree / "tools" / "repository-map" / "resolve_mempalace.py").write_text("# resolver\n", encoding="utf-8")
+            (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
             self.assertEqual(main, self.tool.shared_project_root(worktree))
             self.assertEqual(worktree.resolve(), self.retrieve.project_root(worktree))
             self.assertEqual(tool_py, self.retrieve._tool_py(worktree))
@@ -305,9 +239,7 @@ Unrelated line.
 
             wt2 = base / "wt2"
             (wt2 / "sub" / ".chaos-engine").mkdir(parents=True)
-            (wt2 / "sub" / ".chaos-engine" / "install.py").write_text(
-                "# install\n", encoding="utf-8"
-            )
+            (wt2 / "sub" / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
             (wt2 / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
             deep = wt2 / "sub" / "deep"
             deep.mkdir(parents=True)
@@ -370,21 +302,14 @@ Unrelated line.
                 rg_receipt = self.retrieve._run_rg(root, "handleEscalation", "worktree-scope")
             self.assertEqual([worktree.resolve()], searched)
             self.assertEqual("used", rg_receipt["status"])
-            self.assertEqual(
-                ["only-in-worktree.txt"], [hit["path"] for hit in rg_receipt["hits"]]
-            )
+            self.assertEqual(["only-in-worktree.txt"], [hit["path"] for hit in rg_receipt["hits"]])
             self.assertFalse((main / "only-in-worktree.txt").exists())
 
             live = self.retrieve._live_store_outcome(root, "handleEscalation")
             self.assertEqual("used", live["status"])
             self.assertIn("only-in-worktree.txt", [hit["path"] for hit in live["hits"]])
 
-            self.retrieve._commit_retrieve_receipt(
-                root,
-                "graphify",
-                "handleEscalation",
-                {"status": "used", "reason": "hits", "hits": [{"path": "only-in-worktree.txt"}]},
-            )
+            self.retrieve._commit_retrieve_receipt(root, "graphify", "handleEscalation", {"status": "used", "reason": "hits", "hits": [{"path": "only-in-worktree.txt"}]}, )
             self.assertTrue((worktree / ".chaos-engine-state/retrieve-justification.json").is_file())
             self.assertFalse((main / ".chaos-engine-state/retrieve-justification.json").exists())
 

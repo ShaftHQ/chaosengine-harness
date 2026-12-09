@@ -22,16 +22,7 @@ import hosts  # noqa: E402
 import review_packet  # noqa: E402
 import sdlc_flows  # noqa: E402
 
-TECHNIQUES = (
-    "Equivalence partitioning",
-    "Boundary value analysis",
-    "Decision table",
-    "State transition",
-    "Pairwise",
-    "Metamorphic",
-    "Scenario",
-    "Error guessing",
-)
+TECHNIQUES = ("Equivalence partitioning", "Boundary value analysis", "Decision table", "State transition", "Pairwise", "Metamorphic", "Scenario", "Error guessing", )
 
 
 def test_test_design_card_names_each_technique():
@@ -75,10 +66,7 @@ def test_missing_reference_when_a_cited_symbol_is_absent(tmp_path: Path):
 
 
 def test_traceability_matrix_and_high_impact_risk():
-    matrix = sdlc_flows.traceability_matrix(
-        [{"id": "FR-1"}],
-        [{"id": "check-1", "criterion_id": "FR-1", "result": "passed"}],
-    )
+    matrix = sdlc_flows.traceability_matrix([{"id": "FR-1"}], [{"id": "check-1", "criterion_id": "FR-1", "result": "passed"}], )
     assert "| FR-1 | check-1 | passed |" in matrix
     risk = sdlc_flows.risk_register_gate([{"id": "R1", "likelihood": 2, "impact": 5, "test": ""}])
     assert risk["ok"] is False
@@ -111,21 +99,14 @@ def test_agents_block_sections_stay_short_and_keep_owner_text(tmp_path: Path):
     assert 'applyTo:' in after[".github/instructions/testing.instructions.md"].decode()
     assert "paths:" in after[".claude/rules/testing.md"].decode()
     assert "globs:" in after[".cursor/rules/testing.mdc"].decode()
-    owned = hosts.testing_rule_bytes(
-        ".claude/rules/testing.md",
-        b"# Owner testing note\n",
-    )
+    owned = hosts.testing_rule_bytes(".claude/rules/testing.md", b"# Owner testing note\n", )
     assert owned == b"# Owner testing note\n"
     hosts.consume_merge_handoffs()
 
 
 def test_stale_generated_path_names_a_missing_file(tmp_path: Path):
     generated = tmp_path / "AGENTS.md"
-    generated.write_text(
-        "Test: `python3 -m pytest -q tests/present.py`\n"
-        "Also `tests/missing.py`\n",
-        encoding="utf-8",
-    )
+    generated.write_text("Test: `python3 -m pytest -q tests/present.py`\n" "Also `tests/missing.py`\n", encoding="utf-8", )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "present.py").write_text("x = 1\n", encoding="utf-8")
     errors = conformance.check_stale_generated_paths(tmp_path, ["AGENTS.md"])
@@ -142,10 +123,7 @@ def test_completion_and_incident_stages_and_29119_trace():
     refused = sdlc_flows.iso_29119_template("completion report", "summary only")
     assert refused["ok"] is False
     assert "missing-requirement-check-result-trace" in refused["reasons"]
-    accepted = sdlc_flows.iso_29119_template(
-        "completion report",
-        "Requirement, check, and result.\n| FR-1 | check-1 | passed |\n",
-    )
+    accepted = sdlc_flows.iso_29119_template("completion report", "Requirement, check, and result.\n| FR-1 | check-1 | passed |\n", )
     assert accepted["ok"] is True
     incident = sdlc_flows.iso_29119_template("incident report", "summary: boom\nseverity: high\n")
     assert incident["ok"] is True
@@ -197,14 +175,7 @@ def test_prompt_packet_has_six_parts_and_sampling_metadata():
     done = review_packet.lint_structured_prompt(full)
     assert done["ok"] is True
     assert done["metadata"] == {"model": "fixture", "version": "0", "sampling": {"temperature": 0}}
-    assert set(review_packet.PROMPT_PARTS) == {
-        "role",
-        "context",
-        "instruction",
-        "input_data",
-        "constraints",
-        "output_format",
-    }
+    assert set(review_packet.PROMPT_PARTS) == {"role", "context", "instruction", "input_data", "constraints", "output_format", }
 
 
 def test_ai_sut_profile_and_ct_genai_metrics():
@@ -218,24 +189,14 @@ def test_ai_sut_profile_and_ct_genai_metrics():
     folded = readme.casefold()
     for topic in ("metamorphic", "statistical", "bias", "robustness", "calibrated"):
         assert topic in folded
-    specification = importlib.util.spec_from_file_location(
-        "harness_ab_score_71", evals_experiments_root(ROOT) / "harness-ab" / "score.py"
-    )
+    specification = importlib.util.spec_from_file_location("harness_ab_score_71", evals_experiments_root(ROOT) / "harness-ab" / "score.py")
     if specification is None or specification.loader is None:
         raise RuntimeError("score.py")
     score = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(score)
     metrics = score.ct_genai_metrics(
-        requirements=[
-            {"id": "FR-1"},
-            {"id": "FR-2", "negative": True},
-            {"id": "FR-3", "boundary": True},
-        ],
-        checks=[
-            {"requirement_id": "FR-1"},
-            {"requirement_id": "FR-2"},
-            {"requirement_id": "FR-9", "hallucination": True},
-        ],
+        requirements=[{"id": "FR-1"}, {"id": "FR-2", "negative": True}, {"id": "FR-3", "boundary": True}, ],
+        checks=[{"requirement_id": "FR-1"}, {"requirement_id": "FR-2"}, {"requirement_id": "FR-9", "hallucination": True}, ],
         executions=[{"success": True}, {"success": False}],
     )
     assert metrics["requirement_recall"] == 2 / 3

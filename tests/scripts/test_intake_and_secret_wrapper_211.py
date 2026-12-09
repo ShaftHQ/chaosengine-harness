@@ -48,31 +48,10 @@ class ReadSecretKeyTest(unittest.TestCase):
 
         props_dir = self.root / "src/main/resources/properties"
         props_dir.mkdir(parents=True)
-        (props_dir / "secrets.properties").write_text(
-            "# comment line\n"
-            f"browserstack.app={APP_ID}\n"
-            f'browserStack.accessKey = "{ACCESS_KEY}"\n'
-            "empty.key=\n",
-            encoding="utf-8",
-        )
-        (self.root / "browserstack.yml").write_text(
-            "# cloud config\n"
-            f"userName: synthetic_user\n"
-            f"accessKey: {YAML_TOKEN}  # inline note\n"
-            "browserstack:\n"
-            "  app: 'bs://nestedApp211000'\n",
-            encoding="utf-8",
-        )
-        (self.root / "secrets.json").write_text(
-            '{"topKey": "topSecretVal211", "cloud": {"appId": "' + JSON_SECRET + '"}}',
-            encoding="utf-8",
-        )
-        (self.root / ".env").write_text(
-            "# dotenv fixture\n"
-            f'export CLOUD_SECRET="{ENV_SECRET}"\n'
-            "PLAIN_ID=bs://plainEnv211\n",
-            encoding="utf-8",
-        )
+        (props_dir / "secrets.properties").write_text("# comment line\n" f"browserstack.app={APP_ID}\n" f'browserStack.accessKey = "{ACCESS_KEY}"\n' "empty.key=\n", encoding="utf-8", )
+        (self.root / "browserstack.yml").write_text("# cloud config\n" f"userName: synthetic_user\n" f"accessKey: {YAML_TOKEN}  # inline note\n" "browserstack:\n" "  app: 'bs://nestedApp211000'\n", encoding="utf-8", )
+        (self.root / "secrets.json").write_text('{"topKey": "topSecretVal211", "cloud": {"appId": "' + JSON_SECRET + '"}}', encoding="utf-8", )
+        (self.root / ".env").write_text("# dotenv fixture\n" f'export CLOUD_SECRET="{ENV_SECRET}"\n' "PLAIN_ID=bs://plainEnv211\n", encoding="utf-8", )
 
     def test_reads_properties_yaml_json_and_env_without_echoing(self) -> None:
         out, err = io.StringIO(), io.StringIO()
@@ -80,26 +59,11 @@ class ReadSecretKeyTest(unittest.TestCase):
             self.assertEqual(APP_ID, self.guard.read_secret_key(self.root, "browserstack.app"))
             self.assertEqual(ACCESS_KEY, self.guard.read_secret_key(self.root, "browserStack.accessKey"))
             self.assertEqual(YAML_TOKEN, self.guard.read_secret_key(self.root, "accessKey"))
-            self.assertEqual(
-                "bs://nestedApp211000",
-                self.guard.read_secret_key(self.root, "browserstack.app", files=["browserstack.yml"]),
-            )
-            self.assertEqual(
-                JSON_SECRET,
-                self.guard.read_secret_key(self.root, "cloud.appId", files=["secrets.json"]),
-            )
-            self.assertEqual(
-                "topSecretVal211",
-                self.guard.read_secret_key(self.root, "topKey", files=["secrets.json"]),
-            )
-            self.assertEqual(
-                ENV_SECRET,
-                self.guard.read_secret_key(self.root, "CLOUD_SECRET", files=[".env"]),
-            )
-            self.assertEqual(
-                "bs://plainEnv211",
-                self.guard.read_secret_key(self.root, "PLAIN_ID", files=[".env"]),
-            )
+            self.assertEqual("bs://nestedApp211000", self.guard.read_secret_key(self.root, "browserstack.app", files=["browserstack.yml"]), )
+            self.assertEqual(JSON_SECRET, self.guard.read_secret_key(self.root, "cloud.appId", files=["secrets.json"]), )
+            self.assertEqual("topSecretVal211", self.guard.read_secret_key(self.root, "topKey", files=["secrets.json"]), )
+            self.assertEqual(ENV_SECRET, self.guard.read_secret_key(self.root, "CLOUD_SECRET", files=[".env"]), )
+            self.assertEqual("bs://plainEnv211", self.guard.read_secret_key(self.root, "PLAIN_ID", files=[".env"]), )
         self.assertEqual("", out.getvalue())
         self.assertEqual("", err.getvalue())
 
@@ -109,46 +73,23 @@ class ReadSecretKeyTest(unittest.TestCase):
         self.assertIsNone(self.guard.read_secret_key(self.root, ""))
         self.assertIsNone(self.guard.read_secret_key(self.root, "   "))
         self.assertIsNone(self.guard.read_secret_key(self.root, "empty.key"))
-        self.assertIsNone(
-            self.guard.read_secret_key(self.root, "anyKey", files=["missing.properties", "broken.json"])
-        )
+        self.assertIsNone(self.guard.read_secret_key(self.root, "anyKey", files=["missing.properties", "broken.json"]))
 
     def test_read_secret_key_rejects_absolute_and_parent_escape(self) -> None:
         project = self.root / "project"
         project.mkdir()
         outside = self.root / "outside.properties"
         outside.write_text(f"browserstack.app=LEAKED211OUTSIDE\n", encoding="utf-8")
-        (project / "secrets.properties").write_text(
-            f"browserstack.app={APP_ID}\n",
-            encoding="utf-8",
-        )
-        self.assertIsNone(
-            self.guard.read_secret_key(project, "browserstack.app", files=[str(outside)])
-        )
-        self.assertIsNone(
-            self.guard.read_secret_key(project, "browserstack.app", files=["../outside.properties"])
-        )
-        self.assertIsNone(
-            self.guard.read_secret_key(
-                project, "browserstack.app", files=["/etc/passwd"]
-            )
-        )
+        (project / "secrets.properties").write_text(f"browserstack.app={APP_ID}\n", encoding="utf-8", )
+        self.assertIsNone(self.guard.read_secret_key(project, "browserstack.app", files=[str(outside)]))
+        self.assertIsNone(self.guard.read_secret_key(project, "browserstack.app", files=["../outside.properties"]))
+        self.assertIsNone(self.guard.read_secret_key(project, "browserstack.app", files=["/etc/passwd"]))
         nested = project / "nested"
         nested.mkdir()
-        self.assertEqual(
-            APP_ID,
-            self.guard.read_secret_key(
-                project, "browserstack.app", files=["nested/../secrets.properties"]
-            ),
-        )
+        self.assertEqual(APP_ID, self.guard.read_secret_key(project, "browserstack.app", files=["nested/../secrets.properties"]), )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                project,
-                [("browserstack.app", "BS_APP")],
-                [sys.executable, "-c", "print('ran')"],
-                files=["../outside.properties"],
-            )
+            code = self.guard.exec_with_secrets(project, [("browserstack.app", "BS_APP")], [sys.executable, "-c", "print('ran')"], files=["../outside.properties"], )
         self.assertEqual(2, code)
         self.assertNotIn("LEAKED211OUTSIDE", out.getvalue() + err.getvalue())
         self.assertNotIn(APP_ID, out.getvalue() + err.getvalue())
@@ -162,11 +103,7 @@ class ExecWithSecretsTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         props_dir = self.root / "src/main/resources/properties"
         props_dir.mkdir(parents=True)
-        (props_dir / "secrets.properties").write_text(
-            f"browserstack.app={APP_ID}\n"
-            f"browserStack.accessKey={ACCESS_KEY}\n",
-            encoding="utf-8",
-        )
+        (props_dir / "secrets.properties").write_text(f"browserstack.app={APP_ID}\n" f"browserStack.accessKey={ACCESS_KEY}\n", encoding="utf-8", )
 
     def test_exec_with_secrets_injects_env_and_redacts_accidental_echoes(self) -> None:
         script = (
@@ -181,11 +118,7 @@ class ExecWithSecretsTest(unittest.TestCase):
         )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                self.root,
-                [("browserstack.app", "BS_APP"), ("browserStack.accessKey", "BS_KEY")],
-                [sys.executable, "-c", script],
-            )
+            code = self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP"), ("browserStack.accessKey", "BS_KEY")], [sys.executable, "-c", script], )
         self.assertEqual(0, code)
         self.assertIn("stdout-leaked:[REDACTED]", out.getvalue())
         self.assertIn("stderr-leaked:[REDACTED]", err.getvalue())
@@ -205,11 +138,7 @@ class ExecWithSecretsTest(unittest.TestCase):
         )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                self.root,
-                [("browserstack.app", "BS_APP"), ("browserStack.accessKey", "BS_KEY")],
-                [sys.executable, "-c", script],
-            )
+            code = self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP"), ("browserStack.accessKey", "BS_KEY")], [sys.executable, "-c", script], )
         self.assertEqual(0, code)
         combined = out.getvalue() + err.getvalue()
         self.assertIn("[REDACTED]", out.getvalue())
@@ -234,11 +163,7 @@ class ExecWithSecretsTest(unittest.TestCase):
         )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                self.root,
-                [("browserstack.app", "BS_APP")],
-                [sys.executable, "-c", script],
-            )
+            code = self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP")], [sys.executable, "-c", script], )
         self.assertEqual(0, code)
         combined = out.getvalue() + err.getvalue()
         quoted = urllib.parse.quote(APP_ID, safe="")
@@ -255,22 +180,14 @@ class ExecWithSecretsTest(unittest.TestCase):
     def test_exec_with_secrets_propagates_child_exit_code(self) -> None:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                self.root,
-                [("browserstack.app", "BS_APP")],
-                [sys.executable, "-c", "import os, sys; sys.exit(7 if os.environ.get('BS_APP') else 1)"],
-            )
+            code = self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP")], [sys.executable, "-c", "import os, sys; sys.exit(7 if os.environ.get('BS_APP') else 1)"], )
         self.assertEqual(7, code)
 
     def test_exec_with_secrets_missing_key_exits_2_without_running_child_or_leaking(self) -> None:
         marker = self.root / "ran.txt"
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = self.guard.exec_with_secrets(
-                self.root,
-                [("browserstack.app", "BS_APP"), ("missing.secret.key", "MISSING_VAR")],
-                [sys.executable, "-c", f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')"],
-            )
+            code = self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP"), ("missing.secret.key", "MISSING_VAR")], [sys.executable, "-c", f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')"], )
         self.assertEqual(2, code)
         self.assertFalse(marker.exists())
         self.assertIn("missing.secret.key", err.getvalue())
@@ -281,35 +198,14 @@ class ExecWithSecretsTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(2, self.guard.exec_with_secrets(self.root, [("browserstack.app", "BS_APP")], []))
-            self.assertEqual(
-                2,
-                self.guard.exec_with_secrets(
-                    self.root, [("browserstack.app", "")], [sys.executable, "-c", "pass"]
-                ),
-            )
+            self.assertEqual(2, self.guard.exec_with_secrets(self.root, [("browserstack.app", "")], [sys.executable, "-c", "pass"]), )
 
     def test_cli_exec_with_secret_injects_scrubs_and_fails_closed_on_missing_key(self) -> None:
         env = dict(os.environ)
         env["SECRET_GUARD_FILES"] = "src/main/resources/properties/secrets.properties"
-        child = (
-            "import os, sys; "
-            "print('len=' + str(len(os.environ['CLOUD_APP_ID']))); "
-            "print('raw=' + os.environ['CLOUD_APP_ID']); "
-            "print('err=' + os.environ['CLOUD_KEY'], file=sys.stderr)"
-        )
+        child = ("import os, sys; " "print('len=' + str(len(os.environ['CLOUD_APP_ID']))); " "print('raw=' + os.environ['CLOUD_APP_ID']); " "print('err=' + os.environ['CLOUD_KEY'], file=sys.stderr)")
         ok = subprocess.run(  # nosec B603 - runs local guard CLI on temp fixture
-            [
-                sys.executable,
-                str(GUARD_PATH),
-                "--exec-with-secret",
-                "browserstack.app=CLOUD_APP_ID",
-                "--exec-with-secret",
-                "browserStack.accessKey=CLOUD_KEY",
-                "--",
-                sys.executable,
-                "-c",
-                child,
-            ],
+            [sys.executable, str(GUARD_PATH), "--exec-with-secret", "browserstack.app=CLOUD_APP_ID", "--exec-with-secret", "browserStack.accessKey=CLOUD_KEY", "--", sys.executable, "-c", child, ],
             cwd=self.root,
             env=env,
             capture_output=True,
@@ -323,16 +219,7 @@ class ExecWithSecretsTest(unittest.TestCase):
         self.assertNotIn(ACCESS_KEY, ok.stdout + ok.stderr)
 
         missing = subprocess.run(  # nosec B603 - runs local guard CLI on temp fixture
-            [
-                sys.executable,
-                str(GUARD_PATH),
-                "--exec-with-secret",
-                "no.such.key=NO_SUCH_VAR",
-                "--",
-                sys.executable,
-                "-c",
-                "print('should-not-run')",
-            ],
+            [sys.executable, str(GUARD_PATH), "--exec-with-secret", "no.such.key=NO_SUCH_VAR", "--", sys.executable, "-c", "print('should-not-run')", ],
             cwd=self.root,
             env=env,
             capture_output=True,
@@ -359,14 +246,8 @@ class OutputSecretBlockHintTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "browserstack.yml").write_text(f"app: {APP_ID}\n", encoding="utf-8")
-            blocked = boundary.output_secret_block(
-                {"stdout": f"echoed {APP_ID} to terminal\n", "exit_code": 0},
-                project,
-            )
-            clear = boundary.output_secret_block(
-                {"stdout": "all tests passed\n", "exit_code": 0},
-                project,
-            )
+            blocked = boundary.output_secret_block({"stdout": f"echoed {APP_ID} to terminal\n", "exit_code": 0}, project, )
+            clear = boundary.output_secret_block({"stdout": "all tests passed\n", "exit_code": 0}, project, )
         self.assertIsNotNone(blocked)
         assert blocked is not None
         self.assertIn("secret-in-output", blocked)
@@ -386,10 +267,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name)
-        (self.project / "browserstack.yml").write_text(
-            f"app: {APP_ID}\nkey: {URLSAFE_SECRET}\n",
-            encoding="utf-8",
-        )
+        (self.project / "browserstack.yml").write_text(f"app: {APP_ID}\nkey: {URLSAFE_SECRET}\n", encoding="utf-8", )
         self.quoted = urllib.parse.quote(APP_ID, safe="")
         self.plus = urllib.parse.quote_plus(APP_ID)
         self.standard = base64.b64encode(APP_ID.encode()).decode("ascii")
@@ -397,10 +275,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.standard_marked = base64.b64encode(URLSAFE_SECRET.encode()).decode("ascii")
 
     def _withheld(self, payload: str, *, field: str, code: int) -> str:
-        blocked = self.boundary.output_secret_block(
-            {field: payload, "exit_code": code},
-            self.project,
-        )
+        blocked = self.boundary.output_secret_block({field: payload, "exit_code": code}, self.project, )
         self.assertIsNotNone(blocked)
         assert blocked is not None
         self.assertIn("secret-in-output", blocked)
@@ -424,11 +299,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.assertNotIn(self.quoted, blocked)
 
     def test_mixed_case_percent_encoded_secret_in_output_is_withheld(self) -> None:
-        mixed_forms = (
-            "bs%3A%2f%2Fcloudapp998877665544",
-            "bs%3a%2F%2fcloudapp998877665544",
-            self.quoted.replace("%3A", "%3a").replace("%2F", "%2f", 1),
-        )
+        mixed_forms = ("bs%3A%2f%2Fcloudapp998877665544", "bs%3a%2F%2fcloudapp998877665544", self.quoted.replace("%3A", "%3a").replace("%2F", "%2f", 1), )
         for mixed in mixed_forms:
             with self.subTest(mixed=mixed):
                 self.assertNotEqual(mixed, self.quoted)
@@ -454,14 +325,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.assertNotEqual(self.standard_marked, self.urlsafe)
         self.assertTrue(self.standard.endswith("="))
         self.assertTrue(self.urlsafe.endswith("="))
-        forms = (
-            ("stdout", self.standard),
-            ("stderr", self.standard.rstrip("=")),
-            ("output", self.urlsafe),
-            ("stdout", self.urlsafe.rstrip("=")),
-            ("stderr", self.standard_marked),
-            ("output", self.standard_marked.rstrip("=")),
-        )
+        forms = (("stdout", self.standard), ("stderr", self.standard.rstrip("=")), ("output", self.urlsafe), ("stdout", self.urlsafe.rstrip("=")), ("stderr", self.standard_marked), ("output", self.standard_marked.rstrip("=")), )
         for field, form in forms:
             with self.subTest(field=field, form=form):
                 blocked = self._withheld(f"blob {form}\n", field=field, code=5)
@@ -488,12 +352,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
                 "CloudKey211?x is not the guarded value",
             ]
         )
-        self.assertIsNone(
-            self.boundary.output_secret_block(
-                {"stdout": benign, "stderr": "done\n", "output": "ok\n", "exit_code": 0},
-                self.project,
-            )
-        )
+        self.assertIsNone(self.boundary.output_secret_block({"stdout": benign, "stderr": "done\n", "output": "ok\n", "exit_code": 0}, self.project, ))
 
     def test_overencoded_unreserved_percent_is_withheld(self) -> None:
         """``c`` encoded as ``%63`` still withholds the raw guarded value.
@@ -521,10 +380,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         plus_secret = "Cloud+Key211xy"
         self.assertGreaterEqual(len(plus_secret), 12)
         self.assertIn("+", plus_secret)
-        (self.project / "browserstack.yml").write_text(
-            f"app: {APP_ID}\nkey: {plus_secret}\n",
-            encoding="utf-8",
-        )
+        (self.project / "browserstack.yml").write_text(f"app: {APP_ID}\nkey: {plus_secret}\n", encoding="utf-8", )
         plus_over = plus_secret.replace("C", "%43", 1)
         self.assertEqual("%43loud+Key211xy", plus_over)
         self.assertEqual(plus_secret, urllib.parse.unquote(plus_over))
@@ -540,12 +396,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.assertIn(spaced, urllib.parse.unquote_plus(payload.decode("ascii")).encode("ascii"))
         self.assertNotIn(spaced, payload)
         self.assertTrue(self.boundary._output_has_guarded_secret(guard, payload, {spaced}))
-        self.assertIsNone(
-            self.boundary.output_secret_block(
-                {"stdout": "status %63 ok\n", "stderr": "", "output": "", "exit_code": 0},
-                self.project,
-            )
-        )
+        self.assertIsNone(self.boundary.output_secret_block({"stdout": "status %63 ok\n", "stderr": "", "output": "", "exit_code": 0}, self.project, ))
 
     def test_issue_217_double_percent_encoding_is_withheld_and_triple_is_not(self) -> None:
         """Two unquote passes withhold ``%2563`` and ``quote(quote(...))``.
@@ -573,22 +424,10 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         self.assertEqual(f"{scheme}://%252563{body[1:]}", tripled_c)
         self.assertNotEqual(APP_ID, urllib.parse.unquote(urllib.parse.unquote(tripled_c)))
         thrice = urllib.parse.quote(twice, safe="")
-        public = urllib.parse.quote(
-            urllib.parse.quote("https://example.com/status?ok=1", safe=""),
-            safe="",
-        )
-        for payload in (
-            f"fetched {tripled_c}\n",
-            f"fetched {thrice}\n",
-            f"see {public}\n",
-        ):
+        public = urllib.parse.quote(urllib.parse.quote("https://example.com/status?ok=1", safe=""), safe="", )
+        for payload in (f"fetched {tripled_c}\n", f"fetched {thrice}\n", f"see {public}\n", ):
             with self.subTest(payload=payload):
-                self.assertIsNone(
-                    self.boundary.output_secret_block(
-                        {"stdout": payload, "stderr": "", "output": "", "exit_code": 0},
-                        self.project,
-                    )
-                )
+                self.assertIsNone(self.boundary.output_secret_block({"stdout": payload, "stderr": "", "output": "", "exit_code": 0}, self.project, ))
 
     def test_issue_217_wrapped_and_chunked_base64_is_withheld(self) -> None:
         """Whitespace inside a base64 run is not a way past the guard.
@@ -614,17 +453,7 @@ class OutputSecretEncodedFormTest(unittest.TestCase):
         benign = base64.b64encode(b"hello world!!").decode("ascii")
         benign_chunked = " ".join(benign[index : index + 4] for index in range(0, len(benign), 4))
         benign_wrapped = "\n".join(benign[index : index + 8] for index in range(0, len(benign), 8))
-        self.assertIsNone(
-            self.boundary.output_secret_block(
-                {
-                    "stdout": benign + "\n" + benign_chunked,
-                    "stderr": benign_wrapped,
-                    "output": "done\n",
-                    "exit_code": 0,
-                },
-                self.project,
-            )
-        )
+        self.assertIsNone(self.boundary.output_secret_block({"stdout": benign + "\n" + benign_chunked, "stderr": benign_wrapped, "output": "done\n", "exit_code": 0, }, self.project, ))
 
 
 class IntakeFeasibilityGateDocsTest(unittest.TestCase):

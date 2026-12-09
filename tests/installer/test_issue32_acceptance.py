@@ -39,9 +39,7 @@ from runtime.repo_layout import (  # noqa: E402
 def _boot():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(
-        "ce_boot_issue32", installer_entry(ROOT, "bootstrap.py")
-    )
+    spec = importlib.util.spec_from_file_location("ce_boot_issue32", installer_entry(ROOT, "bootstrap.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -57,12 +55,7 @@ def _manifest(files: dict[str, bytes], commit: str) -> dict:
     boot = _boot()
     listed = {}
     for path, raw in files.items():
-        listed[path] = {
-            "sha256": boot.payload_sha256(raw),
-            "gitBlobSha1": boot.git_blob_sha1(raw),
-            "size": len(raw),
-            "mode": "100644",
-        }
+        listed[path] = {"sha256": boot.payload_sha256(raw), "gitBlobSha1": boot.git_blob_sha1(raw), "size": len(raw), "mode": "100644", }
     return {"commit": commit, "rootLayout": True, "files": listed}
 
 
@@ -107,15 +100,10 @@ def test_noop_rerun_prints_779_unchanged_and_keeps_mtimes(tmp_path, capfd):
         target = installed / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
-    (installed / "manifest.json").write_text(
-        json.dumps({"files": {path: boot.payload_sha256(raw) for path, raw in files.items()}}) + "\n",
-        encoding="utf-8",
-    )
+    (installed / "manifest.json").write_text(json.dumps({"files": {path: boot.payload_sha256(raw) for path, raw in files.items()}}) + "\n", encoding="utf-8", )
     before = (installed / "skills/chaos-engine/SKILL.md").stat().st_mtime_ns
     opener = _opener({})
-    _source, actions = boot.materialize_manifest_sync(
-        project, tmp_path / "dest", manifest, opener=opener, repository="ShaftHQ/chaosengine-harness"
-    )
+    _source, actions = boot.materialize_manifest_sync(project, tmp_path / "dest", manifest, opener=opener, repository="ShaftHQ/chaosengine-harness")
     assert boot.format_sync_counts(actions) == "0 updated, 0 added, 779 unchanged"
     assert opener.calls == []
     assert (installed / "skills/chaos-engine/SKILL.md").stat().st_mtime_ns == before
@@ -134,16 +122,11 @@ def test_one_file_change_downloads_one_blob(tmp_path, monkeypatch):
     (installed / "skills/chaos-engine/SKILL.md").write_bytes(b"skill\n")
     (installed / "payload").mkdir()
     (installed / "payload/only.txt").write_bytes(b"old\n")
-    base = {
-        "skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"),
-        "payload/only.txt": boot.payload_sha256(b"old\n"),
-    }
+    base = {"skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"), "payload/only.txt": boot.payload_sha256(b"old\n"), }
     (installed / "manifest.json").write_text(json.dumps({"files": base}) + "\n", encoding="utf-8")
     manifest = _manifest(files, commit)
     opener = _opener({"/payload/only.txt": b"new\n"})
-    _source, actions = boot.materialize_manifest_sync(
-        project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness"
-    )
+    _source, actions = boot.materialize_manifest_sync(project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness")
     assert boot.materialize_manifest_sync.downloads == 1
     kinds = {row["path"]: row["action"] for row in actions}
     assert kinds["payload/only.txt"] == "update"
@@ -163,29 +146,16 @@ def test_edited_keep_edits_crlf_and_stray(tmp_path):
     (installed / "stray.txt").write_bytes(b"stray\n")
     (installed / "crlf.txt").write_bytes(b"line\r\n")
     remote["crlf.txt"] = b"line\n"
-    base = {
-        "skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"),
-        "owned.txt": boot.payload_sha256(original),
-        "crlf.txt": boot.payload_sha256(b"line\n"),
-    }
+    base = {"skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"), "owned.txt": boot.payload_sha256(original), "crlf.txt": boot.payload_sha256(b"line\n"), }
     (installed / "manifest.json").write_text(json.dumps({"files": base}) + "\n", encoding="utf-8")
     manifest = _manifest(remote, commit)
     before = {path: path.read_bytes() for path in installed.rglob("*") if path.is_file()}
     with pytest.raises(boot.SyncKeepEdits):
-        boot.materialize_manifest_sync(
-            project,
-            tmp_path / "keep",
-            manifest,
-            opener=_opener({}),
-            repository="acme/harness",
-            keep_edits=True,
-        )
+        boot.materialize_manifest_sync(project, tmp_path / "keep", manifest, opener=_opener({}), repository="acme/harness", keep_edits=True, )
     after = {path: path.read_bytes() for path in installed.rglob("*") if path.is_file()}
     assert after == before
     opener = _opener({"/owned.txt": original})
-    source, actions = boot.materialize_manifest_sync(
-        project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness"
-    )
+    source, actions = boot.materialize_manifest_sync(project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness")
     kinds = {row["path"]: row["action"] for row in actions}
     assert kinds["owned.txt"] == "edited"
     assert kinds["crlf.txt"] == "unchanged"
@@ -208,15 +178,10 @@ def test_missing_file_restores_with_one_download(tmp_path, monkeypatch):
     installed = project / ".chaos-engine"
     (installed / "skills/chaos-engine").mkdir(parents=True)
     (installed / "skills/chaos-engine/SKILL.md").write_bytes(b"skill\n")
-    base = {
-        "skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"),
-        "missing.txt": boot.payload_sha256(raw),
-    }
+    base = {"skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n"), "missing.txt": boot.payload_sha256(raw), }
     (installed / "manifest.json").write_text(json.dumps({"files": base}) + "\n", encoding="utf-8")
     opener = _opener({"/missing.txt": raw})
-    _source, actions = boot.materialize_manifest_sync(
-        project, tmp_path / "dest", _manifest(files, commit), opener=opener, repository="acme/harness"
-    )
+    _source, actions = boot.materialize_manifest_sync(project, tmp_path / "dest", _manifest(files, commit), opener=opener, repository="acme/harness")
     assert boot.materialize_manifest_sync.downloads == 1
     assert {row["path"]: row["action"] for row in actions}["missing.txt"] == "restore"
 
@@ -233,9 +198,7 @@ def test_staged_blob_is_not_downloaded_again(tmp_path):
     (project / ".chaos-engine" / "skills/chaos-engine").mkdir(parents=True)
     (project / ".chaos-engine" / "skills/chaos-engine/SKILL.md").write_bytes(b"skill\n")
     opener = _opener({"/skills/chaos-engine/SKILL.md": b"skill\n"})
-    boot.materialize_manifest_sync(
-        project, tmp_path / "dest", _manifest(files, commit), opener=opener, repository="acme/harness"
-    )
+    boot.materialize_manifest_sync(project, tmp_path / "dest", _manifest(files, commit), opener=opener, repository="acme/harness")
     assert not any(call.endswith("/payload/one.txt") for call in opener.calls)
     assert (project / ".chaos-engine" / "payload").exists() is False
 
@@ -252,15 +215,11 @@ def test_bad_hash_dotdot_and_link_leave_the_tree(tmp_path):
     manifest = _manifest(files, commit)
     opener = _opener({"/bad.txt": b"tampered\n"})
     with pytest.raises(ValueError, match="CE-INSTALL-FAILED"):
-        boot.materialize_manifest_sync(
-            project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness"
-        )
+        boot.materialize_manifest_sync(project, tmp_path / "dest", manifest, opener=opener, repository="acme/harness")
     assert (installed / "skills/chaos-engine/SKILL.md").read_bytes() == before
     manifest["files"]["../x"] = manifest["files"]["bad.txt"]
     with pytest.raises(ValueError, match="CE-INSTALL-FAILED"):
-        boot.materialize_manifest_sync(
-            project, tmp_path / "dot", manifest, opener=_opener({}), repository="acme/harness"
-        )
+        boot.materialize_manifest_sync(project, tmp_path / "dot", manifest, opener=_opener({}), repository="acme/harness")
     link = installed / "skills/chaos-engine/link.py"
     link.symlink_to(installed / "skills/chaos-engine/SKILL.md")
     with pytest.raises(ValueError, match="CE-INSTALL-FAILED"):
@@ -276,33 +235,16 @@ def test_dry_run_verify_and_offline_cache(tmp_path, monkeypatch):
     (installed / "skills/chaos-engine").mkdir(parents=True)
     skill = installed / "skills/chaos-engine/SKILL.md"
     skill.write_bytes(b"skill\n")
-    (installed / "manifest.json").write_text(
-        json.dumps({"files": {"skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n")}}) + "\n",
-        encoding="utf-8",
-    )
+    (installed / "manifest.json").write_text(json.dumps({"files": {"skills/chaos-engine/SKILL.md": boot.payload_sha256(b"skill\n")}}) + "\n", encoding="utf-8", )
     digest = boot.payload_sha256(b"skill\n")
     monkeypatch.setenv("CHAOS_ENGINE_CACHE_HOME", str(tmp_path / "cache"))
     boot.store_cached_blob(digest, b"skill\n")
     before = skill.read_bytes()
-    boot.materialize_manifest_sync(
-        project,
-        tmp_path / "dry",
-        _manifest(files, commit),
-        opener=_opener({}),
-        repository="acme/harness",
-        dry_run=True,
-    )
+    boot.materialize_manifest_sync(project, tmp_path / "dry", _manifest(files, commit), opener=_opener({}), repository="acme/harness", dry_run=True, )
     assert skill.read_bytes() == before
     assert not (tmp_path / "dry").exists() or not any((tmp_path / "dry").rglob("*"))
     with pytest.raises(ValueError, match="offline cache miss"):
-        boot.materialize_manifest_sync(
-            project,
-            tmp_path / "cold",
-            _manifest({"skills/chaos-engine/SKILL.md": b"other\n"}, commit),
-            opener=_opener({}),
-            repository="acme/harness",
-            offline=True,
-        )
+        boot.materialize_manifest_sync(project, tmp_path / "cold", _manifest({"skills/chaos-engine/SKILL.md": b"other\n"}, commit), opener=_opener({}), repository="acme/harness", offline=True, )
 
 
 def test_release_sha256_is_checked_before_blobs():
@@ -357,9 +299,7 @@ def test_banner_source_link_and_no_color_spinner(monkeypatch):
     assert "Ǝ" not in marks
     assert len(boot.BRAND_MARK_WIDE) == 9
     assert len(boot.BRAND_MARK_STACK) == 9
-    assert boot.CYBERNETIC_RED in "\n".join(
-        boot.brand_lines(width=120, color=True, unicode=True, truecolor=True)
-    )
+    assert boot.CYBERNETIC_RED in "\n".join(boot.brand_lines(width=120, color=True, unicode=True, truecolor=True))
     assert "38;2;" not in "\n".join(boot.brand_lines(width=120, color=True, unicode=True))
     plain = "\n".join(boot.brand_lines(width=80, color=False, unicode=False))
     assert "\x1b" not in plain
@@ -412,18 +352,7 @@ def test_from_bundle_does_not_open_a_url(tmp_path, monkeypatch):
         raise AssertionError("network")
 
     monkeypatch.setattr(boot.urllib.request, "urlopen", opener)
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "bootstrap.py",
-            "--from-bundle",
-            str(bundle),
-            "--project",
-            str(tmp_path / "project"),
-            "--repository",
-            "ShaftHQ/chaosengine-harness",
-        ],
-    )
+    monkeypatch.setattr("sys.argv", ["bootstrap.py", "--from-bundle", str(bundle), "--project", str(tmp_path / "project"), "--repository", "ShaftHQ/chaosengine-harness", ], )
     assert boot.main() == 0
 
 
@@ -432,24 +361,13 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
     flags = ["--dry-run", "--json", "--version", sha, "--hosts", "grok", "--without-caveman"]
     env = {**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"}
     env.pop("CHAOS_ENGINE_RESOLVE_ONLY", None)
-    shell = subprocess.run(
-        [posix_bash(), str(ROOT / "install.sh"), *flags],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    shell = subprocess.run([posix_bash(), str(ROOT / "install.sh"), *flags], cwd=ROOT, env=env, capture_output=True, text=True, check=False, )
     assert shell.returncode == 0
     forwarded = shell.stdout.splitlines()[-1]
     for flag in flags:
         assert flag in forwarded
     shaft = subprocess.run(
-        [
-            posix_bash(),
-            str(ROOT / "install.sh"),
-            "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh",
-        ],
+        [posix_bash(), str(ROOT / "install.sh"), "https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.sh", ],
         cwd=ROOT,
         env={**os.environ, "CHAOS_ENGINE_RESOLVE_ONLY": "1"},
         capture_output=True,
@@ -457,16 +375,9 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
         check=False,
     )
     assert shaft.returncode == 0
-    assert shaft.stdout.strip() == (
-        "ShaftHQ/chaosengine-harness|main||"
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py"
-    )
+    assert shaft.stdout.strip() == ("ShaftHQ/chaosengine-harness|main||" "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py")
     other = subprocess.run(
-        [
-            posix_bash(),
-            str(ROOT / "install.sh"),
-            "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/install.sh",
-        ],
+        [posix_bash(), str(ROOT / "install.sh"), "https://raw.githubusercontent.com/Other/SHAFT_ENGINE/main/chaos-engine/install.sh", ],
         cwd=ROOT,
         env={**os.environ, "CHAOS_ENGINE_RESOLVE_ONLY": "1"},
         capture_output=True,
@@ -474,27 +385,13 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
         check=False,
     )
     assert "Other/SHAFT_ENGINE|main|chaos-engine|" in other.stdout
-    module = subprocess.run(
-        [os.environ.get("PYTHON", "python3"), "-m", "installer.cli", *flags],
-        cwd=ROOT,
-        env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    module = subprocess.run([os.environ.get("PYTHON", "python3"), "-m", "installer.cli", *flags], cwd=ROOT, env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"}, capture_output=True, text=True, check=False, )
     assert module.returncode == 0
     argv = json.loads(module.stdout)
     for flag in flags:
         assert flag in argv
     assert "--repository" in argv and "ShaftHQ/chaosengine-harness" in argv
-    node = subprocess.run(
-        ["node", str(installer_root(ROOT) / "bin" / "chaosengine-harness.js"), *flags],
-        cwd=ROOT,
-        env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    node = subprocess.run(["node", str(installer_root(ROOT) / "bin" / "chaosengine-harness.js"), *flags], cwd=ROOT, env={**os.environ, "CHAOS_ENGINE_ARGV_ONLY": "1"}, capture_output=True, text=True, check=False, )
     assert node.returncode == shell.returncode
     node_argv = json.loads(node.stdout)
     for flag in flags:
@@ -505,12 +402,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
     assert "NoModifyPath" in ps1
     assert "-not $NoModifyPath" in ps1 or "-not $NoModifyPath" in ps1.replace(" ", "")
     invocation = "Invoke-Expression (irm https://raw.githubusercontent.com/ShaftHQ/SHAFT_ENGINE/main/chaos-engine/install.ps1)"
-    assert _powershell_rewrite(invocation) == (
-        "ShaftHQ/chaosengine-harness",
-        "main",
-        "",
-        "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py",
-    )
+    assert _powershell_rewrite(invocation) == ("ShaftHQ/chaosengine-harness", "main", "", "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/bootstrap.py", )
     assert _powershell_switch("-WithDesignSkills") == "--with-designskills"
     assert _powershell_switch("-WithoutShaftEngineUsers") == "--without-shaftengineusers"
 
@@ -518,11 +410,7 @@ def test_shell_and_wrappers_forward_flags_and_shaft_shims():
 def _powershell_rewrite(text: str):
     import re
 
-    match = re.search(
-        r"https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(.+?)/install\.(ps1|sh)\b",
-        text,
-        re.I,
-    )
+    match = re.search(r"https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(.+?)/install\.(ps1|sh)\b", text, re.I, )
     repository = f"{match.group(1)}/{match.group(2)}"
     rest = match.group(3)
     if rest.endswith("/chaos-engine"):
@@ -572,39 +460,19 @@ def test_shell_argv_and_probe_ignore_a_store_python3_alias(tmp_path):
     alias.chmod(0o755)
     real.chmod(0o755)
     path = f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"
-    argv_env = {
-        **os.environ,
-        "PATH": path,
-        "CHAOS_ENGINE_ARGV_ONLY": "1",
-    }
+    argv_env = {**os.environ, "PATH": path, "CHAOS_ENGINE_ARGV_ONLY": "1", }
     argv_env.pop("CHAOS_ENGINE_RESOLVE_ONLY", None)
     argv_env.pop("JAVA_HOME", None)
-    argv = subprocess.run(
-        [posix_bash(), str(ROOT / "install.sh"), "--dry-run", "--hosts", "grok"],
-        cwd=ROOT,
-        env=argv_env,
-        capture_output=True,
-        check=False,
-    )
+    argv = subprocess.run([posix_bash(), str(ROOT / "install.sh"), "--dry-run", "--hosts", "grok"], cwd=ROOT, env=argv_env, capture_output=True, check=False, )
     assert argv.returncode == 0, argv.stderr
     assert b"\x00" not in argv.stdout
     assert b"ShaftHQ/chaosengine-harness|main|" in argv.stdout
     assert b"--dry-run --hosts grok" in argv.stdout
-    probe_env = {
-        **os.environ,
-        "PATH": path,
-        "CHAOS_ENGINE_PYTHON_PROBE_ONLY": "1",
-    }
+    probe_env = {**os.environ, "PATH": path, "CHAOS_ENGINE_PYTHON_PROBE_ONLY": "1", }
     probe_env.pop("CHAOS_ENGINE_ARGV_ONLY", None)
     probe_env.pop("CHAOS_ENGINE_RESOLVE_ONLY", None)
     probe_env.pop("JAVA_HOME", None)
-    probe = subprocess.run(
-        [posix_bash(), str(ROOT / "install.sh")],
-        cwd=ROOT,
-        env=probe_env,
-        capture_output=True,
-        check=False,
-    )
+    probe = subprocess.run([posix_bash(), str(ROOT / "install.sh")], cwd=ROOT, env=probe_env, capture_output=True, check=False, )
     assert probe.returncode == 0, probe.stderr
     # Linux selects the real `python` after the alias. Windows selects `py -3` first.
     assert probe.stdout.strip() in {b"python", b"py"}
@@ -640,10 +508,7 @@ def test_windows_py_launcher_keeps_dash_three_for_verify(tmp_path):
     project = tmp_path / "project"
     overlay = project / ".chaos-engine"
     overlay.mkdir(parents=True)
-    (overlay / "install.py").write_text(
-        "print('VERIFY-RAN')\nraise SystemExit(0)\n",
-        encoding="utf-8",
-    )
+    (overlay / "install.py").write_text("print('VERIFY-RAN')\nraise SystemExit(0)\n", encoding="utf-8", )
     driver = tmp_path / "drive.sh"
     driver.write_text(
         "#!/bin/bash\n"
@@ -660,28 +525,10 @@ def test_windows_py_launcher_keeps_dash_three_for_verify(tmp_path):
     )
     driver.chmod(0o755)
     env = os.environ.copy()
-    env.update(
-        {
-            "PATH": f"{fake_bin}{os.pathsep}{env.get('PATH', '')}",
-            "PY_LOG": str(log),
-            "REAL_PYTHON": system_python,
-            "PROJECT_DIR": str(project),
-            "INSTALL_SH": str(ROOT / "install.sh"),
-        }
-    )
-    for key in (
-        "JAVA_HOME",
-        "CHAOS_ENGINE_ARGV_ONLY",
-        "CHAOS_ENGINE_RESOLVE_ONLY",
-        "CHAOS_ENGINE_PYTHON_PROBE_ONLY",
-    ):
+    env.update({"PATH": f"{fake_bin}{os.pathsep}{env.get('PATH', '')}", "PY_LOG": str(log), "REAL_PYTHON": system_python, "PROJECT_DIR": str(project), "INSTALL_SH": str(ROOT / "install.sh"), })
+    for key in ("JAVA_HOME", "CHAOS_ENGINE_ARGV_ONLY", "CHAOS_ENGINE_RESOLVE_ONLY", "CHAOS_ENGINE_PYTHON_PROBE_ONLY", ):
         env.pop(key, None)
-    completed = subprocess.run(
-        [posix_bash(), str(driver)],
-        env=env,
-        capture_output=True,
-        check=False,
-    )
+    completed = subprocess.run([posix_bash(), str(driver)], env=env, capture_output=True, check=False, )
     assert completed.returncode == 0, completed.stderr.decode() + completed.stdout.decode()
     recorded = log.read_text(encoding="utf-8").splitlines()
     assert any(line.startswith("-3 ") and "-c" in line for line in recorded)
@@ -721,9 +568,7 @@ def _install():
     if _INSTALL_MOD is None:
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "ce_install_issue32_w61", installer_entry(ROOT, "install.py")
-        )
+        spec = importlib.util.spec_from_file_location("ce_install_issue32_w61", installer_entry(ROOT, "install.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _INSTALL_MOD = module
@@ -739,15 +584,7 @@ def _drop_overlay_imports() -> None:
 @contextmanager
 def _install_env(env: dict[str, str]):
     saved = os.environ.copy()
-    os.environ.update(
-        {
-            "CI": "1",
-            "CHAOS_ENGINE_SKIP_TOOLS": "1",
-            "CHAOS_ENGINE_NO_INPUT": "1",
-            "CHAOS_ENGINE_USER_HOME": env["CHAOS_ENGINE_USER_HOME"],
-            "CHAOS_ENGINE_CACHE_DIR": env["CHAOS_ENGINE_CACHE_DIR"],
-        }
-    )
+    os.environ.update({"CI": "1", "CHAOS_ENGINE_SKIP_TOOLS": "1", "CHAOS_ENGINE_NO_INPUT": "1", "CHAOS_ENGINE_USER_HOME": env["CHAOS_ENGINE_USER_HOME"], "CHAOS_ENGINE_CACHE_DIR": env["CHAOS_ENGINE_CACHE_DIR"], })
     try:
         yield
     finally:
@@ -765,22 +602,8 @@ def _flatten_legacy_source(destination: Path) -> Path:
     for name in ("installer", "addons"):
         src = ROOT / name
         if src.is_dir():
-            shutil.copytree(
-                src,
-                destination / name,
-                ignore=skip,
-                ignore_dangling_symlinks=True,
-            )
-    for name in (
-        "VERSION",
-        "install.py",
-        "install.sh",
-        "install.ps1",
-        "bootstrap.py",
-        "tool.py",
-        "pyproject.toml",
-        "package.json",
-    ):
+            shutil.copytree(src, destination / name, ignore=skip, ignore_dangling_symlinks=True, )
+    for name in ("VERSION", "install.py", "install.sh", "install.ps1", "bootstrap.py", "tool.py", "pyproject.toml", "package.json", ):
         src = ROOT / name
         if src.is_file():
             shutil.copy2(src, destination / name)
@@ -795,13 +618,7 @@ def _flatten_legacy_source(destination: Path) -> Path:
             continue
         target = destination / child.name
         if child.is_dir():
-            shutil.copytree(
-                child,
-                target,
-                dirs_exist_ok=True,
-                ignore=skip,
-                ignore_dangling_symlinks=True,
-            )
+            shutil.copytree(child, target, dirs_exist_ok=True, ignore=skip, ignore_dangling_symlinks=True, )
         elif child.is_file():
             shutil.copy2(child, target)
     return destination
@@ -850,12 +667,7 @@ class LegacyToNewUpgradeTests(unittest.TestCase):
                 }
             )
             with _install_env(env):
-                install.install_with_dependencies(
-                    project,
-                    legacy,
-                    "1" * 40,
-                    provisioner=lambda *_a, **_k: None,
-                )
+                install.install_with_dependencies(project, legacy, "1" * 40, provisioner=lambda *_a, **_k: None, )
                 overlay = project / ".chaos-engine"
                 self.assertTrue((overlay / "identity.md").is_file())
                 self.assertTrue((overlay / "hooks/matchers.json").is_file())
@@ -876,38 +688,14 @@ class LegacyToNewUpgradeTests(unittest.TestCase):
                 self.assertEqual(keep_memory, prior[".memory/keep.md"])
                 agents_bytes = prior["AGENTS.md"].replace(b"\r\n", b"\n")
                 self.assertIn(custom.encode(), agents_bytes)
-                install.install_with_dependencies(
-                    project,
-                    ROOT,
-                    "2" * 40,
-                    provisioner=lambda *_a, **_k: None,
-                )
+                install.install_with_dependencies(project, ROOT, "2" * 40, provisioner=lambda *_a, **_k: None, )
                 self.assertTrue((overlay / "identity.md").is_file())
                 self.assertFalse((overlay / "harness" / "identity.md").exists())
                 self.assertEqual(keep_memory, (memory / "keep.md").read_bytes())
                 self.assertIn(custom, agents.read_text(encoding="utf-8"))
                 install.mark_tools_skipped(overlay)
-                doctor = subprocess.run(
-                    [
-                        sys.executable,
-                        str(overlay / "install.py"),
-                        "doctor",
-                        "--json",
-                        "--project",
-                        str(project),
-                    ],
-                    cwd=project,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                    check=False,
-                )
-                self.assertEqual(
-                    0,
-                    doctor.returncode,
-                    doctor.stderr[-2500:] + doctor.stdout[-2500:],
-                )
+                doctor = subprocess.run([sys.executable, str(overlay / "install.py"), "doctor", "--json", "--project", str(project), ], cwd=project, env=env, capture_output=True, text=True, timeout=180, check=False, )
+                self.assertEqual(0, doctor.returncode, doctor.stderr[-2500:] + doctor.stdout[-2500:], )
                 document = json.loads(doctor.stdout)
                 self.assertEqual("healthy", document.get("status"), document)
                 install.rollback(project)
@@ -949,43 +737,14 @@ class NewLayoutInstallTests(unittest.TestCase):
                 }
             )
             with _install_env(env):
-                install.install_with_dependencies(
-                    project,
-                    ROOT,
-                    "c" * 40,
-                    provisioner=lambda *_a, **_k: None,
-                )
+                install.install_with_dependencies(project, ROOT, "c" * 40, provisioner=lambda *_a, **_k: None, )
                 overlay = project / ".chaos-engine"
-                for relative in (
-                    "identity.md",
-                    "skills/chaos-engine/SKILL.md",
-                    "hooks/kernel.py",
-                    "tool.py",
-                ):
+                for relative in ("identity.md", "skills/chaos-engine/SKILL.md", "hooks/kernel.py", "tool.py", ):
                     self.assertTrue((overlay / relative).is_file(), relative)
                     self.assertFalse((overlay / "harness" / relative).exists())
                 install.mark_tools_skipped(overlay)
-                doctor = subprocess.run(
-                    [
-                        sys.executable,
-                        str(overlay / "install.py"),
-                        "doctor",
-                        "--json",
-                        "--project",
-                        str(project),
-                    ],
-                    cwd=project,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                    check=False,
-                )
-                self.assertEqual(
-                    0,
-                    doctor.returncode,
-                    doctor.stderr[-2500:] + doctor.stdout[-2500:],
-                )
+                doctor = subprocess.run([sys.executable, str(overlay / "install.py"), "doctor", "--json", "--project", str(project), ], cwd=project, env=env, capture_output=True, text=True, timeout=180, check=False, )
+                self.assertEqual(0, doctor.returncode, doctor.stderr[-2500:] + doctor.stdout[-2500:], )
                 document = json.loads(doctor.stdout)
                 self.assertEqual("healthy", document.get("status"), document)
                 install.uninstall_with_dependencies(project)

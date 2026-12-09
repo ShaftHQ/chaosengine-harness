@@ -30,9 +30,7 @@ PAID_NOTE = _FIXTURES.PAID_NOTE
 class OneStopCloseTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self._previous = {
-            key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP", "HOME", "XDG_STATE_HOME")
-        }
+        self._previous = {key: os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP", "HOME", "XDG_STATE_HOME")}
         os.environ["TMPDIR"] = self._tmp.name
         os.environ["TEMP"] = self._tmp.name
         os.environ["TMP"] = self._tmp.name
@@ -66,33 +64,18 @@ class OneStopCloseTest(unittest.TestCase):
         self.assertIn("Terminal reflection required", reason)
 
     def test_paid_once_second_stop_is_quiet(self) -> None:
-        paid = self.guard._stop_block_reason(
-            self._event(last_assistant_message=PAID_NOTE), self.sid
-        )
-        later = self.guard._stop_block_reason(
-            self._event(last_assistant_message="remove the worktree"), self.sid
-        )
+        paid = self.guard._stop_block_reason(self._event(last_assistant_message=PAID_NOTE), self.sid)
+        later = self.guard._stop_block_reason(self._event(last_assistant_message="remove the worktree"), self.sid)
         self.assertEqual("", paid)
         self.assertEqual("", later)
-        self.assertIn(
-            "retrospective-close-paid",
-            {
-                item.get("activity")
-                for item in self.guard.reflection.entries(self.sid)
-                if item.get("kind") == "task-activity"
-            },
-        )
+        self.assertIn("retrospective-close-paid", {item.get("activity") for item in self.guard.reflection.entries(self.sid) if item.get("kind") == "task-activity"}, )
 
     def test_learning_session_is_not_demanded_again_after_payment(self) -> None:
         """#591: a later owner turn does not owe the Learning Session again."""
         first = self.guard._stop_block_reason(self._event(), self.sid)
         retry = self.guard._stop_block_reason(self._event(stop_hook_active=True), self.sid)
-        paid = self.guard._stop_block_reason(
-            self._event(stop_hook_active=True, last_assistant_message=PAID_NOTE), self.sid
-        )
-        owner = self.guard._stop_block_reason(
-            self._event(last_assistant_message="worktree removal continues"), self.sid
-        )
+        paid = self.guard._stop_block_reason(self._event(stop_hook_active=True, last_assistant_message=PAID_NOTE), self.sid)
+        owner = self.guard._stop_block_reason(self._event(last_assistant_message="worktree removal continues"), self.sid)
         self.assertTrue(first.strip())
         self.assertEqual(first, retry)
         self.assertEqual("", paid)

@@ -18,9 +18,7 @@ from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location(
-        "ce_boot_621", installer_entry(ROOT, "bootstrap.py")
-    )
+    spec = importlib.util.spec_from_file_location("ce_boot_621", installer_entry(ROOT, "bootstrap.py"))
     module = importlib.util.module_from_spec(spec)
     if spec.loader is None:
         raise RuntimeError("bootstrap.py")
@@ -33,27 +31,12 @@ BOOT = _load()
 
 def _doctor(status, name=None, reason="drift"):
     if status == "healthy":
-        return {
-            "status": "healthy",
-            "commit": "b" * 40,
-            "components": {"core": {"status": "healthy"}},
-        }
+        return {"status": "healthy", "commit": "b" * 40, "components": {"core": {"status": "healthy"}}, }
     return {
         "status": "recovery-required",
         "commit": "b" * 40,
-        "components": {
-            name: {
-                "status": "recovery-required",
-                "taskImpact": "required",
-                "detail": reason,
-            }
-        },
-        "escalatingChecks": [{
-            "name": name,
-            "status": "recovery-required",
-            "reason": reason,
-            "fixNext": "repair",
-        }],
+        "components": {name: {"status": "recovery-required", "taskImpact": "required", "detail": reason, }},
+        "escalatingChecks": [{"name": name, "status": "recovery-required", "reason": reason, "fixNext": "repair", }],
     }
 
 
@@ -68,9 +51,7 @@ class Issue621SelfHealTests(unittest.TestCase):
     def test_healthy_verify_hides_self_heal(self):
         installer = mock.Mock()
         installer.doctor_with_dependencies.return_value = _doctor("healthy")
-        installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-            "clients": {}
-        }
+        installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"clients": {}}
         stream = io.StringIO()
         reporter = BOOT.InstallReporter(stream=stream)
         project = Path(tempfile.mkdtemp())
@@ -82,10 +63,7 @@ class Issue621SelfHealTests(unittest.TestCase):
                 target=project / ".chaos-engine",
                 installer=installer,
                 reporter=reporter,
-                remaining=lambda name: tuple(
-                    item for item in ("Verify installation", "Optimize existing setup")
-                    if item != name
-                ) if name == "Activate clients" else (),
+                remaining=lambda name: tuple(item for item in ("Verify installation", "Optimize existing setup") if item != name) if name == "Activate clients" else (),
                 confirm=lambda _name: None,
                 interactive=False,
                 prior_install=True,
@@ -110,12 +88,8 @@ class Issue621SelfHealTests(unittest.TestCase):
         installer = mock.Mock()
         installer.doctor_with_dependencies.side_effect = doctor
         installer.repair_component.return_value = {"status": "repaired"}
-        installer.REPAIRABLE_COMPONENTS = BOOT.__dict__.get(
-            "REPAIRABLE_COMPONENTS", frozenset({"mempalace", "hosts"})
-        )
-        installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {
-            "clients": {}
-        }
+        installer.REPAIRABLE_COMPONENTS = BOOT.__dict__.get("REPAIRABLE_COMPONENTS", frozenset({"mempalace", "hosts"}))
+        installer.load_installed_controller.return_value.activate_detected_plugins.return_value = {"clients": {}}
         stream = io.StringIO()
         reporter = BOOT.InstallReporter(stream=stream)
         project = Path(tempfile.mkdtemp())

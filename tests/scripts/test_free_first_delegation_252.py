@@ -31,10 +31,7 @@ def _load():
 class FreeFirstDelegation252Test(unittest.TestCase):
     def test_opencode_variant_defaults_to_high(self) -> None:
         dispatch = _load()
-        argv = dispatch.opencode_argv(
-            {"opencode_model": "local/example"},
-            prompt="do the task",
-        )
+        argv = dispatch.opencode_argv({"opencode_model": "local/example"}, prompt="do the task", )
         variant_at = argv.index("--variant")
         self.assertEqual("high", argv[variant_at + 1])
         parsed = dispatch.parse_args(["argv", "--prompt", "do the task"])

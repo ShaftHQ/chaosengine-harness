@@ -8,12 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPE = (
-    "python3 scripts/ci/ce_version.py sync  # repo-only\n"
-    "python3 scripts/ci/build_bootstrap.py  # repo-only\n"
-    "python3 scripts/docs/gen_reference.py --check  # repo-only\n"
-    "python3 scripts/ci/ce_version.py check  # repo-only\n"
-)
+RECIPE = ("python3 scripts/ci/ce_version.py sync  # repo-only\n" "python3 scripts/ci/build_bootstrap.py  # repo-only\n" "python3 scripts/docs/gen_reference.py --check  # repo-only\n" "python3 scripts/ci/ce_version.py check  # repo-only\n")
 HARNESS = "python -m pytest -q -p no:cacheprovider -n auto tests"
 ROLES = ROOT / "harness/references/roles.md"
 SKILL = ROOT / "harness/skills/ci-cd/SKILL.md"
@@ -55,18 +50,12 @@ class VersionRecipe600601Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "VERSION").write_text("1.20260101.0\n", encoding="utf-8")
-            (root / "bootstrap.py").write_text(
-                '_EMBEDDED_VERSION = "1.20260101.1"\n',
-                encoding="utf-8",
-            )
+            (root / "bootstrap.py").write_text('_EMBEDDED_VERSION = "1.20260101.1"\n', encoding="utf-8", )
             with self.assertRaises(ValueError) as raised:
                 self.mod.check_tree(root)
             self.assertIn("_EMBEDDED_VERSION", str(raised.exception))
             self.assertNotEqual(0, self.mod.main(["check", "--root", str(root)]))
-            (root / "bootstrap.py").write_text(
-                '_EMBEDDED_VERSION = "1.20260101.0"\n',
-                encoding="utf-8",
-            )
+            (root / "bootstrap.py").write_text('_EMBEDDED_VERSION = "1.20260101.0"\n', encoding="utf-8", )
             self.assertEqual("1.20260101.0", self.mod.check_tree(root))
             self.assertEqual(0, self.mod.main(["check", "--root", str(root)]))
 
@@ -76,11 +65,7 @@ class VersionRecipe600601Test(unittest.TestCase):
             script_dir = root / "scripts" / "ci"
             script_dir.mkdir(parents=True)
             (root / "VERSION").write_text("1.20260101.0\n", encoding="utf-8")
-            (script_dir / "ce_version.py").write_text(
-                "def check_tree(root):\n"
-                "    raise ValueError(\"_EMBEDDED_VERSION '1.20260101.1' != VERSION '1.20260101.0'\")\n",
-                encoding="utf-8",
-            )
+            (script_dir / "ce_version.py").write_text("def check_tree(root):\n" "    raise ValueError(\"_EMBEDDED_VERSION '1.20260101.1' != VERSION '1.20260101.0'\")\n", encoding="utf-8", )
             failures = self.overlay.ce_version_embed_failures(root, ["VERSION"])
             self.assertEqual(1, len(failures))
             self.assertIn("ce-version-embed", failures[0])

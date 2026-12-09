@@ -51,10 +51,7 @@ class SeparateGitDir7278Test(unittest.TestCase):
             base = Path(temporary).resolve()
             git(base, "init", "-q", "--separate-git-dir", str(base / "ws.git"), "work")
             work = base / "work"
-            with unittest.mock.patch.dict(
-                os.environ,
-                {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(base / "xdg")},
-            ):
+            with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_SCOPE": "user", "XDG_DATA_HOME": str(base / "xdg")}, ):
                 state = stores.user_scoped_project_state(work)
                 self.assertIsNotNone(state)
                 self.assertEqual(state / "graphify-out", stores.resolve_graph_out(work))

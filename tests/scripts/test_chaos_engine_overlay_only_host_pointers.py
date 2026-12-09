@@ -40,10 +40,7 @@ class OverlayOnlyHostPointerTests(unittest.TestCase):
 
     def test_copilot_rewrite_does_not_mangle_nested_skill_segment(self):
         block = self.hosts.copilot_instruction_block()
-        self.assertIn(
-            "../.chaos-engine/skills/chaos-engine/SKILL.md",
-            block,
-        )
+        self.assertIn("../.chaos-engine/skills/chaos-engine/SKILL.md", block, )
         self.assertIn("`../.chaos-engine/tool.py`", block)
         self.assertIn("`../.chaos-engine/identity.md`", block)
         self.assertNotIn("skills/../chaos-engine", block)
@@ -73,12 +70,7 @@ class OverlayOnlyHostPointerTests(unittest.TestCase):
             profile.write_text("profile\n", encoding="utf-8")
             profile.with_name("profile.json").write_text('{"name": "shaft"}\n', encoding="utf-8")
             before = {key: None for key in self.hosts.managed_paths()}
-            after = self.hosts.desired_content(
-                before,
-                maven_runtime=None,
-                project_name="probe",
-                project=project,
-            )
+            after = self.hosts.desired_content(before, maven_runtime=None, project_name="probe", project=project, )
             agents = after["AGENTS.md"].decode("utf-8")
             copilot = after[".github/copilot-instructions.md"].decode("utf-8")
             adapter = after[".agents/skills/chaos-engine/SKILL.md"].decode("utf-8")

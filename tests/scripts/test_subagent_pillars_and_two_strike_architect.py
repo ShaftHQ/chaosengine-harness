@@ -68,12 +68,8 @@ def test_session_and_subagent_start_keep_pillars(tmp_path: Path) -> None:
         for with_map, sid in ((False, "s652a"), (True, "s652b")):
             project = _project(tmp_path / f"{event}-{int(with_map)}")
             if with_map:
-                (project / ".chaos-engine-state" / "brain-map.md").write_text(
-                    "MAP\n" + ("x" * 8000) + "\n", encoding="utf-8"
-                )
-            text = life.session_start_context(
-                "tok", "activation", session_id=sid, project=project, hook_event=event
-            )
+                (project / ".chaos-engine-state" / "brain-map.md").write_text("MAP\n" + ("x" * 8000) + "\n", encoding="utf-8")
+            text = life.session_start_context("tok", "activation", session_id=sid, project=project, hook_event=event)
             _assert_pillars(text)
             assert len(text.encode("utf-8")) <= life.SESSION_START_MAX_BYTES
             if not with_map:
@@ -106,10 +102,7 @@ def test_dispatches_stamp_every_subagent_brief(tmp_path: Path) -> None:
         path.write_text(BARE_BRIEF, encoding="utf-8")
         if rung:
             _receipt(root, rung, path)
-        rendered_input = {
-            key: value.format(brief=path.resolve().as_posix()) if isinstance(value, str) else value
-            for key, value in tool_input.items()
-        }
+        rendered_input = {key: value.format(brief=path.resolve().as_posix()) if isinstance(value, str) else value for key, value in tool_input.items()}
         rendered_commands = tuple(item.format(brief=path.resolve().as_posix()) for item in commands)
         reason = gate.writer_block(tool, rendered_input, rendered_commands, root, now=time.time())
         assert reason is None, (name, reason)
@@ -136,16 +129,12 @@ def test_inline_prompt_without_pillars_is_blocked(tmp_path: Path) -> None:
         "writer_tier": "low",
         "escalation_reason": "initial-low",
     }
-    (root / ".chaos-engine-state" / "delegation-receipt.json").write_text(
-        json.dumps(payload), encoding="utf-8"
-    )
+    (root / ".chaos-engine-state" / "delegation-receipt.json").write_text(json.dumps(payload), encoding="utf-8")
     bare = gate.writer_block("Task", {"prompt": "implement the fix"}, (), root, now=moment)
     assert bare and "essential pillars" in bare.casefold()
     stamped = "implement the fix\n" + gate.ESSENTIAL_SUBAGENT_PILLARS
     assert gate.writer_block("Task", {"prompt": stamped}, (), root, now=moment) is None
-    opted = gate.writer_block(
-        "Task", {"prompt": stamped + "\nstop caveman"}, (), root, now=moment
-    )
+    opted = gate.writer_block("Task", {"prompt": stamped + "\nstop caveman"}, (), root, now=moment)
     assert opted and "stop caveman" not in opted
     assert "caveman=ultra" in (opted or "")
 
@@ -159,16 +148,12 @@ def test_two_strike_locks_edits_until_replan(tmp_path: Path) -> None:
     noise = esc.note_verification_failure(project, sid, tool="Bash", command="echo hello", target="a.py")
     assert noise["tripped"] is False and noise["streak"] == 0
     esc.note_edit(project, sid, "harness/runtime/foo.py")
-    strike1 = esc.note_verification_failure(
-        project, sid, tool="Bash", command="pytest tests/scripts/test_x.py", target="a.py"
-    )
+    strike1 = esc.note_verification_failure(project, sid, tool="Bash", command="pytest tests/scripts/test_x.py", target="a.py")
     assert strike1["tripped"] is False and strike1["streak"] == 1
     assert intake.write_block("Write", project, sid) == ""
     assert intake.write_block("Edit", project, sid) == ""
     esc.note_edit(project, sid, "harness/runtime/foo.py")
-    strike2 = esc.note_verification_failure(
-        project, sid, tool="Bash", command="pytest tests/scripts/test_x.py", target="a.py"
-    )
+    strike2 = esc.note_verification_failure(project, sid, tool="Bash", command="pytest tests/scripts/test_x.py", target="a.py")
     assert strike2["tripped"] is True and strike2["streak"] == 2
     assert "STOP PATCHING" in strike2["directive"]
     for tool in ("Write", "Edit", "MultiEdit"):
@@ -176,12 +161,7 @@ def test_two_strike_locks_edits_until_replan(tmp_path: Path) -> None:
         assert "architect replan" in denied
     assert intake.write_block("Read", project, sid) == ""
     assert intake.write_block("Grep", project, sid) == ""
-    for command in (
-        "python3 .chaos-engine/tool.py brain explain foo",
-        'python3 .chaos-engine/tool.py retrieve --store mempalace "q"',
-        'python3 .chaos-engine/tool.py memory query "rule"',
-        "python3 .chaos-engine/tool.py plan new",
-    ):
+    for command in ("python3 .chaos-engine/tool.py brain explain foo", 'python3 .chaos-engine/tool.py retrieve --store mempalace "q"', 'python3 .chaos-engine/tool.py memory query "rule"', "python3 .chaos-engine/tool.py plan new", ):
         assert intake.write_block("Bash", project, sid, commands=(command,)) == ""
     sneaks = (
         "git status && python3 -c 'open(\"a.py\",\"w\").write(\"x\")'",
@@ -206,20 +186,7 @@ def test_two_strike_locks_edits_until_replan(tmp_path: Path) -> None:
     assert "architect.write_block(" in guard
     assert "note_verification_failure" in post and "additionalContext" in post
     assert esc.main(["replan", "--rca", "   ", "--session", sid, "--project", str(project)]) == 2
-    assert (
-        esc.main(
-            [
-                "replan",
-                "--rca",
-                "root cause crosses the module boundary",
-                "--session",
-                sid,
-                "--project",
-                str(project),
-            ]
-        )
-        == 0
-    )
+    assert (esc.main(["replan", "--rca", "root cause crosses the module boundary", "--session", sid, "--project", str(project), ]) == 0)
     cleared = esc.load_streak(project, sid)
     assert cleared["escalated"] is False and cleared["consecutiveFailures"] == 0
     assert intake.write_block("Write", project, sid) == ""
@@ -232,9 +199,7 @@ def test_ignored_failures_do_not_trip_strike_two(tmp_path: Path) -> None:
     project.mkdir()
     command = "pytest tests/scripts/test_x.py"
     esc.note_edit(project, "env652", "harness/runtime/foo.py")
-    env = esc.note_verification_failure(
-        project, "env652", command=command, failure_class="env-unavailable"
-    )
+    env = esc.note_verification_failure(project, "env652", command=command, failure_class="env-unavailable")
     assert env["tripped"] is False and env["streak"] == 0
     esc.note_edit(project, "ro652", "harness/runtime/foo.py")
     read_only = esc.note_verification_failure(project, "ro652", command=command, read_only=True)

@@ -61,9 +61,7 @@ class OpenPrAdvisoryTests(unittest.TestCase):
             page = rows if limit >= 31 else rows[:30]
             return subprocess.CompletedProcess(argv, 0, json.dumps(page), "")
 
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(self.guard, "_which", return_value="gh"), mock.patch.object(
-            self.guard.subprocess, "run", side_effect=fake_run
-        ) as ran:
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(self.guard, "_which", return_value="gh"), mock.patch.object(self.guard.subprocess, "run", side_effect=fake_run) as ran:
             numbers = self.guard._open_pr_numbers(Path(temporary))
         self.assertEqual(31, len(numbers or []))
         self.assertNotEqual(30, len(numbers or []))
@@ -81,13 +79,7 @@ class OpenPrAdvisoryTests(unittest.TestCase):
             self.assertIn("open-pr-advisory.json", problem)
             self.assertIn("UTF-8", problem)
             _stamp_entry(root, "open-pr-utf8")
-            event = {
-                "hook_event_name": "PreToolUse",
-                "cwd": str(root),
-                "session_id": "open-pr-utf8",
-                "tool_name": "Bash",
-                "tool_input": {"command": "gh pr create"},
-            }
+            event = {"hook_event_name": "PreToolUse", "cwd": str(root), "session_id": "open-pr-utf8", "tool_name": "Bash", "tool_input": {"command": "gh pr create"}, }
             stdout = __import__("io").StringIO()
             stderr = __import__("io").StringIO()
             with mock.patch.object(sys, "stdout", stdout), mock.patch.object(sys, "stderr", stderr):

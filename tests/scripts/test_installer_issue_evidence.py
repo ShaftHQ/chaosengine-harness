@@ -26,9 +26,7 @@ from runtime.repo_layout import installer_entry  # noqa: E402
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location(
-        "bootstrap_issue_evidence", installer_entry(ROOT, "bootstrap.py")
-    )
+    spec = importlib.util.spec_from_file_location("bootstrap_issue_evidence", installer_entry(ROOT, "bootstrap.py"))
     if spec is None or spec.loader is None:
         raise RuntimeError("bootstrap")
     module = importlib.util.module_from_spec(spec)
@@ -48,10 +46,7 @@ class IssueEvidenceTest(unittest.TestCase):
             (state / "install-trace.json").write_text(json.dumps(trace), encoding="utf-8")
             fields = module.installer_issue_fields(
                 "CE-INSTALL-FAILED",
-                urllib.error.URLError(
-                    "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
-                    "unable to get local issuer certificate"
-                ),
+                urllib.error.URLError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: " "unable to get local issuer certificate"),
                 None,
                 project,
                 "not available",
@@ -75,17 +70,13 @@ class IssueEvidenceTest(unittest.TestCase):
         def urlopen(request, timeout=None, context=None):
             calls.append(context)
             if context is None:
-                raise urllib.error.URLError(
-                    ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
-                )
+                raise urllib.error.URLError(ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"))
             self.assertEqual(ssl.CERT_REQUIRED, context.verify_mode)
             self.assertTrue(context.check_hostname)
             return io.BytesIO(b"ok")
 
         context = ssl.create_default_context()
-        with mock.patch.object(module.urllib.request, "urlopen", urlopen), mock.patch.object(
-            module, "_system_ca_context", return_value=context
-        ):
+        with mock.patch.object(module.urllib.request, "urlopen", urlopen), mock.patch.object(module, "_system_ca_context", return_value=context):
             opened = module._open_request(module.urllib.request.urlopen, "https://example.test", 5)
         self.assertEqual(b"ok", opened.read())
         self.assertEqual([None, context], calls)
@@ -107,9 +98,7 @@ class IssueEvidenceTest(unittest.TestCase):
         module = _load()
 
         def opener(*_args, **_kwargs):
-            raise urllib.error.URLError(
-                ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
-            )
+            raise urllib.error.URLError(ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"))
 
         with self.assertRaises(urllib.error.URLError):
             module._open_request(opener, "https://example.test", 5)

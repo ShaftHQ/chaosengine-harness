@@ -13,11 +13,7 @@ sys.path.insert(0, str(runtime_root(ROOT)))
 import capability_profile  # noqa: E402
 import sdlc_flows  # noqa: E402
 
-READY_STORY = {
-    "intent": "A payer sees the recorded balance.",
-    "criteria": ["Balance shows a currency amount"],
-    "problems": ["balance"],
-}
+READY_STORY = {"intent": "A payer sees the recorded balance.", "criteria": ["Balance shows a currency amount"], "problems": ["balance"], }
 FIXTURE_CAP = """
 | id | hard_cap_bytes | source |
 | --- | --- | --- |
@@ -28,99 +24,50 @@ FIXTURE_CAP = """
 
 class SdlcFlowsTest(unittest.TestCase):
     def test_missing_criteria_is_not_ready(self):
-        result = sdlc_flows.ready_gate(
-            {"intent": "see the balance", "criteria": [], "problems": ["balance"]}
-        )
+        result = sdlc_flows.ready_gate({"intent": "see the balance", "criteria": [], "problems": ["balance"]})
         self.assertFalse(result["ready"])
         self.assertIn("missing-criteria", result["reasons"])
 
     def test_untestable_criterion_is_not_ready(self):
-        result = sdlc_flows.ready_gate(
-            {
-                "intent": "see the balance",
-                "criteria": ["make it nice"],
-                "problems": ["balance"],
-            }
-        )
+        result = sdlc_flows.ready_gate({"intent": "see the balance", "criteria": ["make it nice"], "problems": ["balance"], })
         self.assertFalse(result["ready"])
         self.assertIn("untestable-criteria", result["reasons"])
 
     def test_two_problems_fail_refinement(self):
-        result = sdlc_flows.refine(
-            {
-                "intent": "pay and redesign",
-                "criteria": ["A recorded payment id is returned"],
-                "problems": ["pay", "redesign"],
-            }
-        )
+        result = sdlc_flows.refine({"intent": "pay and redesign", "criteria": ["A recorded payment id is returned"], "problems": ["pay", "redesign"], })
         self.assertFalse(result["ready"])
         self.assertIn("mixed-problems", result["reasons"])
 
     def test_passing_but_contradicting_check_fails_intent_match(self):
-        result = sdlc_flows.intent_match(
-            criteria=["A recorded payment id is returned"],
-            checks=[
-                {
-                    "criterion_id": "A recorded payment id is returned",
-                    "passes": True,
-                    "contradicts": True,
-                    "executable": True,
-                }
-            ],
-            review_count=1,
-        )
+        result = sdlc_flows.intent_match(criteria=["A recorded payment id is returned"], checks=[{"criterion_id": "A recorded payment id is returned", "passes": True, "contradicts": True, "executable": True, }], review_count=1, )
         self.assertFalse(result["ok"])
         self.assertIn("contradicts-criterion", result["reasons"])
 
     def test_typo_still_needs_one_review(self):
-        result = sdlc_flows.review_floor(
-            review_count=0, unit_tests_green=True, change="typo"
-        )
+        result = sdlc_flows.review_floor(review_count=0, unit_tests_green=True, change="typo")
         self.assertFalse(result["ok"])
         self.assertFalse(result["waived"])
         self.assertIn("missing-intent-match-review", result["reasons"])
 
     def test_green_tests_do_not_waive_review(self):
-        result = sdlc_flows.review_floor(
-            review_count=0, unit_tests_green=True, change="story"
-        )
+        result = sdlc_flows.review_floor(review_count=0, unit_tests_green=True, change="story")
         self.assertFalse(result["ok"])
         self.assertIn("missing-intent-match-review", result["reasons"])
 
     def test_high_stakes_needs_two_reviews(self):
-        one = sdlc_flows.review_floor(
-            review_count=1,
-            unit_tests_green=True,
-            change="public-contract",
-            high_stakes=True,
-        )
-        two = sdlc_flows.review_floor(
-            review_count=2,
-            unit_tests_green=False,
-            change="outbound",
-            high_stakes=True,
-        )
+        one = sdlc_flows.review_floor(review_count=1, unit_tests_green=True, change="public-contract", high_stakes=True, )
+        two = sdlc_flows.review_floor(review_count=2, unit_tests_green=False, change="outbound", high_stakes=True, )
         self.assertFalse(one["ok"])
         self.assertIn("missing-second-review", one["reasons"])
         self.assertTrue(two["ok"])
 
     def test_unmapped_test_plan_fails(self):
-        result = sdlc_flows.test_plan_gate(
-            {"mapped": [], "reviewed": True, "executable": True},
-            ["Balance shows a currency amount"],
-        )
+        result = sdlc_flows.test_plan_gate({"mapped": [], "reviewed": True, "executable": True}, ["Balance shows a currency amount"], )
         self.assertFalse(result["ok"])
         self.assertIn("unmapped-criteria", result["reasons"])
 
     def test_unreviewed_plan_fails_even_when_mapped(self):
-        result = sdlc_flows.test_plan_gate(
-            {
-                "mapped": ["Balance shows a currency amount"],
-                "reviewed": False,
-                "executable": True,
-            },
-            ["Balance shows a currency amount"],
-        )
+        result = sdlc_flows.test_plan_gate({"mapped": ["Balance shows a currency amount"], "reviewed": False, "executable": True, }, ["Balance shows a currency amount"], )
         self.assertFalse(result["ok"])
         self.assertIn("missing-plan-review", result["reasons"])
 
@@ -130,11 +77,7 @@ class SdlcFlowsTest(unittest.TestCase):
             self.assertIn("intent-match-review", gates)
 
     def test_story_flow_stops_before_ready_without_criteria(self):
-        result = sdlc_flows.story_flow(
-            {"intent": "see the balance", "criteria": [], "problems": ["balance"]},
-            checks=[],
-            review_count=1,
-        )
+        result = sdlc_flows.story_flow({"intent": "see the balance", "criteria": [], "problems": ["balance"]}, checks=[], review_count=1, )
         self.assertEqual(result["stage"], "ready")
         self.assertFalse(result["ready"])
 
@@ -160,21 +103,10 @@ class SdlcFlowsTest(unittest.TestCase):
         self.assertEqual(unknown["mode"], "triage-defaults")
 
     def test_shipped_profile_numbers_are_cited_or_unknown(self):
-        full = (references_root(ROOT) / "installer-program.md").read_text(
-            encoding="utf-8"
-        )
+        full = (references_root(ROOT) / "installer-program.md").read_text(encoding="utf-8")
         text = full.split("\n## Capability profiles\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual([], capability_profile.unsourced_numbers(text))
-        for host in (
-            "claude",
-            "codex",
-            "grok",
-            "gemini",
-            "copilot",
-            "opencode",
-            "cursor",
-            "grok-bot",
-        ):
+        for host in ("claude", "codex", "grok", "gemini", "copilot", "opencode", "cursor", "grok-bot", ):
             row = capability_profile.brief_fits(text, host, 10**9)
             self.assertTrue(row["fits"])
             self.assertEqual(row["mode"], "triage-defaults")

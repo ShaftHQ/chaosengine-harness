@@ -36,15 +36,7 @@ def test_missing_worker_falls_back_to_cold_start(tmp_path: Path) -> None:
     env["CE_HOOK_DAEMON"] = "1"
     env["CE_HOOK_DAEMON_SOCK"] = str(tmp_path / "absent.sock")
     payload = '{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"missing.txt"}}'
-    completed = subprocess.run(
-        [sys.executable, str(hooks_root(ROOT) / "kernel.py")],
-        input=payload,
-        capture_output=True,
-        text=True,
-        cwd=tmp_path,
-        env=env,
-        check=False,
-    )
+    completed = subprocess.run([sys.executable, str(hooks_root(ROOT) / "kernel.py")], input=payload, capture_output=True, text=True, cwd=tmp_path, env=env, check=False, )
     assert completed.returncode == 0, completed.stderr
 
 
@@ -68,27 +60,10 @@ def test_worker_round_trip_median_is_under_3ms(tmp_path: Path) -> None:
 def test_safe_read_skips_the_heavy_stacks(tmp_path: Path) -> None:
     target = tmp_path / "notes.txt"
     target.write_text("hello\n", encoding="utf-8")
-    payload = (
-        '{"hook_event_name":"PreToolUse","tool_name":"Read",'
-        '"tool_input":{"file_path":"notes.txt"}}'
-    )
-    assert safe_read(
-        {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "notes.txt"}},
-        tmp_path,
-    )
-    assert not safe_read(
-        {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": ".env"}},
-        tmp_path,
-    )
-    completed = subprocess.run(
-        [sys.executable, "-X", "importtime", str(hooks_root(ROOT) / "kernel.py")],
-        input=payload,
-        capture_output=True,
-        text=True,
-        cwd=tmp_path,
-        env=os.environ.copy(),
-        check=False,
-    )
+    payload = ('{"hook_event_name":"PreToolUse","tool_name":"Read",' '"tool_input":{"file_path":"notes.txt"}}')
+    assert safe_read({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "notes.txt"}}, tmp_path, )
+    assert not safe_read({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": ".env"}}, tmp_path, )
+    completed = subprocess.run([sys.executable, "-X", "importtime", str(hooks_root(ROOT) / "kernel.py")], input=payload, capture_output=True, text=True, cwd=tmp_path, env=os.environ.copy(), check=False, )
     assert completed.returncode == 0, completed.stderr
     trace = completed.stderr
     for banned in ("runtime/stores.py", "runtime/hosts.py", "hooks/guard_parts", "retrieve_justification"):
@@ -102,23 +77,13 @@ def test_daemon_dispatches_hooks_invalidates_mtime_and_auth_loopback(tmp_path: P
 
     hooks_dir = tmp_path / "hooks"
     hooks_dir.mkdir()
-    (hooks_dir / "guard.py").write_text(
-        'import json, sys\n'
-        'ev = json.loads(sys.stdin.read() or "{}")\n'
-        'print(json.dumps({"decision": "allow", "tool": ev.get("tool_name")}))\n',
-        encoding="utf-8",
-    )
+    (hooks_dir / "guard.py").write_text('import json, sys\n' 'ev = json.loads(sys.stdin.read() or "{}")\n' 'print(json.dumps({"decision": "allow", "tool": ev.get("tool_name")}))\n', encoding="utf-8", )
     (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
     shutil.copy2(hooks_root(ROOT) / "fast_path.py", hooks_dir / "fast_path.py")
 
     ep = tmp_path / "hook-daemon.json"
     ready = threading.Event()
-    thread = threading.Thread(
-        target=hook_daemon.serve,
-        args=(ep,),
-        kwargs={"token": "secret-tok", "use_tcp": True, "hooks_dir": hooks_dir, "ready_event": ready},
-        daemon=True,
-    )
+    thread = threading.Thread(target=hook_daemon.serve, args=(ep,), kwargs={"token": "secret-tok", "use_tcp": True, "hooks_dir": hooks_dir, "ready_event": ready}, daemon=True, )
     thread.start()
     assert ready.wait(timeout=2.0)
     assert ep.is_file()
@@ -133,10 +98,7 @@ def test_daemon_dispatches_hooks_invalidates_mtime_and_auth_loopback(tmp_path: P
     samples = []
     for _ in range(20):
         t0 = time.perf_counter()
-        res = hook_daemon.dispatch_via_daemon(
-            json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo ok"}}),
-            cwd=tmp_path,
-        )
+        res = hook_daemon.dispatch_via_daemon(json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo ok"}}), cwd=tmp_path, )
         samples.append((time.perf_counter() - t0) * 1000)
         assert res is not None and res[0] == 0
         assert json.loads(res[1])["decision"] == "allow"

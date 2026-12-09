@@ -30,11 +30,7 @@ class VendorPinCommitTest(unittest.TestCase):
     def test_published_upstream_commit_is_the_pin_file(self):
         hosts = _load("hosts_latest_stable_pins", runtime_root(SOURCE) / "hosts.py")
         images = hosts.companion_plugin_images()
-        for name, attribute in (
-            ("caveman", "CAVEMAN_UPSTREAM_COMMIT"),
-            ("ponytail", "PONYTAIL_UPSTREAM_COMMIT"),
-            ("icm-architect", "ICM_ARCHITECT_UPSTREAM_COMMIT"),
-        ):
+        for name, attribute in (("caveman", "CAVEMAN_UPSTREAM_COMMIT"), ("ponytail", "PONYTAIL_UPSTREAM_COMMIT"), ("icm-architect", "ICM_ARCHITECT_UPSTREAM_COMMIT"), ):
             pin = json.loads((vendor_root(SOURCE) / name / "PIN.json").read_text(encoding="utf-8"))
             with self.subTest(vendor=name):
                 self.assertEqual(pin["commit"], getattr(hosts, attribute))
@@ -43,9 +39,7 @@ class VendorPinCommitTest(unittest.TestCase):
 
     def test_pin_loader_follows_a_mutated_copy(self):
         hosts = _load("hosts_latest_stable_pins_copy", runtime_root(SOURCE) / "hosts.py")
-        original = json.loads(
-            (vendor_root(SOURCE) / "caveman/PIN.json").read_text(encoding="utf-8")
-        )
+        original = json.loads((vendor_root(SOURCE) / "caveman/PIN.json").read_text(encoding="utf-8"))
         mutated = dict(original)
         replacement = "b" if not str(original["commit"]).startswith("b") else "c"
         mutated["commit"] = replacement + str(original["commit"])[1:]
@@ -54,9 +48,7 @@ class VendorPinCommitTest(unittest.TestCase):
             vendor = Path(temporary) / "vendor" / "caveman"
             vendor.mkdir(parents=True)
             (vendor / "PIN.json").write_text(json.dumps(mutated), encoding="utf-8")
-            self.assertEqual(
-                mutated["commit"], hosts._vendor_pin_commit("caveman", root=Path(temporary))
-            )
+            self.assertEqual(mutated["commit"], hosts._vendor_pin_commit("caveman", root=Path(temporary)))
 
 
 @unittest.skipIf(shutil.which("node") is None, "node is required for companion mode resolvers")

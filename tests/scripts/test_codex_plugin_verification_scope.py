@@ -35,37 +35,22 @@ class CodexPluginVerificationScopeTest(unittest.TestCase):
                     if "--marketplace" not in command:
                         raise subprocess.TimeoutExpired(command, options["timeout"])
                     self.assertEqual(name, command[command.index("--marketplace") + 1])
-                    document = {"installed": [{
-                        "pluginId": plugin_id, "version": "1.0.0",
-                        "installed": True, "enabled": True,
-                        "source": {"path": str(root / "plugins/chaos-engine")},
-                    }]}
+                    document = {"installed": [{"pluginId": plugin_id, "version": "1.0.0", "installed": True, "enabled": True, "source": {"path": str(root / "plugins/chaos-engine")}, }]}
                 else:
                     self.fail(f"unexpected command: {command}")
                 return subprocess.CompletedProcess(command, 0, json.dumps(document), "")
 
             with mock.patch.object(hosts, "activation_contract", return_value=(root, name, plugin_id, "1.0.0")), mock.patch.object(
-                hosts, "activation_plugins", return_value={"chaos-engine": {
-                    "id": plugin_id, "version": "1.0.0",
-                    "source": project / "plugins/chaos-engine",
-                }}
+                hosts, "activation_plugins", return_value={"chaos-engine": {"id": plugin_id, "version": "1.0.0", "source": project / "plugins/chaos-engine", }}
             ), mock.patch.object(hosts, "remove_stale_marketplace_before_activation"):
-                status = hosts.detected_plugin_status(
-                    project, runner=runner,
-                    which=lambda client: "codex" if client == "codex" else None,
-                )
+                status = hosts.detected_plugin_status(project, runner=runner, which=lambda client: "codex" if client == "codex" else None, )
             self.assertEqual("healthy", status["codex"]["status"])
             self.assertEqual(2, len(calls))
 
     def test_listing_timeout_is_not_a_successful_empty_document(self):
         for client in ("codex", "claude"):
             with self.subTest(client=client):
-                error = subprocess.TimeoutExpired(
-                    [client, "plugin", "list", "--available", "--json"], 30
-                )
+                error = subprocess.TimeoutExpired([client, "plugin", "list", "--available", "--json"], 30)
                 with self.assertRaises(subprocess.TimeoutExpired) as raised:
-                    hosts.client_json(
-                        client, error.cmd[1:], Path("."),
-                        runner=mock.Mock(side_effect=error),
-                    )
+                    hosts.client_json(client, error.cmd[1:], Path("."), runner=mock.Mock(side_effect=error), )
                 self.assertIs(error, raised.exception)

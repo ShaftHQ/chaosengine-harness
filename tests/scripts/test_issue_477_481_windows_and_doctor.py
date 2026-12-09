@@ -41,14 +41,7 @@ class TestIssue477BNonHttpUpgradeFailurePrintsCauseUnhealthyAndExitsNonzero(unit
             core.mkdir(parents=True, exist_ok=True)
             (core / "install.py").write_text("# probe\n", encoding="utf-8")
 
-            doctor_return = {
-                "status": "recovery-required",
-                "commit": "a" * 40,
-                "components": {
-                    "hosts": {"status": "recovery-required"},
-                    "kernel": {"status": "healthy"},
-                },
-            }
+            doctor_return = {"status": "recovery-required", "commit": "a" * 40, "components": {"hosts": {"status": "recovery-required"}, "kernel": {"status": "healthy"}, }, }
 
             stderr_capture = io.StringIO()
             stdout_capture = io.StringIO()
@@ -94,12 +87,7 @@ class TestIssue477CClaudeProbeUsesInstalledListAndHandlesTimeoutAndErrors(unitte
 
         def fake_runner_empty(*args, **kwargs):
             runner_calls.append(args)
-            completed = subprocess.CompletedProcess(
-                args=args[0] if isinstance(args[0], list) else [args[0]],
-                returncode=0,
-                stdout="[]",
-                stderr="",
-            )
+            completed = subprocess.CompletedProcess(args=args[0] if isinstance(args[0], list) else [args[0]], returncode=0, stdout="[]", stderr="", )
             return completed
 
         td = tempfile.mkdtemp()
@@ -221,11 +209,7 @@ class TestIssue477C5ComponentFixNextNeverRecommendsOnelinerWhenCoreExists(unitte
             ]
 
             for name, code in test_cases:
-                item = {
-                    "status": "recovery-required",
-                    "code": code,
-                    "taskImpact": "required",
-                }
+                item = {"status": "recovery-required", "code": code, "taskImpact": "required", }
                 result = install_mod.component_fix_next(name, item, project=Path(td))
                 self.assertIsNotNone(result)
                 self.assertNotIn("install one-liner", result)
@@ -309,15 +293,8 @@ class TestIssue524FirstRunCardStructure(unittest.TestCase):
         self.assertIn("LongPathsEnabled", ps1)
 
 
-_INSTALLER_HOST_FILES = (
-    ".claude/settings.json",
-    ".codex/hooks.json",
-    ".grok/hooks/lifecycle.json",
-)
-_HEAL_HANDOFF_ONLY = (
-    "Complete the agent heal using .chaos-engine-state/heal-handoff.md, "
-    "then rerun doctor. Do not rerun the install one-liner."
-)
+_INSTALLER_HOST_FILES = (".claude/settings.json", ".codex/hooks.json", ".grok/hooks/lifecycle.json", )
+_HEAL_HANDOFF_ONLY = ("Complete the agent heal using .chaos-engine-state/heal-handoff.md, " "then rerun doctor. Do not rerun the install one-liner.")
 
 
 def _oversized_instruction(lines: int = 201) -> str:
@@ -335,19 +312,12 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(_oversized_instruction(), encoding="utf-8")
             (project / "CLAUDE.md").write_text(_oversized_instruction(), encoding="utf-8")
-            owned = {
-                item["path"]: item
-                for item in mode.conflicts(project)
-                if item["id"] == "IC-08" and item["path"] in _INSTALLER_HOST_FILES
-            }
+            owned = {item["path"]: item for item in mode.conflicts(project) if item["id"] == "IC-08" and item["path"] in _INSTALLER_HOST_FILES}
             self.assertEqual(set(_INSTALLER_HOST_FILES), set(owned))
             for item in owned.values():
                 self.assertNotEqual("Shorten the file.", item["fix"])
                 self.assertNotIn("Shorten the file.", item["fix"])
-            claude = next(
-                item for item in mode.conflicts(project)
-                if item["id"] == "IC-08" and item["path"] == "CLAUDE.md"
-            )
+            claude = next(item for item in mode.conflicts(project) if item["id"] == "IC-08" and item["path"] == "CLAUDE.md")
             self.assertEqual("Shorten the file.", claude["fix"])
 
             base = {
@@ -398,11 +368,7 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
                 "kind": "doctor",
                 "commit": "b" * 40,
                 "components": {
-                    "plugins": {
-                        "status": "absent",
-                        "taskImpact": "required",
-                        "fixNext": _HEAL_HANDOFF_ONLY,
-                    },
+                    "plugins": {"status": "absent", "taskImpact": "required", "fixNext": _HEAL_HANDOFF_ONLY, },
                     "tools": {"status": "healthy", "taskImpact": "required"},
                     "graphify": {"status": "absent", "taskImpact": "required-when-indexed"},
                     "memory": {"status": "absent", "taskImpact": "advisory"},
@@ -414,9 +380,7 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
             self.assertIn("[error] plugins — absent", rendered)
             self.assertIn("repair --project . --component plugins", rendered)
             self.assertNotIn("heal-handoff.md", rendered)
-            plugins_fix = install.component_fix_next(
-                "plugins", document["components"]["plugins"], project=project
-            )
+            plugins_fix = install.component_fix_next("plugins", document["components"]["plugins"], project=project)
             self.assertIn("repair --project . --component plugins", plugins_fix)
             self.assertNotIn("heal-handoff.md", plugins_fix)
 
@@ -430,11 +394,7 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
                 "commit": "c" * 40,
                 "components": {
                     "plugins": {"status": "healthy", "taskImpact": "required"},
-                    "tools": {
-                        "status": "absent",
-                        "taskImpact": "required",
-                        "fixNext": _HEAL_HANDOFF_ONLY,
-                    },
+                    "tools": {"status": "absent", "taskImpact": "required", "fixNext": _HEAL_HANDOFF_ONLY, },
                     "memory": {"status": "absent", "taskImpact": "advisory"},
                 },
             }
@@ -443,9 +403,7 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
             self.assertIn("[error] tools — absent", rendered)
             self.assertIn("repair --project . --component tools", rendered)
             self.assertNotIn("heal-handoff.md", rendered)
-            tools_fix = install.component_fix_next(
-                "tools", absent["components"]["tools"], project=project
-            )
+            tools_fix = install.component_fix_next("tools", absent["components"]["tools"], project=project)
             self.assertIn("--component tools", tools_fix)
             self.assertNotIn("heal-handoff.md", tools_fix)
 
@@ -454,11 +412,7 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
                 "commit": "d" * 40,
                 "components": {
                     "plugins": {"status": "healthy", "taskImpact": "required"},
-                    "tools": {
-                        "status": "absent",
-                        "taskImpact": "optional",
-                        "intentionalSkip": True,
-                    },
+                    "tools": {"status": "absent", "taskImpact": "optional", "intentionalSkip": True, },
                     "graphify": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
                     "memory": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
                     "mempalace": {"status": "absent", "taskImpact": "advisory", "intentionalSkip": True},
@@ -467,28 +421,10 @@ class TestIssue547DoctorDoesNotRecoverOnInstallerBudgetWarnings(unittest.TestCas
             }
             install.reconcile_doctor_overall_status(skipped)
             self.assertEqual("healthy", skipped["status"])
-            self.assertNotIn(
-                "ChaosEngine doctor: recovery-required",
-                install.format_health_report(skipped),
-            )
+            self.assertNotIn("ChaosEngine doctor: recovery-required", install.format_health_report(skipped), )
 
     def test_memory_cli_miss_on_absent_runtime_is_not_recovery_required(self):
         install = _load("ce_install_547_memory", installer_entry(ROOT, "install.py"))
-        self.assertTrue(
-            install.memory_cli_miss_is_absent_store(
-                "absent",
-                {"status": "recovery-required", "code": "memory-status-exit"},
-            )
-        )
-        self.assertFalse(
-            install.memory_cli_miss_is_absent_store(
-                "healthy",
-                {"status": "recovery-required", "code": "memory-status-exit"},
-            )
-        )
-        self.assertFalse(
-            install.memory_cli_miss_is_absent_store(
-                "absent",
-                {"status": "recovery-required", "code": "memory-check-invalid-store"},
-            )
-        )
+        self.assertTrue(install.memory_cli_miss_is_absent_store("absent", {"status": "recovery-required", "code": "memory-status-exit"}, ))
+        self.assertFalse(install.memory_cli_miss_is_absent_store("healthy", {"status": "recovery-required", "code": "memory-status-exit"}, ))
+        self.assertFalse(install.memory_cli_miss_is_absent_store("absent", {"status": "recovery-required", "code": "memory-check-invalid-store"}, ))

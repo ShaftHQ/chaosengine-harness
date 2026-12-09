@@ -29,32 +29,18 @@ def load(path: Path, name: str):
 class S2SelfImproveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.significance = load(
-            runtime_root(ROOT) / "significance.py", "ce_significance_s2"
-        )
-        cls.compress = load(
-            runtime_root(ROOT) / "skill_compress_audit.py", "ce_skill_compress_s2"
-        )
-        cls.lifecycle = load(
-            hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s2"
-        )
-        cls.learn_session = load(
-            runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s2"
-        )
+        cls.significance = load(runtime_root(ROOT) / "significance.py", "ce_significance_s2")
+        cls.compress = load(runtime_root(ROOT) / "skill_compress_audit.py", "ce_skill_compress_s2")
+        cls.lifecycle = load(hooks_root(ROOT) / "lifecycle.py", "ce_lifecycle_s2")
+        cls.learn_session = load(runtime_root(ROOT) / "learning_session.py", "ce_learn_session_s2")
         cls.guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_s2")
 
     def test_filter_rejects_happy_path_accepts_fail_deny(self):
-        self.assertFalse(
-            self.significance.is_significant(failed=False, denied=False)
-        )
+        self.assertFalse(self.significance.is_significant(failed=False, denied=False))
         self.assertTrue(self.significance.is_significant(failed=True))
         self.assertTrue(self.significance.is_significant(denied=True))
-        self.assertTrue(
-            self.significance.is_significant(kind="correction", explicit=True)
-        )
-        self.assertFalse(
-            self.significance.is_significant(kind="noise", explicit=True)
-        )
+        self.assertTrue(self.significance.is_significant(kind="correction", explicit=True))
+        self.assertFalse(self.significance.is_significant(kind="noise", explicit=True))
 
     def test_soft_capture_writes_marks_not_every_edit(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -62,44 +48,17 @@ class S2SelfImproveTests(unittest.TestCase):
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
             # Happy path → nothing
-            self.assertIsNone(
-                self.significance.soft_post_tool_capture(
-                    {"session_id": "s2", "tool_name": "Edit"},
-                    event_name="PostToolUse",
-                    failed=False,
-                    denied=False,
-                    tool_name="Edit",
-                    project=project,
-                )
-            )
+            self.assertIsNone(self.significance.soft_post_tool_capture({"session_id": "s2", "tool_name": "Edit"}, event_name="PostToolUse", failed=False, denied=False, tool_name="Edit", project=project, ))
             self.assertEqual(0, len(self.significance.list_marks(project)))
             # Fail → mark
-            marked = self.significance.soft_post_tool_capture(
-                {"session_id": "s2", "tool_name": "Bash"},
-                event_name="PostToolUseFailure",
-                failed=True,
-                tool_name="Bash",
-                project=project,
-            )
+            marked = self.significance.soft_post_tool_capture({"session_id": "s2", "tool_name": "Bash"}, event_name="PostToolUseFailure", failed=True, tool_name="Bash", project=project, )
             self.assertIsNotNone(marked)
             self.assertEqual("repeated-failure", marked["kind"])
             # Explicit correction
-            corr = self.significance.record_mark(
-                "correction",
-                "Prefer silent verify on Check",
-                session_id="s2",
-                project=project,
-                source="cli",
-            )
+            corr = self.significance.record_mark("correction", "Prefer silent verify on Check", session_id="s2", project=project, source="cli", )
             self.assertEqual("correction", corr["kind"])
             # Privacy reject
-            self.assertIsNone(
-                self.significance.record_mark(
-                    "missing-skill",
-                    "token=sk-abcdefghijklmnopqrstuvwxyz",
-                    project=project,
-                )
-            )
+            self.assertIsNone(self.significance.record_mark("missing-skill", "token=sk-abcdefghijklmnopqrstuvwxyz", project=project, ))
             locator = self.significance.session_start_locator(project)
             self.assertIn("significance", locator)
             self.assertNotIn("Prefer silent verify", locator)
@@ -110,34 +69,20 @@ class S2SelfImproveTests(unittest.TestCase):
     def test_session_start_locator_includes_significance_under_budget(self):
         context = self.lifecycle.session_start_context("tok", "activation")
         self.assertNotIn("Significance:", context)  # epic #6342: lean SessionStart
-        self.assertLessEqual(
-            len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES
-        )
+        self.assertLessEqual(len(context.encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES)
 
     def test_learning_session_drains_significance_marks(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
-            self.significance.record_mark(
-                "missing-skill",
-                "Need doctor recovery playbook pointer",
-                session_id="s2-drain",
-                project=project,
-            )
+            self.significance.record_mark("missing-skill", "Need doctor recovery playbook pointer", session_id="s2-drain", project=project, )
             cwd = Path.cwd()
             try:
                 os.chdir(project)
                 # Re-record in cwd project root discovery
-                self.significance.record_mark(
-                    "doctor-recovery",
-                    "Used repair --component core",
-                    session_id="s2-drain",
-                    project=Path.cwd(),
-                )
-                result = self.learn_session.finalize(
-                    "s2-drain", disposition="issues-first", extract_heuristics=False
-                )
+                self.significance.record_mark("doctor-recovery", "Used repair --component core", session_id="s2-drain", project=Path.cwd(), )
+                result = self.learn_session.finalize("s2-drain", disposition="issues-first", extract_heuristics=False)
             finally:
                 os.chdir(cwd)
             self.assertGreaterEqual(result.get("significanceDrained", 0), 1)
@@ -196,15 +141,7 @@ class S2SelfImproveTests(unittest.TestCase):
         self.assertIn("skill_compress_audit.py", catalog)
         self.assertIn("Task Observer", catalog)
         completed = subprocess.run(  # nosec B603
-            [
-                sys.executable,
-                str(runtime_root(ROOT) / "skill_compress_audit.py"),
-                "audit",
-                "--skill",
-                "self-improve",
-                "--project",
-                str(ROOT),
-            ],
+            [sys.executable, str(runtime_root(ROOT) / "skill_compress_audit.py"), "audit", "--skill", "self-improve", "--project", str(ROOT), ],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -220,17 +157,7 @@ class S2SelfImproveTests(unittest.TestCase):
             (project / "chaos-engine").mkdir()
             (project / "chaos-engine" / "install.py").write_text("# stub\n", encoding="utf-8")
             completed = subprocess.run(  # nosec B603
-                [
-                    sys.executable,
-                    str(runtime_root(ROOT) / "significance.py"),
-                    "mark",
-                    "--kind",
-                    "correction",
-                    "--note",
-                    "Prefer CLI over MCP",
-                    "--project",
-                    str(project),
-                ],
+                [sys.executable, str(runtime_root(ROOT) / "significance.py"), "mark", "--kind", "correction", "--note", "Prefer CLI over MCP", "--project", str(project), ],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,

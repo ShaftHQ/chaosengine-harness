@@ -72,12 +72,8 @@ class SessionStartLocatorParityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.kernel = load_module("ce_kernel_ss", "hooks/kernel.py")
         cls.lifecycle = load_module("ce_lifecycle_ss", "hooks/lifecycle.py")
-        cls.caveman = (
-            vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md"
-        ).read_text(encoding="utf-8")
-        cls.ponytail = (
-            vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md"
-        ).read_text(encoding="utf-8")
+        cls.caveman = (vendor_root(ROOT) / "caveman/skills/caveman/SKILL.md").read_text(encoding="utf-8")
+        cls.ponytail = (vendor_root(ROOT) / "ponytail/skills/ponytail/SKILL.md").read_text(encoding="utf-8")
 
     def test_builder_stays_under_byte_budget_and_omits_skill_bodies(self):
         context = self.lifecycle.session_start_context("token-fixture", "activation")
@@ -90,11 +86,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         for name in ("style-card",):
             # Monorepo checkouts prefix the harness directory. A standalone
             # checkout locates the same card from the repository root.
-            self.assertTrue(
-                f"chaos-engine/companions/{name}.md" in context
-                or f"`companions/{name}.md`" in context,
-                context,
-            )
+            self.assertTrue(f"chaos-engine/companions/{name}.md" in context or f"`companions/{name}.md`" in context, context, )
         self.assertIn("caveman=ultra; ponytail=ultra", context)
 
     def test_session_start_omits_a_stopped_companion(self):
@@ -103,16 +95,12 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             os.chdir(temporary)
             try:
                 self.lifecycle.record_companion_opt_out("stop-session", "please stop caveman")
-                context = self.lifecycle.session_start_context(
-                    "token-fixture", "activation", session_id="stop-session"
-                )
+                context = self.lifecycle.session_start_context("token-fixture", "activation", session_id="stop-session")
                 self.assertNotIn("caveman-ultra.md", context)
                 self.assertIn("style-card.md", context)
                 self.assertNotIn(self.caveman, context)
                 self.lifecycle.record_companion_opt_out("stop-session", "normal mode")
-                both = self.lifecycle.session_start_context(
-                    "token-fixture", "activation", session_id="stop-session"
-                )
+                both = self.lifecycle.session_start_context("token-fixture", "activation", session_id="stop-session")
                 self.assertNotIn("caveman-ultra.md", both)
                 self.assertNotIn("style-card.md", both)
             finally:
@@ -133,12 +121,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             stderr = io.StringIO()
             with redirect_stdout(stdout), redirect_stderr(stderr):
                 code = self.lifecycle.run_hook_protocol(
-                    json.dumps(
-                        {
-                            "hook_event_name": "SessionStart",
-                            "session_id": "ss-parity",
-                        }
-                    ),
+                    json.dumps({"hook_event_name": "SessionStart", "session_id": "ss-parity", }),
                     {"SessionStart": session_callback},
                     normalize=self.kernel.normalize_hook_input,
                     host_for_input=lambda _raw, selected=host: selected,
@@ -150,11 +133,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             payload = json.loads(rendered.splitlines()[-1])
             context = unwrap_context(payload)
             encoded = json.dumps(payload).encode("utf-8")
-            self.assertLessEqual(
-                len(encoded),
-                self.lifecycle.SESSION_START_MAX_BYTES,
-                msg=f"host={host} over budget",
-            )
+            self.assertLessEqual(len(encoded), self.lifecycle.SESSION_START_MAX_BYTES, msg=f"host={host} over budget", )
             self.assertNotIn(self.caveman, context)
             self.assertNotIn(self.ponytail, context)
             contexts[host] = context
@@ -164,23 +143,12 @@ class SessionStartLocatorParityTests(unittest.TestCase):
         self.assertEqual(1, len(unique), msg=contexts)
 
     def test_grok_unfinished_tasks_and_drift_stay_within_the_byte_budget(self):
-        context = self.lifecycle.session_start_context(
-            "parity-session-token", "ChaosEngine activation"
-        )
-        drift = (
-            "Reflection controller drift: `.chaos-engine/hooks/reflection.py` and "
-            "`chaos-engine/hooks/reflection.py` differ."
-        )
-        unfinished = "\n".join(
-            f"- unfinished task {index:02d}: Resume at: keep the payload inside the budget"
-            for index in range(40)
-        )
+        context = self.lifecycle.session_start_context("parity-session-token", "ChaosEngine activation")
+        drift = ("Reflection controller drift: `.chaos-engine/hooks/reflection.py` and " "`chaos-engine/hooks/reflection.py` differ.")
+        unfinished = "\n".join(f"- unfinished task {index:02d}: Resume at: keep the payload inside the budget" for index in range(40))
         crowded = f"{context}\n\n{drift}\n\nUnfinished tasks:\n{unfinished}"
         doubled = {"additionalContext": crowded, "systemMessage": crowded}
-        self.assertGreater(
-            len(json.dumps(doubled).encode("utf-8")),
-            self.lifecycle.SESSION_START_MAX_BYTES,
-        )
+        self.assertGreater(len(json.dumps(doubled).encode("utf-8")), self.lifecycle.SESSION_START_MAX_BYTES, )
 
         def callback(_event, _host):
             print(json.dumps({"additionalContext": crowded}))
@@ -211,13 +179,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             print(json.dumps({"additionalContext": "caveman=ultra; ponytail=ultra"}))
             return 0
 
-        cases = (
-            ("grok", "SubagentStart"),
-            ("claude", "SubagentStart"),
-            ("codex", "SubagentStart"),
-            ("gemini", "SubagentStart"),
-            ("copilot", "subagentStart"),
-        )
+        cases = (("grok", "SubagentStart"), ("claude", "SubagentStart"), ("codex", "SubagentStart"), ("gemini", "SubagentStart"), ("copilot", "subagentStart"), )
         for host, native in cases:
             stdout = io.StringIO()
             previous = os.environ.get("CHAOS_ENGINE_HOST")
@@ -245,11 +207,7 @@ class SessionStartLocatorParityTests(unittest.TestCase):
 
     def test_guard_injects_entry_for_a_grok_subagent_and_once_for_prompt_hosts(self):
         guard = hooks_root(ROOT) / "guard.py"
-        before = {
-            path.relative_to(ROOT)
-            for path in (ROOT / ".grok").rglob("*")
-            if path.is_file()
-        } if (ROOT / ".grok").exists() else set()
+        before = {path.relative_to(ROOT) for path in (ROOT / ".grok").rglob("*") if path.is_file()} if (ROOT / ".grok").exists() else set()
 
         def run(host, payload, work: Path):
             env = dict(os.environ)
@@ -257,52 +215,29 @@ class SessionStartLocatorParityTests(unittest.TestCase):
             env["CHAOS_ENGINE_PROTECTED_CHECKOUTS"] = str(ROOT)
             body = dict(payload)
             body["cwd"] = str(work)
-            return subprocess.run(
-                [sys.executable, str(guard)],
-                input=json.dumps(body),
-                text=True,
-                capture_output=True,
-                env=env,
-                cwd=work,
-                check=False,
-            )
+            return subprocess.run([sys.executable, str(guard)], input=json.dumps(body), text=True, capture_output=True, env=env, cwd=work, check=False, )
 
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
-            grok = run("grok", {
-                "hook_event_name": "SubagentStart",
-                "session_id": f"entry-probe-grok-{uuid.uuid4().hex}",
-                "agent_id": "delegate",
-            }, work)
+            grok = run("grok", {"hook_event_name": "SubagentStart", "session_id": f"entry-probe-grok-{uuid.uuid4().hex}", "agent_id": "delegate", }, work)
             self.assertEqual(0, grok.returncode, grok.stderr)
             grok_payload = json.loads(grok.stdout)
             self.assertIn("caveman=ultra", grok_payload["systemMessage"])
             self.assertIn("ponytail=ultra", grok_payload["systemMessage"])
 
             for host, event in (("gemini", "BeforeAgent"), ("copilot", "userPromptSubmitted")):
-                payload = {
-                    "hook_event_name": event,
-                    "session_id": f"entry-probe-{host}-{uuid.uuid4().hex}",
-                    "prompt": "go",
-                }
+                payload = {"hook_event_name": event, "session_id": f"entry-probe-{host}-{uuid.uuid4().hex}", "prompt": "go", }
                 first = run(host, payload, work)
                 second = run(host, payload, work)
                 self.assertEqual(0, first.returncode, first.stderr)
                 self.assertIn("caveman=ultra", unwrap_context(json.loads(first.stdout)))
                 self.assertNotIn("caveman=ultra", second.stdout)
-        after = {
-            path.relative_to(ROOT)
-            for path in (ROOT / ".grok").rglob("*")
-            if path.is_file()
-        } if (ROOT / ".grok").exists() else set()
+        after = {path.relative_to(ROOT) for path in (ROOT / ".grok").rglob("*") if path.is_file()} if (ROOT / ".grok").exists() else set()
         self.assertEqual(before, after)
 
     def test_matrix_sessionstart_row_is_green(self):
         text = MATRIX.read_text(encoding="utf-8")
-        self.assertIn(
-            "| SessionStart identity and locators / progressive disclosure | A | A | A | A | A |",
-            text,
-        )
+        self.assertIn("| SessionStart identity and locators / progressive disclosure | A | A | A | A | A |", text, )
         self.assertNotIn("SessionStart locator-only", text)
         self.assertNotIn("locator-only SessionStart", text)
         self.assertIn("https://developers.openai.com/codex/hooks", text)

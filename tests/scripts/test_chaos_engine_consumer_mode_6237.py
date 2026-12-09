@@ -53,25 +53,14 @@ class ConsumerFixture(unittest.TestCase):
         self.exclude.parent.mkdir(parents=True, exist_ok=True)
         self.exclude.write_text("# user rule\n*.local\n", encoding="utf-8")
         load_controller = MODULE.load_dependency_controller
-        patcher = mock.patch.object(
-            MODULE,
-            "load_dependency_controller",
-            side_effect=lambda root: AccountDependencyController(load_controller(root)),
-        )
+        patcher = mock.patch.object(MODULE, "load_dependency_controller", side_effect=lambda root: AccountDependencyController(load_controller(root)), )
         patcher.start()
         self.addCleanup(patcher.stop)
         # #6330: host detection must not read the developer's PATH (a real
         # Cursor or OpenCode install would wire receipt shims into the fixture).
         self.host_commands: set[str] = set()
         detect = MODULE.receipt_shim_hosts
-        hermetic = mock.patch.object(
-            MODULE,
-            "receipt_shim_hosts",
-            side_effect=lambda project, which=None: detect(
-                project,
-                which=which or (lambda command: f"/opt/{command}" if command in self.host_commands else None),
-            ),
-        )
+        hermetic = mock.patch.object(MODULE, "receipt_shim_hosts", side_effect=lambda project, which=None: detect(project, which=which or (lambda command: f"/opt/{command}" if command in self.host_commands else None), ), )
         hermetic.start()
         self.addCleanup(hermetic.stop)
 
@@ -175,9 +164,7 @@ class ConsumerModeInstallTest(ConsumerFixture):
         self.assertEqual(self.exclude.resolve(), consumer.exclude_file(linked).resolve())
 
     def test_cli_and_bootstrap_expose_the_consumer_flag(self):
-        args = MODULE.parser().parse_args(
-            ["install", "--project", ".", "--source", ".", "--commit", "1" * 40, "--consumer"]
-        )
+        args = MODULE.parser().parse_args(["install", "--project", ".", "--source", ".", "--commit", "1" * 40, "--consumer"])
         self.assertTrue(args.consumer)
         bootstrap = load(installer_entry(SOURCE, "bootstrap.py"), "ce_bootstrap_consumer")
         self.assertTrue(bootstrap.parser().parse_args(["--repository", "a/b", "--consumer"]).consumer)
@@ -193,10 +180,7 @@ class ConsumerModeCliTest(ConsumerFixture):
     def test_cli_consumer_install_is_invisible_to_git_status(self):
         environment = {key: value for key, value in os.environ.items() if key not in ("CHAOS_ENGINE_CONSUMER", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE")}
         completed = subprocess.run(  # nosec B603 - fixed interpreter and installer.
-            [
-                sys.executable, str(installer_entry(SOURCE, "install.py")), "install", "--project", str(self.project),
-                "--source", str(SOURCE), "--commit", "1" * 40, "--skip-tools", "--consumer",
-            ],
+            [sys.executable, str(installer_entry(SOURCE, "install.py")), "install", "--project", str(self.project), "--source", str(SOURCE), "--commit", "1" * 40, "--skip-tools", "--consumer", ],
             capture_output=True, text=True, check=False, env=environment, timeout=300, stdin=subprocess.DEVNULL,
         )
         self.assertEqual(0, completed.returncode, completed.stderr)

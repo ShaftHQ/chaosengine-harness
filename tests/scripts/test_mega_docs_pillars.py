@@ -15,18 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from runtime.repo_layout import installer_entry, manifest_path, references_root, skills_root, tool_entry  # noqa: E402
 
-HOSTS = (
-    "claude",
-    "codex",
-    "copilot",
-    "gemini",
-    "grok",
-    "opencode",
-    "cursor",
-    "grok-bot",
-    "openbot",
-    "antigravity",
-)
+HOSTS = ("claude", "codex", "copilot", "gemini", "grok", "opencode", "cursor", "grok-bot", "openbot", "antigravity", )
 
 
 def _skill() -> str:
@@ -63,16 +52,7 @@ def test_pillars_and_one_lowest_tier_sentence() -> None:
     assert "caveman=ultra" in card and "ponytail=ultra" in card and "radio silence" in card
     assert len(card.encode("utf-8")) <= 450
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8").casefold()
-    for token in (
-        "caveman=ultra",
-        "ponytail=ultra",
-        "radio silence",
-        "memory",
-        "mempalace",
-        "graphify",
-        "project wins",
-        "sticky",
-    ):
+    for token in ("caveman=ultra", "ponytail=ultra", "radio silence", "memory", "mempalace", "graphify", "project wins", "sticky", ):
         assert token in agents
     for path in (ROOT / "llms.txt", ROOT / "README.md"):
         text = path.read_text(encoding="utf-8").casefold()
@@ -116,12 +96,7 @@ def test_doctor_rows_call_user_layer_helper(tmp_path: Path, monkeypatch: pytest.
 
 def test_always_loaded_sum_within_8000(tmp_path: Path) -> None:
     env = os.environ.copy()
-    for key, name in (
-        ("CHAOS_ENGINE_MEMPALACE", "palace"),
-        ("CHAOS_ENGINE_GRAPHIFY_OUT", "graph"),
-        ("CHAOS_ENGINE_STORE_REGISTRY", "registry"),
-        ("CHAOS_ENGINE_TASKS_DIR", "tasks"),
-    ):
+    for key, name in (("CHAOS_ENGINE_MEMPALACE", "palace"), ("CHAOS_ENGINE_GRAPHIFY_OUT", "graph"), ("CHAOS_ENGINE_STORE_REGISTRY", "registry"), ("CHAOS_ENGINE_TASKS_DIR", "tasks"), ):
         path = tmp_path / name
         path.mkdir()
         env[key] = str(path)
@@ -129,16 +104,8 @@ def test_always_loaded_sum_within_8000(tmp_path: Path) -> None:
     home.mkdir()
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
-    entry = subprocess.check_output(
-        [sys.executable, str(tool_entry(ROOT)), "entry", "--full"],
-        cwd=ROOT,
-        env=env,
-    )
-    measured = (
-        len(entry)
-        + len((references_root(ROOT) / "bot-entry.md").read_bytes())
-        + len((ROOT / "AGENTS.md").read_bytes())
-    )
+    entry = subprocess.check_output([sys.executable, str(tool_entry(ROOT)), "entry", "--full"], cwd=ROOT, env=env, )
+    measured = (len(entry) + len((references_root(ROOT) / "bot-entry.md").read_bytes()) + len((ROOT / "AGENTS.md").read_bytes()))
     budget = json.loads(manifest_path(ROOT, "always-loaded-budget.json").read_text(encoding="utf-8"))
     assert measured <= 9500
     assert budget["bytes"] == measured

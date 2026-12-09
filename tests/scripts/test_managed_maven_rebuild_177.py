@@ -32,20 +32,7 @@ PLATFORM = "linux-x64"
 
 
 def _specification(digest: str) -> dict:
-    return {
-        "runtimes": {
-            "maven": {
-                "version": VERSION,
-                "minimumVersion": "3.9.0",
-                "artifacts": {
-                    PLATFORM: {
-                        "url": "https://example.invalid/maven.tgz",
-                        "sha256": digest,
-                    }
-                },
-            }
-        }
-    }
+    return {"runtimes": {"maven": {"version": VERSION, "minimumVersion": "3.9.0", "artifacts": {PLATFORM: {"url": "https://example.invalid/maven.tgz", "sha256": digest, }}, }}}
 
 
 class _Response(io.BytesIO):
@@ -98,11 +85,7 @@ class ManagedMavenRebuild177Tests(unittest.TestCase):
                     mock.patch.object(dependencies, "download_cache_root", return_value=root / "downloads"), \
                     mock.patch.object(dependencies, "_extract_runtime_archive", side_effect=_extract), \
                     mock.patch.dict(os.environ, {"JAVA_HOME": str(_jdk(root))}, clear=False):
-                result = HOSTS.ensure_managed_maven(
-                    _specification(digest),
-                    opener=opener,
-                    which=lambda *_args, **_kwargs: None,
-                )
+                result = HOSTS.ensure_managed_maven(_specification(digest), opener=opener, which=lambda *_args, **_kwargs: None, )
             mvn = destination / "bin" / "mvn"
             self.assertEqual(mvn.resolve(), result)
             self.assertIsNotNone(HOSTS.verified_managed_maven(mvn, PLATFORM, version=VERSION))
@@ -128,11 +111,7 @@ class ManagedMavenRebuild177Tests(unittest.TestCase):
                     mock.patch.object(HOSTS, "_java_home_for_maven_probe", return_value=None), \
                     mock.patch.object(HOSTS, "_ambient_maven", return_value=None):
                 with self.assertRaisesRegex(ValueError, "JAVA_HOME"):
-                    HOSTS.ensure_managed_maven(
-                        _specification("a" * 64),
-                        opener=opener,
-                        which=lambda *_args, **_kwargs: None,
-                    )
+                    HOSTS.ensure_managed_maven(_specification("a" * 64), opener=opener, which=lambda *_args, **_kwargs: None, )
             self.assertEqual(b"keep-me", marker.read_bytes())
             self.assertEqual([], opened)
 
@@ -149,13 +128,7 @@ class ManagedMavenRebuild177Tests(unittest.TestCase):
                     mock.patch.object(HOSTS, "_tools_host_platform", return_value=("linux", "x64", PLATFORM)), \
                     mock.patch.dict(os.environ, {"JAVA_HOME": str(_jdk(root))}, clear=False):
                 with self.assertRaisesRegex(ValueError, "existing managed Maven tree is invalid"):
-                    HOSTS.ensure_managed_maven(
-                        _specification("b" * 64),
-                        opener=lambda *_args, **_kwargs: (_ for _ in ()).throw(
-                            AssertionError("opener")
-                        ),
-                        which=lambda *_args, **_kwargs: None,
-                    )
+                    HOSTS.ensure_managed_maven(_specification("b" * 64), opener=lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("opener")), which=lambda *_args, **_kwargs: None, )
             self.assertTrue(destination.is_symlink())
             self.assertEqual(b"keep", (target / "keep").read_bytes())
 
@@ -180,13 +153,7 @@ class SurefireRootCauseStop664Tests(unittest.TestCase):
             import subprocess, sys
             from runtime.repo_layout import tool_entry
 
-            cli = subprocess.run(
-                [sys.executable, str(tool_entry(ROOT)), "surefire-watch", "--log", str(log)],
-                cwd=str(ROOT),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            cli = subprocess.run([sys.executable, str(tool_entry(ROOT)), "surefire-watch", "--log", str(log)], cwd=str(ROOT), capture_output=True, text=True, check=False, )
             self.assertEqual(5, cli.returncode)
             self.assertIn("DEF-004", cli.stderr)
             self.assertIn("Resume at:", cli.stderr)
@@ -197,14 +164,7 @@ class SurefireRootCauseStop664Tests(unittest.TestCase):
             log = Path(raw) / "distinct.log"
             log.write_text(
                 "\n".join(
-                    [
-                        "Root cause: DEF-004 timeout",
-                        "Root cause: G51 locator missing",
-                        "Root cause: DEF-004 timeout again",
-                        "Root cause: SHAFT#7059 assertion",
-                        "Root cause: FUNC-12 button disabled",
-                        "Root cause: J14-BUG-3 wrong label",
-                    ]
+                    ["Root cause: DEF-004 timeout", "Root cause: G51 locator missing", "Root cause: DEF-004 timeout again", "Root cause: SHAFT#7059 assertion", "Root cause: FUNC-12 button disabled", "Root cause: J14-BUG-3 wrong label", ]
                 )
                 + "\n",
                 encoding="utf-8",

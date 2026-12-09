@@ -52,11 +52,7 @@ def tearDownModule():
 class InstallerSelfHeal5630Test(unittest.TestCase):
     def test_codex_orphan_context7_heals_and_keeps_foreign_mcp(self):
         module = load(HOSTS, "chaos_engine_hosts_5630_codex")
-        before = (
-            '[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n\n'
-            '[mcp_servers.my-custom]\ncommand = "keep-me"\n'
-            'args = ["--ok"]\n'
-        ).encode()
+        before = ('[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"\n\n' '[mcp_servers.my-custom]\ncommand = "keep-me"\n' 'args = ["--ok"]\n').encode()
         rendered = module.codex_content(before).decode()
         self.assertIn("# CHAOSENGINE:START", rendered)
         self.assertIn('[mcp_servers.context7]\nurl = "https://mcp.context7.com/mcp"', rendered)
@@ -68,13 +64,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
 
     def test_codex_drifted_managed_block_is_replaced_preserving_foreign(self):
         module = load(HOSTS, "chaos_engine_hosts_5630_codex_drift")
-        drifted = (
-            "# CHAOSENGINE:START\n"
-            '[mcp_servers."chaosengine-memory"]\ncommand = "stale"\n'
-            '[mcp_servers.user-wrapped]\ncommand = "preserve"\n'
-            "# CHAOSENGINE:END\n"
-            '[mcp_servers.outside]\ncommand = "also-keep"\n'
-        )
+        drifted = ("# CHAOSENGINE:START\n" '[mcp_servers."chaosengine-memory"]\ncommand = "stale"\n' '[mcp_servers.user-wrapped]\ncommand = "preserve"\n' "# CHAOSENGINE:END\n" '[mcp_servers.outside]\ncommand = "also-keep"\n')
         healed = module.codex_content(drifted.encode()).decode()
         self.assertIn("# CHAOSENGINE:START", healed)
         self.assertIn('".chaos-engine/tool.py", "memory-mcp"', healed)
@@ -93,11 +83,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
             self.assertTrue(install.wiped_runtime_recovery_needed(project))
             moved = install.quarantine_orphaned_host_receipt(project)
             self.assertFalse((project / f".chaos-engine-hosts.active-{token}").exists())
-            quarantined = list(
-                (project / ".chaos-engine-state").glob(
-                    "orphaned-.chaos-engine-hosts.active-*"
-                )
-            )
+            quarantined = list((project / ".chaos-engine-state").glob("orphaned-.chaos-engine-hosts.active-*"))
             self.assertTrue(quarantined)
             # No receipt case may return None, but anchors must move.
             self.assertTrue(quarantined or moved is not None)
@@ -110,10 +96,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
             core.mkdir()
             # Minimal fake core that try_verify_install cannot validate → stale path
             # uses account_dependency_receipt_missing gate. Present deps receipt blocks.
-            (project / ".chaos-engine-dependencies.json").write_text(
-                json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}),
-                encoding="utf-8",
-            )
+            (project / ".chaos-engine-dependencies.json").write_text(json.dumps({"schemaVersion": 2, "components": {}, "commands": {}}), encoding="utf-8", )
             (project / f".chaos-engine-hosts.active-{'b' * 64}").write_bytes(b"")
             self.assertFalse(install.account_dependency_receipt_missing(project))
             self.assertFalse(install.stale_host_state_after_wiped_runtime(project))
@@ -121,9 +104,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
             self.assertFalse(install.orphan_host_anchors_without_core(project))
             self.assertFalse(install.wiped_runtime_recovery_needed(project))
             self.assertIsNone(install.quarantine_orphaned_host_receipt(project))
-            self.assertTrue(
-                (project / f".chaos-engine-hosts.active-{'b' * 64}").exists()
-            )
+            self.assertTrue((project / f".chaos-engine-hosts.active-{'b' * 64}").exists())
 
     def test_mcp_runtime_desync_is_compatible_legacy_not_recovery(self):
         hosts = load(HOSTS, "chaos_engine_hosts_5630_desync")
@@ -136,35 +117,12 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
             tool.parent.mkdir(parents=True)
             tool.write_text("# tool\n", encoding="utf-8")
 
-            desync = mock.Mock(
-                returncode=1,
-                stdout="",
-                stderr=(
-                    "primary checkout HEAD (aaa) != origin/main (bbb) "
-                    "(not synchronized with origin/main). "
-                    "fix-next: git fetch origin main && git merge --ff-only origin/main\n"
-                ),
-            )
-            healthy = mock.Mock(
-                returncode=0,
-                stdout="\n".join(
-                    (
-                        json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}),
-                        json.dumps(
-                            {"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}
-                        ),
-                    )
-                )
-                + "\n",
-            )
+            desync = mock.Mock(returncode=1, stdout="", stderr=("primary checkout HEAD (aaa) != origin/main (bbb) " "(not synchronized with origin/main). " "fix-next: git fetch origin main && git merge --ff-only origin/main\n"), )
+            healthy = mock.Mock(returncode=0, stdout="\n".join((json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}), json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}), )) + "\n", )
 
-            with mock.patch.object(
-                hosts, "mempalace_directory_status", return_value={"status": "healthy"}
-            ), mock.patch.object(
+            with mock.patch.object(hosts, "mempalace_directory_status", return_value={"status": "healthy"}), mock.patch.object(
                 hosts, "resolved_central_palace", return_value=palace
-            ), mock.patch.object(
-                hosts, "repository_map_resolver_present", return_value=False
-            ), mock.patch.object(
+            ), mock.patch.object(hosts, "repository_map_resolver_present", return_value=False), mock.patch.object(
                 hosts.subprocess, "run", side_effect=[desync, healthy]
             ):
                 status = hosts.mcp_runtime_status(project, managed_python=Path(sys.executable))
@@ -183,13 +141,9 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
             tool.parent.mkdir(parents=True)
             tool.write_text("# tool\n", encoding="utf-8")
             crashed = mock.Mock(returncode=17, stdout="", stderr="segfault boom")
-            with mock.patch.object(
-                hosts, "mempalace_directory_status", return_value={"status": "healthy"}
-            ), mock.patch.object(
+            with mock.patch.object(hosts, "mempalace_directory_status", return_value={"status": "healthy"}), mock.patch.object(
                 hosts, "resolved_central_palace", return_value=palace
-            ), mock.patch.object(
-                hosts, "repository_map_resolver_present", return_value=False
-            ), mock.patch.object(hosts.subprocess, "run", return_value=crashed):
+            ), mock.patch.object(hosts, "repository_map_resolver_present", return_value=False), mock.patch.object(hosts.subprocess, "run", return_value=crashed):
                 status = hosts.mcp_runtime_status(project, managed_python=Path(sys.executable))
             self.assertEqual("recovery-required", status["status"])
             self.assertEqual("memory-mcp-exit", status["detail"])
@@ -199,12 +153,8 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             (project / "tools/repository-map").mkdir(parents=True)
-            (project / "tools/repository-map/resolve_mempalace.py").write_text(
-                "def find_shared_mempalace(p): return p\n", encoding="utf-8"
-            )
-            with mock.patch.object(
-                tool, "shared_project_root", return_value=project
-            ), mock.patch.object(
+            (project / "tools/repository-map/resolve_mempalace.py").write_text("def find_shared_mempalace(p): return p\n", encoding="utf-8")
+            with mock.patch.object(tool, "shared_project_root", return_value=project), mock.patch.object(
                 tool, "origin_main_revisions", return_value=("aaa", "bbb")
             ):
                 with self.assertRaisesRegex(ValueError, "not synchronized with origin/main"):
@@ -244,9 +194,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            with mock.patch.object(hosts, "managed_temurin_root", return_value=jdk_root), mock.patch.object(
-                hosts, "java_major", return_value=25
-            ):
+            with mock.patch.object(hosts, "managed_temurin_root", return_value=jdk_root), mock.patch.object(hosts, "java_major", return_value=25):
                 ensured = hosts.ensure_managed_temurin_jdk(None)
             self.assertEqual(jdk_java.resolve(), ensured)
 
@@ -264,11 +212,7 @@ class InstallerSelfHeal5630Test(unittest.TestCase):
 
     def test_resolve_account_launcher_prefers_powershell_when_pwsh_missing(self):
         deps = load(DEPENDENCIES, "chaos_engine_deps_5629_which")
-        which = lambda name, path=None: (
-            "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-            if name in {"powershell", "powershell.exe"}
-            else None
-        )
+        which = lambda name, path=None: ("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" if name in {"powershell", "powershell.exe"} else None)
         with mock.patch.object(deps.os, "name", "nt"):
             resolved = deps.resolve_account_launcher("pwsh", which=which)
         self.assertTrue(resolved.lower().endswith("powershell.exe"))

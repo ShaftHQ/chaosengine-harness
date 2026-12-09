@@ -24,10 +24,7 @@ from scripts.ci import env_doctor as mod  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BANNED_TOKENS = ("ShaftHQ", "SHAFT_ENGINE")
-SKILL_DIRS = (
-    skills_root(ROOT) / "test-env-setup",
-    skills_root(ROOT) / "mobile-testing",
-)
+SKILL_DIRS = (skills_root(ROOT) / "test-env-setup", skills_root(ROOT) / "mobile-testing", )
 
 
 class _Proc:
@@ -129,16 +126,7 @@ def _statuses(argv: list[str], **kwargs: object):
     return code, out, err, calls
 
 
-def _invoke(
-    argv: list[str],
-    *,
-    system: str = "Linux",
-    env: dict[str, str] | None = None,
-    which_map: dict[str, str | None] | None = None,
-    which_fn=None,
-    runner=None,
-    urlopen=None,
-):
+def _invoke(argv: list[str], *, system: str = "Linux", env: dict[str, str] | None = None, which_map: dict[str, str | None] | None = None, which_fn=None, runner=None, urlopen=None, ):
     env = {} if env is None else env
 
     def default_which(name: str) -> str | None:
@@ -234,11 +222,7 @@ class EnvDoctorTest(unittest.TestCase):
                 self.assertEqual("node", os.path.basename(command[0]))
                 return _Proc(f"v{version}")
 
-            code, out, err = _invoke(
-                [],
-                which_map={"node": "/usr/bin/node"},
-                runner=runner,
-            )
+            code, out, err = _invoke([], which_map={"node": "/usr/bin/node"}, runner=runner, )
             self.assertEqual(0, code, err)
             node = _check_map(json.loads(out))["node"]
             self.assertEqual(state, node["state"], version)
@@ -251,12 +235,7 @@ class EnvDoctorTest(unittest.TestCase):
             sdk_calls.append(list(command))
             return _ready_runner(command)
 
-        code, out, err = _invoke(
-            [],
-            env={"ANDROID_HOME": "/opt/sdk-a", "ANDROID_SDK_ROOT": "/opt/sdk-b"},
-            which_map={"adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "sdkmanager": "/usr/bin/sdkmanager"},
-            runner=runner,
-        )
+        code, out, err = _invoke([], env={"ANDROID_HOME": "/opt/sdk-a", "ANDROID_SDK_ROOT": "/opt/sdk-b"}, which_map={"adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "sdkmanager": "/usr/bin/sdkmanager"}, runner=runner, )
         self.assertEqual(0, code, err)
         sdk = _check_map(json.loads(out))["android-sdk"]
         self.assertEqual("unready", sdk["state"])
@@ -265,11 +244,7 @@ class EnvDoctorTest(unittest.TestCase):
         self.assertIn("differ", sdk["evidence"])
         self.assertFalse(any(os.path.basename(item[0]) == "sdkmanager" for item in sdk_calls))
 
-        code, out, _err = _invoke(
-            [],
-            env={"ANDROID_HOME": "/opt/sdk", "ANDROID_SDK_ROOT": "/opt/sdk/"},
-            runner=runner,
-        )
+        code, out, _err = _invoke([], env={"ANDROID_HOME": "/opt/sdk", "ANDROID_SDK_ROOT": "/opt/sdk/"}, runner=runner, )
         sdk = _check_map(json.loads(out))["android-sdk"]
         self.assertEqual("unready", sdk["state"])
         self.assertNotIn("differ", sdk["evidence"])
@@ -277,26 +252,13 @@ class EnvDoctorTest(unittest.TestCase):
         def legacy(command: list[str], **_kwargs: object) -> _Proc:
             return _ready_runner(command)
 
-        code, out, err = _invoke(
-            [],
-            env={"ANDROID_HOME": "/opt/sdk", "ANDROID_SDK_ROOT": "/opt/sdk"},
-            which_map={
-                "adb": "/usr/bin/adb",
-                "emulator": "/usr/bin/emulator",
-                "sdkmanager": "/usr/bin/sdkmanager",
-            },
-            runner=legacy,
-        )
+        code, out, err = _invoke([], env={"ANDROID_HOME": "/opt/sdk", "ANDROID_SDK_ROOT": "/opt/sdk"}, which_map={"adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "sdkmanager": "/usr/bin/sdkmanager", }, runner=legacy, )
         self.assertEqual(0, code, err)
         sdk = _check_map(json.loads(out))["android-sdk"]
         self.assertEqual("ready", sdk["state"])
         self.assertIn("style=legacy", sdk["evidence"])
 
-        code, out, err = _invoke(
-            [],
-            which_map={"adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "android": "/usr/bin/android"},
-            runner=legacy,
-        )
+        code, out, err = _invoke([], which_map={"adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "android": "/usr/bin/android"}, runner=legacy, )
         self.assertEqual(0, code, err)
         sdk = _check_map(json.loads(out))["android-sdk"]
         self.assertEqual("ready", sdk["state"])
@@ -327,10 +289,7 @@ class EnvDoctorTest(unittest.TestCase):
 
         code, out, err = _invoke([], urlopen=fallback)
         self.assertEqual(0, code, err)
-        self.assertEqual(
-            ["http://127.0.0.1:4444/status", "http://127.0.0.1:4444/wd/hub/status"],
-            [url for url in seen if ":4444" in url],
-        )
+        self.assertEqual(["http://127.0.0.1:4444/status", "http://127.0.0.1:4444/wd/hub/status"], [url for url in seen if ":4444" in url], )
         grid = _check_map(json.loads(out))["grid"]
         self.assertEqual("ready", grid["state"])
         self.assertIn("/wd/hub/status", grid["evidence"])
@@ -355,19 +314,13 @@ class EnvDoctorTest(unittest.TestCase):
             seen.append(getattr(request, "full_url", ""))
             return _json_body({"value": {"ready": True, "build": {"version": "2.0.0"}}})
 
-        code, out, err = _invoke(
-            ["--allow-remote-status", "--grid-url", "http://10.1.2.3:4444/status"],
-            urlopen=remote,
-        )
+        code, out, err = _invoke(["--allow-remote-status", "--grid-url", "http://10.1.2.3:4444/status"], urlopen=remote, )
         self.assertEqual(0, code, err)
         self.assertIn("http://10.1.2.3:4444/status", seen)
         self.assertEqual("ready", _check_map(json.loads(out))["grid"]["state"])
         self.assertEqual("", mod.url_block_reason("http://[::1]:4723/status", False))
         self.assertEqual("", mod.url_block_reason("http://localhost/status", False))
-        self.assertEqual(
-            "http://[::1]:4444/wd/hub/status",
-            mod.status_fallback_url("http://[::1]:4444/status"),
-        )
+        self.assertEqual("http://[::1]:4444/wd/hub/status", mod.status_fallback_url("http://[::1]:4444/status"), )
 
     def test_ios_sim_skipped_off_darwin_and_ready_on_darwin(self) -> None:
         def runner(command: list[str], **_kwargs: object) -> _Proc:
@@ -384,12 +337,7 @@ class EnvDoctorTest(unittest.TestCase):
         def darwin_runner(command: list[str], **_kwargs: object) -> _Proc:
             return _ready_runner(command)
 
-        code, out, err = _invoke(
-            [],
-            system="Darwin",
-            which_map={"xcode-select": "/usr/bin/xcode-select", "xcrun": "/usr/bin/xcrun"},
-            runner=darwin_runner,
-        )
+        code, out, err = _invoke([], system="Darwin", which_map={"xcode-select": "/usr/bin/xcode-select", "xcrun": "/usr/bin/xcrun"}, runner=darwin_runner, )
         self.assertEqual(0, code, err)
         ios = _check_map(json.loads(out))["ios-sim"]
         self.assertEqual("ready", ios["state"])
@@ -400,12 +348,7 @@ class EnvDoctorTest(unittest.TestCase):
                 return _Proc('{"devices":{}}')
             return _ready_runner(command)
 
-        _code, out, _err = _invoke(
-            [],
-            system="Darwin",
-            which_map={"xcode-select": "/usr/bin/xcode-select", "xcrun": "/usr/bin/xcrun"},
-            runner=empty_sim,
-        )
+        _code, out, _err = _invoke([], system="Darwin", which_map={"xcode-select": "/usr/bin/xcode-select", "xcrun": "/usr/bin/xcrun"}, runner=empty_sim, )
         self.assertEqual("absent", _check_map(json.loads(out))["ios-sim"]["state"])
 
     def test_strict_profiles_and_bad_args(self) -> None:
@@ -432,11 +375,7 @@ class EnvDoctorTest(unittest.TestCase):
             self.assertEqual("ready", states["playwright"]["state"])
             self.assertEqual("absent", states["java"]["state"])
 
-            code, out, err, _calls = _statuses(
-                ["--strict", "mobile-android"],
-                env={"ANDROID_HOME": "/opt/android-sdk", "ANDROID_SDK_ROOT": "/opt/android-sdk"},
-                which_fn=lambda name: f"/usr/bin/{name}",
-            )
+            code, out, err, _calls = _statuses(["--strict", "mobile-android"], env={"ANDROID_HOME": "/opt/android-sdk", "ANDROID_SDK_ROOT": "/opt/android-sdk"}, which_fn=lambda name: f"/usr/bin/{name}", )
             self.assertEqual(0, code, err)
             states = _check_map(json.loads(out))
             for check_id in mod.PROFILES["mobile-android"]:
@@ -450,18 +389,9 @@ class EnvDoctorTest(unittest.TestCase):
             code, out, err = _invoke(
                 ["--strict", "mobile-android"],
                 env={"ANDROID_HOME": "/opt/android-sdk"},
-                which_map={
-                    "node": "/usr/bin/node",
-                    "java": "/usr/bin/java",
-                    "adb": "/usr/bin/adb",
-                    "emulator": "/usr/bin/emulator",
-                    "sdkmanager": "/usr/bin/sdkmanager",
-                    "appium": "/usr/bin/appium",
-                },
+                which_map={"node": "/usr/bin/node", "java": "/usr/bin/java", "adb": "/usr/bin/adb", "emulator": "/usr/bin/emulator", "sdkmanager": "/usr/bin/sdkmanager", "appium": "/usr/bin/appium", },
                 runner=unbooted,
-                urlopen=lambda request, timeout=3: _json_body(
-                    {"value": {"ready": True, "build": {"version": "3.0.1"}}}
-                ),
+                urlopen=lambda request, timeout=3: _json_body({"value": {"ready": True, "build": {"version": "3.0.1"}}}),
             )
             self.assertEqual(1, code, err)
             self.assertEqual("unready", _check_map(json.loads(out))["android-device"]["state"])
@@ -488,10 +418,7 @@ class EnvDoctorTest(unittest.TestCase):
             return _Proc('{"uiautomator2":{"installed":true}}')
 
         _code, out, _err = _invoke([], which_map={"npx": "/usr/bin/npx"}, runner=npx_list)
-        self.assertEqual(
-            ["/usr/bin/npx", "--no-install", "appium", "driver", "list", "--installed", "--json"],
-            seen[0],
-        )
+        self.assertEqual(["/usr/bin/npx", "--no-install", "appium", "driver", "list", "--installed", "--json"], seen[0], )
         self.assertEqual("ready", _check_map(json.loads(out))["appium-drivers"]["state"])
 
         def noisy_json(command: list[str], **_kwargs: object) -> _Proc:
@@ -523,41 +450,17 @@ class EnvDoctorTest(unittest.TestCase):
                         mod.run_probe(argv, timeout=1)
         self.assertTrue(mod.command_allowed(["/usr/bin/docker", "info"]))
         self.assertTrue(mod.command_allowed(["/usr/bin/npx", "--no-install", "playwright", "--version"]))
-        self.assertTrue(
-            mod.command_allowed(
-                ["/usr/bin/adb", "-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"]
-            )
-        )
-        self.assertFalse(
-            mod.command_allowed(["/usr/bin/adb", "-s", "-rf", "shell", "getprop", "sys.boot_completed"])
-        )
+        self.assertTrue(mod.command_allowed(["/usr/bin/adb", "-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"]))
+        self.assertFalse(mod.command_allowed(["/usr/bin/adb", "-s", "-rf", "shell", "getprop", "sys.boot_completed"]))
 
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "browsers"
             cache.mkdir()
             (cache / "chromium").mkdir()
-            code, out, err, calls = _statuses(
-                ["--strict", "all"],
-                env={
-                    "PLAYWRIGHT_BROWSERS_PATH": str(cache),
-                    "ANDROID_HOME": "/opt/android-sdk",
-                    "ANDROID_SDK_ROOT": "/opt/android-sdk",
-                },
-                which_fn=lambda name: f"/usr/bin/{name}",
-            )
+            code, out, err, calls = _statuses(["--strict", "all"], env={"PLAYWRIGHT_BROWSERS_PATH": str(cache), "ANDROID_HOME": "/opt/android-sdk", "ANDROID_SDK_ROOT": "/opt/android-sdk", }, which_fn=lambda name: f"/usr/bin/{name}", )
         self.assertEqual(0, code, err + out)
         self.assertGreater(len(calls), 0)
-        phrases = (
-            "docker pull",
-            "npm install",
-            "sdkmanager --install",
-            "appium driver install",
-            "playwright install",
-            "emulator -avd",
-            "simctl boot",
-            "pm clear",
-            "avdmanager create",
-        )
+        phrases = ("docker pull", "npm install", "sdkmanager --install", "appium driver install", "playwright install", "emulator -avd", "simctl boot", "pm clear", "avdmanager create", )
         for argv in calls:
             self.assertTrue(mod.command_allowed(argv), argv)
             text = " ".join(argv)
@@ -578,18 +481,7 @@ class EnvDoctorTest(unittest.TestCase):
 
     def test_imports_are_stdlib_allowlist(self) -> None:
         tree = ast.parse((ROOT / "scripts" / "ci" / "env_doctor.py").read_text(encoding="utf-8"))
-        allowed = {
-            "argparse",
-            "json",
-            "os",
-            "platform",
-            "re",
-            "shutil",
-            "subprocess",
-            "sys",
-            "urllib.request",
-            "pathlib",
-        }
+        allowed = {"argparse", "json", "os", "platform", "re", "shutil", "subprocess", "sys", "urllib.request", "pathlib", }
         found: list[str] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -624,13 +516,7 @@ class EnvDoctorTest(unittest.TestCase):
         self.assertIn("Iron Law 7", setup)
         self.assertIn("references/env-matrix.md", setup)
         mobile = (skills_root(ROOT) / "mobile-testing" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in (
-            "references/execution-workflows.md",
-            "references/mobile-retro-harness.md",
-            "references/appium-driver-npm-recover.md",
-            "references/mobile-automation-patterns.md",
-            "test-env-setup",
-        ):
+        for needle in ("references/execution-workflows.md", "references/mobile-retro-harness.md", "references/appium-driver-npm-recover.md", "references/mobile-automation-patterns.md", "test-env-setup", ):
             self.assertIn(needle, mobile)
         doctor = execution_workflows_corpus(ROOT).split("\n## Test environment doctor\n", 1)[1].split("\n## ", 1)[0].encode("utf-8")
         matrix = (skills_root(ROOT) / "test-env-setup" / "references" / "env-matrix.md").read_bytes()
@@ -639,17 +525,7 @@ class EnvDoctorTest(unittest.TestCase):
         self.assertLessEqual(len(matrix), int(5.0 * 1024))
         self.assertLessEqual(len(patterns), int(3.8 * 1024))
         doctor_text = doctor.decode("utf-8")
-        for needle in (
-            "ready",
-            "absent",
-            "unready",
-            "skipped",
-            "--strict",
-            "--allow-remote-status",
-            "mobile-android",
-            "mobile-ios",
-            "owner",
-        ):
+        for needle in ("ready", "absent", "unready", "skipped", "--strict", "--allow-remote-status", "mobile-android", "mobile-ios", "owner", ):
             self.assertIn(needle, doctor_text)
         matrix_text = matrix.decode("utf-8")
         for needle in (

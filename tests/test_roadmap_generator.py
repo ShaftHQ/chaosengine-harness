@@ -13,22 +13,10 @@ SPEC.loader.exec_module(roadmap)
 
 
 def _node(number, title, state="OPEN"):
-    return {
-        "number": number,
-        "title": title,
-        "url": f"https://github.com/o/r/issues/{number}",
-        "state": state,
-        "repository": {"nameWithOwner": "o/r"},
-    }
+    return {"number": number, "title": title, "url": f"https://github.com/o/r/issues/{number}", "state": state, "repository": {"nameWithOwner": "o/r"}, }
 
 
-EPIC = {
-    "number": 1,
-    "title": "Epic",
-    "url": "https://github.com/o/r/issues/1",
-    "state": "OPEN",
-    "subIssues": {"nodes": [_node(3, "Third first"), _node(2, "Done one", "CLOSED"), _node(4, "Pipe | title")]},
-}
+EPIC = {"number": 1, "title": "Epic", "url": "https://github.com/o/r/issues/1", "state": "OPEN", "subIssues": {"nodes": [_node(3, "Third first"), _node(2, "Done one", "CLOSED"), _node(4, "Pipe | title")]}, }
 
 
 def test_render_keeps_epic_order_and_splits_done():

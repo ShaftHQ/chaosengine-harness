@@ -19,22 +19,10 @@ ensure_import_path(ROOT)
 ROLES = references_root(ROOT) / "roles.md"
 WORKFLOWS = ROOT / ".github/workflows"
 REQUIRED_JOB = "Offline structure and syntax checks"
-PR_WORKFLOWS = (
-    "ci.yml",
-    "install-windows.yml",
-    "installer-contract.yml",
-    "installer-macos.yml",
-    "roadmap.yml",
-)
+PR_WORKFLOWS = ("ci.yml", "install-windows.yml", "installer-contract.yml", "installer-macos.yml", "roadmap.yml", )
 HARNESS_EVAL_STEP = "Harness eval suite"
 VERSION_STEP = "Harness tests"
-HEADINGS = (
-    "### regression",
-    "### missing-adoption",
-    "### broken-verification",
-    "### unbound-check",
-    "### verdict",
-)
+HEADINGS = ("### regression", "### missing-adoption", "### broken-verification", "### unbound-check", "### verdict", )
 
 
 def _document(name: str) -> dict:
