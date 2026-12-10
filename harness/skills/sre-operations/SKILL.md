@@ -17,7 +17,7 @@ Production readiness and safe change. Load ONE card.
 | --- | --- |
 | Progressive delivery | [progressive-delivery.md](references/progressive-delivery.md) |
 | Observability and SLO | [observability-and-slo.md](references/observability-and-slo.md) |
-| Resilience and DR | [resilience-and-dr.md](references/resilience-and-dr.md) |
+| Resilience, DR, linger boot & GUI discovery | [resilience-and-dr.md](references/resilience-and-dr.md) |
 
 ## Rules
 
