@@ -323,3 +323,32 @@ def test_watch_scroll_and_live_pty_and_tmux_dock(tmp_path, monkeypatch, capsys):
                 subprocess.run(["tmux", "kill-pane", "-t", next(r[2] for r in rs if r[2] != p0)], check=True, timeout=3)
         finally:
             subprocess.run(["tmux", "kill-session", "-t", sn], check=False, timeout=3)
+
+
+def test_step_plan_key_csi_size_validation_and_dead_subparsers_773(tmp_path, monkeypatch, capsys):
+    from runtime import plan_pane
+
+    # Empty rem guard and horizontal arrow / general CSI consumption without blur.
+    assert plan_pane.step_plan_key("", 3, True, 10) == (0, 3, True, 0, "")
+    for seq in ("\x1b[C", "\x1b[D", "\x1b[1;5C", "\x1b[200~"):
+        assert plan_pane.step_plan_key(seq + "j", 3, True, 10) == (len(seq), 3, True, 0, "")
+    assert plan_pane.step_plan_key("\x1b", 3, True, 10) == (1, 3, True, 0, "blur")
+
+    # --size / --rows <= 0 exit 2; reopen_watch_pane passes int size with relative=False.
+    monkeypatch.chdir(tmp_path)
+    for bad_args in (["open", "--size", "0"], ["open", "--size", "-2"], ["pane", "open", "--rows", "0"]):
+        assert plan_cli.main(bad_args) == 2
+        capsys.readouterr()
+    called: list[tuple[object, object]] = []
+    monkeypatch.setattr(plan_pane, "_pid_alive", lambda _pid: True)
+    monkeypatch.setattr(plan_pane, "read_mux_ctl", lambda _root: {"pid": 123, "collapsed": False})
+    monkeypatch.setattr(plan_pane, "resize_watch_pane", lambda _root, spec, **_kw: called.append((spec, _kw.get("relative"))) or "resized:12")
+    assert plan_pane.reopen_watch_pane(tmp_path, size=12) == "updated"
+    assert called == [(12, False)] and isinstance(called[0][0], int)
+
+    # Dead _cmd_open/_cmd_pane and duplicate subparsers removed from plan_cli.
+    assert not hasattr(plan_cli, "_cmd_open")
+    assert not hasattr(plan_cli, "_cmd_pane")
+    sub = next(a for a in plan_cli._parser()._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+    for dead in ("open", "reopen", "pane"):
+        assert dead not in sub.choices

@@ -614,43 +614,6 @@ def _cmd_watch(ns: argparse.Namespace) -> int:
     )
 
 
-def _cmd_open(ns: argparse.Namespace) -> int:
-    root = Path.cwd()
-    try:
-        plan_pane.install_ce_plan_shim()
-    except OSError:
-        pass
-    result = plan_pane.reopen_watch_pane(root, restart=bool(getattr(ns, "restart", False)))
-    if result in {"no-multiplexer", "skipped"}:
-        tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
-        if tty:
-            return watch_task(
-                "",
-                latest=True,
-                is_tty=True,
-                caps=plan_render.caps_for(sys.stdout),
-                poll_s=1.0,
-                project=root,
-                alt_screen=not bool(getattr(ns, "no_alt_screen", False)),
-            )
-    print(result)
-    return 0
-
-
-def _cmd_pane(ns: argparse.Namespace) -> int:
-    root = Path.cwd()
-    action = ns.action or "status"
-    if action == "open":
-        print(plan_pane.reopen_watch_pane(root))
-        return 0
-    if action == "close":
-        print(plan_pane.close_watch(root))
-        return 0
-    payload = plan_pane.read_sentinel(root)
-    print("idle" if not payload else json.dumps(payload, sort_keys=True))
-    return 0
-
-
 def _cmd_walk(ns: argparse.Namespace) -> int:
     plan = _need(ns.task)
     if plan is None:
@@ -723,14 +686,6 @@ def _parser() -> argparse.ArgumentParser:
     watch.add_argument("--sentinel-key", default=None)
     watch.add_argument("--no-alt-screen", action="store_true")
     watch.set_defaults(func=_cmd_watch)
-    for open_name in ("open", "reopen"):
-        opener = sub.add_parser(open_name)
-        opener.add_argument("--restart", action="store_true")
-        opener.add_argument("--no-alt-screen", action="store_true")
-        opener.set_defaults(func=_cmd_open)
-    pane = sub.add_parser("pane")
-    pane.add_argument("action", nargs="?", default="status", choices=("open", "status", "close"))
-    pane.set_defaults(func=_cmd_pane)
     walk = sub.add_parser("walkthrough")
     walk.add_argument("task")
     walk.add_argument("--format", default="md", choices=("md", "html"))

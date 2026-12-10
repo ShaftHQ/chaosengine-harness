@@ -252,5 +252,29 @@ def test_tracked_without_url_error():
     assert "URL" in errs[0] or "url" in errs[0]
 
 
+def test_enhancements_nested_evidence_pack_and_wrapped_prefixes():
+    """Nested ## Evidence pack and markdown-wrapped prefixes pass Stop-hook acceptance on first attempt."""
+    disp = load(runtime_root(ROOT) / "enhancement_disposition.py", "ce_disp_772")
+    guard = load(hooks_root(ROOT) / "guard.py", "ce_guard_772")
+    note = (
+        "what happened: fixed hook parser\n"
+        "why it happened: nested heading sliced block\n"
+        "continue doing: add boundary tests\n"
+        "stop doing: truncate on Evidence pack\n"
+        "start doing: test wrapped prefixes\n"
+        "next action: await approval\n\n"
+        "### Enhancements:\n\n"
+        "- `shipped:` https://github.com/ShaftHQ/chaosengine-harness/pull/770\n"
+        "- **tracked**: https://github.com/ShaftHQ/chaosengine-harness/issues/772\n"
+        "- **rejected:** noisy duplicate alert\n\n"
+        "## Evidence pack\n\n"
+        "| Field | Value |\n| --- | --- |\n| Date | 2026-12-10 |\n\n"
+        "- `awaiting approval`: add follow-up guard rule\n"
+    )
+    assert disp.enhancement_errors(note) == []
+    assert guard._terminal_note_accepted(note) is True
+    assert guard._learning_paid_by_note({"last_assistant_message": note}) is True
+
+
 if __name__ == "__main__":
     unittest.main()

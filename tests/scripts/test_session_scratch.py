@@ -499,6 +499,17 @@ class TerminalNoteAcceptanceTest(unittest.TestCase):
         bare = "what happened: something\nwhy it happened: reasons\ncontinue doing: keep going\nstop doing: no more\nstart doing: new things\nnext action: ship the fix\n"
         self.assertFalse(scratch.note_has_valid_close(bare))
 
+    def test_accepts_markdown_wrapped_awaiting_approval_prefixes(self):
+        scratch = load_scratch()
+        for prefix in ("`awaiting approval:`", "`awaiting approval`:", "**awaiting approval:**", "**awaiting approval**:"):
+            with self.subTest(prefix=prefix):
+                msg = (
+                    "what happened: x\nwhy it happened: y\ncontinue doing: c\n"
+                    "stop doing: s\nstart doing: a\nnext action: n\n"
+                    f"- {prefix} draft-772\n"
+                )
+                self.assertTrue(scratch.note_has_valid_close(msg))
+
 
 if __name__ == "__main__":
     unittest.main()

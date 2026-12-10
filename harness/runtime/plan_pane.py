@@ -523,7 +523,7 @@ def reopen_watch_pane(
     current = os.environ if env is None else env
     ctl = read_mux_ctl(root)
     if mode_override != "window" and _pid_alive(ctl.get("pid")):
-        return (move_watch_pane(root, position, env=current, size=size) and "updated") if position else ((resize_watch_pane(root, str(size), env=current, relative=False) and "updated") if size is not None else (toggle_watch_pane(root, env=current) if ctl.get("collapsed") else "already-running"))
+        return (move_watch_pane(root, position, env=current, size=size) and "updated") if position else ((resize_watch_pane(root, int(size), env=current, relative=False) and "updated") if size is not None else (toggle_watch_pane(root, env=current) if ctl.get("collapsed") else "already-running"))
     key = _window_key(current, root)
     sentinel = sentinel_path(root)
     payload = _read(sentinel)
@@ -624,6 +624,7 @@ _re, _sel, _sig, _st = __import__("re"), __import__("select"), __import__("signa
 fcntl, pty, termios, tty = (_q(__import__, n) for n in ("fcntl", "pty", "termios", "tty"))
 _HOSTS, _CYC, _B = ("agy", "claude", "codex", "grok", "gemini", "opencode"), ("bottom", "right", "top", "left"), (" ", "")
 _SGR_RE, _ANSI_RE, _ROWS_RE = _re.compile(r"^\x1b\[<(\d+);(\d+);(\d+)([Mm])"), _re.compile(r"\x1b\[[0-9;?]*[A-Za-z]"), _re.compile(r"rows (\d+)[–-](\d+)/(\d+)")
+_CSI_RE = _re.compile(r"^\x1b\[[0-9;?]*[A-Za-z~]")
 _VT_RE = _re.compile(r"\x1b\[([0-9;?]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+].|\x1b.|[\r\n\x0b\x0c\b\t]|[^\x00-\x1f]+")
 _cl = lambda v, lo, hi: max(lo, min(int(v), hi))  # noqa: E731
 mux_ctl_path = lambda p: user_paths.workspace_state_dir(_Path(p)) / "plan-mux-ctl.json"  # noqa: E731
@@ -710,13 +711,19 @@ def shell_init_script(shell: str = "sh") -> str:
     return '_ce_should_wrap_plan() { [ -t 0 ] && [ -t 1 ] && [ -z "${CI:-}${CHAOS_ENGINE_PLAN_MUX:-}${TMUX:-}${ZELLIJ:-}${KITTY_WINDOW_ID:-}${WEZTERM_PANE:-}${WT_SESSION:-}" ] && [ "${CHAOS_ENGINE_PLAN_AUTO_PANE:-1}" != "0" ] && case "${CHAOS_ENGINE_PLAN_PANE_MODE:-auto}" in off|window) false;; *) command -v ce-plan >/dev/null 2>&1;; esac; }\n' + "\n".join(f'{x}() {{ if _ce_should_wrap_plan; then ce-plan wrap -- {x} "$@"; else command {x} "$@"; fi; }}' for x in _HOSTS) + "\n"
 
 def step_plan_key(rem: str, off: int, follow: bool, pg: int) -> tuple[int, int, bool, int, str]:
+    if not rem:
+        return (0, off, follow, 0, "")
     if m := _SGR_RE.match(rem):
         return (len(m.group(0)), (max(0, off - 2) if (cb := int(m.group(1))) == 64 else off + 2), False, 0, "scroll") if int(m.group(1)) in {64, 65} else (len(m.group(0)), off, follow, 0, "")
     for pfx, d in (("\x1b[A", -1), ("k", -1), ("\x1b[B", 1), ("j", 1), ("\x1b[5~", -pg), ("\x1b[6~", pg), ("\x1b[H", -99999), ("\x1b[1~", -99999), ("g", -99999), ("\x1b[F", 99999), ("\x1b[4~", 99999), ("G", 99999)):
         if rem.startswith(pfx): return len(pfx), max(0, off + d), False, 0, "scroll"
     if rem[0] == "f": return 1, off, True, 0, "follow"
     if rem[0] in {"+", "=", "]", "-", "_", "["}: return 1, off, follow, (+2 if rem[0] in {"+", "=", "]"} else -2), "resize"
-    return (1, off, follow, 0, "quit" if rem[0] in {"q", "\x03"} else "blur") if rem[0] in {"q", "\x03", "\x1b", "\t"} else (1, off, follow, 0, "")
+    if rem[0] in {"q", "\x03", "\t"}:
+        return (1, off, follow, 0, "quit" if rem[0] in {"q", "\x03"} else "blur")
+    if cm := _CSI_RE.match(rem):
+        return (len(cm.group(0)), off, follow, 0, "")
+    return (1, off, follow, 0, "blur") if rem[0] == "\x1b" else (1, off, follow, 0, "")
 
 class _WatchTty:
     def __init__(self, sink, active: bool, provider, root: Path) -> None:
@@ -769,6 +776,9 @@ def cli_open_or_pane(argv: list[str], usage: str, watch_fn) -> int:
     try: ns = p.parse_args(rest)
     except SystemExit: print(usage, end="", file=sys.stderr); return 2
     if ns.help: print(usage, end=""); return 0
+    if (ns.size is not None and ns.size <= 0) or (ns.rows is not None and ns.rows <= 0):
+        print("plan: --size and --rows must be positive integers", file=sys.stderr)
+        return 2
     if cmd != "pane" and ns.shell_init is not None: sys.stdout.write(shell_init_script(ns.shell_init or "sh")); return 0
     pos, dim, val, act = ns.position, (ns.size if ns.size is not None else ns.rows), (ns.value or ev), ns.action
     if cmd == "pane" or act in {"status", "close", "resize", "move", "toggle"}:

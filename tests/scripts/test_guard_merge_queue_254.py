@@ -380,5 +380,31 @@ class EmptyRepoValue254Test(unittest.TestCase):
                 self.assertIn("could not be read", reason)
 
 
+class DeleteBranchOperandParsing775Test(unittest.TestCase):
+    def test_value_operands_containing_d_do_not_trigger_has_delete_branch(self) -> None:
+        for command in (
+            "gh pr merge 10 -Rowner/docs",
+            "gh pr merge 10 -bupdated",
+            'gh pr merge 10 -b "-d"',
+            "gh pr merge 10 --body=--delete-branch",
+            "gh pr merge 10 --delete-branch=false",
+            "gh pr merge -- 10",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual("", GUARD.merge_before_ready_reason(command, probe=lambda _t, **_k: blocked()))
+
+    def test_actual_delete_branch_flags_still_block_merge_queue(self) -> None:
+        for command in (
+            "gh pr merge 10 -d",
+            "gh pr merge 10 --delete-branch",
+            "gh pr merge 10 --delete-branch=true",
+            "gh pr merge 10 -sd",
+        ):
+            with self.subTest(command=command):
+                reason = GUARD.merge_before_ready_reason(command, probe=lambda _t, **_k: blocked())
+                self.assertNotEqual("", reason)
+                self.assertTrue("--delete-branch" in reason or "BLOCKED" in reason, reason)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,10 +7,21 @@ from __future__ import annotations
 
 import re
 
-_HEADING = re.compile(r"(?im)^##[ \t]+enhancements[ \t]*$")
-_NEXT = re.compile(r"(?m)^##[ \t]+\S")
+_HEADING = re.compile(r"(?im)^(#{2,4})[ \t]+enhancements[ \t]*:?[ \t]*$")
+_ANY_HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)\s*$")
+_NESTED_PACK = re.compile(r"(?i)^evidence[ \t]+pack\b")
 _BULLET = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
-_MARK = re.compile(r"^(shipped|tracked|rejected|awaiting approval)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+_DISPOSITION_KINDS = r"shipped|tracked|rejected|awaiting approval"
+_MARK = re.compile(
+    rf"^(?:"
+    rf"`(?P<q1>{_DISPOSITION_KINDS})\s*:`|"
+    rf"`(?P<q2>{_DISPOSITION_KINDS})`\s*:|"
+    rf"\*\*(?P<b1>{_DISPOSITION_KINDS})\s*:\*\*|"
+    rf"\*\*(?P<b2>{_DISPOSITION_KINDS})\*\*\s*:|"
+    rf"(?P<p>{_DISPOSITION_KINDS})\s*:"
+    rf")\s*(?P<rest>.*?)\s*$",
+    re.IGNORECASE,
+)
 _URL = re.compile(
     r"https://github\.com/[^\s)]+/(?:pull|issues|commit)/[^\s)]+",
     re.IGNORECASE,
@@ -23,9 +34,12 @@ def _block(note: str) -> str | None:
     match = _HEADING.search(note or "")
     if match is None:
         return None
+    level = len(match.group(1))
     rest = (note or "")[match.end() :]
-    nxt = _NEXT.search(rest)
-    return rest[: nxt.start()] if nxt else rest
+    for heading in _ANY_HEADING.finditer(rest):
+        if len(heading.group(1)) <= level and not _NESTED_PACK.match(heading.group(2)):
+            return rest[: heading.start()]
+    return rest
 
 
 def _normalize(reason: str) -> str:
@@ -47,8 +61,15 @@ def _rows(block: str) -> tuple[list[str], list[tuple[str | None, str]]]:
             errors.append(f"unmarked enhancement: {body}")
             rows.append((None, body))
             continue
-        kind = mark.group(1).lower()
-        rest = mark.group(2).strip()
+        kind = next(
+            (
+                group
+                for group in (mark.group("q1"), mark.group("q2"), mark.group("b1"), mark.group("b2"), mark.group("p"))
+                if group is not None
+            ),
+            "",
+        ).lower()
+        rest = mark.group("rest").strip()
         if kind in {"shipped", "tracked"}:
             if _URL.search(rest) is None:
                 errors.append(f"{kind} enhancement lacks a GitHub URL: {body}")

@@ -178,6 +178,7 @@ Run each command on its own line. Do not join them with `&&` (PowerShell 5.1 rej
 `git fetch origin <default>`
 `git merge --ff-only origin/<default>`
 `python3 .chaos-engine/bootstrap.py --project . --repository <configured-upstream> --branch <default>`
+(in a primary harness source checkout, prefer `python3 installer/bootstrap.py --project . --repository <configured-upstream> --branch <default>` # repo-only; if an older installed overlay fails with `CE-UPGRADE-FAILED` / `MAX_SOURCE_BYTES`, re-run upstream `installer/bootstrap.py` or `install.sh` directly)
 and `python3 .chaos-engine/install.py doctor --project . --agent-summary`. If user-scope runtime (`user-receipt.json`) is active in the harness checkout, refresh it via `--scope user` as well. Reload host hooks and skills before the next turn so work builds on the merge. Do not call
 `install.py install` without `--source` and `--commit`. Replace
 `<configured-upstream>` with the adopter repository from installer identity.

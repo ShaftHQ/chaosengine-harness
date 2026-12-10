@@ -561,12 +561,18 @@ def _retrospective_closed(session_id: str, event: dict) -> bool:
     return "terminal-reflection-demanded" in activities
 
 
+_AWAITING_APPROVAL_PREFIX = _LazyPattern(
+    r"(?:`awaiting approval\s*:`|`awaiting approval`\s*:|\*\*awaiting approval\s*:\*\*|\*\*awaiting approval\*\*\s*:|awaiting approval\s*:)",
+    re.IGNORECASE,
+)
+
+
 def _learning_paid_by_note(event: dict) -> bool:
     """An awaiting-approval draft pays the Learning Session. No issue and no pull request."""
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
         message = event.get("lastAssistantMessage")
-    if not isinstance(message, str) or "awaiting approval:" not in message.casefold():
+    if not isinstance(message, str) or _AWAITING_APPROVAL_PREFIX.search(message) is None:
         return False
     # nothing actionable beside awaiting approval is not a close (#602).
     try:
@@ -2281,8 +2287,8 @@ def _invokes_pr_merge(parsed: list[str]) -> bool:
 
 def _parse_gh_pr_merge(
     arguments: list[str], initial_repo: str | None = None
-) -> tuple[str | object, str | None, bool]:
-    """Parse one ``gh pr merge`` argument tail into (target, repo, has_strategy).
+) -> tuple[str | object, str | None, bool, bool]:
+    """Parse one ``gh pr merge`` argument tail into (target, repo, has_strategy, has_delete_branch).
 
     ``target`` is the first positional token, ``""`` for the current branch, or
     ``_UNREADABLE_MERGE`` when a value flag or repository value is malformed.
@@ -2296,6 +2302,7 @@ def _parse_gh_pr_merge(
     target: str | object = ""
     repo: str | None = initial_repo
     has_strategy = False
+    has_delete_branch = False
     positional = False
     index = 2
     n = len(arguments)
@@ -2312,22 +2319,24 @@ def _parse_gh_pr_merge(
             if key == "--repo":
                 if sep:
                     if not value or value.startswith("-"):
-                        return _UNREADABLE_MERGE, None, False
+                        return _UNREADABLE_MERGE, None, False, False
                     repo = value
                 else:
                     if index + 1 >= n:
-                        return _UNREADABLE_MERGE, None, False
+                        return _UNREADABLE_MERGE, None, False, False
                     repo = arguments[index + 1]
                     if not repo or repo.startswith("-"):
-                        return _UNREADABLE_MERGE, None, False
+                        return _UNREADABLE_MERGE, None, False, False
                     index += 1
             elif key in _MERGE_STRATEGY_FLAGS or key == "--admin":
                 if not sep or value.casefold() != "false":
                     has_strategy = True
+            elif key == "--delete-branch":
+                has_delete_branch = (value.casefold() not in {"false", "0"}) if sep else True
             elif key in _MERGE_VALUE_FLAGS:
                 if not sep:
                     if index + 1 >= n:
-                        return _UNREADABLE_MERGE, None, False
+                        return _UNREADABLE_MERGE, None, False, False
                     index += 1
             index += 1
             continue
@@ -2340,23 +2349,27 @@ def _parse_gh_pr_merge(
                     has_strategy = True
                     cursor += 1
                     continue
+                if flag == "d":
+                    has_delete_branch = True
+                    cursor += 1
+                    continue
                 if flag in _MERGE_VALUE_SHORT:
                     raw = body[cursor + 1 :]
                     if raw == "":
                         if index + 1 >= n:
-                            return _UNREADABLE_MERGE, None, False
+                            return _UNREADABLE_MERGE, None, False, False
                         value = arguments[index + 1]
                         index += 1
                         if flag == "R":
                             if not value or value.startswith("-"):
-                                return _UNREADABLE_MERGE, None, False
+                                return _UNREADABLE_MERGE, None, False, False
                             repo = value
                     elif flag == "R":
                         if raw == "=" or raw.startswith("=-") or raw.startswith("-"):
-                            return _UNREADABLE_MERGE, None, False
+                            return _UNREADABLE_MERGE, None, False, False
                         value = raw[1:] if raw.startswith("=") else raw
                         if not value or value.startswith("-"):
-                            return _UNREADABLE_MERGE, None, False
+                            return _UNREADABLE_MERGE, None, False, False
                         repo = value
                     break
                 cursor += 1
@@ -2366,7 +2379,7 @@ def _parse_gh_pr_merge(
             target = arg
             positional = True
         index += 1
-    return target, repo, has_strategy
+    return target, repo, has_strategy, has_delete_branch
 
 
 def pull_request_merge_target(command: str) -> str | object | None:
@@ -2390,7 +2403,7 @@ def pull_request_merge_target(command: str) -> str | object | None:
     normalized, pre_repo = tail
     if pre_repo is _UNREADABLE_MERGE:
         return _UNREADABLE_MERGE
-    target, _repo, _has_strategy = _parse_gh_pr_merge(
+    target, _repo, _has_strategy, _has_delete_branch = _parse_gh_pr_merge(
         normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
     )
     return target

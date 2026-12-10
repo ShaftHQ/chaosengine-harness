@@ -583,13 +583,16 @@ def _banned_path(relative: str) -> bool:
 
 
 def line_ceiling(root: Path) -> list[str]:
-    """Root ``*.py`` plus every ``*.py`` under runtime/ and hooks/ over 1700 lines.
+    """Root ``*.py``, ``tool_entry(root)``, plus ``*.py`` under runtime/ and hooks/ over 1700 lines.
 
     A file whose first or second line contains GENERATED-BUNDLE-OK is exempt.
     """
     root = Path(root)
     failing: list[str] = []
     paths = sorted(root.glob("*.py"))
+    entry = tool_entry(root)
+    if entry.is_file():
+        paths.append(entry)
     for name in ("runtime", "hooks"):
         candidate = root / name
         if candidate.is_dir():
