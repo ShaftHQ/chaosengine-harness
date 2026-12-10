@@ -188,3 +188,30 @@ def test_auto_merge_arming_language_is_explicitly_negated():
                 relative = path.relative_to(ROOT).as_posix()
                 hits.append(f"{relative}: {sentence[:200]}")
     assert hits == []
+
+def test_issue_740_conftest_warns_below_314_and_stays_silent_on_314(monkeypatch, tmp_path: Path):
+    import types
+    import warnings
+    import tests.conftest as ce_conftest
+
+    contributing = _read("CONTRIBUTING.md")
+    assert "uv run --no-project --offline --python 3.14" in contributing
+
+    dummy_cfg = types.SimpleNamespace()
+    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok"))
+
+    with warnings.catch_warnings(record=True) as caught_old:
+        warnings.simplefilter("always")
+        monkeypatch.setattr(ce_conftest.sys, "version_info", (3, 12, 3, "final", 0))
+        ce_conftest.pytest_configure(dummy_cfg)
+    assert any("Python 3.14+" in str(w.message) and "uv run" in str(w.message) for w in caught_old)
+
+    with warnings.catch_warnings(record=True) as caught_current:
+        warnings.simplefilter("always")
+        monkeypatch.setattr(ce_conftest.sys, "version_info", (3, 14, 0, "final", 0))
+        ce_conftest.pytest_configure(dummy_cfg)
+    assert not any("Python 3.14+" in str(w.message) for w in caught_current)
+
+    fake_stdlib = types.ModuleType("fake_stdlib_in_tmp")
+    fake_stdlib.__file__ = str(Path(ce_conftest.sys.base_prefix) / "posixpath.py")
+    assert not ce_conftest._module_from_temp(fake_stdlib, ("/tmp/",))

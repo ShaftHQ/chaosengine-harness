@@ -248,11 +248,34 @@ def _payload_tool_call_id(payload: dict) -> str:
     return str(value)
 
 
-def apply_matchers(path: pathlib.Path, data: str | None, event: str | None) -> str | None:
-    try:
-        ev = json.loads(data or "{}")
-    except ValueError:
-        return data
+_REGEX_META = frozenset(".^$*+?{}[]\\|()")
+
+def _tool_matches_policy(entries: list[str], tool: str) -> bool:
+    folded = tool.casefold()
+    regex_parts: list[str] = []
+    for item in entries:
+        if not any(ch in _REGEX_META for ch in item):
+            if folded == item.casefold():
+                return True
+        else:
+            regex_parts.append(item)
+    if not regex_parts:
+        return False
+    return bool(re.fullmatch("(?:" + "|".join(regex_parts) + ")", tool, re.I))
+
+def apply_matchers(
+    path: pathlib.Path,
+    data: str | None,
+    event: str | None,
+    parsed_ev: dict | None = None,
+) -> str | None:
+    if parsed_ev is not None:
+        ev = parsed_ev
+    else:
+        try:
+            ev = json.loads(data or "{}")
+        except ValueError:
+            return data
     if not isinstance(ev, dict):
         return data
     if event is not None and not ev.get("hook_event_name") and not ev.get("hookEventName"):
@@ -274,15 +297,13 @@ def apply_matchers(path: pathlib.Path, data: str | None, event: str | None) -> s
         )
         else ""
     )
+    if not key:
+        return data
     try:
-        pol = (
-            json.loads((path.parent / "matchers.json").read_text(encoding="utf-8"))
-            if key
-            else None
-        )
+        pol = json.loads((path.parent / "matchers.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pol = None  # matchers.json missing or invalid; do not filter tools
-    if pol and not re.fullmatch("(?:" + "|".join(pol[key]) + ")", tool, re.I):
+    if pol and isinstance(pol.get(key), list) and not _tool_matches_policy(pol[key], tool):
         if key == "preventive":
             _preventive_allow()
         print("{}")
@@ -338,12 +359,17 @@ def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:
     path = pathlib.Path(__file__).resolve().with_name("fast_path.py")
     if not path.is_file():
         return False
-    namespace: dict[str, object] = {"__name__": "_ce_launch_fast_path", "__file__": str(path)}
-    try:
-        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)  # noqa: S102 - one sibling, not a part loader
-    except OSError:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_ce_launch_fast_path", path)
+    if spec is None or spec.loader is None:
         return False
-    handled = namespace.get("handled")
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError):
+        return False
+    handled = getattr(mod, "handled", None)
     if not (callable(handled) and handled(data, cwd)):
         return False
     note = _fast_budget_note(data, cwd)

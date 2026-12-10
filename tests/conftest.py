@@ -130,26 +130,58 @@ def _path_in_temp(candidate: object, prefixes: tuple[str, ...]) -> bool:
     return norm.startswith(prefixes)
 
 
-def _module_from_temp(module: object, prefixes: tuple[str, ...]) -> bool:
+def _protected_runtime_prefixes() -> tuple[str, ...]:
+    import sysconfig
+
+    roots: set[str] = set()
+    candidates = [
+        _ROOT,
+        sys.prefix,
+        sys.base_prefix,
+        sys.exec_prefix,
+        sys.base_exec_prefix,
+        *sysconfig.get_paths().values(),
+    ]
+    for item in candidates:
+        if not item:
+            continue
+        try:
+            roots.add(os.path.normcase(os.path.abspath(os.fspath(item))))
+            roots.add(os.path.normcase(str(Path(item).resolve())))
+        except OSError:
+            continue
+    return tuple(p if p.endswith(os.sep) else p + os.sep for p in roots)
+
+_PROTECTED_IMPORT_PREFIXES = _protected_runtime_prefixes()
+
+def _module_from_temp(
+    module: object,
+    prefixes: tuple[str, ...],
+    protected: tuple[str, ...] = _PROTECTED_IMPORT_PREFIXES,
+) -> bool:
     mod_dict = getattr(module, "__dict__", None)
     if not isinstance(mod_dict, dict):
         return False
     mod_file = mod_dict.get("__file__")
     if mod_file is None:
         return False
+    if protected and _path_in_temp(mod_file, protected):
+        return False
     return _path_in_temp(mod_file, prefixes)
-
 
 @pytest.fixture(autouse=True)
 def _isolate_temp_imports():
     """Drop temp-dir sys.path entries and sys.modules cached from temporary overlays."""
     saved_path = list(sys.path)
+    preloaded = set(sys.modules)
     try:
         yield
     finally:
         prefixes = _temp_prefixes()
         sys.path[:] = saved_path
         for name, module in list(sys.modules.items()):
+            if name in preloaded:
+                continue
             if _module_from_temp(module, prefixes):
                 sys.modules.pop(name, None)
                 parent_name, _, attr = name.rpartition(".")
@@ -160,11 +192,20 @@ def _isolate_temp_imports():
                     except AttributeError:
                         pass
 
+PYTHON_314_UV_HINT = (
+    "uv run --no-project --offline --python 3.14 "
+    "--with pytest --with pyyaml --with pytest-xdist "
+    "python -m pytest -q -n auto tests"
+)
 
 def pytest_configure(config):
+    fast_env = select_fast_temp_and_pycache()
     if sys.pycache_prefix is None and not sys.dont_write_bytecode:
-        fast_env = select_fast_temp_and_pycache()
         sys.pycache_prefix = fast_env["PYTHONPYCACHEPREFIX"]
+    if os.name != "nt" and fast_env.get("TMPDIR", "").startswith("/dev/shm/") and not (os.statvfs("/dev/shm").f_flag & getattr(os, "ST_NOEXEC", 0)):
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            os.environ.setdefault(key, fast_env[key])
+        tempfile.tempdir = None
     worker = getattr(config, "workerinput", None)
     worker_id = None
     if isinstance(worker, dict):
@@ -173,6 +214,16 @@ def pytest_configure(config):
     updated = grok_sandbox_env(dict(os.environ), worker_id=worker_id, real_home=real)
     os.environ.update(updated)
     if worker is None:
+        if sys.version_info < (3, 14):
+            import warnings
+
+            found = ".".join(str(part) for part in sys.version_info[:3])
+            warnings.warn(
+                f"ChaosEngine installer and hook suites require Python 3.14+ (running {found}). "
+                f"Run with uv-managed Python 3.14: {PYTHON_314_UV_HINT}",
+                UserWarning,
+                stacklevel=1,
+            )
         if not os.environ.get("CE_OVERLAY_SESSION_ID"):
             os.environ["CE_OVERLAY_SESSION_ID"] = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         if "real" not in _STATE:

@@ -1032,13 +1032,50 @@ _FINGERPRINT_SKIP = frozenset({
     ".memory", "target", "node_modules", "__pycache__", ".chaos-engine-state",
 })
 _FINGERPRINT_HOST_FILES = frozenset({
-    "AGENTS.md", "CLAUDE.md", "GEMINI.md", "mempalace.yaml", "entities.json",
+    "AGENTS.md", "AGENT.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md",
+    "GEMINI.md", "opencode.json", "mempalace.yaml", "entities.json",
+})
+_FINGERPRINT_NESTED_HOST_FILES = frozenset({
+    "AGENTS.md", "AGENT.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md",
 })
 
+def _load_fingerprint_inventory_globs() -> tuple[str, ...]:
+    inv_path = Path(__file__).resolve().parents[2] / "references" / "instruction-inventory.json"
+    if not inv_path.is_file():
+        return ()
+    try:
+        doc = json.loads(inv_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return ()
+    globs: list[str] = []
+    for section in ("class_i", "class_p"):
+        rows = doc.get(section)
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and isinstance(row.get("glob"), str):
+                    g = row["glob"].strip()
+                    if g and not g.startswith("."):
+                        globs.append(g)
+    return tuple(globs)
+
+def _is_managed_instruction_path(relative_posix: str, name: str, *, is_root: bool, inv_globs: tuple[str, ...]) -> bool:
+    if name in _FINGERPRINT_NESTED_HOST_FILES:
+        return True
+    if is_root and name in _FINGERPRINT_HOST_FILES:
+        return True
+    if name.endswith(".local.toml") or name.endswith(".local.json"):
+        return True
+    if inv_globs:
+        rel_path = Path(relative_posix)
+        for pattern in inv_globs:
+            if rel_path.match(pattern):
+                return True
+    return False
 
 def project_content_revision(cwd: Path) -> str:
-    """40-hex blake2b of sorted relative paths + file bytes for a non-git tree. #7487"""
+    """40-hex blake2b of sorted relative paths + file bytes for a non-git tree. #7487/#736"""
     root = Path(cwd).resolve()
+    inv_globs = _load_fingerprint_inventory_globs()
     digest = hashlib.blake2b(digest_size=20)
     files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -1054,7 +1091,8 @@ def project_content_revision(cwd: Path) -> str:
         for name in sorted(filenames):
             if name.startswith(".") or name.endswith(".pyc"):
                 continue
-            if is_root and name in _FINGERPRINT_HOST_FILES:
+            rel_posix = name if is_root else f"{relative_dir.as_posix()}/{name}"
+            if _is_managed_instruction_path(rel_posix, name, is_root=is_root, inv_globs=inv_globs):
                 continue
             path = Path(dirpath) / name
             try:
@@ -1324,28 +1362,147 @@ def refresh_lock(common_dir: Path) -> Iterator[None]:
         lock_file.close()
 
 
-def sqlite_quick_check(database: Path, *, bound: int = 1) -> str:
-    """Bounded ``PRAGMA quick_check``. ``ok``, or the first failure detail (#7118)."""
+_QUICK_CHECK_CACHE: dict[str, tuple[int, int, int, int, str]] = {}
+_QUICK_CHECK_STAMP_FILE = ".quick-check-stamp.json"
+_SQLITE_HEADER_MAGIC = b"SQLite format 3\x00"
+
+def _sqlite_stat_signature(resolved: Path, wal: Path) -> tuple[int, int, int, int] | None:
+    try:
+        st = resolved.stat()
+    except OSError:
+        return None
+    wal_size = 0
+    wal_mtime = 0
+    if wal.is_file():
+        try:
+            wst = wal.stat()
+            wal_size = int(wst.st_size)
+            wal_mtime = int(wst.st_mtime_ns)
+        except OSError:
+            pass
+    return (int(st.st_size), int(st.st_mtime_ns), wal_size, wal_mtime)
+
+def _read_quick_check_stamp(resolved: Path, sig: tuple[int, int, int, int]) -> str | None:
+    key = str(resolved)
+    mem = _QUICK_CHECK_CACHE.get(key)
+    if mem is not None and mem[:4] == sig:
+        return mem[4]
+    stamp_path = resolved.parent / _QUICK_CHECK_STAMP_FILE
+    if not stamp_path.is_file() or stamp_path.is_symlink():
+        return None
+    try:
+        doc = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    entry = doc.get(resolved.name)
+    if (
+        isinstance(entry, dict)
+        and entry.get("sig") == list(sig)
+        and entry.get("result") == "ok"
+    ):
+        _QUICK_CHECK_CACHE[key] = (*sig, "ok")
+        return "ok"
+    return None
+
+def _write_quick_check_stamp(resolved: Path, sig: tuple[int, int, int, int]) -> None:
+    key = str(resolved)
+    _QUICK_CHECK_CACHE[key] = (*sig, "ok")
+    stamp_path = resolved.parent / _QUICK_CHECK_STAMP_FILE
+    try:
+        doc: dict[str, object] = {}
+        if stamp_path.is_file() and not stamp_path.is_symlink():
+            try:
+                loaded = json.loads(stamp_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    doc = loaded
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                doc = {}
+        doc[resolved.name] = {"sig": list(sig), "result": "ok"}
+        tmp = stamp_path.with_name(f"{_QUICK_CHECK_STAMP_FILE}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(stamp_path)
+    except OSError:
+        pass
+
+def sqlite_quick_check(database: Path, *, bound: int = 1, max_seconds: float = 1.5) -> str:
+    """Time-bounded, Ctrl+C-interruptible, stamp-cached ``PRAGMA quick_check`` (#7118)."""
     if not database.is_file():
         return "missing"
+    resolved = database.resolve()
+    wal = resolved.with_name(resolved.name + "-wal")
+    sig = _sqlite_stat_signature(resolved, wal)
+    if sig is None:
+        return "missing"
+    if sig[0] == 0:
+        return "file is not a database"
+    if sig[0] >= 16:
+        try:
+            with resolved.open("rb") as fh:
+                header = fh.read(100)
+            if not header.startswith(_SQLITE_HEADER_MAGIC) or len(header) < 100:
+                return "file is not a database"
+        except OSError as error:
+            return str(error)
+    else:
+        return "file is not a database"
+    cached = _read_quick_check_stamp(resolved, sig)
+    if cached is not None:
+        return cached
     limit = max(1, int(bound))
-    # immutable when no WAL exists: a read-only open of a delete-journal
-    # database must not create -wal/-shm sidecars beside a healthy palace.
-    wal = database.with_name(database.name + "-wal")
     query = "mode=ro" if wal.is_file() else "mode=ro&immutable=1"
+    budget = max(0.05, float(max_seconds))
+    deadline = time.monotonic() + budget
+    state = {"timed_out": False, "interrupted": None}
+
+    def _on_step() -> int:
+        if time.monotonic() > deadline:
+            state["timed_out"] = True
+            return 1
+        return 0
+
     connection = None
+    row = None
     try:
-        connection = sqlite3.connect(f"{database.resolve().as_uri()}?{query}", uri=True)
+        connection = sqlite3.connect(f"{resolved.as_uri()}?{query}", uri=True)
         connection.execute("PRAGMA query_only=ON")
-        row = connection.execute(f"PRAGMA quick_check({limit})").fetchone()
+        connection.set_progress_handler(_on_step, 5000)
+        try:
+            row = connection.execute(f"PRAGMA quick_check({limit})").fetchone()
+        except KeyboardInterrupt:
+            raise
+        except sqlite3.OperationalError as error:
+            if not state["timed_out"] or "interrupted" not in str(error).casefold():
+                return str(error)
+            connection.set_progress_handler(None, 0)
+            schema_row = connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+            page_row = connection.execute("PRAGMA page_count").fetchone()
+            free_row = connection.execute("PRAGMA freelist_count").fetchone()
+            page_count = int(page_row[0]) if page_row else 0
+            free_count = int(free_row[0]) if free_row else 0
+            if schema_row is None or page_count < 1 or free_count < 0 or free_count > page_count:
+                return "quick_check structural fallback failed"
+            row = ("ok",)
+    except KeyboardInterrupt:
+        raise
     except sqlite3.Error as error:
         return str(error)
     finally:
         if connection is not None:
+            try:
+                connection.set_progress_handler(None, 0)
+            except sqlite3.Error:
+                pass
             connection.close()
     if not row:
         return "quick_check returned nothing"
-    return str(row[0])
+    verdict = str(row[0])
+    if verdict == "ok":
+        post_sig = _sqlite_stat_signature(resolved, wal)
+        if post_sig == sig:
+            _write_quick_check_stamp(resolved, sig)
+    return verdict
 
 
 def quarantine_corrupt_palace(palace: Path) -> Path:

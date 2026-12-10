@@ -804,6 +804,7 @@ def _is_ce_self_cleanup_entry(
     *,
     adopted: dict[str, str],
     primary: Path | None,
+    allow_gitignored: bool = False,
 ) -> tuple[bool, str]:
     """Return (allowed, display_rel) for a git status porcelain line inside a linked worktree."""
     code = porcelain_line[:2] if len(porcelain_line) >= 2 else ""
@@ -818,6 +819,16 @@ def _is_ce_self_cleanup_entry(
         rel = rel[2:]
     if code not in {"??", "!!"}:
         return False, rel
+    if code == "!!" and allow_gitignored:
+        rel_clean = rel.rstrip("/")
+        candidate = wt_path / rel_clean
+        try:
+            wt_resolved = wt_path.resolve()
+            parent_resolved = candidate.parent.resolve()
+            if parent_resolved == wt_resolved or wt_resolved in parent_resolved.parents:
+                return True, rel_clean
+        except OSError:
+            pass
     is_dir_entry = rel.endswith("/")
     rel_clean = rel.rstrip("/")
     target = _safe_rel_within(wt_path, rel_clean)
@@ -876,6 +887,7 @@ def _remaining_non_ce_dirty(
     lines: list[str] | None = None,
     scope_path: Path | None = None,
     primary: Path | None = None,
+    allow_gitignored: bool = False,
 ) -> list[str]:
     if lines is None:
         args = ["status", "--porcelain", "--ignored", "--untracked-files=all"]
@@ -892,7 +904,11 @@ def _remaining_non_ce_dirty(
     remaining: list[str] = []
     for line in lines:
         ok, display_rel = _is_ce_self_cleanup_entry(
-            wt_path, line, adopted=adopted, primary=primary_root
+            wt_path,
+            line,
+            adopted=adopted,
+            primary=primary_root,
+            allow_gitignored=allow_gitignored,
         )
         if not ok:
             remaining.append(display_rel)

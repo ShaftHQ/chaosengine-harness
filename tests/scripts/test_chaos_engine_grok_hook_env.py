@@ -120,8 +120,12 @@ class GrokHookEnvRefTest(unittest.TestCase):
             launch_dir = Path(temporary) / ".chaos-engine/hooks"
             launch_dir.mkdir(parents=True)
             shutil.copy2(hooks_root(ROOT) / "launch.py", launch_dir / "launch.py")
+            (Path(temporary) / ".chaos-engine-state").mkdir(exist_ok=True)
+            (Path(temporary) / ".chaos-engine-state/hook-python").write_text(__import__("sys").executable + "\n", encoding="utf-8")
             environment = os.environ.copy()
-            environment.pop("CLAUDE_PROJECT_DIR", None)
+            for _k in ("CLAUDE_PROJECT_DIR", "BASH_ENV", "ENV"):
+                environment.pop(_k, None)
+            environment["HOME"] = str(temporary)
             if windows:
                 environment["OS"] = "Windows_NT"
                 command = HOSTS.chaos_guard_locator_command(windows=True, host="grok")

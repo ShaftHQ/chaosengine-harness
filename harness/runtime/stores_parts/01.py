@@ -809,6 +809,7 @@ def refresh(
     if_stale: bool = False,
     components: frozenset[str] | set[str] | None = None,
     runner: Runner | None = None,
+    sync_origin: bool = True,
 ) -> int:
     """Pull origin default branch when applicable, then index shared stores (#488).
 
@@ -873,7 +874,8 @@ def refresh(
     if common is None:
         raise RuntimeError("store refresh requires a git repository")
 
-    _ensure_default_branch_synced(cwd)
+    if sync_origin and os.environ.get("CHAOS_ENGINE_OFFLINE") != "1":
+        _ensure_default_branch_synced(cwd)
 
     def current() -> bool:
         return all(_component_current(cwd, name) for name in selected)

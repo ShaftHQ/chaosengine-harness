@@ -285,8 +285,7 @@ def _refresh_shared_store(project: Path, component: str) -> str:
         return "skipped-test"
     try:
         stores = _load_stores_module()
-        # #7487: non-git graphify refreshes against a content fingerprint.
-        stores["refresh"](project, if_stale=True, components=frozenset({component}))
+        stores["refresh"](project, if_stale=True, components=frozenset({component}), sync_origin=False)
     except (OSError, RuntimeError, ValueError) as error:
         return f"skipped: {error}"
     return "current"

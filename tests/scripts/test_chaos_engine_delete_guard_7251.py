@@ -1572,5 +1572,45 @@ class ConsolidatedDeleteGuard237_240_251Test(_RepoGuardBase):
         self.assertLess(time.monotonic() - t0, 5.0)
 
 
+
+class TestIssue735MergedWorktreeIgnoredCacheCleanup(unittest.TestCase):
+    def test_merged_worktree_with_gitignored_caches_allows_force_remove_while_dirty_or_unmerged_blocks(self):
+        dg = GUARD
+        with tempfile.TemporaryDirectory() as td:
+            origin = Path(td) / "origin.git"
+            primary = Path(td) / "primary"
+            wt = Path(td) / "wt-merged"
+            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(primary)], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.email", "t@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.name", "Tester"], check=True)
+            (primary / ".gitignore").write_text("target/\n.pytest_cache/\nnode_modules\n", encoding="utf-8")
+            (primary / "README.md").write_text("hi\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(primary), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(primary), "commit", "-qm", "init"], check=True)
+            subprocess.run(["git", "-C", str(primary), "push", "-q", "-u", "origin", "main"], check=True)
+            subprocess.run(["git", "-C", str(primary), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], check=True)
+
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "-b", "feat/done", str(wt), "main"], check=True)
+            (wt / "target" / "classes").mkdir(parents=True)
+            (wt / "target" / "classes" / "A.class").write_bytes(b"cafe")
+            (wt / ".pytest_cache").mkdir()
+            (wt / ".pytest_cache" / "v").write_text("cache", encoding="utf-8")
+            ext_nm = Path(td) / "shared_node_modules"
+            ext_nm.mkdir()
+            (wt / "node_modules").symlink_to(ext_nm, target_is_directory=True)
+
+            self.assertEqual("", dg._worktree_remove_reason(wt, forced=True))
+
+            untracked = wt / "notes.txt"
+            untracked.write_text("wip\n", encoding="utf-8")
+            self.assertIn("dirty/untracked", dg._worktree_remove_reason(wt, forced=True))
+            untracked.unlink()
+
+            (wt / "README.md").write_text("unmerged\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(wt), "add", "README.md"], check=True)
+            subprocess.run(["git", "-C", str(wt), "commit", "-qm", "wip"], check=True)
+            self.assertIn("not merged", dg._worktree_remove_reason(wt, forced=True))
+
 if __name__ == "__main__":
     unittest.main()
