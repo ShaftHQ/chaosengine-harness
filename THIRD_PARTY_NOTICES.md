@@ -117,3 +117,24 @@ Original ChaosEngine code/prose inspired by MIT-licensed ideas (zero copied upst
 - **mattpocock/skills** (`GLOSSARY.md` slices) — MIT, Copyright (c) Matt Pocock (`https://github.com/mattpocock/skills`).
 - **andrej-karpathy-skills** (surgical scope) — MIT, Copyright (c) Multica AI / Andrej Karpathy (`https://github.com/multica-ai/andrej-karpathy-skills`).
 - **jensai-skills** (8-state UI check) — MIT, Copyright (c) Jens (`https://github.com/NulightJens/jensai-skills`).
+
+## ArtCraft suite add-on (optional)
+
+Optional `addons/artcraft-suite/` ships `scripts/artcraft_ctl.py` (stdlib Python) and 3 ChaosEngine-only tool skills (`artcraft-studio`, `artcraft-services`, `tokencraft`), while pointing to the 26 canonical `MIT OR Apache-2.0` tool skills in `storytold/craft-ai-integrations` (`crates/app/ai-mcp/skills/`) without duplicating them in git; `artcraft_ctl.py sync-skills` caches those upstream guides into user space (`~/.local/opt/artcraft/skills`) on demand.
+
+- Official ArtCraft desktop, CLI, launcher, and MCP gateway repositories
+  (`https://github.com/storytold/*`) and approved community repositories
+  (`tangency-labs/solidcraft`, `UCSLabs/mailcraft`,
+  `AlienTechSoftware/notecraft`) are downloaded by the user on demand into user
+  space (`~/.local/opt/artcraft`) from upstream releases or built from upstream
+  source.
+- `storytold/tokencraft` is licensed upstream under `AGPL-3.0-only`; ChaosEngine
+  ships zero TokenCraft code and interacts strictly over external CLI, HTTP, or
+  JSON-RPC MCP process boundaries when the user runs their own instance.
+- `addons/artcraft-suite/skills/video-restore-relight/` documents commercial-safe
+  CLI workflows referencing user-fetched permissive upstream tools (zero weights
+  or source bundled): `Marigold`, `MediaPipe`, `Light-A-Video`, `Relit-LiVE`,
+  `MODNet`, `ViTMatte`, `SAM 2.1`, `OpenImageDenoise`, `BasicVSR++`, `SeedVR2`,
+  `FlashVSR` (`Apache-2.0`); `IC-Light` (`Apache-2.0` + `CreativeML OpenRAIL-M`);
+  `BEN2`, `BiRefNet`, `FidelityFX CAS` (`MIT`); `Real-ESRGAN`, `OpenColorIO`
+  (`BSD-3-Clause`); `libplacebo` (`LGPL-2.1+`); `DeepFilterNet3` (`MIT OR Apache-2.0`).

@@ -399,3 +399,117 @@ def test_issue_711_avatar_rig_shorts_dubbing_c2pa_and_course_studio(tmp_path: Pa
     assert cp.check_course_preflight({"ai_disclosure_present": True, "pricing": {"amount": 49, "coupon_expires": "2099-01-01"}, "chapters": [{"id": "01", "caption_path": "01.srt", "lufs": -16.0, "deck": {"width": 1920, "height": 1080, "fg": "#FFFFFF", "bg": "#0D1117"}}]}, today="2026-12-09")["status"] == "PASS"
     assert cp.check_course_preflight({"ai_disclosure_present": False, "pricing": {"amount": -5, "coupon_expires": "2020-01-01"}, "chapters": [{"id": "01", "caption_path": "", "lufs": -30.0, "deck": {"width": 1280, "height": 720, "fg": "#777777", "bg": "#666666"}}]}, today="2026-12-09")["status"] == "FAIL"
     assert "course-studio" in (ROOT / "harness" / "runtime" / "install_options.py").read_text(encoding="utf-8")
+
+
+    # 6. Studio Master v7.3: DriveFolderClient (mock HTTP + /favicon.ico OAuth resilience + .superseded skip + (Done) rename) & violet-safe chroma key
+    import http.server, threading, urllib.parse, urllib.request, zipfile
+    assert sp.parse_drive_id("https://drive.google.com/drive/folders/1IX7VL4j0M1-AJmmV5lJAmg9RvqvVi4sJ") == "1IX7VL4j0M1-AJmmV5lJAmg9RvqvVi4sJ"
+    diag = sp.oauth_preflight_diagnostics("proj-123")
+    assert "auth/audience?project=proj-123" in diag and "drive.googleapis.com?project=proj-123" in diag
+    assert "-vn" in sp.build_audio_only_stem_args(tmp_path / "in.mp4", tmp_path / "out.m4a", 45.0)
+
+    # Violet interior pixel survives strict #FF00FF chroma key while pure #FF00FF corners become transparent
+    grid = [[(255, 0, 255, 255) for _ in range(7)] for _ in range(7)]
+    for yy in range(2, 5):
+        for xx in range(2, 5):
+            grid[yy][xx] = (142, 58, 222, 255)
+    keyed = matte_mod.chroma_key_rgba_grid(grid)
+    assert keyed[0][0][3] == 0 and keyed[3][3][3] == 255 and keyed[3][3][2] == 222
+    decontam = matte_mod.decontaminate_foreground_halo_rgb((0.75, 0.75, 0.75), (0.9, 0.9, 0.9), 0.5)
+    assert decontam[0] < 0.75 and "cas=0.45" in matte_mod.hd_portrait_restore_filterchain("lut.png")
+
+    # Exclusive-console unmentioned logo guard, callout dwell floor, and 2-frame ping-pong loop rejection
+    v7_errs = sp.audit_studio_master_v7_guards(
+        spoken_script="FromSoftware crafted Gothic environmental mysteries.",
+        visible_logos=["PlayStation 4", "FromSoftware"],
+        callouts=[{"duration_s": 1.2}, {"duration_s": 2.7}],
+        sprite_sequences=[{"frames": ["a.png", "b.png"], "loop": True}, {"frames": ["1.png", "2.png", "3.png"], "loop": False}],
+    )
+    assert len(v7_errs) == 3 and any("PlayStation 4" in e for e in v7_errs)
+
+    # Mock OAuth + Drive v3 server test (/favicon.ico before ?code=, Doc export, .superseded skip, resumable upload, idempotent (Done) rename)
+    ep_zip_buf = tmp_path / "bundle_v7.zip"
+    with zipfile.ZipFile(ep_zip_buf, "w") as zf:
+        zf.writestr("SKILL.md", "# studio kit\n")
+    state = {"folder_name": "Gothic Mystery Episode", "uploaded": []}
+
+    class _MockDriveHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            if self.path == "/token":
+                self._json(200, {"access_token": "tok_ok", "refresh_token": "ref_ok"})
+            elif self.path.startswith("/upload/drive/v3/files"):
+                self.send_response(200)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/upload_session/1")
+                self.end_headers()
+            else:
+                self._json(404, {})
+
+        def do_PUT(self):  # noqa: N802
+            n = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(n)
+            state["uploaded"].append(n)
+            self._json(200, {"id": "up_1", "name": "final.mp4"})
+
+        def do_PATCH(self):  # noqa: N802
+            n = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
+            state["folder_name"] = body["name"]
+            self._json(200, {"id": "fold_1234567890", "name": state["folder_name"]})
+
+        def do_GET(self):  # noqa: N802
+            if "/export?" in self.path:
+                self.send_response(200); self.end_headers(); self.wfile.write(b"script text")
+            elif "alt=media" in self.path:
+                self.send_response(200); self.end_headers(); self.wfile.write(ep_zip_buf.read_bytes())
+            elif self.path.startswith("/drive/v3/files/fold_1234567890"):
+                self._json(200, {"id": "fold_1234567890", "name": state["folder_name"], "mimeType": "application/vnd.google-apps.folder"})
+            elif self.path.startswith("/drive/v3/files?"):
+                self._json(200, {"files": [
+                    {"id": "old_z", "name": "old.superseded", "mimeType": "application/zip", "modifiedTime": "2026-12-09T01:00:00Z"},
+                    {"id": "doc_1", "name": "Script", "mimeType": "application/vnd.google-apps.document", "modifiedTime": "2026-12-09T02:00:00Z"},
+                    {"id": "zip_1", "name": "all_in_one.zip", "mimeType": "application/zip", "modifiedTime": "2026-12-09T03:00:00Z"},
+                ]})
+            else:
+                self._json(404, {})
+
+        def _json(self, code, payload):
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(raw)
+
+        def log_message(self, *args):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockDriveHandler)
+    t_srv = threading.Thread(target=srv.serve_forever, daemon=True)
+    t_srv.start()
+    base_url = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        sec_file = tmp_path / "client_secret.json"
+        sec_file.write_text(json.dumps({"installed": {"client_id": "cid", "client_secret": "csec", "project_id": "p1"}}), encoding="utf-8")
+        tok_out = tmp_path / "oauth.json"
+        orig_wb = sp.webbrowser.open
+        def _fake_wb(url: str) -> bool:
+            redir = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["redirect_uri"][0]
+            def _hit():
+                urllib.request.urlopen(f"{redir}/favicon.ico", timeout=5).read()
+                urllib.request.urlopen(f"{redir}/?code=ok_code", timeout=5).read()
+            threading.Thread(target=_hit, daemon=True).start()
+            return True
+        sp.webbrowser.open = _fake_wb
+        try:
+            ores = sp.interactive_oauth_login(sec_file, tok_out, token_url=f"{base_url}/token", open_browser=True)
+        finally:
+            sp.webbrowser.open = orig_wb
+        assert ores["access_token"] == "tok_ok" and tok_out.is_file()
+
+        dc = sp.DriveFolderClient("tok_ok", api_base=base_url)
+        wdir = tmp_path / "work"
+        pulled = dc.pull_workspace("fold_1234567890", wdir)
+        assert len(pulled["downloadedFiles"]) == 2 and (wdir / "episode" / "SKILL.md").is_file()
+        (wdir / "output" / "render_final.mp4").write_bytes(b"mp4bytes")
+        comp = dc.complete_workspace("fold_1234567890", wdir, prefix="(Done) ", cleanup=False)
+        assert comp["folderRename"]["renamed"] is True and state["folder_name"].startswith("(Done) ")
+        assert dc.mark_folder_done("fold_1234567890", prefix="(Done) ")["renamed"] is False
+    finally:
+        srv.shutdown()
+        srv.server_close()

@@ -24,3 +24,8 @@ Load when bumping dependencies, configuring lockfiles, auditing CVEs/SBOMs, cura
 - **SemVer contract:** `MAJOR` = breaking public API/schema/CLI removal, `MINOR` = backwards-compatible capability, `PATCH` = bug/security fix.
 - **Changelog curation:** group entries cleanly (`Breaking`, `Added`, `Fixed`, `Security`, `Deprecated`) citing PR/issue numbers; exclude internal noise commits.
 - **Reproducible artifacts:** verify version tags match package manifests, publish checksums (`.sha256`) + build attestation, and test clean install/upgrade from the built artifact.
+
+## 4. Bundled Tarball Advisories & Advisory Floor Tests
+
+- **Bundled `.tgz` (`inBundle: true`) transitive packages:** `package.json` `overrides` do not rewrite nested dependencies physically packed inside upstream `bundleDependencies` tarballs unpacked by `npm ci --ignore-scripts`. Pair lockfile hoisting with post-`npm ci` disk replacement for below-floor bundled copies.
+- **Gate triggers & semver floor assertions:** Include `**/package.json` and `**/package-lock.json` in CI dependency-review path filters, and assert semver `>=` advisory floors in unit tests rather than exact version literals that block future patch upgrades.

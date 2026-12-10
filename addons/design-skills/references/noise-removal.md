@@ -56,3 +56,7 @@ Synthetic voice from D17 is already clean; skip this card for it.
 
 FFmpeg audio filter documentation; DeepFilterNet (MIT or Apache-2.0);
 RNNoise (BSD-3-Clause engine; model files vary).
+
+## Natural Treated-Studio Parallel Blend (`85% Wet / 15% Dry`)
+
+- Avoid brickwall neural noise gating that strips vocal air: cap `DeepFilterNet3` attenuation at `--atten-lim 14`, notch boxy small-room reflections (`-2.0 dB` at `280 Hz`, `width=1.2` octaves + `afftdn=nf=-16`), apply transparent `2.0:1` soft-knee compression (`attack=12ms:release=90ms`) + `+1.2 dB` high-shelf air at `4.2 kHz`, and parallel-blend `85%` processed wet vocal with `15%` high-passed dry mic signal before normalizing to `-14.0 LUFS` (`TP <= -1.5 dBTP`) on a single continuous zero-click master audio bus.

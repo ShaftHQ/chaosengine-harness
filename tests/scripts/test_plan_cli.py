@@ -279,13 +279,18 @@ def test_watch_scroll_and_live_pty_and_tmux_dock(tmp_path, monkeypatch, capsys):
     th = threading.Thread(target=lambda: rcs.append(plan_pane.run_frozen_pane_dock(tmp_path, [sys.executable, str(cp)], position="bottom", size=9, tty_in_fd=hs, tty_out_fd=hs)), daemon=True)
     th.start()
     try:
-        dl, acted = time.time() + 6.0, False
+        dl, acted = time.time() + 8.0, False
         while th.is_alive() and time.time() < dl:
             if select.select([hm], [], [], 0.05)[0]:
                 cap.extend(os.read(hm, 16384))
-            if not acted and b"S0=" in cap:
+            if not acted and b"ChaosEngine Plan (BOTTOM)" in cap and b"S0=18x100" in cap:
                 assert plan_cli.main(["pane", "resize", "+3"]) == 0 and plan_cli.main(["pane", "move", "right", "--size", "36"]) == 0
-                time.sleep(0.15)
+                wait_mv = time.time() + 2.0
+                while time.time() < wait_mv and not (
+                    plan_pane.read_mux_ctl(tmp_path).get("main_cols") == 63 and b"ChaosEngine Plan (RIGHT)" in cap
+                ):
+                    if select.select([hm], [], [], 0.02)[0]:
+                        cap.extend(os.read(hm, 16384))
                 os.write(hm, b"\x1b[<64;5;3Mgo\n")
                 acted = True
         th.join(timeout=3.0)

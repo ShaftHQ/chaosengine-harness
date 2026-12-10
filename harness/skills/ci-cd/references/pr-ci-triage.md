@@ -24,6 +24,8 @@ Load whenever PR CI has red jobs. Diagnose all failing jobs together before edit
 | `WinError 5/32/145` | AV/OneDrive lock during swap | Use `win_fs.safe_replace` / `safe_rmtree` backoff |
 | `core.autocrlf=true` drift | CRLF conversion on text adapters | Normalize `\r\n` -> `\n` before comparing hashes |
 | `launch.js` != `launch.py` | Divergent fast-path or worktree seed | Sync `launch.js` with `launch.py` + differential tests |
+| JUnit Platform `testng-engine` missing/duplicate HTML report | `JUnitPlatformProvider` invokes `TestNG.run()` twice (`-Dtestng.mode.dryrun=true` during discovery, then execution), firing unguarded listeners twice, wiping sibling Jupiter results, and breaking single-target `mv *Report.html Target.html` | Guard TestNG execution listeners on dry-run (recovering when `ExecutionListener` is attached), coordinate mixed-engine umbrella plans, select `ls -1t \| head -n 1`, and use `() => ...` callbacks in JS `.replace()` |
+| Cached `~/.m2/repository` Central `HTTP 429` storm | Restored Maven cache retains Aether `_remote.repositories` markers, forcing online verification across parallel matrix jobs | Purge `find ~/.m2/repository -name '_remote.repositories' -delete` post-restore and before retry |
 
 ## 3. Shard Isolation Checks
 
