@@ -36,6 +36,7 @@ Principal Architect contract: [bigger-picture-first](../../references/work-githu
 | 11 | Multi-epic execution planning | [11](references/multi-epic-delivery.md) |
 | 12 | ADR & trade-off matrix template | [12](references/adr-and-tradeoffs.md) |
 | 13 | Forensic epic & parity audit | [13](references/forensic-epic-audit.md) |
+| 14 | 4-part handoff, JTBD & kill criteria | [14](references/four-part-handoff-and-kill-criteria.md) |
 
 Load ONE card per turn.
 

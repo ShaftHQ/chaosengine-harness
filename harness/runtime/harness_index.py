@@ -180,6 +180,15 @@ SKILLS = (
     ("non-functional-testing", "portable", "skills/non-functional-testing/SKILL.md",
      "Use when designing performance, load, WCAG accessibility, visual regression, or chaos engineering test suites.",
      "on-demand"),
+    ("token-and-context-efficiency", "portable", "skills/token-and-context-efficiency/SKILL.md",
+     "Use to optimize token spend, prompt-cache hits, compaction survival, and model routing.",
+     "on-demand"),
+    ("autonomous-routines-and-automations", "portable", "skills/autonomous-routines-and-automations/SKILL.md",
+     "Use to design or audit scheduled/event routines via the five-part contract and crawl-walk-run.",
+     "on-demand"),
+    ("grok-host-hardening", "portable", "skills/grok-host-hardening/SKILL.md",
+     "Use to configure or audit .grok TOML policy, sandboxes, PreToolUse hooks, and MCP trust.",
+     "on-demand"),
 )
 VENDOR = (
     ("caveman", "vendor/caveman/skills/caveman/SKILL.md",

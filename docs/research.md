@@ -114,3 +114,5 @@ This matrix is evidence, not an auto-update feed. Recheck primary sources when
 their relevant specification date, schema, discovery path, or installer
 contract changes. Candidate code remains quarantined and license-reviewed;
 patterns are reimplemented locally only when a RED test proves a gap.
+| 2026-12 | [Grok University (`learn.grok.com`)](https://learn.grok.com/) | Prompt-cache 4-bucket spend, 90% compaction receipts, 5-part routine contract, Crawl-Walk-Run & `.grok/` hardening | Adopted | 3 skills, 7 L2 cards, `grok_lean_config.py`, `mcp_policy.py` (`+0 B` L1). |
+| 2026-12 | Four-Horsemen MIT packs (`gstack`, `pstack`, `mattpocock`, `karpathy`, `jensai`) | `tool.py freeze`, blast radius, `GLOSSARY.md` & 8-state `uistates` QC | Adopted (ideas) | `scope_freeze.py`, `web_and_media_qc.py`, L2 cards. |

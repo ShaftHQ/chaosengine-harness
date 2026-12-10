@@ -19,6 +19,7 @@ Scientific debugging loop. Load ONE card.
 | Profiling and diagnostics | [profiling-and-diagnostics.md](references/profiling-and-diagnostics.md) |
 | Postmortem and prevention | [postmortem-and-prevention.md](references/postmortem-and-prevention.md) |
 | 5-layer forensic pipeline audit | [pipeline-forensic-audit.md](references/pipeline-forensic-audit.md) |
+| Local repro, rewind & blast radius | [repro-artifacts-rewind-and-blast-radius.md](references/repro-artifacts-rewind-and-blast-radius.md) |
 
 ## Rules
 

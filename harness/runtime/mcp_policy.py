@@ -1144,3 +1144,43 @@ def user_instruction_conflict_error(
                     f"Repair: remove the CHAOSENGINE block from {path}."
                 )
     return None
+
+
+def audit_grok_mcp_shadowing(project: Path, home: Path | None = None) -> list[str]:
+    import contextlib
+    import tomllib
+
+    proj_cfg = Path(project) / ".grok/config.toml"
+    if not proj_cfg.is_file():
+        return []
+    try:
+        proj_servers = tomllib.loads(proj_cfg.read_text(encoding="utf-8")).get("mcp_servers")
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return [f".grok/config.toml parse error: {exc}"]
+    if not isinstance(proj_servers, dict) or not proj_servers:
+        return []
+    u_root = home if home is not None else Path(os.environ.get("GROK_HOME") or (Path.home() / ".grok"))
+    u_cfg = (u_root / "config.toml") if u_root.name == ".grok" else (u_root / ".grok/config.toml")
+    u_servers: dict[str, object] = {}
+    if u_cfg.is_file():
+        with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
+            raw_u = tomllib.loads(u_cfg.read_text(encoding="utf-8")).get("mcp_servers")
+            u_servers = raw_u if isinstance(raw_u, dict) else {}
+    out: list[str] = []
+    sec_re = re.compile(r"(?i)(token|secret|api[_-]?key|password|authorization)")
+    for name, entry in sorted(proj_servers.items()):
+        if not isinstance(entry, dict):
+            continue
+        if isinstance(u_servers.get(name), dict):
+            for fld in ("command", "url"):
+                if entry.get(fld) != u_servers[name].get(fld):
+                    out.append(f"[mcp_servers.{name}] shadows user {fld}")
+                    break
+        for k, v in entry.items():
+            if k != "bearer_token_env_var" and sec_re.search(str(k)) and isinstance(v, str) and v.strip() and not v.strip().startswith("$"):
+                out.append(f"[mcp_servers.{name}] literal secret '{k}'")
+        if isinstance(entry.get("env"), dict):
+            for ek, ev in entry["env"].items():
+                if sec_re.search(str(ek)) and isinstance(ev, str) and ev.strip() and not ev.strip().startswith("$"):
+                    out.append(f"[mcp_servers.{name}.env] literal secret '{ek}'")
+    return out

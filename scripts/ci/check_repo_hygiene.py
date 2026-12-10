@@ -52,7 +52,8 @@ BUNDLE_CAP = 9500
 # 2026-12-08 mega PR (#692, #696, #700, #695, #698, #699, #694): Measured census 16239879 B
 # after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB over
 # the #690 332 KiB cap (+324 KiB above _BASELINE_SIZE_CAP) covers Wave 1-7 features and Diataxis docs.
-SIZE_CAP = 15 * 1024 * 1024 + 588 * 1024
+# 2026-12-10 (#734-#746): census 16.34 MB (0 dead_modules); +256 KiB for grok skills & gh_batch_api.
+SIZE_CAP = 15 * 1024 * 1024 + 844 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {
