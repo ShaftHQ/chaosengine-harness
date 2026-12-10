@@ -1513,6 +1513,7 @@ def mempalace_directory_status(palace: Path) -> dict[str, str]:
         if any(
             child.name not in chroma_names
             and child.name != ".chaos-engine-quarantine"
+            and child.name != ".quick-check-stamp.json"
             and (not child.is_dir() or segment.fullmatch(child.name) is None)
             for child in children
         ):
@@ -1552,6 +1553,7 @@ def mempalace_directory_status(palace: Path) -> dict[str, str]:
             palace / "knowledge_graph.sqlite3",
             Path(f"{palace / 'knowledge_graph.sqlite3'}-wal"),
             Path(f"{palace / 'knowledge_graph.sqlite3'}-shm"),
+            palace / ".quick-check-stamp.json",
         )
     }
     unrecognized = [child for child in children if child.name not in allowed_names]

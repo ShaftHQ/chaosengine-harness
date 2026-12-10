@@ -105,6 +105,9 @@ def project_config_path(project: Path) -> Path:
 def local_config_path(project: Path) -> Path:
     return Path(project) / ".chaos-engine.local.toml"
 
+def state_config_path(project: Path) -> Path:
+    return Path(project) / ".chaos-engine-state" / "config.json"
+
 
 def _jsonable(value: object) -> object:
     if isinstance(value, tuple):
@@ -241,6 +244,44 @@ def _load_file(path: Path, *, source: str, warnings: list[str]) -> dict[str, tup
         found[key] = (coerced, source)
     return found
 
+
+def _load_state_json(path: Path, *, warnings: list[str]) -> dict[str, tuple[object, str]]:
+    if not path.is_file():
+        return {}
+    try:
+        if path.is_symlink():
+            raise ConfigError("CE_CONFIG_INVALID", f"{path}:file")
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except ConfigError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ConfigError("CE_CONFIG_INVALID", f"{path}:file") from error
+    if not isinstance(document, dict):
+        raise ConfigError("CE_CONFIG_INVALID", f"{path}:file")
+    schema = document.get("schema", 1)
+    if schema != 1:
+        raise ConfigError("CE_CONFIG_INVALID", f"{path}:schema")
+    flat = _flatten(document)
+    found: dict[str, tuple[object, str]] = {}
+    for key, value in flat.items():
+        if key == "schema":
+            continue
+        _check_secret(key, path)
+        if key in CLI_ONLY_KEYS or (key in BY_KEY and BY_KEY[key].cli_only):
+            warnings.append(f"ignored cli-only key {key} in project-state")
+            continue
+        row = BY_KEY.get(key)
+        if row is None:
+            warnings.append(f"ignored unknown key {key} in project-state")
+            continue
+        coerced = _coerce(row, value, path)
+        if key == "instructions.mode" and coerced == "replace":
+            raise ConfigError("CE_CONFIG_REPLACE_FROM_FILE", f"{path}:{key}")
+        if "L" not in row.levels and "P" not in row.levels:
+            warnings.append(f"ignored {key} in project-state; level L is not allowed")
+            continue
+        found[key] = (coerced, "project-state")
+    return found
 
 def _marker_layers(project: Path) -> dict[str, tuple[object, str]]:
     found: dict[str, tuple[object, str]] = {}
@@ -387,14 +428,16 @@ def resolve_config(
     if project is not None:
         for key, (value, source) in _marker_layers(Path(project)).items():
             put(key, value, source)
-        layers = (
+        for path, source in (
             (user_config_path(explicit_config, env), "user"),
             (project_config_path(project), "project"),
-            (local_config_path(project), "project-local"),
-        )
-        for path, source in layers:
+        ):
             for key, (value, origin) in _load_file(path, source=source, warnings=warnings).items():
                 put(key, value, origin, merge=key in MERGE_LIST_KEYS)
+        for key, (value, origin) in _load_state_json(state_config_path(project), warnings=warnings).items():
+            put(key, value, origin, merge=key in MERGE_LIST_KEYS)
+        for key, (value, origin) in _load_file(local_config_path(project), source="project-local", warnings=warnings).items():
+            put(key, value, origin, merge=key in MERGE_LIST_KEYS)
     elif explicit_config is not None:
         for key, (value, origin) in _load_file(Path(explicit_config), source="user", warnings=warnings).items():
             put(key, value, origin, merge=key in MERGE_LIST_KEYS)

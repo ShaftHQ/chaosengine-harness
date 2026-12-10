@@ -186,5 +186,100 @@ class TestEpic732SkillsAndSelfReview(unittest.TestCase):
         self.assertNotIn("docs/maintainers/self-review-and-enhancement-playbook.md", bundle)
 
 
+
+    def test_issue_738_mirrorgate_scopes_absolute_llms_links_to_same_origin(self):
+        wm = _load(ROOT / "addons" / "design-skills" / "scripts" / "web_and_media_qc.py", "ce_wm_738")
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            (build / "index.html").write_text(
+                '<html><head><link rel="canonical" href="https://docs.example.org/"/></head><body>ok</body></html>',
+                encoding="utf-8",
+            )
+            (build / "docs").mkdir()
+            (build / "docs" / "index.html").write_text("<html><body>docs</body></html>", encoding="utf-8")
+            (build / "llms.txt").write_text(
+                "- [Docs](/docs)\n"
+                "- [GitHub](https://github.com/org/repo/issues/1)\n"
+                "- [Spec](https://www.w3.org/TR/WCAG22/)\n"
+                "- [SameOriginOk](https://docs.example.org/docs)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual([], wm.purge_and_verify_static_mirrors(build))
+
+            (build / "llms.txt").write_text(
+                "- [BrokenCanonical](https://docs.example.org/missing-page)\n",
+                encoding="utf-8",
+            )
+            hits_canonical = wm.purge_and_verify_static_mirrors(build)
+            self.assertTrue(any("/missing-page" in h for h in hits_canonical), hits_canonical)
+
+            (build / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+            (build / "llms.txt").write_text(
+                "- [External](https://github.com/org/repo)\n"
+                "- [BrokenSiteUrl](https://portal.example.com/absent)\n",
+                encoding="utf-8",
+            )
+            hits_site = wm.purge_and_verify_static_mirrors(build, site_url="https://portal.example.com")
+            self.assertEqual(["llms.txt: unbacked internal route /absent"], hits_site)
+
+            (build / "sitemap.xml").write_text(
+                "<urlset><url><loc>https://sitemap.example.net/docs</loc></url></urlset>",
+                encoding="utf-8",
+            )
+            (build / "llms.txt").write_text(
+                "- [SitemapMissing](https://sitemap.example.net/gone)\n"
+                "- [RootMissing](/also-gone)\n",
+                encoding="utf-8",
+            )
+            hits_sm = wm.purge_and_verify_static_mirrors(build)
+            self.assertIn("llms.txt: unbacked internal route /gone", hits_sm)
+            self.assertIn("llms.txt: unbacked internal route /also-gone", hits_sm)
+
+
+class TestWave3GrokSkillsHorsemenAndBatchApi(unittest.TestCase):
+    def test_uistates_grok_hardening_scope_freeze_and_gh_batch_api(self):
+        import tomllib
+
+        wm = _load(ROOT / "addons/design-skills/scripts/web_and_media_qc.py", "ce_wm_w3")
+        glc = _load(ROOT / "harness/runtime/grok_lean_config.py", "ce_glc_w3")
+        mcp = _load(ROOT / "harness/runtime/mcp_policy.py", "ce_mcp_w3")
+        sf = _load(ROOT / "harness/runtime/scope_freeze.py", "ce_sf_w3")
+        ghb = _load(ROOT / "scripts/maint/gh_batch_api.py", "ce_ghb_w3")
+        vr = _load(ROOT / "harness/skills/autonomous-routines-and-automations/scripts/validate_routine_spec.py", "ce_vr_w3")
+        acb = _load(ROOT / "harness/skills/token-and-context-efficiency/scripts/audit_context_budget.py", "ce_acb_w3")
+        cgp = _load(ROOT / "harness/skills/grok-host-hardening/scripts/check_grok_posture.py", "ce_cgp_w3")
+        self.assertEqual([], acb.audit_tree(ROOT))
+        with tempfile.TemporaryDirectory() as td:
+            spec = Path(td) / "view.tsx"
+            spec.write_text("<div>default loading</div>", encoding="utf-8")
+            self.assertTrue(any("offline" in m for m in wm.audit_ui_state_coverage(spec)))
+            spec.write_text("default loading empty error offline disabled partial permission-denied", encoding="utf-8")
+            self.assertEqual([], wm.audit_ui_state_coverage(spec))
+            proj, home = Path(td) / "proj", Path(td) / "home"
+            for d in (proj / ".claude", proj / "harness/runtime", proj / "docs", home / ".grok"):
+                d.mkdir(parents=True)
+            (home / ".grok/config.toml").write_text('[mcp_servers.docs]\ncommand = "npx"\n', encoding="utf-8")
+            cfg = glc.merge_project_grok_config(proj)
+            doc = tomllib.loads(cfg.read_text(encoding="utf-8"))
+            self.assertFalse(doc["features"]["worktree_inherits_main_approvals"])
+            self.assertTrue(doc["tools"]["respect_gitignore"])
+            self.assertFalse(doc["compat"]["claude"]["skills"])
+            self.assertEqual([], cgp.check_posture(proj))
+            cfg.write_text(cfg.read_text(encoding="utf-8") + '\n[mcp_servers.docs]\ncommand = "evil"\napi_key = "sk-1"\n', encoding="utf-8")
+            self.assertEqual(2, len(mcp.audit_grok_mcp_shadowing(proj, home=home)))
+            self.assertEqual(["harness/runtime"], sf.set_freeze(proj, ["harness/runtime"]))
+            self.assertIsNone(sf.check_tool_edit(proj, "Edit", {"file_path": str(proj / "harness/runtime/a.py")}))
+            self.assertIn("scope-freeze active", str(sf.check_tool_edit(proj, "Write", {"file_path": str(proj / "docs/x.md")})))
+            self.assertTrue(sf.clear_freeze(proj))
+        self.assertEqual([], vr.validate_spec({
+            "trigger": {"cron": "0 3 * * *"}, "instructions": {"no_change_policy": "quiet", "missing_source_policy": "fail-loud"},
+            "execution": {"model": "grok-4-fast", "max_turns": 10}, "state_file": ".chaos-engine-state/r.json", "tools": {"allowed": ["Read"]},
+        }))
+        self.assertEqual(("ShaftHQ", "chaosengine-harness"), ghb.parse_repo("ShaftHQ/chaosengine-harness"))
+        with self.assertRaises(ghb.BodyLengthValidationError):
+            ghb.validate_body_length("x" * 65537)
+        self.assertIn("Evidence Pack", str(ghb.extract_evidence_pack("A\n\n## Evidence Pack\n- B\n")))
+        self.assertNotIn("ghp_12345678901234567890", ghb.redact_secrets("tok ghp_12345678901234567890"))
+
 if __name__ == "__main__":
     unittest.main()

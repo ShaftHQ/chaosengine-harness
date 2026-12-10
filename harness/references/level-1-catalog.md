@@ -13,6 +13,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Add-ons | Optional design/video/project-pack bundles; opt-in flags, never default | [`addons.md`](addons.md) |
 | API integration testing | HTTP, event, or contract API tests; pack client syntax stays delegated | [`../skills/api-integration-testing/SKILL.md`](../skills/api-integration-testing/SKILL.md) |
 | Appium driver npm recover | Appium npm null-package; uninstall then install --source=npm | [`appium-driver-npm-recover.md`](appium-driver-npm-recover.md) |
+| Autonomous routines and automations | Prove twice first; five-part contract, crawl-walk-run, and Irreversible-5 guard | [`../skills/autonomous-routines-and-automations/SKILL.md`](../skills/autonomous-routines-and-automations/SKILL.md) |
 | Brain retrieval | Callers, blast radius, why a decision was made, or a symbol's live triples | [`../skills/brain-retrieval/SKILL.md`](../skills/brain-retrieval/SKILL.md) |
 | CE brief | Locator-only system brief for local-agency design turns | [`../runtime/ce_brief.py`](../runtime/ce_brief.py) |
 | CE brief eval fixtures | Unit/eval contracts for locator-only brief + byte caps | [`../evals/ce-brief-unit-fixtures.json`](../../evals/ce-brief-unit-fixtures.json) |
@@ -50,6 +51,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | FreeToken | Optional standalone local MoE companion (`:1919`); never CE-installed; not OmniRoute | [`../skills/local-runtimes/references/freetoken.md`](../skills/local-runtimes/references/freetoken.md) · guide (repo-only `chaos-engine/skills/local-runtimes/references/freetoken.md`) |
 | Gemini quota wait | Gemini 429/UI grey-out; one-shot wait then resume | [`gemini-quota-wait.md`](installer-program.md#gemini-quota-wait) |
 | GenAI spans | Local OpenTelemetry GenAI invoke_agent and execute_tool spans | [`genai-spans.md`](harness-learn.md#opentelemetry-genai-agent-spans) |
+| Grok host hardening | Configure or audit .grok TOML policy, sandboxes, PreToolUse hooks, and MCP trust | [`../skills/grok-host-hardening/SKILL.md`](../skills/grok-host-hardening/SKILL.md) |
 | Harness eval suite | Capability + regression pass@k gate for chaos-engine changes | [`harness-eval-suite.md`](harness-learn.md#harness-eval-suite) |
 | Harness learn | Tune git-tracked harness from traces; never user-home skill copies | [`harness-learn.md`](harness-learn.md) |
 | Heal route | Install drifted, wiped runtime, missing core, or unhealthy doctor fix-next | [`heal-route.md`](heal-route.md) |
@@ -99,6 +101,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Test engineering | Test analysis, coverage evidence, flake triage, and ISO 29119 reports | [`../skills/test-engineering/SKILL.md`](../skills/test-engineering/SKILL.md) |
 | Test environment setup | Web, grid, mobile, or API test host: read-only doctor, then ask before any install | [`../skills/test-env-setup/SKILL.md`](../skills/test-env-setup/SKILL.md) |
 | Tip-churn preflight | Before push: B607, README inventory, Memory content_hash; batch micro-fixes | [`tip-churn-preflight.md`](execution-workflows.md#tip-churn-preflight-batch-micro-fixes) |
+| Token and context efficiency | Optimize token spend, prompt-cache hits, compaction survival, and model routing | [`../skills/token-and-context-efficiency/SKILL.md`](../skills/token-and-context-efficiency/SKILL.md) |
 | Token budget modes | Choose or override ultra-lean / balanced / deep context spend | [`token-budget-modes.md`](token-budget-modes.md) |
 | UI delivery | User-visible UI change: red-then-green e2e, measured geometry, viewport x theme matrix, CI coverage gap | [`ui-delivery.md`](ui-delivery.md) |
 | Unit and component testing | Isolated unit tests, mounted component tests, and in-process service checks | [`../skills/unit-and-component-testing/SKILL.md`](../skills/unit-and-component-testing/SKILL.md) |

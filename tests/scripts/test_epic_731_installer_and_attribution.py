@@ -329,5 +329,150 @@ class TestEpic731CreditsAndAttribution(unittest.TestCase):
             self.assertNotIn("19201898+MohabMohie@users.noreply.github.com", msg)
 
 
+
+class TestPost733LiveInstallerAndDoctorFixes(unittest.TestCase):
+    def test_migrate_to_user_routing_across_cli_user_layer_install_and_hint(self):
+        cli = _load(ROOT / "installer" / "cli.py", "ce_cli_mig_fix")
+        self.assertEqual("bootstrap.py", cli.target_for(["--migrate-to-user"]))
+        self.assertEqual("bootstrap.py", cli.target_for(["install", "--migrate-to-user"]))
+        self.assertEqual("install.py", cli.target_for(["install", "--project", "."]))
+        b_args = cli.bootstrap_args(["install", "--migrate-to-user"], "/tmp/proj")
+        self.assertNotIn("install", b_args)
+        self.assertIn("--migrate-to-user", b_args)
+        self.assertIn("--project", b_args)
+
+        ul = _load(ROOT / "harness" / "runtime" / "user_layer.py", "ce_ul_mig_fix")
+        self.assertIn("bootstrap.py", ul._PAYLOAD_PATHS)
+        win_shim = ul._windows_shim_py()
+        self.assertIn("--migrate-to-user", win_shim)
+        self.assertIn("bootstrap.py", win_shim)
+        with tempfile.TemporaryDirectory() as td:
+            shim_path = ul._write_shim(Path(td))
+            shim_txt = shim_path.read_text(encoding="utf-8")
+            self.assertIn("--migrate-to-user", shim_txt)
+            self.assertIn("bootstrap.py", shim_txt)
+
+        boot = _load(ROOT / "installer" / "bootstrap.py", "ce_boot_mig_hint_fix")
+        with mock.patch.object(boot.shutil, "which", return_value="/usr/local/bin/chaosengine-harness"):
+            both_hint = boot._format_migrate_to_user_hint("ShaftHQ/chaosengine-harness")
+        self.assertIn("chaosengine-harness --migrate-to-user", both_hint)
+        self.assertNotIn("chaosengine-harness install --migrate-to-user", both_hint)
+        if os.name != "nt":
+            self.assertIn("bash -s -- --migrate-to-user", both_hint)
+
+        inst = _load(ROOT / "installer" / "install.py", "ce_inst_mig_delegate")
+        with mock.patch.object(inst.subprocess, "run") as fake_run:
+            fake_run.return_value = subprocess.CompletedProcess(["python"], 0)
+            rc = inst._delegate_migrate_to_bootstrap(["install", "--migrate-to-user", "--project", "/tmp/demo"])
+        self.assertEqual(0, rc)
+        called_argv = fake_run.call_args[0][0]
+        self.assertTrue(str(called_argv[1]).endswith("bootstrap.py"))
+        self.assertNotIn("install", called_argv[2:])
+        self.assertIn("--migrate-to-user", called_argv)
+
+    def test_consumer_mode_marker_migrates_to_state_config_json_silently(self):
+        opt = _load(ROOT / "harness" / "runtime" / "setup_optimizer.py", "ce_opt_consumer_mig")
+        cfg = _load(ROOT / "harness" / "runtime" / "install_config.py", "ce_cfg_consumer_mig")
+        cm = _load(ROOT / "harness" / "runtime" / "consumer_mode.py", "ce_cm_consumer_mig")
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            marker = proj / ".chaos-engine-state" / "consumer-mode"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("consumer\n", encoding="utf-8")
+            res = opt.heal_upgrade_debris(proj, home=proj / "home", dry_run=False)
+            self.assertIn("config:install.git_visibility", res["fixed"])
+            self.assertFalse(marker.exists())
+            state_cfg = proj / ".chaos-engine-state" / "config.json"
+            self.assertTrue(state_cfg.is_file())
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CONFIG_HOME": str(proj / "cfg")}, clear=False):
+                os.environ.pop("CHAOS_ENGINE_CONSUMER", None)
+                resolved = cfg.resolve_config(proj)
+                buf = io.StringIO()
+                cfg.announce(resolved, stream=buf)
+                self.assertEqual("excluded", resolved.values["install.git_visibility"])
+                self.assertEqual("project-state", resolved.sources["install.git_visibility"])
+                self.assertEqual("", buf.getvalue())
+                self.assertTrue(cm.enabled(proj))
+
+    def test_stale_graphify_auto_refreshes_in_optimizer_and_worktree_advisory_counts_healthy(self):
+        opt = _load(ROOT / "harness" / "runtime" / "setup_optimizer.py", "ce_opt_graphify_fix")
+        boot = _load(ROOT / "installer" / "bootstrap.py", "ce_boot_counts_fix")
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            with (
+                mock.patch.dict(os.environ, {"CHAOS_ENGINE_SKIP_TOOLS": "0"}, clear=False),
+                mock.patch("runtime.stores.graphify_doctor_row", return_value={"status": "sync-advisory", "detail": "stale - indexed=" + "a" * 40 + " requested=" + "b" * 40}),
+                mock.patch("runtime.stores.refresh") as fake_refresh,
+                mock.patch("runtime.stores.graph_freshness", return_value=(True, "ok")),
+            ):
+                res = opt.heal_upgrade_debris(proj, home=proj / "home", dry_run=False)
+            fake_refresh.assert_called_once()
+            self.assertIn("graphify-refresh", res["fixed"])
+
+        healthy, total, attention = boot.doctor_component_counts(
+            {
+                "core": {"status": "healthy", "taskImpact": "required"},
+                "graphify": {
+                    "status": "sync-advisory",
+                    "taskImpact": "required-when-indexed",
+                    "detail": "index is the default-branch snapshot; not current for this worktree",
+                },
+            }
+        )
+        self.assertEqual((2, 2, ()), (healthy, total, attention))
+
+        h2, t2, att2 = boot.doctor_component_counts(
+            {
+                "core": {"status": "healthy", "taskImpact": "required"},
+                "graphify": {
+                    "status": "sync-advisory",
+                    "taskImpact": "required-when-indexed",
+                    "detail": "stale - indexed=" + "a" * 40 + " requested=" + "b" * 40,
+                },
+            }
+        )
+        self.assertEqual((1, 2, ("graphify sync-advisory",)), (h2, t2, att2))
+
+    def test_keyboard_interrupt_returns_130_without_traceback_in_install_and_bootstrap(self):
+        inst = _load(ROOT / "installer" / "install.py", "ce_inst_sigint_130")
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["install.py", "doctor", "--project", "."]),
+            mock.patch.object(inst, "_command_result", side_effect=KeyboardInterrupt()),
+            redirect_stderr(stderr),
+        ):
+            rc = inst.main()
+        self.assertEqual(130, rc)
+        self.assertIn("ChaosEngine: interrupted (exit 130).", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
+
+class TestIssues742To744SelectiveHostsDryRunAndWindowsStoreStub(unittest.TestCase):
+    def test_issues_742_to_744(self):
+        boot = _load(ROOT / "installer/bootstrap.py", "ce_boot_742")
+        hosts = _load(ROOT / "harness/runtime/hosts.py", "ce_hosts_742")
+        self.assertIn("; updated files: ", (ROOT / "installer/bootstrap_parts/05.py").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / ".claude").mkdir()
+            (proj / ".claude/settings.json").write_text("{}\n", encoding="utf-8")
+            (proj / ".grok/hooks").mkdir(parents=True)
+            (proj / ".grok/hooks/lifecycle.json").write_text("{}\n", encoding="utf-8")
+            rows = boot.dry_run_host_surface_actions(proj, ROOT, ("grok",))
+            self.assertEqual([(".grok/hooks/lifecycle.json", "update")], [(r["path"], r["action"]) for r in rows])
+            self.assertGreaterEqual(len(boot.dry_run_host_surface_actions(proj, ROOT, None)), 5)
+            (proj / ".chaos-engine-state").mkdir()
+            (proj / ".chaos-engine-state/host-completion.json").write_text('{"schemaVersion":1,"targets":["grok"]}\n', encoding="utf-8")
+            after = hosts.desired_content(hosts.current_images(proj), maven_runtime=None, project=proj)
+            self.assertIsNotNone(after[".grok/hooks/lifecycle.json"])
+            self.assertIsNone(after[".codex/hooks.json"])
+            self.assertEqual(b"{}\n", after[".claude/settings.json"])
+            self.assertFalse(any(d.startswith((".codex", ".gemini", ".agents")) for d in hosts.created_directories(proj, after)))
+        for h, evt in (("grok", "Stop"), ("claude", "Stop"), ("cursor", "sessionStart")):
+            cmd = hosts.chaos_guard_locator_command(windows=False, host=h, event=evt)
+            self.assertLessEqual(len(cmd), hosts.HOOK_COMMAND_MAX_CHARS)
+            self.assertIn("9009", cmd)
+            self.assertIsNone(hosts.powershell_hook_parse_error(cmd))
+
 if __name__ == "__main__":
     unittest.main()

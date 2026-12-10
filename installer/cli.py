@@ -14,15 +14,28 @@ INSTALL_COMMANDS = frozenset(
 DEFAULT_REPOSITORY = "ShaftHQ/chaosengine-harness"
 
 
-def target_for(argv: list[str]) -> str:
-    return "install.py" if argv and argv[0] in INSTALL_COMMANDS else "bootstrap.py"
+def _is_migrate_request(argv: list[str]) -> bool:
+    if "--migrate-to-user" in argv:
+        return True
+    env_flag = os.environ.get("CHAOS_ENGINE_MIGRATE_TO_USER", "").strip().casefold()
+    if env_flag in {"1", "true", "yes"}:
+        return not argv or argv[0] == "install" or argv[0].startswith("-")
+    return False
 
+def target_for(argv: list[str]) -> str:
+    if _is_migrate_request(argv):
+        return "bootstrap.py"
+    return "install.py" if argv and argv[0] in INSTALL_COMMANDS else "bootstrap.py"
 
 def bootstrap_args(argv: list[str], project: str) -> list[str]:
     args = list(argv)
-    if "--repository" not in args:
+    if args and args[0] == "install":
+        args = args[1:]
+    if _is_migrate_request(argv) and "--migrate-to-user" not in args:
+        args.append("--migrate-to-user")
+    if "--repository" not in args and not any(a.startswith("--repository=") for a in args):
         args.extend(["--repository", DEFAULT_REPOSITORY])
-    if "--project" not in args:
+    if "--project" not in args and not any(a.startswith("--project=") for a in args):
         args.extend(["--project", project])
     return args
 

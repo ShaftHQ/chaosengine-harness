@@ -1279,7 +1279,10 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
     ranked = []
     for document in documents:
         folded = str(document["text"]).casefold()
-        score = sum(folded.count(token) for token in tokens)
+        word_counts: dict[str, int] = {}
+        for word in re.findall(r"[a-z0-9]+", folded):
+            word_counts[word] = word_counts.get(word, 0) + 1
+        score = sum(word_counts.get(token, 0) * 3 + folded.count(token) for token in tokens)
         if score <= 0:
             continue
         ranked.append((score, {key: value for key, value in document.items() if key != "text"}))
@@ -1599,8 +1602,8 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         return 0
     if tool in SCRIPT_TOOLS:
         return script_tool(installed_root, tool, arguments)
-    if tool in {"verify-turn", "explore", "retrieve", "mcp", "perspectives", "skill-sync", "git-consolidate-plan", "signoff-verify"}:
-        mod_name = {"verify-turn": "verify_turn.py", "explore": "explore.py", "retrieve": "retrieve.py", "mcp": "mcp_cli.py", "perspectives": "perspectives.py", "skill-sync": "skill_sync.py", "git-consolidate-plan": "git_consolidate.py", "signoff-verify": "signoff_verify.py"}[tool]
+    if tool in {"verify-turn", "explore", "retrieve", "mcp", "perspectives", "skill-sync", "git-consolidate-plan", "signoff-verify", "freeze"}:
+        mod_name = {"verify-turn": "verify_turn.py", "explore": "explore.py", "retrieve": "retrieve.py", "mcp": "mcp_cli.py", "perspectives": "perspectives.py", "skill-sync": "skill_sync.py", "git-consolidate-plan": "git_consolidate.py", "signoff-verify": "signoff_verify.py", "freeze": "scope_freeze.py"}[tool]
         path = runtime_module(installed_root, mod_name)
         if not path.is_file():
             print(f"{mod_name} missing from installed core", file=sys.stderr)

@@ -897,5 +897,64 @@ class SkillContractTest(unittest.TestCase):
             self.assertIn("not an ancestor", msg)
 
 
+
+class TestIssue737FastStoreRepair(unittest.TestCase):
+    def test_repair_graphify_uses_fast_store_refresh_when_runtime_healthy_and_falls_back_when_unhealthy(self):
+        spec = importlib.util.spec_from_file_location("ce_install_737", ROOT / "installer" / "install.py")
+        assert spec and spec.loader
+        inst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inst)
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            target = proj / ".chaos-engine"
+            target.mkdir()
+            (target / "dependencies.json").write_text(
+                (ROOT / "harness" / "manifests" / "dependencies.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            fake_bin = proj / "fake-graphify"
+            fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            (proj / ".chaos-engine-dependencies.json").write_text("{}", encoding="utf-8")
+
+            fake_ctl = mock.MagicMock()
+            fake_ctl.load_specification.return_value = {}
+            fake_ctl.read_account_receipt.return_value = {
+                "components": {"graphify": {"healthy": True}},
+                "commands": {"graphify": str(fake_bin)},
+            }
+            fake_hosts = mock.MagicMock()
+
+            with (
+                mock.patch.object(inst, "load_dependency_controller", return_value=fake_ctl),
+                mock.patch.object(inst, "is_husk_git", return_value=False),
+                mock.patch.object(inst, "_refresh_shared_store", return_value="current") as fast_ref,
+                mock.patch.object(inst, "_load_stores_module", return_value={"graphify_doctor_row": lambda _p: {"status": "healthy"}}),
+                mock.patch.object(inst, "_install_store_schedule"),
+            ):
+                res = inst._repair_dependency_component(
+                    proj, "graphify", target, fake_hosts, None, "a" * 40, None, None
+                )
+            self.assertEqual("repaired", res["status"])
+            self.assertEqual("store-refresh", res["action"])
+            fast_ref.assert_called_once_with(proj, "graphify")
+            fake_ctl.install_account_dependencies.assert_not_called()
+
+            fake_ctl.read_account_receipt.return_value = {
+                "components": {"graphify": {"healthy": False}},
+                "commands": {},
+            }
+            with (
+                mock.patch.object(inst, "load_dependency_controller", return_value=fake_ctl),
+                mock.patch.object(inst, "is_husk_git", return_value=False),
+                mock.patch.object(inst, "_refresh_shared_store", return_value="current"),
+                mock.patch.object(inst, "_install_store_schedule"),
+            ):
+                res_fallback = inst._repair_dependency_component(
+                    proj, "graphify", target, fake_hosts, None, "a" * 40, None, None
+                )
+            self.assertEqual("account-reinstall", res_fallback["action"])
+            fake_ctl.install_account_dependencies.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

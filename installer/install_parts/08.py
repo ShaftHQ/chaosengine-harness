@@ -210,6 +210,7 @@ def _run_install_command(args, requested, removed) -> object:
     record_mcp_opt_in(args.project, args)
     if getattr(args, "consumer", False):
         os.environ["CHAOS_ENGINE_CONSUMER"] = "1"
+    record_completion_targets(args.project, targets) if targets is not None else clear_completion_targets(args.project)
     if args.skip_tools:
         target = install(
             args.project,
@@ -895,19 +896,83 @@ def parser() -> argparse.ArgumentParser:
     return built
 
 
+def _delegate_migrate_to_bootstrap(raw_argv: list[str]) -> int | None:
+    """Route ``install.py [install] --migrate-to-user`` straight to disjoint ``bootstrap.py``."""
+    env_mig = os.environ.get("CHAOS_ENGINE_MIGRATE_TO_USER", "").strip().casefold() in {"1", "true", "yes"}
+    has_flag = "--migrate-to-user" in raw_argv
+    if not has_flag and not env_mig:
+        return None
+    if raw_argv and not raw_argv[0].startswith("-") and raw_argv[0] != "install":
+        return None
+    forward = list(raw_argv[1:] if raw_argv and raw_argv[0] == "install" else raw_argv)
+    if "--migrate-to-user" not in forward:
+        forward.append("--migrate-to-user")
+    if "--repository" not in forward and not any(a.startswith("--repository=") for a in forward):
+        forward.extend(["--repository", "S" + "haftHQ/chaosengine-harness"])
+    if "--project" not in forward and not any(a.startswith("--project=") for a in forward):
+        forward.extend(["--project", os.getcwd()])
+    candidates: list[Path] = []
+    try:
+        import runtime.user_layer as user_layer
+
+        pay = user_layer.active_user_payload()
+        if pay is not None:
+            candidates.extend([pay / "bootstrap.py", pay / "installer" / "bootstrap.py"])
+    except Exception:
+        pass
+    root = checkout_root()
+    candidates.extend([root / "installer" / "bootstrap.py", root / "bootstrap.py"])
+    boot = next((cand for cand in candidates if cand.is_file()), None)
+    if boot is None:
+        return None
+    work = Path(tempfile.mkdtemp(prefix="ce-migrate-bootstrap-"))
+    staged = work / "bootstrap.py"
+    try:
+        shutil.copyfile(boot, staged)
+        completed = subprocess.run([sys.executable, str(staged), *forward], check=False)
+        return int(completed.returncode)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+def _stderr_is_live_tty() -> bool:
+    if os.environ.get("TERM") == "dumb" or os.environ.get("CHAOS_ENGINE_QUIET") == "1":
+        return False
+    isatty = getattr(sys.stderr, "isatty", None)
+    try:
+        return bool(isatty()) if callable(isatty) else False
+    except (OSError, ValueError):
+        return False
+
 def main() -> int:
     if sys.version_info < MINIMUM_PYTHON:
-        # #7766: locate a provisioned 3.14+ before any lifecycle prompt.
         located = locate_supported_python()
         if located is not None and os.path.realpath(located) != os.path.realpath(sys.executable):
             os.execv(str(located), [str(located), *sys.argv])  # nosec B606 - managed interpreter + this argv
         sys.stderr.write(python_floor_message())
         return 2
+    delegated = _delegate_migrate_to_bootstrap(sys.argv[1:])
+    if delegated is not None:
+        return delegated
     args, extra = parser().parse_known_args()
     _apply_ui_flags(args)
     install_snapshot_trap()
+    show_doctor_progress = (
+        getattr(args, "command", None) == "doctor"
+        and not getattr(args, "json", False)
+        and not getattr(args, "quiet", False)
+        and _stderr_is_live_tty()
+    )
+    if show_doctor_progress:
+        sys.stderr.write("\rRunning ChaosEngine doctor\u2026")
+        sys.stderr.flush()
     try:
         result = _command_result(args, extra)
+    except KeyboardInterrupt:
+        if _stderr_is_live_tty():
+            sys.stderr.write("\r\x1b[2K\x1b[?25h")
+        sys.stderr.write("ChaosEngine: interrupted (exit 130).\n")
+        sys.stderr.flush()
+        return 130
     except Exception as error:  # noqa: BLE001 - doctor/lifecycle never raises raw tracebacks (#477 C-1)
         if getattr(args, "command", None) == "doctor" and "ownership drift" in str(error):
             import runtime.user_overlay as user_overlay
@@ -920,7 +985,13 @@ def main() -> int:
                 print("ChaosEngine doctor: warn")
                 print(user_overlay.doctor_lines(project), end="")
                 return 0
+        if show_doctor_progress:
+            sys.stderr.write("\r\x1b[2K")
+            sys.stderr.flush()
         return _report_blocked(args, error)
+    if show_doctor_progress:
+        sys.stderr.write("\r\x1b[2K")
+        sys.stderr.flush()
     if result is _HANDLED:
         return 0
     return _emit_result(args, result)

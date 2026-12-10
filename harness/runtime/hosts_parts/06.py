@@ -566,7 +566,7 @@ def _install_with_existing_receipt(
         next_receipt["before"] = encode_images(receipt_before)
         next_receipt["after"] = encode_images(receipt_after)
         apply_hook_receipt(next_receipt, after, receipt_after)
-        new_directories = created_directories(project)
+        new_directories = created_directories(project, wanted)
         recorded_paths = set(receipt_before) | set(receipt_after)
         allowed_dirs = allowed_managed_directories() | directories_for_paths(recorded_paths)
         next_receipt["createdDirectories"] = sorted(
@@ -668,7 +668,7 @@ def install(
         "hosts": host_routes(),
         "coreCommit": core_commit,
         **({"capabilityPolicySha256": capability_policy_digest} if capability_policy_digest else {}),
-        "createdDirectories": created_directories(project),
+        "createdDirectories": created_directories(project, after),
         "directoryNonce": secrets.token_hex(16),
         "rollbackIntent": None,
         "before": encode_images(before),

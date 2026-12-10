@@ -192,7 +192,7 @@ class CliTests(unittest.TestCase):
                     env.pop(key)
             env["CHAOS_ENGINE_CONFIG_HOME"] = str(project / "absent-config")
             completed = subprocess.run(
-                ["python3", str(installer_entry(ROOT, "install.py")), "install", "--project", str(project), "--mode", "replace", "--source", str(ROOT), "--commit", "a" * 40, "--skip-tools", ],
+                [sys.executable, str(installer_entry(ROOT, "install.py")), "install", "--project", str(project), "--mode", "replace", "--source", str(ROOT), "--commit", "a" * 40, "--skip-tools", ],
                 cwd=project,
                 env=env,
                 capture_output=True,
@@ -202,7 +202,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(2, completed.returncode)
             self.assertIn("CE_MODE_REPLACE_NEEDS_YES", completed.stderr)
             self.assertEqual("stay\n", (project / "AGENTS.md").read_text(encoding="utf-8"))
-            help_text = subprocess.run(["python3", str(installer_entry(ROOT, "install.py")), "install", "--help"], capture_output=True, text=True, check=False, ).stdout
+            help_text = subprocess.run([sys.executable, str(installer_entry(ROOT, "install.py")), "install", "--help"], capture_output=True, text=True, check=False, ).stdout
             self.assertIn("--mode", help_text)
             self.assertIn("--scope", help_text)
 

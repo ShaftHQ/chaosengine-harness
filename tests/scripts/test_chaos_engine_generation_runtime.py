@@ -39,13 +39,13 @@ def _copy_source(destination: Path) -> None:
     def ignore(directory, contents):
         if Path(directory).resolve() != ROOT.resolve():
             return set()
-        return {name for name in contents if name.startswith("tmp")}
+        return {name for name in contents if name.startswith("tmp") or name == ".chaos-engine-state"}
 
     try:
         shutil.copytree(SOURCE, destination, ignore=ignore)
     except shutil.Error as error:
         rows = error.args[0] if error.args else []
-        if not rows or any(not (isinstance(row, tuple) and len(row) >= 3 and Path(str(row[0])).name.startswith("tmp") and "No such file or directory" in str(row[2])) for row in rows):
+        if not rows or any(not (isinstance(row, tuple) and len(row) >= 3 and (Path(str(row[0])).name.startswith("tmp") or ".chaos-engine-state" in str(row[0])) and "No such file or directory" in str(row[2])) for row in rows):
             raise
 
 

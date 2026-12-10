@@ -177,23 +177,62 @@ def _mirror_backed(build_dir: Path, rel_mirror: Path) -> bool:
     )
 
 
-def _extract_llms_internal_routes(text: str) -> list[str]:
+def _normalize_origin(raw_url: str) -> tuple[str, str] | None:
+    import urllib.parse
+
+    parsed = urllib.parse.urlsplit(raw_url.strip())
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    return (parsed.scheme.lower(), parsed.netloc.lower())
+
+def _detect_site_origins(build_dir: Path, site_url: str | None = None) -> set[tuple[str, str]]:
+    origins: set[tuple[str, str]] = set()
+    if site_url:
+        norm = _normalize_origin(site_url)
+        if norm is not None:
+            origins.add(norm)
+    sitemap = build_dir / "sitemap.xml"
+    if sitemap.is_file():
+        text = sitemap.read_text(encoding="utf-8", errors="replace")
+        for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", text, re.IGNORECASE):
+            norm = _normalize_origin(loc)
+            if norm is not None:
+                origins.add(norm)
+    index_html = build_dir / "index.html"
+    if index_html.is_file():
+        text = index_html.read_text(encoding="utf-8", errors="replace")
+        for tag in re.findall(r"<link\b[^>]*>", text, re.IGNORECASE):
+            if re.search(r"\brel\s*=\s*['\"]canonical['\"]", tag, re.IGNORECASE):
+                m_href = re.search(r"\bhref\s*=\s*['\"]([^'\"]+)['\"]", tag, re.IGNORECASE)
+                if m_href:
+                    norm = _normalize_origin(m_href.group(1))
+                    if norm is not None:
+                        origins.add(norm)
+    return origins
+
+def _extract_llms_internal_routes(
+    text: str, same_origins: set[tuple[str, str]] | None = None
+) -> list[str]:
+    import urllib.parse
+
     routes: list[str] = []
+    allowed = same_origins or set()
     for m in re.finditer(r"\]\(([^)\s]+)\)", text):
         target = m.group(1).strip()
         if target.startswith("/") and not target.startswith("//"):
             routes.append(target)
-        else:
-            url_m = re.match(r"^https?://[^/]+(/[^\s)]*)$", target)
-            if url_m:
-                routes.append(url_m.group(1))
+        elif target.startswith(("http://", "https://")) and allowed:
+            parsed = urllib.parse.urlsplit(target)
+            origin = (parsed.scheme.lower(), parsed.netloc.lower())
+            if origin in allowed:
+                routes.append(parsed.path or "/")
     return routes
-
 
 def purge_and_verify_static_mirrors(
     build_dir: Path,
     mirror_subdir: str = "md",
     required_routes: Sequence[str] = ("/", "/docs", "/llms.txt"),
+    site_url: str | None = None,
 ) -> list[str]:
     """Delete orphaned static mirrors/llms files and verify required routes exist."""
     root = Path(build_dir)
@@ -220,8 +259,9 @@ def purge_and_verify_static_mirrors(
             except OSError as exc:
                 findings.append(f"failed to purge unbacked {llms.name}: {exc}")
             continue
+        same_origins = _detect_site_origins(root, site_url=site_url)
         text = llms.read_text(encoding="utf-8", errors="replace")
-        for internal_route in _extract_llms_internal_routes(text):
+        for internal_route in _extract_llms_internal_routes(text, same_origins=same_origins):
             if not _route_backed(root, internal_route):
                 findings.append(f"{llms.name}: unbacked internal route {internal_route}")
 
@@ -444,3 +484,24 @@ def audit_short_storyboard_spec(spec: dict[str, Any]) -> list[str]:
         findings.append(f"10.encode-bitrate: estimated_mb_per_sec={mbps} > 1.2")
 
     return findings
+
+
+REQUIRED_UI_STATES: tuple[str, ...] = ("default", "loading", "empty", "error", "offline", "disabled", "partial", "permission-denied")
+
+
+def audit_ui_state_coverage(target: Path) -> list[str]:
+    p = Path(target)
+    if not p.exists():
+        return [f"missing target: {p}"]
+    exts = {".md", ".json", ".tsx", ".jsx", ".ts", ".js", ".html", ".vue", ".svelte"}
+    files = [p] if p.is_file() else [f for f in sorted(p.rglob("*")) if f.is_file() and f.suffix.lower() in exts]
+    if not files:
+        return [f"no UI spec files under {p}"]
+    txt = "\n".join(f.read_text(encoding="utf-8", errors="replace").lower() for f in files)
+    aliases = {
+        "default": ("default", "ready", "idle", "loaded"), "loading": ("loading", "skeleton", "spinner", "pending", "aria-busy"),
+        "empty": ("empty", "zero-state", "no results", "no items"), "error": ("error", "failed", "alert", "retry"),
+        "offline": ("offline", "disconnected", "network-error"), "disabled": ("disabled", "aria-disabled", "readonly"),
+        "partial": ("partial", "degraded", "stale", "truncated"), "permission-denied": ("permission-denied", "unauthorized", "forbidden", "403", "access denied"),
+    }
+    return [f"missing UI state coverage: {s}" for s in REQUIRED_UI_STATES if not any(t in txt for t in aliases[s])]

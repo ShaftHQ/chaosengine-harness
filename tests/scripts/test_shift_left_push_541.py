@@ -273,3 +273,36 @@ class ShiftLeftOffline541Test(unittest.TestCase):
         self.assertIn("Root layout", self.overlay.OFFLINE_RUN_REGISTRY)
         self.assertIn("Python syntax", self.overlay.OFFLINE_RUN_REGISTRY)
         self.assertIn("Generated reference check", self.overlay.OFFLINE_RUN_REGISTRY)
+
+class TestIssue739CdWorktreeOverlayPush(unittest.TestCase):
+    def test_cd_worktree_before_git_push_targets_worktree_while_git_dash_c_still_wins(self):
+        spec = importlib.util.spec_from_file_location("ce_guard_739", ROOT / "harness" / "hooks" / "guard.py")
+        assert spec and spec.loader
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+
+        observed: list[tuple[list[str], str | None, Path | None]] = []
+
+        def fake_one_push(prefix, work_tree, push_args, cwd=None):
+            observed.append((list(prefix), work_tree, Path(cwd) if cwd is not None else None))
+            return ""
+
+        with tempfile.TemporaryDirectory() as td:
+            primary = Path(td) / "primary"
+            wt = Path(td) / "wt-clean"
+            rel_wt = primary / "sub-wt"
+            primary.mkdir()
+            wt.mkdir()
+            rel_wt.mkdir()
+            from unittest import mock as _mock
+            with _mock.patch.object(guard, "_overlay_one_push", side_effect=fake_one_push):
+                guard._overlay_push_block((f"cd {wt} && git status && git push origin HEAD",), cwd=primary)
+                self.assertEqual(wt, observed[-1][2])
+
+                guard._overlay_push_block(("cd sub-wt; git push origin main",), cwd=primary)
+                self.assertEqual(rel_wt, observed[-1][2])
+
+                guard._overlay_push_block((f"cd {primary} && git -C {wt} push origin main",), cwd=primary)
+                self.assertEqual(["-C", str(wt)], observed[-1][0])
+                self.assertEqual(primary, observed[-1][2])
+                self.assertEqual(wt, guard._pushed_repository(observed[-1][0], observed[-1][1], observed[-1][2]))

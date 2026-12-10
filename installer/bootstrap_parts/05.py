@@ -592,6 +592,9 @@ def _run_core_install(
         detect_fn = getattr(sync_mod, "_detect_host_clients", None) if sync_mod is not None else None
         if callable(detect_fn):
             pre_shaft_clients = tuple(detect_fn(project, os.environ))
+    fn = getattr(installer, "record_completion_targets" if completion_targets is not None else "clear_completion_targets", None)
+    if callable(fn):
+        fn(project, completion_targets) if completion_targets is not None else fn(project)
     confirm("Install core")
     reporter.start("Install core", remaining=remaining("Install core"))
     reporter.trace(f"install core commit={commit} distribution={distribution}")
@@ -938,6 +941,15 @@ def _verify_and_activate(
         ):
             _one_shot_repair(project, installer, ["mempalace"])
             doctor = final_install_doctor(target, project, doctor)
+            components = doctor.get("components") if isinstance(doctor, dict) else None
+        if (
+            isinstance(components, dict)
+            and isinstance(components.get("graphify"), dict)
+            and components["graphify"].get("status") in {"sync-advisory", "degraded"}
+            and "not current for this worktree" not in str(components["graphify"].get("detail") or "")
+        ):
+            _one_shot_repair(project, installer, ["graphify"])
+            doctor = final_install_doctor(target, project, doctor)
         if _required_install_unhealthy(doctor):
             final_blockers = doctor_blocker_rows(doctor if isinstance(doctor, dict) else {})
             final_names = [row["name"] for row in final_blockers] or _blocker_names(
@@ -1108,6 +1120,9 @@ def install_latest(
         retired = [str(row["path"]) for row in done.actions if row.get("retired")]
         if retired:
             summary += "; retired receipts: " + ", ".join(retired)
+        updated_files = [str(row["path"]) for row in done.actions if row.get("action") in {"update", "edited"}]
+        if updated_files:
+            summary += "; updated files: " + ", ".join(updated_files)
         host_files = [str(row["path"]) for row in done.actions if row.get("host_surface")]
         if host_files:
             summary += "; host files: " + ", ".join(host_files)

@@ -107,13 +107,21 @@ _TEST_DEF = re.compile(
     r"|^\s*@Test\b"
     r"|^\s*(?:public|protected|private)?\s*(?:static\s+)?void\s+(test\w+)\s*\("
 )
+_JUNIT5_STRONG_NAMES = (
+    "Equals|NotEquals|Same|NotSame|Null|NotNull|ThrowsExactly|Throws|"
+    "DoesNotThrow|All|IterableEquals|LinesMatch|ArrayEquals|InstanceOf|"
+    "TimeoutPreemptively|Timeout"
+)
 _STRONG = re.compile(
     r"\bassert(?:Equal|NotEqual|AlmostEqual|GreaterEqual|Greater|LessEqual|Less|"
     r"Regex|NotIn|In|IsNot|Is|DictEqual|ListEqual|SetEqual|TupleEqual|CountEqual|"
-    r"MultiLineEqual|SequenceEqual|RaisesRegex|Raises|Warns|Logs)\b"
+    r"MultiLineEqual|SequenceEqual|RaisesRegex|Raises|Warns|Logs|"
+    + _JUNIT5_STRONG_NAMES
+    + r")\b"
     r"|\bpytest\.raises\b|\bassertThat\b"
 )
 _EXPECT = re.compile(r"\bexpect\s*\(")
+_ASSERT_BOOL_CALL = re.compile(r"\bassert(?:True|False)\s*\(")
 _WEAK = re.compile(
     r"\bassert(?:True|False|IsNone|IsNotNone)\b"
     r"|\.toBe(?:Truthy|True|Falsy|False|Empty|Nullish|Null|Undefined|Defined|Nil)\b"
@@ -124,7 +132,9 @@ _WEAK_MATCHER = re.compile(
 _ANY_ASSERT = re.compile(
     r"\bassert(?:Equal|NotEqual|AlmostEqual|GreaterEqual|Greater|LessEqual|Less|"
     r"Regex|NotIn|In|IsNotNone|IsNone|IsNot|Is|True|False|DictEqual|ListEqual|"
-    r"CountEqual|RaisesRegex|Raises|Warns|Logs)?\b"
+    r"SetEqual|TupleEqual|CountEqual|MultiLineEqual|SequenceEqual|RaisesRegex|Raises|Warns|Logs|"
+    + _JUNIT5_STRONG_NAMES
+    + r")?\b"
     r"|\bexpect\s*\(|\braises\b|\bassertThat\b"
 )
 _PAGE_VERIFY = re.compile(r"\.\s*(?:verify|assert|check)[A-Z]\w*\s*\(")
@@ -756,6 +766,47 @@ def _bare_assert_strength(line: str) -> tuple[int, int]:
     return strong, weak
 
 
+def _first_call_arg(rest: str) -> str:
+    """Extract the first top-level argument inside ``assertTrue(<arg>, ...)``."""
+    depth = 0
+    buf: list[str] = []
+    for ch in rest:
+        if ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            break
+        else:
+            buf.append(ch)
+    return "".join(buf).strip()
+
+def _bool_call_strength_adjust(line: str) -> tuple[int, int]:
+    """Promote non-trivial Java/JUnit ``assertTrue(expr)`` / ``assertFalse(expr)`` predicates to strong (#734)."""
+    promoted = 0
+    for m in _ASSERT_BOOL_CALL.finditer(line):
+        arg = _first_call_arg(line[m.end() :])
+        while arg.startswith("!") or arg.startswith("not "):
+            arg = arg[1:].strip() if arg.startswith("!") else arg[4:].strip()
+        while arg.startswith("(") and arg.endswith(")"):
+            inner = arg[1:-1].strip()
+            if not inner:
+                break
+            arg = inner
+        if not arg:
+            continue
+        folded = arg.casefold()
+        if folded in {"true", "false", "1", "0", "none", "null"}:
+            continue
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", arg):
+            continue
+        promoted += 1
+    return promoted, -promoted
+
 def _counts(text: str) -> tuple[int, int, int]:
     """Count each assertion call. A weak matcher does not hide a sibling strong one."""
     strong = 0
@@ -764,6 +815,9 @@ def _counts(text: str) -> tuple[int, int, int]:
     for line in masked.splitlines():
         weak += len(_WEAK.findall(line))
         strong += len(_STRONG.findall(line))
+        add_s, add_w = _bool_call_strength_adjust(line)
+        strong += add_s
+        weak = max(0, weak + add_w)
         expects = list(_EXPECT.finditer(line))
         for index, exp in enumerate(expects):
             end = expects[index + 1].start() if index + 1 < len(expects) else len(line)

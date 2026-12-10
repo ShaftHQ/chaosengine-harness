@@ -597,7 +597,12 @@ def _load_web_and_media_qc():
 def cmd_mirrorgate(qc, args) -> int:
     wm = _load_web_and_media_qc()
     routes = tuple(args.route) if args.route else ("/", "/docs", "/llms.txt")
-    hits = wm.purge_and_verify_static_mirrors(Path(args.build_dir), mirror_subdir=args.mirror_subdir, required_routes=routes)
+    hits = wm.purge_and_verify_static_mirrors(
+        Path(args.build_dir),
+        mirror_subdir=args.mirror_subdir,
+        required_routes=routes,
+        site_url=getattr(args, "site_url", None),
+    )
     return qc.report("mirrorgate", qc.FAIL if hits else qc.PASS, hits=hits)
 
 
@@ -617,6 +622,11 @@ def cmd_axebarrier(qc, args) -> int:
     src = Path(args.target).read_text(encoding="utf-8", errors="replace")
     hits = wm.validate_settled_theme_axe_test(src)
     return qc.report("axebarrier", qc.FAIL if hits else qc.PASS, hits=hits)
+
+
+def cmd_uistates(qc, args) -> int:
+    hits = _load_web_and_media_qc().audit_ui_state_coverage(Path(args.target))
+    return qc.report("uistates", qc.FAIL if hits else qc.PASS, hits=hits)
 
 
 def register(add, qc) -> None:
@@ -684,8 +694,11 @@ def register(add, qc) -> None:
     p.add_argument("build_dir")
     p.add_argument("--mirror-subdir", default="md")
     p.add_argument("--route", action="append", default=[])
+    p.add_argument("--site-url", default=None)
     p = add("directivescan", bind(cmd_directivescan), "scan built HTML prose for unparsed directives or leaked MDX ESM")
     p.add_argument("build_dir")
     p = add("axebarrier", bind(cmd_axebarrier), "validate Playwright axe-core test settled-theme barrier or print JS")
     p.add_argument("target", nargs="?")
     p.add_argument("--print-js", action="store_true")
+    p = add("uistates", bind(cmd_uistates), "verify 8-state UI coverage")
+    p.add_argument("target")

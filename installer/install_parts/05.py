@@ -1219,6 +1219,107 @@ def _is_app_control_block(error: BaseException) -> bool:
     )
 
 
+def _store_runtime_is_healthy(
+    project: Path,
+    name: str,
+    controller: object,
+    specification: dict[str, object],
+    account_receipt: Path,
+) -> bool:
+    """True when the existing account receipt or local dependency runtime already has a runnable store CLI (#737)."""
+    if account_receipt.is_file() and not is_link_or_reparse(account_receipt):
+        reader = getattr(controller, "read_account_receipt", None)
+        if not callable(reader):
+            return False
+        try:
+            receipt = reader(project)
+        except (OSError, RuntimeError, ValueError):
+            return False
+        if not isinstance(receipt, dict):
+            return False
+        components = receipt.get("components")
+        comp = components.get(name) if isinstance(components, dict) else None
+        if not isinstance(comp, dict) or comp.get("healthy") is not True:
+            return False
+        commands = receipt.get("commands")
+        cmd = commands.get(name) if isinstance(commands, dict) else None
+        if isinstance(cmd, str) and cmd.strip():
+            return Path(cmd).is_file() or shutil.which(cmd) is not None
+        return shutil.which(name) is not None
+    runtime = project / ".chaos-engine-runtime"
+    if not runtime.is_dir() or is_link_or_reparse(runtime):
+        return False
+    for suffix in (".removing", ".backup", ".building"):
+        if (project / f".chaos-engine-runtime{suffix}").exists():
+            return False
+    read_fn = getattr(controller, "read_receipt", None)
+    state_fn = getattr(controller, "runtime_ownership_state", None)
+    if not callable(read_fn) or not callable(state_fn):
+        return False
+    try:
+        current = read_fn(runtime)
+        if state_fn(runtime, current, specification) != "healthy":
+            return False
+    except (OSError, RuntimeError, ValueError):
+        return False
+    exe_names = (f"{name}.exe", f"{name}.cmd", name) if os.name == "nt" else (name,)
+    for sub in ("bin", "Scripts", "tools/bin"):
+        if any((runtime / sub / exe).is_file() for exe in exe_names):
+            return True
+    commands = current.get("commands") if isinstance(current, dict) else None
+    cmd = commands.get(name) if isinstance(commands, dict) else None
+    if isinstance(cmd, str) and cmd.strip():
+        return Path(cmd).is_file()
+    return False
+
+def _fast_store_refresh_succeeded(project: Path, name: str, refreshed: str) -> bool:
+    if refreshed.startswith("skipped:") or refreshed.startswith("failed"):
+        return False
+    if name == "graphify" and refreshed != "skipped-test":
+        try:
+            row = _load_stores_module()["graphify_doctor_row"](project)
+            if isinstance(row, dict) and row.get("status") == "degraded":
+                return False
+        except (KeyError, OSError, RuntimeError, ValueError):
+            return False
+    return True
+
+def _align_mempalace_repair_payload(
+    project: Path, target: Path, host_controller: object, payload: dict[str, object]
+) -> None:
+    if not _central_palace_active(project):
+        try:
+            host_controller.initialize_mempalace_runtime(project)
+        except ValueError as error:
+            payload["palaceError"] = str(error)
+    payload["palace"] = str(
+        host_controller.mempalace_runtime_status(project).get("status") or "unknown"
+    )
+    if hasattr(host_controller, "ensure_owned_mempalace_excludes"):
+        payload["ownedExcludesMerged"] = bool(
+            host_controller.ensure_owned_mempalace_excludes(project)
+        )
+    else:
+        controller = load_dependency_controller(target)
+        merge = getattr(controller, "apply_owned_mempalace_excludes", None)
+        payload["ownedExcludesMerged"] = bool(merge(project)) if callable(merge) else False
+    try:
+        config_result = _load_stores_module()["ensure_mempalace_project_config"](project)
+    except (KeyError, OSError, RuntimeError, ValueError) as error:
+        payload["status"] = "skipped"
+        payload["reason"] = f"config-write-failed: {type(error).__name__}"
+    else:
+        if config_result.get("status") == "skipped":
+            payload["status"] = "skipped"
+            payload["reason"] = config_result.get("reason") or "config-skipped"
+        elif config_result.get("status") == "aligned":
+            payload["configWritten"] = bool(config_result.get("wrote"))
+            payload["configEmbeddingModel"] = config_result.get("embeddingModel")
+            payload["configStatus"] = "aligned"
+        else:
+            payload["status"] = "skipped"
+            payload["reason"] = str(config_result.get("reason") or "config-write-failed")
+
 def _repair_dependency_component(
     project: Path,
     name: str,
@@ -1267,6 +1368,22 @@ def _repair_dependency_component(
         controller = load_dependency_controller(target)
         specification = controller.load_specification(target / "dependencies.json")
         account_receipt = project / ".chaos-engine-dependencies.json"
+        if name in {"mempalace", "graphify"} and _store_runtime_is_healthy(
+            project, name, controller, specification, account_receipt
+        ):
+            fast_payload: dict[str, object] = {
+                "status": "repaired",
+                "component": name,
+                "action": "store-refresh",
+            }
+            if name == "mempalace":
+                _align_mempalace_repair_payload(project, target, host_controller, fast_payload)
+            if fast_payload.get("status") == "repaired":
+                refreshed = _refresh_shared_store(project, name)
+                fast_payload["storeRefresh"] = refreshed
+                if _fast_store_refresh_succeeded(project, name, refreshed):
+                    _install_store_schedule(project)
+                    return fast_payload
         if account_receipt.is_file() and hasattr(controller, "install_account_dependencies"):
             repair_kwargs: dict[str, object] = {"runner": runner}
             bundle = read_bundle_options(project)
@@ -1330,40 +1447,7 @@ def _repair_dependency_component(
                     host_controller, "TEMURIN_REPAIR_HINT", "repair --component tools"
                 )
         if name == "mempalace":
-            # #6236: repair creates a missing checkout palace, never a second one.
-            if not _central_palace_active(project):
-                try:
-                    host_controller.initialize_mempalace_runtime(project)
-                except ValueError as error:
-                    payload["palaceError"] = str(error)
-            payload["palace"] = str(
-                host_controller.mempalace_runtime_status(project).get("status") or "unknown"
-            )
-            # #2026.10.31.4: owned exclude_patterns merge (was invalid retrieval-config).
-            if hasattr(host_controller, "ensure_owned_mempalace_excludes"):
-                payload["ownedExcludesMerged"] = bool(
-                    host_controller.ensure_owned_mempalace_excludes(project)
-                )
-            else:
-                controller = load_dependency_controller(target)
-                merge = getattr(controller, "apply_owned_mempalace_excludes", None)
-                payload["ownedExcludesMerged"] = bool(merge(project)) if callable(merge) else False
-            try:
-                config_result = _load_stores_module()["ensure_mempalace_project_config"](project)
-            except (KeyError, OSError, RuntimeError, ValueError) as error:
-                payload["status"] = "skipped"
-                payload["reason"] = f"config-write-failed: {type(error).__name__}"
-            else:
-                if config_result.get("status") == "skipped":
-                    payload["status"] = "skipped"
-                    payload["reason"] = config_result.get("reason") or "config-skipped"
-                elif config_result.get("status") == "aligned":
-                    payload["configWritten"] = bool(config_result.get("wrote"))
-                    payload["configEmbeddingModel"] = config_result.get("embeddingModel")
-                    payload["configStatus"] = "aligned"
-                else:
-                    payload["status"] = "skipped"
-                    payload["reason"] = str(config_result.get("reason") or "config-write-failed")
+            _align_mempalace_repair_payload(project, target, host_controller, payload)
         if name in {"mempalace", "graphify"}:
             payload["storeRefresh"] = _refresh_shared_store(project, name)
             _install_store_schedule(project)

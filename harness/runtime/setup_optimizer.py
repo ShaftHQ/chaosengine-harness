@@ -246,6 +246,7 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             fixed.extend(deduplicate_host_skills(project, home_path, active))
     except Exception:
         skipped.append("skills")
+    fixed.extend(_migrate_consumer_mode_marker(project, dry_run=dry_run))
     try:
         from runtime.stores import ensure_mempalace_project_config, resolve_palace
 
@@ -255,10 +256,69 @@ def heal_upgrade_debris(project: Path, *, home: Path | None = None, dry_run: boo
             fixed.append("mempalace-config")
     except Exception:
         skipped.append("mempalace-config")
+    fixed.extend(_refresh_stale_graphify_cache(project, dry_run=dry_run, skipped=skipped))
     fixed.extend(_stamp_user_hook_layer(home_path, dry_run=dry_run))
     fixed.extend(_prune_duplicate_user_skills(project, home_path, dry_run=dry_run))
     return {"fixed": fixed, "skipped": skipped, "backups": backups}
 
+
+def _migrate_consumer_mode_marker(project: Path, *, dry_run: bool) -> list[str]:
+    """Auto-migrate legacy .chaos-engine-state/consumer-mode into .chaos-engine-state/config.json."""
+    marker = project / ".chaos-engine-state" / "consumer-mode"
+    if not marker.is_file() or marker.is_symlink():
+        return []
+    if dry_run:
+        return ["config:install.git_visibility"]
+    cfg_path = project / ".chaos-engine-state" / "config.json"
+    doc: dict[str, object] = {"schema": 1}
+    if cfg_path.is_file() and not cfg_path.is_symlink():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                doc = loaded
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            pass
+    doc.setdefault("schema", 1)
+    install_table = doc.get("install")
+    if not isinstance(install_table, dict):
+        install_table = {}
+        doc["install"] = install_table
+    install_table.setdefault("git_visibility", "excluded")
+    try:
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cfg_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(cfg_path)
+        marker.unlink()
+        return ["config:install.git_visibility"]
+    except OSError:
+        return []
+
+def _refresh_stale_graphify_cache(project: Path, *, dry_run: bool, skipped: list[str]) -> list[str]:
+    """Auto-refresh stale Graphify index (sync-advisory tip lag or non-git fingerprint) during setup optimization."""
+    if os.environ.get("CHAOS_ENGINE_SKIP_TOOLS") == "1":
+        return []
+    try:
+        from runtime import stores
+
+        row = stores.graphify_doctor_row(project)
+        if not isinstance(row, dict):
+            return []
+        status = str(row.get("status") or "")
+        detail = str(row.get("detail") or "")
+        if status not in {"sync-advisory", "degraded"}:
+            return []
+        if "not current for this worktree" in detail:
+            return []
+        if dry_run:
+            return ["graphify-refresh"]
+        stores.refresh(project, if_stale=True, components=frozenset({"graphify"}), sync_origin=False)
+        fresh, _msg = stores.graph_freshness(project)
+        if fresh:
+            return ["graphify-refresh"]
+    except Exception:
+        skipped.append("graphify-refresh")
+    return []
 
 def _is_hashed_ce_id(key: str, *, protected: set[str] | frozenset[str] = frozenset()) -> bool:
     tail = key.rsplit("@", 1)[-1]

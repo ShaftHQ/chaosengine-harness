@@ -44,10 +44,42 @@ STATIC_PATTERNS = (
 _FALSE = {"", "0", "false", "no", "off"}
 
 
+def _config_git_visibility_excluded(project: Path) -> bool:
+    import json
+
+    root = Path(project)
+    local_toml = root / ".chaos-engine.local.toml"
+    if local_toml.is_file() and not local_toml.is_symlink():
+        try:
+            import tomllib
+
+            doc = tomllib.loads(local_toml.read_bytes().decode("utf-8-sig"))
+            inst = doc.get("install") if isinstance(doc, dict) else None
+            vis = inst.get("git_visibility") if isinstance(inst, dict) else (doc.get("install.git_visibility") if isinstance(doc, dict) else None)
+            if vis in {"excluded", "tracked"}:
+                return vis == "excluded"
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+    state_cfg = root / ".chaos-engine-state" / "config.json"
+    if state_cfg.is_file() and not state_cfg.is_symlink():
+        try:
+            doc = json.loads(state_cfg.read_text(encoding="utf-8"))
+            inst = doc.get("install") if isinstance(doc, dict) else None
+            vis = inst.get("git_visibility") if isinstance(inst, dict) else (doc.get("install.git_visibility") if isinstance(doc, dict) else None)
+            if vis in {"excluded", "tracked"}:
+                return vis == "excluded"
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+    return False
+
 def enabled(project: Path) -> bool:
-    """True when the env opt-in is set or the persisted marker exists."""
+    """True when the env opt-in is set, the persisted marker exists, or config sets git_visibility=excluded."""
     flag = os.environ.get(CONSUMER_ENV)
     if flag is not None and flag.strip().casefold() not in _FALSE:
+        return True
+    if flag is not None and flag.strip().casefold() in {"0", "false", "no", "off"}:
+        return False
+    if _config_git_visibility_excluded(project):
         return True
     marker = Path(project) / MARKER
     return marker.is_file() and not marker.is_symlink()

@@ -1690,6 +1690,114 @@ class BrainNodeTest(unittest.TestCase):
                 self.stores.run_until_stalled(["mempalace", "mine"], stall_seconds=120.0, wall_clock_seconds=900.0, extend_wall_on_progress=True, progress_paths=[wal], capture_output=True)
             stopped.assert_called_once()
 
+    def test_issue_736_non_git_fingerprint_ignores_managed_instruction_inventory_and_replace_restore(self):
+        import runtime.instruction_mode as instruction_mode
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "src" / "app.py").write_text("print('v1')\n", encoding="utf-8")
+            (proj / "README.md").write_text("# Demo\n", encoding="utf-8")
+            baseline = self.stores.project_content_revision(proj)
+
+            # Root and nested Class I / Class P managed instruction files must not alter non-git revision
+            (proj / "AGENT.md").write_text("agent rules\n", encoding="utf-8")
+            (proj / "AGENTS.override.md").write_text("override\n", encoding="utf-8")
+            (proj / "CLAUDE.local.md").write_text("personal\n", encoding="utf-8")
+            (proj / "opencode.json").write_text('{"$schema":"https://opencode.ai/config.json"}\n', encoding="utf-8")
+            (proj / "src" / "AGENTS.md").write_text("nested agents\n", encoding="utf-8")
+            (proj / "src" / "CLAUDE.md").write_text("nested claude\n", encoding="utf-8")
+            (proj / "src" / "GEMINI.md").write_text("nested gemini\n", encoding="utf-8")
+            (proj / "src" / "CLAUDE.local.md").write_text("nested local\n", encoding="utf-8")
+            self.assertEqual(baseline, self.stores.project_content_revision(proj))
+
+            graph_out = self.stores.resolve_graph_out(proj)
+            graph_out.mkdir(parents=True, exist_ok=True)
+            (graph_out / "manifest.json").write_text('{"files":{}}\n', encoding="utf-8")
+            (graph_out / "graph.json").write_text('{"nodes":[],"edges":[]}\n', encoding="utf-8")
+            self.stores.write_marker(graph_out, baseline)
+            self.assertTrue(self.stores.graph_freshness(proj)[0])
+
+            outcome = instruction_mode.begin_replace(proj, yes=True, dry_run=False, consumer=False, scope="project", allow_dirty=True, force_source=False, include_local=True)
+            stamp = str(outcome["stamp"])
+            instruction_mode.restore(proj, stamp)
+            self.assertEqual(baseline, self.stores.project_content_revision(proj))
+            self.assertTrue(self.stores.graph_freshness(proj)[0])
+
+            # Real source file edit still changes the content digest
+            (proj / "src" / "app.py").write_text("print('v2')\n", encoding="utf-8")
+            self.assertNotEqual(baseline, self.stores.project_content_revision(proj))
+
+    def test_sqlite_quick_check_stamp_cache_timeout_fallback_and_corruption_detection(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "sqlite_exact.sqlite3"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE drawers (id INTEGER PRIMARY KEY, body TEXT)")
+            for idx in range(50):
+                conn.execute("INSERT INTO drawers (body) VALUES (?)", (f"row-{idx}",))
+            conn.commit()
+            conn.close()
+
+            self.stores._QUICK_CHECK_CACHE.clear()
+            self.assertEqual("ok", self.stores.sqlite_quick_check(db_path))
+            stamp_file = Path(td) / ".quick-check-stamp.json"
+            self.assertTrue(stamp_file.is_file())
+            self.assertFalse(Path(f"{db_path}-wal").exists())
+
+            # Cached call returns "ok" without opening sqlite3 again
+            with unittest.mock.patch.object(self.stores.sqlite3, "connect", side_effect=AssertionError("cache miss")):
+                self.assertEqual("ok", self.stores.sqlite_quick_check(db_path))
+
+            # Simulated timeout triggers progress-handler abort + <5ms structural schema fallback
+            self.stores._QUICK_CHECK_CACHE.clear()
+            stamp_file.unlink()
+            clock = iter([0.0, 10.0, 10.0, 10.0])
+            with unittest.mock.patch.object(self.stores.time, "monotonic", side_effect=lambda: next(clock, 10.0)):
+                # Force progress handler callback every 1 opcode so _on_step fires immediately
+                orig_connect = self.stores.sqlite3.connect
+
+                class WrappedConn:
+                    def __init__(self, real):
+                        self._real = real
+
+                    def set_progress_handler(self, fn, n):
+                        return self._real.set_progress_handler(fn, 1 if fn is not None else 0)
+
+                    def __getattr__(self, item):
+                        return getattr(self._real, item)
+
+                with unittest.mock.patch.object(
+                    self.stores.sqlite3, "connect", side_effect=lambda *a, **kw: WrappedConn(orig_connect(*a, **kw))
+                ):
+                    self.assertEqual("ok", self.stores.sqlite_quick_check(db_path, max_seconds=0.05))
+
+            # Corrupt header fails immediately
+            bad_path = Path(td) / "corrupt.sqlite3"
+            bad_path.write_bytes(b"NOT_A_SQLITE_DB_" * 16)
+            self.assertNotEqual("ok", self.stores.sqlite_quick_check(bad_path))
+
+    def test_set_aside_and_ensure_exact_target_allow_quick_check_stamp(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ce_deps_stamp_ci", runtime_root(ROOT) / "dependencies.py")
+        assert spec and spec.loader
+        deps = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(deps)
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            palace = proj / ".chaos-engine-state" / "mempalace"
+            palace.mkdir(parents=True)
+            (palace / ".quick-check-stamp.json").write_text("{}\n", encoding="utf-8")
+            created = deps.ensure_mempalace_exact_target(proj)
+            self.assertTrue(created.is_file())
+            aside = deps.set_aside_mempalace_index(proj)
+            self.assertIsNotNone(aside)
+            self.assertFalse((palace / ".quick-check-stamp.json").exists())
+            recreated = deps.ensure_mempalace_exact_target(proj)
+            self.assertTrue(recreated.is_file())
+
     def test_issue_697_wall_budget_env_and_only_flag(self):
         from unittest import mock
 

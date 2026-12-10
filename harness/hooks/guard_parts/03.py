@@ -2277,13 +2277,25 @@ def _guarded_event(event: dict, host: str) -> int:
             for command in _inspected_commands(raw_commands, cwd)
             if command != _UNINSPECTED_PROCESS
         )
-        reason = delete_guard_reason(commands, cwd) or direct_memory_write_reason(
-            str(event.get("tool_name", "")), tool_input, raw_commands
+        reason = (
+            delete_guard_reason(commands, cwd)
+            or direct_memory_write_reason(str(event.get("tool_name", "")), tool_input, raw_commands)
+            or _scope_freeze_guard_reason(str(event.get("tool_name", "")), tool_input, cwd)
         )
         if reason:
             native = str(event.get("hook_event_name") or event.get("hookEventName") or "")
             return _deny(event, native, str(event.get("tool_name", "")), reason)
     return _run_event(event, host)
+
+
+def _scope_freeze_guard_reason(tool_name: str, tool_input: object, cwd: Path) -> str | None:
+    cur = Path(cwd).resolve()
+    root = next((p for p in (cur, *cur.parents) if (p / ".chaos-engine-state/scope-freeze.json").is_file()), None)
+    if root is None:
+        return None
+    from runtime import scope_freeze
+
+    return scope_freeze.check_tool_edit(root, tool_name, tool_input)
 
 
 def _antigravity_enter_workspace(raw: str) -> None:

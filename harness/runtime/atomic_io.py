@@ -9,7 +9,13 @@ import time
 from pathlib import Path
 
 
-def atomic_write_text(path: Path, text: str, *, encoding: str = "utf-8") -> None:
+def atomic_write_text(
+    path: Path,
+    text: str,
+    *,
+    encoding: str = "utf-8",
+    fsync: bool = True,
+) -> None:
     """Write ``text`` via a sibling temp file and ``os.replace``."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -18,7 +24,8 @@ def atomic_write_text(path: Path, text: str, *, encoding: str = "utf-8") -> None
         with temporary.open("w", encoding=encoding, newline="\n") as handle:
             handle.write(text)
             handle.flush()
-            os.fsync(handle.fileno())
+            if fsync:
+                os.fsync(handle.fileno())
         _replace(temporary, target)
         temporary = None
     finally:

@@ -2061,25 +2061,41 @@ def _overlay_one_push(
 
 
 def _overlay_push_block(commands: tuple[str, ...], cwd: Path | None = None) -> str:
+    base_cwd = Path(cwd) if cwd is not None else Path.cwd()
     for command in commands:
         parsed = shell_tokens(command)
-        statements: list[list[str]] = []
+        statements: list[tuple[str, list[str]]] = []
         current: list[str] = []
+        sep_before = ""
         for token in parsed:
             if token in _SHELL_BREAKS:
                 if current:
-                    statements.append(current)
+                    statements.append((sep_before, current))
                 current = []
+                sep_before = token
                 continue
             current.append(token)
         if current:
-            statements.append(current)
+            statements.append((sep_before, current))
         if not statements and re.search(r"\bgit\s+push\b", command):
             reason = _overlay_one_push([], None, [], cwd)
             if reason:
                 return reason
             continue
-        for statement in statements:
+        effective_cwd = base_cwd
+        for sep, statement in statements:
+            if sep not in {"", "&&", ";"}:
+                effective_cwd = base_cwd
+            cd_target = _safe_cd_target(statement)
+            if cd_target is not None:
+                expanded = Path(os.path.expanduser(cd_target.strip("\"'")))
+                candidate = expanded if expanded.is_absolute() else (effective_cwd / expanded)
+                effective_cwd = candidate
+                continue
+            head_raw = statement[0].strip("\"'").casefold() if statement else ""
+            if head_raw in {"cd", "chdir", "pushd", "popd", "set-location"}:
+                effective_cwd = base_cwd
+                continue
             head, arguments = command_head(statement)
             if head != "git":
                 continue
@@ -2087,7 +2103,9 @@ def _overlay_push_block(commands: tuple[str, ...], cwd: Path | None = None) -> s
             if found is None:
                 continue
             prefix, work_tree = found
-            reason = _overlay_one_push(prefix, work_tree, arguments[len(prefix) + 1 :], cwd)
+            reason = _overlay_one_push(
+                prefix, work_tree, arguments[len(prefix) + 1 :], effective_cwd
+            )
             if reason:
                 return reason
     return ""

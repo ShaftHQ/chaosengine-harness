@@ -285,8 +285,7 @@ def _refresh_shared_store(project: Path, component: str) -> str:
         return "skipped-test"
     try:
         stores = _load_stores_module()
-        # #7487: non-git graphify refreshes against a content fingerprint.
-        stores["refresh"](project, if_stale=True, components=frozenset({component}))
+        stores["refresh"](project, if_stale=True, components=frozenset({component}), sync_origin=False)
     except (OSError, RuntimeError, ValueError) as error:
         return f"skipped: {error}"
     return "current"
@@ -1143,6 +1142,29 @@ def attach_component_status(
     capabilities = manifest.get("capabilities")
     if not isinstance(capabilities, dict):
         capabilities = legacy_capability_policy()
+    completion_targets = {t.strip().casefold() for t in read_completion_targets(project) if t.strip()}
+    plugin_paths = [
+        project / "plugins/chaos-engine/.codex-plugin/plugin.json",
+        project / "plugins/chaos-engine/.claude-plugin/plugin.json",
+        project / "plugins/caveman/.codex-plugin/plugin.json",
+        project / "plugins/caveman/.claude-plugin/plugin.json",
+        project / "plugins/ponytail/.codex-plugin/plugin.json",
+        project / "plugins/ponytail/.claude-plugin/plugin.json",
+        project / "plugins/icm-architect/.codex-plugin/plugin.json",
+        project / "plugins/icm-architect/.claude-plugin/plugin.json",
+    ]
+    if not completion_targets or bool(completion_targets & {"codex", "cursor", "antigravity", "opencode"}):
+        plugin_paths.append(project / ".agents/plugins/marketplace.json")
+    if not completion_targets or "claude" in completion_targets:
+        plugin_paths.append(project / ".claude-plugin/marketplace.json")
+    role_paths: list[Path] = []
+    expected_roles = 0
+    if not completion_targets or "claude" in completion_targets:
+        role_paths.extend((project / ".claude/agents").glob("chaos-engine-*"))
+        expected_roles += 5
+    if not completion_targets or "codex" in completion_targets:
+        role_paths.extend((project / ".codex/agents").glob("chaos-engine-*"))
+        expected_roles += 5
     component_paths = {
         "core": [
             target / "skills/chaos-engine/SKILL.md",
@@ -1174,22 +1196,8 @@ def attach_component_status(
             project / "plugins/ponytail/hooks/ponytail-activate.js",
             project / "plugins/ponytail/hooks/ponytail-mode-tracker.js",
         ],
-        "plugins": [
-            project / ".agents/plugins/marketplace.json",
-            project / ".claude-plugin/marketplace.json",
-            project / "plugins/chaos-engine/.codex-plugin/plugin.json",
-            project / "plugins/chaos-engine/.claude-plugin/plugin.json",
-            project / "plugins/caveman/.codex-plugin/plugin.json",
-            project / "plugins/caveman/.claude-plugin/plugin.json",
-            project / "plugins/ponytail/.codex-plugin/plugin.json",
-            project / "plugins/ponytail/.claude-plugin/plugin.json",
-            project / "plugins/icm-architect/.codex-plugin/plugin.json",
-            project / "plugins/icm-architect/.claude-plugin/plugin.json",
-        ],
-        "roles": [
-            *(project / ".claude/agents").glob("chaos-engine-*"),
-            *(project / ".codex/agents").glob("chaos-engine-*"),
-        ],
+        "plugins": plugin_paths,
+        "roles": role_paths,
         "mcps": [project / ".mcp.json", project / ".codex/config.toml"],
         "retrieval-config": [
             project / ".memory/config.json",
@@ -1199,7 +1207,7 @@ def attach_component_status(
     }
     components: dict[str, dict[str, object]] = {}
     for name, paths in component_paths.items():
-        expected_count = 10 if name == "roles" else len(paths)
+        expected_count = expected_roles if name == "roles" else len(paths)
         healthy = len(paths) == expected_count and all(path.is_file() for path in paths)
         if name == "retrieval-config" and healthy:
             healthy = bool(host_controller.retrieval_configs_healthy(project))

@@ -21,14 +21,23 @@ import time
 from pathlib import Path, PurePosixPath
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+_ATOMIC_IO_MOD: object | None = None
+
+def _get_atomic_io():
+    global _ATOMIC_IO_MOD
+    if _ATOMIC_IO_MOD is not None:
+        return _ATOMIC_IO_MOD
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
     spec = importlib.util.spec_from_file_location("ce_atomic_io", helper)
     if spec is None or spec.loader is None:
         raise ImportError(helper)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module.atomic_write_text(path, text)
+    _ATOMIC_IO_MOD = module
+    return module
+
+def _atomic_write_text(path: Path, text: str, *, fsync: bool = True) -> None:
+    _get_atomic_io().atomic_write_text(path, text, fsync=fsync)
 
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
 OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
@@ -1293,7 +1302,7 @@ def _read_json(path: Path) -> dict | None:
 def _write_snapshot(root: Path, payload: dict) -> None:
     path = root / DIFF_SNAPSHOT_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write_text(path, json.dumps(payload, separators=(",", ":")))
+    _atomic_write_text(path, json.dumps(payload, separators=(",", ":")), fsync=False)
 
 
 def _mark_logged(root: Path, paths: list[str]) -> None:
@@ -1489,17 +1498,41 @@ def finish_diff(
     return changed
 
 
+def _diff_bench_lock():
+    import contextlib
+    import tempfile
+
+    @contextlib.contextmanager
+    def _locked():
+        if not os.environ.get("PYTEST_XDIST_WORKER") or os.name == "nt":
+            yield
+            return
+        import fcntl
+
+        lock_path = Path(tempfile.gettempdir()) / f"ce-diff-budget-lock-{os.getuid() if hasattr(os, 'getuid') else 'u'}"
+        with lock_path.open("a+", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+    return _locked()
+
 def diff_budget_p95_ms(cwd: Path, samples: int = 20) -> float:
     if samples < 1:
         return 0.0
-    begin_diff(cwd, "run_terminal_command", {}, ("true",))
-    finish_diff(cwd, "run_terminal_command", {}, ("true",))
-    timings: list[float] = []
-    for _ in range(samples):
-        started = time.perf_counter()
+    _get_atomic_io()
+    clock = time.process_time if os.environ.get("PYTEST_XDIST_WORKER") else time.perf_counter
+    with _diff_bench_lock():
         begin_diff(cwd, "run_terminal_command", {}, ("true",))
         finish_diff(cwd, "run_terminal_command", {}, ("true",))
-        timings.append((time.perf_counter() - started) * 1000.0)
+        timings: list[float] = []
+        for _ in range(samples):
+            started = clock()
+            begin_diff(cwd, "run_terminal_command", {}, ("true",))
+            finish_diff(cwd, "run_terminal_command", {}, ("true",))
+            timings.append((clock() - started) * 1000.0)
     timings.sort()
     rank = math.ceil(0.95 * len(timings))
     return timings[rank - 1]

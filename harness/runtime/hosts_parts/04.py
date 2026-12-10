@@ -230,14 +230,14 @@ def _powershell_interpreter_probe(host: str, event: str | None, block: str, *, w
         )
     launch = (
         "foreach($n in 'python3','py','python'){$c=Get-Command $n -ea 0;if($c){"
-        "if($n -eq 'py'){& $c -3 @a}else{& $c @a};exit $LASTEXITCODE}}"
+        "if($n -eq 'py'){& $c -3 @a}else{& $c @a};if($LASTEXITCODE -ne 9009){exit $LASTEXITCODE}}}"
     )
     if not walk:
         return f"$a={arr};{parent}{launch};Write-Output '{block}';exit 2"
     picker = (
         "function u($p){foreach($i in 'python3','py','python'){$c=Get-Command $i -ea 0;"
         "if($c){if($i -eq 'py'){if($z){$z|& $c -3 @p}else{& $c -3 @p}}"
-        "else{if($z){$z|& $c @p}else{& $c @p}};$r.v=1;return}}};"
+        "else{if($z){$z|& $c @p}else{& $c @p}};if($LASTEXITCODE -ne 9009){$r.v=1;return}}}};"
     )
     return (
         "&{"

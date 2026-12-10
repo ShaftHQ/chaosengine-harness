@@ -689,3 +689,39 @@ def test_tool_test_report_prints_the_summary(tmp_path: Path, monkeypatch):
     completed = subprocess.run([sys.executable, str(ROOT / "harness/tool.py"), "test-report", "qa-report"], cwd=ROOT, capture_output=True, text=True, check=False, )
     assert completed.returncode == 0
     assert "Executed Tests Summary" in completed.stdout
+
+def test_issue_734_junit5_assertions_and_nontrivial_java_predicates_pass_without_waivers():
+    gate = _load_module("ce_qgt_734", "harness/rules/quality_gate_tests.py")
+    java_strong = """
+package com.shaft.conformance;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ProviderConformanceTest {
+    @Test
+    void verifiesContract() {
+        assertEquals("expected", actualValue());
+        assertNotNull(result());
+        assertThrows(IllegalArgumentException.class, () -> parse(null));
+        assertAll(() -> assertInstanceOf(String.class, actualValue()));
+        assertTrue(items().contains("expected"));
+    }
+}
+"""
+    res = gate.evaluate_content("src/test/java/ProviderConformanceTest.java", java_strong, None)
+    assert "assertion-weakening" not in {h["code"] for h in res["hits"]}, res["hits"]
+    strong, weak, total = gate._counts(java_strong)
+    assert strong >= 5
+    assert total >= 5
+
+    java_missing = """
+import org.junit.jupiter.api.Test;
+class EmptyTest {
+    @Test
+    void doesNothing() {
+        int x = 1 + 1;
+    }
+}
+"""
+    res_missing = gate.evaluate_content("src/test/java/EmptyTest.java", java_missing, None)
+    assert "assertion-weakening" in {h["code"] for h in res_missing["hits"]}

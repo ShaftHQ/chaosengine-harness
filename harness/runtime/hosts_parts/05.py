@@ -728,10 +728,44 @@ def desired_content(
         maven_docker=maven_docker, with_mcp=with_mcp, project=project,
     )
     after[".gitattributes"] = gitattributes_content(before[".gitattributes"])
+    sel = _explicit_selected_hosts(project)
+    if sel:
+        after = {r: (v if _path_allowed_for_hosts(r, sel) else before.get(r)) for r, v in after.items()}
     consumer = consumer_mode_module()
     if project is not None and consumer is not None and consumer.enabled(project):
         after, _untouched = consumer.filter_content(project, before, after)
     return after
+
+
+def _explicit_selected_hosts(project: Path | None) -> frozenset[str]:
+    if project is None:
+        return frozenset()
+    m = Path(project) / ".chaos-engine-state/host-completion.json"
+    try:
+        t = json.loads(m.read_text(encoding="utf-8")).get("targets") if (m.is_file() and not is_link_or_reparse(m)) else None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        return frozenset()
+    return frozenset(str(i).strip().casefold() for i in t if str(i).strip()) if isinstance(t, list) and t else frozenset()
+
+
+def _path_allowed_for_hosts(rel: str, sel: frozenset[str]) -> bool:
+    if rel == GROK_ROUTER_SKILL or rel.startswith(".grok/"):
+        return bool(sel & {"grok", "grok-bot", "openbot"})
+    if rel == "CLAUDE.md" or rel.startswith((".claude/", ".claude-plugin/")):
+        return "claude" in sel
+    if rel.startswith(".codex/"):
+        return "codex" in sel
+    if rel == "GEMINI.md" or rel.startswith(".gemini/"):
+        return "gemini" in sel
+    if rel in {".github/hooks/chaos-engine.json", ".github/skills/chaos-engine/SKILL.md", ".github/copilot-instructions.md", ".github/instructions/testing.instructions.md"}:
+        return "copilot" in sel
+    if rel.startswith(".cursor/"):
+        return "cursor" in sel
+    if rel == ".agents/hooks.json":
+        return "antigravity" in sel
+    if rel.startswith(".agents/"):
+        return bool(sel & {"codex", "cursor", "antigravity", "opencode"})
+    return True
 
 
 def consumer_mode_module():

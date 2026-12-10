@@ -872,7 +872,13 @@ class OrchestrateEvidenceTest(unittest.TestCase):
             self.assertIn(plain.resolve().as_posix(), logged)
 
     def test_diff_pair_p95_stays_within_30ms_on_1400_files(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        GATE._ATOMIC_IO_MOD = None
+        first_mod = GATE._get_atomic_io()
+        with mock.patch.object(GATE.importlib.util, "spec_from_file_location", side_effect=AssertionError("uncached reload")):
+            self.assertIs(first_mod, GATE._get_atomic_io())
+        shm = Path("/dev/shm")
+        bench_dir = str(shm) if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK) else None
+        with tempfile.TemporaryDirectory(dir=bench_dir) as temporary:
             root = Path(temporary)
             _mark_project(root)
             for index in range(1400):

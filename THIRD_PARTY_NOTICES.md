@@ -108,3 +108,12 @@ when the add-on is installed).
 
 Tools the cards call (VHS, Manim, Kokoro, whisper.cpp, DeepFilterNet,
 Real-ESRGAN, VMAF, FFmpeg) are installed by the user and are not bundled.
+
+## External Skill & Harness Pattern Inspirations (Ideas Only, MIT)
+
+Original ChaosEngine code/prose inspired by MIT-licensed ideas (zero copied upstream code):
+- **gstack** (`scope_freeze`) — MIT, Copyright (c) Garry Tan (`https://github.com/garrytan/gstack`).
+- **pstack** (`blast-radius`) — MIT, Copyright (c) pstack contributors (`https://github.com/pstack-dev/pstack`).
+- **mattpocock/skills** (`GLOSSARY.md` slices) — MIT, Copyright (c) Matt Pocock (`https://github.com/mattpocock/skills`).
+- **andrej-karpathy-skills** (surgical scope) — MIT, Copyright (c) Multica AI / Andrej Karpathy (`https://github.com/multica-ai/andrej-karpathy-skills`).
+- **jensai-skills** (8-state UI check) — MIT, Copyright (c) Jens (`https://github.com/NulightJens/jensai-skills`).

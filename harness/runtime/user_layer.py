@@ -72,6 +72,7 @@ _PAYLOAD_PATHS = (
     "references",
     "tool.py",
     "install.py",
+    "bootstrap.py",
     "installer",
     "VERSION",
     "rules",
@@ -586,22 +587,37 @@ def _write_launcher(data: Path) -> Path:
 
 
 def _windows_shim_py() -> str:
-    """Standalone walker. A project ``.chaos-engine/install.py`` wins over the payload."""
+    """Standalone walker. ``--migrate-to-user`` bypasses project install.py to payload bootstrap.py."""
     return (
         "import json, os, subprocess, sys\n"
         "from pathlib import Path\n"
         "root = Path(__file__).resolve().parents[1]\n"
+        "argv = list(sys.argv[1:])\n"
+        "env_mig = os.environ.get('CHAOS_ENGINE_MIGRATE_TO_USER', '').strip().casefold() in {'1', 'true', 'yes'}\n"
+        "if '--migrate-to-user' in argv or (env_mig and (not argv or argv[0] == 'install' or argv[0].startswith('-'))):\n"
+        "    if argv and argv[0] == 'install':\n"
+        "        argv = argv[1:]\n"
+        "    if '--migrate-to-user' not in argv:\n"
+        "        argv.append('--migrate-to-user')\n"
+        "    if '--repository' not in argv and not any(a.startswith('--repository=') for a in argv):\n"
+        "        argv.extend(['--repository', 'ShaftHQ/chaosengine-harness'])\n"
+        "    if '--project' not in argv and not any(a.startswith('--project=') for a in argv):\n"
+        "        argv.extend(['--project', str(Path.cwd())])\n"
+        "    receipt = json.loads((root / 'user-receipt.json').read_text(encoding='utf-8'))\n"
+        "    pay = root / 'payload' / receipt['commit']\n"
+        "    boot = pay / 'bootstrap.py' if (pay / 'bootstrap.py').is_file() else pay / 'installer' / 'bootstrap.py'\n"
+        "    raise SystemExit(subprocess.call([sys.executable, str(boot), *argv]))\n"
         "directory = Path.cwd()\n"
         "while True:\n"
         "    candidate = directory / '.chaos-engine' / 'install.py'\n"
         "    if candidate.is_file():\n"
-        "        raise SystemExit(subprocess.call([sys.executable, str(candidate), *sys.argv[1:]]))\n"
+        "        raise SystemExit(subprocess.call([sys.executable, str(candidate), *argv]))\n"
         "    if directory.parent == directory:\n"
         "        break\n"
         "    directory = directory.parent\n"
         "receipt = json.loads((root / 'user-receipt.json').read_text(encoding='utf-8'))\n"
         "target = root / 'payload' / receipt['commit'] / 'install.py'\n"
-        "raise SystemExit(subprocess.call([sys.executable, str(target), *sys.argv[1:]]))\n"
+        "raise SystemExit(subprocess.call([sys.executable, str(target), *argv]))\n"
     )
 
 
@@ -627,6 +643,41 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 PY={shlex.quote(managed_py)}
 if [ ! -x "$PY" ]; then
   PY=python3
+fi
+migrate=0
+has_repo=0
+has_proj=0
+for arg in "$@"; do
+  case "$arg" in
+    --migrate-to-user) migrate=1 ;;
+    --repository|--repository=*) has_repo=1 ;;
+    --project|--project=*) has_proj=1 ;;
+  esac
+done
+case "${{CHAOS_ENGINE_MIGRATE_TO_USER:-}}" in
+  1|true|TRUE|yes|YES)
+    if [ "$#" -eq 0 ] || [ "$1" = "install" ] || [ "${{1#-}}" != "$1" ]; then
+      migrate=1
+    fi
+    ;;
+esac
+if [ "$migrate" -eq 1 ]; then
+  if [ "$#" -gt 0 ] && [ "$1" = "install" ]; then
+    shift
+  fi
+  COMMIT=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "$ROOT/user-receipt.json")
+  BOOT="$ROOT/payload/$COMMIT/bootstrap.py"
+  if [ ! -f "$BOOT" ]; then
+    BOOT="$ROOT/payload/$COMMIT/installer/bootstrap.py"
+  fi
+  set -- "$@" --migrate-to-user
+  if [ "$has_repo" -eq 0 ]; then
+    set -- "$@" --repository ShaftHQ/chaosengine-harness
+  fi
+  if [ "$has_proj" -eq 0 ]; then
+    set -- "$@" --project "$PWD"
+  fi
+  exec "$PY" "$BOOT" "$@"
 fi
 dir=$PWD
 while [ "$dir" != "/" ]; do

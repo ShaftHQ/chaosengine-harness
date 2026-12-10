@@ -84,7 +84,7 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 | sh / bootstrap.py | PowerShell | Effect |
 | --- | --- | --- |
 | `--version <40-hex or 0.4.YYYYMMDD.N>` | `-Version` | Pin a commit, or a release whose `.sha256` matches before any blob download |
-| `--dry-run` | `-DryRun` | Print the plan and write nothing |
+| `--dry-run` | `-DryRun` | Print the plan (including `; updated files: <paths>` for existing files) and write nothing |
 | `--json` | `-Json` | One JSON document on stdout |
 | `--quiet` | `-Quiet` | Errors only |
 | `--keep-edits` | `-KeepEdits` | Exit 3 when an owned file was edited |
@@ -100,7 +100,7 @@ The same flags work on `install.sh`, `bootstrap.py`, and `install.py`. PowerShel
 | `--migrate-to-user` | `-MigrateToUser` | Switch an existing project install to user scope |
 | `--mode merge\|replace` | `-Mode` | `merge` (default) keeps existing instruction bytes. `replace` backs them up and deletes the harness-owned set. It needs `--yes` when stdin is not a TTY |
 | `--instructions-placement top\|bottom` | `-InstructionsPlacement` | Where the instruction block sits. Default `top` |
-| `--hosts grok` | `-Hosts grok` | Complete that client |
+| `--hosts grok` | `-Hosts grok` | Install host adapters/hooks only for the listed client(s) (comma-separated; default installs all supported host adapters) |
 | `--without-caveman` | `-WithoutCaveman` | Skip that bundle |
 | `--with-<addon>` / `--without-<addon>` | `-With<Name>` / `-Without<Name>` | Select or refuse an add-on |
 | `--shaft-skills-version <tag>` | `-ShaftSkillsVersion` | Pin the SHAFT skills tag |
@@ -153,6 +153,12 @@ python3 .chaos-engine/install.py uninstall --scope user
 ```
 
 `uninstall --scope project` leaves the home layer in place. `uninstall --scope user` restores each home file from the receipt and does not touch the project.
+
+### Locations outside the project folder touched by `--scope project`
+
+1. **Account-shared runtime cache** (`%LOCALAPPDATA%\chaos-engine\` on Windows, `~/.local/share/chaos-engine/` on Linux, `~/Library/Application Support/chaos-engine/` on macOS): stores Python 3.14, `uv`, Node.js, Graphify, and MemPalace (`--offline --from-bundle` or `--skip-tools` avoids downloads).
+2. **Active client config registration** (`~/.codex`, `~/.claude`, `~/.grok/config.toml` when selected via `--hosts` / `-Hosts`).
+3. **User shims & `PATH`**: opt out via `--no-modify-path` / `-NoModifyPath` and `--no-user-hooks` / `-NoUserHooks`.
 
 ## Existing instructions
 

@@ -1054,16 +1054,21 @@ def _worktree_remove_reason(wt_path: Path, *, forced: bool) -> str:
     if status.returncode != 0:
         return f"refused `git worktree remove`: git status failed for `{wt_path}`"
     dirty = [line for line in status.stdout.splitlines() if line.strip()]
-    remaining = _remaining_non_ce_dirty(wt_path, lines=dirty) if dirty else []
-    if remaining or forced:
-        if remaining:
-            return f"refused `git worktree remove`: `{wt_path}` has {len(remaining)} dirty/untracked file(s), e.g. {remaining[0]}"
-        return f"refused `git worktree remove --force` on `{wt_path}`; omit `--force` after verifying clean and merged"
+    remaining = (
+        _remaining_non_ce_dirty(wt_path, lines=dirty, allow_gitignored=True)
+        if dirty
+        else []
+    )
+    if remaining:
+        return f"refused `git worktree remove`: `{wt_path}` has {len(remaining)} dirty/untracked file(s), e.g. {remaining[0]}"
     remote_ref = _remote_default_branch_ref(wt_path)
     if remote_ref is None:
         return f"refused `git worktree remove`: cannot verify `{wt_path}` is merged (no origin default branch)"
     if _git(wt_path, "merge-base", "--is-ancestor", "HEAD", remote_ref).returncode != 0:
         return f"refused `git worktree remove`: `{wt_path}` HEAD is not merged into `{remote_ref}`"
+    has_untracked_or_ignored = any(line[:2] in {"??", "!!"} for line in dirty)
+    if forced and not has_untracked_or_ignored:
+        return f"refused `git worktree remove --force` on `{wt_path}`; omit `--force` after verifying clean and merged"
     return ""
 
 
@@ -1372,6 +1377,16 @@ def backup_remote_issue(path: Path) -> str:
     # Consumer mode (#6237) and CE-only dirt are silent: the harness hides its
     # own state on purpose. Warn only for real unpushed work or non-CE dirt.
     consumer = (path / CONSUMER_MARKER).is_file()
+    if not consumer:
+        state_cfg = path / ".chaos-engine-state" / "config.json"
+        if state_cfg.is_file() and not state_cfg.is_symlink():
+            try:
+                cfg_doc = json.loads(state_cfg.read_text(encoding="utf-8"))
+                inst_doc = cfg_doc.get("install") if isinstance(cfg_doc, dict) else None
+                vis = inst_doc.get("git_visibility") if isinstance(inst_doc, dict) else (cfg_doc.get("install.git_visibility") if isinstance(cfg_doc, dict) else None)
+                consumer = vis == "excluded"
+            except (OSError, UnicodeDecodeError, ValueError):
+                pass
     if not _git(path, "remote").stdout.strip():
         return "no remote"
     if _git(path, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:

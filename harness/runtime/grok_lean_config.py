@@ -1118,3 +1118,77 @@ def doctor_grok_skill_dedupe(
             "does not load a second full body."
         ),
     }
+
+
+def _fmt_toml_val(val: object) -> str:
+    import datetime as _dt
+    import json as _json
+
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, (_dt.datetime, _dt.date, _dt.time)):
+        return val.isoformat()
+    if isinstance(val, str):
+        return _json.dumps(val)
+    if isinstance(val, (list, tuple)):
+        return "[" + ", ".join(_fmt_toml_val(v) for v in val) + "]"
+    raise TypeError(f"Unsupported TOML scalar: {val!r}")
+
+
+def _fmt_toml_key(k: object) -> str:
+    import json as _json
+
+    raw = str(k)
+    return raw if re.fullmatch(r"[A-Za-z0-9_-]+", raw) else _json.dumps(raw)
+
+
+def _dump_toml(doc: dict[str, object], prefix: str = "") -> list[str]:
+    lines: list[str] = []
+    scalars = {k: v for k, v in doc.items() if not isinstance(v, dict)}
+    tables = {k: v for k, v in doc.items() if isinstance(v, dict)}
+    if prefix and (scalars or not tables):
+        lines.append(f"[{prefix}]")
+    for k, v in scalars.items():
+        lines.append(f"{_fmt_toml_key(k)} = {_fmt_toml_val(v)}")
+    for k, sub in tables.items():
+        ks = _fmt_toml_key(k)
+        lines.extend(_dump_toml(sub, f"{prefix}.{ks}" if prefix else ks))
+    return lines
+
+
+def merge_project_grok_config(project: Path) -> Path:
+    if _toml is None:
+        raise RuntimeError("tomllib is required")
+    cfg_path = Path(project) / ".grok/config.toml"
+    prev_mode = (cfg_path.stat().st_mode & 0o777) if cfg_path.is_file() else None
+    raw = cfg_path.read_text(encoding="utf-8") if cfg_path.is_file() else ""
+    parsed: dict[str, object] = dict(_toml.loads(raw)) if raw.strip() else {}
+    feat = dict(parsed.get("features")) if isinstance(parsed.get("features"), dict) else {}
+    feat.setdefault("worktree_inherits_main_approvals", False)
+    parsed["features"] = feat
+    tools = dict(parsed.get("tools")) if isinstance(parsed.get("tools"), dict) else {}
+    tools.setdefault("respect_gitignore", True)
+    parsed["tools"] = tools
+    if (Path(project) / ".claude").exists() or (Path(project) / ".cursor").exists():
+        compat = dict(parsed.get("compat")) if isinstance(parsed.get("compat"), dict) else {}
+        for peer in ("claude", "cursor"):
+            compat[peer] = {**(compat.get(peer) if isinstance(compat.get(peer), dict) else {}), **{k: False for k in ("skills", "rules", "agents", "mcps", "hooks")}}
+        parsed["compat"] = compat
+    rendered = "\n".join([LEAN_START, *_dump_toml(parsed), LEAN_END]).strip() + "\n"
+    _toml.loads(rendered)
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".grok-cfg-", suffix=".toml", dir=str(cfg_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as h:
+            h.write(rendered)
+        if prev_mode is not None:
+            with contextlib.suppress(OSError):
+                os.chmod(tmp_name, prev_mode)
+        os.replace(tmp_name, cfg_path)
+    finally:
+        if os.path.exists(tmp_name):
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+    return cfg_path

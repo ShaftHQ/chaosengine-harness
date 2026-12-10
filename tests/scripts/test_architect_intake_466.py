@@ -89,10 +89,10 @@ class SkillByteCapTests(unittest.TestCase):
 
     def test_architect_has_ten_cards(self):
         refs = sorted((SKILLS / "architect/references").glob("*.md"))
-        self.assertEqual(13, len(refs))
+        self.assertEqual(14, len(refs))
 
     def test_new_skills_card_counts(self):
-        expected = {"codebase-onboarding": 5, "product-discovery": 5, "engineering-craft": 11, "incident-rca": 4, "sre-operations": 3, "data-and-ai-systems": 2, }
+        expected = {"codebase-onboarding": 5, "product-discovery": 6, "engineering-craft": 11, "incident-rca": 5, "sre-operations": 3, "data-and-ai-systems": 2, }
         for skill, count in expected.items():
             refs = list((SKILLS / skill / "references").glob("*.md"))
             self.assertEqual(count, len(refs), msg=skill)

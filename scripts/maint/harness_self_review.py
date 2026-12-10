@@ -196,8 +196,25 @@ def audit_portable_privacy(root: Path) -> list[str]:
     return findings
 
 
+def audit_sqlite_quick_check_bounds(root: Path) -> list[str]:
+    txt = (root / "harness/runtime/stores_parts/00.py").read_text(encoding="utf-8", errors="replace")
+    return [f"stores_parts/00.py missing {m}" for m in ("SQLite format 3", ".quick-check-stamp.json", "set_progress_handler") if m not in txt]
+
+
+def audit_migrate_to_user_routing(root: Path) -> list[str]:
+    ul = (root / "harness/runtime/user_layer.py").read_text(encoding="utf-8", errors="replace")
+    cli = (root / "installer/cli.py").read_text(encoding="utf-8", errors="replace")
+    return ([] if '"bootstrap.py"' in ul else ["user_layer.py missing bootstrap.py"]) + ([] if "_is_migrate_request" in cli else ["installer/cli.py missing _is_migrate_request"])
+
+
+def audit_grok_compat_dedup(root: Path) -> list[str]:
+    glc = (root / "harness/runtime/grok_lean_config.py").read_text(encoding="utf-8", errors="replace")
+    mcp = (root / "harness/runtime/mcp_policy.py").read_text(encoding="utf-8", errors="replace")
+    return ([] if "def merge_project_grok_config" in glc else ["grok_lean_config.py missing merge_project_grok_config"]) + ([] if "def audit_grok_mcp_shadowing" in mcp else ["mcp_policy.py missing audit_grok_mcp_shadowing"])
+
+
 def run_self_review(root: Path = ROOT) -> dict[str, Any]:
-    """Run all 8 deterministic repository self-review invariants."""
+    """Run all 11 deterministic repository self-review invariants."""
     resolved = Path(root).resolve()
     checks = {
         "workflow_sha_pins": audit_workflow_sha_pins(resolved),
@@ -208,6 +225,9 @@ def run_self_review(root: Path = ROOT) -> dict[str, Any]:
         "attribution_and_credits_resilience": audit_attribution_and_credits_resilience(resolved),
         "installer_resilience_and_pipe_hints": audit_installer_resilience_and_pipe_hints(resolved),
         "portable_privacy": audit_portable_privacy(resolved),
+        "sqlite_quick_check_bounds": audit_sqlite_quick_check_bounds(resolved),
+        "migrate_to_user_routing": audit_migrate_to_user_routing(resolved),
+        "grok_compat_dedup": audit_grok_compat_dedup(resolved),
     }
     total = sum(len(items) for items in checks.values())
     return {

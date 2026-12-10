@@ -1520,15 +1520,14 @@ def dry_run_host_surface_actions(
         for host, _relative, uninstall_name in _HOST_SURFACE_FILES
     ):
         restored = _receipt_restored_shims(project, source)
+    explicit_hosts = hosts is not None
     for host, relative, uninstall_name in _HOST_SURFACE_FILES:
         target = project / relative
-        if host in selected or uninstall_name is None:
+        if host in selected or (not explicit_hosts and uninstall_name is None):
             exists = target.is_file() and not target.is_symlink()
-            rows.append({
-                "path": relative,
-                "action": "update" if exists else "add",
-                "host_surface": True,
-            })
+            rows.append({"path": relative, "action": "update" if exists else "add", "host_surface": True})
+            continue
+        if not uninstall_name:
             continue
         uninstall = getattr(surfaces, uninstall_name, None)
         if not callable(uninstall):

@@ -75,3 +75,4 @@ python3 .chaos-engine/runtime/intent_converge.py converge work-item.md tree-dir
 | Need | Load |
 | --- | --- |
 | Release diff audit & gap analysis | [iteration-diff-gap-analysis.md](references/iteration-diff-gap-analysis.md) |
+| Evidence, Keep/Reject & surface gates | [evidence-keep-reject-and-tui-sqlite-gates.md](references/evidence-keep-reject-and-tui-sqlite-gates.md) |
