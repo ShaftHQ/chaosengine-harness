@@ -12,7 +12,7 @@ UPSTREAM_SKILLS_REF = "e44d3a1ac48b8e3336741469a6e0c6cd2dd1ffc1"
 UPSTREAM_SKILLS_PATH = "crates/app/ai-mcp/skills"
 LOCAL_SKILL_IDS = ("artcraft-services", "artcraft-studio", "tokencraft")
 LOCAL_WORKFLOW_SKILL_IDS = ("video-restore-relight",)
-NON_MCP_APP_CLI_SKILLS = frozenset({"artcraft-suite", "craft-ai-mcp", "craft-launcher", "indd-utils", "autocraft"})
+NON_MCP_APP_CLI_SKILLS = frozenset({"artcraft-suite", "craft-ai-mcp", "craft-launcher", "indd-utils", "autocraft", *LOCAL_SKILL_IDS, *LOCAL_WORKFLOW_SKILL_IDS})
 _CM = {"A": "automation-roots", "R": "rw-roots", "S": "single-root", "L": "allow-path", "F": "files-dir", "N": "notebooks-dir", "O": "none"}
 _NM = {"pdfcraft": "PDFCraft", "indd-utils": "InDD Utils", "craft-anything": "Craft Anything", "artcraft-studio": "ArtCraft Studio", "craft-launcher": "ArtCraft Launcher", "craft-ai-mcp": "Craft AI MCP", "artcraft-services": "ArtCraft Services"}
 _SP = """
@@ -365,7 +365,7 @@ def sync_skills(dest: Path, ref: str = UPSTREAM_SKILLS_REF, source_dir: Path | N
     synced.append(rel)
   if problems:
     raise ValueError("; ".join(problems))
-  return {"repo": UPSTREAM_SKILLS_REPO, "ref": ref, "source_dir": str(src) if src else None, "dest": str(dest), "count": len(synced), "files": synced, "dry_run": dry_run, "verified": verify}
+  return {"repo": UPSTREAM_SKILLS_REPO, "ref": ref, "source_dir": str(src) if src else None, "dest": str(dest), "count": len(synced), "files": synced, "dry_run": dry_run, "verified": bool(verify and not dry_run)}
 
 
 def read_skill(sid: str, dest: Path, ref: str = UPSTREAM_SKILLS_REF, source_dir: Path | None = None) -> tuple[str, str]:
@@ -377,8 +377,9 @@ def read_skill(sid: str, dest: Path, ref: str = UPSTREAM_SKILLS_REF, source_dir:
     cand = (src / rel).resolve()
     if cand.is_relative_to(src) and cand.is_file():
       return cand.read_text(encoding="utf-8"), str(cand)
-  cached = (dest.expanduser().resolve() / rel).resolve()
-  if cached.is_file():
+  dest_resolved = dest.expanduser().resolve()
+  cached = (dest_resolved / rel).resolve()
+  if cached.is_relative_to(dest_resolved) and cached.is_file():
     return cached.read_text(encoding="utf-8"), str(cached)
   if sibling := _resolve_local_source(None, include_sibling=True):
     cand = (sibling / rel).resolve()

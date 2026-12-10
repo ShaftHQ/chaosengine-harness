@@ -22,6 +22,7 @@ ALLOW_LICENSES: dict[str, dict[str, str]] = {
     "relit-live": {"spdx": "Apache-2.0", "role": "live relight consistency"},
     "ben2": {"spdx": "MIT", "role": "background/foreground base matting"},
     "birefnet": {"spdx": "MIT", "role": "dichotomous high-res matting"},
+    "inspyrenet": {"spdx": "MIT", "role": "salient object and hair matting"},
     "modnet": {"spdx": "Apache-2.0", "role": "portrait matting"},
     "vitmatte": {"spdx": "Apache-2.0", "role": "10px hair trimap refinement"},
     "sam2": {"spdx": "Apache-2.0", "role": "SAM 2.1 subject rotoscoping"},
@@ -103,9 +104,9 @@ def _png_chunk(tag: bytes, data: bytes) -> bytes:
 def generate_hald_png(out: Path, *, level: int = 8) -> dict[str, object]:
     if level < 2 or level > 16:
         raise ValueError(f"hald level must be 2..16, got {level}")
-    side = level * level
-    rows = bytearray()
     cube_n = level * level
+    side = level ** 3
+    rows = bytearray()
     scale = 255.0 / max(1, cube_n - 1)
     px = 0
     for b_i in range(cube_n):

@@ -53,7 +53,10 @@ BUNDLE_CAP = 9500
 # after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB over
 # the #690 332 KiB cap (+324 KiB above _BASELINE_SIZE_CAP) covers Wave 1-7 features and Diataxis docs.
 # 2026-12-10 (#734-#746): census 16.34 MB (0 dead_modules); +256 KiB for grok skills & gh_batch_api.
-SIZE_CAP = 15 * 1024 * 1024 + 844 * 1024
+# 2026-12-10 (#754-#757, #762): Measured census 16607654 B after pruning verification (0 dead_modules,
+# 0 consolidated redundant test files); +256 KiB covers 4-edge plan-tui, Studio v7, addons/artcraft-suite,
+# video-restore-relight, and generated bootstrap/reference docs.
+SIZE_CAP = 15 * 1024 * 1024 + 1100 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

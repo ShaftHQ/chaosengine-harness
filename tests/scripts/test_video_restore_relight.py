@@ -43,7 +43,9 @@ class VideoRestoreRelightTests(unittest.TestCase):
             raw = hald_out.read_bytes()
             self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
             w, h = struct.unpack(">II", raw[16:24])
-            self.assertEqual((16, 256), (w, h))
+            self.assertEqual((64, 64), (w, h))
+            self.assertEqual(64, hald_meta["width"])
+            self.assertEqual(64, hald_meta["height"])
             self.assertEqual(-35, hald_meta["oklch_preset"]["highlights"])
 
             rig_out = tp / "studio_3pt.ectemplate"

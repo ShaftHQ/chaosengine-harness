@@ -120,7 +120,7 @@ Original ChaosEngine code/prose inspired by MIT-licensed ideas (zero copied upst
 
 ## ArtCraft suite add-on (optional)
 
-Optional `addons/artcraft-suite/` ships `scripts/artcraft_ctl.py` (stdlib Python) and 3 ChaosEngine-only tool skills (`artcraft-studio`, `artcraft-services`, `tokencraft`), while pointing to the 26 canonical `MIT OR Apache-2.0` tool skills in `storytold/craft-ai-integrations` (`crates/app/ai-mcp/skills/`) without duplicating them in git; `artcraft_ctl.py sync-skills` caches those upstream guides into user space (`~/.local/opt/artcraft/skills`) on demand.
+Optional `addons/artcraft-suite/` ships `scripts/artcraft_ctl.py` (stdlib Python) and 4 ChaosEngine-only skills (`artcraft-studio`, `artcraft-services`, `tokencraft`, `video-restore-relight`), while pointing to the 26 canonical `MIT OR Apache-2.0` tool skills in `storytold/craft-ai-integrations` (`crates/app/ai-mcp/skills/`) without duplicating them in git; `artcraft_ctl.py sync-skills` caches those upstream guides into user space (`~/.local/opt/artcraft/skills`) on demand.
 
 - Official ArtCraft desktop, CLI, launcher, and MCP gateway repositories
   (`https://github.com/storytold/*`) and approved community repositories
