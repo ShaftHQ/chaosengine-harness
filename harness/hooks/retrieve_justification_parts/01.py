@@ -238,7 +238,12 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
         effective_cwd = project
         dir_stack: list[Path] = []
         for statement, seq_op in _segments_with_separators(command):
-            if seq_op not in {"", "&&", ";", "\n"} or statement.lstrip().startswith(("(", "{")):
+            if (
+                seq_op not in {"", "&&", ";", "\n"}
+                or statement.lstrip().startswith(("(", "{"))
+                or "$(" in statement
+                or "`" in statement
+            ):
                 effective_cwd = project
                 dir_stack.clear()
             pipe_parts = [piece.strip() for piece in re.split(r"(?<!\|)\|(?!\|)", statement) if piece.strip()]

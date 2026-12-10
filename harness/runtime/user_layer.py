@@ -983,14 +983,17 @@ def _user_receipt_origin_drift(project: Path, receipt_path: Path, payload: Path 
     for candidate in candidates:
         if not candidate.is_file():
             continue
-        spec = importlib.util.spec_from_file_location("_ce_user_layer_reflection", candidate)
-        if spec is None or spec.loader is None:
+        try:
+            spec = importlib.util.spec_from_file_location("_ce_user_layer_reflection", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            fn = getattr(mod, "user_origin_drift_info", None)
+            if callable(fn):
+                return fn(project, receipt_path=receipt_path)
+        except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
             continue
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        fn = getattr(mod, "user_origin_drift_info", None)
-        if callable(fn):
-            return fn(project, receipt_path=receipt_path)
     return None
 
 

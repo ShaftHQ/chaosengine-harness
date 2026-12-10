@@ -101,13 +101,16 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
     if not session_id:
         up_path = runtime_module(installed_root, "user_paths.py")
         if up_path is not None and up_path.is_file():
-            spec = importlib.util.spec_from_file_location("ce_user_paths_cli", up_path)
-            if spec is not None and spec.loader is not None:
-                up_mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(up_mod)
-                resolver = getattr(up_mod, "resolve_env_session_id", None)
-                if callable(resolver):
-                    session_id = resolver(flag_sid)
+            try:
+                spec = importlib.util.spec_from_file_location("ce_user_paths_cli", up_path)
+                if spec is not None and spec.loader is not None:
+                    up_mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(up_mod)
+                    resolver = getattr(up_mod, "resolve_env_session_id", None)
+                    if callable(resolver):
+                        session_id = resolver(flag_sid)
+            except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
+                session_id = ""
         if not session_id:
             try:
                 from runtime.user_paths import resolve_env_session_id

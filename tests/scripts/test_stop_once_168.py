@@ -293,6 +293,7 @@ class StopOnceTest(unittest.TestCase):
                     f"cd {external} && rg foo ../project/src",
                     f"cd {external} || rg foo src/",
                     f"cd {external} && (cd {project} && rg foo)",
+                    f"cd {external} && echo $(cd {project} && rg foo)",
                     f"cd {external} && {{ cd {project} && rg foo; }}",
                     f"cd {external} && cd ~ && rg foo src/",
                     f"pushd {external} && popd && rg foo src/",
@@ -301,6 +302,10 @@ class StopOnceTest(unittest.TestCase):
                     with self.subTest(cmd=cmd):
                         res = justify._shell_block(project, (cmd,), f"s767-block-{idx}")
                         self.assertIsNotNone(res, cmd)
+                with mock.patch.dict(os.environ, {"HOME": str(root), "USERPROFILE": str(root)}):
+                    self.assertIsNotNone(
+                        justify._shell_block(project, (f"cd {external} && rg foo ~/project",), "s767-tilde"),
+                    )
 
 
 if __name__ == "__main__":

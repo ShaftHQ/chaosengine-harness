@@ -706,11 +706,16 @@ def _user_data_dir() -> Path:
     if up_path.is_file():
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("_ce_reflection_user_paths", up_path)
-        if spec is not None and spec.loader is not None:
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod.data_dir()
+        try:
+            spec = importlib.util.spec_from_file_location("_ce_reflection_user_paths", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                data_fn = getattr(mod, "data_dir", None)
+                if callable(data_fn):
+                    return data_fn()
+        except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
+            pass
     override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
     if override:
         return Path(os.path.expanduser(override))

@@ -1529,12 +1529,14 @@ def _jq_reads_many_checkout_files(project: Path, arguments: list[str]) -> bool:
 
 
 def _resolve_cwd_path(cwd: Path | None, raw: str) -> str:
-    """Resolve a relative operand against *cwd*, leaving absolute paths and URLs untouched."""
+    """Resolve a relative operand against *cwd*, leaving absolute paths, ~, and URLs safe."""
     if cwd is None:
         return raw
     text = _unquote(raw)
     if not text or ("://" in text and _file_url_path(text) is None):
         return raw
+    if text.startswith("~"):
+        return os.path.expanduser(text)
     if _file_url_path(text) is not None or Path(text).is_absolute():
         return raw
     suffix = "/" if text.endswith("/") else ""
