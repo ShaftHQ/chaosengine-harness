@@ -138,7 +138,7 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `plan.sticky_comment` | bool | `false` |  | P |  |  | Mirror tool.py plan into one GitHub comment. Off unless the owner sets this. | [owner](../../harness/runtime/install_options.py#L882) |
 | `plan.sticky_checklist` | bool | `true` |  | P |  | CHAOS_ENGINE_STICKY_CHECKLIST | Write the live checklist projection. On unless CHAOS_ENGINE_STICKY_CHECKLIST=0. | [owner](../../harness/runtime/install_options.py#L892) |
 | `plan.auto_pane` | bool | `true` |  | P |  | CHAOS_ENGINE_PLAN_AUTO_PANE | Open a plan watch pane in tmux, zellij, or Windows Terminal. CHAOS_ENGINE_PLAN_AUTO_PANE=0 disables it. | [owner](../../harness/runtime/install_options.py#L904) |
-| `plan.pane_mode` | choice | `auto` | auto, split-only, window, off | P |  | CHAOS_ENGINE_PLAN_PANE_MODE | Plan pane mode: auto, split-only, window, or off. CHAOS_ENGINE_PLAN_PANE_MODE overrides. | [owner](../../harness/runtime/install_options.py#L916) |
+| `plan.pane_mode` | choice | `auto` | auto, bottom, split-only, window, off | UPL |  | CHAOS_ENGINE_PLAN_PANE_MODE | Plan pane mode: auto, bottom, split-only, window, or off. | [owner](../../harness/runtime/install_options.py#L916) |
 | `dry_run` | bool | `false` |  |  | -n, --dry-run |  | Print the plan and write nothing. | [owner](../../harness/runtime/install_options.py#L928) |
 | `yes` | bool | `false` |  |  | --yes, --no-input |  | Do not prompt. CI=1 and a non-interactive stdin imply this. | [owner](../../harness/runtime/install_options.py#L929) |
 | `json` | bool | `false` |  |  | --json |  | One JSON document on stdout. | [owner](../../harness/runtime/install_options.py#L930) |
@@ -149,6 +149,9 @@ Bool catalog rows and env rows marked opt-in or opt-out. `opt-out` means the def
 | `force_replace_source_tree` | bool | `false` |  |  | --force-replace-source-tree |  | Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree. | [owner](../../harness/runtime/install_options.py#L935) |
 | `no_user_hooks` | bool | `false` |  |  | --no-user-hooks |  | Install user-level instructions and the skill, but no guard hooks. | [owner](../../harness/runtime/install_options.py#L936) |
 | `user_layer.hosts` | list | `[]` | claude, codex, grok, gemini, copilot, opencode, cursor, antigravity, grok-bot | U | --user-hosts | CHAOS_ENGINE_USER_HOSTS | Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS. | [owner](../../harness/runtime/install_options.py#L937) |
+| `plan.pane_position` | choice | `bottom` | bottom, top, right, left | UPL |  | CHAOS_ENGINE_PLAN_PANE_POSITION | Pinned plan edge: bottom, top, right, or left. | [owner](../../harness/runtime/install_options.py#L938) |
+| `plan.pane_rows` | int | `10` |  | UPL |  | CHAOS_ENGINE_PLAN_PANE_ROWS | Initial rows for bottom/top plan pane (4-40, 0 auto). | [owner](../../harness/runtime/install_options.py#L939) |
+| `plan.pane_size` | int | `0` |  | UPL |  | CHAOS_ENGINE_PLAN_PANE_SIZE | Plan pane rows (bottom/top) or cols (right/left); 0 auto. | [owner](../../harness/runtime/install_options.py#L940) |
 
 ## Dynamic add-on flags
 
@@ -247,6 +250,7 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_LAUNCH_JS_DIRECT` | maint | str | `unset` | 1 | opt-in | Force Node hook launcher direct JS path in parity tests (#696). | [owner](../../harness/hooks/launch.js#L697) |
 | `CHAOS_ENGINE_LOCAL_CLONE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../bootstrap.py#L169) |
 | `CHAOS_ENGINE_MEMPALACE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/hosts.py#L1043) |
+| `CHAOS_ENGINE_PLAN_MUX` | maint | str | `unset` |  | value | Active in-terminal frozen-pane PTY multiplexer session token set for child shells (#756). | [owner](../../harness/runtime/plan_pane.py#L121) |
 | `CHAOS_ENGINE_PREREQ_DISK_PATH` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L692) |
 | `CHAOS_ENGINE_PRIMARY` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/delete_guard.py#L4617) |
 | `CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/packs/shaft/sync.py#L55) |

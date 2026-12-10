@@ -83,6 +83,9 @@ Version 1.20261209.9.
 | `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L935) |
 | `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L936) |
 | `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L937) |
+| `plan.pane_position` | `bottom` | CHAOS_ENGINE_PLAN_PANE_POSITION | [owner](../../harness/runtime/install_options.py#L938) |
+| `plan.pane_rows` | `10` | CHAOS_ENGINE_PLAN_PANE_ROWS | [owner](../../harness/runtime/install_options.py#L939) |
+| `plan.pane_size` | `0` | CHAOS_ENGINE_PLAN_PANE_SIZE | [owner](../../harness/runtime/install_options.py#L940) |
 
 ## Environment
 
@@ -150,6 +153,7 @@ Version 1.20261209.9.
 | `CHAOS_ENGINE_NO_OPTIMIZE` | owner | opt-in | `unset` | Set to 1 to skip the Opti… | [owner](../../installer/bootstrap.py#L7152) |
 | `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable org… | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
+| `CHAOS_ENGINE_PLAN_MUX` | maint | value | `unset` | Active in-terminal frozen… | [owner](../../harness/runtime/plan_pane.py#L121) |
 | `CHAOS_ENGINE_PLAN_TASK` | user | value | `session` | Delegation plan task id.… | [owner](../../harness/hooks/delegation_gate.py#L1646) |
 | `CHAOS_ENGINE_PLATFORM` | user | value | `unset` | Overrides process.platfor… | [owner](../../harness/hooks/launch.js#L188) |
 | `CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION` | user | value | `unset` | Playwright MCP package ve… | [owner](../../harness/runtime/mcp_cli_config.py#L23) |

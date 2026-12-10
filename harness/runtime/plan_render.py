@@ -169,7 +169,10 @@ def _render_step_rows(
     frame_row,
     clip,
     folded_done: int = 0,
+    active_span: list[int] | None = None,
 ) -> list[str]:
+    if active_span is not None:
+        active_span.clear()
     rows: list[str] = []
     if folded_done > 0:
         mark = marks["done"]
@@ -180,6 +183,9 @@ def _render_step_rows(
         if folded_done > 0 and idx <= folded_done and step.get("status") == "done":
             continue
         status = step.get("status") or "pending"
+        a0 = status == "in_progress" and active_span is not None and not active_span
+        if a0:
+            active_span.append(len(rows))
         mark = marks.get(status, marks["pending"])
         title = str(step.get("title") or "")
         num = f"[{idx}] " if show_idx else ""
@@ -223,7 +229,18 @@ def _render_step_rows(
             for sub_i, sub_seg in enumerate(sub_wrapped):
                 lead = indent if sub_i == 0 else " " * len(indent)
                 rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}", inner), tone, enabled=use_color)))
+        if a0:
+            active_span.append(max(active_span[0], len(rows) - 1))
     return rows
+
+
+def compute_scroll_window(total_rows: int, budget: int, scroll_offset: int | None, active_row: int | None = None, auto_follow: bool = True) -> tuple[int, int]:
+    t, c, o = max(0, int(total_rows)), max(1, int(budget)), (0 if scroll_offset is None else int(scroll_offset))
+    if auto_follow and active_row is not None and t > c:
+        a = max(0, min(int(active_row), t - 1))
+        o = a if a < o else (a - c + 1 if a >= o + c else o)
+    o = max(0, min(o, max(0, t - c)))
+    return o, min(t, o + c)
 
 
 def render_tui(
@@ -232,10 +249,12 @@ def render_tui(
     *,
     elapsed_seconds: float = 0.0,
     max_rows: int | None = None,
+    scroll_offset: int | None = None,
+    auto_follow: bool = True,
 ) -> str:
     """Boxed checklist with ANSI color support, multi-line wrapping, progress bar, and height budget."""
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
-    width = max(16, min(int(chosen.width or 80), 120))
+    width = max(16, min(int(chosen.width or 80), 160))
     use_color = bool(chosen.color and chosen.color != "none")
     uni = bool(chosen.unicode)
     marks = _UNI if uni else _ASCII
@@ -315,6 +334,27 @@ def render_tui(
             footer_raw = f"Updated {stamp}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
         footer = clip(footer_raw, inner)
         footer_lines.append(frame_row(_paint(footer, "2", enabled=use_color)))
+
+    if scroll_offset is not None:
+        cap, sp = max(1, (max_rows - len(head_lines) - len(footer_lines) - 1) if (max_rows and max_rows > 0) else 9999), []
+        kw = dict(width=width, use_color=use_color, uni=uni, marks=marks, arrow=arrow, elapsed_seconds=elapsed_seconds, now_ts=now_ts, frame_row=lambda s: s, clip=clip, active_span=sp)
+        raw, hn, ts = _render_step_rows(steps, inner=inner, **kw), ("↑↓/Wheel scroll · +/- resize" if uni else "Up/Dn scroll - +/- resize"), time.strftime("%H:%M:%S", time.localtime(now_ts))
+        if len(raw) > cap and inner > 10:
+            raw = _render_step_rows(steps, inner=inner - 1, **kw)
+            s0, s1 = (sp[0] if sp else None), (sp[1] if len(sp) > 1 else (sp[0] if sp else None))
+            si, ei = compute_scroll_window(len(raw), cap, scroll_offset, s1 if (auto_follow and s0 is not None and s1 is not None and s1 - s0 < cap) else s0, auto_follow)
+            if auto_follow and s0 is not None and s0 < si:
+                si, ei = s0, min(len(raw), s0 + cap)
+            vis, tn = raw[si:ei], len(raw)
+            vn = max(1, len(vis))
+            th = max(1, min(vn, round(vn * vn / tn)))
+            tt = round((si / max(1, tn - vn)) * (vn - th))
+            tg, kg, bv = _paint("█" if uni else "#", "1", "96", enabled=use_color), _paint("░" if uni else "|", "2", enabled=use_color), _paint(v, "36", enabled=use_color)
+            sr, fr = [f"{bv}{_pad_visible(r, inner - 1, unicode=uni)}{tg if tt <= i < tt + th else kg}{bv}" for i, r in enumerate(vis)], f"rows {si + 1}{'–' if uni else '-'}{ei}/{tn}{sep}{hn}{sep}Updated {ts}{sep}Reopen: ce-plan"
+        else:
+            sr, fr = [frame_row(r) for r in raw], f"Updated {ts}{sep}{hn}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
+        out = [*head_lines, *sr, *([frame_row(_paint(clip(fr, inner), "2", enabled=use_color))] if width >= 48 else []), bot_line]
+        return "\n".join(out if use_color else [x[:width] for x in out]) + "\n"
 
     leading_done = 0
     for s in steps:

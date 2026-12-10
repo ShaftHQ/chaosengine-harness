@@ -916,14 +916,14 @@ def build_catalog() -> tuple[InstallOption, ...]:
             key="plan.pane_mode",
             default="auto",
             kind="choice",
-            levels="P",
-            help="Plan pane mode: auto, split-only, window, or off. CHAOS_ENGINE_PLAN_PANE_MODE overrides.",
+            levels="UPL",
+            help="Plan pane mode: auto, bottom, split-only, window, or off.",
             env=("CHAOS_ENGINE_PLAN_PANE_MODE",),
             env_kind="str",
             dest="plan_pane_mode",
-            choices=("auto", "split-only", "window", "off"),
+            choices=("auto", "bottom", "split-only", "window", "off"),
             optin="value",
-            effect="Plan pane mode: auto, split-only, window, or off.",
+            effect="Plan pane mode: auto, bottom, split-only, window, or off.",
         ),
         _opt(key="dry_run", default=False, kind="bool", levels="", help="Print the plan and write nothing.", flags=("-n", "--dry-run"), dest="dry_run", action="store_true", flag_value=True, cli_only=True, optin='opt-in', effect='Print the plan and write nothing.'),
         _opt(key="yes", default=False, kind="bool", levels="", help="Do not prompt. CI=1 and a non-interactive stdin imply this.", flags=("--yes", "--no-input"), dest="no_input", action="store_true", flag_value=True, cli_only=True, optin='opt-in', effect='Do not prompt. CI=1 and a non-interactive stdin imply this.'),
@@ -935,6 +935,9 @@ def build_catalog() -> tuple[InstallOption, ...]:
         _opt(key="force_replace_source_tree", default=False, kind="bool", levels="", help="Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree.", flags=("--force-replace-source-tree",), dest="force_replace_source_tree", action="store_true", flag_value=True, cli_only=True, optin='opt-in', effect='Allow --mode replace in the ChaosEngine or SHAFT_ENGINE source tree.'),
         _opt(key="no_user_hooks", default=False, kind="bool", levels="", help="Install user-level instructions and the skill, but no guard hooks.", flags=("--no-user-hooks",), dest="no_user_hooks", action="store_true", flag_value=True, cli_only=True, optin='opt-in', effect='Install user-level instructions and the skill, but no guard hooks.'),
         _opt(key="user_layer.hosts", default=(), kind="list", levels="U", help="Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS.", env=("CHAOS_ENGINE_USER_HOSTS",), env_kind="csv", flags=("--user-hosts",), dest="user_hosts", action="append", choices=HOST_IDS, optin='value', effect='Hosts to wire at user level. Also CHAOS_ENGINE_USER_HOSTS.'),
+        _opt(key="plan.pane_position", default="bottom", kind="choice", levels="UPL", help="Pinned plan edge: bottom, top, right, or left.", env=("CHAOS_ENGINE_PLAN_PANE_POSITION",), env_kind="str", dest="plan_pane_position", choices=("bottom", "top", "right", "left"), optin="value", effect="Pinned plan edge (bottom default, top, right, left)."),
+        _opt(key="plan.pane_rows", default=10, kind="int", levels="UPL", help="Initial rows for bottom/top plan pane (4-40, 0 auto).", env=("CHAOS_ENGINE_PLAN_PANE_ROWS",), env_kind="int", dest="plan_pane_rows", optin="value", effect="Initial rows for bottom/top plan pane (4-40, 0 auto)."),
+        _opt(key="plan.pane_size", default=0, kind="int", levels="UPL", help="Plan pane rows (bottom/top) or cols (right/left); 0 auto.", env=("CHAOS_ENGINE_PLAN_PANE_SIZE",), env_kind="int", dest="plan_pane_size", optin="value", effect="Plan pane rows or cols (0 auto-sizes 10r / 40c)."),
     ]
     return tuple(rows)
 

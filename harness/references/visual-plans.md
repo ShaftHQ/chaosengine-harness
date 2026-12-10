@@ -19,8 +19,12 @@ tool.py plan stop TASK
 tool.py plan gate TASK
 tool.py plan watch TASK
 tool.py plan watch --latest
+tool.py plan open [--position bottom|top|right|left] [--size N] [--window] [--shell-init [SHELL]] [wrap -- CMD...]
+tool.py plan pane [open|status|close|resize|move|toggle] [VALUE]
 tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 ```
+
+`plan.pane_mode` (`auto`, `bottom`, `split-only`, `window`, `off`) never spawns floating popups unless `window` is set. `plan.pane_position` defaults to `bottom` (`bottom`, `top`, `right`, `left`) with `plan.pane_rows` (`10`) / `plan.pane_size` (`0` auto), preserving 100% horizontal terminal width on tiled windows while keeping the active step adjacent to the CLI prompt (`ce-plan`, `ce-plan wrap -- <cmd>`, `eval "$(ce-plan --shell-init)"`).
 
 Exit codes: 0 ok, 1 validation, 2 usage, 4 awaiting approval, 5 stopped, 6 no plan.
 

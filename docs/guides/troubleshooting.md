@@ -7,8 +7,10 @@ Quick fixes for installer, Windows app-control, terminal plan pane, and offline 
 If you close the live Plan TUI window with `[X]` or detach over SSH, force-reopen it anytime without disturbing running tasks:
 
 ```bash
-ce-plan                                   # User-bin shortcut installed on Linux/macOS/Windows
-python3 .chaos-engine/tool.py plan open   # Explicit CLI form (falls back to inline TTY watch on SSH)
+ce-plan                                   # Sticky bottom dock (native split or Split-PTY Frozen-Pane Dock)
+ce-plan --position right --size 42        # Pin to bottom (default), top, right, or left
+ce-plan move top && ce-plan resize +4     # Live-switch edge (Alt+M) or resize (drag divider / Alt+Up/Down)
+eval "$(ce-plan --shell-init)"            # Auto-wrap agy/claude/codex/grok/gemini/opencode; --window for popup
 ```
 
 Live pane heartbeats expire automatically within 12 seconds (and validate live PIDs cross-OS via Win32/POSIX probes), so closed windows never leave stuck sentinel locks. Use `--no-alt-screen` if you explicitly want scrollback captured into your terminal buffer.

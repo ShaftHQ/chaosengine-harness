@@ -252,3 +252,65 @@ def test_watch_alt_screen_and_reopen_ce_plan_recovery(tmp_path, monkeypatch):
     win_shims = plan_pane.install_ce_plan_shim(tmp_path / "bin-win", is_windows=True)
     assert (tmp_path / "bin-win" / "ce-plan.cmd") in win_shims
     assert (tmp_path / "bin-win" / "ce-plan.ps1") in win_shims
+
+
+def test_watch_scroll_and_live_pty_and_tmux_dock(tmp_path, monkeypatch, capsys):
+    import fcntl, io, pty, select, shutil, struct, termios, threading, time
+    from runtime import plan_pane
+
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.chdir(tmp_path)
+    md = tmp_path / "s.md"
+    _write(md, "\n".join(f"- [{'x' if i < 4 else ' '}] Step {i}" for i in range(1, 15)) + "\n")
+    assert plan_cli.main(["new", "dj", "--from-md", str(md)]) == 0 and plan_cli.main(["approve", "dj", "--ref", "ok"]) == 0
+    assert plan_cli.main(["step", "dj", "s4", "--status", "in_progress"]) == 0
+    ev, buf = iter(["\x1b[<65;10;4M", "j", "g", "q"]), io.StringIO()
+    monkeypatch.setattr(plan_cli.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((92, 11)))
+    assert plan_cli.watch_task("dj", is_tty=True, caps=plan_render.fixed_caps(unicode=True, width=92, tty=True, color=""), out=buf, sleep=lambda _d: None, max_loops=6, project=tmp_path, input_provider=lambda: next(ev, "")) == 0
+    out = buf.getvalue()
+    assert out.startswith("\033[?1049h\033[?25l") and out.endswith("\033[?25h\033[?1049l") and "rows " in out and "[1]" in out
+    assert plan_cli.main(["open", "--shell-init", "bash"]) == 0 and "_ce_should_wrap_plan()" in capsys.readouterr().out
+
+    hm, hs = pty.openpty()
+    fcntl.ioctl(hs, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 100, 0, 0))
+    cp = tmp_path / "p.py"
+    _write(cp, "import shutil,sys\nfor i in range(25):print(f'L{i}',flush=True)\nc=shutil.get_terminal_size();print(f'S0={c.lines}x{c.columns}',flush=True)\ns=sys.stdin.readline().strip();c=shutil.get_terminal_size();print(f'S1={c.lines}x{c.columns}:{s}',flush=True)\n")
+    cap, rcs = bytearray(), []
+    th = threading.Thread(target=lambda: rcs.append(plan_pane.run_frozen_pane_dock(tmp_path, [sys.executable, str(cp)], position="bottom", size=9, tty_in_fd=hs, tty_out_fd=hs)), daemon=True)
+    th.start()
+    try:
+        dl, acted = time.time() + 6.0, False
+        while th.is_alive() and time.time() < dl:
+            if select.select([hm], [], [], 0.05)[0]:
+                cap.extend(os.read(hm, 16384))
+            if not acted and b"S0=" in cap:
+                assert plan_cli.main(["pane", "resize", "+3"]) == 0 and plan_cli.main(["pane", "move", "right", "--size", "36"]) == 0
+                time.sleep(0.15)
+                os.write(hm, b"\x1b[<64;5;3Mgo\n")
+                acted = True
+        th.join(timeout=3.0)
+        while select.select([hm], [], [], 0.02)[0]:
+            b = os.read(hm, 16384)
+            if not b:
+                break
+            cap.extend(b)
+    finally:
+        os.close(hm)
+        os.close(hs)
+    dec = cap.decode("utf-8", "replace")
+    assert rcs == [0] and "ChaosEngine Plan (BOTTOM)" in dec and "S0=18x100" in dec and "S1=28x63:go" in dec
+
+    if shutil.which("tmux"):
+        sn = f"ce_{os.getpid()}"
+        try:
+            subprocess.run(["tmux", "new-session", "-d", "-s", sn, "-x", "110", "-y", "30", "sleep 20"], check=True, timeout=5)
+            p0 = subprocess.check_output(["tmux", "list-panes", "-t", sn, "-F", "#{pane_id}"], text=True).strip()
+            sk = subprocess.check_output(["tmux", "display-message", "-t", sn, "-p", "#{socket_path},#{pid},0"], text=True).strip()
+            te = {"TERM": "xterm-256color", "TMUX": sk, "TMUX_PANE": p0}
+            for ed, fn in (("bottom", lambda a, b: int(b[0]) > int(a[0])), ("top", lambda a, b: int(a[0]) < int(b[0])), ("right", lambda a, b: int(b[1]) > int(a[1])), ("left", lambda a, b: int(a[1]) < int(b[1]))):
+                assert plan_pane._spawn_native(["sh", "-c", "sleep 10"], te, position=ed, size=10 if ed in {"bottom", "top"} else 38) == "launched"
+                rs = [r.split() for r in subprocess.check_output(["tmux", "list-panes", "-t", sn, "-F", "#{pane_top} #{pane_left} #{pane_id}"], text=True).strip().splitlines()]
+                assert len(rs) == 2 and fn(rs[0], rs[1])
+                subprocess.run(["tmux", "kill-pane", "-t", next(r[2] for r in rs if r[2] != p0)], check=True, timeout=3)
+        finally:
+            subprocess.run(["tmux", "kill-session", "-t", sn], check=False, timeout=3)

@@ -76,8 +76,8 @@ def test_native_and_desktop_backends(tmp_path, monkeypatch):
 
     calls.clear()
     monkeypatch.setattr(plan_pane, "_windows", lambda: False)
-    result = plan_pane.maybe_launch_watch_pane(tmp_path / "desk", env=_env(DISPLAY=":1"))
-    assert result == "launched"
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "desk", env=_env(DISPLAY=":1")) == "no-multiplexer"
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "dwin", env=_env(DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="window")) == "launched"
     assert calls[0][0] == "gnome-terminal"
 
 
@@ -131,7 +131,9 @@ def test_render_tui_box_progress_elapsed_ascii_clamp():
 def test_pane_mode_catalog_and_cli(tmp_path, monkeypatch):
     row = install_options.BY_KEY["plan.pane_mode"]
     assert row.default == "auto"
-    assert row.choices == ("auto", "split-only", "window", "off")
+    assert row.choices == ("auto", "bottom", "split-only", "window", "off")
+    assert install_options.BY_KEY["plan.pane_position"].choices == ("bottom", "top", "right", "left")
+    assert install_options.BY_KEY["plan.pane_rows"].default == 10 and install_options.BY_KEY["plan.pane_size"].default == 0
     assert row.env == ("CHAOS_ENGINE_PLAN_PANE_MODE",)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CI", "1")
@@ -206,19 +208,19 @@ def test_pane_geometry_68x24_and_native_widths(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: ran.append(list(argv)))
 
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "gnome-terminal" else None)
-    assert plan_pane.maybe_launch_watch_pane(tmp_path / "win", env=_env(DISPLAY=":1")) == "launched"
+    assert plan_pane.maybe_launch_watch_pane(tmp_path / "win", env=_env(DISPLAY=":1", CHAOS_ENGINE_PLAN_PANE_MODE="window")) == "launched"
     assert any(arg.startswith("--geometry=96x") for arg in popped[0])
     assert "--hide-menubar" in popped[0]
 
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "tmux" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path / "tmux", env=_env(TMUX="1", TMUX_PANE="%1")) == "launched"
-    assert "-l" in ran[0] and ran[0][ran[0].index("-l") + 1] == "36"
+    assert ran[0][2:5] == ["-v", "-l", "10"]
 
     popped.clear()
     monkeypatch.setattr(plan_pane, "_windows", lambda: True)
     monkeypatch.setattr(plan_pane.shutil, "which", lambda name: f"C:/bin/{name}.exe" if name == "wt" else None)
     assert plan_pane.maybe_launch_watch_pane(tmp_path / "wt", env=_env(WT_SESSION="1")) == "launched"
-    assert "-s" in popped[0] and popped[0][popped[0].index("-s") + 1] == "0.32"
+    assert "-H" in popped[0] and popped[0][popped[0].index("-s") + 1] == "0.28"
 
 
 def test_watch_task_uses_caps_for_on_tty_and_fast_mtime_sleep(tmp_path, monkeypatch):
@@ -265,3 +267,19 @@ def test_watch_task_uses_caps_for_on_tty_and_fast_mtime_sleep(tmp_path, monkeypa
     monkeypatch.setattr(plan_cli.time, "sleep", fake_sleep)
     plan_cli._sleep_watch(2.0, current="tty-job", latest=False, is_tty=True, sleep=plan_cli.time.sleep)
     assert slept == [0.5]
+
+
+def test_four_edge_splits_resize_move_and_shell_init(tmp_path, monkeypatch):
+    ran: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda n: f"/usr/bin/{n}" if n in {"tmux", "zellij", "kitty", "wezterm"} else None)
+    monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: ran.append(list(argv)))
+    for i, (ed, exp) in enumerate((("bottom", ["-v", "-l", "10"]), ("top", ["-v", "-b", "-l", "10"]), ("right", ["-h", "-l", "40"]), ("left", ["-h", "-b", "-l", "40"]))):
+        ran.clear()
+        assert plan_pane.maybe_launch_watch_pane(tmp_path / f"t{i}", env=_env(TMUX="1", TMUX_PANE="%1", CHAOS_ENGINE_PLAN_PANE_POSITION=ed)) == "launched"
+        assert ran[0][2 : 2 + len(exp)] == exp
+    env = _env(TMUX="1", TMUX_PANE="%7")
+    plan_pane._atomic(plan_pane.sentinel_path(tmp_path), {"key": "tmux:%7", "pid": os.getpid(), "position": "bottom", "size": 10, "pane_id": "%9"})
+    assert plan_pane.resize_watch_pane(tmp_path, "+4", env=env) == "resized:14" and ran[-1] == ["tmux", "resize-pane", "-t", "%9", "-U", "4"]
+    assert plan_pane.move_watch_pane(tmp_path, "cycle", env=env) == "moved:right"
+    for h in ("agy", "claude", "codex", "grok", "gemini", "opencode"):
+        assert f"{h}()" in plan_pane.shell_init_script("zsh") and f"function {h}" in plan_pane.shell_init_script("pwsh")

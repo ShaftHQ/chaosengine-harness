@@ -143,3 +143,14 @@ def test_plan_tui_v2_multiline_wrap_folding_and_hhmmss_timer():
     cols, rows = plan_render.estimate_geometry(plan)
     assert cols == 96
     assert 20 <= rows <= 42
+
+
+def test_scrollable_unfolded_tui_and_scrollbar():
+    steps = [plan_model.blank_step(f"s{i}", f"Step {i} dock item", "done" if i < 6 else ("in_progress" if i == 6 else "pending")) for i in range(1, 15)]
+    plan, caps = {"task": "sc14", "steps": steps}, plan_render.fixed_caps(unicode=True, width=92, tty=True, color="")
+    assert "earlier steps completed" in plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10)
+    af = plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10, scroll_offset=0, auto_follow=True)
+    assert "earlier steps completed" not in af and "[6]" in af and "█" in af and "rows " in af
+    assert "[1]" in plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10, scroll_offset=0, auto_follow=False)
+    assert "[14]" in plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10, scroll_offset=99, auto_follow=False)
+    assert plan_render.compute_scroll_window(20, 6, 0, active_row=10, auto_follow=True) == (5, 11)
