@@ -39,6 +39,34 @@ def _get_atomic_io():
 def _atomic_write_text(path: Path, text: str, *, fsync: bool = True) -> None:
     _get_atomic_io().atomic_write_text(path, text, fsync=fsync)
 
+
+_USER_PATHS_DG_MOD: object | None = None
+
+
+def _user_paths_dg():
+    global _USER_PATHS_DG_MOD
+    if _USER_PATHS_DG_MOD is not None:
+        return _USER_PATHS_DG_MOD
+    for parent_idx in (1, 2):
+        parents = Path(__file__).resolve().parents
+        if parent_idx < len(parents):
+            cand = parents[parent_idx] / "runtime" / "user_paths.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_ce_user_paths_dg", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    _USER_PATHS_DG_MOD = mod
+                    return mod
+    return None
+
+
+def _rewrite_cli_dg(text: str, cwd: Path | None = None) -> str:
+    mod = _user_paths_dg()
+    if mod is not None and hasattr(mod, "rewrite_cli_paths"):
+        return mod.rewrite_cli_paths(text, project=cwd)
+    return text
+
 RECEIPT_NAME = ".chaos-engine-state/delegation-receipt.json"
 OUTCOMES_NAME = ".chaos-engine-state/delegation-outcomes.jsonl"
 VERDICTS = ("match", "close", "miss", "broken", "env-broken")
@@ -85,9 +113,13 @@ _FREE_COMMAND = re.compile(
 _REVIEW_TEXT = re.compile(r"adversarial review", re.IGNORECASE)
 _NEGATED_EDIT = re.compile(
     r"\b(?:do not|don't|does not|never)\s+"
-    r"(?:implement|edit|fix|change|write|update|add|modify|refactor|create)\b",
+    r"(?:implement|edit|fix|change|write|update|add|modify|refactor|create|delete|mutate|touch|commit|push|post)\b"
+    r"(?:\s*(?:,\s*(?:or\s+|and\s+)?|\s+(?:or|and|nor)\s+)"
+    r"(?:implement|edit|fix|change|write|update|add|modify|refactor|create|delete|mutate|touch|commit|push|post)\b)*",
     re.IGNORECASE,
 )
+_CONSULT_TYPE = re.compile(r"research|owner[-_\s]?consult|consultant|explore", re.IGNORECASE)
+_READ_ONLY_TEXT = re.compile(r"\bread[-\s]?only\b|\bowner[-\s]?consult\b", re.IGNORECASE)
 _EDIT_VERB = re.compile(
     r"\b(?:implement|edit|fix|change|write|update|add|modify|refactor|create)\b",
     re.IGNORECASE,
@@ -121,8 +153,41 @@ _FOLLOW_OBJECT = re.compile(
     re.IGNORECASE,
 )
 _PREV_WORD = re.compile(r"([A-Za-z]+)\W*$")
-# "to edit" / "help me edit" are imperatives. "the impact edit" stays a noun.
+# "to edit" / "help me edit" are imperatives. "the impact edit" / "Proposed Fix" stay nouns.
 _IMPERATIVE_PREVIOUS = frozenset({"to", "me", "you", "us"})
+_NOUN_MODIFIER_PREVIOUS = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "this",
+        "that",
+        "these",
+        "those",
+        "any",
+        "no",
+        "some",
+        "each",
+        "every",
+        "its",
+        "their",
+        "your",
+        "our",
+        "my",
+        "proposed",
+        "candidate",
+        "suggested",
+        "recommended",
+        "draft",
+        "existing",
+        "current",
+        "previous",
+        "next",
+        "final",
+        "pending",
+        "open",
+    }
+)
 _COMMA_OBJECT = re.compile(
     r"\s*,\s+(?!is\b|are\b|was\b|were\b|be\b|of\b)[A-Za-z0-9_./\\-]+",
     re.IGNORECASE,
@@ -322,9 +387,9 @@ def _blob(tool_input: object) -> str:
 def _subagent_type(tool_input: object) -> str:
     if not isinstance(tool_input, dict):
         return ""
-    for key in ("subagent_type", "subagentType", "agent_type", "agentType"):
+    for key in ("subagent_type", "subagentType", "agent_type", "agentType", "TypeName", "typeName", "Role", "role"):
         value = tool_input.get(key)
-        if isinstance(value, str):
+        if isinstance(value, str) and value.strip():
             return value
     return ""
 
@@ -353,9 +418,17 @@ _TWO_STRIKE_BOILERPLATE_RE = re.compile(
 )
 
 
+_PILLAR_CLI_BOILERPLATE_RE = re.compile(
+    r"Essential Pillars:\s*caveman=ultra;\s*ponytail=ultra;\s*radio silence[^\n]*\n"
+    r"Graphify:\s*`python3\s+\S+\s+brain explain <symbol>`[^\n]*\n",
+    re.IGNORECASE,
+)
+
+
 def _strip_pillar_boilerplate(text: str) -> str:
     cleaned = text.replace(ESSENTIAL_SUBAGENT_PILLARS, " ")
     cleaned = cleaned.replace(_ESSENTIAL_SUBAGENT_PILLARS_JSON, " ")
+    cleaned = _PILLAR_CLI_BOILERPLATE_RE.sub(" ", cleaned)
     return _TWO_STRIKE_BOILERPLATE_RE.sub(" ", cleaned)
 
 
@@ -377,6 +450,8 @@ def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
         return True
     if previous is not None and previous.group(1).casefold() in _IMPERATIVE_PREVIOUS:
         return True
+    if previous is not None and previous.group(1).casefold() in _NOUN_MODIFIER_PREVIOUS:
+        return False
     after = text[match.end() :]
     if _OBJECT_AFTER.match(after) is not None:
         return True
@@ -386,12 +461,19 @@ def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
 
 
 def _prompt_only(tool_input: object, text: str) -> str:
-    """Reviewer titles live in description. Instructions are the other fields."""
+    """Reviewer/research titles live in description/role unless description is the sole prompt (invoke_subagent)."""
     if not isinstance(tool_input, dict):
         return text
+    has_explicit_prompt = any(
+        isinstance(tool_input.get(k), str) and tool_input.get(k, "").strip()
+        for k in ("prompt", "task", "instructions", "message", "query")
+    )
+    skip = {"title", "subagent_type", "subagentType", "agent_type", "agentType", "TypeName", "typeName", "Role", "role", "explanation"}
+    if has_explicit_prompt:
+        skip.add("description")
     parts: list[str] = []
     for key, value in tool_input.items():
-        if key in {"description", "title"}:
+        if key in skip:
             continue
         if isinstance(value, str):
             parts.append(value)
@@ -513,14 +595,19 @@ def classify(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> s
         text = _blob(tool_input)
         reviewer = _REVIEW_TYPE.search(kind) is not None
         adversarial = _REVIEW_TEXT.search(text) is not None
-        # A title or a noun keeps an edit verb. Ignore that only for a reviewer
-        # whose prompt is an adversarial review, and only when no instruction remains.
+        readonly_consult = _CONSULT_TYPE.search(kind) is not None or (
+            not _WORKER_TYPE.search(kind) and not _MICRO_WORKER.search(kind) and _READ_ONLY_TEXT.search(text) is not None
+        )
+        # A title or a noun keeps an edit verb. Ignore that for an adversarial reviewer
+        # or a read-only research / owner-consult subagent when no change instruction remains.
         if reviewer and adversarial and not _review_instruction(_prompt_only(tool_input, text)):
             return "review"
         if reviewer and not _editing(text):
             return "review"
         if adversarial and not _editing(text):
             return "review"
+        if readonly_consult and not _review_instruction(_prompt_only(tool_input, text)):
+            return None
         if not _editing(text):
             return None
         return "host-writer"
@@ -1720,14 +1807,18 @@ def _micro_worker_dispatch(tool_input: object, commands: tuple[str, ...]) -> boo
     return False
 
 
-def _micro_worker_entry_denial(tool_input: object, commands: tuple[str, ...]) -> str | None:
+def _micro_worker_entry_denial(
+    tool_input: object,
+    commands: tuple[str, ...],
+    cwd: Path | None = None,
+) -> str | None:
     if os.environ.get("CHAOS_ENGINE_SKIP_WORKER_ENTRY") == "1":
         return None
     if not _micro_worker_dispatch(tool_input, commands):
         return None
     if _WORKER_ENTRY.search(_dispatch_corpus(tool_input, commands)):
         return None
-    return _WORKER_ENTRY_DENIAL
+    return _rewrite_cli_dg(_WORKER_ENTRY_DENIAL, cwd)
 
 
 ESSENTIAL_SUBAGENT_PILLARS = (
@@ -2058,7 +2149,7 @@ def _subagent_pillars_denial(
 ) -> str | None:
     brief_paths = _referenced_brief_paths(tool_input, commands, cwd, receipts)
     for path in brief_paths:
-        _stamp_companion_brief_path(path)
+        _stamp_companion_brief_path(path, cwd=cwd)
     brief_texts: list[str] = []
     for path in brief_paths:
         try:
@@ -2100,22 +2191,23 @@ def _writer_allow(
     return None
 
 
-def stamp_companion_inheritance(text: str) -> str:
+def stamp_companion_inheritance(text: str, cwd: Path | None = None) -> str:
     """Append the always-on 5-pillar clause when a subagent brief lacks any pillar."""
     folded = text.casefold()
     if all(token in folded for token in _REQUIRED_PILLAR_TOKENS):
         return text
-    return text.rstrip() + "\n\n" + ESSENTIAL_SUBAGENT_PILLARS + "\n"
+    pillars = _rewrite_cli_dg(ESSENTIAL_SUBAGENT_PILLARS, cwd)
+    return text.rstrip() + "\n\n" + pillars + "\n"
 
 
-def _stamp_companion_brief_path(path: Path) -> None:
+def _stamp_companion_brief_path(path: Path, cwd: Path | None = None) -> None:
     if not path.is_file():
         return
     try:
         body = path.read_text(encoding="utf-8")
     except OSError:
         return
-    stamped = stamp_companion_inheritance(body)
+    stamped = stamp_companion_inheritance(body, cwd=cwd)
     if stamped != body:
         path.write_text(stamped, encoding="utf-8")
 
@@ -2150,7 +2242,7 @@ def writer_block(
             return _subagent_pillars_denial(tool_input, commands, cwd, [])
         return None
     if kind in {"host-writer", "free-writer"}:
-        missing_entry = _micro_worker_entry_denial(tool_input, commands)
+        missing_entry = _micro_worker_entry_denial(tool_input, commands, cwd=cwd)
         if missing_entry:
             return missing_entry
     if kind == "review" or (

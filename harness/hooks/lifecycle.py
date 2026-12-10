@@ -285,7 +285,13 @@ def _state_root() -> Path:
     return cwd
 
 
-def _workspace_state_lc(root: Path) -> Path:
+_USER_PATHS_LC_MOD: object | None = None
+
+
+def _user_paths_lc():
+    global _USER_PATHS_LC_MOD
+    if _USER_PATHS_LC_MOD is not None:
+        return _USER_PATHS_LC_MOD
     import importlib.util as _ilu
 
     path = _overlay_module("user_paths.py")
@@ -294,8 +300,24 @@ def _workspace_state_lc(root: Path) -> Path:
         if spec is not None and spec.loader is not None:
             mod = _ilu.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            return mod.workspace_state_dir(Path(root))
+            _USER_PATHS_LC_MOD = mod
+            return mod
+    return None
+
+
+def _workspace_state_lc(root: Path) -> Path:
+    mod = _user_paths_lc()
+    if mod is not None:
+        return mod.workspace_state_dir(Path(root))
     return Path(root) / ".chaos-engine-state"
+
+
+def _rewrite_cli_lc(text: str, project: Path | None = None) -> str:
+    mod = _user_paths_lc()
+    target = Path(project) if project is not None else _state_root()
+    if mod is not None and hasattr(mod, "rewrite_cli_paths"):
+        return mod.rewrite_cli_paths(text, project=target)
+    return text
 
 
 def _companion_opt_out_path(session_id: str) -> Path:
@@ -336,21 +358,25 @@ ESSENTIAL_PILLARS_BLOCK = (
 )
 
 
-def _essential_pillars_block(stopped: frozenset[str] = frozenset()) -> str:
+def _essential_pillars_block(
+    stopped: frozenset[str] = frozenset(),
+    project: Path | None = None,
+) -> str:
     if not stopped:
-        return ESSENTIAL_PILLARS_BLOCK
+        return _rewrite_cli_lc(ESSENTIAL_PILLARS_BLOCK, project)
     companion_parts: list[str] = []
     if "caveman" not in stopped:
         companion_parts.append("caveman=ultra(prose humans,fragments bot-to-bot)")
     if "ponytail" not in stopped:
         companion_parts.append("ponytail=ultra(smallest change,keep validation/errors/security/tests)")
     companion_parts.append("radio silence(no narration)")
-    return (
+    return _rewrite_cli_lc(
         "; ".join(companion_parts)
         + "\n"
         + "python3 .chaos-engine/tool.py: Graphify brain explain <symbol>|--store graphify; "
         + 'MemPalace retrieve --store mempalace "<q>"; Memory memory query "<c>"\n'
-        + "skills/chaos-engine/SKILL.md, skills/brain-retrieval/SKILL.md"
+        + "skills/chaos-engine/SKILL.md, skills/brain-retrieval/SKILL.md",
+        project,
     )
 
 
@@ -458,7 +484,7 @@ def _tool_output_locator() -> str:
     with contextlib.suppress(Exception):
         module = _tool_output_store()
         if module is not None and module.has_row(_state_root()):
-            return TOOL_OUTPUT_LOCATOR
+            return _rewrite_cli_lc(TOOL_OUTPUT_LOCATOR)
     return ""
 
 

@@ -93,6 +93,55 @@ class DocsDriftTest(unittest.TestCase):
         self.assertNotIn("![", text)
         self.assertIn("[owner](", text)
 
+    def test_ghost_findings_scans_inline_and_fenced_blocks(self):
+        import tempfile
+
+        guidance = load("validate_agent_guidance_under_test", "scripts/ci/validate_agent_guidance.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "skills" / "demo").mkdir(parents=True)
+            (root / "scripts" / "ci").mkdir(parents=True)
+            (root / "skills" / "chaos-engine").mkdir(parents=True)
+            (root / "scripts" / "ci" / "real.py").write_text("# ok\n", encoding="utf-8")
+            (root / "skills" / "demo" / "SKILL.md").write_text(
+                "\n".join(
+                    [
+                        "Use `scripts/ci/real.py` and `chaos-engine/missing_inline.py`.",
+                        "```bash",
+                        "python3 scripts/ci/missing_plain.py",
+                        "$ python3 chaos-engine/missing_prompt.py",
+                        "python3 \\",
+                        "  scripts/ci/missing_continued.py",
+                        "# python3 scripts/ci/ignored_comment.py",
+                        "```",
+                        "~~~sh",
+                        "$ python3 scripts/ci/missing_tilde.py",
+                        "~~~",
+                        "`scripts/ci/external_inline.py` <!-- external-example -->",
+                        "```bash repo-only",
+                        "python3 scripts/ci/ignored_block.py",
+                        "```",
+                        "```bash",
+                        "$ python3 scripts/ci/ignored_line.py # external-example",
+                        "python3 scripts/ci/real.py",
+                        "```",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            found = guidance.ghost_findings(root)
+        self.assertEqual(
+            [
+                "ghost path: skills/demo/SKILL.md:1: chaos-engine/missing_inline.py",
+                "ghost path: skills/demo/SKILL.md:3: scripts/ci/missing_plain.py",
+                "ghost path: skills/demo/SKILL.md:4: chaos-engine/missing_prompt.py",
+                "ghost path: skills/demo/SKILL.md:5: scripts/ci/missing_continued.py",
+                "ghost path: skills/demo/SKILL.md:10: scripts/ci/missing_tilde.py",
+            ],
+            found,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

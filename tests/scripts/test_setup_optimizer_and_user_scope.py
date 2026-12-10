@@ -330,6 +330,111 @@ class SetupOptimizerTests(unittest.TestCase):
             self.assertIn(f"chaos-engine@{repo_b_name}", installed_after["plugins"])
             self.assertNotIn(f"chaos-engine@{orphan_name}", installed_after["plugins"])
 
+    def test_issue_748_user_scope_cli_paths_in_hooks_and_refresh_prompts(self) -> None:
+        import importlib.util
+        from runtime import user_paths
+
+        def _load_mod(name: str, rel: str):
+            target = ROOT / rel
+            spec = importlib.util.spec_from_file_location(name, target)
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        rj = _load_mod("ce_rj_748", "harness/hooks/retrieve_justification.py")
+        lc = _load_mod("ce_lc_748", "harness/hooks/lifecycle.py")
+        dg = _load_mod("ce_dg_748", "harness/hooks/delegation_gate.py")
+        g03 = _load_mod("ce_guard_748", "harness/hooks/guard.py")
+        rt = _load_mod("ce_rt_748", "harness/runtime/retrieve.py")
+        st = _load_mod("ce_st_748", "harness/runtime/stores.py")
+
+        with self._tmp() as (project, home):
+            _git(project)
+            data_root = home / "user-data"
+            commit = "c" * 40
+            payload = data_root / "payload" / commit
+            payload.mkdir(parents=True)
+            (payload / "tool.py").write_text("# user payload tool\n", encoding="utf-8")
+            (payload / "install.py").write_text("# user payload install\n", encoding="utf-8")
+            current = data_root / "current"
+            current.mkdir(parents=True)
+            current_tool = current / "tool.py"
+            current_tool.write_text("# user current forwarder\n", encoding="utf-8")
+            (data_root / "user-receipt.json").write_text(json.dumps({"commit": commit}), encoding="utf-8")
+
+            state_dir = home / "user-state"
+            user_env = {
+                "CHAOS_ENGINE_USER_HOME": str(home),
+                "CHAOS_ENGINE_USER_DIR": str(data_root),
+                "CHAOS_ENGINE_STATE_DIR": str(state_dir),
+                "CHAOS_ENGINE_USER_PAYLOAD": str(payload),
+                "CHAOS_ENGINE_HOOK_LAYER": "user",
+                "CHAOS_ENGINE_PROJECT_DIR": str(project),
+            }
+            expected_tool = current_tool.as_posix()
+            expected_install = (payload / "install.py").as_posix()
+
+            with unittest.mock.patch.dict(os.environ, user_env, clear=False):
+                os.environ.pop("CHAOS_ENGINE_TOOL_PY", None)
+                self.assertEqual(expected_tool, user_paths.tool_cli_for_root(project=project))
+                self.assertEqual(expected_install, user_paths.install_cli_for_root(project=project))
+
+                # retrieve_justification PreToolUse & Stop prompts
+                with unittest.mock.patch.object(rj, "project_index_state", return_value="ok"):
+                    redir = rj.broad_grep_redirect(project, "s748", "ChaosDock")
+                self.assertIsNotNone(redir)
+                self.assertIn(expected_tool, redir)
+                self.assertNotIn(".chaos-engine/tool.py", redir)
+
+                gap = rj.session_retrieve_gap(project, "s748")
+                self.assertIsNotNone(gap)
+                self.assertIn(expected_tool, gap)
+                self.assertNotIn(".chaos-engine/tool.py", gap)
+
+                rewritten_block = rj._rewrite_cli_rj(rj.BLOCK_REASON, project)
+                self.assertIn(expected_tool, rewritten_block)
+                self.assertIn(expected_install, rewritten_block)
+                self.assertNotIn(".chaos-engine/tool.py", rewritten_block)
+                self.assertNotIn(".chaos-engine/install.py", rewritten_block)
+
+                # lifecycle & guard entry reminder (even if legacy .chaos-engine-state exists)
+                (project / ".chaos-engine-state").mkdir(exist_ok=True)
+                pillars = lc._essential_pillars_block(frozenset(), project=project)
+                self.assertIn(expected_tool, pillars)
+                self.assertNotIn(".chaos-engine/tool.py", pillars)
+                reminder = g03._opencode_entry_order_reminder(project)
+                self.assertIn(expected_tool, reminder)
+                self.assertNotIn(".chaos-engine/tool.py", reminder)
+
+                # delegation_gate stamping, stripping & micro-worker denial
+                stamped = dg.stamp_companion_inheritance("Read-only audit brief.", cwd=project)
+                self.assertIn(expected_tool, stamped)
+                self.assertNotIn(".chaos-engine/tool.py", stamped)
+                self.assertFalse(dg._editing(stamped))
+                denial = dg._micro_worker_entry_denial(
+                    {"subagent_type": "worker", "prompt": "Fix bug"},
+                    (),
+                    cwd=project,
+                )
+                self.assertIsNotNone(denial)
+                self.assertIn(expected_tool, denial)
+                self.assertNotIn(".chaos-engine/tool.py", denial)
+
+                # retrieve.graph_freshness_field & stores refresh hints
+                fresh_info = rt.graph_freshness_field(project)
+                if "refresh" in fresh_info:
+                    self.assertIn(expected_tool, fresh_info["refresh"])
+                    self.assertNotIn(".chaos-engine/tool.py", fresh_info["refresh"])
+                self.assertEqual(expected_tool, st._tool_cli_st(project))
+                self.assertEqual(expected_install, st._install_cli_st(project))
+
+                # Project-local .chaos-engine/tool.py still wins when present
+                local_tool = project / ".chaos-engine" / "tool.py"
+                local_tool.parent.mkdir(parents=True, exist_ok=True)
+                local_tool.write_text("# project tool\n", encoding="utf-8")
+                self.assertEqual(".chaos-engine/tool.py", user_paths.tool_cli_for_root(project=project))
+
     def _tmp(self):
         import tempfile
         from contextlib import contextmanager

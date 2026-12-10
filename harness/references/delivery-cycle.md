@@ -34,7 +34,7 @@ Sequence:
 Merge:
 
 - Never arm `gh pr merge --auto`.
-- When the base branch ruleset includes a `merge_queue` rule, enqueue with `gh pr merge` and pass no strategy flag (`--merge`, `--squash`, or `--rebase`). The merge queue owns the merge method.
+- When the base branch ruleset includes a `merge_queue` rule, enqueue with `gh pr merge` and pass neither a strategy flag (`--merge`, `--squash`, or `--rebase`) nor `-d` / `--delete-branch`. The merge queue owns the merge method.
 - Otherwise, including this repository, merge with `gh pr merge --merge` only after required checks are green and review threads are resolved.
 - A pending check is not success.
 - A skipped required check is not success.

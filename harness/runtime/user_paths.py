@@ -270,20 +270,125 @@ def entry_stamp_path(installed_root: Path, project: Path | None = None) -> Path:
     return workspace_state_dir(proj, user_state_root=forced_state) / "entry-stamp"
 
 
-def tool_cli_for_root(installed_root: Path | None = None, project: Path | None = None) -> str:
-    """Render `.chaos-engine/tool.py` for project installs or `<user_data>/current/tool.py` for user scope."""
-    proj = Path(project).resolve() if project is not None else (
-        invocation_project_root(installed_root) if installed_root is not None else Path.cwd().resolve()
+_REWRITE_TOOL_RE = re.compile(r"(?<![/\w.-])\.chaos-engine/tool\.py\b")
+_REWRITE_INSTALL_RE = re.compile(r"(?<![/\w.-])\.chaos-engine/install\.py\b")
+
+
+def _running_from_user_payload() -> bool:
+    try:
+        data_resolved = _safe_resolve(data_dir())
+        here = _safe_resolve(Path(__file__))
+        if here.is_relative_to(data_resolved / "payload") or here.is_relative_to(data_resolved / "current"):
+            return True
+    except (NotImplementedError, OSError):
+        pass
+    parents = Path(__file__).resolve().parents
+    return len(parents) >= 3 and parents[2].name == "payload" and (parents[1] / "tool.py").is_file()
+
+
+def has_active_user_cli(installed_root: Path | None = None, project: Path | None = None) -> bool:
+    """True when `.chaos-engine/tool.py` is absent in *project* and a user-scope CLI is active."""
+    proj = _safe_resolve(
+        Path(project)
+        if project is not None
+        else (invocation_project_root(installed_root) if installed_root is not None else Path.cwd())
     )
     if (proj / ".chaos-engine" / "tool.py").is_file() or (
         installed_root is not None and installed_root.name == ".chaos-engine"
     ):
-        return ".chaos-engine/tool.py"
-    if (installed_root is not None and is_user_payload_root(installed_root)) or (
-        os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user"
+        return False
+    if (proj / "harness" / "tool.py").is_file() and not (
+        installed_root is not None and is_user_payload_root(installed_root)
     ):
-        current = data_dir() / "current" / "tool.py"
-        if current.is_file() or installed_root is None:
-            return current.as_posix()
+        return False
+    if os.environ.get("CHAOS_ENGINE_TOOL_PY", "").strip():
+        return True
+    if installed_root is not None and is_user_payload_root(installed_root):
+        return True
+    if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
+        return True
+    if os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip():
+        return True
+    if os.environ.get("CHAOS_ENGINE_SCOPE", "").strip().casefold() in {"user", "both"}:
+        return True
+    if os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip() and (
+        (data_dir() / "user-receipt.json").is_file()
+        or (data_dir() / "current" / "tool.py").is_file()
+        or active_user_payload_dir() is not None
+    ):
+        return True
+    return _running_from_user_payload()
+
+
+def tool_cli_for_root(installed_root: Path | None = None, project: Path | None = None) -> str:
+    """Render `.chaos-engine/tool.py` for project installs or active user-scope `tool.py`."""
+    proj = _safe_resolve(
+        Path(project)
+        if project is not None
+        else (invocation_project_root(installed_root) if installed_root is not None else Path.cwd())
+    )
+    if not has_active_user_cli(installed_root, proj):
+        return ".chaos-engine/tool.py"
+    env_tool = os.environ.get("CHAOS_ENGINE_TOOL_PY", "").strip()
+    if env_tool:
+        return Path(env_tool).expanduser().as_posix()
+    current = data_dir() / "current" / "tool.py"
+    if current.is_file():
+        return current.as_posix()
+    env_payload = os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip()
+    if env_payload and (Path(env_payload) / "tool.py").is_file():
+        return (Path(env_payload) / "tool.py").as_posix()
+    if installed_root is not None and (installed_root / "tool.py").is_file():
         return (installed_root / "tool.py").as_posix()
-    return ".chaos-engine/tool.py"
+    payload = active_user_payload_dir()
+    if payload is not None and (payload / "tool.py").is_file():
+        return (payload / "tool.py").as_posix()
+    here_tool = Path(__file__).resolve().parents[1] / "tool.py"
+    if here_tool.is_file() and is_user_payload_root(here_tool.parent):
+        return here_tool.as_posix()
+    return current.as_posix()
+
+
+def install_cli_for_root(installed_root: Path | None = None, project: Path | None = None) -> str:
+    """Render `.chaos-engine/install.py` for project installs or active user-scope `install.py`."""
+    proj = _safe_resolve(
+        Path(project)
+        if project is not None
+        else (invocation_project_root(installed_root) if installed_root is not None else Path.cwd())
+    )
+    if (proj / ".chaos-engine" / "install.py").is_file() or not has_active_user_cli(installed_root, proj):
+        return ".chaos-engine/install.py"
+    env_payload = os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip()
+    if env_payload and (Path(env_payload) / "install.py").is_file():
+        return (Path(env_payload) / "install.py").as_posix()
+    if installed_root is not None and (installed_root / "install.py").is_file():
+        return (installed_root / "install.py").as_posix()
+    payload = active_user_payload_dir()
+    if payload is not None and (payload / "install.py").is_file():
+        return (payload / "install.py").as_posix()
+    current_install = data_dir() / "current" / "install.py"
+    if current_install.is_file():
+        return current_install.as_posix()
+    here_install = Path(__file__).resolve().parents[1] / "install.py"
+    if here_install.is_file() and is_user_payload_root(here_install.parent):
+        return here_install.as_posix()
+    return current_install.as_posix()
+
+
+def rewrite_cli_paths(
+    text: str,
+    *,
+    installed_root: Path | None = None,
+    project: Path | None = None,
+) -> str:
+    """Rewrite `.chaos-engine/tool.py` and `.chaos-engine/install.py` prompts when user scope is active."""
+    if ".chaos-engine/" not in text:
+        return text
+    tool_cli = tool_cli_for_root(installed_root=installed_root, project=project)
+    install_cli = install_cli_for_root(installed_root=installed_root, project=project)
+    out = text
+    if tool_cli != ".chaos-engine/tool.py":
+        out = _REWRITE_TOOL_RE.sub(lambda _m: tool_cli, out)
+    if install_cli != ".chaos-engine/install.py":
+        out = _REWRITE_INSTALL_RE.sub(lambda _m: install_cli, out)
+    return out
