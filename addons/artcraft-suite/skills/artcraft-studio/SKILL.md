@@ -1,5 +1,5 @@
 ---
-name: artcraft-artcraft-studio
+name: artcraft-studio
 description: 2D/3D AI image, video, mesh & splat IDE.
 license: MIT
 ---

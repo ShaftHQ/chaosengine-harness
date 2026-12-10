@@ -142,6 +142,8 @@ def test_done_without_evidence_fails_pre_done(tmp_path, monkeypatch):
 
 def test_second_run_same_done_total_and_evidence(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.delenv("LINES", raising=False)
+    monkeypatch.delenv("COLUMNS", raising=False)
     monkeypatch.chdir(tmp_path)
     log = tmp_path / "log.txt"
     _write(log, "ok\nexit: 0\n")
@@ -259,6 +261,8 @@ def test_watch_scroll_and_live_pty_and_tmux_dock(tmp_path, monkeypatch, capsys):
     from runtime import plan_pane
 
     monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.delenv("LINES", raising=False)
+    monkeypatch.delenv("COLUMNS", raising=False)
     monkeypatch.chdir(tmp_path)
     md = tmp_path / "s.md"
     _write(md, "\n".join(f"- [{'x' if i < 4 else ' '}] Step {i}" for i in range(1, 15)) + "\n")

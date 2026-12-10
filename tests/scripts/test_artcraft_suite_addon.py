@@ -36,7 +36,7 @@ class ArtCraftSuiteAddonTests(unittest.TestCase):
     for sd in local_dirs:
       raw = (sd / "SKILL.md").read_bytes()
       self.assertLess(len(raw), 2000, sd.name)
-      self.assertIn(f"name: artcraft-{sd.name}\n", raw.decode("utf-8"))
+      self.assertIn(f"name: {sd.name}\n", raw.decode("utf-8"))
       self.assertIn(f"](skills/{sd.name}/SKILL.md)", rt)
 
     base = f"https://github.com/{ctl.UPSTREAM_SKILLS_REPO}/blob/{ctl.UPSTREAM_SKILLS_REF}/{ctl.UPSTREAM_SKILLS_PATH}"

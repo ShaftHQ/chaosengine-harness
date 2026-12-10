@@ -1,5 +1,5 @@
 ---
-name: artcraft-video-restore-relight
+name: video-restore-relight
 description: Commercial-safe 12-stage presenter video restoration, OkLCh grading, and 3-point virtual studio relighting under 5 GB VRAM.
 license: MIT
 ---

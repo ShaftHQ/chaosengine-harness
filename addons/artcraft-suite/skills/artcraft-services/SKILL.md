@@ -1,5 +1,5 @@
 ---
-name: artcraft-artcraft-services
+name: artcraft-services
 description: Local storyteller-web (:12345) OmniGen/OmniAPI backend.
 license: MIT
 ---

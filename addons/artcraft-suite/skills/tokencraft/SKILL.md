@@ -1,5 +1,5 @@
 ---
-name: artcraft-tokencraft
+name: tokencraft
 description: Clean-room CLI/HTTP/MCP AI routing & sealed-quote gateway.
 license: MIT
 ---

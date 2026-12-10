@@ -921,8 +921,9 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
     mid, cf = f"{os.getpid()}-{int(time.time() * 1000) % 100000}", mux_ctl_path(root)
     sctl = lambda: _q(_atomic, cf, {"pid": os.getpid(), "mux_id": mid, "position": pos, "size": pdim, "rows": pdim if pos in {"bottom", "top"} else ph, "collapsed": col, "main_rows": mh, "main_cols": mw, "seq": seq, "updatedAt": time.time()})  # noqa: E731
     write_watch_sentinel(root, f"mux:{mid}", position=pos, size=pdim); sctl()
+    child_env = {k: v for k, v in cur.items() if k not in {"LINES", "COLUMNS"}}
     try:
-        child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **cur, "CHAOS_ENGINE_PLAN_MUX": mid}, start_new_session=True, close_fds=True)
+        child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **child_env, "CHAOS_ENGINE_PLAN_MUX": mid}, start_new_session=True, close_fds=True)
     except Exception:
         _q(os.close, sfd); _q(os.close, mfd); _q(cf.unlink); clear_watch_sentinel(root)
         raise
