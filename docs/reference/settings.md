@@ -254,6 +254,8 @@ Names read by code and not declared as a catalog env. Class `user`, then `maint`
 | `CHAOS_ENGINE_SPEC_DIR` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L847) |
 | `CHAOS_ENGINE_STORE_REGISTRY` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/stores.py#L238) |
 | `CHAOS_ENGINE_TASKS_DIR` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L116) |
+| `CHAOS_ENGINE_TOOL_PY` | maint | str | `unset` | path | value | Explicit user-scope tool.py CLI entrypoint path emitted by hooks and store hints (#748). | [owner](../../harness/runtime/user_paths.py#L304) |
+| `CHAOS_ENGINE_USER_OVERLAY` | maint | str | `unset` | path | value | Overrides the project-relative user-overlay directory in tests and isolated probes (#753). | [owner](../../harness/runtime/user_overlay.py#L53) |
 | `CHAOS_PROGRESS_LOG` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/progress_log.py#L8) |
 | `CHAOS_YT_EXPECTED_AUTHORS` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/delete_guard.py#L121) |
 | `CHAOS_YT_VERIFIED_DELETE` | maint | str | `unset` |  | value | unknown — see read site | [owner](../../harness/runtime/delete_guard.py#L114) |

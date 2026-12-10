@@ -213,11 +213,21 @@ def audit_grok_compat_dedup(root: Path) -> list[str]:
     return ([] if "def merge_project_grok_config" in glc else ["grok_lean_config.py missing merge_project_grok_config"]) + ([] if "def audit_grok_mcp_shadowing" in mcp else ["mcp_policy.py missing audit_grok_mcp_shadowing"])
 
 
+def audit_map_and_l1_catalog_parity(root: Path) -> list[str]:
+    """Enforce harness-map.md freshness and level-1-catalog.md parity (#752)."""
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from scripts.ci.validate_skills import check_harness_map_and_l1_catalog_parity
+
+    return check_harness_map_and_l1_catalog_parity(root)
+
+
 def run_self_review(root: Path = ROOT) -> dict[str, Any]:
-    """Run all 11 deterministic repository self-review invariants."""
+    """Run all 12 deterministic repository self-review invariants."""
     resolved = Path(root).resolve()
     checks = {
         "workflow_sha_pins": audit_workflow_sha_pins(resolved),
+        "map_and_l1_catalog_parity": audit_map_and_l1_catalog_parity(resolved),
         "skill_entrypoints_and_links": audit_skill_entrypoints_and_links(resolved),
         "skill_scripts_discoverability": audit_skill_scripts_discoverability(resolved),
         "shard_timings_compactness": audit_shard_timings_compactness(resolved),

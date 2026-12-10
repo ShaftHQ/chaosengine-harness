@@ -821,7 +821,10 @@ def _opencode_entry_order_reminder(project: Path) -> str:
     if ce_root is not None:
         stamp_path = ce_root / "runtime" / "entry-stamp"
         cli = ".chaos-engine/tool.py"
-    elif up is not None and up.is_user_scoped_workspace(project):
+    elif up is not None and (
+        up.is_user_scoped_workspace(project)
+        or (hasattr(up, "has_active_user_cli") and up.has_active_user_cli(project=project))
+    ):
         stamp_path = up.entry_stamp_path(up.active_user_payload_dir() or (up.data_dir() / "current"), project)
         cli = up.tool_cli_for_root(project=project)
     else:

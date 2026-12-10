@@ -143,12 +143,61 @@ def check_docs_sync_and_links(root: Path = ROOT) -> list[str]:
     return findings
 
 
+def check_harness_map_and_l1_catalog_parity(root: Path = ROOT) -> list[str]:
+    """Verify harness-map.md freshness and level-1-catalog.md / catalog.md coverage for on-demand skills (#752)."""
+    findings: list[str] = []
+    hroot = harness_root(root)
+    idx_path = hroot / "manifests" / "harness-index.json"
+    l1_path = hroot / "references" / "level-1-catalog.md"
+    cat_path = hroot / "references" / "catalog.md"
+    map_path = hroot / "references" / "harness-map.md"
+    if idx_path.is_file() and l1_path.is_file() and cat_path.is_file():
+        try:
+            index_doc = json.loads(idx_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            index_doc = {}
+        by_path = {
+            str(entry.get("path") or ""): entry
+            for entry in (index_doc.get("entries") or [])
+            if isinstance(entry, dict)
+        }
+        l1_text = l1_path.read_text(encoding="utf-8")
+        cat_text = cat_path.read_text(encoding="utf-8")
+        sroot = skills_root(root)
+        if sroot.is_dir():
+            for sk in sorted(sroot.glob("*/SKILL.md")):
+                rel = sk.relative_to(hroot).as_posix()
+                if rel == "skills/chaos-engine/SKILL.md":
+                    continue
+                entry = by_path.get(rel, {})
+                if entry.get("family") == "on-demand" and entry.get("name") != "security-audit":
+                    if f"../{rel}" not in l1_text:
+                        findings.append(f"on-demand skill missing from level-1-catalog.md: {rel}")
+                    if f"../{rel}" not in cat_text:
+                        findings.append(f"on-demand skill missing from catalog.md: {rel}")
+    if map_path.is_file() and (hroot / "runtime" / "harness_map.py").is_file():
+        from runtime import harness_map
+
+        rendered = harness_map.render(hroot)
+        if rendered != map_path.read_text(encoding="utf-8"):
+            findings.append("references/harness-map.md is stale: run python3 harness/runtime/harness_map.py --write")
+        overflow = harness_map.overflow_finding(root, rendered)
+        if overflow:
+            findings.append(overflow)
+    return findings
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args != ["--check"]:
         print("usage: python3 scripts/ci/validate_skills.py --check", file=sys.stderr)
         return 2
-    findings = [*check_listing_budget(), *check_l2_index_and_links(), *check_docs_sync_and_links()]
+    findings = [
+        *check_listing_budget(),
+        *check_l2_index_and_links(),
+        *check_docs_sync_and_links(),
+        *check_harness_map_and_l1_catalog_parity(),
+    ]
     for item in findings:
         print(item, file=sys.stderr)
     return 1 if findings else 0

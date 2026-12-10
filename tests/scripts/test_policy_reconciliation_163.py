@@ -155,7 +155,9 @@ def test_always_loaded_budget_matches_the_measured_sum_and_ceiling(tmp_path: Pat
     isolated["CHAOS_ENGINE_GRAPHIFY_OUT"] = str(tmp_path / "no-graph")
     isolated["CHAOS_ENGINE_STORE_REGISTRY"] = str(tmp_path / "no-registry")
     isolated["CHAOS_ENGINE_TASKS_DIR"] = str(tmp_path / "no-tasks")
-    entry = subprocess.check_output(["python3", "tool.py", "entry", "--full"], cwd=ROOT, env=isolated, )
+    isolated["CHAOS_ENGINE_USER_OVERLAY"] = str(tmp_path / "no-overlay")
+    isolated["CHAOS_ENGINE_STORE_REFRESH"] = "0"
+    entry = subprocess.check_output([sys.executable, "tool.py", "entry", "--full"], cwd=ROOT, env=isolated, )
     bot = (references_root(ROOT) / "bot-entry.md").read_bytes()
     agents = (ROOT / "AGENTS.md").read_bytes()
     measured = len(entry) + len(bot) + len(agents)
@@ -215,3 +217,13 @@ def test_issue_740_conftest_warns_below_314_and_stays_silent_on_314(monkeypatch,
     fake_stdlib = types.ModuleType("fake_stdlib_in_tmp")
     fake_stdlib.__file__ = str(Path(ce_conftest.sys.base_prefix) / "posixpath.py")
     assert not ce_conftest._module_from_temp(fake_stdlib, ("/tmp/",))
+
+
+def test_user_overlay_env_isolates_domain_vault_line(tmp_path: Path, monkeypatch):
+    import runtime.user_overlay as user_overlay
+
+    proj = tmp_path / "proj"
+    (proj / ".chaos-engine-user" / "wiki").mkdir(parents=True)
+    (proj / ".chaos-engine-user" / "wiki" / "index.md").write_text("# Wiki\n", encoding="utf-8")
+    monkeypatch.setenv("CHAOS_ENGINE_USER_OVERLAY", str(tmp_path / "isolated-empty-overlay"))
+    assert "Domain vault:" not in user_overlay.entry_lines(proj)

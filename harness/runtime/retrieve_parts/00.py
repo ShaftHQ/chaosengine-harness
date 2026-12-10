@@ -1242,8 +1242,9 @@ def _run_store(
             "exitCode": completed.returncode,
         }
         if mismatch:
-            degraded.update(blocking=True, fixNext=BACKEND_MISMATCH_FIX)
-            print(f"retrieve: MemPalace backend mismatch; {BACKEND_MISMATCH_FIX}", file=sys.stderr)
+            fix_msg = _rewrite_cli_rt(BACKEND_MISMATCH_FIX, project)
+            degraded.update(blocking=True, fixNext=fix_msg)
+            print(f"retrieve: MemPalace backend mismatch; {fix_msg}", file=sys.stderr)
         return degraded
     return _store_hit_receipt(project, store, query, completed, origin_sync)
 
@@ -1265,7 +1266,7 @@ def _recorded_mismatch(project: Path, store: str, recheck: bool) -> dict[str, An
         "reason": "backend-mismatch",
         "scheduled": False,
         "blocking": True,
-        "fixNext": BACKEND_MISMATCH_FIX,
+        "fixNext": _rewrite_cli_rt(BACKEND_MISMATCH_FIX, project),
     }
 
 
@@ -1283,6 +1284,24 @@ def _corpus_split():
     return module
 
 
+def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
+    try:
+        up_path = Path(__file__).resolve().with_name("user_paths.py")
+        if not up_path.is_file():
+            up_path = Path(__file__).resolve().parents[1] / "user_paths.py"
+        if up_path.is_file():
+            import importlib.util as _ilu
+
+            spec = _ilu.spec_from_file_location("_ce_user_paths_rt", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod.rewrite_cli_paths(text, project=project)
+    except Exception:
+        pass
+    return text
+
+
 def graph_freshness_field(project: Path) -> dict[str, str]:
     """Never answer from an outdated graph silently (#6409): report fresh, stale or absent."""
     try:
@@ -1296,7 +1315,7 @@ def graph_freshness_field(project: Path) -> dict[str, str]:
     return {
         "status": detail.split(" ", 1)[0] if detail.startswith(("stale", "absent")) else "stale",
         "detail": detail,
-        "refresh": "python3 .chaos-engine/tool.py stores refresh --if-stale",
+        "refresh": _rewrite_cli_rt("python3 .chaos-engine/tool.py stores refresh --if-stale", project),
     }
 
 

@@ -1041,3 +1041,21 @@ class SingleModeDelivery679Test(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_readonly_research_and_antigravity_role_do_not_require_paid_writer():
+    import hooks.delegation_gate as dg
+
+    payload = {
+        "TypeName": "research",
+        "Role": "Owner Consultant",
+        "description": "Read-only audit of Proposed Fix options. DO NOT edit, create, or delete files; never modify or write code.",
+    }
+    assert dg._subagent_type(payload) == "research"
+    assert dg.classify("invoke_subagent", payload, ()) is None
+
+    role_only = {
+        "Role": "Owner Consult Researcher",
+        "prompt": "Inspect backlog tickets and return ship/defer decisions for Proposed Fix #750. Do not edit, write, or create any file.",
+    }
+    assert dg.classify("invoke_subagent", role_only, ()) is None

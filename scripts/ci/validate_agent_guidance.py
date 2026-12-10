@@ -89,7 +89,8 @@ def skill_listing_chars(root: Path, patterns: list[str]) -> int:
 
 
 _BACKTICK = re.compile(r"`([^`\n]+)`")
-_GHOST = re.compile(r"(?:^|[\s\"'=])((?:chaos-engine/|scripts/ci/)\S+)")
+_FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+_GHOST = re.compile(r"(?:^|[\s\"'=`])((?:chaos-engine/|scripts/ci/)\S+)")
 _OWNED_REFERENCES = (
     "bot-entry.md",
     "router-contract.md",
@@ -161,10 +162,24 @@ def _token_exists(root: Path, token: str) -> bool:
     return False
 
 
-def ghost_findings(root: Path) -> list[str]:
-    """Backticked chaos-engine/ or scripts/ci/ paths that are not in this tree.
+def _scan_ghost_text(
+    root: Path,
+    relative: str,
+    number: int,
+    text: str,
+    findings: list[str],
+) -> None:
+    for hit in _GHOST.finditer(text):
+        token = hit.group(1).rstrip(".,:;)\"'`")
+        if _token_exists(root, token):
+            continue
+        findings.append(f"ghost path: {relative}:{number}: {token}")
 
-    A line tagged external-example or repo-only is an intentional outside path.
+
+def ghost_findings(root: Path) -> list[str]:
+    """Ghost chaos-engine/ or scripts/ci/ paths in inline backticks or fenced blocks.
+
+    A line or fence tagged external-example or repo-only is an intentional outside path.
     A chaos-engine/ prefix that exists at the repo root after the prefix is real.
     """
     _ = harness_root(root), manifest_path(root, "always-loaded-budget.json")
@@ -172,15 +187,77 @@ def ghost_findings(root: Path) -> list[str]:
     for path in owned_guidance_markdown(root):
         text = path.read_text(encoding="utf-8", errors="replace")
         relative = path.relative_to(root).as_posix()
+        fence_char: str | None = None
+        fence_len = 0
+        fence_exempt = False
+        cont = ""
+        cont_start = 0
+        cont_exempt = False
+
+        def _flush_cont() -> None:
+            nonlocal cont, cont_start, cont_exempt
+            if cont and not fence_exempt and not cont_exempt:
+                _scan_ghost_text(root, relative, cont_start, cont, findings)
+            cont = ""
+            cont_start = 0
+            cont_exempt = False
+
         for number, line in enumerate(text.splitlines(), 1):
-            if "external-example" in line or "repo-only" in line:
-                continue
-            for backtick in _BACKTICK.finditer(line):
-                for hit in _GHOST.finditer(backtick.group(1)):
-                    token = hit.group(1).rstrip(".,:;)")
-                    if _token_exists(root, token):
+            if fence_char is None:
+                m_open = _FENCE_OPEN.match(line)
+                if m_open:
+                    marker, info = m_open.group(1), m_open.group(2)
+                    if not (marker[0] == "`" and "`" in info):
+                        fence_char = marker[0]
+                        fence_len = len(marker)
+                        fence_exempt = "external-example" in info or "repo-only" in info
+                        cont = ""
+                        cont_start = 0
+                        cont_exempt = False
                         continue
-                    findings.append(f"ghost path: {relative}:{number}: {token}")
+                if "external-example" in line or "repo-only" in line:
+                    continue
+                for backtick in _BACKTICK.finditer(line):
+                    _scan_ghost_text(root, relative, number, backtick.group(1), findings)
+                continue
+
+            if re.match(rf"^\s*{re.escape(fence_char)}{{{fence_len},}}\s*$", line):
+                _flush_cont()
+                fence_char = None
+                fence_len = 0
+                fence_exempt = False
+                continue
+
+            if fence_exempt:
+                continue
+
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                _flush_cont()
+                continue
+
+            line_exempt = "external-example" in line or "repo-only" in line
+            if line_exempt:
+                cont_exempt = True
+            if not cont and stripped.startswith("$ "):
+                stripped = stripped[2:].lstrip()
+            if stripped.endswith("\\"):
+                if not cont_start:
+                    cont_start = number
+                part = stripped[:-1].rstrip()
+                cont = f"{cont} {part}".strip() if cont else part
+                continue
+
+            cmd = f"{cont} {stripped}".strip() if cont else stripped
+            cmd_line = cont_start or number
+            exempt = cont_exempt or line_exempt
+            cont = ""
+            cont_start = 0
+            cont_exempt = False
+            if not exempt:
+                _scan_ghost_text(root, relative, cmd_line, cmd, findings)
+
+        _flush_cont()
     return findings
 
 

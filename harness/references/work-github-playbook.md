@@ -167,7 +167,7 @@ success. `gh pr merge` is refused until then, including when `--auto` is
 present. Bundled `pr-babysit` forbids merge; do not copy that rule into ChaosEngine and do not edit the bundled skill in place.
 
 When the base branch ruleset includes a `merge_queue` rule, enqueue with
-`gh pr merge` and pass no strategy flag (`--merge`, `--squash`, or `--rebase`);
+`gh pr merge` and pass neither a strategy flag (`--merge`, `--squash`, or `--rebase`) nor `-d` / `--delete-branch` (GitHub CLI rejects `--delete-branch` on merge-queue branches);
 the merge queue owns the method. Otherwise merge with `gh pr merge --merge`
 (this repository allows only merge commits; squash merges and rebase merges are
 disabled).

@@ -1056,6 +1056,15 @@ def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.
         return "deferred"
     if not _spawn_enabled():
         return "skipped"
+    override_palace = os.environ.get("CHAOS_ENGINE_MEMPALACE", "").strip()
+    if override_palace:
+        try:
+            primary_root = resolve_primary_root(cwd).resolve()
+            resolved_override = Path(override_palace).expanduser().resolve()
+            if not resolved_override.is_relative_to(primary_root):
+                return "skipped"
+        except (OSError, RuntimeError, ValueError):
+            return "skipped"
     try:
         if _spawn_stores_current(cwd):
             return "fresh"
