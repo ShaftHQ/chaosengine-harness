@@ -69,14 +69,22 @@ function findPython() {
 }
 
 const argv = process.argv.slice(2);
-const useInstaller = argv.length > 0 && commands.has(argv[0]);
+const envMigrate = ["1", "true", "yes"].includes(String(process.env.CHAOS_ENGINE_MIGRATE_TO_USER || "").trim().toLowerCase());
+const isMigrate = argv.includes("--migrate-to-user") || (envMigrate && (argv.length === 0 || argv[0] === "install" || argv[0].startsWith("-")));
+const useInstaller = !isMigrate && argv.length > 0 && commands.has(argv[0]);
 const target = useInstaller ? installPy : bootstrapPy;
 let args = argv.slice();
 if (!useInstaller) {
-  if (!args.includes("--repository")) {
+  if (args.length > 0 && args[0] === "install") {
+    args = args.slice(1);
+  }
+  if (isMigrate && !args.includes("--migrate-to-user")) {
+    args.push("--migrate-to-user");
+  }
+  if (!args.includes("--repository") && !args.some((a) => a.startsWith("--repository="))) {
     args.push("--repository", "ShaftHQ/chaosengine-harness");
   }
-  if (!args.includes("--project")) {
+  if (!args.includes("--project") && !args.some((a) => a.startsWith("--project="))) {
     args.push("--project", process.cwd());
   }
 }

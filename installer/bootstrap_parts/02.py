@@ -968,8 +968,19 @@ def doctor_component_counts(components: object) -> tuple[int, int, tuple[str, ..
             total += 1
             status = str(item.get("status") or "unknown")
             impact = str(item.get("taskImpact") or "required")
-            if status in {"healthy", "compatible-legacy"} or (
-                status == "absent" and impact == "optional"
+            detail = str(item.get("detail") or "")
+            fix_next = str(item.get("fixNext") or "")
+            non_actionable_worktree_advisory = (
+                status == "sync-advisory"
+                and (
+                    "not current for this worktree" in detail
+                    or "not current for this worktree" in fix_next
+                )
+            )
+            if (
+                status in {"healthy", "compatible-legacy"}
+                or (status == "absent" and impact == "optional")
+                or non_actionable_worktree_advisory
             ):
                 healthy += 1
             else:

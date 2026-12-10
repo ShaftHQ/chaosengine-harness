@@ -74,6 +74,8 @@ The offline suite is in `tests/`. It needs `pytest`, `pyyaml` and, for parallel 
 
 ```bash
 python3 -m pytest -q -n auto tests
+# When system python3 is older than 3.14, run with uv-managed Python 3.14:
+uv run --no-project --offline --python 3.14 --with pytest --with pyyaml --with pytest-xdist python -m pytest -q -n auto tests
 ```
 
 The suite points `HOME`-level host config (for example `GROK_HOME`) at throwaway folders, so it does not touch your real settings. CI (`.github/workflows/ci.yml`) runs it on every pull request, with the structure, syntax and Markdown link checks.

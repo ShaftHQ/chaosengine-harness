@@ -1189,9 +1189,9 @@ def host_routes() -> dict[str, str]:
     }
 
 
-def created_directories(project: Path) -> list[str]:
+def created_directories(project: Path, desired: dict[str, bytes | None] | None = None) -> list[str]:
     directories: set[Path] = set()
-    for relative in managed_paths():
+    for relative in (tuple(r for r, v in desired.items() if v is not None) if isinstance(desired, dict) else managed_paths()):
         current = (project / relative).parent
         while current != project:
             if not current.exists() and not is_link_or_reparse(current):

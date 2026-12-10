@@ -3515,8 +3515,19 @@ def doctor_component_counts(components: object) -> tuple[int, int, tuple[str, ..
             total += 1
             status = str(item.get("status") or "unknown")
             impact = str(item.get("taskImpact") or "required")
-            if status in {"healthy", "compatible-legacy"} or (
-                status == "absent" and impact == "optional"
+            detail = str(item.get("detail") or "")
+            fix_next = str(item.get("fixNext") or "")
+            non_actionable_worktree_advisory = (
+                status == "sync-advisory"
+                and (
+                    "not current for this worktree" in detail
+                    or "not current for this worktree" in fix_next
+                )
+            )
+            if (
+                status in {"healthy", "compatible-legacy"}
+                or (status == "absent" and impact == "optional")
+                or non_actionable_worktree_advisory
             ):
                 healthy += 1
             else:
@@ -5676,15 +5687,14 @@ def dry_run_host_surface_actions(
         for host, _relative, uninstall_name in _HOST_SURFACE_FILES
     ):
         restored = _receipt_restored_shims(project, source)
+    explicit_hosts = hosts is not None
     for host, relative, uninstall_name in _HOST_SURFACE_FILES:
         target = project / relative
-        if host in selected or uninstall_name is None:
+        if host in selected or (not explicit_hosts and uninstall_name is None):
             exists = target.is_file() and not target.is_symlink()
-            rows.append({
-                "path": relative,
-                "action": "update" if exists else "add",
-                "host_surface": True,
-            })
+            rows.append({"path": relative, "action": "update" if exists else "add", "host_surface": True})
+            continue
+        if not uninstall_name:
             continue
         uninstall = getattr(surfaces, uninstall_name, None)
         if not callable(uninstall):
@@ -7868,6 +7878,9 @@ def _run_core_install(
         detect_fn = getattr(sync_mod, "_detect_host_clients", None) if sync_mod is not None else None
         if callable(detect_fn):
             pre_shaft_clients = tuple(detect_fn(project, os.environ))
+    fn = getattr(installer, "record_completion_targets" if completion_targets is not None else "clear_completion_targets", None)
+    if callable(fn):
+        fn(project, completion_targets) if completion_targets is not None else fn(project)
     confirm("Install core")
     reporter.start("Install core", remaining=remaining("Install core"))
     reporter.trace(f"install core commit={commit} distribution={distribution}")
@@ -8214,6 +8227,15 @@ def _verify_and_activate(
         ):
             _one_shot_repair(project, installer, ["mempalace"])
             doctor = final_install_doctor(target, project, doctor)
+            components = doctor.get("components") if isinstance(doctor, dict) else None
+        if (
+            isinstance(components, dict)
+            and isinstance(components.get("graphify"), dict)
+            and components["graphify"].get("status") in {"sync-advisory", "degraded"}
+            and "not current for this worktree" not in str(components["graphify"].get("detail") or "")
+        ):
+            _one_shot_repair(project, installer, ["graphify"])
+            doctor = final_install_doctor(target, project, doctor)
         if _required_install_unhealthy(doctor):
             final_blockers = doctor_blocker_rows(doctor if isinstance(doctor, dict) else {})
             final_names = [row["name"] for row in final_blockers] or _blocker_names(
@@ -8384,6 +8406,9 @@ def install_latest(
         retired = [str(row["path"]) for row in done.actions if row.get("retired")]
         if retired:
             summary += "; retired receipts: " + ", ".join(retired)
+        updated_files = [str(row["path"]) for row in done.actions if row.get("action") in {"update", "edited"}]
+        if updated_files:
+            summary += "; updated files: " + ", ".join(updated_files)
         host_files = [str(row["path"]) for row in done.actions if row.get("host_surface")]
         if host_files:
             summary += "; host files: " + ", ".join(host_files)
@@ -9459,14 +9484,16 @@ RAW_GITHUB_ORIGIN = "https://raw.githubusercontent.com"
 
 
 def _format_migrate_to_user_hint(repository: str = "ShaftHQ/chaosengine-harness") -> str:
-    if shutil.which("chaosengine-harness"):
-        cmd = "chaosengine-harness install --migrate-to-user"
-    elif os.name == "nt":
+    if os.name == "nt":
         raw_ps1 = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.ps1"
-        cmd = f'$env:CHAOS_ENGINE_MIGRATE_TO_USER=1; irm "{raw_ps1}" | iex'
+        pipe_cmd = f'$env:CHAOS_ENGINE_MIGRATE_TO_USER=1; irm "{raw_ps1}" | iex'
     else:
         raw_sh = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.sh"
-        cmd = f'curl -fsSL "{raw_sh}" | bash -s -- --migrate-to-user'
+        pipe_cmd = f'curl -fsSL "{raw_sh}" | bash -s -- --migrate-to-user'
+    if shutil.which("chaosengine-harness"):
+        cmd = f"chaosengine-harness --migrate-to-user\n    # or: {pipe_cmd}"
+    else:
+        cmd = pipe_cmd
     return (
         "Existing .chaos-engine/ detected; keeping project scope.\n"
         f"  To switch this project to global user scope, run:\n    {cmd}"
@@ -9969,6 +9996,13 @@ def main() -> int:
     except BaseException as error:
         if isinstance(error, SystemExit):
             raise
+        if isinstance(error, KeyboardInterrupt):
+            reporter.close()
+            if stream_is_tty(sys.stderr):
+                sys.stderr.write("\r\x1b[2K\x1b[?25h")
+            sys.stderr.write("ChaosEngine: interrupted (exit 130). Last verified generation was kept.\n")
+            sys.stderr.flush()
+            return 130
         reporter.fail(one_line_cause(error))
         reporter.close()
         code = classify_install_error(error)

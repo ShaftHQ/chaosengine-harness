@@ -174,14 +174,16 @@ RAW_GITHUB_ORIGIN = "https://raw.githubusercontent.com"
 
 
 def _format_migrate_to_user_hint(repository: str = "ShaftHQ/chaosengine-harness") -> str:
-    if shutil.which("chaosengine-harness"):
-        cmd = "chaosengine-harness install --migrate-to-user"
-    elif os.name == "nt":
+    if os.name == "nt":
         raw_ps1 = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.ps1"
-        cmd = f'$env:CHAOS_ENGINE_MIGRATE_TO_USER=1; irm "{raw_ps1}" | iex'
+        pipe_cmd = f'$env:CHAOS_ENGINE_MIGRATE_TO_USER=1; irm "{raw_ps1}" | iex'
     else:
         raw_sh = f"{RAW_GITHUB_ORIGIN}/{repository}/main/install.sh"
-        cmd = f'curl -fsSL "{raw_sh}" | bash -s -- --migrate-to-user'
+        pipe_cmd = f'curl -fsSL "{raw_sh}" | bash -s -- --migrate-to-user'
+    if shutil.which("chaosengine-harness"):
+        cmd = f"chaosengine-harness --migrate-to-user\n    # or: {pipe_cmd}"
+    else:
+        cmd = pipe_cmd
     return (
         "Existing .chaos-engine/ detected; keeping project scope.\n"
         f"  To switch this project to global user scope, run:\n    {cmd}"
@@ -684,6 +686,13 @@ def main() -> int:
     except BaseException as error:
         if isinstance(error, SystemExit):
             raise
+        if isinstance(error, KeyboardInterrupt):
+            reporter.close()
+            if stream_is_tty(sys.stderr):
+                sys.stderr.write("\r\x1b[2K\x1b[?25h")
+            sys.stderr.write("ChaosEngine: interrupted (exit 130). Last verified generation was kept.\n")
+            sys.stderr.flush()
+            return 130
         reporter.fail(one_line_cause(error))
         reporter.close()
         code = classify_install_error(error)

@@ -1372,6 +1372,16 @@ def backup_remote_issue(path: Path) -> str:
     # Consumer mode (#6237) and CE-only dirt are silent: the harness hides its
     # own state on purpose. Warn only for real unpushed work or non-CE dirt.
     consumer = (path / CONSUMER_MARKER).is_file()
+    if not consumer:
+        state_cfg = path / ".chaos-engine-state" / "config.json"
+        if state_cfg.is_file() and not state_cfg.is_symlink():
+            try:
+                cfg_doc = json.loads(state_cfg.read_text(encoding="utf-8"))
+                inst_doc = cfg_doc.get("install") if isinstance(cfg_doc, dict) else None
+                vis = inst_doc.get("git_visibility") if isinstance(inst_doc, dict) else (cfg_doc.get("install.git_visibility") if isinstance(cfg_doc, dict) else None)
+                consumer = vis == "excluded"
+            except (OSError, UnicodeDecodeError, ValueError):
+                pass
     if not _git(path, "remote").stdout.strip():
         return "no remote"
     if _git(path, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
