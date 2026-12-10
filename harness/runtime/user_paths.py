@@ -151,6 +151,26 @@ def prefer_existing(preferred: Path, legacy: Path) -> Path:
     return preferred
 
 
+SESSION_ID_ENV_KEYS = (
+    "CHAOS_ENGINE_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "OPENCODE_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+)
+
+
+def resolve_env_session_id(explicit: str | None = None) -> str:
+    """Resolve explicit session id, else host/harness session env vars."""
+    text = str(explicit or "").strip()
+    if text:
+        return text
+    for key in SESSION_ID_ENV_KEYS:
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return ""
+
+
 def _safe_resolve(path: Path) -> Path:
     try:
         return Path(path).resolve() if not isinstance(path, Path) else path.resolve()

@@ -435,14 +435,24 @@ def _note_cited_usage(project: Path, mindset: Any, paths: list[str] | None = Non
 
 
 def _record_store_outcome(
-    project: Path, store: str, status: str, query: str, text: str = "", reason: str = ""
+    project: Path,
+    store: str,
+    status: str,
+    query: str,
+    text: str = "",
+    reason: str = "",
+    session_id: str | None = None,
 ) -> None:
     if store not in {"mempalace", "graphify"}:
         return
     module = _justification(project)
     if module is None:
         return
-    module.record_store_outcome(project, store, status, query, text, reason)
+    if session_id is None:
+        up = _user_paths_rt()
+        if up is not None and hasattr(up, "resolve_env_session_id"):
+            session_id = up.resolve_env_session_id() or None
+    module.record_store_outcome(project, store, status, query, text, reason, session_id=session_id)
 
 
 def _citation_text(receipt: dict) -> str:
@@ -1284,7 +1294,7 @@ def _corpus_split():
     return module
 
 
-def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
+def _user_paths_rt():
     try:
         up_path = Path(__file__).resolve().with_name("user_paths.py")
         if not up_path.is_file():
@@ -1296,7 +1306,17 @@ def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
             if spec is not None and spec.loader is not None:
                 mod = _ilu.module_from_spec(spec)
                 spec.loader.exec_module(mod)
-                return mod.rewrite_cli_paths(text, project=project)
+                return mod
+    except Exception:
+        return None
+    return None
+
+
+def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
+    try:
+        mod = _user_paths_rt()
+        if mod is not None:
+            return mod.rewrite_cli_paths(text, project=project)
     except Exception:
         pass
     return text

@@ -25,17 +25,20 @@ def _find_start_paths(arguments: list[str]) -> list[str]:
     return paths
 
 
-def _shell_search_owes(project: Path, segment: str) -> bool:
+def _shell_search_owes(project: Path, segment: str, cwd: Path | None = None) -> bool:
     head, arguments = _command_head(_tokens(segment))
     if head not in _SEARCH_HEADS:
         return False
     positionals, globbed = _positionals(arguments)
     file_paths = _find_start_paths(arguments) if head == "find" else positionals[1:]
     if not file_paths:
+        if cwd is not None and not exploratory_project_path(project, str(cwd)):
+            return False
         return True
-    if any(_search_path_owes(project, path) for path in file_paths):
+    resolved_paths = [_resolve_cwd_path(cwd, path) for path in file_paths]
+    if any(_search_path_owes(project, path) for path in resolved_paths):
         return True
-    return globbed and not all(_looks_like_file(project, path) for path in file_paths)
+    return globbed and not all(_looks_like_file(project, path) for path in resolved_paths)
 
 
 def _retrieve_attempt(segment: str) -> bool:
@@ -85,21 +88,18 @@ def _filter_token_is_file(token: str) -> bool:
     return "/" in text or "." in text
 
 
-def _segment_reads_project(project: Path, segment: str) -> bool:
+def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None) -> bool:
     """True when this segment opens an exploratory path inside a checkout."""
     if segment_kind(segment) != "read":
         return False
     head, arguments = _command_head(_tokens(segment))
     if head in _STDIN_FILTERS:
-        return any(
-            exploratory_project_path(project, item)
-            for item in _stdin_filter_files(head, arguments)
-        )
-    if head in _PY or not head:
+        paths = _stdin_filter_files(head, arguments)
+    elif head in _PY or not head:
         paths = _shell_read_paths(segment)
     else:
         paths = _paths_in_segment(segment)
-    return any(exploratory_project_path(project, path) for path in paths)
+    return any(exploratory_project_path(project, _resolve_cwd_path(cwd, path)) for path in paths)
 
 
 def _strip_py_heredoc_bodies(command: str) -> str:
@@ -154,6 +154,61 @@ def _shell_nudge(project: Path, session_id: str | None) -> str | None:
     return _rewrite_cli_rj(BLOCK_REASON + _SHELL_NUDGE, project)
 
 
+def _safe_cd_target(segment: list[str]) -> str | None:
+    """Return the directory argument if *segment* is a safe cd/chdir/pushd/Set-Location, else None."""
+    if not segment:
+        return None
+    cmd = segment[0].strip("\"'").casefold()
+    target = ""
+    if cmd in {"cd", "chdir", "pushd"}:
+        if len(segment) == 2 and segment[1] != "-":
+            target = segment[1]
+        elif len(segment) == 3 and (
+            (segment[1].casefold() == "/d" and cmd in {"cd", "chdir"})
+            or (segment[1] in {"--", "-P", "-L"} and cmd == "cd" and segment[2] != "-")
+        ):
+            target = segment[2]
+        else:
+            return None
+    elif cmd == "set-location":
+        if len(segment) == 2:
+            target = segment[1]
+        elif len(segment) == 3 and segment[1].casefold() == "-path":
+            target = segment[2]
+        else:
+            return None
+    else:
+        return None
+    if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+        return None
+    return target
+
+
+def _resolve_cd_dir(effective_cwd: Path, target: str) -> Path:
+    normalized = target.replace("\\", "/") if os.name != "nt" else target
+    candidate = Path(normalized)
+    joined = candidate if candidate.is_absolute() else (effective_cwd / candidate)
+    try:
+        return joined.resolve()
+    except OSError:
+        return Path(os.path.abspath(str(joined)))
+
+
+def _update_effective_cwd(project: Path, effective_cwd: Path, dir_stack: list[Path], segment: str) -> Path:
+    head, arguments = _command_head(_tokens(segment))
+    if head in {"cd", "chdir", "pushd", "set-location"}:
+        target = _safe_cd_target([head, *arguments])
+        if target is None:
+            dir_stack.clear()
+            return project
+        if head == "pushd":
+            dir_stack.append(effective_cwd)
+        return _resolve_cd_dir(effective_cwd, target)
+    if head == "popd":
+        return dir_stack.pop() if dir_stack else project
+    return effective_cwd
+
+
 def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | None = None) -> str | None:
     for command in commands:
         if downloads_job_log(command):
@@ -177,37 +232,46 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
                 if reason:
                     return reason
             command = _strip_py_heredoc_bodies(command)
-        for index, segment in enumerate(_pipeline_parts(command)):
-            if _retrieve_attempt(segment):
-                _mark_awaiting_receipt(project, session_id)
-            if _bounded_graph_read(segment):
-                _mark_session(project, session_id, retrieved=True)
-            if segment_kind(segment) != "read":
-                continue
-            head, arguments = _command_head(_tokens(segment))
-            if head in _SEARCH_HEADS:
-                # find -exec / -execdir / -ok can open a project file. A plain search cannot.
-                if _FIND_OPEN.search(segment) and _read_segment_block(project, segment):
+        effective_cwd = project
+        dir_stack: list[Path] = []
+        for statement, seq_op in _segments_with_separators(command):
+            if seq_op not in {"", "&&", ";", "\n"}:
+                effective_cwd = project
+                dir_stack.clear()
+            pipe_parts = [piece.strip() for piece in re.split(r"(?<!\|)\|(?!\|)", statement) if piece.strip()]
+            for index, segment in enumerate(pipe_parts):
+                if _retrieve_attempt(segment):
+                    _mark_awaiting_receipt(project, session_id)
+                if _bounded_graph_read(segment):
+                    _mark_session(project, session_id, retrieved=True)
+                if segment_kind(segment) != "read":
+                    continue
+                head, arguments = _command_head(_tokens(segment))
+                if head in _SEARCH_HEADS:
+                    # find -exec / -execdir / -ok can open a project file. A plain search cannot.
+                    if _FIND_OPEN.search(segment) and _read_segment_block(project, segment, cwd=effective_cwd):
+                        reason = _shell_nudge(project, session_id)
+                        if reason:
+                            return reason
+                    file_paths = _find_start_paths(arguments) if head == "find" else _positionals(arguments)[0][1:]
+                    if index > 0 and not file_paths:
+                        continue
+                    if _shell_search_owes(project, segment, cwd=effective_cwd) and not _index_allows_without_retrieve(
+                        project, _paths_in_segment(segment), cwd=effective_cwd
+                    ):
+                        _mark_session(project, session_id, owe=True)
+                        positionals, _globbed = _positionals(arguments)
+                        term = positionals[0] if positionals else "query"
+                        redirect = broad_grep_redirect(project, session_id, term)
+                        if redirect:
+                            return redirect
+                    continue
+                if _read_segment_block(project, segment, cwd=effective_cwd):
                     reason = _shell_nudge(project, session_id)
                     if reason:
                         return reason
-                file_paths = _find_start_paths(arguments) if head == "find" else _positionals(arguments)[0][1:]
-                if index > 0 and not file_paths:
-                    continue
-                if _shell_search_owes(project, segment) and not _index_allows_without_retrieve(
-                    project, _paths_in_segment(segment)
-                ):
-                    _mark_session(project, session_id, owe=True)
-                    positionals, _globbed = _positionals(arguments)
-                    term = positionals[0] if positionals else "query"
-                    redirect = broad_grep_redirect(project, session_id, term)
-                    if redirect:
-                        return redirect
-                continue
-            if _read_segment_block(project, segment):
-                reason = _shell_nudge(project, session_id)
-                if reason:
-                    return reason
+            if len(pipe_parts) == 1:
+                effective_cwd = _update_effective_cwd(project, effective_cwd, dir_stack, pipe_parts[0])
     return None
 
 

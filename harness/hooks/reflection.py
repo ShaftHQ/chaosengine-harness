@@ -700,40 +700,134 @@ def overlay_core_commit(project: Path) -> str:
     return str(pinned or "").strip()
 
 
+def _user_data_dir() -> Path:
+    """Resolve user data directory matching ``runtime.user_paths.data_dir``."""
+    up_path = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
+    if up_path.is_file():
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("_ce_reflection_user_paths", up_path)
+        if spec is not None and spec.loader is not None:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.data_dir()
+    override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
+    if override:
+        return Path(os.path.expanduser(override))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        root = Path(os.path.expanduser(base)) if base else Path.home() / "AppData" / "Local"
+        return root / "chaos-engine"
+    if sys.platform == "darwin":
+        mac_home = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+        home = Path(os.path.expanduser(mac_home)) if mac_home else Path.home()
+        return home / "Library" / "Application Support" / "chaos-engine"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    root = Path(os.path.expanduser(xdg)) if xdg else Path.home() / ".local" / "share"
+    return root / "chaos-engine"
+
+
+def user_receipt_commit(receipt_path: Path | None = None) -> str:
+    """Installed user-scope receipt commit SHA, or '' when absent."""
+    target = receipt_path if receipt_path is not None else (_user_data_dir() / "user-receipt.json")
+    try:
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ""
+    return str(doc.get("commit") or "").strip() if isinstance(doc, dict) else ""
+
+
+def _commit_drift_info(
+    root: Path,
+    origin: str,
+    commit: str,
+    *,
+    label: str,
+    remedy: str,
+) -> dict[str, object] | None:
+    if not commit or commit == origin:
+        return None
+    anc_code, _ = _git_text(root, ["merge-base", "--is-ancestor", commit, origin])
+    if anc_code != 0:
+        return {
+            "commit": commit,
+            "origin": origin,
+            "behind": None,
+            "ancestor": False,
+            "detail": f"{label} {commit} is not an ancestor of origin/main {origin} ({remedy}).",
+        }
+    code, count_text = _git_text(root, ["rev-list", "--count", f"{commit}..{origin}"])
+    if code != 0:
+        return None
+    try:
+        count = int(count_text.strip() or "0")
+    except ValueError:
+        return None
+    if count <= 0:
+        return None
+    return {
+        "commit": commit,
+        "origin": origin,
+        "behind": count,
+        "ancestor": True,
+        "detail": f"{label} {commit} is {count} commits behind origin/main {origin}.",
+    }
+
+
+def user_origin_drift_info(project: Path, *, receipt_path: Path | None = None) -> dict[str, object] | None:
+    """Structured drift info when user-receipt commit is behind origin/main in harness checkout."""
+    root = Path(project)
+    if not (root / "harness" / "tool.py").is_file():
+        return None
+    commit = user_receipt_commit(receipt_path)
+    if not commit:
+        return None
+    code, origin = _git_text(root, ["rev-parse", "origin/main"])
+    if code != 0:
+        return None
+    return _commit_drift_info(
+        root,
+        origin.strip(),
+        commit,
+        label="User-scope drift: installed user-receipt commit",
+        remedy="re-run installer upgrade --scope user if history changed",
+    )
+
+
 def overlay_origin_drift(project: Path) -> str:
-    """Warn when the installed overlay coreCommit is behind origin/main.
+    """Warn when installed overlay coreCommit or harness user-receipt commit is behind origin/main.
 
     The warning names the gap: the commit count and both SHAs. No fetch.
     """
     root = Path(project)
-    commit = overlay_core_commit(root)
-    if not commit:
+    overlay_commit = overlay_core_commit(root)
+    user_commit = user_receipt_commit() if (root / "harness" / "tool.py").is_file() else ""
+    if not overlay_commit and not user_commit:
         return ""
-    code, origin = _git_text(root, ["rev-parse", "origin/main"])
+    code, origin_raw = _git_text(root, ["rev-parse", "origin/main"])
     if code != 0:
         return ""
-    origin = origin.strip()
-    if commit == origin:
-        return ""
-    anc_code, _ = _git_text(root, ["merge-base", "--is-ancestor", commit, origin])
-    if anc_code != 0:
-        return (
-            f"Overlay drift: installed coreCommit {commit} is not an ancestor of "
-            f"origin/main {origin} (re-run installer upgrade if history changed)."
-        )
-    code, count_text = _git_text(root, ["rev-list", "--count", f"{commit}..{origin}"])
-    if code != 0:
-        return ""
-    try:
-        count = int(count_text.strip() or "0")
-    except ValueError:
-        return ""
-    if count <= 0:
-        return ""
-    return (
-        f"Overlay drift: installed coreCommit {commit} is {count} commits behind "
-        f"origin/main {origin}."
+    origin = origin_raw.strip()
+    warnings: list[str] = []
+    overlay_info = _commit_drift_info(
+        root,
+        origin,
+        overlay_commit,
+        label="Overlay drift: installed coreCommit",
+        remedy="re-run installer upgrade if history changed",
     )
+    if overlay_info:
+        warnings.append(str(overlay_info["detail"]))
+    user_info = _commit_drift_info(
+        root,
+        origin,
+        user_commit,
+        label="User-scope drift: installed user-receipt commit",
+        remedy="re-run installer upgrade --scope user if history changed",
+    )
+    if user_info:
+        warnings.append(str(user_info["detail"]))
+    return "\n".join(warnings)
 
 
 def doctor_overlay_hook_files(project: Path) -> list[str]:

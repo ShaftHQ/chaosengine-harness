@@ -178,7 +178,7 @@ Run each command on its own line. Do not join them with `&&` (PowerShell 5.1 rej
 `git fetch origin <default>`
 `git merge --ff-only origin/<default>`
 `python3 .chaos-engine/bootstrap.py --project . --repository <configured-upstream> --branch <default>`
-and `python3 .chaos-engine/install.py doctor --project . --agent-summary`. Reload host hooks and skills before the next turn so work builds on the merge. Do not call
+and `python3 .chaos-engine/install.py doctor --project . --agent-summary`. If user-scope runtime (`user-receipt.json`) is active in the harness checkout, refresh it via `--scope user` as well. Reload host hooks and skills before the next turn so work builds on the merge. Do not call
 `install.py install` without `--source` and `--commit`. Replace
 `<configured-upstream>` with the adopter repository from installer identity.
 
@@ -186,7 +186,7 @@ Owner-authorized history correction and non-protected gate waivers:
 [work-github-playbook-promotion.md](installer-program.md#playbook-promotion-and-orchestrated-runtime).
 
 1. **Clear every GitHub comment before acceptance.** Read and address every open
-   review thread, inline review comment, conversation comment, check annotation,
+   review thread, inline review comment, conversation comment (`gh api repos/<owner>/<repo>/issues/<n>/comments`, including review-bot auto-pause/commit-limit notices such as `@coderabbitai resume`), check annotation,
    and bot finding (including code-quality and security bots). A green check is
    not evidence that its comments were handled. Reply or resolve only after the
    finding is fixed, ruled non-applicable with evidence, or filed as explicitly

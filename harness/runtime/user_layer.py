@@ -972,6 +972,28 @@ def resolve_user_skill(name: str, *, project: Path | None = None, data: Path | N
     return list_user_skills(project, data=data).get(name)
 
 
+def _user_receipt_origin_drift(project: Path, receipt_path: Path, payload: Path | None) -> dict[str, object] | None:
+    """Zero-network user-receipt commit vs origin/main check scoped to harness checkouts."""
+    import importlib.util
+
+    candidates = [
+        *([] if payload is None else [payload / "hooks" / "reflection.py"]),
+        Path(__file__).resolve().parents[1] / "hooks" / "reflection.py",
+    ]
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location("_ce_user_layer_reflection", candidate)
+        if spec is None or spec.loader is None:
+            continue
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        fn = getattr(mod, "user_origin_drift_info", None)
+        if callable(fn):
+            return fn(project, receipt_path=receipt_path)
+    return None
+
+
 def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) -> dict[str, object]:
     """Verify user-only install integrity, skills inventory, hosts, and runtime probe (#655)."""
     import subprocess
@@ -1063,6 +1085,17 @@ def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) 
             "taskImpact": "advisory",
             "detail": "project wins; user active" if has_project else "user-only",
         }
+        if (Path(project) / "harness" / "tool.py").is_file() and receipt_path.is_file():
+            drift_info = _user_receipt_origin_drift(Path(project), receipt_path, payload)
+            if drift_info:
+                components["origin-drift"] = {
+                    "status": "advisory",
+                    "commit": drift_info["commit"],
+                    "origin": drift_info["origin"],
+                    **({"behind": drift_info["behind"]} if drift_info.get("behind") is not None else {}),
+                    "detail": str(drift_info["detail"]),
+                    "fixNext": "Rerun the ChaosEngine user-scope installer (`--scope user`).",
+                }
 
     bad = [k for k, v in components.items() if v.get("status") not in {"healthy", "advisory", "compatible-legacy"}]
     return {

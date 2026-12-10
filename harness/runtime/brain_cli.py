@@ -97,13 +97,9 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
         gate_mod = _load_hook_mod(Path(installed_root), "entry_gate.py", "ce_entry_gate_cli")
     except (OSError, RuntimeError, ValueError, TypeError, ImportError):
         gate_mod = None
-    session_id = flag_sid
-    if not session_id:
-        for env_key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
-            val = os.environ.get(env_key, "").strip()
-            if val:
-                session_id = val
-                break
+    from runtime.user_paths import resolve_env_session_id
+
+    session_id = resolve_env_session_id(flag_sid)
     if not session_id and gate_mod is not None and hasattr(gate_mod, "read_latest_session"):
         try:
             session_id = gate_mod.read_latest_session(overlay_project)

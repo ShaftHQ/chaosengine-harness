@@ -31,3 +31,8 @@ Load whenever PR CI has red jobs. Diagnose all failing jobs together before edit
 
 - Restore mutated `os.environ`, `sys.modules`, and `cwd` in `try/finally` or `monkeypatch`.
 - Reproduce shard failures with `scripts/ci/run_test_shard.py` and run repo budgets/doc gates before pushing.
+
+## 4. Review-Bot Pause & Commit-Limit Comments
+
+- Before concluding a review bot stalled, fetch top-level PR issue comments (`gh api repos/<owner>/<repo>/issues/<n>/comments`) alongside inline review threads.
+- Automated reviewers (e.g. `@coderabbitai`) post top-level auto-pause, rate-limit, or commit-limit notices requiring an explicit resume comment such as `@coderabbitai resume`.

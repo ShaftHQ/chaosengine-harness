@@ -71,3 +71,62 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
         self.assertIn("Delete guard", first)
         self.assertEqual(first, second)
         self.assertNotIn("pass through", first)
+
+    def test_issue_766_antigravity_conversation_id_session_fallback(self):
+        import json
+
+        clean_env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"}
+        }
+        with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"}, clear=True):
+            self.assertEqual("ag-conv-766", self.gate._session_key(None))
+            self.gate.record_store_outcome(self.project, "graphify", "skipped", "q", "", "no-index")
+            payload = json.loads((self.project / ".chaos-engine-state" / "retrieve-justification.json").read_text(encoding="utf-8"))
+            self.assertTrue((payload.get("sessions") or {}).get("ag-conv-766", {}).get("retrieved"))
+            self.assertIsNone(self.gate.session_retrieve_gap(self.project, "ag-conv-766"))
+
+        with mock.patch.dict(
+            os.environ,
+            {**clean_env, "CHAOS_ENGINE_SESSION_ID": "ce-sid-1", "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"},
+            clear=True,
+        ):
+            self.assertEqual("ce-sid-1", self.gate._session_key(None))
+
+        user_paths = _load("ce_issue_766_user_paths", "harness/runtime/user_paths.py")
+        sys.modules["runtime.user_paths"] = user_paths
+        sys.modules["user_paths"] = user_paths
+        plan_model = _load("ce_issue_766_plan_model", "harness/runtime/plan_model.py")
+        task_ledger = _load("ce_issue_766_task_ledger", "harness/runtime/task_ledger.py")
+        with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"}, clear=True):
+            self.assertEqual("ag-conv-766", user_paths.resolve_env_session_id())
+            self.assertEqual("ag-conv-766", plan_model._resolve_session_id())
+            tasks_dir = self.project / "tasks"
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_TASKS_DIR": str(tasks_dir)}):
+                row = task_ledger.record("ag-task", "plan")
+            self.assertEqual("ag-conv-766", row.get("session_id"))
+
+        # Verify tool.py _record_store_output and retrieve_parts/00.py _record_store_outcome
+        # forward ANTIGRAVITY_CONVERSATION_ID even if awaitingReceipt came from another session.
+        tool_mod = _load("ce_issue_766_tool", "harness/tool.py")
+        retrieve_rt = _load("ce_issue_766_retrieve_rt", "harness/runtime/retrieve.py")
+        installed = ROOT / "harness"
+        with tempfile.TemporaryDirectory() as td2:
+            p2 = Path(td2)
+            state_dir = p2 / ".chaos-engine-state"
+            state_dir.mkdir(parents=True)
+            (p2 / "src.py").write_text("x = 1\n", encoding="utf-8")
+            rj = state_dir / "retrieve-justification.json"
+            rj.write_text(json.dumps({"schemaVersion": 1, "awaitingReceipt": "stale-sid", "sessions": {}}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-rt"}, clear=True):
+                with mock.patch.object(tool_mod, "_resolve_invocation_project", return_value=(p2, "git")):
+                    tool_mod._record_store_output(installed, "graphify", "src.py:1\n")
+                rj_data = json.loads(rj.read_text(encoding="utf-8"))
+                self.assertTrue((rj_data.get("sessions") or {}).get("ag-conv-rt", {}).get("retrieved"))
+
+            rj.write_text(json.dumps({"schemaVersion": 1, "awaitingReceipt": "stale-sid", "sessions": {}}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-rt2"}, clear=True):
+                retrieve_rt._record_store_outcome(p2, "graphify", "skipped", "q", "", "no-index")
+                rj_data2 = json.loads(rj.read_text(encoding="utf-8"))
+                self.assertTrue((rj_data2.get("sessions") or {}).get("ag-conv-rt2", {}).get("retrieved"))

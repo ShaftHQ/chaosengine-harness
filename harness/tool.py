@@ -1017,7 +1017,21 @@ def _record_store_output(installed_root: Path, store: str, text: str) -> None:
     module = _runpy(path, "chaos_engine_retrieve_justification")
     fn = module.get("record_citations")
     if callable(fn):
-        fn(shared_project_root(_resolve_invocation_project(installed_root)[0]), store, text)
+        up_path = runtime_module(installed_root, "user_paths.py")
+        sid = None
+        if up_path.is_file():
+            up_mod = _runpy(up_path, "_ce_tool_user_paths")
+            resolver = up_mod.get("resolve_env_session_id")
+            if callable(resolver):
+                sid = resolver() or None
+        proj = shared_project_root(_resolve_invocation_project(installed_root)[0])
+        if sid is not None:
+            try:
+                fn(proj, store, text, session_id=sid)
+                return
+            except TypeError:
+                pass
+        fn(proj, store, text)
 
 
 def _git_executable() -> str:

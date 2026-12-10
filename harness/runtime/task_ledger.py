@@ -237,11 +237,21 @@ def entries(name: str) -> list[dict]:
     return rows
 
 
+def _resolve_env_session_id(explicit: str = "") -> str:
+    try:
+        from runtime.user_paths import resolve_env_session_id
+    except ImportError:
+        import user_paths as _user_paths
+
+        resolve_env_session_id = _user_paths.resolve_env_session_id
+    return resolve_env_session_id(explicit)
+
+
 def record(name: str, step: str, *, branch: str = "", pr: str = "", next_action: str = "",
            start: bool = False, now: float | None = None, spec: str = "", kind: str = "",
            workdir: str = "", head: str = "", prereqs: list[str] | None = None,
            triage: str = "", full_check: dict | None = None, session_id: str = "") -> dict:
-    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    sid = _resolve_env_session_id(session_id)
     row: dict = {"t": round(now if now is not None else time.time()), "step": step}
     for key, value in (("branch", branch), ("pr", pr), ("next", next_action), ("spec", spec), ("kind", kind),
                        ("workdir", workdir), ("head", head), ("triage", triage), ("session_id", sid)):
@@ -374,7 +384,7 @@ def record_item(
         row["last_fail_hash"] = last_fail_hash
     if scope_violations or touched is not None:
         row["scope_violations"] = scope_violations
-    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    sid = _resolve_env_session_id(session_id)
     if sid:
         row["session_id"] = sid
     path = ledger(name)

@@ -590,12 +590,9 @@ def save(plan: dict) -> Path:
 
 
 def _resolve_session_id(*, session_id: str = "", root: Path | None = None) -> str:
-    if str(session_id or "").strip():
-        return str(session_id).strip()
-    for key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
-        val = os.environ.get(key, "").strip()
-        if val:
-            return val
+    env_sid = user_paths.resolve_env_session_id(session_id)
+    if env_sid:
+        return env_sid
     active = read_active_session(root=root)
     if isinstance(active, dict):
         sid = str(active.get("sessionId") or "").strip()
