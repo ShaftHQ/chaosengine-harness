@@ -896,6 +896,37 @@ class SkillContractTest(unittest.TestCase):
                 msg = reflection.overlay_origin_drift(proj)
             self.assertIn("not an ancestor", msg)
 
+    def test_issue_769_user_receipt_drift_only_warns_in_harness_checkout(self):
+        sys.path.insert(0, str(ROOT / "harness" / "hooks"))
+        import reflection  # noqa: E402
+
+        stale_sha = "a" * 40
+        origin_sha = "b" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            user_dir = base / "user-data"
+            user_dir.mkdir()
+            (user_dir / "user-receipt.json").write_text(f'{{"commit": "{stale_sha}"}}\n', encoding="utf-8")
+
+            harness_repo = base / "harness-repo"
+            (harness_repo / "harness").mkdir(parents=True)
+            (harness_repo / "harness" / "tool.py").write_text("# tool\n", encoding="utf-8")
+
+            consumer_repo = base / "consumer-repo"
+            consumer_repo.mkdir()
+
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_USER_DIR": str(user_dir)}):
+                with mock.patch.object(reflection, "_git_text", side_effect=[(0, origin_sha), (0, ""), (0, "4\n")]):
+                    harness_msg = reflection.overlay_origin_drift(harness_repo)
+                with mock.patch.object(reflection, "_git_text", side_effect=AssertionError("must not query git")):
+                    consumer_msg = reflection.overlay_origin_drift(consumer_repo)
+
+            self.assertIn("User-scope drift:", harness_msg)
+            self.assertIn("4 commits behind", harness_msg)
+            self.assertIn(stale_sha, harness_msg)
+            self.assertIn(origin_sha, harness_msg)
+            self.assertEqual("", consumer_msg)
+
 
 
 class TestIssue737FastStoreRepair(unittest.TestCase):

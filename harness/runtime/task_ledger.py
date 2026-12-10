@@ -237,11 +237,36 @@ def entries(name: str) -> list[dict]:
     return rows
 
 
+def _resolve_env_session_id(explicit: str = "") -> str:
+    text = str(explicit or "").strip()
+    if text:
+        return text
+    up_path = Path(__file__).resolve().with_name("user_paths.py")
+    if up_path.is_file():
+        import importlib.util
+
+        try:
+            spec = importlib.util.spec_from_file_location("_ce_task_ledger_user_paths", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                resolver = getattr(mod, "resolve_env_session_id", None)
+                if callable(resolver):
+                    return resolver(explicit)
+        except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
+            pass
+    for key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return ""
+
+
 def record(name: str, step: str, *, branch: str = "", pr: str = "", next_action: str = "",
            start: bool = False, now: float | None = None, spec: str = "", kind: str = "",
            workdir: str = "", head: str = "", prereqs: list[str] | None = None,
            triage: str = "", full_check: dict | None = None, session_id: str = "") -> dict:
-    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    sid = _resolve_env_session_id(session_id)
     row: dict = {"t": round(now if now is not None else time.time()), "step": step}
     for key, value in (("branch", branch), ("pr", pr), ("next", next_action), ("spec", spec), ("kind", kind),
                        ("workdir", workdir), ("head", head), ("triage", triage), ("session_id", sid)):
@@ -374,7 +399,7 @@ def record_item(
         row["last_fail_hash"] = last_fail_hash
     if scope_violations or touched is not None:
         row["scope_violations"] = scope_violations
-    sid = session_id or os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    sid = _resolve_env_session_id(session_id)
     if sid:
         row["session_id"] = sid
     path = ledger(name)

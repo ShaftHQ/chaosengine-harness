@@ -381,7 +381,16 @@ def main(argv: list[str] | None = None, *, installed_root: Path | None = None) -
         else Path.cwd()
     )
     project = args.project.resolve() if args.project is not None else _discover_project_root(default_start)
-    explicit_sid = str(args.session or os.environ.get("CHAOS_ENGINE_SESSION_ID") or "").strip()
+    up = _sibling_module("user_paths.py", "_ce_arch_esc_user_paths")
+    if up is not None and hasattr(up, "resolve_env_session_id"):
+        explicit_sid = up.resolve_env_session_id(args.session)
+    else:
+        explicit_sid = ""
+        for _key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+            _val = str(args.session or os.environ.get(_key) or "").strip()
+            if _val:
+                explicit_sid = _val
+                break
     sessions = [explicit_sid] if explicit_sid else _active_escalated_sessions(project)
     if not sessions:
         sessions = ["session"]

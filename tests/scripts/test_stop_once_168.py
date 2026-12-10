@@ -261,6 +261,52 @@ class StopOnceTest(unittest.TestCase):
         self.assertIn(missing, before or "")
         self.assertIsNone(after)
 
+    def test_issue_767_shell_block_tracks_effective_cwd_across_cd(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            external = root / "external"
+            (project / "src").mkdir(parents=True)
+            (project / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+            (external / "src").mkdir(parents=True)
+            (external / "src" / "ext.py").write_text("y = 2\n", encoding="utf-8")
+            justify = _load("ce_justify_767", JUSTIFICATION)
+
+            with mock.patch.object(justify, "project_index_state", return_value="ok"):
+                # Searching inside external directory after cd is outside project.
+                for idx, cmd in enumerate((
+                    f"cd {external} && rg foo src/",
+                    f"cd {external} && rg -g '*.py' foo src/",
+                    f"cd {external} && rg foo",
+                    f"cd {external}; rg foo src/",
+                    f"pushd {external} && rg foo src/",
+                    f"Set-Location {external}; rg foo src/",
+                )):
+                    with self.subTest(cmd=cmd):
+                        self.assertIsNone(justify._shell_block(project, (cmd,), f"s767-allow-{idx}"))
+
+                # Explicit project path, grouping/subshell reset, tilde, or root search still blocks.
+                for idx, cmd in enumerate((
+                    f"cd {external} && rg foo {project}",
+                    f"cd {external} && rg foo ../project/src",
+                    f"cd {external} || rg foo src/",
+                    f"cd {external} && (cd {project} && rg foo)",
+                    f"cd {external} && echo $(cd {project} && rg foo)",
+                    f"cd {external} && {{ cd {project} && rg foo; }}",
+                    f"cd {external} && cd ~ && rg foo src/",
+                    f"pushd {external} && popd && rg foo src/",
+                    f"cd {external} && find / -name '*.py'",
+                )):
+                    with self.subTest(cmd=cmd):
+                        res = justify._shell_block(project, (cmd,), f"s767-block-{idx}")
+                        self.assertIsNotNone(res, cmd)
+                with mock.patch.dict(os.environ, {"HOME": str(root), "USERPROFILE": str(root)}):
+                    self.assertIsNotNone(
+                        justify._shell_block(project, (f"cd {external} && rg foo ~/project",), "s767-tilde"),
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

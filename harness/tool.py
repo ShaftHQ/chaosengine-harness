@@ -118,7 +118,7 @@ def _up_attr(attr: str, *args, default=None):
     try:
         p = Path(__file__).resolve().parent / "runtime" / "user_paths.py"
         return getattr(_load_runtime_file("user_paths.py"), attr)(*args) if p.is_file() else default
-    except (NotImplementedError, OSError):
+    except (NotImplementedError, OSError, AttributeError):
         return default
 
 def _tool_cli(root: Path | None = None) -> str:
@@ -1012,12 +1012,9 @@ def _load_help_renderer():
 
 def _record_store_output(installed_root: Path, store: str, text: str) -> None:
     path = installed_root / "hooks" / "retrieve_justification.py"
-    if not path.is_file() or not text.strip():
-        return
-    module = _runpy(path, "chaos_engine_retrieve_justification")
-    fn = module.get("record_citations")
-    if callable(fn):
-        fn(shared_project_root(_resolve_invocation_project(installed_root)[0]), store, text)
+    if path.is_file() and text.strip() and callable(fn := _runpy(path, "chaos_engine_retrieve_justification").get("record_citations")):
+        sid = _up_attr("resolve_env_session_id", default="") or None
+        fn(shared_project_root(_resolve_invocation_project(installed_root)[0]), store, text, **({"session_id": sid} if sid else {}))
 
 
 def _git_executable() -> str:

@@ -299,3 +299,46 @@ def test_issue_655_user_only_skills_doctor_gates_and_stores_cwd(bootstrap,instal
  assert launch_mod._user_data_dir()==tmp_path/"local/chaos-engine"
  monkeypatch.setattr(sys,"platform","darwin");monkeypatch.setenv("CHAOS_ENGINE_USER_HOME",str(tmp_path/"mac"))
  assert launch_mod._user_data_dir()==tmp_path/"mac/Library/Application Support/chaos-engine"
+def test_issue_769_doctor_user_scope_reports_origin_drift_only_in_harness_checkout(tmp_path,monkeypatch):
+ from runtime import user_layer
+ root=tmp_path/"ce"
+ user_dir=root/"user-data";user_dir.mkdir(parents=True)
+ monkeypatch.setenv("CHAOS_ENGINE_USER_DIR",str(user_dir))
+ harness_repo=root/"harness-repo"
+ subprocess.run(["git","init","-q","-b","main",str(harness_repo)],check=True,capture_output=True)
+ subprocess.run(["git","-C",str(harness_repo),"config","user.email","ce@example.com"],check=True)
+ subprocess.run(["git","-C",str(harness_repo),"config","user.name","CE"],check=True)
+ (harness_repo/"harness").mkdir()
+ (harness_repo/"harness/tool.py").write_text("# tool\n",encoding=U)
+ (harness_repo/"harness/hooks").mkdir(parents=True)
+ (harness_repo/"harness/hooks/guard.py").write_text("# guard\n",encoding=U)
+ subprocess.run(["git","-C",str(harness_repo),"add","."],check=True)
+ subprocess.run(["git","-C",str(harness_repo),"commit","-q","-m","base"],check=True)
+ stale_sha=subprocess.check_output(["git","-C",str(harness_repo),"rev-parse","HEAD"],text=True).strip()
+ (harness_repo/"README.md").write_text("ahead\n",encoding=U)
+ subprocess.run(["git","-C",str(harness_repo),"add","README.md"],check=True)
+ subprocess.run(["git","-C",str(harness_repo),"commit","-q","-m","ahead"],check=True)
+ origin_sha=subprocess.check_output(["git","-C",str(harness_repo),"rev-parse","HEAD"],text=True).strip()
+ subprocess.run(["git","-C",str(harness_repo),"update-ref","refs/remotes/origin/main",origin_sha],check=True)
+ payload_dir=user_dir/"payload"/stale_sha
+ (payload_dir/"hooks").mkdir(parents=True);(payload_dir/"skills/chaos-engine").mkdir(parents=True)
+ (payload_dir/"hooks/guard.py").write_text("# guard\n",encoding=U);(payload_dir/"tool.py").write_text("# tool\n",encoding=U)
+ (payload_dir/"skills/chaos-engine/SKILL.md").write_text("# s\n",encoding=U)
+ (user_dir/"current").mkdir();(user_dir/"current/launch.py").write_text("# l\n",encoding=U)
+ (user_dir/"bin").mkdir();(user_dir/"bin/chaosengine-harness").write_text("#!/bin/sh\n",encoding=U)
+ (user_dir/"user-receipt.json").write_text(json.dumps({"commit":stale_sha,"files":[]}),encoding=U)
+ doc=user_layer.doctor_user_scope(project=harness_repo,probe_hooks=False)
+ assert"origin-drift"in doc["components"]
+ drift=doc["components"]["origin-drift"]
+ assert drift["status"]=="advisory"and drift["behind"]==1 and stale_sha in drift["detail"]and origin_sha in drift["detail"]
+ consumer_repo=root/"consumer"
+ subprocess.run(["git","init","-q","-b","main",str(consumer_repo)],check=True,capture_output=True)
+ subprocess.run(["git","-C",str(consumer_repo),"config","user.email","ce@example.com"],check=True)
+ subprocess.run(["git","-C",str(consumer_repo),"config","user.name","CE"],check=True)
+ (consumer_repo/"app.txt").write_text("hi\n",encoding=U)
+ subprocess.run(["git","-C",str(consumer_repo),"add","app.txt"],check=True)
+ subprocess.run(["git","-C",str(consumer_repo),"commit","-q","-m","c"],check=True)
+ c_sha=subprocess.check_output(["git","-C",str(consumer_repo),"rev-parse","HEAD"],text=True).strip()
+ subprocess.run(["git","-C",str(consumer_repo),"update-ref","refs/remotes/origin/main",c_sha],check=True)
+ c_doc=user_layer.doctor_user_scope(project=consumer_repo,probe_hooks=False)
+ assert"origin-drift"not in c_doc["components"]

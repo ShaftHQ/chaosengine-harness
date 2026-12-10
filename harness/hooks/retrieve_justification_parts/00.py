@@ -601,15 +601,27 @@ def _citable_citations(project: Path, text: str) -> list[str]:
     return fresh
 
 
-def record_citations(project: Path, store: str, text: str) -> list[str]:
+def record_citations(project: Path, store: str, text: str, session_id: str | None = None) -> list[str]:
     """Append paths from a MemPalace or Graphify result. Other stores no-op."""
-    return record_store_outcome(project, store, "used", "", text)
+    return record_store_outcome(project, store, "used", "", text, session_id=session_id)
+
+
+_SESSION_ENV_KEYS = (
+    "CHAOS_ENGINE_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "OPENCODE_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+)
 
 
 def _session_key(session_id: str | None) -> str:
-    """Hook session id, else CHAOS_ENGINE_SESSION_ID, else one anonymous key."""
-    if session_id is None:
-        session_id = os.environ.get("CHAOS_ENGINE_SESSION_ID", "")
+    """Hook session id, else host/harness session env var, else one anonymous key."""
+    if not str(session_id or "").strip():
+        for key in _SESSION_ENV_KEYS:
+            val = os.environ.get(key, "").strip()
+            if val:
+                session_id = val
+                break
     text = str(session_id or "").strip()
     if not text:
         return _ANONYMOUS_SESSION
@@ -674,7 +686,7 @@ def _apply_retrieved(sessions: dict, session_id: str | None) -> None:
 
 def _receipt_session(payload: dict, session_id: str | None) -> str:
     """Session a receipt clears: the PreToolUse await marker, else env, else anonymous."""
-    if session_id is None:
+    if not str(session_id or "").strip():
         awaiting = payload.get("awaitingReceipt")
         if isinstance(awaiting, str) and awaiting.strip():
             return awaiting.strip()[:128]
@@ -1051,16 +1063,12 @@ def _command_head(tokens: list[str]) -> tuple[str, list[str]]:
     return "", []
 
 
-def _segments(command: str) -> list[str]:
-    """Split on &&, ||, ;, and newlines outside quotes. A quoted separator stays put.
-
-    A backslash-newline is a shell continuation, not a split. ``_shell_block``
-    removes a python heredoc body before this split, so that program stays one
-    program and the shell around it is still scanned.
-    """
-    parts: list[str] = []
+def _segments_with_separators(command: str) -> list[tuple[str, str]]:
+    """Split on &&, ||, ;, and newlines outside quotes, keeping the preceding separator."""
+    parts: list[tuple[str, str]] = []
     buf: list[str] = []
     quote = ""
+    pending_sep = ""
     index = 0
     text = command or ""
     while index < len(text):
@@ -1080,21 +1088,38 @@ def _segments(command: str) -> list[str]:
             index += 2
             continue
         if text.startswith("&&", index) or text.startswith("||", index):
-            parts.append("".join(buf).strip())
+            sep = text[index : index + 2]
+            part = "".join(buf).strip()
+            if part:
+                parts.append((part, pending_sep))
             buf = []
+            pending_sep = sep
             index += 2
             continue
         if character in {";", "\n"}:
-            parts.append("".join(buf).strip())
+            part = "".join(buf).strip()
+            if part:
+                parts.append((part, pending_sep))
             buf = []
+            pending_sep = character
             index += 1
             continue
         buf.append(character)
         index += 1
     tail = "".join(buf).strip()
     if tail:
-        parts.append(tail)
-    return [part for part in parts if part]
+        parts.append((tail, pending_sep))
+    return parts
+
+
+def _segments(command: str) -> list[str]:
+    """Split on &&, ||, ;, and newlines outside quotes. A quoted separator stays put.
+
+    A backslash-newline is a shell continuation, not a split. ``_shell_block``
+    removes a python heredoc body before this split, so that program stays one
+    program and the shell around it is still scanned.
+    """
+    return [part for part, _sep in _segments_with_separators(command)]
 
 
 def _checkout_root(path: Path) -> Path | None:
@@ -1503,7 +1528,23 @@ def _jq_reads_many_checkout_files(project: Path, arguments: list[str]) -> bool:
     return len(files) > 1
 
 
-def _read_segment_block(project: Path, segment: str) -> bool:
+def _resolve_cwd_path(cwd: Path | None, raw: str) -> str:
+    """Resolve a relative operand against *cwd*, leaving absolute paths, ~, and URLs safe."""
+    if cwd is None:
+        return raw
+    text = _unquote(raw)
+    if not text or ("://" in text and _file_url_path(text) is None):
+        return raw
+    if text.startswith("~"):
+        return os.path.expanduser(text)
+    if _file_url_path(text) is not None or Path(text).is_absolute():
+        return raw
+    suffix = "/" if text.endswith("/") else ""
+    joined = os.path.abspath(str(Path(cwd) / text))
+    return joined + suffix
+
+
+def _read_segment_block(project: Path, segment: str, cwd: Path | None = None) -> bool:
     head, arguments = _command_head(_tokens(segment))
     if head in _ALWAYS_ALLOWED_SHELL_HEADS and not (
         head == "jq" and _jq_reads_many_checkout_files(project, arguments)
@@ -1519,6 +1560,8 @@ def _read_segment_block(project: Path, segment: str) -> bool:
         paths = _stdin_filter_files(head, arguments)
     else:
         paths = _paths_in_segment(segment)
+    if cwd is not None:
+        paths = [_resolve_cwd_path(cwd, path) for path in paths]
     if _cheap_named_files(project, paths) and not _FIND_OPEN.search(segment):
         return False
     if head in _PY or not head:
@@ -1527,7 +1570,11 @@ def _read_segment_block(project: Path, segment: str) -> bool:
         return True
     if paths:
         return False
-    return head in _SEARCH_HEADS and not _no_project_index(project)
+    if head in _SEARCH_HEADS:
+        if cwd is not None and not exploratory_project_path(project, str(cwd)):
+            return False
+        return not _no_project_index(project)
+    return False
 
 
 # Path-qualified interpreters (`venv/bin/python - <<`) are the same program.
@@ -1569,9 +1616,9 @@ def _looks_like_file(project: Path, raw: str) -> bool:
     return bool(Path(text).suffix)
 
 
-def _search_path_owes(project: Path, raw: str) -> bool:
+def _search_path_owes(project: Path, raw: str, cwd: Path | None = None) -> bool:
     """True when this path makes a search broad (project directory, glob, or missing non-file)."""
-    text = _unquote(raw)
+    text = _resolve_cwd_path(cwd, _unquote(raw))
     if not text or not exploratory_project_path(project, text):
         return False
     relative = _ledger_path(project, text)
@@ -1588,9 +1635,9 @@ def _has_glob(tool_input: dict) -> bool:
     return False
 
 
-def _index_allows_without_retrieve(project: Path, paths: list[str]) -> bool:
+def _index_allows_without_retrieve(project: Path, paths: list[str], cwd: Path | None = None) -> bool:
     """A graph with no project nodes fails open and records skipped(no-project-index)."""
-    probes = paths or ["."]
+    probes = [_resolve_cwd_path(cwd, raw) for raw in paths] if paths else [str(cwd or ".")]
     project_paths = []
     for raw in probes:
         if not exploratory_project_path(project, raw):
