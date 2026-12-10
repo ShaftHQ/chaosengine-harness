@@ -151,7 +151,7 @@ def _shell_nudge(project: Path, session_id: str | None) -> str | None:
     if _session_allows_read(project, session_id):
         return None
     _mark_session(project, session_id, owe=True, nudge_shown=True)
-    return BLOCK_REASON + _SHELL_NUDGE
+    return _rewrite_cli_rj(BLOCK_REASON + _SHELL_NUDGE, project)
 
 
 def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | None = None) -> str | None:
@@ -479,7 +479,7 @@ def impact_edit_block_reason(
     if _receipt_covers(text, tool_input):
         return None
     if _needs_refresh(text, tool_input):
-        return STALE_EDIT_BLOCK
+        return _rewrite_cli_rj(STALE_EDIT_BLOCK, project)
     row = _resolve_session_row(project, session_id)
     if isinstance(row, dict) and row.get("retrieved"):
         return None
@@ -491,7 +491,7 @@ def impact_edit_block_reason(
     if edited and all(item in branch_delta_paths(project) for item in edited):
         _mark_session(project, session_id, retrieved=True)
         return None
-    return IMPACT_EDIT_BLOCK
+    return _rewrite_cli_rj(IMPACT_EDIT_BLOCK, project)
 
 
 def record_instruction_only_impact_line(project: Path, host: str, status: str = "used") -> str:
@@ -539,10 +539,11 @@ def broad_grep_redirect(project: Path, session_id: str | None, term: str) -> str
         return None
     _mark_session(project, session_id, owe=True, nudge_shown=True)
     safe = str(term or "query").replace('"', "")[:80] or "query"
-    return (
+    return _rewrite_cli_rj(
         "Brain index is ready. Run one bounded query before broad grep: "
         f'python3 .chaos-engine/tool.py retrieve "{safe}" '
-        "(re-run your search if the index misses—your next search will pass through)."
+        "(re-run your search if the index misses—your next search will pass through).",
+        project,
     )
 
 

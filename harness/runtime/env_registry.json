@@ -1673,6 +1673,32 @@
         "runtime/stores_parts/00.py:1492"
       ],
       "since": "1.20261209.1"
+    },
+    {
+      "name": "CHAOS_ENGINE_TOOL_PY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "path",
+      "optin": "value",
+      "effect": "Explicit user-scope tool.py CLI entrypoint path emitted by hooks and store hints (#748).",
+      "read_at": [
+        "harness/runtime/user_paths.py:304"
+      ],
+      "since": "1.20261210.0"
+    },
+    {
+      "name": "CHAOS_ENGINE_USER_OVERLAY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "path",
+      "optin": "value",
+      "effect": "Overrides the project-relative user-overlay directory in tests and isolated probes (#753).",
+      "read_at": [
+        "harness/runtime/user_overlay.py:53"
+      ],
+      "since": "1.20261210.0"
     }
   ]
 }

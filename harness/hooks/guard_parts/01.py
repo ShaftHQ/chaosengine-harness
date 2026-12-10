@@ -55,6 +55,11 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
     )
     if state in {"DRAFT", "DIRTY"} or (state == "BLOCKED" and not merge_queue_enqueue):
         return "ChaosEngine refused gh pr merge: merge state is " + state + "."
+    if snapshot.get("baseHasMergeQueue") is True and snapshot.get("hasDeleteBranchFlag") is True:
+        return (
+            "ChaosEngine refused gh pr merge: cannot pass -d or --delete-branch when merge_queue is enabled on the base branch; "
+            "run gh pr merge without --delete-branch and clean up local branches post-merge."
+        )
     if snapshot.get("hasNextPage") is True:
         return "ChaosEngine refused gh pr merge: review threads did not fit in one page."
     unresolved = snapshot.get("unresolved")
@@ -585,9 +590,17 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
         if not isinstance(snapshot, Mapping):
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
+        has_delete_branch = any(
+            tok in {"-d", "--delete-branch"}
+            or tok.lower() in {"--delete-branch=true", "--delete-branch=1"}
+            or (tok.startswith("-") and not tok.startswith("--") and "d" in tok[1:])
+            for tok in normalized
+            if isinstance(tok, str)
+        )
         if isinstance(snapshot, dict):
             snapshot = dict(snapshot)
             snapshot["hasStrategyFlag"] = has_strategy
+            snapshot["hasDeleteBranchFlag"] = has_delete_branch
         reason = merge_readiness_reason(snapshot)
         if reason:
             return reason

@@ -50,6 +50,9 @@ def _clean_rel(value: str) -> str:
 
 
 def _raw_overlay_setting(project: Path) -> str:
+    env_override = os.environ.get("CHAOS_ENGINE_USER_OVERLAY", "").strip()
+    if env_override:
+        return env_override
     try:
         import runtime.install_config as install_config
 

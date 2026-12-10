@@ -281,5 +281,61 @@ class TestWave3GrokSkillsHorsemenAndBatchApi(unittest.TestCase):
         self.assertIn("Evidence Pack", str(ghb.extract_evidence_pack("A\n\n## Evidence Pack\n- B\n")))
         self.assertNotIn("ghp_12345678901234567890", ghb.redact_secrets("tok ghp_12345678901234567890"))
 
+    def test_static_map_and_l1_catalog_parity_gate_flags_drift(self):
+        vs = _load(ROOT / "scripts/ci/validate_skills.py", "ce_vs_752")
+        self.assertEqual([], vs.check_harness_map_and_l1_catalog_parity(ROOT))
+        with tempfile.TemporaryDirectory() as td:
+            fx = Path(td)
+            (fx / "harness/manifests").mkdir(parents=True)
+            (fx / "harness/references").mkdir(parents=True)
+            (fx / "harness/skills/demo-skill").mkdir(parents=True)
+            (fx / "harness/identity.md").write_text("# id\n", encoding="utf-8")
+            (fx / "harness/skills/demo-skill/SKILL.md").write_text("---\nname: demo-skill\ndescription: Demo\n---\n", encoding="utf-8")
+            (fx / "harness/manifests/harness-index.json").write_text(
+                json.dumps({"entries": [{"name": "demo-skill", "path": "skills/demo-skill/SKILL.md", "family": "on-demand"}]}),
+                encoding="utf-8",
+            )
+            (fx / "harness/references/level-1-catalog.md").write_text("# Catalog\n", encoding="utf-8")
+            (fx / "harness/references/catalog.md").write_text("# Catalog\n", encoding="utf-8")
+            hits = vs.check_harness_map_and_l1_catalog_parity(fx)
+            self.assertTrue(any("level-1-catalog.md: skills/demo-skill/SKILL.md" in h for h in hits), hits)
+
+
+    def test_antigravity_stop_transcript_fallback_and_merge_queue_delete_branch_guard(self):
+        from hooks import guard, kernel
+
+        with tempfile.TemporaryDirectory() as td:
+            tr = Path(td) / "transcript.jsonl"
+            tr.write_text(
+                '{"role":"user","content":"ship it"}\n'
+                '{"role":"assistant","content":[{"type":"text","text":"All done. Learning Session complete."}]}\n',
+                encoding="utf-8",
+            )
+            norm = kernel.normalize_hook_input({
+                "hookEventName": "Stop",
+                "continuationActive": True,
+                "conversationId": "c_1",
+                "transcriptPath": str(tr),
+            })
+            self.assertEqual("All done. Learning Session complete.", norm.get("last_assistant_message"))
+
+        fake_probe = lambda _t, **kw: {
+            "mergeStateStatus": "BLOCKED",
+            "baseHasMergeQueue": True,
+            "hasStrategyFlag": bool(kw.get("has_strategy_flag")),
+            "reviewDecision": "APPROVED",
+            "hasNextPage": False,
+            "unresolved": 0,
+            "checks": [{"name": "ci", "state": "SUCCESS", "isRequired": True}],
+            "files": [],
+            "filesComplete": True,
+        }
+        reason = guard.merge_before_ready_reason("gh pr merge 8300 --delete-branch", probe=fake_probe)
+        self.assertIn("--delete-branch", reason)
+        self.assertEqual("", guard.merge_before_ready_reason("gh pr merge 8300", probe=fake_probe))
+        self.assertEqual("", guard.merge_before_ready_reason("gh pr merge 8300 --delete-branch=false", probe=fake_probe))
+        self.assertIn("BLOCKED", guard.merge_before_ready_reason("gh pr merge 8300 -ds", probe=fake_probe))
+
+
 if __name__ == "__main__":
     unittest.main()

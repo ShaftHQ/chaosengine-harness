@@ -292,11 +292,13 @@ def _entry_stdout_bytes(root: Path) -> int:
                 "CHAOS_ENGINE_TASKS_DIR",
                 "CHAOS_ENGINE_STATE_DIR",
                 "CHAOS_ENGINE_USER_HOME",
+                "CHAOS_ENGINE_USER_OVERLAY",
                 "XDG_STATE_HOME",
             ):
                 directory = base / variable.lower()
                 directory.mkdir()
                 env[variable] = str(directory)
+            env["CHAOS_ENGINE_STORE_REFRESH"] = "0"
             completed = subprocess.run(
                 [sys.executable, str(tool_entry(root)), "entry", "--full"],
                 cwd=root,
@@ -606,13 +608,39 @@ def line_ceiling(root: Path) -> list[str]:
     return failing
 
 
+def _dir_is_gitignored_only(root: Path, candidate: Path) -> bool:
+    """True when candidate is untracked and gitignored in a git checkout (#753)."""
+    if not candidate.is_dir() or not (root / ".git").exists():
+        return False
+    rel = candidate.relative_to(root).as_posix()
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", rel],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if tracked.returncode == 0 and tracked.stdout.strip():
+        return False
+    untracked_non_ignored = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", rel],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return untracked_non_ignored.returncode == 0 and not untracked_non_ignored.stdout.strip()
+
+
 def purity_failures(root: Path) -> list[str]:
     """Legacy skill directories, dated lesson rules, and duplicate scripts."""
     root = Path(root)
     failing: list[str] = []
     for name in FORBIDDEN_SKILL_DIRS:
-        if (skills_root(root) / name).is_dir() or (root / "skills" / name).is_dir():
-            failing.append(f"skills/{name}")
+        for candidate in (skills_root(root) / name, root / "skills" / name):
+            if candidate.is_dir() and not _dir_is_gitignored_only(root, candidate):
+                failing.append(f"skills/{name}")
+                break
     rules = root / "rules"
     if rules.is_dir():
         for path in sorted(rules.iterdir()):

@@ -205,7 +205,7 @@ def note_verification_failure(
         return {
             "tripped": False,
             "streak": int(state["consecutiveFailures"]),
-            "directive": ESCALATION_DIRECTIVE if state["escalated"] else "",
+            "directive": _escalation_directive(project) if state["escalated"] else "",
         }
     is_verify = _is_verification_command(command) or _is_verification_command(tool)
     last = state["failures"][-1] if state["failures"] else None
@@ -221,7 +221,7 @@ def note_verification_failure(
         return {
             "tripped": False,
             "streak": int(state["consecutiveFailures"]),
-            "directive": ESCALATION_DIRECTIVE if state["escalated"] else "",
+            "directive": _escalation_directive(project) if state["escalated"] else "",
         }
 
     now = time.time()
@@ -253,8 +253,15 @@ def note_verification_failure(
     return {
         "tripped": tripped,
         "streak": int(state["consecutiveFailures"]),
-        "directive": ESCALATION_DIRECTIVE if tripped else "",
+        "directive": _escalation_directive(project) if tripped else "",
     }
+
+
+def _escalation_directive(project: Path | None = None) -> str:
+    up = _sibling_module("user_paths.py", "_ce_arch_esc_user_paths")
+    if up is not None and hasattr(up, "rewrite_cli_paths"):
+        return up.rewrite_cli_paths(ESCALATION_DIRECTIVE, project=project)
+    return ESCALATION_DIRECTIVE
 
 
 def _update_plan_note(plan_task: str, rca: str) -> None:

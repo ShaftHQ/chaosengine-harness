@@ -923,6 +923,45 @@ def normalize_event(raw: Mapping[str, object], host: str | None = None) -> HookE
     )
 
 
+
+def _extract_last_assistant_from_transcript(path: Path, max_tail_bytes: int = 131_072) -> str:
+    """Extract latest assistant/model message text from JSONL/JSON transcript tail (#759)."""
+    try:
+        if not path.is_file():
+            return ""
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > max_tail_bytes:
+                fh.seek(size - max_tail_bytes)
+            chunk = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = [ln.strip() for ln in chunk.splitlines() if ln.strip().startswith("{")]
+    for ln in reversed(lines):
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(obj, Mapping):
+            continue
+        msg_obj = obj.get("message") if isinstance(obj.get("message"), Mapping) else obj
+        role = str(msg_obj.get("role") or obj.get("role") or obj.get("type") or obj.get("author") or "").strip().casefold()
+        if role not in {"assistant", "model", "agent", "bot"}:
+            continue
+        content = msg_obj.get("content") if "content" in msg_obj else (obj.get("text") or obj.get("response"))
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            parts = [
+                str(p.get("text") or "")
+                for p in content
+                if isinstance(p, Mapping) and str(p.get("type") or "text") in {"text", "output_text", ""} and p.get("text")
+            ]
+            joined = "\n".join(p.strip() for p in parts if p.strip())
+            if joined:
+                return joined
+    return ""
+
 def normalize_hook_input(raw: Mapping[str, object]) -> dict[str, object]:
     """Compatibility projection for existing source callbacks."""
     event = normalize_event(raw)
@@ -956,6 +995,12 @@ def normalize_hook_input(raw: Mapping[str, object]) -> dict[str, object]:
             term = normalized.get("termination_reason")
         if isinstance(term, str) and term.strip():
             normalized["reason"] = term.strip().casefold()
+    if event.name in {"Stop", "SubagentStop"} and not str(normalized.get("last_assistant_message") or "").strip():
+        tp = raw.get("transcriptPath") or raw.get("transcript_path")
+        if isinstance(tp, str) and tp.strip():
+            msg = _extract_last_assistant_from_transcript(Path(tp.strip()))
+            if msg:
+                normalized["last_assistant_message"] = msg
     if (
         event.host == "antigravity"
         and event.name == "PostToolUse"

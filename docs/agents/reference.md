@@ -173,9 +173,11 @@ Version 1.20261209.9.
 | `CHAOS_ENGINE_TASKS_DIR` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L116) |
 | `CHAOS_ENGINE_TOKEN_BUDGET` | user | value | `balanced` | Selects ultra-lean (alias… | [owner](../../harness/hooks/lifecycle.py#L69) |
 | `CHAOS_ENGINE_TOOL_INSTALL_TIMEOUT` | user | value | `900` | Seconds allowed for an np… | [owner](../../harness/runtime/dependencies_parts/04.py#L1014) |
+| `CHAOS_ENGINE_TOOL_PY` | maint | value | `unset` | Explicit user-scope tool.… | [owner](../../harness/runtime/user_paths.py#L304) |
 | `CHAOS_ENGINE_TRACE` |  |  | `off` |  |  |
 | `CHAOS_ENGINE_UPSTREAM_REPO` | user | value | `unset` | unknown — see read site | [owner](../../harness/hooks/session_scratch.py#L254) |
 | `CHAOS_ENGINE_USER_LAUNCH` | user | value | `unset` | OpenCode user-layer launc… | [owner](../../harness/runtime/user_layer.py#L240) |
+| `CHAOS_ENGINE_USER_OVERLAY` | maint | value | `unset` | Overrides the project-rel… | [owner](../../harness/runtime/user_overlay.py#L53) |
 | `CHAOS_ENGINE_VERBOSE` | user | value | `unset` | unknown — see read site | [owner](../../bootstrap.py#L218) |
 | `CHAOS_ENGINE_WITHOUT` | user | opt-out | `unset` | Comma-separated component… | [owner](../../harness/runtime/install_config.py#L348) |
 | `CHAOS_ENGINE_WRITER_HEALTH` | user | value | `unset` | Skips writer launch when… | [owner](../../harness/skills/local-agency/scripts/dispatch.py#L1348) |

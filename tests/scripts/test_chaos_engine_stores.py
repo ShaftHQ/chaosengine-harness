@@ -1823,3 +1823,14 @@ def load_split_module(name: str):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_maybe_spawn_refresh_skips_isolated_mempalace_override(tmp_path: Path, monkeypatch):
+    import runtime.stores as st
+
+    called = []
+    monkeypatch.setenv("CHAOS_ENGINE_STORE_REFRESH", "1")
+    monkeypatch.setenv("CHAOS_ENGINE_MEMPALACE", str(tmp_path / "isolated-no-palace"))
+    result = st.maybe_spawn_refresh(ROOT, popen=lambda *a, **kw: called.append((a, kw)))
+    assert result == "skipped"
+    assert called == []

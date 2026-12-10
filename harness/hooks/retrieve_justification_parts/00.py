@@ -381,7 +381,13 @@ def extract_citations(text: str) -> list[str]:
     return unique[:CITATION_LIMIT]
 
 
-def _workspace_state_rj(project: Path) -> Path:
+_USER_PATHS_RJ_MOD: object | None = None
+
+
+def _user_paths_rj():
+    global _USER_PATHS_RJ_MOD
+    if _USER_PATHS_RJ_MOD is not None:
+        return _USER_PATHS_RJ_MOD
     import importlib.util
 
     for parent_idx in (1, 2):
@@ -393,8 +399,23 @@ def _workspace_state_rj(project: Path) -> Path:
                 if spec is not None and spec.loader is not None:
                     mod = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(mod)
-                    return mod.workspace_state_dir(Path(project))
+                    _USER_PATHS_RJ_MOD = mod
+                    return mod
+    return None
+
+
+def _workspace_state_rj(project: Path) -> Path:
+    mod = _user_paths_rj()
+    if mod is not None:
+        return mod.workspace_state_dir(Path(project))
     return Path(project) / ".chaos-engine-state"
+
+
+def _rewrite_cli_rj(text: str, project: Path | None = None) -> str:
+    mod = _user_paths_rj()
+    if mod is not None and hasattr(mod, "rewrite_cli_paths"):
+        return mod.rewrite_cli_paths(text, project=project)
+    return text
 
 
 def receipt_path(project: Path) -> Path:
@@ -780,7 +801,7 @@ def session_retrieve_gap(project: Path, session_id: str) -> str | None:
         return None
     if row.get("retrieveBlocked") or row.get("retrieveDemanded"):
         return None
-    return RETRIEVE_COMMAND
+    return _rewrite_cli_rj(RETRIEVE_COMMAND, project)
 
 
 def retrieved_since(project: Path, since: float) -> bool:
@@ -808,7 +829,7 @@ def broad_search_context(project: Path, session_id: str | None) -> str | None:
     payload["sessions"] = sessions
     payload.setdefault("schemaVersion", 1)
     _write_payload(project, payload)
-    return BROAD_SEARCH_NOTE
+    return _rewrite_cli_rj(BROAD_SEARCH_NOTE, project)
 
 
 def record_store_outcome(

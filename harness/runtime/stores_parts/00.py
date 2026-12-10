@@ -1218,11 +1218,11 @@ def graphify_doctor_row(cwd: Path) -> dict[str, str] | None:
                 "before Graphify can index"
             ),
         }
+    tool_cli = _tool_cli_st(cwd)
+    install_cli = _install_cli_st(cwd)
     if not is_git_work_tree(cwd):
         # #7487: fingerprint-stale → repair. Never-indexed keeps #7303 warning detail.
-        fix = (
-            f"{python_cli()} .chaos-engine/install.py repair --project . --component graphify"
-        )
+        fix = f"{python_cli()} {install_cli} repair --project . --component graphify"
         if "non-git fingerprint" in message:
             return {"status": "degraded", "detail": message, "fixNext": fix}
         return {
@@ -1237,7 +1237,7 @@ def graphify_doctor_row(cwd: Path) -> dict[str, str] | None:
             "detail": "waiting for the first commit - Graphify indexes a revision",
             "fixNext": (
                 "commit once (git add <tracked-safe paths> && git commit -m init), then "
-                f"{python_cli()} .chaos-engine/install.py repair --project . --component graphify"
+                f"{python_cli()} {install_cli} repair --project . --component graphify"
             ),
         }
     if _readable_tip_lag(message, graph_out):
@@ -1246,21 +1246,19 @@ def graphify_doctor_row(cwd: Path) -> dict[str, str] | None:
         return {
             "status": "sync-advisory",
             "detail": message,
-            "fixNext": f"{python_cli()} .chaos-engine/tool.py stores refresh --if-stale",
+            "fixNext": f"{python_cli()} {tool_cli} stores refresh --if-stale",
         }
     if message.startswith("stale - shared Graphify cache has no indexed revision marker"):
         # Present files with no stamp are not a failed install. A bad stamp stays degraded.
         return {
             "status": "sync-advisory",
             "detail": message,
-            "fixNext": f"{python_cli()} .chaos-engine/tool.py stores refresh --if-stale",
+            "fixNext": f"{python_cli()} {tool_cli} stores refresh --if-stale",
         }
     return {
         "status": "degraded",
         "detail": message,
-        "fixNext": (
-            f"{python_cli()} .chaos-engine/install.py repair --project . --component graphify"
-        ),
+        "fixNext": f"{python_cli()} {install_cli} repair --project . --component graphify",
     }
 
 
@@ -1542,8 +1540,40 @@ def corrupt_palace_gate(palace: Path) -> dict[str, str] | None:
         "detail": CORRUPT_PALACE_DETAIL,
         "quickCheck": detail,
         "quarantine": quarantine,
-        "fixNext": f"{python_cli()} .chaos-engine/tool.py stores refresh",
+        "fixNext": f"{python_cli()} {_tool_cli_st(palace.parent)} stores refresh",
     }
+
+
+def _user_paths_st():
+    try:
+        up_path = Path(__file__).resolve().with_name("user_paths.py")
+        if not up_path.is_file():
+            up_path = Path(__file__).resolve().parents[1] / "user_paths.py"
+        if up_path.is_file():
+            import importlib.util as _ilu
+
+            spec = _ilu.spec_from_file_location("_ce_user_paths_st", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+    except Exception:
+        pass
+    return None
+
+
+def _tool_cli_st(project: Path | None = None) -> str:
+    mod = _user_paths_st()
+    if mod is not None and hasattr(mod, "tool_cli_for_root"):
+        return mod.tool_cli_for_root(project=project)
+    return ".chaos-engine/tool.py"
+
+
+def _install_cli_st(project: Path | None = None) -> str:
+    mod = _user_paths_st()
+    if mod is not None and hasattr(mod, "install_cli_for_root"):
+        return mod.install_cli_for_root(project=project)
+    return ".chaos-engine/install.py"
 
 
 def _backup_sqlite(source: Path, destination: Path) -> str:

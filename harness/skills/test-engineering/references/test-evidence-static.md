@@ -27,7 +27,7 @@ Read that summary. Ignore HTML dashboards.
 
 ## Static testing
 
-Review the spec or contract, complexity, types, dead code, dependencies and licenses, and IaC (Dockerfile and CI YAML). Style lint is not the whole check.
+Review the spec or contract, complexity, types, dead code, dependencies and licenses, and IaC (Dockerfile and CI YAML). Style lint is not the whole check. Markdown command, path, and safety linters must parse both inline backtick spans and fenced code blocks (stripping `$ ` shell prompts and joining `\` line continuations) and prove coverage with planted negative regression tests.
 
 | Target | Tools |
 | --- | --- |

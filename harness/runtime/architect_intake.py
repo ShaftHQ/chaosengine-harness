@@ -566,6 +566,15 @@ def write_block(
             commands=commands,
         )
         if blocked:
+            up_path = Path(__file__).resolve().parent / "user_paths.py"
+            if up_path.is_file():
+                import importlib.util as _ilu
+
+                spec = _ilu.spec_from_file_location("_ce_arch_intake_user_paths", up_path)
+                if spec is not None and spec.loader is not None:
+                    mod = _ilu.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    return mod.rewrite_cli_paths(blocked, project=project)
             return blocked
     if kind not in _WRITE:
         return ""
