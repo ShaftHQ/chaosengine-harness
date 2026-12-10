@@ -38,7 +38,10 @@ def _shell_search_owes(project: Path, segment: str, cwd: Path | None = None) -> 
     resolved_paths = [_resolve_cwd_path(cwd, path) for path in file_paths]
     if any(_search_path_owes(project, path) for path in resolved_paths):
         return True
-    return globbed and not all(_looks_like_file(project, path) for path in resolved_paths)
+    return globbed and any(
+        exploratory_project_path(project, path) and not _looks_like_file(project, path)
+        for path in resolved_paths
+    )
 
 
 def _retrieve_attempt(segment: str) -> bool:
@@ -179,7 +182,7 @@ def _safe_cd_target(segment: list[str]) -> str | None:
             return None
     else:
         return None
-    if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+    if not target or target.startswith("~") or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
         return None
     return target
 
@@ -235,7 +238,7 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
         effective_cwd = project
         dir_stack: list[Path] = []
         for statement, seq_op in _segments_with_separators(command):
-            if seq_op not in {"", "&&", ";", "\n"}:
+            if seq_op not in {"", "&&", ";", "\n"} or statement.lstrip().startswith(("(", "{")):
                 effective_cwd = project
                 dir_stack.clear()
             pipe_parts = [piece.strip() for piece in re.split(r"(?<!\|)\|(?!\|)", statement) if piece.strip()]

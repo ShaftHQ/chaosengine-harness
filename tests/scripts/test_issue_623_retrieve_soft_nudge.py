@@ -82,6 +82,8 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"}, clear=True):
             self.assertEqual("ag-conv-766", self.gate._session_key(None))
+            self.assertEqual("ag-conv-766", self.gate._session_key(""))
+            self.assertEqual("ag-conv-766", self.gate._receipt_session({}, ""))
             self.gate.record_store_outcome(self.project, "graphify", "skipped", "q", "", "no-index")
             payload = json.loads((self.project / ".chaos-engine-state" / "retrieve-justification.json").read_text(encoding="utf-8"))
             self.assertTrue((payload.get("sessions") or {}).get("ag-conv-766", {}).get("retrieved"))
@@ -95,17 +97,26 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
             self.assertEqual("ce-sid-1", self.gate._session_key(None))
 
         user_paths = _load("ce_issue_766_user_paths", "harness/runtime/user_paths.py")
-        sys.modules["runtime.user_paths"] = user_paths
-        sys.modules["user_paths"] = user_paths
-        plan_model = _load("ce_issue_766_plan_model", "harness/runtime/plan_model.py")
-        task_ledger = _load("ce_issue_766_task_ledger", "harness/runtime/task_ledger.py")
-        with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"}, clear=True):
-            self.assertEqual("ag-conv-766", user_paths.resolve_env_session_id())
-            self.assertEqual("ag-conv-766", plan_model._resolve_session_id())
-            tasks_dir = self.project / "tasks"
-            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_TASKS_DIR": str(tasks_dir)}):
-                row = task_ledger.record("ag-task", "plan")
-            self.assertEqual("ag-conv-766", row.get("session_id"))
+        with mock.patch.dict(sys.modules, {"runtime.user_paths": user_paths, "user_paths": user_paths}):
+            plan_model = _load("ce_issue_766_plan_model", "harness/runtime/plan_model.py")
+            task_ledger = _load("ce_issue_766_task_ledger", "harness/runtime/task_ledger.py")
+            with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-766"}, clear=True):
+                self.assertEqual("ag-conv-766", user_paths.resolve_env_session_id())
+                self.assertEqual("ag-conv-766", plan_model._resolve_session_id())
+                tasks_dir = self.project / "tasks"
+                with mock.patch.dict(os.environ, {"CHAOS_ENGINE_TASKS_DIR": str(tasks_dir)}):
+                    row = task_ledger.record("ag-task", "plan")
+                self.assertEqual("ag-conv-766", row.get("session_id"))
+
+        # Also verify standalone task_ledger works without runtime.user_paths pre-seeded in sys.modules
+        with mock.patch.dict(sys.modules):
+            sys.modules.pop("runtime.user_paths", None)
+            sys.modules.pop("user_paths", None)
+            standalone_ledger = _load("ce_issue_766_task_ledger_standalone", "harness/runtime/task_ledger.py")
+            with mock.patch.dict(os.environ, {**clean_env, "ANTIGRAVITY_CONVERSATION_ID": "ag-conv-standalone"}, clear=True):
+                with mock.patch.dict(os.environ, {"CHAOS_ENGINE_TASKS_DIR": str(self.project / "tasks2")}):
+                    row2 = standalone_ledger.record("ag-task-2", "plan")
+                self.assertEqual("ag-conv-standalone", row2.get("session_id"))
 
         # Verify tool.py _record_store_output and retrieve_parts/00.py _record_store_outcome
         # forward ANTIGRAVITY_CONVERSATION_ID even if awaitingReceipt came from another session.

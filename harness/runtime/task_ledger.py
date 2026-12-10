@@ -238,13 +238,25 @@ def entries(name: str) -> list[dict]:
 
 
 def _resolve_env_session_id(explicit: str = "") -> str:
-    try:
-        from runtime.user_paths import resolve_env_session_id
-    except ImportError:
-        import user_paths as _user_paths
+    text = str(explicit or "").strip()
+    if text:
+        return text
+    up_path = Path(__file__).resolve().with_name("user_paths.py")
+    if up_path.is_file():
+        import importlib.util
 
-        resolve_env_session_id = _user_paths.resolve_env_session_id
-    return resolve_env_session_id(explicit)
+        spec = importlib.util.spec_from_file_location("_ce_task_ledger_user_paths", up_path)
+        if spec is not None and spec.loader is not None:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            resolver = getattr(mod, "resolve_env_session_id", None)
+            if callable(resolver):
+                return resolver(explicit)
+    for key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    return ""
 
 
 def record(name: str, step: str, *, branch: str = "", pr: str = "", next_action: str = "",

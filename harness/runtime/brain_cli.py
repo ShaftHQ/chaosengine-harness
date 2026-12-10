@@ -97,9 +97,24 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
         gate_mod = _load_hook_mod(Path(installed_root), "entry_gate.py", "ce_entry_gate_cli")
     except (OSError, RuntimeError, ValueError, TypeError, ImportError):
         gate_mod = None
-    from runtime.user_paths import resolve_env_session_id
+    session_id = flag_sid.strip() if flag_sid else ""
+    if not session_id:
+        up_path = runtime_module(installed_root, "user_paths.py")
+        if up_path is not None and up_path.is_file():
+            spec = importlib.util.spec_from_file_location("ce_user_paths_cli", up_path)
+            if spec is not None and spec.loader is not None:
+                up_mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(up_mod)
+                resolver = getattr(up_mod, "resolve_env_session_id", None)
+                if callable(resolver):
+                    session_id = resolver(flag_sid)
+        if not session_id:
+            try:
+                from runtime.user_paths import resolve_env_session_id
 
-    session_id = resolve_env_session_id(flag_sid)
+                session_id = resolve_env_session_id(flag_sid)
+            except ImportError:
+                pass
     if not session_id and gate_mod is not None and hasattr(gate_mod, "read_latest_session"):
         try:
             session_id = gate_mod.read_latest_session(overlay_project)

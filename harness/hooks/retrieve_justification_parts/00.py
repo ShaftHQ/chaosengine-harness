@@ -616,7 +616,7 @@ _SESSION_ENV_KEYS = (
 
 def _session_key(session_id: str | None) -> str:
     """Hook session id, else host/harness session env var, else one anonymous key."""
-    if session_id is None:
+    if not str(session_id or "").strip():
         for key in _SESSION_ENV_KEYS:
             val = os.environ.get(key, "").strip()
             if val:
@@ -686,7 +686,7 @@ def _apply_retrieved(sessions: dict, session_id: str | None) -> None:
 
 def _receipt_session(payload: dict, session_id: str | None) -> str:
     """Session a receipt clears: the PreToolUse await marker, else env, else anonymous."""
-    if session_id is None:
+    if not str(session_id or "").strip():
         awaiting = payload.get("awaitingReceipt")
         if isinstance(awaiting, str) and awaiting.strip():
             return awaiting.strip()[:128]

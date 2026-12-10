@@ -278,6 +278,7 @@ class StopOnceTest(unittest.TestCase):
                 # Searching inside external directory after cd is outside project.
                 for idx, cmd in enumerate((
                     f"cd {external} && rg foo src/",
+                    f"cd {external} && rg -g '*.py' foo src/",
                     f"cd {external} && rg foo",
                     f"cd {external}; rg foo src/",
                     f"pushd {external} && rg foo src/",
@@ -286,11 +287,14 @@ class StopOnceTest(unittest.TestCase):
                     with self.subTest(cmd=cmd):
                         self.assertIsNone(justify._shell_block(project, (cmd,), f"s767-allow-{idx}"))
 
-                # Explicit project path or non-&&/;/newline separator or root search still blocks.
+                # Explicit project path, grouping/subshell reset, tilde, or root search still blocks.
                 for idx, cmd in enumerate((
                     f"cd {external} && rg foo {project}",
                     f"cd {external} && rg foo ../project/src",
                     f"cd {external} || rg foo src/",
+                    f"cd {external} && (cd {project} && rg foo)",
+                    f"cd {external} && {{ cd {project} && rg foo; }}",
+                    f"cd {external} && cd ~ && rg foo src/",
                     f"pushd {external} && popd && rg foo src/",
                     f"cd {external} && find / -name '*.py'",
                 )):
