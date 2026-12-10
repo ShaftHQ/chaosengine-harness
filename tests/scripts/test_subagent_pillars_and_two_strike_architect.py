@@ -221,9 +221,9 @@ def test_json_escaped_pillar_boilerplate_does_not_trigger_edit_classification() 
         "prompt": (
             "Review the diff and report findings.\n\n"
             "Essential Pillars: caveman=ultra; ponytail=ultra; radio silence.\n"
-            "Graphify: `python3 .chaos-engine/tool.py brain explain <symbol>`.\n"
-            "Two-Strike Architect Rule: after 2 consecutive failed patch/fix attempts, "
-            "stop editing, step back as architect, run RCA + Graphify/MemPalace, "
+            "Graphify: `python3 C:\\new\\tool.py brain explain <symbol>`.\n"
+            "Two-Strike Architect Rule: after 2 consecutive failed patch/fix attempts,\n"
+            "stop editing, step back as architect, run RCA + Graphify/MemPalace,\n"
             "and replan before a 3rd edit."
         )
     }

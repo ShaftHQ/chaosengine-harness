@@ -83,22 +83,23 @@ class DigitalTwinStudioCtlTests(unittest.TestCase):
         self.assertEqual(1, ok["html"].count("<span"))
         self.assertIn('<bdi dir="rtl">', ok["html"])
         self.assertEqual(2, _run("format-bidi", "--runs", "rtl:مرحبا", "--baseline-delta", "1.5", check=False).returncode)
+        self.assertEqual(2, _run("format-bidi", "--runs", "rtl:مرحبا", "--baseline-delta", "-1.5", check=False).returncode)
         rc_flex, _ = mod.format_bidi_span([("rtl", "مرحبا"), ("ltr", "SHAFT")], flex_direct_bdi=True)
         self.assertEqual(2, rc_flex)
 
-        rc_cap, caps = mod.emit_frosted_captions([
+        words_payload = json.dumps([
             {"word": "Hello", "start_ms": 0, "end_ms": 300, "dir": "ltr"},
             {"word": "عالم", "start_ms": 300, "end_ms": 700, "dir": "rtl"},
         ])
-        self.assertEqual(0, rc_cap)
+        caps = json.loads(_run("emit-captions", "--words-json", words_payload).stdout)
         self.assertEqual(2, len(caps["cues"]))
         self.assertEqual("frosted-active-pill", caps["cues"][0]["pill_style"])
 
         ok_logo = json.loads(_run("audit-mentioned-logos", "--transcript", "Use LightCraft and FilmCraft today", "--logos", "LightCraft", "FilmCraft").stdout)
         self.assertEqual("ALLOW", ok_logo["status"])
-        bad_logo = _run("audit-mentioned-logos", "--transcript", "Use LightCraft today", "--logos", "LightCraft", "UnmentionedApp", check=False)
+        bad_logo = _run("audit-mentioned-logos", "--transcript", "Use GitHub Actions to render today", "--logos", "Git", "R", "UnmentionedApp", check=False)
         self.assertEqual(2, bad_logo.returncode)
-        self.assertEqual(["UnmentionedApp"], json.loads(bad_logo.stdout)["unmentioned"])
+        self.assertEqual(["Git", "R", "UnmentionedApp"], json.loads(bad_logo.stdout)["unmentioned"])
 
     def test_dual_format_director_and_skill_router_budget(self) -> None:
         v_stress = json.loads(_run("plan-director", "--format", "9:16", "--segment-kind", "stress_word").stdout)

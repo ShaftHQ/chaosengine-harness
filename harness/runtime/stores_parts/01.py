@@ -395,29 +395,37 @@ def _has_symlink_ancestor(path: Path, stop: Path) -> bool:
     return False
 
 
-def _snapshot_lock_paths(common: Path, snapshot: Path) -> list[Path]:
-    """Candidate git index.lock paths for the reused snapshot worktree."""
-    candidates: list[Path] = [common / "worktrees" / STORE_SNAPSHOT / "index.lock"]
+def _snapshot_lock_paths(common: Path, snapshot: Path) -> list[tuple[Path, Path]]:
+    """Candidate (lock_path, stop_dir) pairs for the reused snapshot worktree."""
+    candidates: list[tuple[Path, Path]] = [(common / "worktrees" / STORE_SNAPSHOT / "index.lock", common)]
     dot_git = snapshot / ".git"
     try:
+        common_resolved = common.resolve()
+        snapshot_resolved = snapshot.resolve()
         if not _has_symlink_ancestor(dot_git, snapshot):
             if dot_git.is_dir():
-                candidates.append(dot_git / "index.lock")
+                candidates.append((dot_git / "index.lock", snapshot))
             elif dot_git.is_file():
                 for line in dot_git.read_text(encoding="utf-8", errors="replace").splitlines():
                     if line.startswith("gitdir:"):
                         raw = line.split(":", 1)[1].strip()
-                        gitdir = Path(raw) if Path(raw).is_absolute() else (snapshot / raw).resolve()
-                        candidates.append(gitdir / "index.lock")
+                        raw_path = Path(raw)
+                        gitdir = (raw_path if raw_path.is_absolute() else (snapshot / raw_path)).resolve()
+                        if gitdir.is_relative_to(common_resolved):
+                            rel = gitdir.relative_to(common_resolved)
+                            candidates.append((common / rel / "index.lock", common))
+                        elif gitdir.is_relative_to(snapshot_resolved):
+                            rel = gitdir.relative_to(snapshot_resolved)
+                            candidates.append((snapshot / rel / "index.lock", snapshot))
                         break
     except OSError:
         pass
-    deduped: list[Path] = []
+    deduped: list[tuple[Path, Path]] = []
     seen: set[Path] = set()
-    for item in candidates:
+    for item, stop in candidates:
         if item not in seen:
             seen.add(item)
-            deduped.append(item)
+            deduped.append((item, stop))
     return deduped
 
 
@@ -485,8 +493,7 @@ def _prune_orphaned_snapshot_locks(common: Path, snapshot: Path) -> list[Path]:
     import stat
 
     removed: list[Path] = []
-    for lock_path in _snapshot_lock_paths(common, snapshot):
-        stop = common if lock_path.is_relative_to(common) else snapshot
+    for lock_path, stop in _snapshot_lock_paths(common, snapshot):
         if _has_symlink_ancestor(lock_path, stop):
             continue
         try:

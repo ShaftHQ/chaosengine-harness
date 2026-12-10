@@ -194,6 +194,7 @@ def plan_twin(*, vram_gb: float = 6.0, lip_sync_engine: str = "musetalk-1.5", tt
             row["tools"] = [tts, "deepfilternet3"]
         elif row["pass"] == 2:
             row["tools"] = [ls, "mediapipe"]
+            row["args"] = ["--use_float16", "--batch_size", "4"] if ls == "musetalk-1.5" else ["--use_float16"]
         passes.append(row)
     peak = max(float(p["vram_gb"]) for p in passes)
     fits = vram_gb >= peak and peak <= MAX_VRAM_CAP_GB
@@ -234,7 +235,7 @@ def compile_cinema_prompt(*, camera: str, lens: str, target: str, subject: str) 
 
 
 def format_bidi_span(runs: list[tuple[str, str]], *, baseline_delta_px: float = 0.0, flex_direct_bdi: bool = False) -> tuple[int, dict[str, object]]:
-    if flex_direct_bdi or baseline_delta_px > 1.0 or not runs:
+    if flex_direct_bdi or abs(baseline_delta_px) > 1.0 or not runs:
         return 2, {
             "ok": False,
             "baseline_delta_px": baseline_delta_px,
@@ -276,12 +277,12 @@ def emit_frosted_captions(words: list[dict[str, object]]) -> tuple[int, dict[str
 
 
 def audit_mentioned_logos(transcript: str, rendered_logos: list[str]) -> tuple[int, dict[str, object]]:
-    folded = re.sub(r"[^a-z0-9]+", " ", transcript.casefold())
-    tokens = set(folded.split())
+    folded = " ".join(re.sub(r"[^a-z0-9]+", " ", transcript.casefold()).split())
+    haystack = f" {folded} " if folded else " "
     allowed, unmentioned = [], []
     for logo in rendered_logos:
-        norm_logo = re.sub(r"[^a-z0-9]+", " ", logo.casefold()).strip()
-        if norm_logo and (norm_logo in folded or all(part in tokens for part in norm_logo.split())):
+        norm_logo = " ".join(re.sub(r"[^a-z0-9]+", " ", logo.casefold()).split())
+        if norm_logo and f" {norm_logo} " in haystack:
             allowed.append(logo)
         else:
             unmentioned.append(logo)
@@ -355,6 +356,8 @@ def main(argv: list[str] | None = None) -> int:
     pbd = sub.add_parser("format-bidi")
     pbd.add_argument("--runs", nargs="+", required=True, help="dir:text items")
     pbd.add_argument("--baseline-delta", type=float, default=0.0)
+    pec = sub.add_parser("emit-captions")
+    pec.add_argument("--words-json", required=True, help="JSON array of {word, start_ms, end_ms, dir}")
     pl = sub.add_parser("audit-mentioned-logos")
     pl.add_argument("--transcript", required=True)
     pl.add_argument("--logos", nargs="*", default=[])
@@ -382,6 +385,16 @@ def main(argv: list[str] | None = None) -> int:
             parsed_runs.append((d, txt))
         else:
             rc, payload = format_bidi_span(parsed_runs, baseline_delta_px=args.baseline_delta)
+    elif args.cmd == "emit-captions":
+        try:
+            words_data = json.loads(args.words_json)
+        except json.JSONDecodeError as exc:
+            rc, payload = 2, {"ok": False, "error": f"invalid --words-json: {exc}"}
+        else:
+            if not isinstance(words_data, list):
+                rc, payload = 2, {"ok": False, "error": "--words-json must be a JSON list"}
+            else:
+                rc, payload = emit_frosted_captions(words_data)
     elif args.cmd == "audit-mentioned-logos":
         rc, payload = audit_mentioned_logos(args.transcript, args.logos)
     else:

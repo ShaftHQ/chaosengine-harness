@@ -411,8 +411,8 @@ def _unquoted(text: str) -> str:
 
 
 _TWO_STRIKE_BOILERPLATE_RE = re.compile(
-    r"two-strike architect rule:\s*after 2 consecutive failed patch/fix attempts,\s*"
-    r"stop editing,\s*step back as architect,\s*run rca \+ graphify/mempalace,\s*"
+    r"two-strike architect rule:(?:\\n|\s)*after 2 consecutive failed patch/fix attempts,(?:\\n|\s)*"
+    r"stop editing,(?:\\n|\s)*step back as architect,(?:\\n|\s)*run rca \+ graphify/mempalace,(?:\\n|\s)*"
     r"and replan before a 3rd edit\.?",
     re.IGNORECASE,
 )
@@ -420,9 +420,9 @@ _TWO_STRIKE_BOILERPLATE_RE = re.compile(
 
 _PILLAR_CLI_BOILERPLATE_RE = re.compile(
     r"Essential Pillars:\s*caveman=ultra;\s*ponytail=ultra;\s*radio silence"
-    r"(?:[^\n\\]|\\(?!n))*(?:\\n|\n)"
-    r"Graphify:\s*`python3\s+(?:[^\n\\]|\\(?!n))+?\s+brain explain <symbol>`"
-    r"(?:[^\n\\]|\\(?!n))*(?:\\n|\n)?",
+    r"(?:[^\n\\]|\\\\|\\(?!n))*(?:\\n|\n)"
+    r"Graphify:\s*`python3\s+(?:[^\n\\]|\\\\|\\(?!n))+?\s+brain explain <symbol>`"
+    r"(?:[^\n\\]|\\\\|\\(?!n))*(?:\\n|\n)?",
     re.IGNORECASE,
 )
 
