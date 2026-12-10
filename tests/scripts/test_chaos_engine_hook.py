@@ -170,9 +170,10 @@ class ChaosEngineHookTest(unittest.TestCase):
     def test_file_read_without_store_citation_is_blocked(self):
         # A cheap read runs. A broad search is allowed and the stop hook owes one retrieve.
         with tempfile.TemporaryDirectory() as temporary:
-            read = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": temporary, "session_id": "read-owed", "tool_input": {"file_path": "src/Foo.java"}, })
-            searched = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": temporary, "session_id": "read-owed", "tool_input": {"pattern": "class", "glob": "*.java"}, })
-            stopped = self.run_hook({"hook_event_name": "Stop", "cwd": temporary, "session_id": "read-owed", "stop_hook_active": False, })
+            env = {**isolated_session_environment(), "TMPDIR": temporary, "TEMP": temporary, "TMP": temporary}
+            read = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": temporary, "session_id": "read-owed", "tool_input": {"file_path": "src/Foo.java"}, }, env)
+            searched = self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": temporary, "session_id": "read-owed", "tool_input": {"pattern": "class", "glob": "*.java"}, }, env)
+            stopped = self.run_hook({"hook_event_name": "Stop", "cwd": temporary, "session_id": "read-owed", "stop_hook_active": False, }, env)
         self.assertEqual(0, read.returncode, read.stdout + read.stderr)
         self.assertEqual(0, searched.returncode, searched.stdout + searched.stderr)
         self.assertEqual(2, stopped.returncode, stopped.stdout + stopped.stderr)
@@ -190,7 +191,7 @@ class ChaosEngineHookTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             for host, event in hosts:
                 payload = {**event, "cwd": temporary, "session_id": f"read-gate-{host}", "tool_input": {"file_path": "src/Foo.java"}, "toolArgs": {"file_path": "src/Foo.java"}, }
-                result = self.run_hook(payload, {**os.environ, "CHAOS_ENGINE_HOST": host}, )
+                result = self.run_hook(payload, {**os.environ, "CHAOS_ENGINE_HOST": host, "TMPDIR": temporary, "TEMP": temporary, "TMP": temporary}, )
                 with self.subTest(host=host, phase="read"):
                     self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                     self.assertNotIn("MemPalace or Graphify", result.stdout)
@@ -199,7 +200,7 @@ class ChaosEngineHookTest(unittest.TestCase):
         stop_reasons = []
         with tempfile.TemporaryDirectory() as temporary:
             for host, event in hosts:
-                environment = {**os.environ, "CHAOS_ENGINE_HOST": host}
+                environment = {**os.environ, "CHAOS_ENGINE_HOST": host, "TMPDIR": temporary, "TEMP": temporary, "TMP": temporary}
                 searched = self.run_hook(
                     {**event, "cwd": temporary, "session_id": f"broad-{host}", "tool_name": "Grep", "tool_input": {"pattern": "class", "glob": "*.java"}, "toolArgs": {"pattern": "class", "glob": "*.java"}, },
                     environment,

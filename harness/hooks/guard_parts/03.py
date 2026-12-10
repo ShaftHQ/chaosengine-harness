@@ -2289,11 +2289,13 @@ def _guarded_event(event: dict, host: str) -> int:
 
 
 def _scope_freeze_guard_reason(tool_name: str, tool_input: object, cwd: Path) -> str | None:
-    if not (Path(cwd) / ".chaos-engine-state/scope-freeze.json").is_file():
+    cur = Path(cwd).resolve()
+    root = next((p for p in (cur, *cur.parents) if (p / ".chaos-engine-state/scope-freeze.json").is_file()), None)
+    if root is None:
         return None
     from runtime import scope_freeze
 
-    return scope_freeze.check_tool_edit(Path(cwd), tool_name, tool_input)
+    return scope_freeze.check_tool_edit(root, tool_name, tool_input)
 
 
 def _antigravity_enter_workspace(raw: str) -> None:

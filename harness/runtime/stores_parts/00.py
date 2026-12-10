@@ -1419,8 +1419,10 @@ def _write_quick_check_stamp(resolved: Path, sig: tuple[int, int, int, int]) -> 
                     doc = loaded
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 doc = {}
+        import threading as _threading
+
         doc[resolved.name] = {"sig": list(sig), "result": "ok"}
-        tmp = stamp_path.with_name(f"{_QUICK_CHECK_STAMP_FILE}.{os.getpid()}.tmp")
+        tmp = stamp_path.with_name(f"{_QUICK_CHECK_STAMP_FILE}.{os.getpid()}.{_threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(stamp_path)
     except OSError:

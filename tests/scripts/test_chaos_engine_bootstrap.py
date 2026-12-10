@@ -608,15 +608,21 @@ class ChaosEngineBootstrapTest(unittest.TestCase):
                                             "project",
                                         ],
                                     ):
-                                        self.assertEqual(1, module.main())
+                                        code = module.main()
+                                    expected_code = 130 if isinstance(interrupt, KeyboardInterrupt) else 1
+                                    self.assertEqual(expected_code, code)
 
                     installer.install_with_dependencies.assert_called_once()
                     installer.uninstall_with_dependencies.assert_not_called()
                     installer.rollback.assert_not_called()
                     err = stderr.getvalue()
-                    self.assertIn("Installation interrupted", err)
-                    self.assertIn("Last verified generation was kept.", err)
-                    self.assertIn("Rerun the same install command", err)
+                    if isinstance(interrupt, KeyboardInterrupt):
+                        self.assertIn("interrupted (exit 130)", err)
+                        self.assertIn("Last verified generation was kept.", err)
+                    else:
+                        self.assertIn("Installation interrupted", err)
+                        self.assertIn("Last verified generation was kept.", err)
+                        self.assertIn("Rerun the same install command", err)
                     self.assertNotIn("Traceback", err)
 
     def test_main_records_install_source_in_local_state_for_maintain(self):

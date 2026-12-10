@@ -1279,7 +1279,10 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
     ranked = []
     for document in documents:
         folded = str(document["text"]).casefold()
-        score = sum(folded.count(token) for token in tokens)
+        word_counts: dict[str, int] = {}
+        for word in re.findall(r"[a-z0-9]+", folded):
+            word_counts[word] = word_counts.get(word, 0) + 1
+        score = sum(word_counts.get(token, 0) * 3 + folded.count(token) for token in tokens)
         if score <= 0:
             continue
         ranked.append((score, {key: value for key, value in document.items() if key != "text"}))

@@ -4,7 +4,7 @@ import argparse, json, os, sys
 from pathlib import Path
 
 FREEZE_REL = ".chaos-engine-state/scope-freeze.json"
-MUTATING_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "write_to_file", "replace_in_file"})
+MUTATING_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "write_to_file", "replace_in_file", "edit_file", "write_file", "apply_patch"})
 PATH_KEYS = ("file_path", "filePath", "path", "Path", "AbsolutePath", "target_file", "targetFile", "notebook_path")
 
 
@@ -47,11 +47,11 @@ def check_tool_edit(project: Path, tool_name: str, tool_input: object) -> str | 
     raw = next((tool_input.get(k) for k in PATH_KEYS if isinstance(tool_input.get(k), str) and tool_input.get(k).strip()), None)
     if not prefs or "." in prefs or not raw:
         return None
-    r = Path(project).resolve()
-    c = (r / raw).resolve() if not Path(raw).is_absolute() else Path(raw).resolve()
     try:
+        r = Path(project).resolve()
+        c = (r / raw).resolve() if not Path(raw).is_absolute() else Path(raw).resolve()
         rel = c.relative_to(r).as_posix()
-    except ValueError:
+    except (OSError, ValueError):
         return f"scope-freeze active ({', '.join(prefs)}): blocked {raw}"
     return None if any(rel == p or rel.startswith(p + "/") for p in prefs) else f"scope-freeze active ({', '.join(prefs)}): blocked '{rel}'"
 

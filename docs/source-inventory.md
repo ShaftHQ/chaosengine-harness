@@ -90,7 +90,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | csv | stdlib | 48,57 | required | all | python | runtime | fails closed |
 | ctypes | stdlib | 121,140,168,236,237,264,302,317,318 | required | all | python | runtime | fails closed |
 | dataclasses | stdlib | 52,99,175,176,204,210,216 | required | all | python | runtime | fails closed |
-| datetime | stdlib | 1,42,79,84,95,134,140,145,148,161,168,182,183,187,188,213,219,239,250,280,300,309,317,318,324 | required | all | python | runtime | fails closed |
+| datetime | stdlib | 1,42,79,84,95,134,140,145,148,155,161,168,182,183,187,188,213,219,239,250,280,300,309,317,318,324 | required | all | python | runtime | fails closed |
 | difflib | stdlib | 14,17,30,41,106,286 | required | all | python | runtime | fails closed |
 | email | stdlib | 317,318 | required | all | python | runtime | fails closed |
 | errno | stdlib | 75,89,140,168 | required | all | python | runtime | fails closed |
@@ -136,7 +136,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | tarfile | stdlib | 140,221,317,318 | required | all | python | runtime | fails closed |
 | tempfile | stdlib | 14,17,25,48,51,56,62,67,70,75,82,83,88,91,129,138,155,161,189,192,193,221,228,236,263,278,290,292,309,311,317,318,324,328 | required | all | python | runtime | fails closed |
 | textwrap | stdlib | 48,106,121,232,317,318 | required | all | python | runtime | fails closed |
-| threading | stdlib | 73,89,115,189,196,197,231,236,265,290,300,309,317,318 | required | all | python | runtime | fails closed |
+| threading | stdlib | 73,89,115,189,196,197,231,236,263,265,290,300,309,317,318 | required | all | python | runtime | fails closed |
 | time | stdlib | 17,51,56,62,63,66,69,70,71,73,75,76,78,82,84,86,88,89,102,113,114,115,116,133,138,140,146,148,149,155,161,163,168,174,186,189,190,196,197,199,203,204,205,209,212,220,226,227,228,229,230,231,232,233,234,236,237,251,254,255,256,263,268,272,282,285,286,290,292,300,306,309,311,317,318,324 | required | all | python | runtime | fails closed |
 | tomllib | stdlib | 62,127,128,130,155,175,192,198,221,230,255,288 | required | all | python | runtime | fails closed |
 | traceback | stdlib | 178,317,318 | required | all | python | runtime | fails closed |

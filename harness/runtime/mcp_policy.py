@@ -1159,8 +1159,18 @@ def audit_grok_mcp_shadowing(project: Path, home: Path | None = None) -> list[st
         return [f".grok/config.toml parse error: {exc}"]
     if not isinstance(proj_servers, dict) or not proj_servers:
         return []
-    u_root = home if home is not None else Path(os.environ.get("GROK_HOME") or (Path.home() / ".grok"))
-    u_cfg = (u_root / "config.toml") if u_root.name == ".grok" else (u_root / ".grok/config.toml")
+    grok_env = os.environ.get("GROK_HOME", "").strip()
+    if home is not None:
+        u_root = home
+        u_cfg = (u_root / "config.toml") if (u_root.name == ".grok" or (u_root / "config.toml").is_file()) else (u_root / ".grok/config.toml")
+    elif grok_env:
+        u_cfg = Path(grok_env).expanduser() / "config.toml"
+    else:
+        try:
+            from runtime.user_paths import home_dir
+        except ImportError:
+            from user_paths import home_dir
+        u_cfg = home_dir() / ".grok/config.toml"
     u_servers: dict[str, object] = {}
     if u_cfg.is_file():
         with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
@@ -1179,8 +1189,9 @@ def audit_grok_mcp_shadowing(project: Path, home: Path | None = None) -> list[st
         for k, v in entry.items():
             if k != "bearer_token_env_var" and sec_re.search(str(k)) and isinstance(v, str) and v.strip() and not v.strip().startswith("$"):
                 out.append(f"[mcp_servers.{name}] literal secret '{k}'")
-        if isinstance(entry.get("env"), dict):
-            for ek, ev in entry["env"].items():
-                if sec_re.search(str(ek)) and isinstance(ev, str) and ev.strip() and not ev.strip().startswith("$"):
-                    out.append(f"[mcp_servers.{name}.env] literal secret '{ek}'")
+        for sub in ("env", "headers"):
+            if isinstance(entry.get(sub), dict):
+                for ek, ev in entry[sub].items():
+                    if sec_re.search(str(ek)) and isinstance(ev, str) and ev.strip() and not ev.strip().startswith("$"):
+                        out.append(f"[mcp_servers.{name}.{sub}] literal secret '{ek}'")
     return out

@@ -218,7 +218,7 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
             self.assertNotEqual("remove", plan_paths[path]["action"], host)
 
     def test_receipt_hook_surfaces_stay_planned_when_not_selected(self):
-        """A host flag does not drop a receipt hook file the upgrade still writes."""
+        """Explicit --hosts leaves unselected foreign hook surfaces untouched (#742); default plans all (#461)."""
         from runtime.hosts import managed_paths
 
         written = _written_hook_surfaces()
@@ -233,7 +233,14 @@ class TestIssue461UpgradeDryRun(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 originals[path] = b'{"foreign": true}\n'
                 target.write_bytes(originals[path])
-            result = _install_dry_run(self, project, hosts="cursor")
+            selective = _install_dry_run(self, project, hosts="cursor")
+            self.assertEqual("dry-run", selective["status"])
+            selective_paths = {str(row["path"]): row for row in selective["plan"]}
+            for host, path in required.items():
+                self.assertNotIn(path, selective_paths, host)
+                self.assertEqual(originals[path], (project / path).read_bytes(), host)
+
+            result = _install_dry_run(self, project)
             self.assertEqual("dry-run", result["status"])
             plan_paths = {str(row["path"]): row for row in result["plan"]}
             for host, path in required.items():

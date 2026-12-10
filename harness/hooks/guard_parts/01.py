@@ -864,9 +864,12 @@ def _safe_cd_target(segment: list[str]) -> str | None:
     cmd = segment[0].strip("\"'").casefold()
     target = ""
     if cmd in {"cd", "chdir", "pushd"}:
-        if len(segment) == 2:
+        if len(segment) == 2 and segment[1] != "-":
             target = segment[1]
-        elif len(segment) == 3 and segment[1].casefold() == "/d" and cmd in {"cd", "chdir"}:
+        elif len(segment) == 3 and (
+            (segment[1].casefold() == "/d" and cmd in {"cd", "chdir"})
+            or (segment[1] in {"--", "-P", "-L"} and cmd == "cd" and segment[2] != "-")
+        ):
             target = segment[2]
         else:
             return None

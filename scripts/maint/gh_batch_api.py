@@ -60,7 +60,7 @@ def extract_evidence_pack(existing_body: str) -> str | None:
 
 def parse_repo(slug: str) -> tuple[str, str]:
     pts = [p.strip() for p in (slug or "").strip("/").split("/") if p.strip()]
-    if len(pts) != 2:
+    if len(pts) != 2 or any(p in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", p) for p in pts):
         raise GitHubConfigError(f"Expected 'owner/repo', got {slug!r}")
     return pts[0], pts[1]
 
@@ -70,10 +70,15 @@ class GitHubBatchClient:
         self._token, self.api_base, self.max_retries = token, api_base.rstrip("/"), max_retries
 
     def _req(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
-        url = path if path.startswith("http") else f"{self.api_base}/{path.lstrip('/')}"
+        import urllib.parse
+
+        url = path if path.startswith(("http://", "https://")) else f"{self.api_base}/{path.lstrip('/')}"
+        parsed_url, parsed_base = urllib.parse.urlsplit(url), urllib.parse.urlsplit(self.api_base)
+        if parsed_url.scheme not in {"http", "https"} or (parsed_url.scheme == "http" and parsed_url.hostname not in {"127.0.0.1", "localhost"}):
+            raise GitHubConfigError(f"Refused insecure or invalid API URL: {url}")
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         hdrs = {"User-Agent": GOOGLE_AGENT_USER_AGENT, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        if self._token:
+        if self._token and parsed_url.scheme == parsed_base.scheme and parsed_url.netloc == parsed_base.netloc:
             hdrs["Authorization"] = f"Bearer {self._token}"
         if data is not None:
             hdrs["Content-Type"] = "application/json; charset=utf-8"

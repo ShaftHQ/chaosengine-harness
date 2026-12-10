@@ -1270,7 +1270,7 @@ def _store_runtime_is_healthy(
     cmd = commands.get(name) if isinstance(commands, dict) else None
     if isinstance(cmd, str) and cmd.strip():
         return Path(cmd).is_file()
-    return True
+    return False
 
 def _fast_store_refresh_succeeded(project: Path, name: str, refreshed: str) -> bool:
     if refreshed.startswith("skipped:") or refreshed.startswith("failed"):
