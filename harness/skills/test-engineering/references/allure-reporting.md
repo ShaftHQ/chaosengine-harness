@@ -20,7 +20,7 @@ Use `io.qameta.allure:allure-bom` (Allure 3.0.0+ targeting Java 17+, TestNG 7.10
 </dependencyManagement>
 ```
 
-Without `-javaagent:${settings.localRepository}/org/aspectj/aspectjweaver/.../aspectjweaver.jar`, `@Step` and `@Attachment` methods silently omit trace entries!
+In Allure Java `3.x`, legacy `allure-junit5` is removed—depend on `io.qameta.allure:allure-jupiter` (test scope) alongside `allure-java-commons` (compile scope if reusable helper/bot classes carry `@Step`). Without `-javaagent:${settings.localRepository}/org/aspectj/aspectjweaver/.../aspectjweaver.jar`, `@Step` and `@Attachment` methods silently omit trace entries!
 
 ## 2. Annotations & Failure Attachments
 
@@ -32,7 +32,8 @@ Without `-javaagent:${settings.localRepository}/org/aspectj/aspectjweaver/.../as
 - `allure.properties`: pin `allure.results.directory=target/allure-results` and issue/TMS link patterns.
 - `environment.properties`: emit runtime OS, browser/version, JDK, and base env label (scrubbed of secrets!).
 - `categories.json`: bucket infrastructure failures (`TimeoutException`, `WebDriverException`) separately from product defects (`AssertionError`).
-- **Trends:** preserve prior `allure-report/history/` into the next `allure-results/history/` in CI before running `allure generate --clean`.
+- **Portable Single-File CI Artifacts (Allure 3 CLI):** install `allure` (`npm install -g allure`) and run `allure awesome target/allure-results --single-file -o target/allure-report` (fallback `allure generate ... --single-file`) to emit a self-contained `target/allure-report/index.html` artifact per OS/browser matrix leg.
+- **Trends:** preserve prior `allure-report/history/` into the next `allure-results/history/` in CI before running multi-file trend builds.
 
 ## Linked Skills
 

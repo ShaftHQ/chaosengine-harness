@@ -60,6 +60,11 @@ def test_line_ceiling_reports_1501_and_skips_generated_marker(tmp_path: Path) ->
     assert "runtime/big.py" in found
     assert "runtime/generated.py" not in found
 
+    harness_dir = tmp_path / "harness"
+    harness_dir.mkdir()
+    (harness_dir / "tool.py").write_text("\n".join(["x"] * 1701) + "\n", encoding="utf-8")
+    assert "harness/tool.py" in hygiene.line_ceiling(tmp_path)
+
 
 def test_purity_reports_dated_lessons_rule(tmp_path: Path) -> None:
     rules = tmp_path / "rules"

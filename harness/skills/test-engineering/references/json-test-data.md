@@ -19,7 +19,7 @@ Merge `base.json` with `<env>.json` recursively at load time (array replacement 
 ## 2. Runner Wiring
 
 - **TestNG (`@DataProvider`):** stream JSON rows into `Iterator<Object[]>` reading `record` / POJO items via Jackson `ObjectMapper` (`DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES` enabled).
-- **JUnit 5/6 (`@MethodSource`):** return `Stream<Arguments>` loaded from `ClassLoader.getResourceAsStream(...)` (works in both IDE and Surefire forks).
+- **JUnit 5/6 (`@MethodSource`):** return `Stream<Arguments>` or `Stream<RecordType>` loaded from `ClassLoader.getResourceAsStream(...)` (works in both IDE and Surefire forks). Note that **Jackson 3.x** relocates its Maven coordinate and Java package namespace from `com.fasterxml.jackson.core` to `tools.jackson.core:jackson-databind` (`tools.jackson.databind.ObjectMapper`), deserializing immutable Java `record` models out of the box without annotations.
 - **Playwright (`@playwright/test`):** validate JSON fixtures once at module load with `zod`/`ajv`, then iterate parameterized `test(\`...\`, ...)` cases.
 
 ## 3. Hygiene & Parallel Safety Rules

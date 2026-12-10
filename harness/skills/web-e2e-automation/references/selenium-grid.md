@@ -21,7 +21,17 @@ Load when scaling Selenium 4.x runs across Selenium Manager, local/CI Docker Gri
 
 - **Cap management:** set `SE_NODE_MAX_SESSIONS` + `SE_NODE_OVERRIDE_MAX_SESSIONS=true` cleanly on nodes matching CPU/RAM (`<= 1 browser session per vCPU`).
 - **Uploads (`LocalFileDetector`):** always set `((RemoteWebDriver) driver).setFileDetector(new LocalFileDetector())` before `sendKeys(localPath)` on remote Grid nodes so local files stream to the container!
-- **Telemetry:** poll `GET /status` (`value.ready == true`) or query active sessions/queues via `GET /graphql`.
+- **Telemetry:** poll `GET /status` (`value.ready == true` and target browser `stereotype.browserName` slot present) or query active sessions/queues via `GET /graphql`.
+- **Docker Bridge vs. Native `localhost` Topology:** containers inside a Docker Compose Grid network resolve `localhost` to the browser container itself. Bind self-hosted testbeds to `0.0.0.0:<port>` with a `/health` readiness endpoint, pass `-DbaseUrl=http://<service-alias>:<port>` to remote Linux Grid runs, and pass `-DbaseUrl=http://localhost:<port>` to native Windows Edge and macOS Safari runs.
+
+## 4. macOS `safaridriver` (WebKit) CI Determinism
+
+Unlike Chrome, Firefox, and Edge (which isolate ephemeral profiles per session and auto-scroll on click), native `safaridriver` on hosted macOS runners requires four guards:
+
+1. **Shared-Profile `localStorage` Reset:** `safaridriver` shares `window.localStorage` across sessions on `localhost` even when logged out; clear session and cart storage keys unconditionally on entry-page navigation rather than gating cleanup on authenticated DOM visibility.
+2. **Keychain AutoFill Input Verification:** macOS AutoFill on `<input type="email|password">` and prefilled inputs can drop or corrupt `clear() + sendKeys(text)`; verify `text.equals(element.getDomProperty("value"))` after typing and synchronize via JS `value` assignment plus bubbling `input`/`change` events only on mismatch.
+3. **OS AutoFill Popover & Form Submission:** native macOS Password AutoFill popovers can intercept the first pointer click on submit buttons beneath password fields, and WebKit ignores `Keys.ENTER` (`\uE007` numpad enter) for form submission; check post-click state and fall back to `HTMLFormElement.requestSubmit()` (or a cancelable bubbling `submit` event).
+4. **Single-Session Lock & Clamped Viewport (`~720px`):** guard local `SafariDriver` creation with a fair `Semaphore(1, true)` plus `-DthreadCount=1`, never pass headless flags to `SafariOptions`, scroll targets to `{block: 'center'}` before clicking, and verify state transitions via zero-wait `findElements` checks (`isDisplayedNow`) with a JS `.click()` fallback when the virtual display clamps window height.
 
 ## Linked Skills
 

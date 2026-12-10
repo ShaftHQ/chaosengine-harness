@@ -213,3 +213,19 @@ def test_ignored_failures_do_not_trip_strike_two(tmp_path: Path) -> None:
     second = esc.note_verification_failure(project, sid, command=command, target="b.py")
     assert second["tripped"] is False and second["streak"] == 1
     assert esc.load_streak(project, sid)["escalated"] is False
+
+
+def test_json_escaped_pillar_boilerplate_does_not_trigger_edit_classification() -> None:
+    gate = _load("ce_gate_775", HOOKS / "delegation_gate.py")
+    payload = {
+        "prompt": (
+            "Review the diff and report findings.\n\n"
+            "Essential Pillars: caveman=ultra; ponytail=ultra; radio silence.\n"
+            "Graphify: `python3 .chaos-engine/tool.py brain explain <symbol>`.\n"
+            "Two-Strike Architect Rule: after 2 consecutive failed patch/fix attempts, "
+            "stop editing, step back as architect, run RCA + Graphify/MemPalace, "
+            "and replan before a 3rd edit."
+        )
+    }
+    serialized = json.dumps(payload, ensure_ascii=False)
+    assert gate._editing(serialized) is False

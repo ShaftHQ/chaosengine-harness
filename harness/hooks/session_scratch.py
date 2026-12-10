@@ -59,8 +59,14 @@ _REPO = _LazyPattern(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _KIND_LINE = _LazyPattern(
     r"(?i)^(thinking|repetition|issue|enhancement|highlight|prevention)\s*:\s*(.+)$"
 )
-_TRACKED_URL = _LazyPattern(r"tracked:\s*(https://github\.com/\S+)", re.IGNORECASE)
-_AWAITING_APPROVAL = _LazyPattern(r"-?\s*awaiting approval:\s*\S+", re.IGNORECASE)
+_TRACKED_URL = _LazyPattern(
+    r"(?:`tracked\s*:`|`tracked`\s*:|\*\*tracked\s*:\*\*|\*\*tracked\*\*\s*:|tracked\s*:)\s*(https://github\.com/\S+)",
+    re.IGNORECASE,
+)
+_AWAITING_APPROVAL = _LazyPattern(
+    r"-?\s*(?:`awaiting approval\s*:`|`awaiting approval`\s*:|\*\*awaiting approval\s*:\*\*|\*\*awaiting approval\*\*\s*:|awaiting approval\s*:)\s*\S+",
+    re.IGNORECASE,
+)
 
 
 def note_has_valid_close(message: str) -> bool:

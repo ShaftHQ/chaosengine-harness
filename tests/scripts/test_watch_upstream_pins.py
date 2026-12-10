@@ -597,4 +597,26 @@ class FullCoverage7738Test(unittest.TestCase):
         with mock.patch.object(wup, "_request_json", return_value=(200, [{"version": "v27.1.0", "lts": False}, {"version": "v26.13.0", "lts": "Krypton"}])):
             self.assertEqual("26.13.0", wup.fetch_newest_node("u").version)
 
+    def test_addon_artcraft_suite_upstream_skills_pin_is_discovered_and_watched(self):
+        import scripts.ci.watch_upstream_pins as wup
+
+        pins = {p.name: p for p in load_pins(ROOT)}
+        self.assertIn("artcraft-suite-skills", pins)
+        pin = pins["artcraft-suite-skills"]
+        self.assertEqual("git", pin.kind)
+        self.assertEqual("storytold/craft-ai-integrations", pin.repository)
+        self.assertRegex(pin.current, r"^[0-9a-f]{40}$")
+        self.assertTrue(compare_pin(pin, Stable(head_commit="f" * 40)).behind)
+        self.assertFalse(compare_pin(pin, Stable(head_commit=pin.current)).behind)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctl = root / "addons" / "artcraft-suite" / "scripts" / "artcraft_ctl.py"
+            ctl.parent.mkdir(parents=True)
+            ctl.write_text('UPSTREAM_SKILLS_REPO = "storytold/craft-ai-integrations"\nUPSTREAM_SKILLS_REF = "main"\n', encoding="utf-8")
+            self.assertEqual([], wup.addon_skill_pins(root))
+            ctl.write_text('UPSTREAM_SKILLS_REPO = "storytold/craft-ai-integrations"\nUPSTREAM_SKILLS_REF = ""\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                wup.addon_skill_pins(root)
+
 

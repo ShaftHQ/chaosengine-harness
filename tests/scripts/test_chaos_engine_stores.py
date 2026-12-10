@@ -1834,3 +1834,47 @@ def test_maybe_spawn_refresh_skips_isolated_mempalace_override(tmp_path: Path, m
     result = st.maybe_spawn_refresh(ROOT, popen=lambda *a, **kw: called.append((a, kw)))
     assert result == "skipped"
     assert called == []
+
+
+def test_ensure_store_snapshot_prunes_orphaned_index_lock(tmp_path: Path, monkeypatch):
+    import runtime.stores as st
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["git", "init", "-q", "-b", "main", str(repo)],
+        ["git", "-C", str(repo), "config", "user.name", "Test"],
+        ["git", "-C", str(repo), "config", "user.email", "test@example.invalid"],
+    ):
+        subprocess.run(args, check=True)
+    (repo / "README.md").write_text("hi\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], check=True)
+    rev = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+    common = repo / ".git"
+    with st.refresh_lock(common):
+        snap = st.ensure_store_snapshot(repo, common, rev)
+        lock = common / "worktrees" / "store-snapshot" / "index.lock"
+        lock.write_text("stale\n", encoding="utf-8")
+        (repo / "README.md").write_text("v2\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "v2"], check=True)
+        rev2 = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        monkeypatch.setattr(st, "_live_git_holds_snapshot", lambda *_a: False)
+        snap2 = st.ensure_store_snapshot(repo, common, rev2)
+        assert snap2 == snap
+        assert not lock.exists()
+        assert subprocess.check_output(["git", "-C", str(snap2), "rev-parse", "HEAD"], text=True).strip() == rev2
+
+        # Live git holder protects lock; symlink lock is never unlinked.
+        lock.write_text("live\n", encoding="utf-8")
+        monkeypatch.setattr(st, "_live_git_holds_snapshot", lambda *_a: True)
+        assert st._prune_orphaned_snapshot_locks(common, snap2) == []
+        assert lock.is_file()
+        lock.unlink()
+        target = tmp_path / "outside.txt"
+        target.write_text("keep\n", encoding="utf-8")
+        lock.symlink_to(target)
+        monkeypatch.setattr(st, "_live_git_holds_snapshot", lambda *_a: False)
+        assert st._prune_orphaned_snapshot_locks(common, snap2) == []
+        assert target.read_text(encoding="utf-8") == "keep\n"

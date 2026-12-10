@@ -20,7 +20,7 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from runtime.repo_layout import ensure_import_path, installer_entry  # noqa: E402
+from runtime.repo_layout import ensure_import_path, installer_entry, installer_root  # noqa: E402
 ensure_import_path(ROOT)
 VERSION_PATH = ROOT / "VERSION"
 # Commit-date scheme <major>.<YYYYMMDD>.<index> (index is 0-based on that UTC day).
@@ -205,8 +205,29 @@ def derive_commit_version(root: Path = ROOT, *, major: int = 1, ref: str = "HEAD
     return f"{major}.{target_day}.{index}"
 
 
+def _sync_embedded_version(path: Path, version: str) -> bool:
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        r'^_EMBEDDED_VERSION = "[^"]*"',
+        f'_EMBEDDED_VERSION = "{version}"',
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError(f"{path.name} is missing _EMBEDDED_VERSION")
+    if updated != text:
+        path.write_text(updated, encoding="utf-8")
+        return True
+    return False
+
+
+def _part01_path(base: Path) -> Path:
+    return installer_root(base) / "bootstrap_parts" / "01.py"
+
+
 def sync_version_files(root: Path, version: str) -> list[str]:
-    """Write ``VERSION``, ``bootstrap.py`` ``_EMBEDDED_VERSION``, and ``package.json``."""
+    """Write ``VERSION``, ``bootstrap.py`` / ``bootstrap_parts/01.py`` ``_EMBEDDED_VERSION``, and ``package.json``."""
     version_key(version)
     if VERSION_RE.fullmatch(version) is None:
         raise ValueError(f"invalid VERSION {version!r}")
@@ -219,19 +240,11 @@ def sync_version_files(root: Path, version: str) -> list[str]:
         version_path.write_text(rendered, encoding="utf-8")
         changed.append("VERSION")
     bootstrap = installer_entry(base, "bootstrap.py")
-    text = bootstrap.read_text(encoding="utf-8")
-    updated, count = re.subn(
-        r'^_EMBEDDED_VERSION = "[^"]*"',
-        f'_EMBEDDED_VERSION = "{version}"',
-        text,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if count != 1:
-        raise ValueError("bootstrap.py is missing _EMBEDDED_VERSION")
-    if updated != text:
-        bootstrap.write_text(updated, encoding="utf-8")
+    if _sync_embedded_version(bootstrap, version):
         changed.append("bootstrap.py")
+    part01 = _part01_path(base)
+    if part01.is_file() and _sync_embedded_version(part01, version):
+        changed.append("bootstrap_parts/01.py")
     pkg_path = base / "package.json"
     if pkg_path.is_file():
         import json
@@ -256,6 +269,15 @@ def check_tree(root: Path) -> str:
         raise ValueError(
             f"_EMBEDDED_VERSION {embedded!r} != VERSION {value!r}"
         )
+    part01 = _part01_path(base)
+    if part01.is_file():
+        match = _EMBEDDED_RE.search(part01.read_text(encoding="utf-8"))
+        if match is None:
+            raise ValueError("bootstrap_parts/01.py is missing _EMBEDDED_VERSION")
+        if match.group(1) != value:
+            raise ValueError(
+                f"bootstrap_parts/01.py _EMBEDDED_VERSION {match.group(1)!r} != VERSION {value!r}"
+            )
     pkg_path = base / "package.json"
     if pkg_path.is_file():
         import json

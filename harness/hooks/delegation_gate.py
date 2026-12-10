@@ -419,8 +419,10 @@ _TWO_STRIKE_BOILERPLATE_RE = re.compile(
 
 
 _PILLAR_CLI_BOILERPLATE_RE = re.compile(
-    r"Essential Pillars:\s*caveman=ultra;\s*ponytail=ultra;\s*radio silence[^\n]*\n"
-    r"Graphify:\s*`python3\s+[^\n]+?\s+brain explain <symbol>`[^\n]*\n",
+    r"Essential Pillars:\s*caveman=ultra;\s*ponytail=ultra;\s*radio silence"
+    r"(?:[^\n\\]|\\(?!n))*(?:\\n|\n)"
+    r"Graphify:\s*`python3\s+(?:[^\n\\]|\\(?!n))+?\s+brain explain <symbol>`"
+    r"(?:[^\n\\]|\\(?!n))*(?:\\n|\n)?",
     re.IGNORECASE,
 )
 

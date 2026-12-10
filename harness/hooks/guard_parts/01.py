@@ -575,7 +575,7 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
         normalized, pre_repo = tail
         if pre_repo is _UNREADABLE_MERGE:
             return "ChaosEngine refused gh pr merge: the command could not be read."
-        target, repo, has_strategy = _parse_gh_pr_merge(
+        target, repo, has_strategy, has_delete_branch = _parse_gh_pr_merge(
             normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
         )
         if target is _UNREADABLE_MERGE:
@@ -590,13 +590,6 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
         if not isinstance(snapshot, Mapping):
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
-        has_delete_branch = any(
-            tok in {"-d", "--delete-branch"}
-            or tok.lower() in {"--delete-branch=true", "--delete-branch=1"}
-            or (tok.startswith("-") and not tok.startswith("--") and "d" in tok[1:])
-            for tok in normalized
-            if isinstance(tok, str)
-        )
         if isinstance(snapshot, dict):
             snapshot = dict(snapshot)
             snapshot["hasStrategyFlag"] = has_strategy

@@ -98,6 +98,45 @@ class CeVersionTest(unittest.TestCase):
         self.assertIn("merges second", doc)
         self.assertIn("next_version", doc)
 
+    def test_sync_and_build_bootstrap_round_trip_and_embed_drift(self) -> None:
+        spec = importlib.util.spec_from_file_location("ce_build_bootstrap_774", ROOT / "scripts/ci/build_bootstrap.py")
+        assert spec and spec.loader
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inst = root / "installer"
+            parts = inst / "bootstrap_parts"
+            rt = root / "harness" / "runtime"
+            parts.mkdir(parents=True)
+            rt.mkdir(parents=True)
+            (root / "harness" / "identity.md").write_text("id\n", encoding="utf-8")
+            (root / "VERSION").write_text("1.20261209.0\n", encoding="utf-8")
+            (parts / "00.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            (parts / "01.py").write_text('_EMBEDDED_VERSION = "1.20261209.0"\n', encoding="utf-8")
+            for mod in ("user_paths.py", "install_options.py", "install_config.py"):
+                (rt / mod).write_text(f"# {mod} v1\n", encoding="utf-8")
+            (parts / "05.py").write_text("# >>> generated: install_catalog\n_INSTALL_CATALOG_EMBED = {}\n# <<< generated: install_catalog\n", encoding="utf-8")
+            (inst / "install.py").write_text("# inst\n", encoding="utf-8")
+            (inst / "bootstrap.py").write_text('# GENERATED-BUNDLE-OK: scripts/ci/build_bootstrap.py\n_EMBEDDED_VERSION = "1.20261209.0"\n', encoding="utf-8")
+            # Initial _INSTALL_CATALOG_EMBED drift fails check
+            self.assertEqual(["ce_user_paths", "ce_install_options", "ce_install_config"], builder.install_catalog_drift(parts))
+            # ce_version sync -> build_bootstrap -> check round-trip is idempotent
+            self.mod.sync_version_files(root, "1.20261210.0")
+            self.assertIn("1.20261210.0", (parts / "01.py").read_text(encoding="utf-8"))
+            builder.sync_install_catalog(parts)
+            self.assertEqual([], builder.install_catalog_drift(parts))
+            saved_parts, saved_target = builder.PARTS, builder.TARGET
+            try:
+                builder.PARTS, builder.TARGET = parts, inst / "bootstrap.py"
+                self.assertEqual(0, builder.main([]))
+                self.assertEqual(0, builder.main(["--check"]))
+                self.assertEqual("1.20261210.0", self.mod.check_tree(root))
+                (rt / "user_paths.py").write_text("# changed\n", encoding="utf-8")
+                self.assertEqual(1, builder.main(["--check"]))
+            finally:
+                builder.PARTS, builder.TARGET = saved_parts, saved_target
+
 
 class ChaosEngineVersionFloorTest(unittest.TestCase):
     """Dependabot floor: harness VERSION stays at or above 2026.10.31.12."""

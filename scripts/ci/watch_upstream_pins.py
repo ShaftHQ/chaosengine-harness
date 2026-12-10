@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 
+import ast
 import argparse
 import copy
 import json
@@ -228,7 +229,7 @@ def load_pins(root: Path) -> tuple[Pin, ...]:
         if vendor_pins:
             listed = ", ".join(path.relative_to(root).as_posix() for path in vendor_pins)
             raise ValueError(f"vendor PIN.json present without dependencies.json: {listed}")
-        return tuple(repository_runtime_pins(root))
+        return tuple([*repository_runtime_pins(root), *addon_skill_pins(root)])
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     dependencies = spec["dependencies"]
     pins: list[Pin] = []
@@ -257,6 +258,7 @@ def load_pins(root: Path) -> tuple[Pin, ...]:
         )
     pins.extend(runtime_pins(spec))
     pins.extend(repository_runtime_pins(root))
+    pins.extend(addon_skill_pins(root))
     require_full_coverage(spec, pins)
     return tuple(pins)
 
@@ -1057,6 +1059,35 @@ def repository_runtime_pins(root: Path) -> list[Pin]:
     for runner, files in sorted(runner_found.items()):
         pins.append(Pin(f"ci-runner@{runner} ({', '.join(sorted(files))})", "deprecated-runner", runner, "https://github.com/actions/runner-images"))
     return pins
+
+
+def addon_skill_pins(root: Path) -> list[Pin]:
+    """Discover pinned upstream skill refs in ``addons/artcraft-suite/scripts/artcraft_ctl.py`` (#777)."""
+    ctl = root / "addons" / "artcraft-suite" / "scripts" / "artcraft_ctl.py"
+    if not ctl.is_file():
+        return []
+    tree = ast.parse(ctl.read_text(encoding="utf-8"), filename=str(ctl))
+    values: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in {"UPSTREAM_SKILLS_REPO", "UPSTREAM_SKILLS_REF"}:
+                    values[target.id] = node.value.value.strip()
+    repo = values.get("UPSTREAM_SKILLS_REPO", "")
+    ref = values.get("UPSTREAM_SKILLS_REF", "")
+    if not repo or not ref:
+        raise ValueError(f"{ctl} is missing UPSTREAM_SKILLS_REPO or UPSTREAM_SKILLS_REF")
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        return [
+            Pin(
+                name="artcraft-suite-skills",
+                kind="git",
+                current=ref,
+                upstream_url=f"https://github.com/{repo}",
+                repository=repo,
+            )
+        ]
+    return []
 
 
 def require_full_coverage(spec: Mapping[str, Any], pins: Sequence[Pin]) -> None:
