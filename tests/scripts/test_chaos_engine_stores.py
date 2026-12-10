@@ -1778,6 +1778,26 @@ class BrainNodeTest(unittest.TestCase):
             bad_path.write_bytes(b"NOT_A_SQLITE_DB_" * 16)
             self.assertNotEqual("ok", self.stores.sqlite_quick_check(bad_path))
 
+    def test_set_aside_and_ensure_exact_target_allow_quick_check_stamp(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("ce_deps_stamp_ci", runtime_root(ROOT) / "dependencies.py")
+        assert spec and spec.loader
+        deps = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(deps)
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            palace = proj / ".chaos-engine-state" / "mempalace"
+            palace.mkdir(parents=True)
+            (palace / ".quick-check-stamp.json").write_text("{}\n", encoding="utf-8")
+            created = deps.ensure_mempalace_exact_target(proj)
+            self.assertTrue(created.is_file())
+            aside = deps.set_aside_mempalace_index(proj)
+            self.assertIsNotNone(aside)
+            self.assertFalse((palace / ".quick-check-stamp.json").exists())
+            recreated = deps.ensure_mempalace_exact_target(proj)
+            self.assertTrue(recreated.is_file())
+
     def test_issue_697_wall_budget_env_and_only_flag(self):
         from unittest import mock
 

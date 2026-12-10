@@ -1354,7 +1354,7 @@ def _project_palace_accepts_home_adopt(palace: Path) -> bool:
     if is_link_or_reparse(palace) or not palace.is_dir():
         return False
     names = {child.name for child in palace.iterdir()}
-    return names <= {".mined", ".mempalace"}
+    return names <= {".mined", ".mempalace", ".quick-check-stamp.json"}
 
 
 def adopt_mempalace_default_palace(project: Path) -> None:
@@ -1542,7 +1542,7 @@ def set_aside_mempalace_index(project: Path) -> Path | None:
     """Before a full mine, keep the old index beside the palace (never delete it)."""
     palace = mempalace_project_palace(project)
     present = [palace / name for name in ("sqlite_exact.sqlite3", "sqlite_exact.sqlite3-wal",
-                                          "sqlite_exact.sqlite3-shm", ".mined")
+                                          "sqlite_exact.sqlite3-shm", ".mined", ".quick-check-stamp.json")
                if (palace / name).is_file() or (
                    name == ".mined" and (palace / name).is_dir()
                )]
