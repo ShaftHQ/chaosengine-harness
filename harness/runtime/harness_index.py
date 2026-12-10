@@ -124,6 +124,9 @@ SKILLS = (
     ("course-studio", "portable", "addons/course-studio/SKILL.md",
      "Use when building a branch-tested technical course repo, student extracts, or multi-chapter training decks.",
      "on-demand"),
+    ("artcraft-suite", "portable", "addons/artcraft-suite/SKILL.md",
+     "Use when editing or generating photos, RAW, video, motion, 2D animation, slide decks, vectors, layouts, UI, PDFs, docs, sheets, CAD, 3D, or audio with ArtCraft.",
+     "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
      "Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas.",
@@ -781,8 +784,13 @@ def verify_skill_entrypoints_and_links(repo_root: Path) -> list[str]:
             if not skill_md.is_file():
                 problems.append(f"orphan-skill-dir (missing SKILL.md): {rel_dir}")
                 continue
-            refs_root = skill_dir / "references"
-            all_refs = sorted(refs_root.rglob("*.md")) if refs_root.is_dir() else []
+            refs_root, nested_root = skill_dir / "references", skill_dir / "skills"
+            if nested_root.is_dir():
+                for nd in sorted(p for p in nested_root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+                    if not (nd / "SKILL.md").is_file():
+                        problems.append(f"orphan-nested-skill-dir (missing SKILL.md): {nd.relative_to(repo_root).as_posix()}")
+            all_refs = [*(sorted(refs_root.rglob("*.md")) if refs_root.is_dir() else []),
+                        *(sorted(nested_root.rglob("*.md")) if nested_root.is_dir() else [])]
             md_files = [skill_md, *all_refs]
 
             reachable: set[Path] = {skill_md.resolve()}

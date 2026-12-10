@@ -13,6 +13,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Add-ons | Optional design/video/project-pack bundles; opt-in flags, never default | [`addons.md`](addons.md) |
 | API integration testing | HTTP, event, or contract API tests; pack client syntax stays delegated | [`../skills/api-integration-testing/SKILL.md`](../skills/api-integration-testing/SKILL.md) |
 | Appium driver npm recover | Appium npm null-package; uninstall then install --source=npm | [`appium-driver-npm-recover.md`](appium-driver-npm-recover.md) |
+| ArtCraft suite | Photo, RAW, video, motion, 2D animation, slide decks, vectors, layout, UI, PDF, office, CAD, 3D & audio CLI/MCP tools | repo-only `../addons/artcraft-suite/SKILL.md` |
 | Autonomous routines and automations | Prove twice first; five-part contract, crawl-walk-run, and Irreversible-5 guard | [`../skills/autonomous-routines-and-automations/SKILL.md`](../skills/autonomous-routines-and-automations/SKILL.md) |
 | Brain retrieval | Callers, blast radius, why a decision was made, or a symbol's live triples | [`../skills/brain-retrieval/SKILL.md`](../skills/brain-retrieval/SKILL.md) |
 | CE brief | Locator-only system brief for local-agency design turns | [`../runtime/ce_brief.py`](../runtime/ce_brief.py) |

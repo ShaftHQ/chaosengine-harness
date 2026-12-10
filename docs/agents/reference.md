@@ -6,83 +6,86 @@ Version 1.20261209.9.
 
 | Key | Default | Flag or env | Source |
 | --- | --- | --- | --- |
-| `source.repository` | `ShaftHQ/chaosengine-harness` | CHAOS_ENGINE_REPOSITORY | [owner](../../harness/runtime/install_options.py#L120) |
-| `source.ref` | `main` | --branch | [owner](../../harness/runtime/install_options.py#L131) |
-| `source.version` | `latest` | --version | [owner](../../harness/runtime/install_options.py#L144) |
-| `source.channel` | `main` | --channel | [owner](../../harness/runtime/install_options.py#L157) |
-| `network.offline` | `false` | --offline | [owner](../../harness/runtime/install_options.py#L171) |
-| `network.bundle` | `` | --from-bundle | [owner](../../harness/runtime/install_options.py#L186) |
-| `network.ca_bundle` | `` | --ca-bundle | [owner](../../harness/runtime/install_options.py#L200) |
-| `network.use_gh_token` | `true` | CHAOS_ENGINE_GH_AUTH | [owner](../../harness/runtime/install_options.py#L214) |
-| `install.scope` | `user` | --scope | [owner](../../harness/runtime/install_options.py#L225) |
-| `install.optimize` | `true` | --no-optimize | [owner](../../harness/runtime/install_options.py#L242) |
-| `install.migrate_to_user` | `false` | --migrate-to-user | [owner](../../harness/runtime/install_options.py#L255) |
-| `install.distribution` | `portable` | --distribution | [owner](../../harness/runtime/install_options.py#L271) |
-| `install.git_visibility` | `tracked` | --consumer, --tracked | [owner](../../harness/runtime/install_options.py#L284) |
-| `instructions.mode` | `merge` | --mode | [owner](../../harness/runtime/install_options.py#L302) |
-| `instructions.placement` | `top` | --instructions-placement | [owner](../../harness/runtime/install_options.py#L320) |
-| `hosts.enabled` | `[]` | --hosts | [owner](../../harness/runtime/install_options.py#L334) |
-| `hosts.infer` | `true` | --no-infer-hosts | [owner](../../harness/runtime/install_options.py#L349) |
-| `hosts.portable_files` | `all` | --portable-hosts | [owner](../../harness/runtime/install_options.py#L364) |
-| `hosts.grok.lean_skills` | `false` | --lean-grok-skills | [owner](../../harness/runtime/install_options.py#L378) |
-| `hosts.register_plugins` | `true` | --no-register-plugins | [owner](../../harness/runtime/install_options.py#L393) |
+| `source.repository` | `ShaftHQ/chaosengine-harness` | CHAOS_ENGINE_REPOSITORY | [owner](../../harness/runtime/install_options.py#L121) |
+| `source.ref` | `main` | --branch | [owner](../../harness/runtime/install_options.py#L132) |
+| `source.version` | `latest` | --version | [owner](../../harness/runtime/install_options.py#L145) |
+| `source.channel` | `main` | --channel | [owner](../../harness/runtime/install_options.py#L158) |
+| `network.offline` | `false` | --offline | [owner](../../harness/runtime/install_options.py#L172) |
+| `network.bundle` | `` | --from-bundle | [owner](../../harness/runtime/install_options.py#L187) |
+| `network.ca_bundle` | `` | --ca-bundle | [owner](../../harness/runtime/install_options.py#L201) |
+| `network.use_gh_token` | `true` | CHAOS_ENGINE_GH_AUTH | [owner](../../harness/runtime/install_options.py#L215) |
+| `install.scope` | `user` | --scope | [owner](../../harness/runtime/install_options.py#L226) |
+| `install.optimize` | `true` | --no-optimize | [owner](../../harness/runtime/install_options.py#L243) |
+| `install.migrate_to_user` | `false` | --migrate-to-user | [owner](../../harness/runtime/install_options.py#L256) |
+| `install.distribution` | `portable` | --distribution | [owner](../../harness/runtime/install_options.py#L272) |
+| `install.git_visibility` | `tracked` | --consumer, --tracked | [owner](../../harness/runtime/install_options.py#L285) |
+| `instructions.mode` | `merge` | --mode | [owner](../../harness/runtime/install_options.py#L303) |
+| `instructions.placement` | `top` | --instructions-placement | [owner](../../harness/runtime/install_options.py#L321) |
+| `hosts.enabled` | `[]` | --hosts | [owner](../../harness/runtime/install_options.py#L335) |
+| `hosts.infer` | `true` | --no-infer-hosts | [owner](../../harness/runtime/install_options.py#L350) |
+| `hosts.portable_files` | `all` | --portable-hosts | [owner](../../harness/runtime/install_options.py#L365) |
+| `hosts.grok.lean_skills` | `false` | --lean-grok-skills | [owner](../../harness/runtime/install_options.py#L379) |
+| `hosts.register_plugins` | `true` | --no-register-plugins | [owner](../../harness/runtime/install_options.py#L394) |
 | `components.memory` | `true` | --without-memory, --with-memory | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.mempalace` | `true` | --without-mempalace, --with-mempalace | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.graphify` | `true` | --without-graphify, --with-graphify | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.ponytail` | `true` | --without-ponytail, --with-ponytail | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.caveman` | `true` | --without-caveman, --with-caveman | [owner](../../harness/runtime/install_options.py#L1) |
 | `components.icm-architect` | `true` | --without-icm-architect, --with-icm-architect | [owner](../../harness/runtime/install_options.py#L1) |
-| `addons.enabled` | `[]` | CHAOS_ENGINE_ADDONS | [owner](../../harness/runtime/install_options.py#L409) |
-| `addons.auto_detect` | `true` | --no-auto-addons | [owner](../../harness/runtime/install_options.py#L422) |
-| `packs.shaft_skills_version` | `auto` | --shaft-skills-version | [owner](../../harness/runtime/install_options.py#L437) |
-| `packs.post_install` | `true` | --skip-pack-post-install | [owner](../../harness/runtime/install_options.py#L450) |
-| `mcp.publish` | `false` | --with-mcp, --without-mcp | [owner](../../harness/runtime/install_options.py#L465) |
-| `mcp.servers` | `[]` | --mcp-servers | [owner](../../harness/runtime/install_options.py#L482) |
-| `mcp.maven_tools.enabled` | `false` | --with-maven-tools | [owner](../../harness/runtime/install_options.py#L497) |
-| `mcp.maven_tools.mode` | `native` | --maven-tools-mode | [owner](../../harness/runtime/install_options.py#L512) |
-| `provision.tools` | `true` | --skip-tools | [owner](../../harness/runtime/install_options.py#L526) |
-| `provision.prerequisites` | `auto` | --skip-prerequisites | [owner](../../harness/runtime/install_options.py#L541) |
-| `paths.modify_user_path` | `true` | --no-modify-path | [owner](../../harness/runtime/install_options.py#L557) |
-| `paths.bin_dir` | `` | --bin-dir | [owner](../../harness/runtime/install_options.py#L572) |
-| `paths.cache_dir` | `` | CHAOS_ENGINE_CACHE_DIR | [owner](../../harness/runtime/install_options.py#L586) |
-| `paths.data_dir` | `` | CHAOS_ENGINE_USER_DIR | [owner](../../harness/runtime/install_options.py#L597) |
-| `cache.max_mb` | `0` | CHAOS_ENGINE_CACHE_MAX_MB | [owner](../../harness/runtime/install_options.py#L608) |
-| `edits.policy` | `copy-aside` | --keep-edits | [owner](../../harness/runtime/install_options.py#L619) |
-| `backups.keep` | `20` | --backup-keep | [owner](../../harness/runtime/install_options.py#L635) |
-| `git_hooks.secret_guard` | `true` | --no-secret-guard | [owner](../../harness/runtime/install_options.py#L649) |
-| `locks.project_wait_seconds` | `30` | CHAOS_ENGINE_LOCK_WAIT_SECONDS | [owner](../../harness/runtime/install_options.py#L664) |
-| `hooks.guard_wait_ms` | `60000` | CHAOS_ENGINE_GUARD_WAIT_MS | [owner](../../harness/runtime/install_options.py#L675) |
-| `stores.schedule` | `true` | --no-store-schedule | [owner](../../harness/runtime/install_options.py#L686) |
-| `stores.schedule_at` | `03:15` | CHAOS_ENGINE_STORE_SCHEDULE_AT | [owner](../../harness/runtime/install_options.py#L701) |
-| `stores.refresh_on_session` | `true` | CHAOS_ENGINE_STORE_REFRESH | [owner](../../harness/runtime/install_options.py#L712) |
-| `stores.stall_seconds` | `120` | CHAOS_ENGINE_STALL_SECONDS | [owner](../../harness/runtime/install_options.py#L723) |
-| `stores.graphify.extra_ignore` | `[]` |  | [owner](../../harness/runtime/install_options.py#L734) |
-| `stores.mempalace.mine` | `` | CHAOS_ENGINE_MEMPALACE_MINE | [owner](../../harness/runtime/install_options.py#L744) |
-| `stores.mempalace.full` | `` | CHAOS_ENGINE_MEMPALACE_FULL | [owner](../../harness/runtime/install_options.py#L755) |
-| `stores.mempalace.collection` | `` | CHAOS_ENGINE_MEMPALACE_COLLECTION | [owner](../../harness/runtime/install_options.py#L766) |
-| `session.resume_stale_days` | `7` | CHAOS_ENGINE_RESUME_STALE_DAYS | [owner](../../harness/runtime/install_options.py#L777) |
-| `ui.interactive` | `false` | --interactive | [owner](../../harness/runtime/install_options.py#L788) |
-| `ui.verbosity` | `normal` | -q, --quiet, --verbose | [owner](../../harness/runtime/install_options.py#L801) |
-| `ui.color` | `auto` | --color | [owner](../../harness/runtime/install_options.py#L817) |
-| `ui.ascii` | `false` | --ascii | [owner](../../harness/runtime/install_options.py#L831) |
-| `overlay.path` | `.chaos-engine-user` |  | [owner](../../harness/runtime/install_options.py#L846) |
-| `overlay.commit` | `false` |  | [owner](../../harness/runtime/install_options.py#L855) |
-| `overlay.vault_mode` | `true` |  | [owner](../../harness/runtime/install_options.py#L864) |
-| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L873) |
-| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L882) |
-| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L892) |
-| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L904) |
-| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L916) |
-| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L928) |
-| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L929) |
-| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L930) |
-| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L931) |
-| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L932) |
-| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L933) |
-| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L934) |
-| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L935) |
-| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L936) |
-| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L937) |
+| `addons.enabled` | `[]` | CHAOS_ENGINE_ADDONS | [owner](../../harness/runtime/install_options.py#L410) |
+| `addons.auto_detect` | `true` | --no-auto-addons | [owner](../../harness/runtime/install_options.py#L423) |
+| `packs.shaft_skills_version` | `auto` | --shaft-skills-version | [owner](../../harness/runtime/install_options.py#L438) |
+| `packs.post_install` | `true` | --skip-pack-post-install | [owner](../../harness/runtime/install_options.py#L451) |
+| `mcp.publish` | `false` | --with-mcp, --without-mcp | [owner](../../harness/runtime/install_options.py#L466) |
+| `mcp.servers` | `[]` | --mcp-servers | [owner](../../harness/runtime/install_options.py#L483) |
+| `mcp.maven_tools.enabled` | `false` | --with-maven-tools | [owner](../../harness/runtime/install_options.py#L498) |
+| `mcp.maven_tools.mode` | `native` | --maven-tools-mode | [owner](../../harness/runtime/install_options.py#L513) |
+| `provision.tools` | `true` | --skip-tools | [owner](../../harness/runtime/install_options.py#L527) |
+| `provision.prerequisites` | `auto` | --skip-prerequisites | [owner](../../harness/runtime/install_options.py#L542) |
+| `paths.modify_user_path` | `true` | --no-modify-path | [owner](../../harness/runtime/install_options.py#L558) |
+| `paths.bin_dir` | `` | --bin-dir | [owner](../../harness/runtime/install_options.py#L573) |
+| `paths.cache_dir` | `` | CHAOS_ENGINE_CACHE_DIR | [owner](../../harness/runtime/install_options.py#L587) |
+| `paths.data_dir` | `` | CHAOS_ENGINE_USER_DIR | [owner](../../harness/runtime/install_options.py#L598) |
+| `cache.max_mb` | `0` | CHAOS_ENGINE_CACHE_MAX_MB | [owner](../../harness/runtime/install_options.py#L609) |
+| `edits.policy` | `copy-aside` | --keep-edits | [owner](../../harness/runtime/install_options.py#L620) |
+| `backups.keep` | `20` | --backup-keep | [owner](../../harness/runtime/install_options.py#L636) |
+| `git_hooks.secret_guard` | `true` | --no-secret-guard | [owner](../../harness/runtime/install_options.py#L650) |
+| `locks.project_wait_seconds` | `30` | CHAOS_ENGINE_LOCK_WAIT_SECONDS | [owner](../../harness/runtime/install_options.py#L665) |
+| `hooks.guard_wait_ms` | `60000` | CHAOS_ENGINE_GUARD_WAIT_MS | [owner](../../harness/runtime/install_options.py#L676) |
+| `stores.schedule` | `true` | --no-store-schedule | [owner](../../harness/runtime/install_options.py#L687) |
+| `stores.schedule_at` | `03:15` | CHAOS_ENGINE_STORE_SCHEDULE_AT | [owner](../../harness/runtime/install_options.py#L702) |
+| `stores.refresh_on_session` | `true` | CHAOS_ENGINE_STORE_REFRESH | [owner](../../harness/runtime/install_options.py#L713) |
+| `stores.stall_seconds` | `120` | CHAOS_ENGINE_STALL_SECONDS | [owner](../../harness/runtime/install_options.py#L724) |
+| `stores.graphify.extra_ignore` | `[]` |  | [owner](../../harness/runtime/install_options.py#L735) |
+| `stores.mempalace.mine` | `` | CHAOS_ENGINE_MEMPALACE_MINE | [owner](../../harness/runtime/install_options.py#L745) |
+| `stores.mempalace.full` | `` | CHAOS_ENGINE_MEMPALACE_FULL | [owner](../../harness/runtime/install_options.py#L756) |
+| `stores.mempalace.collection` | `` | CHAOS_ENGINE_MEMPALACE_COLLECTION | [owner](../../harness/runtime/install_options.py#L767) |
+| `session.resume_stale_days` | `7` | CHAOS_ENGINE_RESUME_STALE_DAYS | [owner](../../harness/runtime/install_options.py#L778) |
+| `ui.interactive` | `false` | --interactive | [owner](../../harness/runtime/install_options.py#L789) |
+| `ui.verbosity` | `normal` | -q, --quiet, --verbose | [owner](../../harness/runtime/install_options.py#L802) |
+| `ui.color` | `auto` | --color | [owner](../../harness/runtime/install_options.py#L818) |
+| `ui.ascii` | `false` | --ascii | [owner](../../harness/runtime/install_options.py#L832) |
+| `overlay.path` | `.chaos-engine-user` |  | [owner](../../harness/runtime/install_options.py#L847) |
+| `overlay.commit` | `false` |  | [owner](../../harness/runtime/install_options.py#L856) |
+| `overlay.vault_mode` | `true` |  | [owner](../../harness/runtime/install_options.py#L865) |
+| `freshness.maxAgeDays` | `30` |  | [owner](../../harness/runtime/install_options.py#L874) |
+| `plan.sticky_comment` | `false` |  | [owner](../../harness/runtime/install_options.py#L883) |
+| `plan.sticky_checklist` | `true` | CHAOS_ENGINE_STICKY_CHECKLIST | [owner](../../harness/runtime/install_options.py#L893) |
+| `plan.auto_pane` | `true` | CHAOS_ENGINE_PLAN_AUTO_PANE | [owner](../../harness/runtime/install_options.py#L905) |
+| `plan.pane_mode` | `auto` | CHAOS_ENGINE_PLAN_PANE_MODE | [owner](../../harness/runtime/install_options.py#L917) |
+| `dry_run` | `false` | -n, --dry-run | [owner](../../harness/runtime/install_options.py#L929) |
+| `yes` | `false` | --yes, --no-input | [owner](../../harness/runtime/install_options.py#L930) |
+| `json` | `false` | --json | [owner](../../harness/runtime/install_options.py#L931) |
+| `if_changed` | `false` | --if-changed | [owner](../../harness/runtime/install_options.py#L932) |
+| `force` | `false` | --force | [owner](../../harness/runtime/install_options.py#L933) |
+| `include_local` | `false` | --include-local | [owner](../../harness/runtime/install_options.py#L934) |
+| `allow_dirty` | `false` | --allow-dirty | [owner](../../harness/runtime/install_options.py#L935) |
+| `force_replace_source_tree` | `false` | --force-replace-source-tree | [owner](../../harness/runtime/install_options.py#L936) |
+| `no_user_hooks` | `false` | --no-user-hooks | [owner](../../harness/runtime/install_options.py#L937) |
+| `user_layer.hosts` | `[]` | --user-hosts | [owner](../../harness/runtime/install_options.py#L938) |
+| `plan.pane_position` | `bottom` | CHAOS_ENGINE_PLAN_PANE_POSITION | [owner](../../harness/runtime/install_options.py#L939) |
+| `plan.pane_rows` | `10` | CHAOS_ENGINE_PLAN_PANE_ROWS | [owner](../../harness/runtime/install_options.py#L940) |
+| `plan.pane_size` | `0` | CHAOS_ENGINE_PLAN_PANE_SIZE | [owner](../../harness/runtime/install_options.py#L941) |
 
 ## Environment
 
@@ -150,6 +153,7 @@ Version 1.20261209.9.
 | `CHAOS_ENGINE_NO_OPTIMIZE` | owner | opt-in | `unset` | Set to 1 to skip the Opti… | [owner](../../installer/bootstrap.py#L7152) |
 | `CHAOS_ENGINE_ORG_HUB` | user | opt-out | `unset` | Set to off to disable org… | [owner](../../harness/runtime/org_lessons_parts/constants.py#L49) |
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
+| `CHAOS_ENGINE_PLAN_MUX` | maint | value | `unset` | Active in-terminal frozen… | [owner](../../harness/runtime/plan_pane.py#L121) |
 | `CHAOS_ENGINE_PLAN_TASK` | user | value | `session` | Delegation plan task id.… | [owner](../../harness/hooks/delegation_gate.py#L1646) |
 | `CHAOS_ENGINE_PLATFORM` | user | value | `unset` | Overrides process.platfor… | [owner](../../harness/hooks/launch.js#L188) |
 | `CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION` | user | value | `unset` | Playwright MCP package ve… | [owner](../../harness/runtime/mcp_cli_config.py#L23) |

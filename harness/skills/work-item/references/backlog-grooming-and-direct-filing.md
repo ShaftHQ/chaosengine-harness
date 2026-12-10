@@ -4,7 +4,7 @@ Keep the issue backlog verified against code and duplicate-free without extra ro
 
 ## PR-First Code-Verified Auditing
 
-1. Audit open issues against `origin/main` code and recent merged PRs before scheduling work.
+1. Audit open issues and open PRs against `origin/main` code and recent merged PRs immediately before scheduling or filing work (open PRs share sequential `#N` numbering and lock their linked issues).
 2. Consolidate overlapping issues into one canonical issue with full acceptance criteria; close duplicates citing the canonical `#N` and verified file paths.
 
 ## Direct Issue Creation
@@ -21,3 +21,5 @@ Keep the issue backlog verified against code and duplicate-free without extra ro
 ## Self-Contained Zero-Prompt Epic Standard (`< 60,000` chars)
 
 - Embed verified drop-in code/assets (`<details>` blocks), `## Autonomous Implementation Steps`, and `## Deterministic Validation & Acceptance Gates` directly inside the main issue body (splitting large waves into dependency-ordered modular Epics under GitHub's `65,536`-char ceiling rather than truncating code) and apply both right-sidebar `Labels` and `Type` (`Feature` / `Bug` / `Task`). Keep every Epic body self-contained (`< 60,000` chars) so `gh issue view <N>` returns the entire executable contract in one pass.
+- Preserve unified-diff empty context lines when embedding `git show`/`git diff` blocks by stripping only `'\n'` (`.strip('\n')`, never whitespace-wide `.rstrip()`), extract fenced ```` ```diff ```` blocks back out to run plain `git apply --check`, and when an open PR is in flight on the target repository, verify `git apply --check` against both `origin/<default_branch>` and `refs/pull/<pr>/head`.
+- **Static-only backlog grooming (zero test execution):** During backlog grooming, perform static code, manifest, open-PR, and patch-context inspection only — never provision test virtualenvs or execute `pytest`, `unittest`, or CI test suites while grooming. Record exact verification commands inside `## Deterministic Validation & Acceptance Gates` of each Wave Epic for the delivery PR, track remaining work directly inside the Epic bodies in place, confirm zero active subagents/background tasks remain before closing out, and re-embed any stage-1 standalone bootstrap catalog copies whenever shared path or option modules change.

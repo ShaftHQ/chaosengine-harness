@@ -18,6 +18,9 @@ Update surviving tickets via **full-body replace** (never fragment requirements 
 - **Root-Cause Anchors & Brand Lock:** cite exact verified `file:line` spans; any visual/SVG/video output must enforce `data-geometry="quantum-mandate-v4"` zero-logo-drift brand assets.
 - **Proposed Waves & Acceptance Criteria:** clear, falsifiable behavior checks per wave across Linux/macOS/Windows and boundary partitions.
 - **Verification Commands:** concrete test/lint/build commands the implementer can execute directly.
+- **Authored-Only Epic Diffs & Generator Replay (`<= 62,000` chars):** embed untruncated `git diff -U1` patches of authored files only, replay deterministic Python `3.14` generators (`harness_index.py --write`, `bootstrap_parts/05.py` `_INSTALL_CATALOG_EMBED`, `sync_ce_ui.py`, `build_bootstrap.py`, `validate_chaos_engine_readme.py --write`, `harness_map.py --write`, `gen_reference.py`) in `## Autonomous Implementation Steps`, prove clean-clone `git apply --check && git apply` (`diff -qr == 0`), and stop micro-trimming prose once `<= 62,000` chars (`< 65,536` limit).
+- **Untainted-VM & Non-Blocking Handoff:** keep VM-executing threads free of web-browse tool calls (`git clone --depth 1 --filter=blob:none`), avoid UI-blocking cloud file uploads inside unattended subagents, and stage out-of-band auth configs directly to `0600` disk files rather than transcript reads.
+- **External Upstream OSS PR Preflight:** audit target `AGENTS.md`/`CONTRIBUTING.md`/org standards, check open/closed PRs for duplicates, exclude `AGPL-3.0`/`GPL`/proprietary sibling components from `MIT`/`Apache-2.0` contributions, enforce competitor-trademark bans via unit tests, and report executed vs. unexecuted local checks honestly.
 
 ## 3. Embed the Non-Binding Reference Clause
 

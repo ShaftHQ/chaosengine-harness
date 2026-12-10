@@ -105,7 +105,7 @@ def test_pane_tmux_once_then_already_running(tmp_path, monkeypatch):
         assert plan_pane.maybe_launch_watch_pane(tmp_path, env=env) == "launched"
         run.assert_called_once()
         argv = run.call_args.args[0]
-        assert argv[:5] == ["tmux", "split-window", "-h", "-l", "36"]
+        assert argv[:5] == ["tmux", "split-window", "-v", "-l", "10"]
         assert sys.executable in argv[-1]
         assert plan_pane.maybe_launch_watch_pane(tmp_path, env=env) == "already-running"
         run.assert_called_once()

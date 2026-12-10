@@ -39,8 +39,8 @@ usage: tool.py plan new TASK (--from plan.json | --from-md checklist.md) [--goal
        tool.py plan gate TASK
        tool.py plan watch TASK [--no-alt-screen]
        tool.py plan watch --latest [--sentinel-key KEY] [--no-alt-screen]
-       tool.py plan open [--restart] [--no-alt-screen]
-       tool.py plan pane [open|status|close]
+       tool.py plan open [--restart] [--no-alt-screen] [--window] [--position EDGE] [--size N] [--shell-init [SH]] [wrap -- CMD...]
+       tool.py plan pane [open|status|close|resize|move|toggle] [VALUE] [--position EDGE] [--size N]
        tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 
 exit 0 ok, 1 validation, 2 usage, 4 awaiting, 5 stopped, 6 no plan
@@ -229,8 +229,13 @@ def _watch_mtimes(current: str, *, latest: bool, root: Path | None = None) -> tu
 
 
 def _sleep_watch(
-    poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep, root: Path | None = None
+    poll_s: float, *, current: str, latest: bool, is_tty: bool, sleep, root: Path | None = None, wake=None
 ) -> None:
+    if is_tty and wake is not None and sleep is time.sleep:
+        base, rem = _watch_mtimes(current, latest=latest, root=root), poll_s
+        while rem > 0 and not (wake(st := min(rem, 0.1)) or _watch_mtimes(current, latest=latest, root=root) != base):
+            rem -= st
+        return
     if not is_tty or sleep is not time.sleep or poll_s <= 0.5:
         sleep(poll_s)
         return
@@ -281,6 +286,7 @@ def watch_task(
     sentinel_key: str | None = None,
     project: Path | None = None,
     alt_screen: bool = True,
+    input_provider=None,
 ) -> int:
     sink = out if out is not None else sys.stdout
     fixed_explicit_caps = caps is not None
@@ -299,7 +305,9 @@ def watch_task(
     resized = [False]
     old_handlers: list[tuple[int, object]] = []
 
+    wt = plan_pane._WatchTty(sink, is_tty and alt_screen, input_provider, root)
     def _on_exit_signal(_signum=None, _frame=None) -> None:
+        wt.close()
         _restore_terminal(sink, alt_entered=alt_entered)
         if owned:
             _cleanup_sentinel(root)
@@ -310,10 +318,10 @@ def watch_task(
 
     if is_tty and alt_screen:
         try:
-            sink.write("\033[?1049h\033[?25l")
+            sink.write("\033[?1049h\033[?25l" + wt.enter_seq)
             sink.flush()
             alt_entered = True
-            atexit.register(_restore_terminal, sink, alt_entered=True)
+            atexit.register(lambda: (wt.close(), _restore_terminal(sink, alt_entered=True)))
         except OSError:
             alt_entered = False
 
@@ -348,6 +356,8 @@ def watch_task(
 
     try:
         while True:
+            if is_tty and loops > 0 and input_provider is None and wt.poll(10, resized):
+                return 0
             if latest:
                 found = latest_active_task(root=root)
                 if found != current:
@@ -387,7 +397,7 @@ def watch_task(
             if is_tty and not fixed_explicit_caps:
                 chosen = plan_render.caps_for(sink)
             term_lines = shutil.get_terminal_size((int(getattr(chosen, "width", 80) or 80), 24)).lines
-            max_rows = max(8, term_lines - 1) if is_tty else None
+            max_rows = max(6, term_lines - 1) if is_tty else None
             force_resize = resized[0]
             resized[0] = False
 
@@ -430,7 +440,10 @@ def watch_task(
                             chosen,
                             elapsed_seconds=elapsed,
                             max_rows=max_rows,
+                            scroll_offset=wt.off,
+                            auto_follow=wt.fol,
                         )
+                        wt.sync_frame(frame)
                         sink.write("\033[?2026h\033[H" + frame.rstrip("\n") + "\033[J\033[?2026l")
                     elif previous is None:
                         sink.write(f"{done}/{total} done\n")
@@ -444,16 +457,19 @@ def watch_task(
                     last_draw = now
                 if not latest and all(step["status"] in plan_model.TERMINAL_STATUSES for step in plan["steps"]):
                     return 0
+            if is_tty and input_provider is not None and (max_loops is None or loops < max_loops) and wt.poll(max_rows or 12, resized):
+                return 0
             if max_loops is not None and loops >= max_loops:
                 return 0
             loops += 1
             if on_wait is not None:
                 on_wait()
             try:
-                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep, root=root)
+                _sleep_watch(poll_s, current=current, latest=latest, is_tty=is_tty, sleep=sleep, root=root, wake=wt.wake)
             except KeyboardInterrupt:
                 return 0
     finally:
+        wt.close()
         _restore_terminal(sink, alt_entered=alt_entered)
         if owned:
             _cleanup_sentinel(root)
@@ -742,6 +758,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv[0] in {"-h", "--help", "help"}:
         print(USAGE, end="")
         return 0
+    if argv[0] in {"open", "reopen", "pane"}:
+        return plan_pane.cli_open_or_pane(argv, USAGE, watch_task)
     parser = _parser()
     try:
         ns = parser.parse_args(argv)

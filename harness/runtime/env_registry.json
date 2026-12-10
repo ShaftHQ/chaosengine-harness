@@ -3,6 +3,7 @@
   "addon_flags": [
     "design-skills",
     "course-studio",
+    "artcraft-suite",
     "shaft-engine-users",
     "shaft-core-developers"
   ],
@@ -1697,6 +1698,19 @@
       "effect": "Overrides the project-relative user-overlay directory in tests and isolated probes (#753).",
       "read_at": [
         "harness/runtime/user_overlay.py:53"
+      ],
+      "since": "1.20261210.0"
+    },
+    {
+      "name": "CHAOS_ENGINE_PLAN_MUX",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Active in-terminal frozen-pane PTY multiplexer session token set for child shells (#756).",
+      "read_at": [
+        "harness/runtime/plan_pane.py:121"
       ],
       "since": "1.20261210.0"
     }

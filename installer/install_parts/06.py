@@ -1183,6 +1183,8 @@ def _runtime_piece(name: str):
 
 
 def _plan_terminal(env: dict) -> str:
+    if env.get("CHAOS_ENGINE_PLAN_MUX"):
+        return "frozen-pty"
     if env.get("TMUX"):
         return "tmux"
     if env.get("ZELLIJ"):
@@ -1211,7 +1213,9 @@ def attach_plan_tracker_doctor(result: dict, project: Path) -> None:
         result["components"] = components
     env = dict(os.environ)
     raw = str(env.get("CHAOS_ENGINE_PLAN_PANE_MODE") or "auto").strip().casefold()
-    mode = raw if raw in {"auto", "split-only", "window", "off"} else "auto"
+    mode = raw if raw in {"auto", "bottom", "split-only", "window", "off"} else "auto"
+    raw_pos = str(env.get("CHAOS_ENGINE_PLAN_PANE_POSITION") or "bottom").strip().casefold()
+    pos = raw_pos if raw_pos in {"bottom", "top", "right", "left"} else "bottom"
     sticky = str(env.get("CHAOS_ENGINE_STICKY_CHECKLIST") or "1").strip().casefold()
     enabled = sticky not in {"0", "false", "no", "off"}
     watcher = "idle"
@@ -1227,8 +1231,8 @@ def attach_plan_tracker_doctor(result: dict, project: Path) -> None:
     components["plan-tracker"] = {
         "status": "healthy",
         "taskImpact": "advisory",
-        "detail": "enabled=%s; pane_mode=%s; detected_terminal=%s; %s"
-        % (str(enabled).lower(), mode, _plan_terminal(env), watcher),
+        "detail": "enabled=%s; pane_mode=%s; pane_position=%s; detected_terminal=%s; %s"
+        % (str(enabled).lower(), mode, pos, _plan_terminal(env), watcher),
     }
 
 

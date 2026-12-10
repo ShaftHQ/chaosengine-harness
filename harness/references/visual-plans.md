@@ -19,8 +19,12 @@ tool.py plan stop TASK
 tool.py plan gate TASK
 tool.py plan watch TASK
 tool.py plan watch --latest
+tool.py plan open [--position bottom|top|right|left] [--size N] [--window] [--shell-init [SHELL]] [wrap -- CMD...]
+tool.py plan pane [open|status|close|resize|move|toggle] [VALUE]
 tool.py plan walkthrough TASK [--format md|html] [--out PATH]
 ```
+
+`plan.pane_mode` (`auto`, `bottom`, `split-only`, `window`, `off`) never spawns floating popups unless `window` is set. `plan.pane_position` defaults to `bottom` (`bottom`, `top`, `right`, `left`) with `plan.pane_rows` (`10`) / `plan.pane_size` (`0` auto), preserving 100% horizontal terminal width on tiled windows while keeping the active step adjacent to the CLI prompt (`ce-plan`, `ce-plan wrap -- <cmd>`, `eval "$(ce-plan --shell-init)"`).
 
 Exit codes: 0 ok, 1 validation, 2 usage, 4 awaiting approval, 5 stopped, 6 no plan.
 
@@ -46,7 +50,7 @@ A step with `verify` cannot become `done` without `--evidence KIND:REF` or `--no
 
 `plan watch TASK` polls that plan at most once a second and exits when every step is terminal. `plan watch --latest` takes no task. With no active plan it prints `Waiting for active ChaosEngine plan...` and keeps polling once a second. It does not exit 6. It attaches to the newest plan that still has an open step, redraws when a step id, status, or active text changes, and switches when a newer open plan appears. `on_checkpoint(task, step)` records a plan step when the id matches. `tool.py checkpoint` does not call it yet. `resume_block` is the plan text, including approval comments, that belongs under the existing `Resume at:` line.
 
-`plan.pane_mode` defaults to `auto` (`CHAOS_ENGINE_PLAN_PANE_MODE`). Choices: `auto`, `split-only`, `window`, `off`. `plan.sticky_checklist` and `plan.auto_pane` default on. Tier 1 is the native todo tool. Tier 2 is a live zero-token pane: Linux Mint GNOME Terminal, macOS Terminal or iTerm2, Windows Terminal, and `tmux`, `zellij`, `kitty`, or `wezterm`. Tier 3 is `.chaos-engine-state/active-checklist.md` (and `.txt`) for IDE hosts, including Cursor and Antigravity, with no external window. Headless and CI stay idle.
+`plan.pane_mode` defaults to `auto` (`CHAOS_ENGINE_PLAN_PANE_MODE`). Choices: `auto`, `bottom`, `split-only`, `window`, `off`. `plan.sticky_checklist` and `plan.auto_pane` default on. Tier 1 is the native todo tool. Tier 2 is a live zero-token pane: Linux Mint GNOME Terminal, macOS Terminal or iTerm2, Windows Terminal, and `tmux`, `zellij`, `kitty`, or `wezterm`. Tier 3 is `.chaos-engine-state/active-checklist.md` (and `.txt`) for IDE hosts, including Cursor and Antigravity, with no external window. Headless and CI stay idle.
 
 Scoped and big tasks materialize `<TASK>.plan.json` with `tool.py plan new` after scoping. A trivial one-file reversible task does not create a plan. Native todo tools on `PostToolUse` are `TodoWrite`, `TaskCreate`, `TaskUpdate`, `update_plan`, `todowrite`, and `write_todos`. Other tools are not mirrored. Update that checklist only when a step moves between `pending`, `in_progress`, and `done` or `blocked`. Do not place the live checklist above the static system prompt. Tier 1 hosts use the native todo tool. Tier 2 is the `plan watch --latest` pane. Tier 3 is the compact line.
 

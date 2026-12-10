@@ -22,3 +22,17 @@ Brand-neutral specification for `1080x1920` (`9:16`, `30 fps`) vertical short-fo
 
 - **Audio Loudness & EQ:** Vocal isolation (`DeepFilterNet` / `Demucs`) -> `-15.0 <= voice_lufs <= -13.0` (`voice_tp_db <= -1.0`), `bgm_lufs <= -24.0` (`voice_lufs - bgm_lufs >= 10.0`), and `bgm_vocal_pocket_eq_db <= -3.5` across `1.5 - 3.5 kHz`.
 - **Delivery Encode:** H.264 `yuv420p`, `30 fps`, `18 <= crf <= 21`, `estimated_mb_per_sec <= 1.2`.
+
+## Studio Master v7 Packaging, Cloud-to-Temp-to-Cloud Drive Lifecycle & Guardrails
+
+- **Zero-Touch Google Drive Workspace Lifecycle (`short_pipeline.py:DriveFolderClient`):**
+  - Pull a target Drive folder directly into `/tmp/ce-work-<FOLDER_ID>` (`pull_workspace`: exports Google Docs to UTF-8 `.txt`, streams raw `.mp4` A-roll, filters `.superseded` archives, and extracts `.zip` bundles sorted ascending by `modifiedTime`), render and verify all QC checks, then call `complete_workspace(..., prefix="(Done) ", cleanup=True)` to upload deliverables via `16 MiB` resumable chunks, idempotently prefix the Drive folder `(Done) `, and remove `/tmp/ce-work-<FOLDER_ID>`.
+  - **Self-Contained `<= 6.8 MB` Unified Archive & Relative-First Path Law:** Bundle `SKILL.md`, `references/`, and `shared/` (`auth/`, `luts/`, `overlays/`, `scripts/`) at archive root alongside episode assets (`<= 6.8 MB` raw binary so Base64 stays `< 10,000,000 B`), resolving `./shared` relative to the script directory before any case-insensitive `~/Downloads` fallback.
+  - **Loopback OAuth Preflight & `/favicon.ico` Resilience (`interactive_oauth_login`):** Auto-discover Desktop `client_secret.json` (`shared/auth/`, `~/.config/chaos-engine/client_secret.json`, `~/.config/gws/client_secret.json`), return `204` on `/favicon.ico` preflights while awaiting `?code=`, and print `project_id`-parametrized Cloud Console `/auth/audience` (`Test users`) and Drive API enablement URLs on `403 access_denied`.
+- **`-vn` Audio-Only BGM Stems & `2x2` Integer Pixel-Grid Plate Snapping:**
+  - Always pass `-vn` (`build_audio_only_stem_args`) when extracting `.m4a`/`.flac` music stems from video-container `.mp4` AI music outputs (preventing `~1.5 MB` cover-art video-stream bloat) and assert `ffprobe -select_streams v` is empty.
+  - Quantize generated pixel-art plates at half-resolution (`540x960` / `960x540`, `128–256` colors, `Dither.NONE`) and upscale `2x` via `NEAREST` to eliminate `8x8` JPEG DCT noise (~75% PNG reduction).
+- **Popup Dwell (`>= 2.4s`), One-Shot Multi-Frame Micro-Acting & Unmentioned Console Logo Ban (`audit_studio_master_v7_guards`):**
+  - Hold every HUD/callout card `>= 2.4s – 3.0s` (`>= 72` frames at `30 fps`) with palette-matched SVG/pixel icons (zero OS emojis).
+  - Play `8–12` frame companion sprite sequences **once** (`6 fps`) settling into `2px` `0.5 Hz` breathing + periodic blinks (never `2`-frame ping-pong loops).
+  - Ban third-party console/publisher logos (`Xbox`, `PlayStation`, `Switch`, `Sony`, `ESRB`, `PEGI`) unless the presenter speaks that platform name aloud in the script—even for single-console exclusives—while permitting CC0/Public Domain logos of entities spoken aloud.
