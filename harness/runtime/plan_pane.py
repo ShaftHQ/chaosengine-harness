@@ -635,7 +635,7 @@ def resolve_pane_position(project: _Path, env: Mapping[str, str] | None = None, 
 
 def _iopt(cur: Mapping[str, str], cfg: dict, ek: str, ck: str) -> int | None:
     r, v = str(cur.get(ek) or "").strip(), cfg.get(ck)
-    return int(r) if r.lstrip("+-").isdigit() else (v if isinstance(v, int) and not isinstance(v, bool) else None)
+    return int(r) if r and (r[1:] if r[0] in "+-" else r).isdigit() else (v if isinstance(v, int) and not isinstance(v, bool) else None)
 
 def resolve_pane_rows(project: _Path, env: Mapping[str, str] | None = None, *, rows: int | None = None) -> int:
     cur = os.environ if env is None else env
@@ -921,8 +921,12 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
     mid, cf = f"{os.getpid()}-{int(time.time() * 1000) % 100000}", mux_ctl_path(root)
     sctl = lambda: _q(_atomic, cf, {"pid": os.getpid(), "mux_id": mid, "position": pos, "size": pdim, "rows": pdim if pos in {"bottom", "top"} else ph, "collapsed": col, "main_rows": mh, "main_cols": mw, "seq": seq, "updatedAt": time.time()})  # noqa: E731
     write_watch_sentinel(root, f"mux:{mid}", position=pos, size=pdim); sctl()
-    child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **cur, "CHAOS_ENGINE_PLAN_MUX": mid}, start_new_session=True, close_fds=True)
-    os.close(sfd)
+    try:
+        child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **cur, "CHAOS_ENGINE_PLAN_MUX": mid}, start_new_session=True, close_fds=True)
+    except Exception:
+        _q(os.close, sfd); _q(os.close, mfd); _q(cf.unlink); clear_watch_sentinel(root)
+        raise
+    _q(os.close, sfd)
     if (stio := _q(termios.tcgetattr, ifd)) is not None: _q(tty.setraw, ifd)
     wflg, owin = [False], (_q(_sig.getsignal, _sig.SIGWINCH) if hasattr(_sig, "SIGWINCH") else None)
     if hasattr(_sig, "SIGWINCH"): _q(_sig.signal, _sig.SIGWINCH, lambda *_a: wflg.__setitem__(0, True))
@@ -996,7 +1000,7 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
             elif rem.startswith(("\x1b[1;3A", "\x1b\x1b[A", "\x1b[1;3C", "\x1b\x1b[C", "\x1b[1;3B", "\x1b\x1b[B", "\x1b[1;3D", "\x1b\x1b[D")):
                 step_sz(+2 if any(rem.startswith(p) for p in ("\x1b[1;3A", "\x1b\x1b[A", "\x1b[1;3C", "\x1b\x1b[C")) else -2); i, dirty = i + (6 if rem.startswith("\x1b[1;3") else 4), True
             elif rem.startswith(("\x1b[5;3~", "\x1b\x1b[5~", "\x1b[6;3~", "\x1b\x1b[6~")):
-                stp = max(1, mh // 2); i, msb, dirty = i + 6, _cl(msb + (stp if "5" in rem[:5] else -stp), 0, len(vt.scrollback)), True
+                stp = max(1, mh // 2); i, msb, dirty = i + (5 if rem.startswith("\x1b\x1b") else 6), _cl(msb + (stp if "5" in rem[:5] else -stp), 0, len(vt.scrollback)), True
             elif rem.startswith(("\x1bp", "\x1bP", "\x1bm", "\x1bM")):
                 mv_e, i, seq, dirty = rem[1] in {"m", "M"}, i + 2, seq + 1, True; nx = _CYC[(_CYC.index(pos) + 1) % 4] if mv_e else pos
                 apply(tc, tr, nx, resolve_pane_size(root, cur, position=nx) if mv_e else pdim, False if mv_e else not col)

@@ -4,10 +4,8 @@ Use before shipping or auditing multi-issue epics and installer/runtime refactor
 
 ## 1. Snapshot-to-Snapshot AST Auditing
 
-- Compare AST signatures (`ast.dump` / `def` inventory) between base and candidate snapshots when consolidating or splitting files so zero functions, branches, or assertions vanish silently.
-- Verify sibling entrypoints share parity:
-  - `launch.py` and `launch.js` (same `hook-python` user-scope/project pointer chain, Windows Store stub exclusion, managed Python 3.14 discovery).
-  - POSIX (`bash`/`python3`) and Windows (`py -3`, `%LOCALAPPDATA%`, `win_hook.py` subprocess handoff).
+- Diff `ast.dump` / `def` inventories between base and candidate snapshots when consolidating or splitting files so zero functions, branches, or assertions vanish.
+- Verify sibling parity: `launch.py` vs `launch.js` (`hook-python` chain, Windows Store stub exclusion, managed Python 3.14), and POSIX (`bash`/`python3`) vs Windows (`py -3`, `%LOCALAPPDATA%`, `win_hook.py`).
 
 ## 2. Three-Budget Accounting
 
@@ -18,15 +16,14 @@ Track all three repo budgets on every change:
 
 ## 3. Mandatory PNG Visual Proof for Terminal & UI Art
 
-Whenever terminal banners, progress bars, decks, or HTML/Remotion UI frames change:
-- Render actual PNGs via headless Chromium/Playwright or PTY frame capture and open the rendered PNGs visually to verify alignment, wrapping, contrast (`>= 7.0:1`), and zero clipping or ANSI leak.
+Whenever terminal banners, progress bars, decks, or HTML/Remotion UI frames change, render real PNGs via Chromium/Playwright or PTY capture and inspect them visually for alignment, wrapping, contrast (`>= 7.0:1`), and zero clipping or ANSI leak.
 
-## 4. Global User-Scope & Dual-Brand Visual Audit Invariants
+## 4. Global User-Scope & Dual-Brand Audit Invariants
 
-- Global user-scope installs must keep the final `reporter.success()` TUI summary visible, register unified `/chaos-engine` across all 8 hosts without `-user` suffix divergence, fall back to `active_user_payload()/tool.py` in `plan_pane.py`, and keep per-workspace mutable state outside consumer repos lacking `.chaos-engine/`.
-- Brand/SVG/animation changes must preserve contour fidelity (`IoU >= 0.985`), `@media (prefers-reduced-motion: no-preference)` gating with full-contrast `t=0` steady-state frames, and `>= 4.5:1` AA (`>= 7.0:1` AAA body) sRGB contrast across Light and Dark themes.
+- User-scope installs keep `reporter.success()` visible, register unified `/chaos-engine` across all 8 hosts without `-user` suffix drift, fall back to `active_user_payload()/tool.py` in `plan_pane.py`, and keep mutable state out of consumer repos lacking `.chaos-engine/`.
+- Brand/SVG/animation edits preserve contours (`IoU >= 0.985`), `@media (prefers-reduced-motion: no-preference)` gating with high-contrast `t=0` steady frames, and `>= 4.5:1` AA (`>= 7.0:1` AAA body) Light/Dark contrast.
 
 ## 5. Subagent Anti-Churn & Two-Pass Diff-Size Split Law
 
-- Never hand-golf indentation, variable names, or semicolon-chained lines to squeeze a multi-file diff under a single-ticket character ceiling (`<= 59,000` chars).
-- Enforce a strict **Two-Pass Compression Cap**: if structural diff sizing does not fit a single ticket within 2 passes (or 50% of step budget), immediately split into dependency-ordered modular waves (`Wave 1/N .. Wave N/N`) or escalate mid-run with `(Completed & Staged Paths, Exact Blocker, 2 Unblock Options)`.
+- Never hand-golf indentation, identifiers, or semicolons to squeeze a multi-file diff under a ticket ceiling (`<= 59,000` chars).
+- Enforce a **Two-Pass Compression Cap**: if diff sizing misses within 2 passes (or 50% of step budget), split into dependency-ordered modular waves (`Wave 1/N .. Wave N/N`) or escalate with `(Completed Paths, Exact Blocker, 2 Unblock Options)`.
