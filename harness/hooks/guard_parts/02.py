@@ -1698,10 +1698,15 @@ def _command_guard_state(
                 if packet is None:
                     packet = _review_packet()
                 if packet is not None:
-                    residual = packet.residual_merge_reason(cwd)
-                    if residual:
-                        return receipt_command, mutation, residual
-            merge_block = merge_before_ready_reason(candidate)
+                    roots_to_check: list[Path] = [cwd]
+                    for part, part_cwd, _use_cwd in _merge_statement_contexts(candidate, cwd):
+                        if pull_request_merge_target(part) is not None and part_cwd not in roots_to_check and part_cwd.is_dir():
+                            roots_to_check.append(part_cwd)
+                    for root_dir in roots_to_check:
+                        residual = packet.residual_merge_reason(root_dir)
+                        if residual:
+                            return receipt_command, mutation, residual
+            merge_block = merge_before_ready_reason(candidate, cwd=cwd)
             if merge_block:
                 return receipt_command, mutation, merge_block
         cwd = Path(str(event.get("cwd") or Path.cwd()))

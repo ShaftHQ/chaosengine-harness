@@ -125,13 +125,33 @@ def _snapshot_has_confirmed_reclaim(snapshot: Mapping) -> bool:
     )
 
 
-def _gh_json(args: list[str]) -> tuple[object | None, str]:
+def _accepts_kwarg(fn: object, name: str) -> bool:
+    import inspect
+
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD or p.name == name
+        for p in sig.parameters.values()
+    )
+
+
+def _call_gh_json(args: list[str], cwd: Path | None = None) -> tuple[object | None, str]:
+    if cwd is not None and _accepts_kwarg(_gh_json, "cwd"):
+        return _gh_json(args, cwd=cwd)
+    return _gh_json(args)
+
+
+def _gh_json(args: list[str], cwd: Path | None = None) -> tuple[object | None, str]:
     gh = _which("gh")
     if not gh:
         return None, "gh is missing."
     try:
         completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
             [gh, *args],
+            cwd=str(cwd) if cwd is not None else None,
             capture_output=True,
             text=True,
             timeout=_OPEN_PR_GH_TIMEOUT_SECONDS,
@@ -222,7 +242,9 @@ def _file_paths(value: object) -> list[str]:
     return paths
 
 
-def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> tuple[list | None, str]:
+def _marked_required_checks(
+    owner: str, name: str, number: str, pr_id: str, *, cwd: Path | None = None
+) -> tuple[list | None, str]:
     """Return checks with ``isRequired`` set, or ``(None, "")`` when the query cannot be read.
 
     A rollup that does not fit in one page is an error. A failed query falls
@@ -240,7 +262,7 @@ def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> t
         "} } } } } } } } }"
         % (owner, name, int(number), pr_id, pr_id)
     )
-    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
     if graph_error or not isinstance(graph, dict) or graph.get("errors"):
         return None, ""
     try:
@@ -263,6 +285,8 @@ def _paginate_pr_files(
     number: str,
     initial_files: list[str],
     end_cursor: object,
+    *,
+    cwd: Path | None = None,
 ) -> tuple[list[str], bool]:
     """Fetch remaining PR file pages until ``hasNextPage`` is false (fail-closed on gap)."""
     collected = list(initial_files)
@@ -275,7 +299,7 @@ def _paginate_pr_files(
             "{ files(first: 100, after: \"%s\") { pageInfo { hasNextPage endCursor } nodes { path } } } } }"
             % (owner, name, int(number), cursor)
         )
-        graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+        graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
         if graph_error or not isinstance(graph, dict) or graph.get("errors"):
             return collected, False
         try:
@@ -298,7 +322,11 @@ def _paginate_pr_files(
 
 
 def live_merge_probe(
-    target: str, *, repo: str | None = None, has_strategy_flag: bool | None = None
+    target: str,
+    *,
+    repo: str | None = None,
+    has_strategy_flag: bool | None = None,
+    cwd: Path | None = None,
 ) -> dict:
     """Read check rollup, complete PR files, and unresolved review threads. Fail closed on any gap."""
     view = [
@@ -309,8 +337,10 @@ def live_merge_probe(
         view.extend(["--repo", repo])
     if target:
         view.insert(2, target)
-    payload, error = _gh_json(view)
+    payload, error = _call_gh_json(view, cwd=cwd)
     if error:
+        if error == "gh could not read the pull request." and not repo:
+            return {"error": "gh could not read the pull request (pass -R owner/repo or cd into the target repo)."}
         return {"error": error}
     if not isinstance(payload, dict):
         return {"error": "gh could not read the pull request."}
@@ -329,7 +359,7 @@ def live_merge_probe(
 
         encoded_base = urllib.parse.quote(base_ref, safe="")
         rules_path = "repos/%s/%s/rules/branches/%s" % (owner, name, encoded_base)
-        rules, rules_error = _gh_json(["api", rules_path])
+        rules, rules_error = _call_gh_json(["api", rules_path], cwd=cwd)
         if not rules_error and isinstance(rules, list):
             base_has_merge_queue = any(
                 isinstance(rule, Mapping) and rule.get("type") == "merge_queue"
@@ -341,7 +371,7 @@ def live_merge_probe(
         "reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } } } } }"
         % (owner, name, int(number))
     )
-    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
     if graph_error:
         return {"error": graph_error}
     if not isinstance(graph, dict) or graph.get("errors"):
@@ -362,7 +392,7 @@ def live_merge_probe(
             file_page = connection.get("pageInfo")
             if isinstance(file_page, dict) and file_page.get("hasNextPage") is True:
                 graphql_files, files_complete = _paginate_pr_files(
-                    owner, name, number, graphql_files, file_page.get("endCursor")
+                    owner, name, number, graphql_files, file_page.get("endCursor"), cwd=cwd
                 )
             elif isinstance(file_page, dict) and file_page.get("hasNextPage") is False:
                 files_complete = True
@@ -377,7 +407,7 @@ def live_merge_probe(
     checks = payload.get("statusCheckRollup")
     if not isinstance(checks, list):
         checks = []
-    marked, mark_error = _marked_required_checks(owner, name, number, str(payload.get("id") or ""))
+    marked, mark_error = _marked_required_checks(owner, name, number, str(payload.get("id") or ""), cwd=cwd)
     if mark_error:
         return {"error": mark_error}
     if marked is not None:
@@ -395,7 +425,7 @@ def live_merge_probe(
                 m = re.search(r"/job/(\d+)\b", str(check.get("detailsUrl") or ""))
                 job_id = int(m.group(1)) if m else 0
             if isinstance(job_id, int) and not isinstance(job_id, bool) and job_id > 0:
-                job_payload, job_err = _gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"])
+                job_payload, job_err = _call_gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"], cwd=cwd)
                 if not job_err and isinstance(job_payload, Mapping):
                     if isinstance(job_payload.get("steps"), list):
                         check["steps"] = list(job_payload["steps"])
@@ -409,7 +439,7 @@ def live_merge_probe(
         combined_files = view_files
         if view_files:
             files_complete = len(view_files) < 100
-    return {
+    snapshot = {
         "number": int(number),
         "url": str(payload.get("url") or "").strip(),
         "checks": checks,
@@ -423,21 +453,16 @@ def live_merge_probe(
         "files": combined_files,
         "filesComplete": files_complete,
     }
+    if cwd is not None:
+        snapshot["stateDir"] = str(Path(cwd) / ".chaos-engine-state")
+    return snapshot
 
 
-def _merge_command_statements(command: str) -> list[str]:
-    """Split on ``&&``, ``||``, ``;``, and newlines that are outside quotes.
-
-    A separator inside ``--body`` must stay one merge statement. A quote-blind
-    split turns that statement into fragments ``shell_tokens`` cannot read, and
-    the gate then allows the merge.
-
-    An odd run of unquoted backslashes before a newline is a continuation:
-    drop that one backslash and do not split. An even run is a real separator.
-    A newline inside quotes stays in that statement.
-    """
-    parts: list[str] = []
+def _merge_command_segments(command: str) -> list[tuple[str, str]]:
+    """Split on ``&&``, ``||``, ``;``, and newlines outside quotes, keeping separators."""
+    parts: list[tuple[str, str]] = []
     buf: list[str] = []
+    sep_before = ""
     quote = ""
     index = 0
     while index < len(command):
@@ -454,8 +479,11 @@ def _merge_command_statements(command: str) -> list[str]:
             index += 1
             continue
         if command.startswith("&&", index) or command.startswith("||", index):
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = command[index : index + 2]
             index += 2
             continue
         if char == "\n":
@@ -466,19 +494,68 @@ def _merge_command_statements(command: str) -> list[str]:
                 buf.pop()
                 index += 1
                 continue
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = "\n"
             index += 1
             continue
         if char == ";":
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = ";"
             index += 1
             continue
         buf.append(char)
         index += 1
-    parts.append("".join(buf))
-    return [part.strip() for part in parts if part.strip()]
+    text = "".join(buf).strip()
+    if text:
+        parts.append((sep_before, text))
+    return parts
+
+
+def _merge_command_statements(command: str) -> list[str]:
+    """Split on ``&&``, ``||``, ``;``, and newlines that are outside quotes.
+
+    A separator inside ``--body`` must stay one merge statement. A quote-blind
+    split turns that statement into fragments ``shell_tokens`` cannot read, and
+    the gate then allows the merge.
+
+    An odd run of unquoted backslashes before a newline is a continuation:
+    drop that one backslash and do not split. An even run is a real separator.
+    A newline inside quotes stays in that statement.
+    """
+    return [part for _sep, part in _merge_command_segments(command)]
+
+
+def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tuple[str, Path, bool]]:
+    """Track effective cwd across leading ``cd`` / ``chdir`` / ``pushd`` / ``Set-Location`` statements."""
+    base_cwd = Path(cwd) if cwd is not None else Path.cwd()
+    effective_cwd = base_cwd
+    has_explicit_cwd = cwd is not None
+    contexts: list[tuple[str, Path, bool]] = []
+    for sep, part in _merge_command_segments(command):
+        if sep not in {"", "&&", ";", "\n"}:
+            effective_cwd = base_cwd
+        parsed = shell_tokens(part)
+        cd_target = _safe_cd_target(parsed)
+        if cd_target is not None:
+            raw_target = cd_target.strip("\"'")
+            if os.name != "nt":
+                raw_target = raw_target.replace("\\", "/")
+            expanded = Path(os.path.expanduser(raw_target))
+            effective_cwd = expanded if expanded.is_absolute() else (effective_cwd / expanded)
+            has_explicit_cwd = True
+            continue
+        head_raw = parsed[0].strip("\"'").casefold() if parsed else ""
+        if head_raw in {"cd", "chdir", "pushd", "popd", "set-location"}:
+            effective_cwd = base_cwd
+            continue
+        contexts.append((part, effective_cwd, has_explicit_cwd or effective_cwd != base_cwd))
+    return contexts
 
 
 _RUNNER_RECLAIM_WAIVER_FILENAME = "runner-reclaim-waiver.json"
@@ -548,7 +625,7 @@ def _consume_runner_reclaim_waiver(snapshot: Mapping) -> None:
         pass
 
 
-def merge_before_ready_reason(command: str, probe=None) -> str:
+def merge_before_ready_reason(command: str, probe=None, *, cwd: Path | None = None) -> str:
     """Refuse ``gh pr merge`` until the required checks are ready and review threads are resolved.
 
     A skipped or neutral check outside the required set does not block. A failed,
@@ -558,9 +635,9 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
     that flag merges immediately, so a pending check must still deny it.
     """
     reader = live_merge_probe if probe is None else probe
-    parts = _merge_command_statements(command) or [command]
+    contexts = _merge_statement_contexts(command, cwd) or [(command, Path(cwd) if cwd is not None else Path.cwd(), cwd is not None)]
     saw = False
-    for part in parts:
+    for part, part_cwd, use_cwd in contexts:
         target = pull_request_merge_target(part)
         if target is None:
             continue
@@ -581,10 +658,14 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
         if target is _UNREADABLE_MERGE:
             return "ChaosEngine refused gh pr merge: the command could not be read."
         try:
-            try:
-                snapshot = reader(target, repo=repo, has_strategy_flag=has_strategy)
-            except TypeError:
-                snapshot = reader(target)
+            kwargs: dict[str, object] = {}
+            if _accepts_kwarg(reader, "repo"):
+                kwargs["repo"] = repo
+            if _accepts_kwarg(reader, "has_strategy_flag"):
+                kwargs["has_strategy_flag"] = has_strategy
+            if use_cwd and _accepts_kwarg(reader, "cwd"):
+                kwargs["cwd"] = part_cwd
+            snapshot = reader(target, **kwargs)
         except Exception:
             # Any probe failure denies the merge. Allowing it would merge on unread checks.
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
