@@ -305,11 +305,34 @@ def _plan_elapsed_seconds(plan: dict | None, fallback_started: float, now_mono: 
     return max(0.0, now_mono - fallback_started)
 
 
+_RIGHT_BORDER_RE = re.compile(r"^(.*?)([│|╮┐╯┘+])(\x1b\[0m)?\Z", re.DOTALL)
+_SGR_FIND_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _anchor_tty_line(ln: str, row: int, col_start: int = 1, width: int | None = None, *, clear_row: bool = True) -> str:
+    w = width if width is not None else plan_render.display_width(ln)
+    end_col = col_start + max(1, w) - 1
+    lead = f"\033[{row};{col_start}H" + ("\033[2K" if clear_row else "")
+    m = _RIGHT_BORDER_RE.match(ln) if w >= 2 else None
+    if not m:
+        return f"{lead}{ln}"
+    prefix, border_ch, tail_rst = m.group(1), m.group(2), m.group(3) or ""
+    if tail_rst:
+        after_rst = prefix.rsplit("\x1b[0m", 1)[-1]
+        b_sgr = "".join(_SGR_FIND_RE.findall(after_rst))
+        rborder = f"{b_sgr}{border_ch}\x1b[0m"
+        body = f"{prefix}\x1b[0m"
+    else:
+        rborder = border_ch
+        body = prefix
+    return f"{lead}{body}\033[{row};{end_col}H\033[0K{rborder}"
+
+
 def _restore_terminal(sink, *, alt_entered: bool) -> None:
     if not alt_entered:
         return
     try:
-        sink.write("\033[?25h\033[?1049l")
+        sink.write("\033[?7h\033[?25h\033[?1049l")
         sink.flush()
     except OSError:
         pass
@@ -325,14 +348,13 @@ def _format_tty_frame(
     lines = raw_frame.rstrip("\n").splitlines()
     if max_lines is not None and max_lines > 0:
         lines = lines[:max_lines]
-    prefix = "\033[?2026h\033[2J\033[H" if full_clear else "\033[?2026h\033[H"
+    prefix = "\033[?2026h\033[2J\033[H\033[?7l" if full_clear else "\033[?2026h\033[H\033[?7l"
     if not lines:
-        return f"{prefix}\033[2K\033[J\033[?2026l"
-    parts = [f"\033[2K{lines[0]}"]
-    parts.extend(f"\033[{idx};1H\033[2K{ln}" for idx, ln in enumerate(lines[1:], start=2))
+        return f"{prefix}\033[2K\033[J\033[?7h\033[?2026l"
+    parts = [_anchor_tty_line(ln, idx) for idx, ln in enumerate(lines, start=1)]
     if term_rows is None or len(lines) < term_rows:
         parts.append(f"\033[{len(lines) + 1};1H\033[J")
-    return f"{prefix}{''.join(parts)}\033[?2026l"
+    return f"{prefix}{''.join(parts)}\033[?7h\033[?2026l"
 
 
 def watch_task(

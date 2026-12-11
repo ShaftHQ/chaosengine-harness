@@ -238,10 +238,14 @@ def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
                         assert "\x1b" not in plain and "\x07" not in plain and "\r" not in plain and "\t" not in plain and "\x08" not in plain
                         assert plan_render.display_width(ln) == width
 
+    import plan_cli
+
     assert plan_render.display_width("👨‍💻") == 2
     assert plan_render.display_width("👨‍👩‍👧‍👦") == 2
     assert plan_render.display_width("⚠️") == 2
     assert plan_render.display_width("❤️") == 2
+    assert plan_render.display_width("❤️‍🔥") == 2
+    assert plan_render._slice_to_width("⚠️", 1) == ""
     clipped = plan_render._clip_visible("👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦", 5, unicode=True)
     assert not clipped.rstrip("…").endswith("\u200d")
 
@@ -250,23 +254,19 @@ def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
         subprocess.run(["tmux", "-L", srv, "new-session", "-d", "-s", "z", "-x", "100", "-y", "10", "cat"], check=True, timeout=5)
         try:
             pts = subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{pane_tty}"], text=True).strip()
-
-            def _tmux_cursor_x(payload: str) -> int:
-                with open(pts, "wb") as f:
-                    f.write(b"\x1b[2J\x1b[H" + payload.encode("utf-8"))
-                    f.flush()
-                deadline = time.monotonic() + 2.0
-                cx = 0
-                while time.monotonic() < deadline:
-                    cx = int(subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{cursor_x}"], text=True).strip())
-                    if cx > 0:
-                        return cx
-                return cx
-
-            family_w = _tmux_cursor_x("👨‍👩‍👧‍👦")
-            title = "Coder 👨‍💻 Family 👨‍👩‍👧‍👦 日本語 ⚠️" if family_w == 2 else "Coder 👨‍💻 日本語 ⚠️"
-            p = {"task": "zwj", "steps": [{"id": "s1", "title": title, "status": "pending"}]}
-            row = plan_render.render_tui(p, plan_render.fixed_caps(unicode=True, width=60, tty=True, color="")).splitlines()[3]
-            assert _tmux_cursor_x(row) == 60
+            p = {"task": "zwj", "steps": [{"id": "s1", "title": "Coder 👨‍💻 Family 👨‍👩‍👧‍👦 日本語 ⚠️ ❤️‍🔥", "status": "pending"}]}
+            box = plan_render.render_tui(p, plan_render.fixed_caps(unicode=True, width=60, tty=True, color=""))
+            anchored_row = plan_cli._anchor_tty_line(box.splitlines()[3], 1)
+            with open(pts, "wb") as f:
+                f.write(b"\x1b[2J\x1b[H" + anchored_row.encode("utf-8"))
+                f.flush()
+            deadline = time.time() + 2.0
+            cx = 0
+            while time.time() < deadline:
+                cx = int(subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{cursor_x}"], text=True).strip())
+                if cx == 60:
+                    break
+                time.sleep(0.02)
+            assert cx == 60
         finally:
             subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)
